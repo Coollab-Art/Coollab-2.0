@@ -16,7 +16,7 @@
 //! (`compiler::particles::role_encoding_in_rule`). Either is required: an undeclared one is refused, naming
 //! it.
 
-use crate::declared_code::{DeclaredCode, read_declared_code};
+use crate::declared_code::{DeclaredCode, DeclaresMetadata, read_declared_code};
 use compiler::particles::{
     DeclaredAttribute, Dimension, Need, ParticleRuleSource, PerDimension, ReflectedRule,
     reflect_rule,
@@ -131,7 +131,7 @@ impl FileFormat for ParticleRuleText {
 
 pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
     let code = read_declared_code::<RuleDeclaration>(text)?;
-    let metadata = code.metadata(&code.declaration.categories, &code.declaration.keywords);
+    let metadata = code.metadata();
     let DeclaredCode {
         declaration, wgsl, ..
     } = code;
@@ -289,6 +289,16 @@ struct RuleDeclaration {
     /// several passes: `iterations: 4`.
     #[serde(default)]
     iterations: Option<NonZeroU32>,
+}
+
+impl DeclaresMetadata for RuleDeclaration {
+    fn categories(&self) -> &[String] {
+        &self.categories
+    }
+
+    fn keywords(&self) -> &[String] {
+        &self.keywords
+    }
 }
 
 #[cfg(test)]

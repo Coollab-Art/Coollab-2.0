@@ -274,13 +274,14 @@ fn init(p: InitIn) -> InitOut { var at = Vec(); at.x = 2.0 * radius(); return In
 ```
 "#;
 
-/// A disk, the library's `Shapes/Disk.clbbrick`.
+/// A disk: a stand-in for the shipped `Shapes/Disk.clbbrick`, at its library path in the test
+/// library ([`library`]).
 pub const DISK_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "radius", type: {kind: "Length"}, default: 0.5}],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: "SignedDistance"}],
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
 }
 ```
 
@@ -291,8 +292,9 @@ fn main(p: vec2f) -> f32 {
 ```
 "#;
 
-/// The library's `Shapes/Outline.clbbrick`. Its shape input declares no default: it takes its
-/// type's, `Shapes/Disk`.
+/// A stand-in for the shipped `Shapes/Outline.clbbrick`, at its library path in the test
+/// library ([`library`]). Its shape input declares no default: it takes its type's,
+/// `Shapes/Disk`.
 pub const OUTLINE_BRICK: &str = r#"
 ```json5
 {
@@ -301,7 +303,7 @@ pub const OUTLINE_BRICK: &str = r#"
         {id: "thickness", type: {kind: "Length"}, default: 0.05},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: "SignedDistance"}],
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
 }
 ```
 
@@ -374,7 +376,7 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
         return id;
     }
     let (id, edits) = document
-        .add_edits(entry.id.display_name(), version)
+        .add_edits(entry.id.display_name(), version, &library)
         .unwrap();
     for edit in edits {
         edit.apply(document).unwrap();
@@ -392,7 +394,7 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
         .unwrap();
     let (entry, _) = isf_entry(name, source);
     let version = NewVersion::of_entry(&entry);
-    for edit in document.update_edits(scene, version).unwrap() {
+    for edit in document.update_edits(scene, version, &library()).unwrap() {
         edit.apply(document).unwrap();
     }
 }

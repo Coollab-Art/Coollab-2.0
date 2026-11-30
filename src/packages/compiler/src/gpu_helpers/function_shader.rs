@@ -56,8 +56,8 @@ enum Called<'a> {
 
 impl<'a> FunctionShader<'a> {
     /// What is wired into `pin`, called as `read`: a ValueFunction, converted to its ValueType
-    /// and its encoding where it computes others (`read_as`: a shape drawn), or a single value,
-    /// called as a constant function of it.
+    /// and its encoding where it computes others (`encoding_read_as`: a shape drawn), or a single
+    /// value, called as a constant function of it.
     pub(crate) fn of(
         graph: &'a IrGraph,
         pin: &InputPin<TypedAtConstruction>,
@@ -225,7 +225,7 @@ fn add_part(
                 .collect::<Result<Vec<_>>>()?;
             let main = composer
                 .add_part(function.wgsl(), &bound)?
-                .function(function.function())?;
+                .function(function.function_name())?;
             let computed = function.computed_type();
             // A constant one called as a function ignores its arguments.
             let called = if computed.form != Form::Value || read.form == Form::Value {
@@ -265,20 +265,20 @@ fn add_part(
 }
 
 /// The encoding a shape drawn is computed in: white inside, transparent outside.
-const DRAWN: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
+const DRAWN_SHAPE_ENCODING: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
 
 /// The encoding a ValueFunction computing `computed` gives once read as a `value_type`, which is
 /// then converted to the encoding it is read in: its own when of that ValueType - or of a colour
 /// ValueType read as another, which its encoding conversion shows as one - else the one the step
-/// between the two ValueTypes gives (`ValueTypeStep::between`): [`DRAWN`] for a shape drawn. Errs
-/// on a step no shader takes.
-pub(crate) fn read_as(computed: &Encoding, value_type: ValueType) -> Result<Encoding> {
+/// between the two ValueTypes gives (`ValueTypeStep::between`): [`DRAWN_SHAPE_ENCODING`] for a
+/// shape drawn. Errs on a step no shader takes.
+pub(crate) fn encoding_read_as(computed: &Encoding, value_type: ValueType) -> Result<Encoding> {
     let from = computed.value_type();
     if from == value_type || (from.is_color() && value_type.is_color()) {
         return Ok(*computed);
     }
     match ValueTypeStep::between(&from, &value_type) {
-        Some(ValueTypeStep::Drawn) => Ok(DRAWN),
+        Some(ValueTypeStep::Drawn) => Ok(DRAWN_SHAPE_ENCODING),
         step => Err(unsupported_error!(
             "reading a function computing a {} as one computing a {}, through {step:?}",
             from.label(),
@@ -287,7 +287,7 @@ pub(crate) fn read_as(computed: &Encoding, value_type: ValueType) -> Result<Enco
     }
 }
 
-/// `called`, computing `computed`, read as a value of `read`'s ValueType ([`read_as`]): the part
+/// `called`, computing `computed`, read as a value of `read`'s ValueType ([`encoding_read_as`]): the part
 /// reading it so, a shape drawn antialiased over one pixel, and the encoding it gives.
 fn read_as_value_type(
     composer: &mut WgslComposer,
@@ -295,7 +295,7 @@ fn read_as_value_type(
     computed: Encoding,
     read: &ValueFunctionType,
 ) -> Result<(PartFunction, Encoding)> {
-    let encoding = read_as(&computed, read.encoding.value_type())?;
+    let encoding = encoding_read_as(&computed, read.encoding.value_type())?;
     if encoding == computed {
         return Ok((called, computed));
     }
@@ -304,6 +304,9 @@ fn read_as_value_type(
         form: read.form.clone(),
     };
     // `fwidth`: how far the distance moves over one pixel, the width of its edge.
+    // TODO(Compiler) derivatives are undefined where the consumer calls its input in non-uniform
+    // control flow (inside an `if` reading the data), and naga does not refuse it: computed once
+    // at the entry point, or checked by step 4's "needs the fragment stage" property.
     let coverage = "fn coverage(distance: f32) -> f32 { return clamp(0.5 - distance / max(fwidth(distance), 1e-6), 0.0, 1.0); }";
     let drawn = drawn_type.wgsl_function_returning(
         "drawn",

@@ -15,7 +15,7 @@ use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::{EntryMetadata, FileOnDisk};
 use serde::{Deserialize, Serialize};
-use slots::Conversion;
+use slots::{Conversion, Interface};
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
@@ -173,6 +173,10 @@ pub struct NewVersion {
     pub source: CopySource<FileOnDisk>,
     /// What its origin says of it, which the scene is given with it.
     pub metadata: EntryMetadata,
+    /// The library paths of the default functions its inputs place
+    /// (`slots::InputSlot::default_function`): what adding or updating it copies along
+    /// (`Document::add_edits`).
+    pub default_functions: Vec<String>,
 }
 
 impl<G> EntryInProject<G> {
@@ -372,20 +376,33 @@ impl NewVersion {
             origin,
             source: entry.source().clone(),
             metadata: entry.metadata().clone(),
+            default_functions: default_functions_of(entry.interface()),
         }
     }
 
     /// What the user's file at `path` holds, and what it and its sidecar say
-    /// of it.
+    /// of it. Reads its interface, for its default functions: a Brick's is a naga parse.
     pub fn of_file(path: PathBuf, source: CopySource<FileOnDisk>, metadata: EntryMetadata) -> Self {
         let origin = Origin::File {
             path,
             version_hash: source.version_hash(),
         };
+        // One whose interface does not load places nothing: deriving it shows why.
+        let default_functions = (source.interface())
+            .map(|(interface, _)| default_functions_of(&interface))
+            .unwrap_or_default();
         Self {
             origin,
             source,
             metadata,
+            default_functions,
         }
     }
+}
+
+/// The library paths of the default functions the inputs of `interface` place.
+pub(super) fn default_functions_of(interface: &Interface) -> Vec<String> {
+    (interface.inputs.iter())
+        .filter_map(|input| input.default_function.clone())
+        .collect()
 }

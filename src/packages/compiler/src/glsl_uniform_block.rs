@@ -106,7 +106,7 @@ impl GlslUniformBlock {
         let producer = producer.into_output_pin();
         let data_type = producer.pin_type();
         let taken_value_type = *data_type
-            .as_slot()
+            .as_data_slot()
             .and_then(SlotType::single_value_type)
             .with_internal_context(|| {
                 format!(

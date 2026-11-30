@@ -3,7 +3,7 @@ use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
     AngleUnit, BoolWidth, CoordinateSpace, DirectionStorage, Encoding, FloatWidth, IntWidth,
-    Narrowing, NormalizedWidth, TimeEncoding,
+    LengthUnit, Narrowing, NormalizedWidth, TimeEncoding,
 };
 
 /// One field of a uniform buffer: where its value comes from and the byte
@@ -175,16 +175,40 @@ fn write_ubo_bytes(
         // TODO(Slots) a 2D length or position in the unit its field declares, once step 5b
         // designs the length units: both the value and the field are in
         // `LengthUnit::SceneUnits` until then, so only the width narrows.
-        (Encoding::Length { width: F32, .. }, ValueRef::Length(length)) => {
+        (
+            Encoding::Length {
+                width: F32,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueRef::Length(length),
+        ) => {
             write_floats(buffer, [length.0]);
         }
-        (Encoding::Position2D { width: F32, .. }, ValueRef::Position2D(position)) => {
+        (
+            Encoding::Position2D {
+                width: F32,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueRef::Position2D(position),
+        ) => {
             write_floats(buffer, position.0.to_array());
         }
-        (Encoding::Displacement2D { width: F32, .. }, ValueRef::Displacement2D(displacement)) => {
+        (
+            Encoding::Displacement2D {
+                width: F32,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueRef::Displacement2D(displacement),
+        ) => {
             write_floats(buffer, displacement.0.to_array());
         }
-        (Encoding::Size2D { width: F32, .. }, ValueRef::Size2D(size)) => {
+        (
+            Encoding::Size2D {
+                width: F32,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueRef::Size2D(size),
+        ) => {
             write_floats(buffer, size.0.to_array());
         }
         (

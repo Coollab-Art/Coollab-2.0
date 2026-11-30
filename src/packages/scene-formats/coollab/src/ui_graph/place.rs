@@ -21,8 +21,8 @@ use compiler::{
 };
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
-use scene_format::{Placed, SceneId, Scenes};
-use slots::{Accepts, BoundTypes, Interface, Placement, SlotId, SlotPath};
+use scene_format::{Linkage, SceneId, Scenes};
+use slots::{Accepts, BoundTypes, Form, InputSlot, Interface, Placement, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
 
@@ -244,12 +244,11 @@ impl<'a> SceneLowering<'a> {
         let (mut producer, warning) = converted_producer(graph, wire, &target, &path)?;
         // A graph's output crosses into its caller, which no ValueFunction does: one wired into
         // an image Output is baked into it, as an input requiring stored data bakes it (a shape
-        // drawn).
-        if let (PinType::ValueFunction(function), Some(leaf)) =
-            (producer.pin_type(), output.slot_type.as_leaf())
-            && leaf.is_image()
+        // drawn, as a colour).
+        if let PinType::ValueFunction(function) = producer.pin_type()
+            && output.slot_type.is_image()
         {
-            let mut bake = HirBake::reading(&function, *leaf.value_type())?;
+            let mut bake = HirBake::read_by(&function, &DataType::Slot(output.slot_type.clone()))?;
             bake.function.connect(producer)?;
             producer = graph.add_node(bake);
         }
@@ -303,7 +302,7 @@ impl<'a> SceneLowering<'a> {
         let (placed, mut warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
         let wiring = NodeWires::new(self, ui_node, interface, &wired);
         let outputs = match placed {
-            Placed::Call(mut call) => {
+            Linkage::Called(mut call) => {
                 call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
                 if let Some(implicit) = implicit {
                     call.input_pin(implicit.id.as_str())?
@@ -318,7 +317,15 @@ impl<'a> SceneLowering<'a> {
                     graph.add_node(call)
                 }
             }
-            Placed::Inlined(mut inlined) => {
+            Linkage::Inlined(mut inlined) => {
+                // An inlined scene steps with the graph placing it.
+                if ui_node.update_rate != UpdateRate::EveryFrame {
+                    return Err(user_error!(
+                        "'{}' sets its own update rate, which a Brick does not take: it is computed wherever it is read",
+                        ui_node.instance_label
+                    )
+                    .fix("set it to update every frame"));
+                }
                 if placement.is_per_row() {
                     return Err(unsupported_error!(
                         "applying '{}' to each row of a Table",
@@ -340,7 +347,8 @@ impl<'a> SceneLowering<'a> {
 
     /// Plugs each function input of `inlined`, of `interface`, nothing is wired into with the
     /// default function it names ([`slots::InputSlot::default_function`]), the project's copy
-    /// of it inlined there. `placing` are the library paths of the defaults being placed, the
+    /// of it inlined there; a user error naming one that names none, a function of a type no
+    /// function stands in for. `placing` are the library paths of the defaults being placed, the
     /// outermost first, to refuse one placing itself.
     fn plug_default_functions(
         &self,
@@ -349,14 +357,23 @@ impl<'a> SceneLowering<'a> {
         interface: &Interface,
         placing: &mut Vec<String>,
     ) -> Result<()> {
-        let unwired: Vec<(String, String)> = (inlined.input_pins().iter())
+        let unwired: Vec<(&InputSlot, String)> = (inlined.input_pins().iter())
             .filter(|pin| pin.from().is_none())
-            .filter_map(|pin| {
-                let path = interface.input(pin.name())?.default_function.clone()?;
-                Some((pin.name().to_owned(), path))
+            .filter_map(|pin| Some((interface.input(pin.name())?, pin.name().to_owned())))
+            // A single value is plugged with its value.
+            .filter(|(slot, _)| {
+                (slot.contract.leaf()).is_some_and(|leaf| *leaf.slot_type.form() != Form::Value)
             })
             .collect();
-        for (input, path) in unwired {
+        for (slot, input) in unwired {
+            let Some(path) = slot.default_function.clone() else {
+                return Err(user_error!(
+                    "nothing is wired into '{}', a {} no function stands in for",
+                    slot.label(),
+                    slot.contract.slot_type()
+                )
+                .fix("wire a function into it"));
+            };
             let producer = self
                 .placed_default_function(graph, &path, placing)
                 .with_context(|| format!("placing the default of the input '{input}'"))?;
@@ -388,7 +405,7 @@ impl<'a> SceneLowering<'a> {
         let interface = scene.interface()?;
         let (placed, _) =
             scene.place(scene.name(), &BoundSlots::default(), UpdateRate::EveryFrame)?;
-        let Placed::Inlined(mut inlined) = placed else {
+        let Linkage::Inlined(mut inlined) = placed else {
             return Err(unsupported_error!(
                 "the default function '{path}', which is not a Brick"
             ));

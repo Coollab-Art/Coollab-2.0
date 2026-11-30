@@ -330,7 +330,8 @@ fn verify_shows_its_declared_value_type(
     bound_types: &BoundTypes,
     producer: &OutputPin<TypedAtConstruction>,
 ) -> Result<()> {
-    let Some(shown) = declaration.shown_value_type(producer.pin_type().as_slot().cloned()) else {
+    let Some(shown) = declaration.shown_value_type(producer.pin_type().as_data_slot().cloned())
+    else {
         return Ok(());
     };
     let declared = output.contract.bound_type(bound_types)?;
@@ -399,7 +400,10 @@ pub fn build_preview_graph(
 }
 
 /// The pins of a UiNode of `kind`: those of the scene it places, or its own.
-fn interface_of<'a>(kind: &UiNodeKind, scenes: &'a Scenes) -> Result<Cow<'a, Interface>> {
+pub(crate) fn interface_of<'a>(
+    kind: &UiNodeKind,
+    scenes: &'a Scenes,
+) -> Result<Cow<'a, Interface>> {
     match kind.scene() {
         Some(scene) => Ok(Cow::Borrowed(scenes.get(scene)?.interface()?.as_ref())),
         None => Ok(Cow::Owned(kind.own_interface().internal_context(

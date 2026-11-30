@@ -12,7 +12,7 @@ A checkerboard: squares of a colour alternating with transparent ones.
         {id: "color", type: {kind: "Color", with_alpha: true}, default: {r: 1, g: 1, b: 1, a: 1}, space: "LinearSrgb", alpha: "Premultiplied"},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
     categories: ["Patterns"],
     keywords: ["checker", "chessboard"],
 }

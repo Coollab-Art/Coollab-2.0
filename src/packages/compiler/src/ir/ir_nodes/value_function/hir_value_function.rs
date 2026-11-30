@@ -127,7 +127,7 @@ impl HirValueFunction {
     }
 
     /// The name of the function of [`Self::wgsl`] computing it.
-    pub fn function(&self) -> &str {
+    pub fn function_name(&self) -> &str {
         &self.function
     }
 
@@ -181,10 +181,11 @@ fn verify_function(
                 .collect::<Vec<_>>()
                 .join(", "),
         };
+        let count = signature.arguments.len();
         return Err(on_its_line(
             user_error!(
-                "it takes {} arguments, but its parameters are {expected}",
-                signature.arguments.len()
+                "it takes {count} argument{}, but its parameters are {expected}",
+                utils::plural_suffix(count)
             )
             .fix("take one argument per parameter, in order"),
         ));
@@ -218,7 +219,8 @@ fn verify_function(
 }
 
 /// The WGSL type a function's parameter of `value_type` is passed as.
-// TODO(Slots) from the parameter's encoding, once lengths and positions have one (`LengthUnit`).
+// TODO(Slots) from the parameter's encoding, once 3D positions have one too (`LengthUnit`): 2D
+// lengths and positions have a provisional one.
 fn parameter_wgsl_type(value_type: ValueType) -> Result<&'static str> {
     match value_type {
         ValueType::Number

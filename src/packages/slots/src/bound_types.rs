@@ -9,7 +9,7 @@
 
 use crate::{
     Accepts, InputSlotContract, Interface, LeafType, MemberPath, OutputContent, OutputSlotContract,
-    Produces, SlotId, SlotType, ValueType, columns_added_produces, same_as_produces,
+    Produces, SlotId, SlotType, ValueType, ValueTypeStep, columns_added_produces, same_as_produces,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error, user_error};
@@ -102,13 +102,21 @@ impl Interface {
 
 /// What the "any colour" input `input`, declared `declared`, is bound to
 /// with `wired` wired into it: its declared form and alpha, of `Radiance`
-/// when `Radiance` is wired, else of `Color` - a `Color` or a grey wired, or
-/// nothing, which an image black or a value set on it plugs. A user error on
-/// a type that is no colour.
+/// when `Radiance` is wired, else of `Color` - a `Color` or a grey wired, a
+/// shape, drawn (`ValueTypeStep::Drawn`), or nothing, which an image black or a
+/// value set on it plugs. A user error on a type that is no colour.
 fn bound_colour(input: &SlotId, declared: &LeafType, wired: Option<SlotType>) -> Result<SlotType> {
     let declared_type = SlotType::Leaf(declared.clone());
+    let is_drawn = |wired: &SlotType| {
+        wired.as_leaf().is_some_and(|leaf| {
+            leaf.is_image()
+                && ValueTypeStep::between(leaf.value_type(), &ValueType::Color)
+                    == Some(ValueTypeStep::Drawn)
+        })
+    };
     let value_type = match wired {
         None => ValueType::Color,
+        Some(wired) if is_drawn(&wired) => ValueType::Color,
         Some(wired) if !wired.is_subtype_of(&declared_type) => {
             return Err(
                 user_error!("'{input}' takes any colour, but a {wired} is wired into it")
@@ -488,6 +496,12 @@ mod tests {
             ValueType::Color
         );
         assert_eq!(bound_value_type(None), ValueType::Color);
+        // A shape is drawn, as a colour; a single distance is no colour.
+        assert_eq!(
+            bound_value_type(image(ValueType::SignedDistance)),
+            ValueType::Color
+        );
+        assert!((interface.bind(|_| Some(SlotType::single(ValueType::SignedDistance)))).is_err());
         assert!(interface.bind(|_| image(ValueType::Text)).is_err());
     }
 

@@ -5,7 +5,9 @@
 use super::{place, reload_library_file, undo};
 use crate::command::commands::{render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
-use crate::document::test_support::{POST_PROCESS_REORDERED, entry_id};
+use crate::document::test_support::{
+    DISK_BRICK, OUTLINE_BRICK, POST_PROCESS_REORDERED, brick_entry, entry_id,
+};
 use crate::document::{NodeId, Origin};
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
@@ -317,4 +319,51 @@ fn placing_outline_copies_its_default_disk_once() {
     assert_eq!(copies_of(&editor, "Shapes/Disk.clbbrick"), 1);
     assert_eq!(copies_of(&editor, "Shapes/Outline.clbbrick"), 1);
     render(&mut editor, outline);
+}
+
+/// A default function a UiNode's unwired input places is in use, though no UiNode shows it: a
+/// cleanup keeps it, or every Outline would fail.
+#[test]
+fn a_default_function_in_use_is_kept_by_a_cleanup() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let document = editor.document();
+    let disk = (document.compilable_scenes())
+        .default_function("Shapes/Disk")
+        .unwrap();
+    assert!(!document.unused().library.contains(&disk));
+}
+
+/// A Brick following its origin, whose new version has a function input, copies the default
+/// that input places along with the new version: the UiNode placing it renders.
+#[test]
+fn a_followed_brick_whose_new_version_places_a_default_copies_it() {
+    let mut editor = TestEditor::new();
+    let reload = |editor: &mut TestEditor, text: &str| {
+        editor.apply_library_reload(
+            vec![LibraryFileChange::Upsert {
+                entry: Box::new(brick_entry("Shapes/Ring.clbbrick", text)),
+                warnings: Vec::new(),
+            }],
+            None,
+        );
+    };
+    reload(&mut editor, DISK_BRICK);
+    let node = place(&mut editor, "Shapes/Ring.clbbrick", Pos2::ZERO);
+    assert_eq!(copies_of(&editor, "Shapes/Disk.clbbrick"), 0);
+    let scene = (editor.document().node(node).unwrap().payload.kind())
+        .as_placed_scene()
+        .unwrap()
+        .scene;
+    editor
+        .run_command(scene::SetFollowsOrigin {
+            scene,
+            follows: true,
+        })
+        .unwrap();
+
+    reload(&mut editor, OUTLINE_BRICK);
+    editor.settle();
+    assert_eq!(copies_of(&editor, "Shapes/Disk.clbbrick"), 1);
+    render(&mut editor, node);
 }

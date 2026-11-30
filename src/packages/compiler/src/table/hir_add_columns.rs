@@ -155,7 +155,8 @@ mod tests {
             .connect(parameter(&mut graph, 1, &second))
             .unwrap();
         let merged = graph.add_node(merged);
-        let Some(SlotType::Bundle { bundle, .. }) = merged.pin_type().as_slot().cloned() else {
+        let Some(SlotType::Bundle { bundle, .. }) = merged.pin_type().as_data_slot().cloned()
+        else {
             panic!("columns are added into a Table");
         };
         let members: Vec<(String, SlotType)> = bundle

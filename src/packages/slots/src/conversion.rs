@@ -71,9 +71,10 @@ pub enum ValueTypeStep {
     EnumPosition(&'static [&'static str]),
     /// As a wire reads it.
     Reading(WireReading),
-    /// A `SignedDistance` shown as a `Color`: its shape drawn, white inside, transparent outside,
-    /// antialiased over one pixel (`fwidth`). Never asked about, as a subtype; only from a
-    /// function of a position, a pixel giving the antialiasing its width.
+    /// A `SignedDistance` shown as a `Color` - or as any colour ValueType one is a subtype of, a
+    /// `Radiance`: its shape drawn, white inside, transparent outside, antialiased over one pixel
+    /// (`fwidth`). Never asked about, as a subtype; only from a function of a position, a pixel
+    /// giving the antialiasing its width.
     Drawn,
 }
 
@@ -497,7 +498,9 @@ impl ValueTypeStep {
         if from.is_subtype_of(to) {
             return Some(ValueTypeStep::Subtype);
         }
-        if (*from, *to) == (ValueType::SignedDistance, ValueType::Color) {
+        if *from == ValueType::SignedDistance
+            && (*to == ValueType::Color || ValueType::Color.is_subtype_of(to))
+        {
             return Some(ValueTypeStep::Drawn);
         }
         let reaches = |value_type: ValueType| from.is_subtype_of(&value_type);
@@ -978,6 +981,10 @@ mod tests {
         );
         assert_eq!(
             ValueTypeStep::between(&ValueType::SignedDistance, &ValueType::Color),
+            Some(ValueTypeStep::Drawn)
+        );
+        assert_eq!(
+            ValueTypeStep::between(&ValueType::SignedDistance, &ValueType::Radiance),
             Some(ValueTypeStep::Drawn)
         );
     }

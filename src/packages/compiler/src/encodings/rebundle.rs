@@ -22,7 +22,7 @@ pub(super) fn rebundle_per_member(graph: &mut IrGraph) -> Result<()> {
             for (pin_index, pin) in node.input_pins().iter().enumerate() {
                 let pin_type = pin.pin_type();
                 let (Some(wanted @ SlotType::Bundle { .. }), Some(from)) =
-                    (pin_type.as_slot(), pin.from())
+                    (pin_type.as_data_slot(), pin.from())
                 else {
                     continue;
                 };
@@ -74,7 +74,7 @@ fn matched_paths(
 ) -> Result<Vec<MatchedLeafPath>> {
     let produced = output_spec(&graph.nodes, from)?.pin_type;
     produced
-        .as_slot()
+        .as_data_slot()
         .and_then(|produced| produced.matched_leaf_paths(wanted))
         .with_internal_context(|| format!("a {produced:?} plugged into a {wanted:?}"))
 }
@@ -129,7 +129,7 @@ fn rebuilt_bundle(
             bundle: produced,
             optional: produced_optional,
         }),
-    ) = (wanted, produced_type.as_slot())
+    ) = (wanted, produced_type.as_data_slot())
     else {
         return Err(internal_error!(
             "a {produced_type:?} plugged into a {wanted:?}"

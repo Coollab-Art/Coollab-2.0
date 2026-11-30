@@ -431,13 +431,14 @@ fn output_at(
         .ok_or_else(missing)?;
     let has_member = producer
         .pin_type()
-        .as_slot()
+        .as_data_slot()
         .is_some_and(|slot_type| slot_type.member_type(&path.member).is_some());
     if !path.member.is_root() && !has_member {
         return Err(missing());
     }
     for id in path.member.ids() {
-        let Some(SlotType::Bundle { bundle, .. }) = producer.pin_type().as_slot().cloned() else {
+        let Some(SlotType::Bundle { bundle, .. }) = producer.pin_type().as_data_slot().cloned()
+        else {
             return Err(internal_error!(
                 "'{path}' is a member of the output, yet '{id}' is read from no Bundle"
             ));
@@ -457,7 +458,7 @@ fn read_member(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let optional = producer
         .pin_type()
-        .as_slot()
+        .as_data_slot()
         .is_some_and(SlotType::is_optional);
     let mut read = HirBundleMember::with_optional(bundle, id, optional)?;
     read.bundle.connect(producer)?;

@@ -584,7 +584,7 @@ mod scenes_of_numbers {
     use runtime::operations::prelude::DataType;
     use runtime::operations::prelude::{DataFunction, OpIndex, Operand, Operation};
     use runtime::operations::{OpCall, OpConvert, OpForEachRow, RowArgument};
-    use scene_format::{Placing, SceneFormat};
+    use scene_format::{Loaded, SceneFormat};
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
         Accepts, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot, InputSlotContract,
@@ -703,8 +703,8 @@ mod scenes_of_numbers {
             Ok((interface, Vec::new()))
         }
 
-        fn placing(&self, _: &str) -> Result<Placing> {
-            Ok(Placing::Called)
+        fn load(&self, _: &str) -> Result<Loaded> {
+            Ok(Loaded::called(self.interface()?))
         }
 
         async fn build_graph(
@@ -2242,7 +2242,7 @@ mod bricks {
 {
     inputs: [{id: "radius", type: {kind: "Number"}, default: 0.5}],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: "SignedDistance"}],
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
 }
 ```
 
@@ -2261,7 +2261,7 @@ fn main(p: vec2f) -> f32 {
         {id: "thickness", type: {kind: "Number"}, default: 0.05},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: "SignedDistance"}],
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
 }
 ```
 
@@ -2395,5 +2395,181 @@ fn main(p: vec2f) -> f32 {
             shown: UiNodeIndex(1),
         };
         compile_against(&previewed, &brick_scenes()).unwrap();
+    }
+
+    const HALF_ID: SceneId = SceneId::from_raw(32);
+    const CURVE_ID: SceneId = SceneId::from_raw(33);
+    const WHITE_ID: SceneId = SceneId::from_raw(34);
+    const CHILD_ID: SceneId = SceneId::from_raw(35);
+
+    /// A constant Brick: a single number, which no pixel spreads.
+    const HALF: &str = r#"
+```json5
+{
+    outputs: [{id: "main", type: {kind: "Number"}}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return 0.5;
+}
+```
+"#;
+
+    /// A constant Brick of a colour.
+    const WHITE: &str = r#"
+```json5
+{
+    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
+}
+```
+
+```wgsl
+fn main() -> vec4f {
+    return vec4f(1.0);
+}
+```
+"#;
+
+    /// Reads a function of a position no function stands in for while unwired.
+    const CURVE: &str = r#"
+```json5
+{
+    inputs: [{id: "curve", type: {kind: "Number", parameters: [{id: "position", type: "Position2D"}]}}],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return curve(p);
+}
+```
+"#;
+
+    /// [`brick_scenes`], with [`HALF`], [`WHITE`] and [`CURVE`].
+    fn more_brick_scenes() -> Scenes {
+        let mut scenes = brick_scenes();
+        for (id, name, text) in [
+            (HALF_ID, "Half", HALF),
+            (WHITE_ID, "White", WHITE),
+            (CURVE_ID, "Curve", CURVE),
+        ] {
+            scenes.insert_keeping_compiles(Scene::from_source(
+                id,
+                name,
+                SceneHashes::of_whole_source(0),
+                BrickText {
+                    text: text.to_owned(),
+                },
+            ));
+        }
+        scenes
+    }
+
+    /// A constant Brick previewed alone fills the image.
+    #[test]
+    fn a_constant_brick_shown_alone_fills_the_image() {
+        let previewed = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![ui_node(WHITE_ID, "white")],
+                connections: vec![],
+            },
+            shown: UiNodeIndex(0),
+        };
+        compile_against(&previewed, &more_brick_scenes()).unwrap();
+    }
+
+    /// No shader computes a constant Brick where an ISF's number is read: the wire is the
+    /// user's to remove, as the canvas refuses it (`slots::plug`).
+    #[test]
+    fn a_constant_brick_into_an_input_of_data_is_refused() {
+        let previewed = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![ui_node(HALF_ID, "half"), ui_node(GENERATOR_ID, "generator")],
+                connections: vec![connection(0, "main", 1, "amount")],
+            },
+            shown: UiNodeIndex(1),
+        };
+        let error = compile_against(&previewed, &more_brick_scenes()).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User, "{error}");
+    }
+
+    /// A function input whose type no function stands in for, left unwired, is the user's to
+    /// wire: the error names it.
+    #[test]
+    fn an_unwired_function_input_no_function_stands_in_for_is_named() {
+        let previewed = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![ui_node(CURVE_ID, "curve")],
+                connections: vec![],
+            },
+            shown: UiNodeIndex(0),
+        };
+        let error = compile_against(&previewed, &more_brick_scenes()).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User, "{error}");
+        assert!(format!("{error:?}").contains("curve"), "{error:?}");
+    }
+
+    /// A Brick steps with what reads it: an update rate set on one is refused, not ignored.
+    #[test]
+    fn an_update_rate_on_a_brick_is_refused() {
+        let mut disk = ui_node(DISK_ID, "disk");
+        disk.update_rate = UpdateRate::Fixed {
+            rate: FrequencyValue(10.0),
+            max_ticks_per_frame: None,
+        };
+        let previewed = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![disk],
+                connections: vec![],
+            },
+            shown: UiNodeIndex(0),
+        };
+        let error = compile_against(&previewed, &more_brick_scenes()).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User, "{error}");
+    }
+
+    /// A shape wired into a graph scene's image Output - an image of any colour - is baked
+    /// drawn, as a colour: the graph placing the scene reads its colours.
+    #[test]
+    fn a_shape_into_an_image_output_reaches_the_caller_drawn() {
+        let output = OutputDeclaration {
+            id: SlotId::new("image").unwrap(),
+            label: "image".to_owned(),
+            slot_type: SlotType::RADIANCE_IMAGE,
+            archetype_part: None,
+        };
+        let child = UiGraph {
+            scene: CHILD_ID,
+            nodes: vec![
+                ui_node(DISK_ID, "disk"),
+                ui_node_of(UiNodeKind::Output(output), "image output"),
+            ],
+            connections: vec![connection(0, "main", 1, GRAPH_UI_NODE_PIN)],
+        };
+        let mut scenes = more_brick_scenes();
+        let child = crate::GraphScene::new(child, scenes.clone());
+        scenes.insert_keeping_compiles(Scene::from_source(
+            CHILD_ID,
+            "child",
+            SceneHashes::of_whole_source(0),
+            child,
+        ));
+        let previewed = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![ui_node(CHILD_ID, "child"), ui_node(POST_ID, "post")],
+                connections: vec![wire(0, 1, "input_image")],
+            },
+            shown: UiNodeIndex(1),
+        };
+        compile_against(&previewed, &scenes).unwrap();
     }
 }

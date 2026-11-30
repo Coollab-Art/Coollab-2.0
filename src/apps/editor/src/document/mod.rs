@@ -224,12 +224,11 @@ impl Document {
         packed.pack_pins().ok()
     }
 
-    /// What the project holds and nothing uses, for a cleanup.
+    /// What the project holds and nothing uses, for a cleanup. A default function a UiNode's
+    /// unwired input places is used, though no UiNode shows it.
     pub fn unused(&self) -> Unused {
-        let used_scenes: BTreeSet<SceneId> = self
-            .nodes()
-            .flat_map(|(_, node)| node.payload.entries())
-            .collect();
+        let used_scenes: BTreeSet<SceneId> = (self.entries.scenes)
+            .with_default_functions(self.nodes().flat_map(|(_, node)| node.payload.entries()));
         let mut unused = Unused {
             imported: Vec::new(),
             library: Vec::new(),
@@ -347,10 +346,22 @@ impl Document {
     /// `name`, or `name 2`, `name 3`... when a scene of the project already
     /// has it: what a scene brought into the project is named.
     pub fn unused_copy_name(&self, name: &str) -> String {
-        self.unused_scene_name(|number| match number {
-            1 => name.to_owned(),
-            _ => format!("{name} {number}"),
-        })
+        self.unused_copy_name_beside(name, &[])
+    }
+
+    /// [`Self::unused_copy_name`], also unlike each of `taken`: the names of the scenes one
+    /// change adds together.
+    pub fn unused_copy_name_beside(&self, name: &str, taken: &[String]) -> String {
+        (1..)
+            .map(|number| match number {
+                1 => name.to_owned(),
+                _ => format!("{name} {number}"),
+            })
+            .find(|candidate| {
+                !taken.contains(candidate)
+                    && self.scenes.values().all(|scene| scene.name() != candidate)
+            })
+            .unwrap_or_default() // An endless range always finds one.
     }
 
     /// The UiNodes placing any of `scenes` - or of the rules among them.

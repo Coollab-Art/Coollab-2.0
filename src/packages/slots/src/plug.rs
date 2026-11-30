@@ -1,7 +1,7 @@
 use crate::{
-    AlphaRemoval, ConvertedInto, Domain, Feeding, Form, InputSlotContract, LeafType, Offer,
-    OptionId, OutputSlotContract, RadianceToColor, SlotType, ValueType, ValueTypeStep, WireReading,
-    refused_wire_into_value_only,
+    AlphaRemoval, Carrier, ConvertedInto, Domain, Feeding, Form, InputSlotContract, LeafType,
+    Offer, OptionId, OutputSlotContract, RadianceToColor, SlotType, ValueType, ValueTypeStep,
+    WireReading, refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
 use utils::{Error, user_error};
@@ -27,13 +27,17 @@ pub enum Refusal {
     /// No conversion bridges the types: the operations that could, possibly
     /// none.
     Types(Vec<QuickFix>),
+    /// A single value computed by code ([`Carrier::Code`]: a Brick of no parameter) into an
+    /// input of data, where no shader computes it.
+    // TODO(Functions) a function lifted into a value plugs (step 3d of the functions plan).
+    SingleValueOfCode,
 }
 
 impl Refusal {
     /// What could be inserted to bridge it.
     pub fn fixes(&self) -> &[QuickFix] {
         match self {
-            Refusal::NoWire => &[],
+            Refusal::NoWire | Refusal::SingleValueOfCode => &[],
             Refusal::Types(fixes) => fixes,
         }
     }
@@ -71,6 +75,8 @@ pub struct PlugEnd<'a> {
     pub slot_type: &'a SlotType,
     pub domain: Option<&'a Domain>,
     pub options: &'a [OptionId],
+    /// What its values travel as: what an output gives, what an input takes.
+    pub carrier: Carrier,
 }
 
 /// The end a wire goes into: what it declares of the values it takes, how
@@ -86,12 +92,13 @@ pub struct PlugTo<'a> {
 }
 
 impl<'a> PlugEnd<'a> {
-    /// No domain, no option.
+    /// No domain, no option, carrying data.
     pub fn new(slot_type: &'a SlotType) -> Self {
         Self {
             slot_type,
             domain: None,
             options: &[],
+            carrier: Carrier::Data,
         }
     }
 
@@ -105,6 +112,7 @@ impl<'a> PlugEnd<'a> {
             slot_type,
             domain: leaf.domain.as_ref(),
             options: &leaf.options,
+            carrier: leaf.carrier,
         }
     }
 }
@@ -140,6 +148,7 @@ impl<'a> PlugTo<'a> {
                 slot_type,
                 domain: leaf.domain.as_ref(),
                 options: &leaf.options,
+                carrier: leaf.carrier,
             },
             alpha_removal: leaf.accepts.alpha_removal(),
             radiance_to_color: leaf.accepts.radiance_to_color(),
@@ -173,6 +182,11 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     else {
         return plug_as_is(from.slot_type, to.end.slot_type);
     };
+    if (from.carrier, to.end.carrier) == (Carrier::Code, Carrier::Data)
+        && *from_type.form() == Form::Value
+    {
+        return Plug::Refused(Refusal::SingleValueOfCode);
+    }
     // An Enum only plugs into one that has every option it can send.
     if *from_type.value_type() == ValueType::Enum
         && *to_type.value_type() == ValueType::Enum
@@ -227,6 +241,14 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
 pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refusal) -> Error {
     let fixes = match refusal {
         Refusal::NoWire => return refused_wire_into_value_only(input),
+        Refusal::SingleValueOfCode => {
+            return user_error!(
+                "a {from} computed by code does not plug into '{input}', which takes a {to} stored as data"
+            )
+            .fix(format!(
+                "wire it into the input of a Brick, whose code calls it, or set the value of '{input}' in the Inspector"
+            ));
+        }
         Refusal::Types(fixes) => fixes,
     };
     let refused = user_error!("a {from} does not plug into '{input}', which takes a {to}");
@@ -555,6 +577,30 @@ mod tests {
                 Plug::Refused(Refusal::Types(vec![]))
             );
         }
+    }
+
+    /// A single colour computed by code (a constant Brick) plugs into an input of code, which
+    /// calls it, not into one of data, where no shader computes it; a function of a position
+    /// does, baked into an image.
+    #[test]
+    fn a_single_value_of_code_plugs_only_into_code() {
+        let color = single(ValueType::Color);
+        let of = |slot_type, carrier| PlugEnd {
+            carrier,
+            ..PlugEnd::new(slot_type)
+        };
+        let into = |slot_type, carrier| PlugTo {
+            end: of(slot_type, carrier),
+            ..PlugTo::new(slot_type)
+        };
+        assert_eq!(
+            plug(of(&color, Carrier::Code), into(&color, Carrier::Data)),
+            Plug::Refused(Refusal::SingleValueOfCode)
+        );
+        allowed(plug(of(&color, Carrier::Code), into(&color, Carrier::Code)));
+        allowed(plug(of(&color, Carrier::Data), into(&color, Carrier::Code)));
+        let image = SlotType::image(ValueType::Color);
+        allowed(plug(of(&image, Carrier::Code), into(&image, Carrier::Data)));
     }
 
     #[test]

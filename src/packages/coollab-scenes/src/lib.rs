@@ -32,7 +32,7 @@ use slots::Interface;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use utils::{Error, OptionExt, Result, ResultExt, internal_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// The entries of the libraries' folders - the ones we ship, and the user's -
 /// and the built-in scenes, as one flat list sorted by path. Hot-reloaded by
@@ -537,9 +537,21 @@ impl SceneLibrary {
     }
 
     /// The entry shown at the library path `path` ([`LibraryEntryId::library_path`]): the
-    /// user's, where it shadows a shipped one. `None` when none is there.
-    pub fn find_by_library_path(&self, path: &str) -> Option<&LibraryEntry> {
-        (self.entries.iter()).find(|entry| entry.id.library_path() == Some(path))
+    /// user's, where it shadows a shipped one. `None` when none is there; a user error naming
+    /// both files when two of different extensions are (`Shapes/Disk.clbbrick` and
+    /// `Shapes/Disk.fs`), which a library path cannot tell apart.
+    pub fn find_by_library_path(&self, path: &str) -> Result<Option<&LibraryEntry>> {
+        let mut found = (self.entries.iter()).filter(|entry| entry.id.library_path() == Some(path));
+        let first = found.next();
+        if let (Some(first), Some(second)) = (first, found.next()) {
+            return Err(user_error!(
+                "two library files are at '{path}': '{}' and '{}'",
+                first.id,
+                second.id
+            )
+            .fix("rename one of them: what names a library file leaves its extension out"));
+        }
+        Ok(first)
     }
 }
 
@@ -585,6 +597,31 @@ void main() { gl_FragColor = vec4(0.0); }
 
     fn library() -> SceneLibrary {
         SceneLibrary::new("nodes").unwrap()
+    }
+
+    /// A library path leaves the extension out, so two files differing only by theirs are
+    /// refused where one is looked up by it.
+    #[test]
+    fn two_files_at_one_library_path_are_refused() {
+        let mut lib = library();
+        let brick = r#"
+```json5
+{outputs: [{id: "main", type: {kind: "Number"}}]}
+```
+
+```wgsl
+fn main() -> f32 { return 1.0; }
+```
+"#;
+        lib.add_or_replace_entry(
+            LibraryEntry::of_brick(&entry_id("Shapes/Disk.clbbrick"), brick)
+                .unwrap()
+                .0,
+        );
+        assert!(lib.find_by_library_path("Shapes/Disk").unwrap().is_some());
+        lib.add_or_replace_isf(&entry_id("Shapes/Disk.fs"), GENERATOR_ISF.into())
+            .unwrap();
+        assert!(lib.find_by_library_path("Shapes/Disk").is_err());
     }
 
     /// An entry's inputs *are* the slots its format declares, so an input the

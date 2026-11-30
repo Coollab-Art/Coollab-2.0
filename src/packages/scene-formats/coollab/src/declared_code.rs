@@ -29,13 +29,19 @@ pub(crate) fn read_declared_code<Declaration: DeserializeOwned>(
     })
 }
 
-impl<Declaration> DeclaredCode<Declaration> {
+/// A declaration listing its entry's `categories` and `keywords`.
+pub(crate) trait DeclaresMetadata {
+    fn categories(&self) -> &[String];
+    fn keywords(&self) -> &[String];
+}
+
+impl<Declaration: DeclaresMetadata> DeclaredCode<Declaration> {
     /// Its entry's metadata: the `categories` and `keywords` its declaration lists, its
     /// description.
-    pub fn metadata(&self, categories: &[String], keywords: &[String]) -> EntryMetadata {
+    pub fn metadata(&self) -> EntryMetadata {
         EntryMetadata {
-            categories: categories.iter().cloned().collect(),
-            keywords: keywords.iter().cloned().collect(),
+            categories: self.declaration.categories().iter().cloned().collect(),
+            keywords: self.declaration.keywords().iter().cloned().collect(),
             description: self.description.clone(),
         }
     }

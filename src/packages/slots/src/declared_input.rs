@@ -306,9 +306,9 @@ impl DeclaredInput {
             || !is_default_editing(&self.editing)
         {
             return Err(user_error!(
-                "a function declares a default, an identity, a domain, options or how it is edited"
+                "an image or function input declares a default value, an identity, a domain, options or how it is edited"
             )
-            .fix("remove them: a function is wired in, never typed"));
+            .fix("remove them: an image or a function is wired in, never typed"));
         }
         // TODO(Particles) an image accepted in every storage a sampled texture holds in its
         // declared space and alpha, rather than converted into 32-bit floats.

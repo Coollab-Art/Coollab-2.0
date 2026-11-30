@@ -3,15 +3,17 @@
 //! do, and is built by lowering its UiGraph (`ui_graph::build_scene_graph`).
 //! See `266-Graph Scenes.md`.
 
-use crate::ui_graph::{UiGraph, UiNodeIndex, at_node, build_scene_graph, upstream_of};
+use crate::ui_graph::{
+    UiConnection, UiGraph, UiNodeIndex, at_node, build_scene_graph, interface_of, upstream_of,
+};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownValueType, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use scene_format::{Placing, SceneFormat, Scenes};
+use scene_format::{Loaded, SceneFormat, Scenes};
 use slots::{
-    InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, SlotId, SlotPath,
-    SlotType, ValueType,
+    Carrier, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
+    OutputSlotContract, SlotId, SlotPath, SlotType, ValueType,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -46,8 +48,8 @@ impl SceneFormat for GraphScene {
         Ok((self.interface.clone()?, Vec::new()))
     }
 
-    fn placing(&self, _: &str) -> Result<Placing> {
-        Ok(Placing::Called)
+    fn load(&self, _: &str) -> Result<Loaded> {
+        Ok(Loaded::called(self.interface()?))
     }
 
     async fn build_graph(
@@ -248,7 +250,8 @@ pub fn sort_in_interface_order<T>(items: &mut [T], key_of: impl Fn(&T) -> (Cow<'
 /// reads, sorted by id: those of each UiNode they depend on, and of
 /// themselves - a Time, Date or Render Size
 /// Input reading one, a placed scene's role inputs no wire overrides, the
-/// render size where an image input of one is plugged transparent, the
+/// render size where an image input of one is plugged transparent, or where a
+/// function is wired into data and baked into an image, the
 /// parts of the clock a UiNode at a rate of its own steps by
 /// (`UpdateRate::clock_roles`). Its graph declares them
 /// before lowering any UiNode, in this order, so the parameters its calls
@@ -271,7 +274,33 @@ pub(crate) fn inherited_roles(
         .iter()
         .map(|wire| (wire.to, &wire.to_input))
         .collect();
-    for index in upstream_of(ui_graph, wanted)? {
+    let upstream = upstream_of(ui_graph, wanted)?;
+    // A function wired into data is baked into an image of the render size (`HirBake`).
+    let is_baked = |wire: &UiConnection| {
+        let (Some(from), Some(to)) = (
+            ui_graph.nodes.get(wire.from.0),
+            ui_graph.nodes.get(wire.to.0),
+        ) else {
+            return false;
+        };
+        let (Ok(from), Ok(to)) = (
+            interface_of(&from.kind, scenes),
+            interface_of(&to.kind, scenes),
+        ) else {
+            return false;
+        };
+        let carrier_of_output = (from.output_contract_at(&wire.from_output))
+            .and_then(OutputSlotContract::leaf)
+            .map(|leaf| leaf.carrier);
+        let carrier_of_input = (to.input_contract_at(&wire.to_input))
+            .and_then(InputSlotContract::leaf)
+            .map(|leaf| leaf.carrier);
+        carrier_of_output == Some(Carrier::Code) && carrier_of_input != Some(Carrier::Code)
+    };
+    if (ui_graph.connections.iter()).any(|wire| upstream.contains(&wire.to) && is_baked(wire)) {
+        add(InheritedRole::render_size());
+    }
+    for index in upstream {
         let Some(node) = ui_graph.nodes.get(index.0) else {
             continue;
         };

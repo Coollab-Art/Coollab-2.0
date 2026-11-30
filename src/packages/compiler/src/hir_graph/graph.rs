@@ -3,7 +3,7 @@ use crate::hir_graph::{AddressedOutputs, ErasedHirNode, ErasedOutputs, HirNode, 
 use crate::ir::{HirConstantDyn, HirParameterDyn, HirStoredReadDyn, IrGraph};
 use crate::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
-    OutputPinSpec, OutputPins, PinType, StaticPinKind, TypedAtConstruction, baked_value_type,
+    OutputPinSpec, OutputPins, PinType, StaticPinKind, TypedAtConstruction,
 };
 use crate::roles::{RoleProducers, connect_role_inputs, role_input};
 use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};
@@ -84,7 +84,8 @@ impl HirGraph {
     /// Its pins playing an inherited role, left unplugged, are forwarded: the
     /// graph's caller fills them. Plug one before adding the HirNode to override
     /// it. A ValueFunction wired into one of its pins of data is baked into the image the pin
-    /// reads ([`Self::bake_functions_read_as_data`]).
+    /// reads ([`Self::bake_functions_read_as_data`]) - so connect its pins before adding it, as
+    /// authoring always does: a pin connected after is never baked.
     pub fn add_node<N>(&mut self, mut node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
     where
         N: TypedHirNode + Clone + 'static,
@@ -342,8 +343,8 @@ impl HirGraph {
     /// Plugs each pin of data of `node` wired to a ValueFunction with a bake of it: stored data
     /// is required there - an ISF's image input fed a shape - so the function is evaluated at
     /// each pixel of an image of the render size, read as the pin reads images
-    /// (`HirBake::reading`: a shape drawn where a colour is read). `PinType::connects_into` lets
-    /// a ValueFunction into an image for that.
+    /// (`HirBake::read_by`: a shape drawn). `PinType::connects_into` lets a ValueFunction into an
+    /// image for that.
     fn bake_functions_read_as_data(&mut self, node: &mut dyn InputPinGroup) {
         for pin in node.input_pins_mut() {
             // Only an image is baked from a ValueFunction (`PinType::connects_into`).
@@ -359,21 +360,12 @@ impl HirGraph {
             else {
                 continue;
             };
-            let baked = (baked_value_type(&function, &read))
-                .with_internal_context(|| {
-                    format!(
-                        "'{}' reads a {}, which it reads no image of",
-                        pin.name(),
-                        function.pin_type()
-                    )
-                })
-                .and_then(|value_type| HirBake::reading(&function, value_type))
-                .and_then(|mut bake| {
-                    bake.function
-                        .connect(OutputPin::new_typed(from, function.pin_type()))?;
-                    let baked = self.add_node(bake);
-                    pin.connect(baked)
-                });
+            let baked = HirBake::read_by(&function, &read).and_then(|mut bake| {
+                bake.function
+                    .connect(OutputPin::new_typed(from, function.pin_type()))?;
+                let baked = self.add_node(bake);
+                pin.connect(baked)
+            });
             if let Err(error) = baked {
                 self.keep_adding_error(
                     error.context(format!("baking what '{}' reads", pin.name())),

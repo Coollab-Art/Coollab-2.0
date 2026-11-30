@@ -88,7 +88,7 @@ fn followed_encoding_at(
             };
             let value_type = spec
                 .pin_type
-                .as_slot()
+                .as_data_slot()
                 .and_then(|slot_type| slot_type.member_type(path))
                 .and_then(|member| member.as_leaf().map(|leaf| *leaf.value_type()));
             resolve_produced(
@@ -180,7 +180,7 @@ fn path_in_producer(
     path: &MemberPath,
 ) -> Result<Option<MemberPath>> {
     let produced = output_spec(&graph.nodes, from)?.pin_type;
-    let (Some(produced), Some(wanted)) = (produced.as_slot(), wanted.as_slot()) else {
+    let (Some(produced), Some(wanted)) = (produced.as_data_slot(), wanted.as_data_slot()) else {
         return Ok(path.is_root().then(MemberPath::root));
     };
     Ok(produced

@@ -34,7 +34,7 @@ impl HirForEachColumn {
         body: impl ErasedHirNode + 'static,
     ) -> Result<Self> {
         let table_type = table.pin_type();
-        let Some(SlotType::Bundle { bundle, .. }) = table_type.as_slot() else {
+        let Some(SlotType::Bundle { bundle, .. }) = table_type.as_data_slot() else {
             return Err(internal_error!(
                 "a {table_type} has no columns to run a node on"
             ));
@@ -53,7 +53,7 @@ impl HirForEachColumn {
         };
         let made = output
             .pin_type
-            .as_slot()
+            .as_data_slot()
             .cloned()
             .with_internal_context(|| {
                 format!("a node run per column gives a {}", output.pin_type)
@@ -137,7 +137,8 @@ mod tests {
             .add_node(HirAudioInput::new(&channels, Duration::from_millis(100), None).unwrap());
         let spectra = HirForEachColumn::new(capture, HirFft::new(16)).unwrap();
         let spectra = graph.add_node(spectra).unwrap();
-        let Some(SlotType::Bundle { bundle, .. }) = spectra.pin_type().as_slot().cloned() else {
+        let Some(SlotType::Bundle { bundle, .. }) = spectra.pin_type().as_data_slot().cloned()
+        else {
             panic!("per-column work gathers into a Bundle");
         };
         let roles: Vec<_> = bundle

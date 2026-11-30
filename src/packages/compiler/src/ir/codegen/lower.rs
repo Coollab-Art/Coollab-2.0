@@ -946,7 +946,7 @@ impl Lower for HirBundleMember {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let parts = codegen.resolve_input_parts(&self.bundle)?;
-        let Some(SlotType::Bundle { bundle, .. }) = self.bundle.pin_type().as_slot().cloned()
+        let Some(SlotType::Bundle { bundle, .. }) = self.bundle.pin_type().as_data_slot().cloned()
         else {
             return Err(internal_error!(
                 "a Bundle member is read out of a {}",

@@ -1,5 +1,5 @@
 use crate::command::commands::graph::{add_node, require_place_at};
-use crate::command::commands::{Placing, SceneToRun, add_copy, copy_default_functions};
+use crate::command::commands::{Placing, SceneToRun, add_copy};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -90,11 +90,10 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
     let id = match content {
         ImportedContent::Copied { path, source } => {
             let version = NewVersion::of_file(path, source, metadata);
-            let (id, edits) = ctx.document.add_edits(&name, version)?;
+            let (id, edits) = ctx.document.add_edits(&name, version, ctx.library)?;
             for edit in edits {
                 ctx.apply(edit)?;
             }
-            copy_default_functions(ctx, id)?;
             id
         }
         ImportedContent::Placed { asset: (id, asset) } => {

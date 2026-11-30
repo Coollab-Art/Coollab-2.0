@@ -8,7 +8,7 @@ use crate::parse_isf;
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use runtime::operations::image_file_extensions;
-use scene_format::{EntryMetadata, FileFormat, FileOnDisk, Placing, ReadBy, SceneFormat};
+use scene_format::{EntryMetadata, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
@@ -163,8 +163,8 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         Ok((interface_of(&isf, &stages.variables_read)?.0, isf.warnings))
     }
 
-    fn placing(&self, _: &str) -> Result<Placing> {
-        Ok(Placing::Called)
+    fn load(&self, _: &str) -> Result<Loaded> {
+        Ok(Loaded::called(self.interface()?))
     }
 
     /// `scene_name` labels its passes. Its `PERSISTENT` buffers' states are

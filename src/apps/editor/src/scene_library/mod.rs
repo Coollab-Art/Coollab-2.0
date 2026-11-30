@@ -426,22 +426,15 @@ void main() { gl_FragColor = vec4(1.0); }
     fn placed_in_a_project(library: &SceneLibrary) -> (Document, Vec<(LibraryEntryId, SceneId)>) {
         let mut document = Document::new();
         let mut placed = Vec::new();
-        let copy = |document: &mut Document, entry: &LibraryEntry| {
+        for entry in library.entries() {
             let version = NewVersion::of_entry(entry);
             let (id, edits) = document
-                .add_edits(entry.id.display_name(), version)
+                .add_edits(entry.id.display_name(), version, library)
                 .unwrap();
             for edit in edits {
-                edit.apply(document).unwrap();
+                edit.apply(&mut document).unwrap();
             }
-            id
-        };
-        for entry in library.entries() {
-            placed.push((entry.id.clone(), copy(&mut document, entry)));
-            let interface = entry.interface().clone();
-            for default in document.default_functions_to_copy(&interface, library) {
-                copy(&mut document, default);
-            }
+            placed.push((entry.id.clone(), id));
         }
         (document, placed)
     }

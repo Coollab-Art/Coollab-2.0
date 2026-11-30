@@ -162,7 +162,7 @@ fn gathered_column(output: &OutputPinSpec, role: Option<slots::Role>) -> Result<
     let id = SlotId::new(&output.name)?;
     let slot_type = output
         .pin_type
-        .as_slot()
+        .as_data_slot()
         .with_internal_context(|| format!("the call's output '{id}' is a {}", output.pin_type))?;
     let column = slot_type.gathered_into_column(&id)?;
     let encoding = column.column_encoding().with_context(|| {

@@ -6,7 +6,7 @@
 //! placement calls - once per [`BoundSlots`]: the types its generic inputs
 //! are bound to, the scenes picked for its function slots - or, a scene of
 //! ValueFunctions, its graph inlined into each graph placing it
-//! ([`Placing`]). A format - an
+//! ([`Linkage`]). A format - an
 //! ISF, an image file, a HirNode built in, Coollab's own graph - is
 //! the implementation detail behind a scene, which the user sees as a black
 //! box with inputs and outputs. A format hands out its scene's graph;
@@ -19,7 +19,7 @@
 mod compilable;
 mod metadata;
 
-pub use compilable::{Placed, Scene, SceneHashes, Scenes};
+pub use compilable::{Scene, SceneHashes, Scenes};
 pub use metadata::{
     EntryMetadata, SIDECAR_EXTENSION, entry_of_sidecar, metadata_of_file, read_sidecar_of,
     sidecar_path_of,
@@ -50,11 +50,9 @@ pub trait SceneFormat: Sized + std::fmt::Debug {
     /// to show.
     fn interface(&self) -> Result<(Interface, Vec<Error>)>;
 
-    /// How a scene of it is placed in a graph: called, compiled on its own from
-    /// [`Self::build_graph`]; or inlined, its graph built now and copied into each graph placing
-    /// it - a scene of ValueFunctions, which never cross a compilation unit. `scene_name` labels
-    /// what it builds.
-    fn placing(&self, scene_name: &str) -> Result<Placing>;
+    /// Its [`Self::interface`] and its [`Linkage`], from one read of it: what a [`Scene`] is made
+    /// of. `scene_name` labels what it builds.
+    fn load(&self, scene_name: &str) -> Result<Loaded>;
 
     /// `self` as a graph of its own, which the compiler compiles to an
     /// executable whose entry takes and returns what [`Self::interface`] says, its
@@ -75,19 +73,39 @@ pub trait SceneFormat: Sized + std::fmt::Debug {
     ) -> impl Future<Output = Result<(HirGraph, Vec<Error>)>> + Send;
 }
 
-/// How a scene is placed in a graph ([`SceneFormat::placing`]): decided by its format, for now.
+/// A scene read by its format ([`SceneFormat::load`]).
+#[derive(Debug)]
+pub struct Loaded {
+    pub interface: Interface,
+    /// What loaded differently from what the source asked for, for the app to show.
+    pub warnings: Vec<Error>,
+    pub linkage: Linkage,
+}
+
+impl Loaded {
+    /// A scene called, of the interface and warnings [`SceneFormat::interface`] gives.
+    pub fn called((interface, warnings): (Interface, Vec<Error>)) -> Self {
+        Self {
+            interface,
+            warnings,
+            linkage: Linkage::Called(()),
+        }
+    }
+}
+
+/// How a scene is linked into the graphs placing it: called, compiled on its own from
+/// [`SceneFormat::build_graph`]; or inlined, its graph built when it is loaded and copied into
+/// each graph placing it - a scene of ValueFunctions, which never cross a compilation unit.
+/// Decided by its format, for now. A format says which, a [`Scene`] holds the compiles or the
+/// graph, and placing one gives the call or the copy.
 // TODO(Functions) decided by the scene's content: inlined where it is a graph of ValueFunctions
 // (step 11 of the functions plan).
-#[derive(Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "returned to be matched at once, never stored"
-)]
-pub enum Placing {
-    Called,
+#[derive(Debug, Clone)]
+pub enum Linkage<Call = (), Graph = HirGraph> {
+    Called(Call),
     /// Its graph, a HirNode of its own, which expanding the graph placing it flattens into it:
     /// the ValueFunctions at its outputs splice into their consumers.
-    Inlined(HirGraph),
+    Inlined(Graph),
 }
 
 /// A format whose entries are files: what a library reads and watches, and a

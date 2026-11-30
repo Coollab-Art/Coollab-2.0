@@ -54,7 +54,7 @@ impl PinType {
     /// its consumer calls as a constant function. A ValueFunction into one it reaches
     /// (`function_reaches`: a supertype, or a shape drawn as a colour), converted in the shader
     /// composing them; and into an image, which the graph holding the reader bakes it into
-    /// (`HirGraph::add_node`), never into other data.
+    /// (`HirGraph::add_node`, [`baked_value_type`]), never into other data.
     pub fn connects_into(&self, expected: &PinType) -> bool {
         match (self, expected) {
             (PinType::Data(produced), PinType::Data(expected)) => {
@@ -111,8 +111,9 @@ impl PinType {
         }
     }
 
-    /// `None` for a ValueFunction, plumbing and any image (`DataType::as_slot`).
-    pub fn as_slot(&self) -> Option<&SlotType> {
+    /// `None` for a ValueFunction, plumbing and any image (`DataType::as_slot`); see
+    /// [`Self::slot_type`] for what a ValueFunction computes.
+    pub fn as_data_slot(&self) -> Option<&SlotType> {
         self.as_data().and_then(DataType::as_slot)
     }
 
@@ -183,27 +184,42 @@ fn is_drawn(produced: &LeafType, expected: &LeafType) -> bool {
 }
 
 /// The ValueType of the image a pin of `data_type` reads a ValueFunction of `function` baked
-/// into: the function's own, for a pin reading images of it or of any ValueType, or a colour for
-/// a shape drawn into a pin reading colours. `None` where it is baked into nothing: a function of
-/// anything but one position, a pin of images of another ValueType or of other data.
+/// into ([`HirBake::read_by`]): the function's own, for a pin reading images of it or of any
+/// ValueType, or a colour for a shape, drawn, into a pin reading colours or any image - a shape
+/// stored in an image could only be drawn per texel. A constant function fills the image. `None`
+/// where it is baked into nothing: a function of anything but one position, a pin of images of
+/// another ValueType or of other data.
 pub(crate) fn baked_value_type(
     function: &ValueFunctionType,
     data_type: &DataType,
 ) -> Option<ValueType> {
-    let computed = function.leaf_type();
+    let computed = match function.form {
+        Form::Value => ValueFunctionType {
+            encoding: function.encoding,
+            form: Form::IMAGE,
+        }
+        .leaf_type(),
+        Form::Function { .. } | Form::List => function.leaf_type(),
+    };
     if !computed.is_image() {
         return None;
     }
+    let shown = if is_drawn(&computed, &LeafType::of(ValueType::Color, Form::IMAGE)) {
+        ValueType::Color
+    } else {
+        *computed.value_type()
+    };
     match data_type {
-        DataType::AnyImage { .. } => Some(*computed.value_type()),
+        DataType::AnyImage { .. } => Some(shown),
         DataType::Slot(_) | DataType::Plumbing { .. } => {
             let image = image_leaf_type(data_type)?;
             let baked = if computed.value_type() == image.value_type() {
                 computed.is_subtype_of(image)
             } else {
-                is_drawn(&computed, image)
+                // Drawn, or a colour of a narrower ValueType, which its encoding tells.
+                shown.is_color() && shown.is_subtype_of(image.value_type())
             };
-            baked.then_some(*image.value_type())
+            baked.then_some(shown)
         }
     }
 }
@@ -1032,6 +1048,38 @@ mod tests {
         assert!(!function(distance, Form::Value).connects_into(&function(color, Form::Value)));
     }
 
+    /// A shape, or any image, is baked into what an image reader takes: drawn as a colour, into
+    /// a reader of colours, of light, or of any image - a stored shape nothing could read; a
+    /// constant function filling the image.
+    #[test]
+    fn a_bake_s_value_type_is_what_its_reader_reads() {
+        use slots::{AlphaEncoding, Encoding, FloatWidth};
+        let function = |encoding, form| ValueFunctionType { encoding, form };
+        let shape = function(Encoding::SignedDistance(FloatWidth::F32), Form::IMAGE);
+        for reader in [
+            DataType::COLOR_IMAGE,
+            DataType::RADIANCE_IMAGE,
+            DataType::ANY_IMAGE,
+        ] {
+            assert_eq!(
+                baked_value_type(&shape, &reader),
+                Some(ValueType::Color),
+                "{reader}"
+            );
+        }
+        let numbers = function(Encoding::Number(FloatWidth::F32), Form::IMAGE);
+        assert_eq!(baked_value_type(&numbers, &DataType::COLOR_IMAGE), None);
+        assert_eq!(baked_value_type(&numbers, &DataType::NUMBER), None);
+        let red = function(
+            Encoding::linear_float_color(AlphaEncoding::Premultiplied),
+            Form::Value,
+        );
+        assert_eq!(
+            baked_value_type(&red, &DataType::ANY_IMAGE),
+            Some(ValueType::Color)
+        );
+    }
+
     /// A ValueFunction input taking a single value is edited as one, from its leaf's default; one
     /// taking a function of a position has nothing to edit.
     #[test]
@@ -1218,7 +1266,7 @@ impl OutputPinSpec {
     /// Each of its parts of a ValueType with an encoding choice that declares
     /// nothing yet produced as `produces` says of its type.
     pub fn with_part_produces(mut self, produces: impl Fn(&LeafType) -> Produces) -> Self {
-        let Some(slot_type) = self.pin_type.as_slot() else {
+        let Some(slot_type) = self.pin_type.as_data_slot() else {
             return self;
         };
         for (path, part) in slot_type.leaves() {

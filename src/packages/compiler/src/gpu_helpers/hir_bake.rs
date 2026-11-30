@@ -1,5 +1,5 @@
 use super::function_shader::{
-    FunctionShader, UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformValue, read_as,
+    FunctionShader, UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformValue, encoding_read_as,
 };
 use super::{HirFullscreenPass, HirInitialColorAttachment, TextureReads, UniformFields};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
@@ -10,8 +10,8 @@ use crate::wgsl_composer::ComposedShader;
 use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::texture_format_of;
 use slots::prelude::ColorValue;
-use slots::{Encoding, InheritedRole, Role, SlotType, ValueType};
-use utils::{Result, unsupported_error};
+use slots::{Encoding, Form, InheritedRole, Role, SlotType, ValueType};
+use utils::{OptionExt, Result, unsupported_error};
 
 /// The uniform fields holding the image's size, in pixels.
 const WIDTH_FIELD: &str = "width_in_pixels";
@@ -20,8 +20,8 @@ const HEIGHT_FIELD: &str = "height_in_pixels";
 /// A ValueFunction of a `Position2D` made data: evaluated at the centre of each pixel of an image
 /// of the render size, in the frame `HirParticleSprites` draws in - `y` from -1 at the bottom to
 /// 1 at the top, `x` as far as the aspect ratio takes it - in the encoding of its type, which what
-/// it computes is converted to. A single value wired in fills the image. See
-/// `307-ValueFunctions in the Compiler.md`.
+/// it computes is converted to. A single value or a constant function wired in fills the image.
+/// See `307-ValueFunctions in the Compiler.md`.
 // TODO(Compiler) the region and the resolution from the consumer's bounds and resolution source,
 // a format per ValueType.
 #[derive(Debug, Clone, HirNode)]
@@ -35,8 +35,16 @@ pub struct HirBake {
 }
 
 impl HirBake {
-    /// Errors unless `function_type` is a function of one `Position2D`.
+    /// Errors unless `function_type` is a function of one `Position2D`, or a constant one, which
+    /// fills the image.
     pub fn new(function_type: ValueFunctionType) -> Result<Self> {
+        let function_type = match function_type.form {
+            Form::Value => ValueFunctionType {
+                form: Form::IMAGE,
+                ..function_type
+            },
+            Form::Function { .. } | Form::List => function_type,
+        };
         if !function_type.leaf_type().is_image() {
             return Err(unsupported_error!(
                 "baking a {}, a function of no single position",
@@ -55,13 +63,26 @@ impl HirBake {
         })
     }
 
+    /// The bake of a ValueFunction of `function` into the image a pin of `reader` reads, of the
+    /// ValueType `baked_value_type` decides: a shape drawn, as a colour. An internal error where
+    /// it is baked into none, which `PinType::connects_into` refuses.
+    pub fn read_by(function: &ValueFunctionType, reader: &DataType) -> Result<Self> {
+        let value_type = baked_value_type(function, reader).with_internal_context(|| {
+            format!(
+                "a {reader} reads images, which a {} bakes into none",
+                function.pin_type()
+            )
+        })?;
+        Self::reading(function, value_type)
+    }
+
     /// A bake of what a ValueFunction of `function` gives read as images of `value_type`: in its
     /// own encoding when it computes that ValueType, else as the step between the two gives it
-    /// (`function_shader::read_as`: a shape drawn as a colour). Errs as [`Self::new`] does, and
-    /// on a ValueType no shader reads it as.
-    pub fn reading(function: &ValueFunctionType, value_type: ValueType) -> Result<Self> {
+    /// (`function_shader::encoding_read_as`: a shape drawn as a colour). Errs as [`Self::new`]
+    /// does, and on a ValueType no shader reads it as.
+    fn reading(function: &ValueFunctionType, value_type: ValueType) -> Result<Self> {
         Self::new(ValueFunctionType {
-            encoding: read_as(&function.encoding, value_type)?,
+            encoding: encoding_read_as(&function.encoding, value_type)?,
             form: function.form.clone(),
         })
     }
@@ -282,7 +303,7 @@ mod tests {
             graph.add_node(bake)
         };
         assert_eq!(
-            baked.pin_type().as_slot(),
+            baked.pin_type().as_data_slot(),
             Some(&SlotType::image(ValueType::Number))
         );
         graph.set_output(baked);
@@ -373,14 +394,22 @@ mod tests {
     }
 
     #[test]
-    fn a_root_function_of_no_position_is_refused() {
+    fn a_constant_function_at_the_root_fills_the_image() {
         let mut graph = HirGraph::new();
-        let half = graph.add_node(
-            HirValueFunction::new("fn main() -> f32 { return 0.5; }", "main", number(), vec![])
-                .unwrap(),
+        let red = graph.add_node(
+            HirValueFunction::new(
+                "fn main() -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
+                "main",
+                ValueFunctionType {
+                    encoding: COLOR,
+                    form: Form::Value,
+                },
+                vec![],
+            )
+            .unwrap(),
         );
-        graph.set_output(half);
-        assert!(compile_root_blocking(Box::new(graph)).is_err());
+        graph.set_output(red);
+        compiles(graph);
     }
 
     #[test]

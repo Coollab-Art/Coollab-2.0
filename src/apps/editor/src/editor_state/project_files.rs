@@ -202,7 +202,7 @@ impl EditorState {
             let mut changes = ParticleChanges::default();
             let applied = self
                 .document
-                .update_edits(scene, version)
+                .update_edits(scene, version, &self.scene_library)
                 .and_then(|edits| {
                     for edit in &edits {
                         self.document.note_particle_change(edit, &mut changes);

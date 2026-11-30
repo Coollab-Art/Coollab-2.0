@@ -62,7 +62,7 @@ impl BufferLengthSlot {
     /// length. Errs for a `like` that is no buffer.
     pub fn like(like: OutputPin<TypedAtConstruction>) -> Result<Self> {
         let like_type = like.pin_type();
-        if (like_type.as_slot())
+        if (like_type.as_data_slot())
             .and_then(|slot_type| slot_type.column_type())
             .is_none()
         {

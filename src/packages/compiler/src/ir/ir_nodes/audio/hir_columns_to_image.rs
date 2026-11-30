@@ -23,7 +23,7 @@ impl HirColumnsToImage {
     /// when it has none, or one of another type.
     pub fn of_channels(producer: OutputPin<TypedAtConstruction>) -> Result<Self> {
         let produced = producer.pin_type();
-        let Some(SlotType::Bundle { bundle, .. }) = produced.as_slot() else {
+        let Some(SlotType::Bundle { bundle, .. }) = produced.as_data_slot() else {
             return Err(internal_error!(
                 "an image of channels is made of a Bundle, not a {produced}"
             ));

@@ -12,7 +12,7 @@ The outline of a shape: a band centred on its edge.
         {id: "thickness", type: {kind: "Length"}, default: 0.05},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: "SignedDistance"}],
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
     categories: ["Shapes"],
     keywords: ["stroke", "border", "contour"],
 }

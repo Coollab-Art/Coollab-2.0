@@ -288,8 +288,8 @@ fn pixel_value_type_step(
         ValueTypeStep::Narrowed => None,
         // TODO(Functions) a stored shape drawn per texel, its antialiasing as wide as a texel.
         ValueTypeStep::Drawn => {
-            return Err(unsupported_error!(
-                "drawing a shape stored in an image: draw it where it is computed"
+            return Err(unsupported_error!("drawing a shape stored in an image").fix(
+                "wire the shape straight into what draws it, not through a node storing it in an image",
             ));
         }
         ValueTypeStep::Reading(reading) => match reading {

@@ -18,18 +18,18 @@ Disk, the whole file:
 ```md
 A disk: a shape, drawn white on transparent wherever an image is read.
 
-- **Centre**: where it is, `(0, 0)` the middle of the image.
+- **Center**: where it is, `(0, 0)` the middle of the image.
 - **Radius**: how big, 1 being half the image's height.
 ```
 
 ```json5
 {
     inputs: [
-        {id: "centre", type: {kind: "Position2D"}, default: [0, 0]},
+        {id: "center", type: {kind: "Position2D"}, default: [0, 0]},
         {id: "radius", type: {kind: "Length"}, default: 0.5},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: "SignedDistance"}],
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
     categories: ["Shapes"],
     keywords: ["circle", "dot"],
 }
@@ -37,7 +37,7 @@ A disk: a shape, drawn white on transparent wherever an image is read.
 
 ```wgsl
 fn main(p: vec2f) -> f32 {
-    return length(p - centre()) - radius();
+    return length(p - center()) - radius();
 }
 ```
 ````
@@ -90,20 +90,20 @@ An input whose type has `parameters` is a function of them: `{kind: "Color", par
 
 `parameter: {id: "p", type: "Position2D"}` says every output is a function of a point `p`: a shape, an image. Each output's WGSL function then takes it as its argument, `fn main(p: vec2f) -> f32`, and the output's type is `Position2D -> R`.
 
-A Brick with no `parameter` is a **constant Brick**: its output is a single value (a colour, a number), its function takes nothing, `fn main() -> vec4f`. It still plugs into a function input, as a value that is the same everywhere.
+A Brick with no `parameter` is a **constant Brick**: its output is a single value (a colour, a number), its function takes nothing, `fn main() -> vec4f`. It still plugs into a function input, as a value that is the same everywhere, and is shown filling the image when previewed. It does not plug into the input of a node that is no Brick (an ISF's colour, the scene's colour output) yet: no shader computes it there.
 
 ## Outputs
 
-Each output is declared, since WGSL cannot say what an `f32` stands for (a `SignedDistance`? a `Number`?) nor how a colour is encoded:
+Each output is declared, since WGSL cannot say what an `f32` stands for (a `SignedDistance`? a `Number`?) nor how a colour is encoded. It is declared as an input is, its `space`, `alpha` and `unit` the ones its code returns it in:
 
-| Key     | What it is                                                                                         |
-| ------- | -------------------------------------------------------------------------------------------------- |
-| `id`    | The name of the WGSL function computing it. `main` by convention for a single output. Required.   |
-| `type`  | Its ValueType: `"SignedDistance"`, `"Color"`, `"Number"`... Required.                              |
-| `label` | What the node shows.                                                                               |
-| `space` | For a colour: the space its code returns it in, `"LinearSrgb"` or `"Srgb"`. Required for one.      |
-| `alpha` | For a colour: `"Straight"`, `"Premultiplied"`, or `"Opaque"` (no alpha). Required for one.         |
-| `unit`  | For an angle: the unit its code returns it in.                                                     |
+| Key     | What it is                                                                                                                                       |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`    | The name of the WGSL function computing it. `main` by convention for a single output. Required.                                                 |
+| `type`  | Its type, without `parameters` - the main parameter gives them: `{kind: "SignedDistance"}`, `{kind: "Color", with_alpha: true}`. Required.      |
+| `label` | What the node shows.                                                                                                                             |
+| `space` | For a colour: the space its code returns it in, `"LinearSrgb"` or `"Srgb"`. Required for one.                                                    |
+| `alpha` | For a colour with alpha (`with_alpha: true` in its type): `"Straight"` or `"Premultiplied"`. Required for one; a colour without alpha is opaque. |
+| `unit`  | For an angle: the unit its code returns it in.                                                                                                   |
 
 Its function's signature is checked against the declaration when the file is read: a function taking another parameter, or returning another type, is an error on its line. Every other function in the wgsl block is the file's own helper, never an output.
 
@@ -117,6 +117,7 @@ The WGSL type of each ValueType (for inputs and outputs alike):
 | `Position2D`, `Displacement2D`, `Size2D`, `Vector2`  | `vec2f`                                 |
 | `Vector3`                                            | `vec3f`                                 |
 | `Color` with alpha, `Vector4`                        | `vec4f`                                 |
+| `Color` without alpha (opaque)                       | `vec4f`, its alpha ignored              |
 
 ## Lengths and positions: the scene frame
 
@@ -174,7 +175,7 @@ The outline of a shape: a band centred on its edge.
         {id: "thickness", type: {kind: "Length"}, default: 0.05},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: "SignedDistance"}],
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
     categories: ["Shapes"],
     keywords: ["stroke", "border", "contour"],
 }
@@ -196,7 +197,7 @@ fn main(p: vec2f) -> f32 {
         {id: "image", type: {kind: "Color", parameters: [{id: "position", type: "Position2D"}], with_alpha: true}, space: "Srgb", alpha: "Straight"},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: "Color", space: "Srgb", alpha: "Straight"}],
+    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "Srgb", alpha: "Straight"}],
     categories: ["Color Adjustment"],
     keywords: ["negative"],
 }
@@ -215,7 +216,7 @@ fn main(p: vec2f) -> vec4f {
 ````
 ```json5
 {
-    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
 }
 ```
 

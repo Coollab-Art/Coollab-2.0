@@ -114,7 +114,7 @@ fn texture_read(
     }
     let pin_type = output_spec(&graph.nodes, image)?.pin_type;
     let produced_value_type = pin_type
-        .as_slot()
+        .as_data_slot()
         .and_then(|slot_type| slot_type.as_leaf())
         .with_internal_context(|| format!("the texture `{}` is bound a {pin_type}", slot.name))?
         .value_type();

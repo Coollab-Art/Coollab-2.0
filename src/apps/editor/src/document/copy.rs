@@ -6,13 +6,13 @@
 //! copied in afterwards (`project::BringInAssetFiles`): edits never touch files.
 //! See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
+use super::scene::default_functions_of;
 use super::{
     Asset, AssetFile, AssetId, Document, Edit, NewVersion, Origin, PortableScene, SceneId,
     new_scene_id,
 };
 use coollab_scenes::{LibraryEntry, SceneLibrary};
 use scene_format::FileOnDisk;
-use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result};
 
@@ -109,11 +109,6 @@ impl AssetPlan {
     }
 }
 
-/// The library paths of the default functions the inputs of `interface` place.
-fn default_functions_of(interface: &Interface) -> impl Iterator<Item = &str> {
-    (interface.inputs.iter()).filter_map(|input| input.default_function.as_deref())
-}
-
 /// An asset stored in the project, copied in from `file`.
 fn stored_asset(document: &Document, file: &FileOnDisk, revision: u64) -> Asset {
     Asset {
@@ -160,12 +155,48 @@ impl Document {
 
     /// A new id, and the edits that add the scene of `version` under it,
     /// named `name` unless a scene already is ([`Document::unused_copy_name`]),
-    /// with its files.
-    pub fn add_edits(&self, name: &str, version: NewVersion) -> Result<(SceneId, Vec<Edit>)> {
-        let (scene, mut edits) = self.scene_from(&self.unused_copy_name(name), version, None)?;
+    /// with its files - and with the default functions it may place
+    /// ([`Self::default_function_edits`]).
+    pub fn add_edits(
+        &self,
+        name: &str,
+        version: NewVersion,
+        library: &SceneLibrary,
+    ) -> Result<(SceneId, Vec<Edit>)> {
+        let name = self.unused_copy_name(name);
+        let defaults =
+            self.default_function_edits(&version.default_functions, library, &[&name])?;
+        let (scene, mut edits) = self.scene_from(&name, version, None)?;
         let id = new_scene_id()?;
         edits.push(Edit::AddCopy { id, scene });
+        edits.extend(defaults);
         Ok((id, edits))
+    }
+
+    /// The edits adding a copy of each library entry a UiNode may run as a default function
+    /// placed by an unwired input, of those at `paths` and theirs, that the project holds no
+    /// copy of yet ([`Self::default_functions_to_copy`]), each named unlike the project's scenes
+    /// and `beside`: what adding or updating a scene copies along, so no way of bringing a
+    /// scene in can forget them.
+    fn default_function_edits(
+        &self,
+        paths: &[String],
+        library: &SceneLibrary,
+        beside: &[&str],
+    ) -> Result<Vec<Edit>> {
+        let mut taken: Vec<String> = beside.iter().map(|name| (*name).to_owned()).collect();
+        let mut edits = Vec::new();
+        for default in self.default_functions_to_copy(paths, library)? {
+            let name = self.unused_copy_name_beside(default.id.display_name(), &taken);
+            let (scene, files) = self.scene_from(&name, NewVersion::of_entry(default), None)?;
+            edits.extend(files);
+            edits.push(Edit::AddCopy {
+                id: new_scene_id()?,
+                scene,
+            });
+            taken.push(name);
+        }
+        Ok(edits)
     }
 
     /// The scene of this origin the project already holds, to share it rather
@@ -176,29 +207,29 @@ impl Document {
             .map(|(id, _)| id)
     }
 
-    /// The library entries a UiNode of `interface` may run as the default functions its unwired
-    /// inputs place, theirs included, of which the project holds no copy yet: what placing it
-    /// copies with it, at the library's version, once per project. Each is a library copy, so no
-    /// list shows it; a path the library has no entry at is left out, for the compile to name.
-    pub fn default_functions_to_copy<'library>(
+    /// The library entries a UiNode may run as the default functions at `paths`, theirs
+    /// included, of which the project holds no copy yet: what placing it copies with it, at the
+    /// library's version, once per project. Each is a library copy, so no list shows it; a path
+    /// the library has no entry at is left out, for the compile to name.
+    fn default_functions_to_copy<'library>(
         &self,
-        interface: &Interface,
+        paths: &[String],
         library: &'library SceneLibrary,
-    ) -> Vec<&'library LibraryEntry> {
+    ) -> Result<Vec<&'library LibraryEntry>> {
         let mut to_copy = Vec::new();
         let mut seen = BTreeSet::new();
-        let mut paths: Vec<&str> = default_functions_of(interface).collect();
+        let mut paths = paths.to_vec();
         while let Some(path) = paths.pop() {
-            if !seen.insert(path) || self.entries.scenes.default_function(path).is_some() {
+            if self.entries.scenes.default_function(&path).is_some() || !seen.insert(path.clone()) {
                 continue;
             }
-            let Some(entry) = library.find_by_library_path(path) else {
+            let Some(entry) = library.find_by_library_path(&path)? else {
                 continue;
             };
             paths.extend(default_functions_of(entry.interface()));
             to_copy.push(entry);
         }
-        to_copy
+        Ok(to_copy)
     }
 
     /// The edit that brings the copy `existing` of `version`'s origin
@@ -224,14 +255,21 @@ impl Document {
 
     /// The edits that bring the scene at `scene` to `version`, the newer
     /// version of what it came from. Its files are held as
-    /// [`AssetPlan::asset_for`] says.
-    pub fn update_edits(&self, scene: SceneId, version: NewVersion) -> Result<Vec<Edit>> {
+    /// [`AssetPlan::asset_for`] says; the default functions its new version may place are
+    /// copied along ([`Self::default_function_edits`]).
+    pub fn update_edits(
+        &self,
+        scene: SceneId,
+        version: NewVersion,
+        library: &SceneLibrary,
+    ) -> Result<Vec<Edit>> {
         let name = self
             .scenes
             .get(&scene)
             .with_internal_context(|| format!("updating scene {scene}, which is not there"))?
             .name()
             .to_owned();
+        let defaults = self.default_function_edits(&version.default_functions, library, &[])?;
         let (updated, mut edits) = self.scene_from(&name, version, Some(scene))?;
         edits.push(Edit::UpdateCopy {
             id: scene,
@@ -239,6 +277,7 @@ impl Document {
             metadata: updated.metadata,
             source: updated.source,
         });
+        edits.extend(defaults);
         Ok(edits)
     }
 
@@ -290,10 +329,14 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     /// Adds the copy of `entry`, or updates the one at `previous` to it.
     fn copy(document: &mut Document, entry: &LibraryEntry, previous: Option<SceneId>) -> SceneId {
         let version = NewVersion::of_entry(entry);
+        let library = SceneLibrary::new("nodes").unwrap();
         let (id, edits) = match previous {
-            Some(scene) => (scene, document.update_edits(scene, version).unwrap()),
+            Some(scene) => (
+                scene,
+                document.update_edits(scene, version, &library).unwrap(),
+            ),
             None => document
-                .add_edits(entry.id.display_name(), version)
+                .add_edits(entry.id.display_name(), version, &library)
                 .unwrap(),
         };
         for edit in edits {

@@ -44,9 +44,8 @@ fn update_from_origin(ctx: &mut CommandContext, scene: SceneId) -> Result<()> {
         .get(&scene)
         .with_internal_context(|| format!("updating scene {scene}, which is up to date"))?
         .clone();
-    for edit in ctx.document.update_edits(scene, version)? {
+    for edit in ctx.document.update_edits(scene, version, ctx.library)? {
         ctx.apply(edit)?;
     }
-    // Its new version may place others.
-    super::copy_default_functions(ctx, scene)
+    Ok(())
 }

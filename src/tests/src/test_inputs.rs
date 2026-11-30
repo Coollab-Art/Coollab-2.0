@@ -40,7 +40,7 @@ impl RootSignature {
             if pin.is_inherited() || pin.from().is_some() {
                 continue;
             }
-            if matches!(pin.pin_type().as_slot(), Some(SlotType::Bundle { .. })) {
+            if matches!(pin.pin_type().as_data_slot(), Some(SlotType::Bundle { .. })) {
                 // Its parts would be as many parameters, named after none of
                 // its input.
                 return Err(unsupported_error!(

@@ -85,7 +85,7 @@ pub(super) fn declare_and_connect_array(
 ) -> Result<()> {
     let column = buffer
         .pin_type()
-        .as_slot()
+        .as_data_slot()
         .and_then(SlotType::column_type)
         .cloned();
     let read_as = column

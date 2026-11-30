@@ -7,25 +7,26 @@
 //! main `parameter` (`{id: "p", type: "Position2D"}`: the point its outputs are computed at),
 //! every one of its `outputs`, and its `categories` and `keywords`. An output is declared since
 //! WGSL cannot say its ValueType (an `f32`: a `SignedDistance` or a `Number`?) nor its encoding
-//! (a colour's `space` and `alpha`, an angle's `unit`, as `slots::DeclaredEncoding` reads them):
-//! `outputs: [{id: "main", type: "SignedDistance"}]`. Its id names the WGSL function computing it
+//! (a colour's `space` and `alpha`, an angle's `unit`, as `slots::DeclaredEncoding` reads them),
+//! in the shape an input is: `outputs: [{id: "main", type: {kind: "SignedDistance"}}]`, without
+//! the `parameters` the main parameter gives it. Its id names the WGSL function computing it
 //! (`main` by convention, never reserved), which takes the main parameter if there is one and
 //! returns the output: `fn main(p: vec2f) -> f32`, of type `Position2D -> SignedDistance`;
 //! without a parameter, `fn main() -> vec4f`, a single `Color`. Every other function is the
 //! file's own helper. Its code reads an input by calling it by its id: `radius()`, `shape(p)`.
 
-use crate::declared_code::{DeclaredCode, read_declared_code};
+use crate::declared_code::{DeclaredCode, DeclaresMetadata, read_declared_code};
 use crate::default_function::type_default_function;
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, ValueFunctionType};
 use compiler::pin::{InputPin, InputPinGroup};
-use scene_format::{EntryMetadata, FileFormat, Placing, ReadBy, SceneFormat};
+use scene_format::{EntryMetadata, FileFormat, Linkage, Loaded, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::{
-    AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredInput, DeclaredSpace, Form, InputSlot,
-    Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters, Produces, SlotId,
-    ValueType, declared_input_slots,
+    AlphaEncoding, AngleUnit, Carrier, DeclaredEncoding, DeclaredInput, DeclaredSpace, Form,
+    InputSlot, Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters,
+    Produces, SlotId, declared_input_slots,
 };
 use std::path::Path;
 use tasks::TaskContext;
@@ -101,9 +102,14 @@ impl SceneFormat for BrickText {
         Ok((read_brick(&self.text)?.interface(), Vec::new()))
     }
 
-    /// Inlined: it is a ValueFunction, spliced into the shader of what reads it.
-    fn placing(&self, scene_name: &str) -> Result<Placing> {
-        Ok(Placing::Inlined(read_brick(&self.text)?.graph(scene_name)?))
+    /// Inlined: it is a ValueFunction, spliced into the shader of what reads it. Read once.
+    fn load(&self, scene_name: &str) -> Result<Loaded> {
+        let brick = read_brick(&self.text)?;
+        Ok(Loaded {
+            interface: brick.interface(),
+            warnings: Vec::new(),
+            linkage: Linkage::Inlined(brick.graph(scene_name)?),
+        })
     }
 
     /// Its graph, as it is inlined ([`Brick::graph`]).
@@ -149,7 +155,7 @@ impl Brick {
 
 pub fn read_brick(text: &str) -> Result<Brick> {
     let code = read_declared_code::<BrickDeclaration>(text)?;
-    let metadata = code.metadata(&code.declaration.categories, &code.declaration.keywords);
+    let metadata = code.metadata();
     let DeclaredCode {
         declaration, wgsl, ..
     } = code;
@@ -166,7 +172,7 @@ pub fn read_brick(text: &str) -> Result<Brick> {
         [output] => output,
         [] => {
             return Err(user_error!("the Brick declares no output").fix(
-                r#"declare the one its code computes, in the json5 block: `outputs: [{id: "main", type: "SignedDistance"}]`"#,
+                r#"declare the one its code computes, in the json5 block: `outputs: [{id: "main", type: {kind: "SignedDistance"}}]`"#,
             ));
         }
         outputs => {
@@ -193,12 +199,19 @@ pub fn read_brick(text: &str) -> Result<Brick> {
         computed_type.leaf_type(),
         Produces::Fixed(computed_type.encoding),
     ));
+    if let Some(leaf) = output_slot.contract.leaf_mut() {
+        leaf.carrier = Carrier::Code;
+    }
     output_slot.label = output.label.clone();
     let brick = Brick {
         metadata,
         inputs: (slots.into_iter())
             .zip(default_functions)
             .map(|(mut slot, declared)| {
+                // Its code calls what it reads.
+                if let Some(leaf) = slot.contract.leaf_mut() {
+                    leaf.carrier = Carrier::Code;
+                }
                 slot.default_function = declared.or_else(|| {
                     let leaf = slot.contract.leaf()?;
                     Some(type_default_function(&leaf.slot_type)?.to_owned())
@@ -265,7 +278,18 @@ struct BrickDeclaration {
     outputs: Vec<DeclaredOutput>,
 }
 
-/// An output as the json5 block declares it: what its WGSL function's return type cannot say.
+impl DeclaresMetadata for BrickDeclaration {
+    fn categories(&self) -> &[String] {
+        &self.categories
+    }
+
+    fn keywords(&self) -> &[String] {
+        &self.keywords
+    }
+}
+
+/// An output as the json5 block declares it, in the shape of an input ([`DeclaredInput`]): what
+/// its WGSL function's return type cannot say.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DeclaredOutput {
@@ -273,11 +297,12 @@ struct DeclaredOutput {
     id: SlotId,
     #[serde(default)]
     label: Option<String>,
+    /// Of no `parameters`: the Brick's main parameter gives them.
     #[serde(rename = "type")]
-    value_type: ValueType,
+    slot_type: LeafType,
     #[serde(default)]
     space: Option<DeclaredSpace>,
-    /// A colour's: with alpha unless `"Opaque"` or absent.
+    /// A colour's `with_alpha`'s.
     #[serde(default)]
     alpha: Option<AlphaEncoding>,
     #[serde(default)]
@@ -288,20 +313,18 @@ impl DeclaredOutput {
     /// What its function computes, a function of `form`: the 32-bit encoding its code returns it
     /// in, as declared ([`DeclaredEncoding::shader_encoding`]).
     fn computed_type(&self, form: Form) -> Result<ValueFunctionType> {
-        let alpha = self.alpha.filter(|alpha| *alpha != AlphaEncoding::Opaque);
-        let single = LeafType::single(self.value_type);
-        let leaf = if alpha.is_some() {
-            single.with_alpha()
-        } else {
-            single
-        };
+        if *self.slot_type.form() != Form::Value {
+            return Err(user_error!("its type declares parameters").fix(
+                r#"remove them: what every output is computed at is the Brick's `parameter`, `parameter: {id: "p", type: "Position2D"}`"#,
+            ));
+        }
         let declared = DeclaredEncoding {
             space: self.space,
-            alpha,
+            alpha: self.alpha,
             unit: self.unit,
         };
         Ok(ValueFunctionType {
-            encoding: declared.shader_encoding(&leaf)?,
+            encoding: declared.shader_encoding(&self.slot_type)?,
             form,
         })
     }
@@ -310,6 +333,7 @@ impl DeclaredOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slots::ValueType;
     use std::collections::BTreeSet;
     use tasks::{Config, Tasks};
 
@@ -324,7 +348,7 @@ A disk.
         {id: "radius", type: {kind: "Number"}, default: 0.5},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: "SignedDistance"}],
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
     categories: ["Shapes"],
     keywords: ["circle"],
 }
@@ -340,7 +364,7 @@ fn main(p: vec2f) -> f32 {
     const WHITE: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
 }
 ```
 
@@ -351,13 +375,9 @@ fn main() -> vec4f {
 ```
 "#;
 
-    fn read(text: &str) -> Result<Brick> {
-        read_brick(text)
-    }
-
     #[test]
     fn a_brick_with_a_main_parameter_is_a_function_of_it() {
-        let brick = read(DISK).unwrap();
+        let brick = read_brick(DISK).unwrap();
         let computed = brick.computed_type();
         assert!(computed.form.is_function_of(ValueType::Position2D));
         assert_eq!(computed.encoding.value_type(), ValueType::SignedDistance);
@@ -371,7 +391,7 @@ fn main() -> vec4f {
 
     #[test]
     fn a_brick_without_a_main_parameter_is_a_single_value() {
-        let computed = read(WHITE).unwrap().computed_type().clone();
+        let computed = read_brick(WHITE).unwrap().computed_type().clone();
         assert_eq!(computed.form, Form::Value);
         assert_eq!(computed.encoding.value_type(), ValueType::Color);
     }
@@ -379,15 +399,18 @@ fn main() -> vec4f {
     #[test]
     fn a_declared_output_with_no_function_of_its_id_is_refused() {
         let text = DISK.replace(r#"{id: "main", type"#, r#"{id: "distance", type"#);
-        assert!(read(&text).is_err());
+        assert!(read_brick(&text).is_err());
         let renamed = text.replace("fn main(", "fn distance(");
-        assert_eq!(read(&renamed).unwrap().function.function(), "distance");
+        assert_eq!(
+            read_brick(&renamed).unwrap().function.function_name(),
+            "distance"
+        );
     }
 
     /// Refused on the line of the function, in the file.
     #[test]
     fn a_function_taking_another_parameter_than_declared_is_refused() {
-        let error = read(&DISK.replace("p: vec2f", "p: vec3f"))
+        let error = read_brick(&DISK.replace("p: vec2f", "p: vec3f"))
             .unwrap_err()
             .to_string();
         let line = DISK
@@ -396,7 +419,10 @@ fn main() -> vec4f {
             .unwrap()
             + 1;
         assert!(error.contains(&format!("line {line}")), "{error}");
-        assert!(read(&DISK.replace("p: vec2f", "")).is_err(), "no argument");
+        assert!(
+            read_brick(&DISK.replace("p: vec2f", "")).is_err(),
+            "no argument"
+        );
     }
 
     #[test]
@@ -404,12 +430,35 @@ fn main() -> vec4f {
         let text = DISK
             .replace("-> f32", "-> vec4f")
             .replace("length(p) - radius()", "vec4f(1.0)");
-        assert!(read(&text).is_err());
+        assert!(read_brick(&text).is_err());
     }
 
     #[test]
     fn a_colour_output_declaring_no_encoding_is_refused() {
-        assert!(read(&WHITE.replace(r#", space: "LinearSrgb""#, "")).is_err());
+        assert!(read_brick(&WHITE.replace(r#", space: "LinearSrgb""#, "")).is_err());
+    }
+
+    /// A colour's alpha is declared as an input's is: `with_alpha` in its type, and the `alpha`
+    /// its code returns it in; an opaque colour declares neither.
+    #[test]
+    fn a_colour_output_declares_its_alpha_as_an_input_does() {
+        let no_alpha = WHITE.replace(r#", alpha: "Premultiplied""#, "");
+        assert!(read_brick(&no_alpha).is_err());
+        let opaque = no_alpha.replace(", with_alpha: true", "");
+        let computed = read_brick(&opaque).unwrap().computed_type().clone();
+        assert!(!computed.leaf_type().wrappers().with_alpha);
+        let alpha_of_no_alpha = WHITE.replace(", with_alpha: true", "");
+        assert!(read_brick(&alpha_of_no_alpha).is_err());
+    }
+
+    /// Its main parameter gives an output its parameters.
+    #[test]
+    fn an_output_declaring_parameters_is_refused() {
+        let text = DISK.replace(
+            r#"type: {kind: "SignedDistance"}}"#,
+            r#"type: {kind: "SignedDistance", parameters: [{id: "q", type: "Position2D"}]}}"#,
+        );
+        assert!(read_brick(&text).is_err());
     }
 
     #[test]
@@ -420,7 +469,7 @@ fn main() -> vec4f {
                 "return length(p) - radius();",
                 "return edge(length(p) - radius());",
             );
-        let interface = read(&text).unwrap().interface();
+        let interface = read_brick(&text).unwrap().interface();
         let outputs: Vec<&str> = (interface.outputs.iter())
             .map(|output| output.contract.id.as_str())
             .collect();
@@ -437,17 +486,17 @@ fn main() -> vec4f {
         {id: "thickness", type: {kind: "Number"}, default: 0.05},"#,
             )
             .replace("length(p) - radius()", "abs(shape(p)) - thickness()");
-        let brick = read(&outline).unwrap();
+        let brick = read_brick(&outline).unwrap();
         assert_eq!(
             brick.inputs[0].default_function.as_deref(),
             Some("Shapes/Disk")
         );
         assert_eq!(brick.inputs[1].default_function, None);
         let not_a_path = outline.replace(r#"default: "Shapes/Disk""#, "default: 1");
-        assert!(read(&not_a_path).is_err());
+        assert!(read_brick(&not_a_path).is_err());
         let its_own = outline.replace(r#"default: "Shapes/Disk""#, r#"default: "Shapes/Star""#);
         assert_eq!(
-            read(&its_own).unwrap().inputs[0]
+            read_brick(&its_own).unwrap().inputs[0]
                 .default_function
                 .as_deref(),
             Some("Shapes/Star")
@@ -466,7 +515,7 @@ fn main() -> vec4f {
             )
             .replace("fn main()", "fn main(p: vec2f)")
             .replace("vec4f(1.0)", "image(p)");
-        let brick = read(&invert).unwrap();
+        let brick = read_brick(&invert).unwrap();
         assert_eq!(
             brick.inputs[0].default_function.as_deref(),
             Some("Patterns/Checkerboard")

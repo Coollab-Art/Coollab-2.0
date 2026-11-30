@@ -6,7 +6,7 @@ A disk.
 {
     inputs: [{id: "radius", type: {kind: "Length"}, default: 0.5}],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: "SignedDistance"}],
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
 }
 ```
 

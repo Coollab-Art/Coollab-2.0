@@ -8,7 +8,7 @@ use compiler::image::HirLoadImage;
 use compiler::ir::HirConstant;
 use runtime::operations::image_file_extensions;
 use runtime::operations::prelude::FilePixels;
-use scene_format::{EntryMetadata, FileFormat, FileOnDisk, Placing, ReadBy, SceneFormat};
+use scene_format::{EntryMetadata, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{Interface, Produces};
@@ -73,8 +73,8 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         ))
     }
 
-    fn placing(&self, _: &str) -> Result<Placing> {
-        Ok(Placing::Called)
+    fn load(&self, _: &str) -> Result<Loaded> {
+        Ok(Loaded::called(self.interface()?))
     }
 
     /// `scene_name` labels the load: an image declares no ids. Quick: the

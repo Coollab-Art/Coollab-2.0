@@ -80,6 +80,9 @@ pub struct LeafInput {
     /// An Enum's options, which are the slot's rather than its type's: they
     /// vary per slot, as a domain does. Empty for any other ValueType.
     pub options: Vec<OptionId>,
+    /// [`Carrier::Code`] for an input whose code calls what it reads (a Brick's): it takes a
+    /// function, and data as a constant function of it.
+    pub carrier: Carrier,
 }
 
 /// The part of an output the compiled code depends on.
@@ -151,6 +154,20 @@ pub struct LeafOutput {
     pub domain: Option<Domain>,
     /// An Enum's options; empty for any other ValueType.
     pub options: Vec<OptionId>,
+    /// [`Carrier::Code`] for a function its reader composes into its own code (a Brick's).
+    pub carrier: Carrier,
+}
+
+/// How the values of a leaf slot travel on a wire.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+pub enum Carrier {
+    /// As data, stored where they are produced.
+    #[default]
+    Data,
+    /// As code - a ValueFunction - which the reader's code calls: never data, so a single value
+    /// of it reaches only an input of code (`plug`'s `Refusal::SingleValueOfCode`), a function
+    /// of a position an image once baked.
+    Code,
 }
 
 /// A Bundle slot: its members, slots of the same direction, verified as a
@@ -209,6 +226,7 @@ impl InputSlotContract {
                 same_encoding_as: None,
                 domain: None,
                 options: Vec::new(),
+                carrier: Carrier::Data,
             })),
         )
     }
@@ -353,6 +371,7 @@ impl OutputSlotContract {
                 produces,
                 domain: None,
                 options: Vec::new(),
+                carrier: Carrier::Data,
             }),
         }
     }

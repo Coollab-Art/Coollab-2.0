@@ -59,7 +59,7 @@ impl DataOutputNode for HirBundleMember {
         let in_optional = self
             .bundle
             .pin_type()
-            .as_slot()
+            .as_data_slot()
             .is_some_and(SlotType::is_optional);
         DataType::Slot(self.member.slot_type.clone().optional_if(in_optional))
     }

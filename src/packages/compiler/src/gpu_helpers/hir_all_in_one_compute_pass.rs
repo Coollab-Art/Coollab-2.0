@@ -173,7 +173,7 @@ impl HirAllInOneComputePass {
             .any(|written| written.name == count && written.data_type == DataType::COUNT);
         let is_buffer = (self.inputs.iter()).any(|pin| {
             pin.name == buffer
-                && (pin.pin_type().as_slot())
+                && (pin.pin_type().as_data_slot())
                     .is_some_and(|slot_type| slot_type.column_type().is_some())
         });
         if !(is_written_count && is_buffer) {
