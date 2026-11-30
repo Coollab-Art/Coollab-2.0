@@ -64,7 +64,7 @@ impl<T: WithDataType> StateSpec<T> {
                 "a state's seed",
                 Box::new(seed),
                 BodySignature::plugged(
-                    seed_arguments.iter().map(OutputPin::data_type).collect(),
+                    seed_arguments.iter().map(OutputPin::pin_type).collect(),
                     vec![T::data_type()],
                 ),
             ),
@@ -168,7 +168,7 @@ impl StateSpecOfEncoding {
                     "a state's seed",
                     Box::new(seed),
                     BodySignature::plugged(
-                        seed_arguments.iter().map(OutputPin::data_type).collect(),
+                        seed_arguments.iter().map(OutputPin::pin_type).collect(),
                         vec![data_type],
                     ),
                 ),

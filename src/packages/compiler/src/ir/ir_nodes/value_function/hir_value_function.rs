@@ -1,9 +1,8 @@
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::WgslComposer;
-use runtime::operations::prelude::DataType;
 use slots::{Encoding, Form, LeafType, SlotId, ValueType};
 use utils::{Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error};
 
@@ -42,8 +41,8 @@ impl ValueFunctionType {
         LeafType::holding(&self.encoding, self.form.clone())
     }
 
-    pub fn data_type(&self) -> DataType {
-        DataType::ValueFunction(self.leaf_type())
+    pub fn pin_type(&self) -> PinType {
+        PinType::ValueFunction(self.clone())
     }
 
     /// A WGSL function `name` of this type, which ignores its arguments and returns `value`.
@@ -93,7 +92,7 @@ impl HirValueFunction {
         }
         let inputs = (inputs.into_iter())
             .map(|(id, reads)| ValueFunctionInput {
-                pin: InputPin::new_typed(id.as_str(), reads.data_type()),
+                pin: InputPin::new_typed(id.as_str(), reads.pin_type()),
                 reads,
             })
             .collect::<Vec<_>>();
@@ -116,7 +115,7 @@ impl HirValueFunction {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type())]
+        vec![OutputPinSpec::new("output", self.pin_type())]
     }
 }
 
@@ -175,8 +174,8 @@ fn parameter_wgsl_type(value_type: ValueType) -> Result<&'static str> {
 }
 
 impl DynOutputNode for HirValueFunction {
-    fn data_type(&self) -> DataType {
-        self.computed_type.data_type()
+    fn pin_type(&self) -> PinType {
+        self.computed_type.pin_type()
     }
 }
 

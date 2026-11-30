@@ -1,7 +1,7 @@
 use super::member_of;
 use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirNode, TypedHirNode};
 use crate::ir::{HirBundle, IrGraph};
-use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::{Bundle, Member, SlotType};
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -33,7 +33,7 @@ impl HirForEachColumn {
         table: OutputPin<TypedAtConstruction>,
         body: impl ErasedHirNode + 'static,
     ) -> Result<Self> {
-        let table_type = table.data_type();
+        let table_type = table.pin_type();
         let Some(SlotType::Bundle { bundle, .. }) = table_type.as_slot() else {
             return Err(internal_error!(
                 "a {table_type} has no columns to run a node on"
@@ -52,11 +52,11 @@ impl HirForEachColumn {
             ));
         };
         let made = output
-            .data_type
+            .pin_type
             .as_slot()
             .cloned()
             .with_internal_context(|| {
-                format!("a node run per column gives a {}", output.data_type)
+                format!("a node run per column gives a {}", output.pin_type)
             })?;
         let gathered = bundle
             .columns()
@@ -82,13 +82,13 @@ impl HirForEachColumn {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type())]
+        vec![OutputPinSpec::new("output", self.pin_type())]
     }
 }
 
 impl DynOutputNode for HirForEachColumn {
-    fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::bundle(self.gathered.clone()))
+    fn pin_type(&self) -> PinType {
+        DataType::Slot(SlotType::bundle(self.gathered.clone())).into()
     }
 }
 
@@ -137,7 +137,7 @@ mod tests {
             .add_node(HirAudioInput::new(&channels, Duration::from_millis(100), None).unwrap());
         let spectra = HirForEachColumn::new(capture, HirFft::new(16)).unwrap();
         let spectra = graph.add_node(spectra).unwrap();
-        let DataType::Slot(SlotType::Bundle { bundle, .. }) = spectra.data_type() else {
+        let Some(SlotType::Bundle { bundle, .. }) = spectra.pin_type().as_slot().cloned() else {
             panic!("per-column work gathers into a Bundle");
         };
         let roles: Vec<_> = bundle

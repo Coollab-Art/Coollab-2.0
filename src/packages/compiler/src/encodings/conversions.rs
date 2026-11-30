@@ -4,7 +4,8 @@ use crate::hir_graph::HirNode;
 use crate::image::image_type_of;
 use crate::ir::{GraphOutput, HirConstant, HirConvertImage, IrGraph, IrNode, output_spec};
 use crate::pin::{
-    InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction, image_leaf_type,
+    InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
+    image_leaf_type,
 };
 use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
@@ -59,7 +60,7 @@ pub(super) fn add_conversion(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let image = OutputPin::new_typed(
         pending.from,
-        output_spec(&graph.nodes, pending.from)?.data_type,
+        output_spec(&graph.nodes, pending.from)?.pin_type,
     );
     let target = graph.add_atomic(HirConstant::new(ImageEncodingValue(
         pending.conversion.target,
@@ -90,7 +91,8 @@ pub(super) fn pending_conversion_of(
     if *accepts == Accepts::Any {
         return Ok(None);
     }
-    let conversion = match pin.data_type() {
+    // A ValueFunction's values convert in its consumer's code, never on a wire: it accepts nothing.
+    let conversion = match pin.pin_type().into_data_type()? {
         // An image of the ValueType it declares: no pin reads any image but one
         // being fed one.
         DataType::AnyImage { .. } => {
@@ -98,15 +100,12 @@ pub(super) fn pending_conversion_of(
         }
         DataType::Slot(SlotType::Leaf(leaf)) => {
             let produced_value_type =
-                declared_value_type(&output_spec(&graph.nodes, from)?.data_type);
+                declared_value_type(&output_spec(&graph.nodes, from)?.pin_type);
             leaf_conversion(&leaf, accepts, pin.name(), produced_value_type, || {
                 produced_encoding(graph, known, from)
             })?
         }
-        // A ValueFunction's values convert in its consumer's code, never on a wire.
-        DataType::Slot(SlotType::Bundle { .. })
-        | DataType::Plumbing { .. }
-        | DataType::ValueFunction(_) => return Ok(None),
+        DataType::Slot(SlotType::Bundle { .. }) | DataType::Plumbing { .. } => return Ok(None),
     };
     Ok(conversion.map(|conversion| PendingConversion::new(from, conversion)))
 }
@@ -133,7 +132,7 @@ fn pending_image_conversion(
     accepts: &Accepts,
     name: &str,
 ) -> Result<Option<PendingConversion>> {
-    let produced_value_type = declared_value_type(&output_spec(&graph.nodes, from)?.data_type)
+    let produced_value_type = declared_value_type(&output_spec(&graph.nodes, from)?.pin_type)
         .with_internal_context(|| format!("`{name}` reads an image, but is fed none"))?;
     let produced = produced_encoding(graph, known, from)?;
     let conversion = image_conversion(&produced_value_type, accepts, name, produced.as_ref())?;
@@ -151,7 +150,8 @@ pub(super) fn pending_conversion_to_leader(
     pin: &dyn InputPinView,
     leader: &dyn InputPinView,
 ) -> Result<Option<PendingConversion>> {
-    let is_image = |pin: &dyn InputPinView| pin.data_type().is_image();
+    let is_image =
+        |pin: &dyn InputPinView| pin.pin_type().as_data().is_some_and(DataType::is_image);
     if !is_image(pin) || !is_image(leader) {
         return pending_conversion_of(graph, known, pin);
     }
@@ -186,7 +186,7 @@ pub(super) fn pending_conversion_to_leader(
     if produced.is_some_and(|produced| produced.holds_as(&agreed)) {
         return Ok(None);
     }
-    let produced_value_type = declared_value_type(&output_spec(&graph.nodes, from)?.data_type)
+    let produced_value_type = declared_value_type(&output_spec(&graph.nodes, from)?.pin_type)
         .unwrap_or(agreed.value_type());
     let losses = ColorLosses {
         alpha: accepts.alpha_removal(),
@@ -465,7 +465,9 @@ impl PendingConversion {
     }
 }
 
-/// The ValueType of the images `data_type` declares; `None` for anything else.
-pub(super) fn declared_value_type(data_type: &DataType) -> Option<ValueType> {
-    image_leaf_type(data_type).map(|leaf| *leaf.value_type())
+/// The ValueType of the images `pin_type` declares; `None` for anything else.
+pub(super) fn declared_value_type(pin_type: &PinType) -> Option<ValueType> {
+    (pin_type.as_data())
+        .and_then(image_leaf_type)
+        .map(|leaf| *leaf.value_type())
 }

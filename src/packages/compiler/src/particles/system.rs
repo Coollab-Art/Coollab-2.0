@@ -1662,7 +1662,7 @@ fn seed_graph(
     let mut graph = HirGraph::new();
     let parameters: Vec<(String, OutputPin<TypedAtConstruction>)> = (arguments.iter())
         .map(|(name, argument)| {
-            let parameter = graph.add_parameter_dyn(name.clone(), argument.data_type());
+            let parameter = graph.add_parameter_dyn(name.clone(), argument.pin_type());
             (name.clone(), parameter)
         })
         .collect();

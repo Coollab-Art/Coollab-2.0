@@ -1,6 +1,6 @@
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_by_pin};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction, named_by_pin};
 use runtime::operations::prelude::*;
 use slots::Accepts;
 use slots::{
@@ -120,7 +120,7 @@ impl HirConvertImage {
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
-            OutputPinSpec::new("output", self.data_type())
+            OutputPinSpec::new("output", self.pin_type())
                 .with_produces(vec![(MemberPath::root(), self.produces())]),
         ]
     }
@@ -134,8 +134,8 @@ impl IntoIrNode for HirConvertImage {
 
 /// Erased: the image's type is `output_type`.
 impl DynOutputNode for HirConvertImage {
-    fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Leaf(self.output_type.clone()))
+    fn pin_type(&self) -> PinType {
+        DataType::Slot(SlotType::Leaf(self.output_type.clone())).into()
     }
 }
 

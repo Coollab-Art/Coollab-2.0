@@ -127,7 +127,7 @@ mod tests {
         let producer = graph.add_node(HirConstant::new(NumberValue(0.0)));
         let mut ubo = HirUniformBuffer::new(layout(vec![("a", Encoding::Number(FloatWidth::F32))]));
         let pin = ubo.input_pin("a").unwrap();
-        assert_eq!(pin.data_type(), DataType::NUMBER);
+        assert_eq!(pin.pin_type(), DataType::NUMBER.into());
         pin.connect(producer).unwrap();
         assert_eq!(ubo.uniforms[0].from, Some(producer.address));
     }
@@ -137,7 +137,10 @@ mod tests {
     #[test]
     fn an_unsigned_field_is_authored_as_a_signed_int() {
         let mut ubo = HirUniformBuffer::new(layout(vec![("a", Encoding::Integer(IntWidth::U32))]));
-        assert_eq!(ubo.input_pin("a").unwrap().data_type(), DataType::INTEGER);
+        assert_eq!(
+            ubo.input_pin("a").unwrap().pin_type(),
+            DataType::INTEGER.into()
+        );
     }
 
     /// A mismatched producer is rejected by the pin's connect-time type check:

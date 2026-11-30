@@ -40,7 +40,7 @@ use crate::convert::convert_implicitly;
 use crate::hir_graph::HirNode;
 use crate::ir::{HirCountFromInteger, IrGraph, IrNode, output_spec, place_mip_chains};
 use crate::pin::{
-    InputPinGroup, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction,
+    InputPinGroup, IntoOutputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
     is_integer_into_count, is_subtype_conversion,
 };
 use crate::uniform_field::authoring_data_type_of;
@@ -87,7 +87,7 @@ fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
             }
         };
         for pin in node.input_pins() {
-            for path in pin.data_type().parts_with_encoding_choice() {
+            for path in pin.pin_type().parts_with_encoding_choice() {
                 if !pin.accepts().iter().any(|(declared, _)| *declared == path) {
                     return Err(internal_error!(
                         "the input `{}` of {} declares no encoding it accepts{}",
@@ -104,7 +104,7 @@ fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
             continue;
         }
         for output in node.output_pin_specs() {
-            for path in output.data_type.parts_with_encoding_choice() {
+            for path in output.pin_type.parts_with_encoding_choice() {
                 if !output
                     .produces
                     .iter()
@@ -169,8 +169,12 @@ fn convert_subtypes(
             let Some(from) = pin.from() else {
                 continue;
             };
-            let produced = output_spec(&graph.nodes, from)?.data_type;
-            let expected = pin.data_type();
+            // What a ValueFunction calls converts in its consumer's code, never on a wire.
+            let (PinType::Data(produced), PinType::Data(expected)) =
+                (output_spec(&graph.nodes, from)?.pin_type, pin.pin_type())
+            else {
+                continue;
+            };
             if is_subtype_conversion(&produced, &expected)
                 || is_integer_into_count(&produced, &expected)
             {
@@ -186,7 +190,7 @@ fn convert_subtypes(
         }
     }
     for (consumer, pin_index, pin_name, producer, target) in to_convert {
-        let converted = if is_integer_into_count(&producer.data_type(), &target) {
+        let converted = if is_integer_into_count(&producer.pin_type().into_data_type()?, &target) {
             let mut count = HirCountFromInteger::new(pin_name);
             count.integer.connect(producer.try_typed::<DtyInteger>()?);
             graph.add_node(count).into_output_pin()

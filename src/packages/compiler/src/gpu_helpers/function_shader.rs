@@ -2,12 +2,11 @@
 //! values read from a uniform block.
 
 use crate::ir::{HirValueFunction, IrGraph, IrNode, ValueFunctionType, output_spec};
-use crate::pin::{InputPin, OutputPin, OutputPinAddress, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{ComposedShader, PartFunction, WgslComposer, WrittenNames};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::encoding_conversion_wgsl;
-use runtime::operations::prelude::DataType;
 use slots::{Encoding, Form};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, unsupported_error};
@@ -25,8 +24,6 @@ pub(crate) struct FunctionShader<'a> {
     calls: Vec<Called<'a>>,
     /// The root's index in `calls`.
     root: usize,
-    /// What the root computes.
-    encoding: Encoding,
     uniform_values: Vec<UniformValue>,
 }
 
@@ -58,40 +55,25 @@ enum Called<'a> {
 }
 
 impl<'a> FunctionShader<'a> {
-    /// What is wired into `pin`, called as a function of `form`: a ValueFunction, or a single
-    /// value, called as a constant function of it, read in the encoding `constant_encoding` gives.
+    /// What is wired into `pin`, called as `read`: a ValueFunction, converted to its encoding
+    /// where it computes another, or a single value, called as a constant function of it.
     pub(crate) fn of(
         graph: &'a IrGraph,
         pin: &InputPin<TypedAtConstruction>,
-        form: &Form,
-        constant_encoding: impl FnOnce() -> Result<Encoding>,
+        read: &ValueFunctionType,
     ) -> Result<Self> {
-        let encoding = match wired_into(graph, pin)? {
-            Wired::Code(function) => function.computed_type().encoding,
-            Wired::Value(_) => constant_encoding()?,
-        };
-        let read = ValueFunctionType {
-            encoding,
-            form: form.clone(),
-        };
         let mut calls = Calls {
             graph,
             calls: Vec::new(),
             resolved: HashMap::new(),
             uniform_values: Vec::new(),
         };
-        let root = calls.call(pin, &read)?;
+        let root = calls.call(pin, read)?;
         Ok(Self {
             calls: calls.calls,
             root,
-            encoding,
             uniform_values: calls.uniform_values,
         })
-    }
-
-    /// The encoding its root computes.
-    pub(crate) fn encoding(&self) -> Encoding {
-        self.encoding
     }
 
     /// The shader: each function a part of it, the uniform block holding `consumer_fields` (each
@@ -149,14 +131,14 @@ fn wired_into<'a>(graph: &'a IrGraph, pin: &InputPin<TypedAtConstruction>) -> Re
     if let IrNode::ValueFunction(function) = node {
         return Ok(Wired::Code(function));
     }
-    let data_type = output_spec(&graph.nodes, address)?.data_type;
-    if let DataType::ValueFunction(_) = data_type {
+    let pin_type = output_spec(&graph.nodes, address)?.pin_type;
+    if let PinType::ValueFunction(_) = pin_type {
         return Err(unsupported_error!(
-            "calling the {data_type} wired into `{}`, which no ValueFunction computes",
+            "calling the {pin_type} wired into `{}`, which no ValueFunction computes",
             pin.name
         ));
     }
-    Ok(Wired::Value(OutputPin::new_typed(address, data_type)))
+    Ok(Wired::Value(OutputPin::new_typed(address, pin_type)))
 }
 
 /// The ValueFunctions and single values called, resolved as the wiring is walked.
@@ -303,7 +285,6 @@ mod tests {
     use crate::pin::{InputPinGroup, IntoOutputPin};
     use slots::prelude::NumberValue;
     use slots::{FloatWidth, SlotId};
-    use utils::internal_error;
 
     const NUMBER: Encoding = Encoding::Number(FloatWidth::F32);
 
@@ -343,12 +324,9 @@ mod tests {
     }
 
     fn shader_of(graph: &IrGraph, root: OutputPin<TypedAtConstruction>) -> FunctionShader<'_> {
-        let mut pin = InputPin::new_typed("function", root.data_type());
+        let mut pin = InputPin::new_typed("function", root.pin_type());
         pin.connect(root).unwrap();
-        FunctionShader::of(graph, &pin, &Form::IMAGE, || {
-            Err(internal_error!("the root is a ValueFunction"))
-        })
-        .unwrap()
+        FunctionShader::of(graph, &pin, &of_a_position()).unwrap()
     }
 
     #[test]

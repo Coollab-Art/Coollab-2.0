@@ -9,7 +9,7 @@ use crate::ir::{
     HirFlatColorImage, HirFlatImage, HirUninitializedImage, IrGraph, default_depth_stencil_state,
 };
 use crate::pin::{
-    InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins,
+    InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins, PinType,
     TypedAtConstruction,
 };
 use crate::renderer_3d::model_parsing::{
@@ -119,16 +119,17 @@ impl HirPbrDeferredRenderer {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", self.data_type())]
+        vec![OutputPinSpec::new("image", self.pin_type())]
     }
 }
 
 impl DynOutputNode for HirPbrDeferredRenderer {
-    fn data_type(&self) -> DataType {
+    fn pin_type(&self) -> PinType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
             &COMPOSITE_ENCODING,
             Form::IMAGE,
         )))
+        .into()
     }
 }
 

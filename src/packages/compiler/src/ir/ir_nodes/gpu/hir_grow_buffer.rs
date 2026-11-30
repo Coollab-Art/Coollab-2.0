@@ -42,7 +42,7 @@ impl HirGrowBuffer {
     // In `OpGrowBuffer`'s output order.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
-            OutputPinSpec::new("output", self.buffer.data_type())
+            OutputPinSpec::new("output", self.buffer.pin_type())
                 .with_part_produces(|_| same_as_pin(&self.buffer.name)),
             OutputPinSpec::new("previous_capacity", DataType::INTEGER),
             OutputPinSpec::new("grown_by", DataType::INTEGER),

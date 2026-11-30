@@ -4,7 +4,7 @@ use crate::Callee;
 use crate::compile::{BodyOutput, BodySignature};
 use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirNode, TypedHirNode};
 use crate::ir::{HirConstant, HirFlatColorImage, IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, IntoOutputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, IntoOutputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
 use slots::EditingSpec;
@@ -142,9 +142,9 @@ impl HirSwitcher {
                 transition,
                 BodySignature {
                     parameters: vec![
-                        DataType::COLOR_IMAGE,
-                        DataType::COLOR_IMAGE,
-                        DataType::NUMBER,
+                        DataType::COLOR_IMAGE.into(),
+                        DataType::COLOR_IMAGE.into(),
+                        DataType::NUMBER.into(),
                     ],
                     outputs: vec![shown_as_a_color()],
                 },
@@ -206,8 +206,8 @@ impl IntoIrNode for HirSwitcher {
 }
 
 impl DynOutputNode for HirSwitcher {
-    fn data_type(&self) -> DataType {
-        DataType::COLOR_IMAGE
+    fn pin_type(&self) -> PinType {
+        DataType::COLOR_IMAGE.into()
     }
 }
 
@@ -241,7 +241,7 @@ impl HirSwitcher {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         // The scene it shows, or the transition between two.
         vec![
-            OutputPinSpec::new("output", self.data_type())
+            OutputPinSpec::new("output", self.pin_type())
                 .with_part_produces(|_| slots::Produces::AtRuntime),
         ]
     }

@@ -168,7 +168,7 @@ impl HirFullscreenPass {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("color", self.data_type())]
+        vec![OutputPinSpec::new("color", self.pin_type())]
     }
 }
 
@@ -181,8 +181,8 @@ impl UniformFields for HirFullscreenPass {
 }
 
 impl DynOutputNode for HirFullscreenPass {
-    fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Leaf(self.image_type.clone()))
+    fn pin_type(&self) -> PinType {
+        DataType::Slot(SlotType::Leaf(self.image_type.clone())).into()
     }
 }
 
@@ -327,7 +327,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
         let names_and_types: Vec<(&str, DataType)> = pass
             .input_pins()
             .iter()
-            .map(|pin| (pin.name(), pin.data_type()))
+            .map(|pin| (pin.name(), pin.pin_type().into_data_type().unwrap()))
             .collect();
         assert_eq!(
             names_and_types,

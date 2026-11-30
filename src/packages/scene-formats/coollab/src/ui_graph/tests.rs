@@ -994,7 +994,7 @@ mod scenes_of_numbers {
         let [output] = &graph.output_pin_specs()[..] else {
             panic!("the graph has one output");
         };
-        assert_eq!(output.data_type, DataType::Slot(rows_type));
+        assert_eq!(output.pin_type, DataType::Slot(rows_type).into());
         compile_against(&previewed, &scenes).unwrap();
     }
 
@@ -1033,7 +1033,7 @@ mod scenes_of_numbers {
         let [output] = &graph.output_pin_specs()[..] else {
             panic!("the graph has one output");
         };
-        assert_eq!(output.data_type, DataType::NUMBER_BUFFER);
+        assert_eq!(output.pin_type, DataType::NUMBER_BUFFER.into());
         let [per_row] = &per_row_ops(&previewed).unwrap()[..] else {
             panic!("one UiNode is applied to every row");
         };

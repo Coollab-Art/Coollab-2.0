@@ -18,6 +18,7 @@
 use crate::hir_graph::HirGraph;
 use crate::ir::HirConstantDyn;
 use crate::pin::{InputPinGroup, IntoOutputPin};
+use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, ValueKey};
 use utils::Result;
 
@@ -42,7 +43,7 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
             continue;
         };
         let declaration = EntryDeclaration {
-            data_type: pin.data_type(),
+            data_type: pin.pin_type().into_data_type()?,
             label: pin.label().to_owned(),
             default: default.clone(),
         };
@@ -103,7 +104,7 @@ pub fn plug_unwired_image_inputs_with<Producer: IntoOutputPin>(
     mut make_producer: impl FnMut(&mut HirGraph, &str) -> Producer,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {
-        if pin.data_type().is_image() && pin.from().is_none() {
+        if pin.pin_type().as_data().is_some_and(DataType::is_image) && pin.from().is_none() {
             let producer = make_producer(graph, pin.name());
             pin.connect(producer)?;
         }

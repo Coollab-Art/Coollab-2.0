@@ -2,7 +2,7 @@ use crate::Callee;
 use crate::compile::BodySignature;
 use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::roles::forwarded_role_inputs;
 use runtime::operations::prelude::*;
 
@@ -63,8 +63,8 @@ impl HirMatchOption {
 }
 
 impl DynOutputNode for HirMatchOption {
-    fn data_type(&self) -> DataType {
-        self.output.clone()
+    fn pin_type(&self) -> PinType {
+        self.output.clone().into()
     }
 }
 
@@ -92,7 +92,7 @@ fn branches(
     let some = Callee::body(
         "the branch run with a value",
         some,
-        BodySignature::plugged(vec![inner], vec![output.clone()]),
+        BodySignature::plugged(vec![inner.into()], vec![output.clone()]),
     );
     let none = Callee::body(
         "the branch run without a value",

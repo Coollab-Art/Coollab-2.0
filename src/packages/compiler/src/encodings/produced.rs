@@ -1,6 +1,6 @@
 use crate::ir::{IrGraph, IrNode, output_spec};
+use crate::pin::PinType;
 use crate::pin::{InputPinGroup, NodeIndex, OutputPinAddress};
-use runtime::operations::prelude::DataType;
 use slots::prelude::{ImageEncodingValue, Value};
 use slots::{Encoding, MemberPath, ProducerInputs, SlotId, resolve_produced};
 use std::collections::HashMap;
@@ -58,7 +58,7 @@ fn followed_encoding_at(
                 return Ok(None);
             };
             let in_bundle = MemberPath::root().then(&member.member().id).joined(path);
-            produced_encoding_read_as(graph, known, bundle, &member.bundle.data_type(), &in_bundle)
+            produced_encoding_read_as(graph, known, bundle, &member.bundle.pin_type(), &in_bundle)
         }
         IrNode::Bundle(bundle) => {
             let filled_by = path.split_first().and_then(|(first, rest)| {
@@ -66,7 +66,7 @@ fn followed_encoding_at(
                     .members
                     .iter()
                     .find(|pin| pin.name == first.as_str())?;
-                Some((pin.from?, pin.data_type(), rest))
+                Some((pin.from?, pin.pin_type(), rest))
             });
             let Some((from, wanted, rest)) = filled_by else {
                 return Ok(None);
@@ -87,7 +87,7 @@ fn followed_encoding_at(
                 return Ok(None);
             };
             let value_type = spec
-                .data_type
+                .pin_type
                 .as_slot()
                 .and_then(|slot_type| slot_type.member_type(path))
                 .and_then(|member| member.as_leaf().map(|leaf| *leaf.value_type()));
@@ -113,7 +113,7 @@ struct WiredInputs<'a> {
 impl WiredInputs<'_> {
     /// Its pin `input`'s producer; `None` when unplugged, which codegen
     /// refuses.
-    fn producer(&self, input: &SlotId) -> Result<Option<(OutputPinAddress, DataType)>> {
+    fn producer(&self, input: &SlotId) -> Result<Option<(OutputPinAddress, PinType)>> {
         let pins = self.node.input_pins();
         let pin = pins
             .iter()
@@ -121,7 +121,7 @@ impl WiredInputs<'_> {
             .with_internal_context(|| {
                 format!("an output produced as its input `{input}`, which it has no pin for")
             })?;
-        Ok(pin.from().map(|from| (from, pin.data_type())))
+        Ok(pin.from().map(|from| (from, pin.pin_type())))
     }
 }
 
@@ -162,7 +162,7 @@ pub(super) fn produced_encoding_read_as(
     graph: &IrGraph,
     known: &mut ProducedEncodings,
     from: OutputPinAddress,
-    wanted: &DataType,
+    wanted: &PinType,
     path: &MemberPath,
 ) -> Result<Option<Encoding>> {
     match path_in_producer(graph, from, wanted, path)? {
@@ -176,10 +176,10 @@ pub(super) fn produced_encoding_read_as(
 fn path_in_producer(
     graph: &IrGraph,
     from: OutputPinAddress,
-    wanted: &DataType,
+    wanted: &PinType,
     path: &MemberPath,
 ) -> Result<Option<MemberPath>> {
-    let produced = output_spec(&graph.nodes, from)?.data_type;
+    let produced = output_spec(&graph.nodes, from)?.pin_type;
     let (Some(produced), Some(wanted)) = (produced.as_slot(), wanted.as_slot()) else {
         return Ok(path.is_root().then(MemberPath::root));
     };

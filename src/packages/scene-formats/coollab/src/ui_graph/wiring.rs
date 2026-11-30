@@ -106,7 +106,7 @@ fn connect_inputs(
         let Some(slot_type) = node
             .input_pin(input.slot.as_str())
             .ok()
-            .and_then(|pin| pin.data_type().as_slot().cloned())
+            .and_then(|pin| pin.pin_type().as_slot().cloned())
         else {
             if !wired.keys().any(|path| path.is_at_or_within(&input)) {
                 continue; // Only split: nothing to move.
@@ -231,7 +231,7 @@ pub(super) fn converted_producer(
 ) -> Result<(OutputPin<TypedAtConstruction>, Option<Error>)> {
     let unchanged = Ok((wire.producer.clone(), None));
     let (Some(from_type), SlotType::Leaf(to_leaf)) = (
-        wire.producer.data_type().as_slot().cloned(),
+        wire.producer.pin_type().as_slot().cloned(),
         target.slot_type,
     ) else {
         return unchanged;
@@ -431,14 +431,14 @@ fn output_at(
         .map(|(_, producer)| producer.clone())
         .ok_or_else(missing)?;
     let has_member = producer
-        .data_type()
+        .pin_type()
         .as_slot()
         .is_some_and(|slot_type| slot_type.member_type(&path.member).is_some());
     if !path.member.is_root() && !has_member {
         return Err(missing());
     }
     for id in path.member.ids() {
-        let Some(SlotType::Bundle { bundle, .. }) = producer.data_type().as_slot().cloned() else {
+        let Some(SlotType::Bundle { bundle, .. }) = producer.pin_type().as_slot().cloned() else {
             return Err(internal_error!(
                 "'{path}' is a member of the output, yet '{id}' is read from no Bundle"
             ));
@@ -457,7 +457,7 @@ fn read_member(
     id: &SlotId,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let optional = producer
-        .data_type()
+        .pin_type()
         .as_slot()
         .is_some_and(SlotType::is_optional);
     let mut read = HirBundleMember::with_optional(bundle, id, optional)?;

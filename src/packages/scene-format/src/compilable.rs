@@ -373,7 +373,7 @@ mod tests {
             let [table, count] = &parameters[..] else {
                 panic!("the first rows take a Table and a count");
             };
-            let Some(bundle) = table.data_type().as_slot().and_then(SlotType::as_table) else {
+            let Some(bundle) = table.pin_type().as_slot().and_then(SlotType::as_table) else {
                 panic!("the first rows are bound to a Table");
             };
             let mut kept = HirKeepFirstRows::new(bundle);
@@ -497,7 +497,7 @@ mod tests {
         for (index, table) in tables.into_iter().enumerate() {
             let bound = BoundSlots::of_types(
                 interface
-                    .bind(|_| table.data_type().as_slot().cloned())
+                    .bind(|_| table.pin_type().as_slot().cloned())
                     .unwrap(),
             );
             let (mut call, _) = scene

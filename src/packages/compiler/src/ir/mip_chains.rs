@@ -37,7 +37,7 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
         let mut mipmapped = HirMipmapped::new(&read.read_as.target);
         mipmapped.image.connect(OutputPin::new_typed(
             read.image,
-            output_spec(&graph.nodes, read.image)?.data_type,
+            output_spec(&graph.nodes, read.image)?.pin_type,
         ))?;
         mipmapped
             .target
@@ -112,11 +112,11 @@ fn texture_read(
     if *accepts == Accepts::Any {
         return Ok(None);
     }
-    let data_type = output_spec(&graph.nodes, image)?.data_type;
-    let produced_value_type = data_type
+    let pin_type = output_spec(&graph.nodes, image)?.pin_type;
+    let produced_value_type = pin_type
         .as_slot()
         .and_then(|slot_type| slot_type.as_leaf())
-        .with_internal_context(|| format!("the texture `{}` is bound a {data_type:?}", slot.name))?
+        .with_internal_context(|| format!("the texture `{}` is bound a {pin_type:?}", slot.name))?
         .value_type();
     let produced = produced_encoding(graph, known, image)?;
     let read_as =

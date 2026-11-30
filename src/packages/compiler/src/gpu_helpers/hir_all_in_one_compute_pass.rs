@@ -142,8 +142,8 @@ impl HirAllInOneComputePass {
         let written_type = (self.interface.written_bindings().iter())
             .find(|written| written.name == buffer)
             .map(|written| written.data_type.clone());
-        let is_count =
-            (self.inputs.iter()).any(|pin| pin.name == count && pin.data_type() == DataType::COUNT);
+        let is_count = (self.inputs.iter())
+            .any(|pin| pin.name == count && pin.pin_type() == DataType::COUNT.into());
         match written_type {
             Some(buffer_type) if buffer_type != DataType::COUNT && is_count => {}
             _ => {
@@ -173,7 +173,7 @@ impl HirAllInOneComputePass {
             .any(|written| written.name == count && written.data_type == DataType::COUNT);
         let is_buffer = (self.inputs.iter()).any(|pin| {
             pin.name == buffer
-                && (pin.data_type().as_slot())
+                && (pin.pin_type().as_slot())
                     .is_some_and(|slot_type| slot_type.column_type().is_some())
         });
         if !(is_written_count && is_buffer) {
@@ -392,7 +392,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let inputs: Vec<(&str, DataType)> = pass
             .input_pins()
             .iter()
-            .map(|pin| (pin.name(), pin.data_type()))
+            .map(|pin| (pin.name(), pin.pin_type().into_data_type().unwrap()))
             .collect();
         assert_eq!(
             inputs,
@@ -408,7 +408,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let outputs: Vec<(String, DataType)> = pass
             .output_pin_specs()
             .into_iter()
-            .map(|spec| (spec.name, spec.data_type))
+            .map(|spec| (spec.name, spec.pin_type.into_data_type().unwrap()))
             .collect();
         // What its `rgba8unorm` format stores.
         assert_eq!(
@@ -439,7 +439,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let inputs: Vec<(&str, DataType)> = pass
             .input_pins()
             .iter()
-            .map(|pin| (pin.name(), pin.data_type()))
+            .map(|pin| (pin.name(), pin.pin_type().into_data_type().unwrap()))
             .collect();
         assert_eq!(
             inputs,
@@ -483,7 +483,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let names_and_types = |specs: Vec<OutputPinSpec>| -> Vec<(String, DataType)> {
             specs
                 .into_iter()
-                .map(|spec| (spec.name, spec.data_type))
+                .map(|spec| (spec.name, spec.pin_type.into_data_type().unwrap()))
                 .collect()
         };
         let composite = names_and_types(pass.output_pin_specs());
@@ -729,7 +729,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let outputs: Vec<(String, DataType)> = pass
             .output_pin_specs()
             .into_iter()
-            .map(|spec| (spec.name, spec.data_type))
+            .map(|spec| (spec.name, spec.pin_type.into_data_type().unwrap()))
             .collect();
         assert_eq!(
             outputs,

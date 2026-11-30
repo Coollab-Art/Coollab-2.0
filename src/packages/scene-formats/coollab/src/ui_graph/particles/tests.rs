@@ -178,7 +178,7 @@ fn a_scene_with_no_renderer_draws_its_particles_as_sprites() {
     .unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     let (_, shown) = &graph.outputs()[0];
-    assert!(shown.data_type().as_slot().is_some_and(SlotType::is_image));
+    assert!(shown.pin_type().as_slot().is_some_and(SlotType::is_image));
     compile(graph);
 }
 

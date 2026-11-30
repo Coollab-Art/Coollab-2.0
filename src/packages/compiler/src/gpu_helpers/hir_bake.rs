@@ -8,7 +8,7 @@ use crate::wgsl_composer::ComposedShader;
 use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::texture_format_of;
 use slots::prelude::ColorValue;
-use slots::{AlphaEncoding, Encoding, InheritedRole, LeafType, Role, SlotType, ValueType};
+use slots::{Encoding, InheritedRole, Role, SlotType};
 use utils::{Result, unsupported_error};
 
 /// The uniform fields holding the image's size, in pixels.
@@ -17,8 +17,9 @@ const HEIGHT_FIELD: &str = "height_in_pixels";
 
 /// A ValueFunction of a `Position2D` made data: evaluated at the centre of each pixel of an image
 /// of the render size, in the frame `HirParticleSprites` draws in - `y` from -1 at the bottom to
-/// 1 at the top, `x` as far as the aspect ratio takes it - in the encoding it computes. A single
-/// value wired in fills the image. See `307-ValueFunctions in the Compiler.md`.
+/// 1 at the top, `x` as far as the aspect ratio takes it - in the encoding of its type, which what
+/// it computes is converted to. A single value wired in fills the image. See
+/// `307-ValueFunctions in the Compiler.md`.
 // TODO(Compiler) the region and the resolution from the consumer's bounds and resolution source,
 // a format per ValueType.
 #[derive(Debug, Clone, HirNode)]
@@ -28,23 +29,23 @@ pub struct HirBake {
     pub function: InputPin<TypedAtConstruction>,
     /// The size of the image, playing the render size.
     pub render_size: InputPin<DtyImageSize>,
-    function_type: LeafType,
+    function_type: ValueFunctionType,
 }
 
 impl HirBake {
     /// Errors unless `function_type` is a function of one `Position2D`.
-    pub fn new(function_type: LeafType) -> Result<Self> {
-        if !function_type.is_image() {
+    pub fn new(function_type: ValueFunctionType) -> Result<Self> {
+        if !function_type.leaf_type().is_image() {
             return Err(unsupported_error!(
                 "baking a {}, a function of no single position",
-                SlotType::Leaf(function_type)
+                PinType::ValueFunction(function_type)
             ));
         }
         Ok(Self {
             label: None,
             function: InputPin::new_typed(
                 "function",
-                DataType::ValueFunction(function_type.clone()),
+                PinType::ValueFunction(function_type.clone()),
             ),
             render_size: InputPin::new("render_size")
                 .with_role(Role::Inherited(InheritedRole::render_size())),
@@ -54,13 +55,13 @@ impl HirBake {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", self.data_type())]
+        vec![OutputPinSpec::new("image", self.pin_type())]
     }
 }
 
 impl DynOutputNode for HirBake {
-    fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Leaf(self.function_type.clone()))
+    fn pin_type(&self) -> PinType {
+        DataType::Slot(SlotType::Leaf(self.function_type.leaf_type())).into()
     }
 }
 
@@ -117,16 +118,14 @@ struct BakeShader {
 }
 
 impl BakeShader {
-    /// Evaluating what is wired into `function`, a ValueFunction of `function_type`.
+    /// Evaluating what is wired into `function`, as a ValueFunction of `function_type`.
     fn of(
         graph: &IrGraph,
         function: &InputPin<TypedAtConstruction>,
-        function_type: &LeafType,
+        function_type: &ValueFunctionType,
     ) -> Result<Self> {
-        let function = FunctionShader::of(graph, function, function_type.form(), || {
-            constant_read_encoding(*function_type.value_type())
-        })?;
-        let encoding = function.encoding();
+        let function = FunctionShader::of(graph, function, function_type)?;
+        let encoding = function_type.encoding;
         let (composed, uniform_values) = function.compose(
             &[(WIDTH_FIELD, "f32"), (HEIGHT_FIELD, "f32")],
             |written, root| {
@@ -145,14 +144,6 @@ impl BakeShader {
             encoding,
             uniform_values,
         })
-    }
-}
-
-/// The encoding a single value baked as an image of `value_type` is read in.
-fn constant_read_encoding(value_type: ValueType) -> Result<Encoding> {
-    match value_type {
-        ValueType::Color => Ok(Encoding::linear_float_color(AlphaEncoding::Premultiplied)),
-        value_type => Err(unsupported_error!("baking a single {value_type:?}")),
     }
 }
 
@@ -177,7 +168,7 @@ mod tests {
     use crate::hir_graph::HirGraph;
     use crate::test_utils::{compile_blocking, compile_root_blocking};
     use slots::prelude::NumberValue;
-    use slots::{FloatWidth, Form, SlotId};
+    use slots::{AlphaEncoding, FloatWidth, Form, SlotId, ValueType};
 
     const COLOR: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
 
@@ -263,10 +254,30 @@ mod tests {
             graph.add_node(gradient)
         };
         let baked = {
-            let mut bake = HirBake::new(radial_gradient().computed_type().leaf_type()).unwrap();
+            let mut bake = HirBake::new(radial_gradient().computed_type().clone()).unwrap();
             bake.function.connect(gradient).unwrap();
             graph.add_node(bake)
         };
+        graph.set_output(baked);
+        let compiled = compile_blocking(Box::new(graph));
+        assert!(compiled.is_ok(), "{:?}", compiled.err());
+    }
+
+    /// In the encoding of its own type, which the root does not fit yet: a driver asks for a
+    /// colour.
+    #[test]
+    fn a_single_number_is_baked_as_a_number() {
+        let mut graph = HirGraph::new();
+        let half = graph.add_node(HirConstant::new(NumberValue(0.5)));
+        let baked = {
+            let mut bake = HirBake::new(of_a_position(Encoding::Number(FloatWidth::F32))).unwrap();
+            bake.function.connect(half).unwrap();
+            graph.add_node(bake)
+        };
+        assert_eq!(
+            baked.pin_type().as_slot(),
+            Some(&SlotType::image(ValueType::Number))
+        );
         graph.set_output(baked);
         let compiled = compile_blocking(Box::new(graph));
         assert!(compiled.is_ok(), "{:?}", compiled.err());
@@ -356,7 +367,7 @@ mod tests {
         let mut graph = HirGraph::new();
         let transparent = graph.add_node(HirConstant::new(ColorValue::TRANSPARENT));
         let baked = {
-            let mut bake = HirBake::new(of_a_position(COLOR).leaf_type()).unwrap();
+            let mut bake = HirBake::new(of_a_position(COLOR)).unwrap();
             bake.function.connect(transparent).unwrap();
             graph.add_node(bake)
         };
@@ -379,7 +390,7 @@ mod tests {
             .unwrap(),
         );
         let baked = {
-            let mut bake = HirBake::new(of_a_position(COLOR).leaf_type()).unwrap();
+            let mut bake = HirBake::new(of_a_position(COLOR)).unwrap();
             bake.function.connect(red).unwrap();
             graph.add_node(bake)
         };

@@ -250,7 +250,7 @@ fn test_output(node: &dyn ErasedHirNode) -> Result<(TestOutput, Vec<String>)> {
 /// The CSV header of `output` when it is a Table, its members' ids, or a
 /// column, its name; `None` otherwise.
 fn table_header(output: &OutputPinSpec) -> Option<Vec<String>> {
-    let slot_type = output.data_type.as_slot()?;
+    let slot_type = output.pin_type.as_slot()?;
     if let Some(table) = slot_type.as_table() {
         return Some(
             table

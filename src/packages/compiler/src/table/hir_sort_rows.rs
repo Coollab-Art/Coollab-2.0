@@ -1,7 +1,7 @@
 use super::{TABLE, member_of, rows_picked, same_table_spec, table_of};
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirSortOrder, IrGraph};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBool, DtyText};
 use slots::Table;
 use utils::Result;
@@ -46,8 +46,8 @@ impl HirSortRows {
 }
 
 impl DynOutputNode for HirSortRows {
-    fn data_type(&self) -> DataType {
-        DataType::Slot(self.table_type.slot_type())
+    fn pin_type(&self) -> PinType {
+        DataType::Slot(self.table_type.slot_type()).into()
     }
 }
 
@@ -118,7 +118,7 @@ mod tests {
             .descending
             .connect(graph.add_node(HirConstant::new(slots::prelude::BoolValue(true))));
         let sorted = graph.add_node(sorted);
-        assert_eq!(sorted.data_type(), DataType::Slot(table.slot_type()));
+        assert_eq!(sorted.pin_type(), DataType::Slot(table.slot_type()).into());
         graph.set_output(sorted);
         assert_eq!(count_of(graph.clone(), OperationKind::SortOrder), 1);
         assert_eq!(

@@ -144,8 +144,8 @@ impl<'a> PinResolver<'a> {
     /// types, so a mismatch is a compiler bug; the executor's context adds the
     /// operation's label.
     #[track_caller]
-    pub fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
-        into_pin_type(pin, self.resolve_data(pin.from)?)
+    pub fn resolve<T: PinPayload>(&self, pin: &InputPin<T>) -> Result<T::Output> {
+        into_pin_payload(pin, self.resolve_data(pin.from)?)
     }
 }
 
@@ -170,7 +170,7 @@ pub(crate) fn kept_outputs<'a>(
 /// resolver on the way is `#[track_caller]`, so it names the op's own line,
 /// and so the pin, even in a build without debug symbols.
 #[track_caller]
-pub(crate) fn into_pin_type<T: PinType>(pin: &InputPin<T>, data: Data) -> Result<T::Output> {
+pub(crate) fn into_pin_payload<T: PinPayload>(pin: &InputPin<T>, data: Data) -> Result<T::Output> {
     let resolved_at = std::panic::Location::caller();
     match T::from_data(data) {
         Ok(output) => Ok(output),
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn a_pin_fed_by_the_wrong_type_names_where_it_was_resolved() {
         let pin = InputPin::<DtyNumber>::new(Operand::Parameter(0));
-        let error = into_pin_type(
+        let error = into_pin_payload(
             &pin,
             Data::Buffer(BufferData::from_cpu(Key::of(&0u8), Vec::<f32>::new())),
         )

@@ -817,7 +817,7 @@ mod tests {
         };
         let bound = BoundSlots::of_types(
             interface
-                .bind(|_| table.data_type().as_slot().cloned())
+                .bind(|_| table.pin_type().as_slot().cloned())
                 .unwrap(),
         );
         let (mut call, _) = scene.place(id, &bound, UpdateRate::EveryFrame).unwrap();

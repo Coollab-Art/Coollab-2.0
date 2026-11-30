@@ -22,7 +22,7 @@ pub fn convert_implicitly(
     to: DataType,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let producer = producer.into_output_pin();
-    let step = implicit_value_type_step(&producer.data_type(), &to);
+    let step = implicit_value_type_step(&producer.pin_type().into_data_type()?, &to);
     convert_with(
         graph,
         producer,
@@ -45,7 +45,7 @@ macro_rules! define_convert_with {
             conversion: ResolvedConversion,
         ) -> Result<OutputPin<TypedAtConstruction>> {
             let producer = producer.into_output_pin();
-            let from = producer.data_type();
+            let from = producer.pin_type().into_data_type()?;
             $(
                 if to == pastey::paste! { DataType::[<$variant:snake:upper>] } {
                     let mut convert = pastey::paste! { HirConvertTo::<[<Dty $variant>]>::new_from(from) };
@@ -111,7 +111,7 @@ mod tests {
             .into_output_pin();
         let converted =
             convert_implicitly(&mut graph, producer.clone(), DataType::VECTOR2).unwrap();
-        assert_eq!(converted.data_type(), DataType::VECTOR2);
+        assert_eq!(converted.pin_type(), DataType::VECTOR2.into());
         assert_ne!(converted.address, producer.address);
     }
 

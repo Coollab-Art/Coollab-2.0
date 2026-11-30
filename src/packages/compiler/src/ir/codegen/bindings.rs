@@ -188,7 +188,7 @@ fn binding_resource(
     from: Operand,
 ) -> Result<BindingResource> {
     let access = slot.access;
-    let data_type = slot.resource.data_type();
+    let data_type = slot.resource.pin_type().into_data_type()?;
     let declared_access = BindingAccess::of(ty);
     if access.is_write() != declared_access.is_write() {
         return Err(internal_error!(
@@ -202,7 +202,7 @@ fn binding_resource(
     // (`BufferData::to_gpu_buffer`), an alpha of 1 gained.
     let column_value_type = |data_type: &DataType| match data_type {
         DataType::Slot(slot_type) => slot_type.column_type().map(|column| *column.value_type()),
-        DataType::Plumbing { .. } | DataType::AnyImage { .. } | DataType::ValueFunction(_) => None,
+        DataType::Plumbing { .. } | DataType::AnyImage { .. } => None,
     };
     let same_column = column_value_type(&data_type).is_some_and(|value_type| value_type.is_color())
         && column_value_type(&data_type) == column_value_type(&declared_data_type);

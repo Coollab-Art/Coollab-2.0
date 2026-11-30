@@ -178,7 +178,7 @@ impl<'a> PlanContext<'a> {
     }
 
     #[track_caller]
-    pub(crate) fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
+    pub(crate) fn resolve<T: PinPayload>(&self, pin: &InputPin<T>) -> Result<T::Output> {
         self.inputs.resolve(pin)
     }
 

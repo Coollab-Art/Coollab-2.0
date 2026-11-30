@@ -2,7 +2,7 @@ use crate::hir_graph::{DynOutputNode, HirNode};
 use crate::image::image_type_of;
 use crate::ir::codegen::Codegen;
 use crate::ir::impl_ir_node;
-use crate::pin::{InputPin, InputPinGroup, InputPinView, OutputPin, named_by_pin};
+use crate::pin::{InputPin, InputPinGroup, InputPinView, OutputPin, PinType, named_by_pin};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
 use slots::{Encoding, LeafType, Produces, SlotType};
@@ -127,8 +127,8 @@ impl HirUninitializedImage {
 
 /// An image of what its encoding stores.
 impl DynOutputNode for HirUninitializedImage {
-    fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Leaf(self.encoding.image_type.clone()))
+    fn pin_type(&self) -> PinType {
+        DataType::Slot(SlotType::Leaf(self.encoding.image_type.clone())).into()
     }
 }
 

@@ -46,21 +46,19 @@ impl Operand {
     }
 }
 
-/// The kind of typing an IR pin/producer carries: a `Dty*` marker (data type
-/// known at Rust compile time, nothing stored) or `TypedAtConstruction` (data
-/// type fixed when the pin is created, stored as a `DataType`). `Stored` is the
-/// per-pin payload that yields the data type: `()` for a `Dty*` marker (it
-/// comes from `WithDataType::data_type`), `DataType` for `TypedAtConstruction`.
-pub trait PinKind {
-    type Stored: Clone + std::fmt::Debug + PartialEq + Eq + std::hash::Hash;
-    fn data_type_of(stored: &Self::Stored) -> DataType;
+/// A pin's typing known at Rust compile time: a `Dty*` marker, which stores
+/// nothing. The compiler's pins may instead be typed when they are built
+/// (its `TypedAtConstruction`, its `PinKind`).
+pub trait StaticPinKind {
+    /// What a pin of this kind reads.
+    fn pin_data_type() -> DataType;
     /// The default a fresh pin of this kind starts at, and how it is
     /// edited, before any explicit `with_default`: a registered Rust enum's
     /// marker gives its first variant and its dropdown
     /// (`EnumValueBridge::editing_spec`), other ValueTypes their ValueType's
     /// default (`DataType::default_value`), non-value kinds (Image, Buffer,
     /// ...) `None`. See `133-ISF Inputs as Boundary Ports.md`.
-    fn editable_default(stored: &Self::Stored) -> Option<(Value, EditingSpec)>;
+    fn editable_default() -> Option<(Value, EditingSpec)>;
     /// Whether a pin of this kind declares the encoding it accepts or
     /// produces: `DeclaresEncoding` for a ValueType whose encoding has a choice
     /// beyond its width (`ValueType::has_encoding_choice`), its image's
@@ -71,28 +69,26 @@ pub trait PinKind {
 }
 
 /// A ValueType whose encoding is only its width, which a reader takes as it
-/// arrives (`PinKind::Declaration`).
+/// arrives (`StaticPinKind::Declaration`).
 pub struct WidthOnly;
 
 /// A ValueType whose encoding has a choice beyond its width: a pin of it
-/// declares the encoding it accepts or produces (`PinKind::Declaration`).
+/// declares the encoding it accepts or produces (`StaticPinKind::Declaration`).
 pub struct DeclaresEncoding;
 
 /// A data type known only once the pin is built, whose declaration is
-/// checked when compiling (`PinKind::Declaration`).
+/// checked when compiling (`StaticPinKind::Declaration`).
 pub struct DeclaredAtConstruction;
 
-/// `WithDataType` + `PinKind` for one static `Dty*` marker. Per marker, not a
-/// blanket `impl<T: WithDataType> PinKind for T`, which would coherence-conflict
-/// with the `TypedAtConstruction` impl.
+/// `WithDataType` + `StaticPinKind` for one static `Dty*` marker, each naming
+/// its own `Declaration`.
 macro_rules! impl_static_pin_kind {
     ($($marker:ident),* $(,)?) => { pastey::paste! { $(
         impl WithDataType for [<Dty $marker>] { fn data_type() -> DataType { DataType::[<$marker:snake:upper>] } }
-        impl PinKind for [<Dty $marker>] {
-            type Stored = ();
+        impl StaticPinKind for [<Dty $marker>] {
             type Declaration = declaration_of!($marker);
-            fn data_type_of(_: &()) -> DataType { DataType::[<$marker:snake:upper>] }
-            fn editable_default(_: &()) -> Option<(Value, EditingSpec)> {
+            fn pin_data_type() -> DataType { DataType::[<$marker:snake:upper>] }
+            fn editable_default() -> Option<(Value, EditingSpec)> {
                 DataType::[<$marker:snake:upper>].editable_default()
             }
         }
@@ -100,7 +96,7 @@ macro_rules! impl_static_pin_kind {
 }
 
 /// What a pin of a static marker declares of its encoding
-/// (`PinKind::Declaration`): the ValueTypes `ValueType::has_encoding_choice`
+/// (`StaticPinKind::Declaration`): the ValueTypes `ValueType::has_encoding_choice`
 /// names, and their images. Every marker listed, so a new one names its
 /// own; checked against `has_encoding_choice` per ValueType by
 /// `every_value_marker_declares_as_its_kind_says`.
@@ -306,9 +302,8 @@ macro_rules! value_type_data_type {
 /// not be reopened from there. The ValueType markers (`DtyNumber`, `DtyPath`,
 /// `DtyEnum`, ...) are generated from `for_each_value_variant!` so they stay
 /// in sync with `Value`; the non-value data types (`DtyColorImage`,
-/// `DtyUniformBuffer`, ...) are spelled out. Each marker implements `PinKind`
-/// here (per marker, not blanket over `WithDataType`, which would
-/// coherence-conflict with the `TypedAtConstruction` impl). See
+/// `DtyUniformBuffer`, ...) are spelled out. Each marker implements
+/// `StaticPinKind` here, per marker, each naming its own `Declaration`. See
 /// `124-Typed Enum Pins.md`.
 macro_rules! define_pin_data_types {
     ($($variant:ident => $value:ty;)*) => {
@@ -357,8 +352,9 @@ macro_rules! define_pin_data_types {
         /// Runtime (non-phantom) view of a pin's data type, for the editor/UI
         /// and connection validation: a slot type, plumbing that never meets
         /// a user (a shader, a pipeline) and so has no role, encoding or editing
-        /// hint, what a pin reading an image of any ValueType takes, or code
-        /// computing a value (a ValueFunction). See `248-Scenes Declare Slots.md`.
+        /// hint, or what a pin reading an image of any ValueType takes. Only
+        /// data: code passed between HirNodes is the compiler's (its
+        /// `PinType`). See `248-Scenes Declare Slots.md`.
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub enum DataType {
             Slot(SlotType),
@@ -369,12 +365,6 @@ macro_rules! define_pin_data_types {
             /// an image of one ValueType is never typed as it: a pin of `Radiance`
             /// takes no normal map.
             AnyImage { optional: bool },
-            /// Code computing a value of this type, which its consumer's shader
-            /// calls: its consumer splices it in when expanding, so it exists
-            /// only between HirNodes - no operation's pin has it, and it lowers
-            /// to nothing (`compiler`'s `HirValueFunction`,
-            /// `307-ValueFunctions in the Compiler.md`).
-            ValueFunction(LeafType),
         }
 
         /// The data types that are not slot types.
@@ -441,9 +431,7 @@ macro_rules! define_pin_data_types {
             /// Whether a producer of `self` feeds a pin of `target` with
             /// nothing to convert (`SlotType::plugs_as_is`): into a pin
             /// reading any image, an image of any ValueType but depth, missing
-            /// only where the pin takes a missing one; into a ValueFunction
-            /// pin, a ValueFunction of a subtype, or a single value of one,
-            /// which its consumer calls as a constant function.
+            /// only where the pin takes a missing one.
             pub fn plugs_into(&self, target: &DataType) -> bool {
                 match (self, target) {
                     (DataType::Slot(produced), DataType::Slot(expected)) => {
@@ -454,13 +442,6 @@ macro_rules! define_pin_data_types {
                             && *produced.value_type() != ValueType::Depth
                             && produced.wrappers().optional == *optional
                     }
-                    (DataType::ValueFunction(produced), DataType::ValueFunction(expected)) => {
-                        produced.is_subtype_of(expected)
-                    }
-                    // Its consumer calls a constant function of it.
-                    (DataType::Slot(SlotType::Leaf(produced)), DataType::ValueFunction(expected)) => {
-                        matches!(produced.form(), Form::Value) && produced.is_subtype_of(expected)
-                    }
                     _ => self == target,
                 }
             }
@@ -469,7 +450,7 @@ macro_rules! define_pin_data_types {
                 match self {
                     DataType::Slot(slot_type) => slot_type.is_image(),
                     DataType::AnyImage { .. } => true,
-                    DataType::Plumbing { .. } | DataType::ValueFunction(_) => false,
+                    DataType::Plumbing { .. } => false,
                 }
             }
 
@@ -477,20 +458,16 @@ macro_rules! define_pin_data_types {
             pub fn as_slot(&self) -> Option<&SlotType> {
                 match self {
                     DataType::Slot(slot_type) => Some(slot_type),
-                    DataType::Plumbing { .. }
-                    | DataType::AnyImage { .. }
-                    | DataType::ValueFunction(_) => None,
+                    DataType::Plumbing { .. } | DataType::AnyImage { .. } => None,
                 }
             }
 
             /// How many parameters, arguments or operands it is once
             /// flattened: one per leaf part (`SlotType::leaves`), so a
-            /// Bundle counts its parts, a ValueFunction none, and anything
-            /// else counts one.
+            /// Bundle counts its parts, and anything else counts one.
             pub fn part_count(&self) -> usize {
                 match self {
                     DataType::Slot(slot_type) => slot_type.leaf_count(),
-                    DataType::ValueFunction(_) => 0,
                     DataType::Plumbing { .. } | DataType::AnyImage { .. } => 1,
                 }
             }
@@ -501,7 +478,6 @@ macro_rules! define_pin_data_types {
                     DataType::Slot(slot_type) => DataType::Slot(slot_type.optional()),
                     DataType::Plumbing { kind, .. } => DataType::Plumbing { kind, optional: true },
                     DataType::AnyImage { .. } => DataType::AnyImage { optional: true },
-                    DataType::ValueFunction(leaf) => DataType::ValueFunction(leaf.optional()),
                 }
             }
         }
@@ -543,7 +519,7 @@ macro_rules! define_pin_data_types {
             /// no entry of the value store - can ever drive, and for `Enum`,
             /// whose options are unknowable from the bare `DataType` - only a
             /// registered Rust enum's `Dty*` marker knows them
-            /// (`PinKind::editable_default`). See `133-ISF Inputs as Boundary Ports.md`.
+            /// (`StaticPinKind::editable_default`). See `133-ISF Inputs as Boundary Ports.md`.
             pub fn default_value(&self) -> Option<Value> {
                 $(
                     if *self == value_type_data_type!($variant) {
@@ -566,15 +542,15 @@ slots::for_each_value_variant!(define_pin_data_types);
 /// What resolving an `InputPin<Self>` yields: the Rust payload of the one `Data`
 /// variant a pin of this type can carry. Lets `GpuContext::resolve` hand back
 /// a typed value, so the "pin fed by the wrong type" compiler-bug error is
-/// written once, in `into_pin_type`, instead of in every operation.
-pub trait PinType {
+/// written once, in `into_pin_payload`, instead of in every operation.
+pub trait PinPayload {
     type Output;
     /// `Err` hands the mismatched `Data` back, for the error message: boxed,
     /// since only a compiler bug takes that path.
     fn from_data(data: crate::graph::Data) -> Result<Self::Output, Box<crate::graph::Data>>;
 }
 
-/// `PinType` for every ValueType marker: its output is the variant's payload
+/// `PinPayload` for every ValueType marker: its output is the variant's payload
 /// (`DtyNumber` yields a `NumberValue`).
 macro_rules! impl_value_pin_type {
     ($($variant:ident => $value:ty;)*) => { pastey::paste! {
@@ -582,7 +558,7 @@ macro_rules! impl_value_pin_type {
             use crate::graph::Data;
             use slots::prelude::*;
             $(
-                impl PinType for [<Dty $variant>] {
+                impl PinPayload for [<Dty $variant>] {
                     type Output = $value;
                     fn from_data(data: Data) -> Result<$value, Box<Data>> {
                         match data {
@@ -597,10 +573,10 @@ macro_rules! impl_value_pin_type {
 }
 slots::for_each_value_variant!(impl_value_pin_type);
 
-/// `PinType` for the non-value markers, each naming the `Data` variant it reads.
+/// `PinPayload` for the non-value markers, each naming the `Data` variant it reads.
 macro_rules! impl_data_pin_type {
     ($($marker:ident => $variant:ident, $output:ty;)*) => { pastey::paste! { $(
-        impl PinType for [<Dty $marker>] {
+        impl PinPayload for [<Dty $marker>] {
             type Output = $output;
             fn from_data(data: crate::graph::Data) -> Result<$output, Box<crate::graph::Data>> {
                 match data {
@@ -635,16 +611,15 @@ impl_data_pin_type! {
     Count => Count, crate::count_data::CountData;
 }
 
-/// `PinKind` without `WithDataType`: a pin reads an image of any ValueType, but
-/// nothing outputs one of no ValueType.
-impl PinKind for DtyAnyImage {
-    type Stored = ();
+/// `StaticPinKind` without `WithDataType`: a pin reads an image of any
+/// ValueType, but nothing outputs one of no ValueType.
+impl StaticPinKind for DtyAnyImage {
     /// It may be fed a colour.
     type Declaration = DeclaresEncoding;
-    fn data_type_of(_: &()) -> DataType {
+    fn pin_data_type() -> DataType {
         DataType::ANY_IMAGE
     }
-    fn editable_default(_: &()) -> Option<(Value, EditingSpec)> {
+    fn editable_default() -> Option<(Value, EditingSpec)> {
         None
     }
 }
@@ -660,18 +635,17 @@ impl<Inner: WithDataType> WithDataType for DtyOption<Inner> {
     }
 }
 
-impl<Inner: WithDataType + PinKind> PinKind for DtyOption<Inner> {
-    type Stored = ();
+impl<Inner: WithDataType + StaticPinKind> StaticPinKind for DtyOption<Inner> {
     type Declaration = Inner::Declaration;
-    fn data_type_of(_: &()) -> DataType {
-        Self::data_type()
+    fn pin_data_type() -> DataType {
+        <Self as WithDataType>::data_type()
     }
-    fn editable_default(_: &()) -> Option<(Value, EditingSpec)> {
+    fn editable_default() -> Option<(Value, EditingSpec)> {
         None
     }
 }
 
-impl<Inner: PinType> PinType for DtyOption<Inner> {
+impl<Inner: PinPayload> PinPayload for DtyOption<Inner> {
     type Output = Option<Inner::Output>;
     fn from_data(data: crate::graph::Data) -> Result<Self::Output, Box<crate::graph::Data>> {
         use crate::graph::Data;
@@ -704,18 +678,17 @@ impl<Element: StaticValueType> WithDataType for DtyBuffer<Element> {
     }
 }
 
-impl<Element: StaticValueType + PinKind> PinKind for DtyBuffer<Element> {
-    type Stored = ();
+impl<Element: StaticValueType + StaticPinKind> StaticPinKind for DtyBuffer<Element> {
     type Declaration = Element::Declaration;
-    fn data_type_of(_: &()) -> DataType {
-        Self::data_type()
+    fn pin_data_type() -> DataType {
+        <Self as WithDataType>::data_type()
     }
-    fn editable_default(_: &()) -> Option<(Value, EditingSpec)> {
+    fn editable_default() -> Option<(Value, EditingSpec)> {
         None
     }
 }
 
-impl<Element: StaticValueType> PinType for DtyBuffer<Element> {
+impl<Element: StaticValueType> PinPayload for DtyBuffer<Element> {
     type Output = crate::buffer_data::BufferData;
     fn from_data(data: crate::graph::Data) -> Result<Self::Output, Box<crate::graph::Data>> {
         match data {
@@ -730,7 +703,7 @@ impl<Element: StaticValueType> PinType for DtyBuffer<Element> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DtyAnyBuffer;
 
-impl PinType for DtyAnyBuffer {
+impl PinPayload for DtyAnyBuffer {
     type Output = crate::buffer_data::BufferData;
     fn from_data(data: crate::graph::Data) -> Result<Self::Output, Box<crate::graph::Data>> {
         match data {
@@ -759,8 +732,7 @@ impl DataType {
                 .map(|(path, _)| path)
                 .collect(),
             DataType::AnyImage { .. } => vec![MemberPath::root()],
-            // What it computes converts in its consumer's code, not on a wire.
-            DataType::Plumbing { .. } | DataType::ValueFunction(_) => Vec::new(),
+            DataType::Plumbing { .. } => Vec::new(),
         }
     }
 }
@@ -779,9 +751,6 @@ impl fmt::Display for DataType {
             }
             DataType::AnyImage { optional: false } => write!(formatter, "any image"),
             DataType::AnyImage { optional: true } => write!(formatter, "optional any image"),
-            DataType::ValueFunction(leaf) => {
-                write!(formatter, "function {}", SlotType::Leaf(leaf.clone()))
-            }
         }
     }
 }
@@ -799,7 +768,7 @@ mod tests {
         macro_rules! verify_each {
             ($($variant:ident => $value:ty;)*) => { pastey::paste! { $(
                 assert_eq!(
-                    TypeId::of::<<[<Dty $variant>] as PinKind>::Declaration>()
+                    TypeId::of::<<[<Dty $variant>] as StaticPinKind>::Declaration>()
                         == TypeId::of::<DeclaresEncoding>(),
                     ValueType::$variant.has_encoding_choice(),
                     stringify!($variant)

@@ -50,7 +50,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         .and_then(|output| output.contract.slot_type().as_table())
         .expect("a pool outputs its deaths Table");
     let deaths = graph.add_node(system).output_pin_named("deaths")?;
-    let table_type = deaths.data_type();
+    let table_type = deaths.pin_type().into_data_type()?;
     let read_back = {
         let mut read_back = HirReadBack::new(table_type.clone())?;
         read_back.data.connect(deaths)?;

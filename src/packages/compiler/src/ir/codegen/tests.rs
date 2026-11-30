@@ -305,8 +305,8 @@ fn a_dyn_source_gets_the_same_handle_from_either_graph() {
     let mut hir_graph = HirGraph::new();
     let from_hir_graph = hir_graph.add_node(node);
 
-    assert_eq!(from_ir_graph.data_type(), DataType::COLOR);
-    assert_eq!(from_hir_graph.data_type(), DataType::COLOR);
+    assert_eq!(from_ir_graph.pin_type(), DataType::COLOR.into());
+    assert_eq!(from_hir_graph.pin_type(), DataType::COLOR.into());
     assert_eq!(from_ir_graph.address, from_hir_graph.address);
 }
 
@@ -327,7 +327,7 @@ fn a_dyn_constant_matches_its_typed_form() {
     let dynamic = {
         let mut graph = IrGraph::new();
         let constant = graph.add_node(HirConstantDyn::new(value.into_value()));
-        assert_eq!(constant.data_type(), DataType::COLOR);
+        assert_eq!(constant.pin_type(), DataType::COLOR.into());
         graph.set_output(constant);
         graph
     };
@@ -2383,7 +2383,7 @@ fn a_bundle_with_an_extra_member_plugs_into_a_slot_asking_fewer() {
     )
     .unwrap();
     call.input_pin("only_b").unwrap().connect(pair).unwrap();
-    let only_b = call.input_pin("only_b").unwrap().data_type();
+    let only_b = call.input_pin("only_b").unwrap().pin_type();
     let call = graph.add_node(call);
     graph.set_output(call.output_pin().unwrap());
 

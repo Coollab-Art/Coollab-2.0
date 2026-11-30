@@ -618,7 +618,7 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
         let names_and_types: Vec<(&str, DataType)> = pass
             .input_pins()
             .iter()
-            .map(|pin| (pin.name(), pin.data_type()))
+            .map(|pin| (pin.name(), pin.pin_type().into_data_type().unwrap()))
             .collect();
         assert_eq!(
             names_and_types,

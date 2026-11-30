@@ -20,9 +20,9 @@ pub(super) fn rebundle_per_member(graph: &mut IrGraph) -> Result<()> {
                 .get(consumer)
                 .internal_context("an IrNode index out of the graph")?;
             for (pin_index, pin) in node.input_pins().iter().enumerate() {
-                let data_type = pin.data_type();
+                let pin_type = pin.pin_type();
                 let (Some(wanted @ SlotType::Bundle { .. }), Some(from)) =
-                    (data_type.as_slot(), pin.from())
+                    (pin_type.as_slot(), pin.from())
                 else {
                     continue;
                 };
@@ -42,7 +42,7 @@ pub(super) fn rebundle_per_member(graph: &mut IrGraph) -> Result<()> {
             }
         }
         for (pin_index, from, wanted, accepts, matched) in splits {
-            let producer = OutputPin::new_typed(from, output_spec(&graph.nodes, from)?.data_type);
+            let producer = OutputPin::new_typed(from, output_spec(&graph.nodes, from)?.pin_type);
             let rebuilt = rebuilt_bundle(
                 graph,
                 producer,
@@ -72,7 +72,7 @@ fn matched_paths(
     from: OutputPinAddress,
     wanted: &SlotType,
 ) -> Result<Vec<MatchedLeafPath>> {
-    let produced = output_spec(&graph.nodes, from)?.data_type;
+    let produced = output_spec(&graph.nodes, from)?.pin_type;
     produced
         .as_slot()
         .and_then(|produced| produced.matched_leaf_paths(wanted))
@@ -88,7 +88,7 @@ fn a_leaf_needs_a_conversion(
     from: OutputPinAddress,
     matched: &[MatchedLeafPath],
 ) -> Result<bool> {
-    let produced_type = output_spec(&graph.nodes, from)?.data_type;
+    let produced_type = output_spec(&graph.nodes, from)?.pin_type;
     for leaf in matched {
         let Some((_, accepts)) = pin.accepts().iter().find(|(at, _)| *at == leaf.wanted) else {
             continue;
@@ -119,7 +119,7 @@ fn rebuilt_bundle(
     matched: &[MatchedLeafPath],
     path: &MemberPath,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let produced_type = producer.data_type();
+    let produced_type = producer.pin_type();
     let (
         SlotType::Bundle {
             bundle: wanted_bundle,

@@ -241,7 +241,7 @@ impl<'a> SceneLowering<'a> {
         // here, to the type the output declares. An image of a subtype is
         // returned as it is: it carries its encoding.
         let declared = DataType::Slot(output.slot_type.clone());
-        if !output.slot_type.is_image() && producer.data_type() != declared {
+        if !output.slot_type.is_image() && producer.pin_type().as_data() != Some(&declared) {
             producer = convert_implicitly(graph, producer, declared)?;
         }
         Ok((
@@ -316,7 +316,7 @@ impl<'a> SceneLowering<'a> {
         let implicit_type = match implicit {
             Some(implicit) => Some((
                 implicit.id,
-                (implicit.producer.data_type().as_slot().cloned())
+                (implicit.producer.pin_type().as_slot().cloned())
                     .internal_context("an implicit input fed no slot type")?,
             )),
             None => None,

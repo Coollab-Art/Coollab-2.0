@@ -36,7 +36,7 @@ pub use ubo_layout::*;
 use crate::Callee;
 use crate::hir_graph::{AddressedOutputs, HirNode, TypedHirNode};
 use crate::pin::{
-    InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec, OutputPins,
+    InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec, OutputPins, PinType,
 };
 use runtime::operations::prelude::*;
 use runtime::{NodeId, UiNodePath};
@@ -402,7 +402,7 @@ pub trait IntoIrNode {
 ///
 /// A single output typed when the HirNode is built - an image of its input's
 /// ValueType, of its encoding's - is `typed`, its type the HirNode's
-/// `DynOutputNode::data_type`:
+/// `DynOutputNode::pin_type`:
 /// `impl_ir_node!(HirFlatImage => typed, FlatImage, produces Self::produces);`
 ///
 /// The pin type must carry `WithDataType`, so no output is an image of no
@@ -435,7 +435,7 @@ macro_rules! impl_ir_node {
             pub(crate) fn output_pin_specs_impl(&self) -> Vec<$crate::pin::OutputPinSpec> {
                 let spec = $crate::pin::OutputPinSpec::new(
                     "output",
-                    $crate::hir_graph::DynOutputNode::data_type(self),
+                    $crate::hir_graph::DynOutputNode::pin_type(self),
                 );
                 $(
                     let spec = spec.with_produces(vec![(::slots::MemberPath::root(), $produces(self))]);
@@ -513,12 +513,12 @@ macro_rules! impl_ir_node {
 pub(crate) use impl_ir_node;
 
 /// A named graph output: which inner producer it reads, and that producer's
-/// data type (captured by `set_output`/`add_output`, reported by `output_pin_specs()`).
+/// type (captured by `set_output`/`add_output`, reported by `output_pin_specs()`).
 #[derive(Debug, Clone)]
 pub struct GraphOutput {
     pub name: String,
     pub from: OutputPinAddress,
-    pub data_type: DataType,
+    pub pin_type: PinType,
     /// What the unit's caller reads it as, where that is not what its
     /// producer gives: `insert_conversions` converts it as it would before
     /// an input accepting this (`compile_body`). `None`: read as it is.
@@ -640,7 +640,7 @@ impl IrGraph {
         self.outputs.push(GraphOutput {
             name: name.into(),
             from: output.address,
-            data_type: output.data_type(),
+            pin_type: output.pin_type(),
             accepts: None,
         });
     }

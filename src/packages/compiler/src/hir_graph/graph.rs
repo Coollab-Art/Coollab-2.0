@@ -2,7 +2,7 @@ use crate::hir_graph::{AddressedOutputs, ErasedHirNode, ErasedOutputs, HirNode, 
 use crate::ir::{HirConstantDyn, HirParameterDyn, HirStoredReadDyn, IrGraph};
 use crate::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
-    OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction,
+    OutputPinSpec, OutputPins, PinType, StaticPinKind, TypedAtConstruction,
 };
 use crate::roles::{RoleProducers, connect_role_inputs, role_input};
 use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};
@@ -160,9 +160,9 @@ impl HirGraph {
     pub fn add_parameter_dyn(
         &mut self,
         name: impl Into<String>,
-        data_type: DataType,
+        pin_type: impl Into<PinType>,
     ) -> OutputPin<TypedAtConstruction> {
-        self.declare_parameter(InputPin::new_typed(name, data_type))
+        self.declare_parameter(InputPin::new_typed(name, pin_type))
     }
 
     /// A parameter declared as `pin` is, into which `pin` is plugged: an
@@ -176,7 +176,7 @@ impl HirGraph {
                 pin.name()
             ));
         }
-        let mut declared = InputPin::new_typed(pin.name(), pin.data_type());
+        let mut declared = InputPin::new_typed(pin.name(), pin.pin_type());
         declared.label = Some(pin.label().to_owned());
         declared.description = pin.description().map(str::to_owned);
         declared.default = pin.default_value().cloned();
@@ -195,7 +195,7 @@ impl HirGraph {
         pin: InputPin<TypedAtConstruction>,
     ) -> OutputPin<TypedAtConstruction> {
         let parameter_position = self.parameters.len();
-        let mut parameter = HirParameterDyn::new(parameter_position, pin.data_type());
+        let mut parameter = HirParameterDyn::new(parameter_position, pin.pin_type());
         parameter.role = pin.role.clone();
         parameter.name = Some(pin.name.clone());
         self.parameters.push(pin);
@@ -297,11 +297,11 @@ impl HirGraph {
             .find(|&(_, read)| *read == parameter)
         {
             let address = OutputPinAddress { node, output: 0 };
-            return OutputPin::new_typed(address, input.data_type());
+            return OutputPin::new_typed(address, input.pin_type());
         }
         // A placeholder: its index is known once every positional parameter
         // is, at expansion (`expand_children`).
-        let mut node = HirParameterDyn::new(position, input.data_type());
+        let mut node = HirParameterDyn::new(position, input.pin_type());
         node.role = input.role;
         let producer = self.add_node(node);
         self.parameter_nodes
@@ -377,7 +377,7 @@ impl HirGraph {
                 // the same value only by coincidence: it should be an error.
                 if let ParameterRef::Role(position) = parameter {
                     let mut parameter =
-                        HirParameterDyn::new(parameters.len() + position, pin.data_type());
+                        HirParameterDyn::new(parameters.len() + position, pin.pin_type());
                     parameter.role = pin.role.clone();
                     node = Box::new(parameter);
                 }
@@ -432,7 +432,7 @@ impl HirGraph {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.outputs
             .iter()
-            .map(|(name, output)| OutputPinSpec::new(name.clone(), output.data_type()))
+            .map(|(name, output)| OutputPinSpec::new(name.clone(), output.pin_type()))
             .collect()
     }
 }

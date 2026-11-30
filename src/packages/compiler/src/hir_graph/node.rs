@@ -5,9 +5,9 @@ use crate::hir_graph::HirGraph;
 use crate::ir::IrGraph;
 use crate::pin::{
     InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
-    OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction,
+    OutputPinSpec, OutputPins, PinKind, PinType, StaticPinKind, TypedAtConstruction,
 };
-use runtime::operations::prelude::{DataType, PinKind, WithDataType};
+use runtime::operations::prelude::WithDataType;
 use utils::Result;
 
 /// Derives everything a HirNode needs beyond its own `expand_into`: this trait's
@@ -228,7 +228,7 @@ impl GraphBuilder for HirGraph {
 /// is the only thing that knows the type: e.g. the `Hir*Dyn` sources, a match
 /// on an option. See `139-Dynamically-Typed Source Nodes.md`.
 pub trait DynOutputNode {
-    fn data_type(&self) -> DataType;
+    fn pin_type(&self) -> PinType;
 }
 
 /// Rebuilds a HirNode's `Outputs` shape from the address it was stored at, *before*
@@ -259,7 +259,7 @@ impl<N, K: StaticPinKind + WithDataType> AddressedOutputs<N> for OutputPin<K> {
 impl<N: DynOutputNode> AddressedOutputs<N> for OutputPin<TypedAtConstruction> {
     type Handle = OutputPin<TypedAtConstruction>;
     fn at_address(index: NodeIndex, node: &N) -> Self::Handle {
-        OutputPin::new_typed(OutputPinAddress::new(index), node.data_type())
+        OutputPin::new_typed(OutputPinAddress::new(index), node.pin_type())
     }
 }
 

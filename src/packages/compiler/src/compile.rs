@@ -6,7 +6,7 @@ use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::HirBake;
 use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirGraph, HirNode};
 use crate::ir::{HirConvertImage, IrGraph, codegen, verify_value_functions_stay_in_their_unit};
-use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction, connects};
+use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction, connects};
 use runtime::operations::prelude::{
     DataType, DtyImageEncoding, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
@@ -55,8 +55,9 @@ pub async fn compile_unit(
 #[derive(Debug, Clone)]
 pub(crate) struct BodySignature {
     /// Before the parameters playing inherited roles, which the container
-    /// forwards.
-    pub(crate) parameters: Vec<DataType>,
+    /// forwards. A ValueFunction among them is refused once the body is
+    /// expanded (`verify_value_functions_stay_in_their_unit`).
+    pub(crate) parameters: Vec<PinType>,
     pub(crate) outputs: Vec<BodyOutput>,
 }
 
@@ -72,7 +73,7 @@ pub(crate) struct BodyOutput {
 
 impl BodySignature {
     /// Each output read as it is, plugging into what it is read as.
-    pub(crate) fn plugged(parameters: Vec<DataType>, outputs: Vec<DataType>) -> Self {
+    pub(crate) fn plugged(parameters: Vec<PinType>, outputs: Vec<DataType>) -> Self {
         Self {
             parameters,
             outputs: (outputs.into_iter())
@@ -99,7 +100,7 @@ pub(crate) async fn compile_body(
             output.accepts = Some(accepts.clone());
             // `insert_conversions` converts it to the type it now declares,
             // or errs when nothing can.
-            output.data_type = read.data_type.clone();
+            output.pin_type = read.data_type.clone().into();
         }
     }
     compile_expanded(graph, task).await
@@ -123,7 +124,7 @@ pub(crate) async fn compile_expanded(
 /// in order.
 fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn ErasedHirNode>> {
     let rendered = (root.output_pin_specs().iter())
-        .map(|spec| Rendered::of(&spec.name, &spec.data_type))
+        .map(|spec| Rendered::of(&spec.name, &spec.pin_type))
         .collect::<Result<Vec<_>>>()?;
     if rendered
         .iter()
@@ -159,10 +160,11 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
 /// size: a ValueFunction image baked. Errors as [`compile_root`] does on what the root cannot
 /// render.
 pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
-    Ok(match Rendered::of(&spec.name, &spec.data_type)? {
-        Rendered::Baked(bake) => bake.data_type(),
-        Rendered::Fitted | Rendered::AsIs => spec.data_type.clone(),
-    })
+    match Rendered::of(&spec.name, &spec.pin_type)? {
+        Rendered::Baked(bake) => bake.pin_type(),
+        Rendered::Fitted | Rendered::AsIs => spec.pin_type.clone(),
+    }
+    .into_data_type()
 }
 
 /// How the root renders one of its outputs.
@@ -177,18 +179,20 @@ enum Rendered {
 impl Rendered {
     /// Errors on what the root cannot render: a ValueFunction of anything but one position, and
     /// a Bundle holding an image.
-    fn of(name: &str, data_type: &DataType) -> Result<Self> {
-        match data_type {
-            DataType::ValueFunction(function_type) => Ok(Rendered::Baked(Box::new(
+    fn of(name: &str, pin_type: &PinType) -> Result<Self> {
+        match pin_type {
+            PinType::ValueFunction(function_type) => Ok(Rendered::Baked(Box::new(
                 HirBake::new(function_type.clone())
                     .with_context(|| format!("rendering the output `{name}`"))?,
             ))),
             // TODO(Slots) split a Bundle output by member and fit each image.
-            data_type if holds_an_image_in_a_bundle(data_type) => Err(unsupported_error!(
-                "rendering the Bundle output `{name}`, which holds an image"
-            )),
-            data_type if connects(data_type, &DataType::ANY_IMAGE) => Ok(Rendered::Fitted),
-            _ => Ok(Rendered::AsIs),
+            PinType::Data(data_type) if holds_an_image_in_a_bundle(data_type) => Err(
+                unsupported_error!("rendering the Bundle output `{name}`, which holds an image"),
+            ),
+            PinType::Data(data_type) if connects(data_type, &DataType::ANY_IMAGE) => {
+                Ok(Rendered::Fitted)
+            }
+            PinType::Data(_) => Ok(Rendered::AsIs),
         }
     }
 }
@@ -214,12 +218,12 @@ fn fitted_and_encoded(
     image: OutputPin<TypedAtConstruction>,
     name: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let data_type = image.data_type();
-    let declared_kind = data_type
+    let pin_type = image.pin_type();
+    let declared_kind = pin_type
         .as_slot()
         .and_then(SlotType::as_leaf)
         .map(LeafType::value_type)
-        .with_internal_context(|| format!("the output `{name}` is a {data_type:?}"))?;
+        .with_internal_context(|| format!("the output `{name}` is a {pin_type:?}"))?;
     // Its encoding is known only once expanded: the driver's is asked at
     // each render.
     let losses = image_conversion(declared_kind, &display_sink(), name, None)?
@@ -290,19 +294,15 @@ pub(crate) fn verify_signature(node: &dyn HirNode, signature: &BodySignature) ->
         outputs,
     } = signature;
     let pins = node.input_pins();
-    let actual_parameters: Vec<DataType> = pins
+    let actual_parameters: Vec<PinType> = pins
         .iter()
         .take(parameters.len())
-        .map(|pin| pin.data_type())
+        .map(|pin| pin.pin_type())
         .collect();
-    let plug_into = |produced: &[DataType], expected: &[DataType]| {
-        produced.len() == expected.len()
-            && produced
-                .iter()
-                .zip(expected)
-                .all(|(produced, expected)| produced.plugs_into(expected))
-    };
-    if !plug_into(parameters, &actual_parameters) {
+    let parameters_plug = parameters.len() == actual_parameters.len()
+        && (parameters.iter().zip(&actual_parameters))
+            .all(|(produced, expected)| produced.plugs_into(expected));
+    if !parameters_plug {
         return Err(internal_error!(
             "this container needs a body taking {parameters:?}, but the HirNode it holds takes {actual_parameters:?}"
         ));
@@ -320,11 +320,12 @@ pub(crate) fn verify_signature(node: &dyn HirNode, signature: &BodySignature) ->
     // refuses.
     let outputs_fit = actual_outputs.len() == outputs.len()
         && actual_outputs.iter().zip(outputs).all(|(produced, read)| {
-            read.accepts.is_some() || produced.data_type.plugs_into(&read.data_type)
+            read.accepts.is_some()
+                || (produced.pin_type).plugs_into(&PinType::Data(read.data_type.clone()))
         });
     if !outputs_fit {
         let read: Vec<&DataType> = outputs.iter().map(|output| &output.data_type).collect();
-        let returned: Vec<&DataType> = actual_outputs.iter().map(|spec| &spec.data_type).collect();
+        let returned: Vec<&PinType> = actual_outputs.iter().map(|spec| &spec.pin_type).collect();
         return Err(internal_error!(
             "this container needs a body returning {read:?}, but the HirNode it holds returns {returned:?}"
         ));
@@ -529,7 +530,10 @@ mod tests {
         let verify = |node: &dyn HirNode, parameters: &[DataType], outputs: &[DataType]| {
             verify_signature(
                 node,
-                &BodySignature::plugged(parameters.to_vec(), outputs.to_vec()),
+                &BodySignature::plugged(
+                    parameters.iter().cloned().map(PinType::Data).collect(),
+                    outputs.to_vec(),
+                ),
             )
         };
         // Its render size is a role parameter, which its container forwards.
@@ -603,12 +607,15 @@ mod tests {
         let constant = graph.add_node(HirConstant::new(NumberValue(1.0)));
         graph.set_output(constant);
 
-        assert_eq!(graph.output_pin_specs()[0].data_type, DataType::NUMBER);
+        assert_eq!(
+            graph.output_pin_specs()[0].pin_type,
+            DataType::NUMBER.into()
+        );
 
         let mut parent = IrGraph::new();
         let subgraph = parent.add_node(graph).unwrap();
         let output = subgraph.output_pin().unwrap();
-        assert_eq!(output.data_type(), DataType::NUMBER);
+        assert_eq!(output.pin_type(), DataType::NUMBER.into());
         assert!(output.try_typed::<DtyColorImage>().is_err());
         assert!(output.try_typed::<DtyNumber>().is_ok());
     }

@@ -17,13 +17,12 @@ impl WithDataType for DtyFontUnit {
     }
 }
 
-impl PinKind for DtyFontUnit {
-    type Stored = ();
+impl StaticPinKind for DtyFontUnit {
     type Declaration = WidthOnly;
-    fn data_type_of(_: &()) -> DataType {
+    fn pin_data_type() -> DataType {
         DataType::ENUM
     }
-    fn editable_default(_: &()) -> Option<(Value, EditingSpec)> {
+    fn editable_default() -> Option<(Value, EditingSpec)> {
         Some((FontUnit::default_value()?, FontUnit::editing_spec()))
     }
 }

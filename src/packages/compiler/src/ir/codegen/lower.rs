@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::hir_graph::DynOutputNode;
-use crate::pin::InputPin as GraphInputPin;
+use crate::pin::{InputPin as GraphInputPin, PinKind};
 use runtime::operations::wgpu;
 use runtime::operations::{CallRate, FixedRate, MinRate};
 use runtime::{Placeholder, UiNodePath, attached_to_ui_node};
@@ -276,10 +276,10 @@ impl Lower for HirImageSize {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        if !self.image.data_type().is_image() {
+        let image = self.image.pin_type().into_data_type()?;
+        if !image.is_image() {
             return Err(internal_error!(
-                "ImageSize expects an image or depth texture, got {:?}",
-                self.image.data_type()
+                "ImageSize expects an image or depth texture, got {image:?}"
             ));
         }
         let operation = OpImageSize {
@@ -300,7 +300,7 @@ impl Lower for ConvertNode {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         verify_value_type_step(
-            &self.input.data_type(),
+            &self.input.pin_type().into_data_type()?,
             &self.to,
             self.conversion.reading.kind.as_ref(),
         )?;
@@ -749,11 +749,10 @@ impl HirCall {
     /// is one parameter or output per part (`SlotType::leaves`).
     fn verify_executable_matches(&self, executable: &Executable) -> Result<()> {
         let entry = executable.entry_function();
-        let arguments: Vec<DataType> = self
-            .arguments()
-            .iter()
-            .flat_map(|pin| leaf_data_types(&pin.data_type()))
-            .collect();
+        let arguments = (self.arguments().iter())
+            .map(|pin| Ok(leaf_data_types(&pin.pin_type().into_data_type()?)))
+            .collect::<Result<Vec<_>>>()?
+            .concat();
         for (index, parameter) in &entry.code.parameters {
             let data_type = &parameter.data_type;
             let argument = arguments.get(*index);
@@ -767,12 +766,14 @@ impl HirCall {
         let outputs: Vec<(String, DataType)> = self
             .output_pin_specs()
             .into_iter()
-            .flat_map(|spec| {
-                leaf_data_types(&spec.data_type)
+            .map(|spec| {
+                Ok(leaf_data_types(&spec.pin_type.into_data_type()?)
                     .into_iter()
-                    .map(move |data_type| (spec.name.clone(), data_type))
+                    .map(|data_type| (spec.name.clone(), data_type))
+                    .collect::<Vec<_>>())
             })
-            .collect();
+            .collect::<Result<Vec<_>>>()?
+            .concat();
         if outputs.len() != entry.code.outputs.len() {
             return Err(internal_error!(
                 "the call '{}' has {} output parts, but its function returns {}",
@@ -912,7 +913,9 @@ impl Lower for HirMatchOption {
                 .collect(),
             some,
             none,
-            placeholder_while_pending: Placeholder::of_data_type(&self.data_type()),
+            placeholder_while_pending: Placeholder::of_data_type(
+                &self.pin_type().into_data_type()?,
+            ),
             roles: codegen.forwarded_roles(&self.role_inputs, &[self.some(), self.none()])?,
         };
         Ok(codegen.add_operation(
@@ -945,11 +948,11 @@ impl Lower for HirBundleMember {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let parts = codegen.resolve_input_parts(&self.bundle)?;
-        let Some(SlotType::Bundle { bundle, .. }) = self.bundle.data_type().as_slot().cloned()
+        let Some(SlotType::Bundle { bundle, .. }) = self.bundle.pin_type().as_slot().cloned()
         else {
             return Err(internal_error!(
                 "a Bundle member is read out of a {:?}",
-                self.bundle.data_type()
+                self.bundle.pin_type()
             ));
         };
         let member = self.member();
@@ -1020,7 +1023,7 @@ impl Lower for HirParameterDyn {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         codegen.lower_parameter(
             self.index,
-            &self.data_type,
+            &self.pin_type.clone().into_data_type()?,
             self.role.as_ref(),
             self.name.as_deref(),
         )

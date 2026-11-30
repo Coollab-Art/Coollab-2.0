@@ -1,7 +1,7 @@
 use super::{TABLE, member_of, rows_picked, table_of};
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirPairRows, IrGraph};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBuffer, DtyInteger};
 use slots::{SlotId, Table, columns_added_produces};
 use utils::Result;
@@ -64,13 +64,13 @@ impl HirAddColumns {
             // Known at runtime only, for a pin no slot id names.
             _ => Vec::new(),
         };
-        vec![OutputPinSpec::new("merged", self.data_type()).with_produces(produces)]
+        vec![OutputPinSpec::new("merged", self.pin_type()).with_produces(produces)]
     }
 }
 
 impl DynOutputNode for HirAddColumns {
-    fn data_type(&self) -> DataType {
-        DataType::Slot(self.merged.slot_type())
+    fn pin_type(&self) -> PinType {
+        DataType::Slot(self.merged.slot_type()).into()
     }
 }
 
@@ -155,7 +155,7 @@ mod tests {
             .connect(parameter(&mut graph, 1, &second))
             .unwrap();
         let merged = graph.add_node(merged);
-        let DataType::Slot(SlotType::Bundle { bundle, .. }) = merged.data_type() else {
+        let Some(SlotType::Bundle { bundle, .. }) = merged.pin_type().as_slot().cloned() else {
             panic!("columns are added into a Table");
         };
         let members: Vec<(String, SlotType)> = bundle

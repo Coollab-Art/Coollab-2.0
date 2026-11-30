@@ -87,7 +87,7 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedHirNode>> {
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let particles_type = particles.data_type();
+    let particles_type = particles.pin_type().into_data_type()?;
     let read_back = {
         let mut read_back = HirReadBack::new(particles_type.clone())?;
         read_back.data.connect(particles)?;

@@ -28,7 +28,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let (rows, rows_table) = rows(&mut graph)?;
     let (first, first_table) = spawned(&mut graph, rows, rows_table, 1)?;
     let (second, second_table) = spawned(&mut graph, first, first_table, 2)?;
-    let table_type = second.data_type();
+    let table_type = second.pin_type().into_data_type()?;
     let read_back = {
         let mut read_back = HirReadBack::new(table_type.clone())?;
         read_back.data.connect(second)?;

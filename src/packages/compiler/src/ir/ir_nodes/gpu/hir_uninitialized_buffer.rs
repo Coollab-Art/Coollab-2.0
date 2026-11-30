@@ -2,7 +2,7 @@ use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::codegen::Codegen;
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{
-    ConnectInto, InputPin, InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction,
+    ConnectInto, InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
 };
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::input_pin::InputPin as OpInputPin;
@@ -39,7 +39,7 @@ impl HirUninitializedBuffer {
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
-            OutputPinSpec::new("output", self.data_type()).with_produces(vec![(
+            OutputPinSpec::new("output", self.pin_type()).with_produces(vec![(
                 slots::MemberPath::root(),
                 slots::Produces::Fixed(self.element),
             )]),
@@ -61,7 +61,7 @@ impl BufferLengthSlot {
     /// As many as the buffer `like` has capacity for, which only lends its
     /// length. Errs for a `like` that is no buffer.
     pub fn like(like: OutputPin<TypedAtConstruction>) -> Result<Self> {
-        let like_type = like.data_type();
+        let like_type = like.pin_type();
         if (like_type.as_slot())
             .and_then(|slot_type| slot_type.column_type())
             .is_none()
@@ -100,8 +100,8 @@ impl BufferLengthSlot {
 }
 
 impl DynOutputNode for HirUninitializedBuffer {
-    fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::column_holding(&self.element))
+    fn pin_type(&self) -> PinType {
+        DataType::Slot(SlotType::column_holding(&self.element)).into()
     }
 }
 

@@ -19,7 +19,7 @@ mod tests;
 
 use super::*;
 use crate::Callee;
-use crate::pin::{self, TypedAtConstruction};
+use crate::pin::{self, PinKind, TypedAtConstruction};
 use runtime::UiNodePath;
 use slots::{Role, SlotType, leaf_ranges};
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
@@ -84,12 +84,13 @@ fn codegen_function(
     // A Bundle output is one output per leaf part.
     for output in &graph.outputs {
         let parts = codegen.output_parts(output.from)?;
-        let data_types = leaf_data_types(&output.data_type);
+        let data_type = output.pin_type.clone().into_data_type()?;
+        let data_types = leaf_data_types(&data_type);
         if parts.len() != data_types.len() {
             return Err(internal_error!(
                 "the output '{}' is a {:?} of {} parts, but its producer gives {}",
                 output.name,
-                output.data_type,
+                data_type,
                 data_types.len(),
                 parts.len()
             ));
@@ -111,7 +112,7 @@ fn codegen_function(
 /// per part (`DataType::part_count`), the next one following them. Every
 /// position up to the last one read must have an IrNode, which says its type.
 fn parameter_parts(nodes: &[IrNode]) -> Result<Vec<Range<usize>>> {
-    let mut data_types: Vec<Option<&DataType>> = Vec::new();
+    let mut data_types: Vec<Option<DataType>> = Vec::new();
     for node in nodes {
         let IrNode::Parameter(parameter) = node else {
             continue;
@@ -119,16 +120,16 @@ fn parameter_parts(nodes: &[IrNode]) -> Result<Vec<Range<usize>>> {
         if data_types.len() <= parameter.index {
             data_types.resize(parameter.index + 1, None);
         }
+        let data_type = parameter.pin_type.clone().into_data_type()?;
         match &mut data_types[parameter.index] {
-            Some(declared) if **declared != parameter.data_type => {
+            Some(declared) if *declared != data_type => {
                 return Err(internal_error!(
-                    "the parameter {} is read as {declared:?} and as {:?}",
+                    "the parameter {} is read as {declared:?} and as {data_type:?}",
                     parameter.index,
-                    parameter.data_type
                 ));
             }
             Some(_) => {}
-            declared @ None => *declared = Some(&parameter.data_type),
+            declared @ None => *declared = Some(data_type),
         }
     }
     let part_counts = data_types
@@ -136,6 +137,7 @@ fn parameter_parts(nodes: &[IrNode]) -> Result<Vec<Range<usize>>> {
         .enumerate()
         .map(|(position, data_type)| {
             data_type
+                .as_ref()
                 .map(DataType::part_count)
                 .with_internal_context(|| {
                     format!("no node reads the parameter {position}, so its parts are unknown")
@@ -227,17 +229,20 @@ impl OpOutputs {
     // output specs hold, once an op can say how many it outputs (an
     // `OpTraits` property): an IrNode and its op that disagree shift every
     // output after the first mismatch.
-    fn of(node: &IrNode) -> Self {
-        let specs = node.output_pin_specs();
-        let has_a_bundle = specs
-            .iter()
-            .any(|spec| matches!(spec.data_type, DataType::Slot(SlotType::Bundle { .. })));
+    fn of(node: &IrNode) -> Result<Self> {
+        let data_types = (node.output_pin_specs().into_iter())
+            .map(|spec| spec.pin_type.into_data_type())
+            .collect::<Result<Vec<_>>>()?;
+        let has_a_bundle = (data_types.iter())
+            .any(|data_type| matches!(data_type, DataType::Slot(SlotType::Bundle { .. })));
         if !has_a_bundle {
-            return OpOutputs::OnePartEach { count: specs.len() };
+            return Ok(OpOutputs::OnePartEach {
+                count: data_types.len(),
+            });
         }
-        OpOutputs::Parts(
-            leaf_ranges(specs.iter().map(|spec| spec.data_type.part_count())).collect(),
-        )
+        Ok(OpOutputs::Parts(
+            leaf_ranges(data_types.iter().map(DataType::part_count)).collect(),
+        ))
     }
 
     /// The parts of its output `output`.
@@ -286,7 +291,7 @@ impl OutputParts {
 }
 
 /// The data types of `data_type`'s leaf parts (`SlotType::leaves`): itself
-/// unless it is a Bundle, or a ValueFunction, which has none.
+/// unless it is a Bundle.
 pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
     match data_type {
         DataType::Slot(slot_type @ SlotType::Bundle { .. }) => slot_type
@@ -294,7 +299,6 @@ pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
             .into_iter()
             .map(|leaf| DataType::Slot(leaf.into()))
             .collect(),
-        DataType::ValueFunction(_) => Vec::new(),
         DataType::Slot(SlotType::Leaf(_))
         | DataType::Plumbing { .. }
         | DataType::AnyImage { .. } => {
@@ -346,7 +350,6 @@ impl Codegen<'_> {
         let roles = match data_type {
             DataType::Slot(slot_type) => slot_type.leaf_roles(role),
             DataType::Plumbing { .. } | DataType::AnyImage { .. } => vec![role.cloned()],
-            DataType::ValueFunction(_) => Vec::new(),
         };
         let parts = leaf_data_types(data_type)
             .iter()
@@ -458,11 +461,11 @@ impl Codegen<'_> {
         let from = pin
             .from()
             .with_internal_context(|| format!("input pin '{}' is unplugged", pin.name()))?;
-        let wanted = pin.data_type();
+        let wanted = pin.pin_type().into_data_type()?;
         let Some(wanted_slot @ SlotType::Bundle { .. }) = wanted.as_slot() else {
             return Ok(vec![self.resolve_leaf_output(from)?]);
         };
-        let produced = output_spec(self.nodes, from)?.data_type;
+        let produced = output_spec(self.nodes, from)?.pin_type.into_data_type()?;
         let matched = produced
             .as_slot()
             .and_then(|slot_type| slot_type.matched_leaves(wanted_slot))
@@ -526,7 +529,7 @@ impl Codegen<'_> {
             .get(index.0)
             .with_internal_context(|| format!("no node at {index:?}"))?;
         let lowered = match node.lower(self)? {
-            GeneratedNode::Operation(op) => Lowered::Operation(op, OpOutputs::of(node)),
+            GeneratedNode::Operation(op) => Lowered::Operation(op, OpOutputs::of(node)?),
             GeneratedNode::Operand(operand) => Lowered::Operand(operand),
             GeneratedNode::Parts(parts) => Lowered::Parts(parts),
         };

@@ -2,7 +2,7 @@ use super::{HirCallOnEachRow, TABLE, member_of, rows_picked, same_table_spec, ta
 use crate::BoundFunction;
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirIndicesOfTrue, IrGraph};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::{BoundTypes, FunctionConstraint, LeafType, SlotId, Table, ValueType};
 use utils::{Result, ResultExt};
@@ -60,8 +60,8 @@ impl HirFilterRows {
 }
 
 impl DynOutputNode for HirFilterRows {
-    fn data_type(&self) -> DataType {
-        DataType::Slot(self.table_type.slot_type())
+    fn pin_type(&self) -> PinType {
+        DataType::Slot(self.table_type.slot_type()).into()
     }
 }
 
@@ -144,7 +144,7 @@ mod tests {
         let mut kept = HirFilterRows::new(table.clone(), &x_is_positive()).unwrap();
         kept.table.connect(rows).unwrap();
         let kept = graph.add_node(kept);
-        assert_eq!(kept.data_type(), DataType::Slot(table.slot_type()));
+        assert_eq!(kept.pin_type(), DataType::Slot(table.slot_type()).into());
         graph.set_output(kept);
         assert_eq!(count_of(graph.clone(), OperationKind::ForEachRow), 1);
         assert_eq!(count_of(graph, OperationKind::GatherElements), 2);

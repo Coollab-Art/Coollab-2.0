@@ -68,7 +68,7 @@ fn bind_disc_columns(
     pass: &mut HirAllInOneComputePass,
     discs: &OutputPin<TypedAtConstruction>,
 ) -> Result<()> {
-    let Some(table) = discs.data_type().as_slot().and_then(SlotType::as_table) else {
+    let Some(table) = discs.pin_type().as_slot().and_then(SlotType::as_table) else {
         return Err(utils::internal_error!(
             "a scene applied per row gives a Table"
         ));

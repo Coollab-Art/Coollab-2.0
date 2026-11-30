@@ -80,6 +80,7 @@ use scene_format::{SceneId, Scenes};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
 use slots::{
     BoundTypes, Conversion, InheritedRole, Interface, LeafType, OutputSlot, Role, SlotId, SlotPath,
+    SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -329,7 +330,7 @@ fn verify_shows_its_declared_value_type(
     bound_types: &BoundTypes,
     producer: &OutputPin<TypedAtConstruction>,
 ) -> Result<()> {
-    let Some(shown) = declaration.shown_value_type(producer.data_type().as_slot().cloned()) else {
+    let Some(shown) = declaration.shown_value_type(producer.pin_type().as_slot().cloned()) else {
         return Ok(());
     };
     let declared = output.contract.bound_type(bound_types)?;
@@ -388,7 +389,7 @@ pub fn build_preview_graph(
     let outputs =
         (lowering.built(previewed)).internal_context("the previewed node was not built")?;
     let (_, output) = (outputs.iter())
-        .find(|(_, output)| output.data_type().is_image())
+        .find(|(_, output)| output.pin_type().as_slot().is_some_and(SlotType::is_image))
         .or_else(|| outputs.iter().next())
         .internal_context("the previewed node has no output")?;
     graph.set_output(output.clone());

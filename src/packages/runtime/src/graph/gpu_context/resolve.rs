@@ -1,11 +1,11 @@
-use crate::graph::pin_resolver::into_pin_type;
+use crate::graph::pin_resolver::into_pin_payload;
 use crate::prelude::*;
 use slots::prelude::{EnumValueBridge, Value};
 
 impl GpuContext<'_> {
     /// Resolve an image-category pin (`DtyAnyImage` or `DtyDepthImage`) to a GPU texture.
     #[track_caller]
-    pub fn resolve_image<T: PinType<Output = ImageData>>(
+    pub fn resolve_image<T: PinPayload<Output = ImageData>>(
         &mut self,
         pin: &InputPin<T>,
     ) -> Result<PooledTexture> {
@@ -30,10 +30,10 @@ impl GpuContext<'_> {
 
     /// Resolve a typed pin to its Rust payload (`InputPin<DtyNumber>` yields a
     /// `NumberValue`, `InputPin<DtyBuffer<DtyNumber>>` a `BufferData`). A pin fed by the wrong
-    /// type is a compiler bug, reported by `into_pin_type`.
+    /// type is a compiler bug, reported by `into_pin_payload`.
     #[track_caller]
-    pub fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
-        into_pin_type(pin, self.resolve_data(pin.from)?)
+    pub fn resolve<T: PinPayload>(&self, pin: &InputPin<T>) -> Result<T::Output> {
+        into_pin_payload(pin, self.resolve_data(pin.from)?)
     }
 
     /// By value, for an op that writes the payload in place. Take a pin at
@@ -42,7 +42,7 @@ impl GpuContext<'_> {
     /// otherwise; only the former can be uniquely held, and is unless an
     /// earlier reader kept a reference (`ImageData::into_writable`).
     #[track_caller]
-    pub fn take<T: PinType>(&mut self, pin: &InputPin<T>) -> Result<T::Output> {
+    pub fn take<T: PinPayload>(&mut self, pin: &InputPin<T>) -> Result<T::Output> {
         let data = match self.handed_over_slot(pin.from) {
             Some(slot) => slot.take().with_internal_context(|| {
                 format!(
@@ -52,7 +52,7 @@ impl GpuContext<'_> {
             })?,
             None => self.resolve_data(pin.from)?,
         };
-        into_pin_type(pin, data)
+        into_pin_payload(pin, data)
     }
 
     /// What the pull handed over to the op for the pin reading `from`: the

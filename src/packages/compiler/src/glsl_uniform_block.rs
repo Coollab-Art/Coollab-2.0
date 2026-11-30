@@ -104,7 +104,7 @@ impl GlslUniformBlock {
         role: Option<Role>,
     ) -> Result<()> {
         let producer = producer.into_output_pin();
-        let data_type = producer.data_type();
+        let data_type = producer.pin_type();
         let taken_value_type = *data_type
             .as_slot()
             .and_then(SlotType::single_value_type)

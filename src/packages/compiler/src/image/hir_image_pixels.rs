@@ -5,7 +5,7 @@ use crate::gpu_helpers::{
 };
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};
@@ -117,13 +117,13 @@ impl HirImagePixels {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("pixels", self.data_type())]
+        vec![OutputPinSpec::new("pixels", self.pin_type())]
     }
 }
 
 impl DynOutputNode for HirImagePixels {
-    fn data_type(&self) -> DataType {
-        DataType::Slot(self.table.slot_type())
+    fn pin_type(&self) -> PinType {
+        DataType::Slot(self.table.slot_type()).into()
     }
 }
 

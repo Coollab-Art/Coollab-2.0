@@ -1,6 +1,6 @@
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, same_as_pin};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::MemberPath;
 use utils::{Result, internal_error};
@@ -40,15 +40,15 @@ impl HirKeepFirstElements {
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
-            OutputPinSpec::new("output", self.data_type())
+            OutputPinSpec::new("output", self.pin_type())
                 .with_produces(vec![(MemberPath::root(), same_as_pin(&self.buffer.name))]),
         ]
     }
 }
 
 impl DynOutputNode for HirKeepFirstElements {
-    fn data_type(&self) -> DataType {
-        self.buffer.data_type()
+    fn pin_type(&self) -> PinType {
+        self.buffer.pin_type()
     }
 }
 

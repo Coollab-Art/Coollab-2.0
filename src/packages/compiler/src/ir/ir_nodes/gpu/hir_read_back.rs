@@ -1,6 +1,6 @@
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, same_as_pin};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::Form;
 use utils::{Result, internal_error};
@@ -36,7 +36,7 @@ impl HirReadBack {
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
-            OutputPinSpec::new("output", self.data_type())
+            OutputPinSpec::new("output", self.pin_type())
                 .with_part_produces(|_| same_as_pin(&self.data.name)),
         ]
     }
@@ -64,12 +64,14 @@ fn verify_readable(data_type: &DataType) -> Result<()> {
 /// A buffer or a Table read back is the same type, a count an integer, each
 /// optional.
 impl DynOutputNode for HirReadBack {
-    fn data_type(&self) -> DataType {
-        let data_type = self.data.data_type();
-        if data_type == DataType::COUNT {
-            DataType::INTEGER.optional()
-        } else {
-            data_type.optional()
+    fn pin_type(&self) -> PinType {
+        match self.data.pin_type() {
+            PinType::Data(data_type) if data_type == DataType::COUNT => {
+                DataType::INTEGER.optional().into()
+            }
+            PinType::Data(data_type) => data_type.optional().into(),
+            // `new` types it data.
+            function @ PinType::ValueFunction(_) => function,
         }
     }
 }

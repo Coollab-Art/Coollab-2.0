@@ -4,7 +4,7 @@ use crate::ir::{
     IrGraph,
 };
 use crate::load_file::load_and_decode_dyn;
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyPath, FileDepth, FilePixels};
 use slots::SlotType;
 use slots::prelude::{
@@ -37,14 +37,14 @@ impl HirLoadImage {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type())]
+        vec![OutputPinSpec::new("output", self.pin_type())]
     }
 }
 
 /// An image of its pixels.
 impl DynOutputNode for HirLoadImage {
-    fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Leaf(self.pixels.image_type()))
+    fn pin_type(&self) -> PinType {
+        DataType::Slot(SlotType::Leaf(self.pixels.image_type())).into()
     }
 }
 
@@ -60,7 +60,7 @@ impl TypedHirNode for HirLoadImage {
             graph,
             file,
             self.label.clone(),
-            self.data_type(),
+            self.pin_type().into_data_type()?,
             |graph, bytes| {
                 let mut decode = HirDecodeImage::new();
                 decode.label = self.label;

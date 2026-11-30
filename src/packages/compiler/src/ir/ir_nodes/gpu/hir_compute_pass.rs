@@ -66,7 +66,7 @@ impl HirComputePass {
             .filter(|slot| slot.access.is_write())
             // Each written resource is the one bound, written into.
             .map(|slot| {
-                OutputPinSpec::new(slot.name.clone(), slot.resource.data_type())
+                OutputPinSpec::new(slot.name.clone(), slot.resource.pin_type())
                     .with_part_produces(|_| same_as_pin(&slot.resource.name))
             })
             .collect()

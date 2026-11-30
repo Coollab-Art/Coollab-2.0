@@ -1,6 +1,6 @@
 use crate::hir_graph::{DynOutputNode, GraphBuilder, HirNode, TypedHirNode};
 use crate::ir::{HirBundleMember, HirCall, IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, PinType, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::{Bundle, Encoding, Member, MemberPath, Produces, RowRead, RowSource, SlotId, Table};
 use std::collections::BTreeMap;
@@ -152,7 +152,7 @@ impl HirForEachRow {
                 )
             })
             .collect();
-        vec![OutputPinSpec::new("rows", self.data_type()).with_produces(produces)]
+        vec![OutputPinSpec::new("rows", self.pin_type()).with_produces(produces)]
     }
 }
 
@@ -161,9 +161,9 @@ impl HirForEachRow {
 fn gathered_column(output: &OutputPinSpec, role: Option<slots::Role>) -> Result<GatheredColumn> {
     let id = SlotId::new(&output.name)?;
     let slot_type = output
-        .data_type
+        .pin_type
         .as_slot()
-        .with_internal_context(|| format!("the call's output '{id}' is a {}", output.data_type))?;
+        .with_internal_context(|| format!("the call's output '{id}' is a {}", output.pin_type))?;
     let column = slot_type.gathered_into_column(&id)?;
     let encoding = column.column_encoding().with_context(|| {
         format!("applied to every row, its output '{id}' is gathered into a column")
@@ -179,8 +179,8 @@ fn gathered_column(output: &OutputPinSpec, role: Option<slots::Role>) -> Result<
 }
 
 impl DynOutputNode for HirForEachRow {
-    fn data_type(&self) -> DataType {
-        DataType::Slot(self.table.slot_type())
+    fn pin_type(&self) -> PinType {
+        DataType::Slot(self.table.slot_type()).into()
     }
 }
 
@@ -323,7 +323,7 @@ mod tests {
                 .unwrap();
         }
         let gathered = graph.add_node(for_each_row);
-        assert_eq!(gathered.data_type(), DataType::Slot(table()));
+        assert_eq!(gathered.pin_type(), DataType::Slot(table()).into());
         graph.set_output(gathered);
 
         let op = for_each_row_op(graph).unwrap();

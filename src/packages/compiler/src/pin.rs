@@ -8,7 +8,8 @@
 //! default and the editing spec the editor needs. `codegen` validates that the pin
 //! is plugged and erases this to the thin pin. One generic pin covers both
 //! typings via `PinKind`: `InputPin<DtyNumber>` is statically typed,
-//! `InputPin<TypedAtConstruction>` carries its `DataType` at creation. A single
+//! `InputPin<TypedAtConstruction>` carries its `PinType` from creation - data,
+//! or a ValueFunction, which no runtime pin ever is. A single
 //! `connect` wires any producer (see `ConnectInto`): infallible `()` for a
 //! statically-typed producer into a same-typed pin (a mismatch is a compile
 //! error), `Result<()>` when a runtime-typed end forces a connect-time check.
@@ -18,18 +19,136 @@
 //! `119-Unified Pin Connect.md`.
 
 use crate::hir_graph::HirNode;
+use crate::ir::ValueFunctionType;
 use derivative::Derivative;
+pub use runtime::operations::prelude::StaticPinKind;
 use runtime::operations::prelude::{
     DataType, DeclaredAtConstruction, DeclaresEncoding, DtyAnyImage, DtyColorImage, DtyCount,
-    DtyInteger, DtyNumberImage, DtyRadianceImage, PinKind, StaticValueType, WidthOnly,
-    WithDataType,
+    DtyInteger, DtyNumberImage, DtyRadianceImage, StaticValueType, WidthOnly, WithDataType,
 };
 use slots::prelude::Value;
 use slots::{
-    Accepts, EditingSpec, InheritedRole, LeafType, MemberPath, Produces, Role, SlotId, SlotType,
-    ValueType,
+    Accepts, EditingSpec, Form, InheritedRole, LeafType, MemberPath, Produces, Role, SlotId,
+    SlotType, ValueType,
 };
+use std::fmt;
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
+
+/// What a pin of a HirNode or an IrNode carries: data, which the runtime holds, or a
+/// ValueFunction, code its consumer splices into its own shader as it expands - so none is left
+/// once expanded (`verify_value_functions_stay_in_their_unit`), and none reaches the runtime. See
+/// `307-ValueFunctions in the Compiler.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum PinType {
+    Data(DataType),
+    ValueFunction(ValueFunctionType),
+}
+
+impl PinType {
+    /// Whether a producer of `self` feeds a pin of `expected` with nothing to convert on a wire:
+    /// data as `DataType::plugs_into` says; a ValueFunction into one of a supertype, an encoding
+    /// difference converted in the shader composing them; a single value into a ValueFunction of
+    /// its type, which its consumer calls as a constant function. A ValueFunction never into
+    /// data: where stored data is required of one, the compiler inserts its bake explicitly
+    /// (`compile_root`).
+    pub fn plugs_into(&self, expected: &PinType) -> bool {
+        match (self, expected) {
+            (PinType::Data(produced), PinType::Data(expected)) => produced.plugs_into(expected),
+            (PinType::ValueFunction(produced), PinType::ValueFunction(expected)) => {
+                produced.leaf_type().is_subtype_of(&expected.leaf_type())
+            }
+            (PinType::Data(produced), PinType::ValueFunction(expected)) => {
+                match produced.as_slot().and_then(SlotType::as_leaf) {
+                    Some(produced) => {
+                        matches!(produced.form(), Form::Value)
+                            && produced.is_subtype_of(&expected.leaf_type())
+                    }
+                    None => false,
+                }
+            }
+            (PinType::ValueFunction(_), PinType::Data(_)) => false,
+        }
+    }
+
+    /// The one way to the runtime's type: a ValueFunction is our bug there, since none is left
+    /// once expanded.
+    pub fn into_data_type(self) -> Result<DataType> {
+        match self {
+            PinType::Data(data_type) => Ok(data_type),
+            PinType::ValueFunction(function) => Err(internal_error!(
+                "a {} reached the runtime, which holds only data",
+                PinType::ValueFunction(function)
+            )),
+        }
+    }
+
+    /// `None` for a ValueFunction.
+    pub fn as_data(&self) -> Option<&DataType> {
+        match self {
+            PinType::Data(data_type) => Some(data_type),
+            PinType::ValueFunction(_) => None,
+        }
+    }
+
+    /// `None` for a ValueFunction, plumbing and any image (`DataType::as_slot`).
+    pub fn as_slot(&self) -> Option<&SlotType> {
+        self.as_data().and_then(DataType::as_slot)
+    }
+
+    /// `DataType::parts_with_encoding_choice`; none of a ValueFunction, whose values convert in
+    /// its consumer's code, not on a wire.
+    pub fn parts_with_encoding_choice(&self) -> Vec<MemberPath> {
+        match self {
+            PinType::Data(data_type) => data_type.parts_with_encoding_choice(),
+            PinType::ValueFunction(_) => Vec::new(),
+        }
+    }
+}
+
+impl From<DataType> for PinType {
+    fn from(data_type: DataType) -> Self {
+        PinType::Data(data_type)
+    }
+}
+
+/// For a user.
+impl fmt::Display for PinType {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PinType::Data(data_type) => data_type.fmt(formatter),
+            PinType::ValueFunction(function) => {
+                write!(
+                    formatter,
+                    "function {}",
+                    SlotType::Leaf(function.leaf_type())
+                )
+            }
+        }
+    }
+}
+
+/// The kind of typing a pin/producer carries: a `Dty*` marker (a `StaticPinKind`, its data type
+/// known at Rust compile time, nothing stored) or `TypedAtConstruction` (its `PinType` fixed
+/// when the pin is created, and stored). `Stored` is the per-pin payload that yields the type.
+pub trait PinKind {
+    type Stored: Clone + fmt::Debug + PartialEq + Eq + std::hash::Hash;
+    /// What a pin of this kind declares of its encoding (`StaticPinKind::Declaration`).
+    type Declaration: 'static;
+    fn pin_type_of(stored: &Self::Stored) -> PinType;
+    /// `StaticPinKind::editable_default`, for a pin of this kind.
+    fn editable_default_of(stored: &Self::Stored) -> Option<(Value, EditingSpec)>;
+}
+
+impl<K: StaticPinKind> PinKind for K {
+    type Stored = ();
+    type Declaration = <K as StaticPinKind>::Declaration;
+    fn pin_type_of(_: &()) -> PinType {
+        PinType::Data(K::pin_data_type())
+    }
+    fn editable_default_of(_: &()) -> Option<(Value, EditingSpec)> {
+        K::editable_default()
+    }
+}
 
 /// Index of an IrNode in `IrGraph::nodes` (the editable IR; operations and sources
 /// are not distinguished here - that is `codegen`'s job).
@@ -62,29 +181,23 @@ impl OutputPinAddress {
 pub struct TypedAtConstruction;
 
 impl PinKind for TypedAtConstruction {
-    type Stored = DataType;
+    type Stored = PinType;
     type Declaration = DeclaredAtConstruction;
-    fn data_type_of(stored: &DataType) -> DataType {
+    fn pin_type_of(stored: &PinType) -> PinType {
         stored.clone()
     }
-    fn editable_default(stored: &DataType) -> Option<(Value, EditingSpec)> {
-        stored.editable_default()
+    /// None of a ValueFunction.
+    fn editable_default_of(stored: &PinType) -> Option<(Value, EditingSpec)> {
+        stored.as_data()?.editable_default()
     }
 }
 
-/// A pin kind whose data type is known at Rust compile time - i.e. any
-/// `Dty*` marker, and not `TypedAtConstruction`. Spells out what
-/// `PinKind<Stored = ()>` means at a bound site; use it wherever a bound
-/// requires "statically typed".
-pub trait StaticPinKind: PinKind<Stored = ()> {}
-impl<K: PinKind<Stored = ()>> StaticPinKind for K {}
-
 /// A producer's typed output handle in the editable IR - what `connect` accepts,
-/// so every producer carries its data type: statically via a `Dty*` marker
+/// so every producer carries its type: statically via a `Dty*` marker
 /// (`OutputPin<DtyNumber>`, nothing stored) or at runtime via
-/// `TypedAtConstruction` (the `DataType` is stored). Erases to
+/// `TypedAtConstruction` (the `PinType` is stored). Erases to
 /// `OutputPin<TypedAtConstruction>` via `IntoOutputPin` (always safe: it keeps
-/// its data type).
+/// its type).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OutputPin<K: PinKind> {
     pub address: OutputPinAddress,
@@ -92,8 +205,8 @@ pub struct OutputPin<K: PinKind> {
 }
 
 impl<K: PinKind> OutputPin<K> {
-    pub fn data_type(&self) -> DataType {
-        K::data_type_of(&self.stored)
+    pub fn pin_type(&self) -> PinType {
+        K::pin_type_of(&self.stored)
     }
 }
 
@@ -106,23 +219,27 @@ impl<K: StaticPinKind + WithDataType> OutputPin<K> {
             stored: (),
         }
     }
+
+    pub fn data_type(&self) -> DataType {
+        K::data_type()
+    }
 }
 
 impl OutputPin<TypedAtConstruction> {
-    pub fn new_typed(address: OutputPinAddress, data_type: DataType) -> Self {
+    pub fn new_typed(address: OutputPinAddress, pin_type: impl Into<PinType>) -> Self {
         Self {
             address,
-            stored: data_type,
+            stored: pin_type.into(),
         }
     }
 
     /// Recover a statically-typed producer from an erased one.
     /// Errs if the data type isn't `T`.
     pub fn try_typed<T: StaticPinKind + WithDataType>(&self) -> Result<OutputPin<T>> {
-        if !self.data_type().plugs_into(&T::data_type()) {
+        if !self.pin_type().plugs_into(&T::data_type().into()) {
             return Err(internal_error!(
                 "cannot view a {:?} producer as {:?}",
-                self.data_type(),
+                self.pin_type(),
                 T::data_type()
             ));
         }
@@ -164,7 +281,7 @@ pub trait IntoOutputPin {
 
 impl<K: PinKind> IntoOutputPin for OutputPin<K> {
     fn into_output_pin(self) -> OutputPin<TypedAtConstruction> {
-        OutputPin::new_typed(self.address, self.data_type())
+        OutputPin::new_typed(self.address, self.pin_type())
     }
 }
 
@@ -172,7 +289,7 @@ impl<K: PinKind> IntoOutputPin for OutputPin<K> {
 /// `InputPin::connect`, the way `Into` powers `.into()`. `Output` reflects *how*
 /// the connection is checked: `()` for a statically-typed producer into a pin of
 /// the same static kind (a wrong type is a compile error, nothing to return),
-/// `Result<()>` when a runtime-typed end forces a connect-time `DataType` check.
+/// `Result<()>` when a runtime-typed end forces a connect-time `PinType` check.
 /// The three `OutputPin` impls are disjoint by pin kind (`StaticPinKind`
 /// markers vs `TypedAtConstruction`), which is exactly why a *single*
 /// `connect` can keep the static path infallible - see `119-Unified Pin Connect.md`.
@@ -193,7 +310,7 @@ impl<K: StaticPinKind> ConnectInto<K> for OutputPin<K> {
 impl<K: PinKind> ConnectInto<TypedAtConstruction> for OutputPin<K> {
     type Output = Result<()>;
     fn connect_into(self, pin: &mut InputPin<TypedAtConstruction>) -> Result<()> {
-        connect_checked(pin, self.address, self.data_type())
+        connect_checked(pin, self.address, self.pin_type())
     }
 }
 
@@ -224,7 +341,7 @@ impl ConnectInto<DtyCount> for OutputPin<DtyInteger> {
 impl<K: StaticPinKind> ConnectInto<K> for OutputPin<TypedAtConstruction> {
     type Output = Result<()>;
     fn connect_into(self, pin: &mut InputPin<K>) -> Result<()> {
-        connect_checked(pin, self.address, self.data_type())
+        connect_checked(pin, self.address, self.pin_type())
     }
 }
 
@@ -249,26 +366,35 @@ impl IntoConnectResult for Result<()> {
     }
 }
 
-/// The shared connect-time `DataType` check behind every fallible `ConnectInto`
+/// The shared connect-time `PinType` check behind every fallible `ConnectInto`
 /// impl and the object-safe `InputPinView::connect`.
 fn connect_checked<K: PinKind>(
     pin: &mut InputPin<K>,
     address: OutputPinAddress,
-    producer_data_type: DataType,
+    producer_type: PinType,
 ) -> Result<()> {
-    if !connects(&producer_data_type, &pin.data_type()) {
+    if !pin_connects(&producer_type, &pin.pin_type()) {
         return Err(user_error!(
             "cannot connect a {:?} producer to the '{}' pin, which expects {:?}",
-            producer_data_type,
+            producer_type,
             pin.name,
-            pin.data_type()
+            pin.pin_type()
         ));
     }
     pin.from = Some(address);
     Ok(())
 }
 
-/// Whether a producer of `produced` may be connected to a pin of
+/// Whether a producer of `produced` may be connected to a pin of `expected`: as it plugs in
+/// (`PinType::plugs_into`), or, both data, as they [`connects`].
+fn pin_connects(produced: &PinType, expected: &PinType) -> bool {
+    match (produced, expected) {
+        (PinType::Data(produced), PinType::Data(expected)) => connects(produced, expected),
+        (PinType::Data(_) | PinType::ValueFunction(_), _) => produced.plugs_into(expected),
+    }
+}
+
+/// Whether a producer of data `produced` may be connected to a pin of
 /// `expected`: one that plugs in as it is (`DataType::plugs_into`: an image
 /// of any ValueType but depth into a pin reading any), a single value of a
 /// subtype, which `insert_conversions` converts (`is_subtype_conversion`),
@@ -312,16 +438,16 @@ fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) 
 /// input wired to it to (`slots::Interface::placement`): its pin's type, an
 /// image of the ValueType its HirNode declares.
 pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<SlotType> {
-    producer.data_type().as_slot().cloned()
+    producer.pin_type().as_slot().cloned()
 }
 
 /// The type of the image `producer` outputs, which a HirNode passing it
 /// through outputs too: our bug for anything but an image.
 pub(crate) fn image_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result<LeafType> {
-    let data_type = producer.data_type();
-    image_leaf_type(&data_type)
+    let pin_type = producer.pin_type();
+    (pin_type.as_data().and_then(image_leaf_type))
         .cloned()
-        .with_internal_context(|| format!("an image was expected, not a {data_type}"))
+        .with_internal_context(|| format!("an image was expected, not a {pin_type}"))
 }
 
 /// The type of the images `data_type` declares; `None` for anything else.
@@ -351,7 +477,7 @@ pub(crate) fn is_subtype_conversion(produced: &DataType, expected: &DataType) ->
 /// An editable input pin. `from` is `None` while unplugged mid-edit; `codegen`
 /// turns a plugged pin into a thin generated `InputPin<T>` and errors on an
 /// unplugged pin. `K` is a `Dty*` marker (compile-time wiring safety) or
-/// `TypedAtConstruction` (the `DataType` is stored, checked at connect time).
+/// `TypedAtConstruction` (the `PinType` is stored, checked at connect time).
 #[derive(Derivative)]
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
 pub struct InputPin<K: PinKind> {
@@ -381,14 +507,14 @@ pub struct InputPin<K: PinKind> {
 }
 
 impl<K: PinKind> InputPin<K> {
-    pub fn data_type(&self) -> DataType {
-        K::data_type_of(&self.stored)
+    pub fn pin_type(&self) -> PinType {
+        K::pin_type_of(&self.stored)
     }
 
     /// Wire a producer into this pin. The return type reflects how the check
     /// happens: `()` for a statically-typed producer into a pin of the same
     /// static kind (a mismatch is a compile error), `Result<()>` when a
-    /// runtime-typed end forces a connect-time `DataType` check. Accepts an
+    /// runtime-typed end forces a connect-time `PinType` check. Accepts an
     /// `OutputPin<K>`, so `pin.connect(graph.add_node(node))` needs no
     /// conversion. A multi-output `OutputPins` does not coerce: select its
     /// output with `output_pin()` / `output_pin_named(name)` first. See
@@ -434,7 +560,7 @@ impl<K: PinKind> InputPin<K> {
     /// does: a Bundle passing them through (a Table's rows kept, sorted,
     /// filtered) takes `Accepts::Any`.
     pub fn with_part_accepts(mut self, accepts: Accepts) -> Self {
-        for path in self.data_type().parts_with_encoding_choice() {
+        for path in self.pin_type().parts_with_encoding_choice() {
             if !self.accepts.iter().any(|(at, _)| *at == path) {
                 self.accepts.push((path, accepts.clone()));
             }
@@ -450,10 +576,10 @@ impl<K: PinKind> InputPin<K> {
         self.role.as_ref().and_then(Role::inherited) == Some(role)
     }
 
-    /// The same pin with its data type a value, every other field kept.
+    /// The same pin with its type a value, every other field kept.
     pub fn erase(self) -> InputPin<TypedAtConstruction> {
         InputPin {
-            stored: K::data_type_of(&self.stored),
+            stored: K::pin_type_of(&self.stored),
             from: self.from,
             name: self.name,
             label: self.label,
@@ -468,7 +594,7 @@ impl<K: PinKind> InputPin<K> {
 
 impl<K: StaticPinKind + PinKind<Declaration = WidthOnly>> InputPin<K> {
     /// A fresh unplugged statically-typed pin, carrying its ValueType's default
-    /// (`PinKind::editable_default`); call `.connect()` to wire it.
+    /// (`StaticPinKind::editable_default`); call `.connect()` to wire it.
     /// Codegen errors if it is left unplugged. Operations build their pins (and
     /// own their names) in a `new()` constructor; see `89-Operation Pin Constructors.md`.
     /// Only for a ValueType whose encoding is its width: a pin of another declares
@@ -501,6 +627,10 @@ impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding> + StaticValueTyp
 }
 
 impl<K: StaticPinKind> InputPin<K> {
+    pub fn data_type(&self) -> DataType {
+        K::pin_data_type()
+    }
+
     /// `new` for a pin generic over its ValueType, which may have an encoding
     /// choice: each of its parts of such a ValueType accepting `accepts`.
     pub fn new_accepting_parts(name: impl Into<String>, accepts: Accepts) -> Self {
@@ -508,7 +638,7 @@ impl<K: StaticPinKind> InputPin<K> {
     }
 
     fn unplugged(name: impl Into<String>, accepts: Vec<(MemberPath, Accepts)>) -> Self {
-        let (default, editing_spec) = K::editable_default(&()).unzip();
+        let (default, editing_spec) = K::editable_default().unzip();
         Self {
             from: None,
             name: name.into(),
@@ -548,7 +678,7 @@ impl InputPin<TypedAtConstruction> {
     /// of the statically-typed `producer()` above.
     pub fn producer(&self) -> Option<OutputPin<TypedAtConstruction>> {
         self.from
-            .map(|address| OutputPin::new_typed(address, self.data_type()))
+            .map(|address| OutputPin::new_typed(address, self.pin_type()))
     }
 
     /// The runtime-typed counterpart of the statically-typed `require_producer`.
@@ -556,13 +686,14 @@ impl InputPin<TypedAtConstruction> {
         self.producer().ok_or_else(|| unplugged(&self.name))
     }
 
-    /// A fresh unplugged pin whose data type is fixed here, at creation, carrying
+    /// A fresh unplugged pin whose type is fixed here, at creation, carrying
     /// that type's default; wire it with `connect` (checked at connect time).
     /// A part of a ValueType with an encoding choice declares what it accepts
     /// (`with_accepts`, `with_part_accepts`), which compiling checks
     /// (`verify_declared_encodings`).
-    pub fn new_typed(name: impl Into<String>, data_type: DataType) -> Self {
-        let (default, editing_spec) = data_type.editable_default().unzip();
+    pub fn new_typed(name: impl Into<String>, pin_type: impl Into<PinType>) -> Self {
+        let pin_type = pin_type.into();
+        let (default, editing_spec) = TypedAtConstruction::editable_default_of(&pin_type).unzip();
         Self {
             from: None,
             name: name.into(),
@@ -572,7 +703,7 @@ impl InputPin<TypedAtConstruction> {
             editing_spec: editing_spec.unwrap_or_default(),
             role: None,
             accepts: Vec::new(),
-            stored: data_type,
+            stored: pin_type,
         }
     }
 
@@ -580,7 +711,7 @@ impl InputPin<TypedAtConstruction> {
     /// outputs, which its format says rather than its producer.
     pub(crate) fn typed_as(self, data_type: DataType) -> Self {
         Self {
-            stored: data_type,
+            stored: data_type.into(),
             ..self
         }
     }
@@ -595,7 +726,7 @@ impl InputPin<TypedAtConstruction> {
         accepts: Accepts,
     ) -> Self {
         let producer = producer.into_output_pin();
-        let mut pin = Self::new_typed(name, producer.data_type()).with_part_accepts(accepts);
+        let mut pin = Self::new_typed(name, producer.pin_type()).with_part_accepts(accepts);
         pin.from = Some(producer.address);
         pin
     }
@@ -668,7 +799,7 @@ impl<K: PinKind> InputPinGroup for Vec<InputPin<K>> {
 pub use ir_derive::InputPinGroup;
 
 /// Object-safe view of an IR input pin, so the editor can iterate a HirNode's pins
-/// uniformly (`Vec<&dyn InputPinView>` / `&mut`) regardless of their data types.
+/// uniformly (`Vec<&dyn InputPinView>` / `&mut`) regardless of their types.
 /// Wire through the view with `connect` (the generic method on `dyn
 /// InputPinView` below), checked like everywhere else - there is no unchecked setter.
 pub trait InputPinView {
@@ -676,7 +807,7 @@ pub trait InputPinView {
     /// Display text - falls back to `name` when no explicit label was set.
     fn label(&self) -> &str;
     fn description(&self) -> Option<&str>;
-    fn data_type(&self) -> DataType;
+    fn pin_type(&self) -> PinType;
     fn default_value(&self) -> Option<&Value>;
     fn editing_spec(&self) -> &EditingSpec;
     fn role(&self) -> Option<&Role>;
@@ -722,8 +853,8 @@ impl<K: PinKind> InputPinView for InputPin<K> {
     fn description(&self) -> Option<&str> {
         self.description.as_deref()
     }
-    fn data_type(&self) -> DataType {
-        self.data_type()
+    fn pin_type(&self) -> PinType {
+        self.pin_type()
     }
     fn default_value(&self) -> Option<&Value> {
         self.default.as_ref()
@@ -743,7 +874,7 @@ impl<K: PinKind> InputPinView for InputPin<K> {
     fn connect_dyn(&mut self, producer: OutputPin<TypedAtConstruction>) -> Result<()> {
         // Direct check (not the inherent `connect`, whose `ConnectInto<K>` bound
         // isn't provable for a fully generic `K`); same check either way.
-        connect_checked(self, producer.address, producer.data_type())
+        connect_checked(self, producer.address, producer.pin_type())
     }
 }
 
@@ -764,6 +895,41 @@ mod tests {
 
         let mut mismatching = InputPin::new_typed("b", DataType::COLOR_IMAGE);
         assert!(mismatching.connect(producer).is_err());
+    }
+
+    /// The one connection rule's four cases: data into data, a ValueFunction into one of a
+    /// supertype whatever its encoding, a single value into a ValueFunction of its type, and a
+    /// ValueFunction never into data.
+    #[test]
+    fn plugs_into_takes_data_functions_and_single_values_as_functions() {
+        use slots::{AlphaEncoding, Encoding, FloatWidth};
+        let number = Encoding::Number(FloatWidth::F32);
+        let color = |alpha| Encoding::linear_float_color(alpha);
+        let function =
+            |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });
+        let number_image = function(number, Form::IMAGE);
+        let data = |data_type: DataType| PinType::Data(data_type);
+
+        assert!(data(DataType::NUMBER).plugs_into(&data(DataType::NUMBER)));
+        assert!(!data(DataType::COLOR_IMAGE).plugs_into(&data(DataType::NUMBER)));
+
+        assert!(number_image.plugs_into(&number_image));
+        assert!(function(number, Form::Value).plugs_into(&number_image));
+        assert!(!number_image.plugs_into(&function(number, Form::Value)));
+        assert!(
+            function(color(AlphaEncoding::Straight), Form::IMAGE)
+                .plugs_into(&function(color(AlphaEncoding::Premultiplied), Form::IMAGE))
+        );
+        assert!(
+            !function(color(AlphaEncoding::Premultiplied), Form::IMAGE).plugs_into(&number_image)
+        );
+
+        assert!(data(DataType::NUMBER).plugs_into(&number_image));
+        assert!(!data(DataType::NUMBER_BUFFER).plugs_into(&number_image));
+        assert!(!data(DataType::NUMBER_IMAGE).plugs_into(&number_image));
+
+        assert!(!number_image.plugs_into(&data(DataType::NUMBER_IMAGE)));
+        assert!(!function(number, Form::Value).plugs_into(&data(DataType::NUMBER)));
     }
 
     /// A part that already declares what it accepts keeps it: a generic
@@ -902,12 +1068,12 @@ mod tests {
     }
 }
 
-/// A producer's output, for the editor to enumerate; the data type lets the UI
+/// A producer's output, for the editor to enumerate; the type lets the UI
 /// color/validate the pin.
 #[derive(Debug, Clone)]
 pub struct OutputPinSpec {
     pub name: String,
-    pub data_type: DataType,
+    pub pin_type: PinType,
     /// The encoding each of its leaf parts produces, by its path
     /// (`SlotType::leaves`). A part of a ValueType with an encoding choice is
     /// listed, `Produces::AtRuntime` when only the data knows it
@@ -916,10 +1082,10 @@ pub struct OutputPinSpec {
 }
 
 impl OutputPinSpec {
-    pub fn new(name: impl Into<String>, data_type: DataType) -> Self {
+    pub fn new(name: impl Into<String>, pin_type: impl Into<PinType>) -> Self {
         Self {
             name: name.into(),
-            data_type,
+            pin_type: pin_type.into(),
             produces: Vec::new(),
         }
     }
@@ -931,7 +1097,7 @@ impl OutputPinSpec {
     /// Each of its parts of a ValueType with an encoding choice that declares
     /// nothing yet produced as `produces` says of its type.
     pub fn with_part_produces(mut self, produces: impl Fn(&LeafType) -> Produces) -> Self {
-        let Some(slot_type) = self.data_type.as_slot() else {
+        let Some(slot_type) = self.pin_type.as_slot() else {
             return self;
         };
         for (path, part) in slot_type.leaves() {
@@ -990,7 +1156,7 @@ impl OutputPins {
                         spec.name.clone(),
                         OutputPin::new_typed(
                             OutputPinAddress { node, output },
-                            spec.data_type.clone(),
+                            spec.pin_type.clone(),
                         ),
                     )
                 })
@@ -1051,11 +1217,11 @@ impl OutputPins {
             .map(|(name, producer)| (name.as_str(), producer))
     }
 
-    /// Names and data types, for checking against a HirNode's declared `output_pin_specs()`.
+    /// Names and types, for checking against a HirNode's declared `output_pin_specs()`.
     pub fn specs(&self) -> Vec<OutputPinSpec> {
         self.0
             .iter()
-            .map(|(name, producer)| OutputPinSpec::new(name.clone(), producer.data_type()))
+            .map(|(name, producer)| OutputPinSpec::new(name.clone(), producer.pin_type()))
             .collect()
     }
 }
@@ -1070,8 +1236,8 @@ pub struct PinConnector<'a> {
 }
 
 impl PinConnector<'_> {
-    pub fn data_type(&self) -> DataType {
-        self.pin.data_type()
+    pub fn pin_type(&self) -> PinType {
+        self.pin.pin_type()
     }
 
     pub fn connect(self, producer: impl IntoOutputPin) -> Result<()> {

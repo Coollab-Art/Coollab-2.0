@@ -106,7 +106,7 @@ mod tests {
         let specs = called.output_pin_specs();
         assert_eq!(specs.len(), 1);
         assert_eq!(specs[0].name, "twice");
-        assert_eq!(specs[0].data_type, DataType::NUMBER_BUFFER);
+        assert_eq!(specs[0].pin_type, DataType::NUMBER_BUFFER.into());
         let twice = graph.add_node(called).output_pin().unwrap();
         graph.set_output(twice);
 

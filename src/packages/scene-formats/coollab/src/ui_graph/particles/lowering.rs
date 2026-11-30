@@ -460,7 +460,7 @@ fn place_implicit_renderer(
         .internal_context("a renderer draws no particles")?
         .contract
         .id;
-    let particles_type = particles.data_type().as_slot().cloned();
+    let particles_type = particles.pin_type().as_slot().cloned();
     let placement = interface.placement(|input| {
         if input == particles_id {
             particles_type.clone()

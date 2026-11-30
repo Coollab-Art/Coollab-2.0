@@ -2,7 +2,6 @@ use super::roles::read_encoding_of_column;
 use crate::gpu_helpers::{HirAllInOneComputePass, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::shader_interface::shader_layout_of;
-use runtime::operations::prelude::DataType;
 use slots::{Encoding, SlotType};
 use utils::Result;
 
@@ -84,10 +83,11 @@ pub(super) fn declare_and_connect_array(
     element: Encoding,
     buffer: OutputPin<TypedAtConstruction>,
 ) -> Result<()> {
-    let column = match buffer.data_type() {
-        DataType::Slot(slot_type) => slot_type.column_type().cloned(),
-        DataType::Plumbing { .. } | DataType::AnyImage { .. } | DataType::ValueFunction(_) => None,
-    };
+    let column = buffer
+        .pin_type()
+        .as_slot()
+        .and_then(SlotType::column_type)
+        .cloned();
     let read_as = column
         .as_ref()
         .and_then(|column| read_encoding_of_column(*column.value_type(), element))

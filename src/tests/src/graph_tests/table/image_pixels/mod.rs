@@ -53,7 +53,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         pixels.stride.connect(stride);
         graph.add_node(pixels)
     };
-    let table_type = pixels.data_type();
+    let table_type = pixels.pin_type().into_data_type()?;
     let read_back = {
         let mut read_back = HirReadBack::new(table_type.clone())?;
         read_back.data.connect(pixels)?;

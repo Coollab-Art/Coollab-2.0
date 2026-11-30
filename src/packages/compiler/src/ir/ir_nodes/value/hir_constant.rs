@@ -1,6 +1,6 @@
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
+use crate::pin::{OutputPin, OutputPinSpec, PinType, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use slots::prelude::Value;
@@ -62,7 +62,7 @@ impl HirConstantDyn {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type()).producing_cpu_values()]
+        vec![OutputPinSpec::new("output", self.pin_type()).producing_cpu_values()]
     }
 }
 
@@ -82,8 +82,8 @@ impl IntoIrNode for HirConstantDyn {
 }
 
 impl DynOutputNode for HirConstantDyn {
-    fn data_type(&self) -> DataType {
-        DataType::of_value(&self.value)
+    fn pin_type(&self) -> PinType {
+        DataType::of_value(&self.value).into()
     }
 }
 

@@ -1,11 +1,10 @@
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
-use runtime::operations::prelude::*;
+use crate::pin::{OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use slots::Role;
 
 /// The erased parameter stored in the graph: what the caller passes at
-/// `index`, its position among the function's parameters. `data_type` is
+/// `index`, its position among the function's parameters. `pin_type` is
 /// what the parent wires (Image for a subgraph image input, a value for a
 /// `HirMatchOption` case); `role`, the part it plays, by which the driver
 /// fills the entry function's. A Bundle is one parameter, which codegen
@@ -14,7 +13,7 @@ use slots::Role;
 #[derive(Debug, Clone, HirNode)]
 pub struct HirParameterDyn {
     pub index: usize,
-    pub data_type: DataType,
+    pub pin_type: PinType,
     pub role: Option<Role>,
     /// The input of a graph it reads, which names it to a driver: the root's
     /// own inputs are given by name (`EntryParameter::Input`).
@@ -22,10 +21,10 @@ pub struct HirParameterDyn {
 }
 
 impl HirParameterDyn {
-    pub fn new(index: usize, data_type: DataType) -> Self {
+    pub fn new(index: usize, pin_type: impl Into<PinType>) -> Self {
         Self {
             index,
-            data_type,
+            pin_type: pin_type.into(),
             role: None,
             name: None,
         }
@@ -42,7 +41,7 @@ impl HirParameterDyn {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         // Its caller's argument.
         vec![
-            OutputPinSpec::new("output", self.data_type.clone())
+            OutputPinSpec::new("output", self.pin_type.clone())
                 .with_part_produces(|_| slots::Produces::AtRuntime),
         ]
     }
@@ -63,7 +62,7 @@ impl IntoIrNode for HirParameterDyn {
 }
 
 impl DynOutputNode for HirParameterDyn {
-    fn data_type(&self) -> DataType {
-        self.data_type.clone()
+    fn pin_type(&self) -> PinType {
+        self.pin_type.clone()
     }
 }

@@ -8,7 +8,7 @@ use quote::{format_ident, quote};
 use syn::{Data, DeriveInput, Fields, parse_macro_input};
 
 /// Registers a Rust enum as a graph pin type: emits its `Dty{Name}` pin marker
-/// at the enum's definition site, plus the `WithDataType`/`PinKind` impls
+/// at the enum's definition site, plus the `WithDataType`/`StaticPinKind` impls
 /// (mapping to the erased `DataType::ENUM`) and the `TypedValue` impl making
 /// the enum itself a typed constant. Requires `EnumValueBridge` - derive both.
 /// Errors at compile time on a non-enum. See `124-Typed Enum Pins.md`.
@@ -34,15 +34,12 @@ pub fn derive_enum_data_type(input: TokenStream) -> TokenStream {
             }
         }
 
-        impl ::runtime::operations::prelude::PinKind for #marker {
-            type Stored = ();
+        impl ::runtime::operations::prelude::StaticPinKind for #marker {
             type Declaration = ::runtime::operations::prelude::WidthOnly;
-            fn data_type_of(_: &()) -> ::runtime::operations::prelude::DataType {
+            fn pin_data_type() -> ::runtime::operations::prelude::DataType {
                 ::runtime::operations::prelude::DataType::ENUM
             }
-            fn editable_default(
-                _: &(),
-            ) -> ::core::option::Option<(::slots::prelude::Value, ::slots::EditingSpec)> {
+            fn editable_default() -> ::core::option::Option<(::slots::prelude::Value, ::slots::EditingSpec)> {
                 ::core::option::Option::Some((
                     <#name as ::slots::prelude::EnumValueBridge>::default_value()?,
                     <#name as ::slots::prelude::EnumValueBridge>::editing_spec(),

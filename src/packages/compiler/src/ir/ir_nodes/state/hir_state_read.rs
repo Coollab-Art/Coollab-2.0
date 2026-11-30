@@ -2,7 +2,7 @@ use super::state_spec::steps_ago_pin;
 use super::{StateSpec, StateSpecDyn};
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, StaticPinKind, TypedAtConstruction};
 use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
@@ -92,8 +92,8 @@ impl HirStateReadDyn {
 }
 
 impl DynOutputNode for HirStateReadDyn {
-    fn data_type(&self) -> DataType {
-        self.state.data_type.clone()
+    fn pin_type(&self) -> PinType {
+        self.state.data_type.clone().into()
     }
 }
 
