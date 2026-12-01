@@ -183,6 +183,8 @@ enum SystemMode {
         /// Each attribute a column of the population playing a role seeds, and that column's id.
         seeded: Vec<(AttributeKey, SlotId)>,
         attributes: Vec<(super::Attribute, AttributeColumn)>,
+        /// The population's role-less columns the output Table leaves out, and why.
+        left_out: Vec<(SlotId, NotCopied)>,
     },
     Pool {
         /// By id.
@@ -356,7 +358,7 @@ impl HirParticleSystem {
                         .internal_context("a fixed population's system without its population")?;
                     let seeded = given_by_columns(table_roles(&population.table, dimension)?);
                     let attributes = attribute_columns(&plan, &seeded)?;
-                    let output_table =
+                    let (output_table, left_out) =
                         output_table(&population.table, &seeded, &plan, &attributes, dimension)?;
                     let population_input = InputSlotContract::bundle(
                         SlotId::new("population")?,
@@ -381,6 +383,7 @@ impl HirParticleSystem {
                         population,
                         seeded,
                         attributes,
+                        left_out,
                     };
                     // Its call's rate reads the rest itself.
                     let callee_roles = [InheritedRole::Clock(ClockRole::FrameDelta)]
@@ -496,24 +499,37 @@ impl HirParticleSystem {
         })
     }
 
-    /// Each Table spawner whose Table has role-less columns the particle Table leaves out, and
-    /// the warning naming them and why.
+    /// The population or each Table spawner whose Table has role-less columns the particle Table
+    /// leaves out, and the warning naming them and why.
     pub fn left_out_columns(&self) -> Vec<(UiNodePath, Error)> {
-        let SystemMode::Pool { table_spawners, .. } = &self.mode else {
-            return Vec::new();
+        let (tables, fix): (Vec<(&UiNodePath, &[(SlotId, NotCopied)])>, _) = match &self.mode {
+            SystemMode::Fixed {
+                population,
+                left_out,
+                ..
+            } => (
+                vec![(&population.id, &left_out[..])],
+                "the particle Table holds its population's columns named like no role",
+            ),
+            SystemMode::Pool { table_spawners } => (
+                (table_spawners.iter())
+                    .map(|spawner| (&spawner.id, &spawner.left_out[..]))
+                    .collect(),
+                "the particle Table holds the columns of numbers and of 2- or 4-component vectors, named like no role nor WGSL keyword or function",
+            ),
         };
-        (table_spawners.iter())
-            .filter(|spawner| !spawner.left_out.is_empty())
-            .map(|spawner| {
-                let columns: Vec<String> = (spawner.left_out.iter())
+        (tables.into_iter())
+            .filter(|(_, left_out)| !left_out.is_empty())
+            .map(|(id, left_out)| {
+                let columns: Vec<String> = (left_out.iter())
                     .map(|(id, why)| format!("`{id}` ({})", why.reason()))
                     .collect();
                 let warning = user_error!(
                     "its Table's columns {} are left out of the particle Table",
                     columns.join(", ")
                 )
-                .fix("the particle Table holds the columns of numbers and of 2- or 4-component vectors, named like no role nor WGSL keyword or function");
-                (spawner.id.clone(), warning)
+                .fix(fix);
+                (id.clone(), warning)
             })
             .collect()
     }
@@ -876,7 +892,8 @@ fn given_by_columns(playing: Vec<(ElementRole, SlotId)>) -> Vec<(AttributeKey, S
         .collect()
 }
 
-/// Why the output Table leaves a role-less column of a Table spawner's Table out.
+/// Why the output Table leaves a role-less column of a population's or a Table spawner's Table
+/// out: a population's only for [`NotCopied::NamedLikeARole`], forwarding every other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NotCopied {
     /// Words, a path, an option, a date: only the CPU holds them.
@@ -1125,14 +1142,15 @@ fn attribute_columns(
 }
 
 /// The particle Table: a column per stored attribute playing a role, in the roles' order, then
-/// the population's other members.
+/// the population's other members - but its role-less columns named like a role, which a role's
+/// column would share a name with, returned left out, as a Table spawner's are.
 fn output_table(
     population: &Table,
     seeded: &[(AttributeKey, SlotId)],
     plan: &ParticleSystemPlan,
     attributes: &[(super::Attribute, AttributeColumn)],
     dimension: Dimension,
-) -> Result<Table> {
+) -> Result<(Table, Vec<(SlotId, NotCopied)>)> {
     let mut columns = Vec::new();
     // TODO(Particles) a public custom attribute's column, `<instance label>.<id>`, once a slot id
     // can carry it.
@@ -1152,11 +1170,18 @@ fn output_table(
     });
     let (forwarded_columns, table_wide): (Vec<&Member>, Vec<&Member>) =
         forwarded.partition(|member| member.slot_type.column_type().is_some());
+    let (named_like_a_role, forwarded_columns): (Vec<&Member>, Vec<&Member>) = (forwarded_columns
+        .into_iter())
+    .partition(|member| ElementRole::named(member.id.as_str()).is_some());
     columns.extend(forwarded_columns.into_iter().cloned());
     let table_wide = (table_wide.into_iter().cloned())
         .chain([shape_member()?])
         .collect();
-    Table::new(columns, table_wide).internal_context("the particle Table")
+    let left_out = (named_like_a_role.into_iter())
+        .map(|member| (member.id.clone(), NotCopied::NamedLikeARole))
+        .collect();
+    let table = Table::new(columns, table_wide).internal_context("the particle Table")?;
+    Ok((table, left_out))
 }
 
 /// Where the column of the stored attribute `key` comes from.
@@ -2517,6 +2542,48 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         }
         assert!((table.members().iter()).any(|member| member.id.as_str() == "text"));
         assert_eq!(system.min_rate, Some(FrequencyValue(60.0)));
+    }
+
+    /// A population's role-less column named like a role (`position` with its role taken away)
+    /// is left out of the particle Table, whose column playing that role holds the name, and
+    /// warned of - never forwarded beside it, two members of one id.
+    #[test]
+    fn a_population_column_named_like_a_role_it_does_not_play_is_left_out() {
+        let population = Table::new(
+            vec![
+                column("text", ValueType::Text, None),
+                column("position", ValueType::Vector2, None),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let system = HirParticleSystem::new(
+            Dimension::Two,
+            ParticleSources {
+                rules: vec![instance(1, GRAVITY, "strength", None)],
+                populations: vec![ParticlePopulation {
+                    id: ui_node_path(0, 3),
+                    table: population,
+                }],
+                ..ParticleSources::default()
+            },
+            MinRateFrom::Rules,
+        )
+        .unwrap();
+        let members = system.output_table().members();
+        let positions: Vec<&Member> = (members.iter())
+            .filter(|member| member.id.as_str() == "position")
+            .collect();
+        assert!(
+            matches!(&positions[..], [member] if member.role == Some(Role::Element(ElementRole::Position))),
+            "{positions:?}"
+        );
+        assert!(members.iter().any(|member| member.id.as_str() == "text"));
+        let left_out = system.left_out_columns();
+        assert!(
+            matches!(&left_out[..], [(population, _)] if *population == ui_node_path(0, 3)),
+            "{left_out:?}"
+        );
     }
 
     /// The particle Table carries its system's shape, never the one its population's Table

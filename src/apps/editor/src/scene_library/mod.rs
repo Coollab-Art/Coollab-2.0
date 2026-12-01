@@ -699,11 +699,10 @@ void main() { gl_FragColor = vec4(1.0); }
             })
             .collect();
         let table = Table::new(
-            vec![Member {
-                id: SlotId::new("position")?,
-                slot_type: SlotType::column_of(ValueType::Vector2),
-                role: None,
-            }],
+            vec![Member::deducing_role(
+                SlotId::new("position")?,
+                SlotType::column_of(ValueType::Vector2),
+            )],
             Vec::new(),
         )?;
         let population = (!spawns).then(|| ParticlePopulation {

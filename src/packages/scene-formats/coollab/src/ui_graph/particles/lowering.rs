@@ -113,9 +113,9 @@ fn lower_particles(
         &mut system,
     )?);
     plug_unwired_rule_inputs(&system_nodes, &mut graph, &mut system)?;
-    for (spawner, warning) in system.left_out_columns() {
-        let member = (system_nodes.member(&spawner))
-            .with_internal_context(|| format!("the Table spawner {spawner} is no member"))?;
+    for (table_source, warning) in system.left_out_columns() {
+        let member = (system_nodes.member(&table_source))
+            .with_internal_context(|| format!("the Table's UiNode {table_source} is no member"))?;
         warnings.push(at_member(compiled, member)(warning));
     }
     let drawn_tables = (system_nodes.renderers())
