@@ -2,16 +2,21 @@
 //! gesture, drawing what is off screen, frames of delay before the preview
 //! shows a change (`guidelines/profiling.md`).
 
-use super::{node_pos, place};
+use super::{node_pos, place, preview, reload_entries, reload_library_file};
 use crate::command::commands::canvas::Select;
-use crate::command::commands::graph;
-use crate::document::NodeId;
+use crate::command::commands::{graph, scene};
+use crate::document::test_support::entry_id;
+use crate::document::{NodeId, output_id};
 use crate::test_harness::TestEditor;
+use compiler::SharedModuleResolver;
+use coollab_scenes::LibraryEntry;
 use egui::{Modifiers, PointerButton, Pos2, Vec2};
 use egui_noodle::testing;
+use runtime::{Counter, CounterSnapshot, OperationKind};
 use slots::SlotId;
 use slots::prelude::{LengthValue, NumberValue, Value};
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 #[test]
 fn an_idle_editor_asks_for_no_frame() {
@@ -76,6 +81,120 @@ fn moving_a_bricks_slider_recompiles_nothing() {
     }
     editor.settle();
     assert_eq!(editor.compiles_ended(), compiles);
+}
+
+/// Editing a module recompiles only the shaders it is in: of three Bricks each baked into an image
+/// input of one ISF, the two importing `fixtures::geometry` of the tests app's library - Diamond
+/// through `fixtures::shapes`, Ring of Copies directly - compile again once they follow their
+/// origin; the Disk's shader and the ISF's come from the cache, their text unchanged.
+// TODO(Runtime) 6 compile today, not 2: the store keeps a shader module only through the op its
+// cache frontier is (`publishing_ops`), so (1) the bakes' shared fullscreen vertex shader compiles
+// again with each changed bake's pipeline, and (2) the ISF's pipeline, which depends on its call's
+// arguments, is made in a step and asked for once per executable - its call keeps it - so it is
+// never published, and both its shaders compile again at every recompile of the graph, edit or no.
+#[test]
+#[ignore = "a recompile also compiles shaders whose text did not change: see the TODO(Runtime)"]
+fn editing_a_module_recompiles_only_the_shaders_importing_it() {
+    let mut editor = TestEditor::new();
+    reload_library_file(&mut editor, "three_images.fs", THREE_IMAGES);
+    let fixtures = fixture_entries(&editor, &[GEOMETRY, SHAPES], &[DIAMOND, RING_OF_COPIES]);
+    reload_entries(&mut editor, fixtures);
+    let isf = place(&mut editor, "three_images.fs", Pos2::new(400.0, 0.0));
+    let importing = [DIAMOND, RING_OF_COPIES].map(|brick| {
+        let node = place(&mut editor, brick, Pos2::ZERO);
+        let scene = editor.document().node(node).unwrap().payload.kind().scene();
+        editor
+            .run_command(scene::SetFollowsOrigin {
+                scene: scene.unwrap(),
+                follows: true,
+            })
+            .unwrap();
+        node
+    });
+    let disk = place(&mut editor, "Shapes/Disk.clbbrick", Pos2::ZERO);
+    for (brick, input) in importing.into_iter().chain([disk]).zip(["a", "b", "c"]) {
+        editor
+            .run_command(graph::Connect {
+                from: egui_noodle::OutPin {
+                    node: brick,
+                    output: output_id("main"),
+                },
+                to: super::input(isf, input),
+                quick_fix: None,
+            })
+            .unwrap();
+    }
+    preview(&mut editor, isf);
+    editor.settle();
+    let before_the_edit = editor.runtime().counter_snapshot();
+
+    // The second version of `fixtures::geometry`, at its place in the library.
+    let edited = fixture_library_root().join("../library-edited");
+    let geometry = LibraryEntry::read(&edited, &entry_id(GEOMETRY), &SharedModuleResolver::none())
+        .unwrap()
+        .0;
+    reload_entries(&mut editor, vec![geometry]);
+    editor.settle();
+    let after_the_edit = editor.runtime().counter_snapshot().since(&before_the_edit);
+    assert_eq!(
+        shader_compiles(&after_the_edit),
+        2,
+        "Diamond's and Ring of Copies' bakes, each one fragment shader"
+    );
+}
+
+/// An ISF reading three images, which each Brick wired into it is baked into.
+const THREE_IMAGES: &str = r#"/*
+{
+  "DESCRIPTION": "three images added",
+  "INPUTS": [
+    { "NAME": "a", "TYPE": "image" },
+    { "NAME": "b", "TYPE": "image" },
+    { "NAME": "c", "TYPE": "image" }
+  ]
+}
+*/
+void main() { gl_FragColor = IMG_THIS_PIXEL(a) + IMG_THIS_PIXEL(b) + IMG_THIS_PIXEL(c); }
+"#;
+
+const GEOMETRY: &str = "Modules/fixtures/geometry.wgsl";
+const SHAPES: &str = "Modules/fixtures/shapes.wgsl";
+const DIAMOND: &str = "Shapes/Diamond.clbbrick";
+const RING_OF_COPIES: &str = "Shapes/Ring of Copies.clbbrick";
+
+/// The tests app's library: Bricks importing its fixture modules (`src/tests/README.md`).
+fn fixture_library_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/library")
+}
+
+/// The entries of the tests app's library `modules` and `bricks`, the Bricks' imports resolved
+/// through the editor's library and those modules, as the library reads them.
+fn fixture_entries(editor: &TestEditor, modules: &[&str], bricks: &[&str]) -> Vec<LibraryEntry> {
+    let root = fixture_library_root();
+    let read = |name: &str, resolver: &SharedModuleResolver| {
+        LibraryEntry::read(&root, &entry_id(name), resolver)
+            .unwrap()
+            .0
+    };
+    let module_entries: Vec<LibraryEntry> = (modules.iter())
+        .map(|name| read(name, &SharedModuleResolver::none()))
+        .collect();
+    let mut resolver = editor.scene_library().modules().as_ref().clone();
+    for entry in &module_entries {
+        let (library, path, text) = entry.module().unwrap();
+        resolver.insert(library, path.clone(), text.into());
+    }
+    let resolver = SharedModuleResolver::new(resolver);
+    let brick_entries = bricks.iter().map(|name| read(name, &resolver));
+    module_entries.into_iter().chain(brick_entries).collect()
+}
+
+/// The shader modules the runtime compiled in `counted`: every one it found in its store is not
+/// one of them.
+fn shader_compiles(counted: &CounterSnapshot) -> u64 {
+    (counted.by_op_kind(Counter::OpsExecuted).into_iter())
+        .find(|(kind, _)| *kind == OperationKind::ShaderModule)
+        .map_or(0, |(_, count)| count)
 }
 
 /// A frame of delay is invisible in a frame's time: a slider would lag.

@@ -152,9 +152,26 @@ When a Brick is placed, the default functions it may use are copied into the pro
 
 A default that places itself (its own default is itself, directly or through others) is an error.
 
+## Importing modules
+
+Code shared by several Bricks lives in a module, a `.wgsl` file in a package of a library's `Modules/` folder, which a Brick imports at the top of its wgsl block:
+
+```wgsl
+import user::shapes::square;
+import user::geometry::{rotate, TAU as FULL_TURN};
+
+fn main(p: vec2f) -> f32 {
+    return square(rotate(p, FULL_TURN / 8.0), 0.2, 0.0);
+}
+```
+
+Each import names the module by its full path - its package, its folders, its file - then the items it takes, which the code then calls by their name, or by the name `as` gives them. A module's new version gives every Brick importing it a new version, offered on the nodes placing them; placing a Brick copies the modules it imports into the project, hidden, as its default functions are. Packages, the import syntax, what can be imported and the errors are in [Modules](Modules.md).
+
+Prefer a Brick that is self-contained: write a module only for code several Bricks really share.
+
 ## Errors
 
-A file that does not read says why, naming the block, and for the code the line: an output declaring no function of its id, a function whose parameter or return type disagrees with the declaration, a colour declaring no `space` or `alpha`, a default function that is no library path, an unknown key. A WGSL error is naga's, on its line of the file. A Brick that does not load shows its error on the nodes placing it; fix the file and it reloads.
+A file that does not read says why, naming the block, and for the code the line: an output declaring no function of its id, a function whose parameter or return type disagrees with the declaration, a colour declaring no `space` or `alpha`, a default function that is no library path, an unknown key, an import that does not resolve (see [Modules](Modules.md#errors)). A WGSL error is naga's, on its line of the file. A Brick that does not load shows its error on the nodes placing it; fix the file and it reloads.
 
 ## Examples
 
@@ -229,4 +246,4 @@ fn main() -> vec4f {
 
 ## Not yet
 
-A Brick has a single output; several outputs, imports of shared WGSL modules, generic types, and a function plugged into a value input (a radius varying across the image) come later.
+A Brick has a single output; several outputs, generic types, and a function plugged into a value input (a radius varying across the image) come later.

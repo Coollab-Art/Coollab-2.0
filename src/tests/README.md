@@ -252,6 +252,10 @@ which the kind builds as the editor's preview does (`build_preview_graph`).
 3. `cargo run -p tests -- --create-refs --test <test_name>`, then judge the
    reference and commit it with the folder.
 
+### The test library
+
+`library/` is laid out as a library folder, for what a test needs as the library holds it rather than as a file beside the test: modules, which a Brick imports through the packages of its library's `Modules/`. It holds the package `fixtures` - `fixtures::shapes`, which imports `fixtures::geometry` - and Bricks importing them, in `Shapes/`; `library-edited/` holds the second version of `fixtures::geometry`, at its place in the library, for a test editing it. Never shipped. Used by `coollab_tests/bricks/ring_of_diamonds` and by the editor's `ui_costs` tests.
+
 ## Custom Test Configuration (`config.json5`)
 
 Any kind's test can carry a `config.json5` inside its folder (a test with

@@ -47,6 +47,7 @@ use crate::document::{NodeId, SceneId};
 use crate::placeable::{PlaceAt, WireToFit};
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
+use coollab_scenes::LibraryEntry;
 use egui::{Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{Wire, testing};
@@ -109,12 +110,23 @@ fn redo(editor: &mut TestEditor) {
 fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
     let (entry, warnings) = isf_entry(name, content);
     editor.apply_library_reload(
-        vec![crate::scene_library::LibraryFileChange::Upsert {
+        vec![LibraryFileChange::Upsert {
             entry: Box::new(entry),
             warnings,
         }],
         None,
     );
+}
+
+/// Upserts `entries` into the editor's library, as its watcher does.
+fn reload_entries(editor: &mut TestEditor, entries: Vec<LibraryEntry>) {
+    let changes = (entries.into_iter())
+        .map(|entry| LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings: Vec::new(),
+        })
+        .collect();
+    editor.apply_library_reload(changes, None);
 }
 
 fn previewed_ui_node(editor: &TestEditor) -> Option<NodeId> {

@@ -2,7 +2,7 @@
 //! whatever happens to the library, and takes a newer version only when the
 //! user accepts it.
 
-use super::{place, reload_library_file, undo};
+use super::{place, reload_entries, reload_library_file, undo};
 use crate::command::commands::{graph, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{
@@ -387,17 +387,6 @@ fn a_followed_brick_whose_new_version_places_a_default_copies_it() {
     editor.settle();
     assert_eq!(copies_of(&editor, "Shapes/Disk.clbbrick"), 1);
     render(&mut editor, node);
-}
-
-/// Upserts `entries` into the editor's library, as its watcher does.
-fn reload_entries(editor: &mut TestEditor, entries: Vec<LibraryEntry>) {
-    let changes = (entries.into_iter())
-        .map(|entry| LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings: Vec::new(),
-        })
-        .collect();
-    editor.apply_library_reload(changes, None);
 }
 
 /// "Update only this one" on one of two Outlines whose default Disk has a newer version: that

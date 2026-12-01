@@ -1,0 +1,26 @@
+```md
+A diamond: a square standing on one of its corners. A test fixture importing `fixtures::shapes`, which imports `fixtures::geometry`.
+
+- **Center**: where it is, `(0, 0)` the middle of the image.
+- **Size**: from its centre to each side, 1 being half the image's height.
+```
+
+```json5
+{
+    inputs: [
+        {id: "center", type: {kind: "Position2D"}, default: [0.5, 0]},
+        {id: "size", type: {kind: "Length"}, default: 0.12},
+    ],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+    categories: ["Shapes"],
+}
+```
+
+```wgsl
+import fixtures::shapes::square;
+
+fn main(p: vec2f) -> f32 {
+    return square(p - center(), size(), 0.125);
+}
+```

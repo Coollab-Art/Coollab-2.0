@@ -1,0 +1,30 @@
+```md
+Copies of a shape turned around the middle of the image, evenly spaced: their union. A test fixture importing `fixtures::geometry` under another name.
+
+- **Shape**: the shape copied.
+- **Count**: how many copies, the shape itself included.
+```
+
+```json5
+{
+    inputs: [
+        {id: "shape", type: {kind: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}},
+        {id: "count", type: {kind: "Integer"}, default: 6},
+    ],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+    categories: ["Shapes"],
+}
+```
+
+```wgsl
+import fixtures::geometry::{rotate, TAU as FULL_TURN};
+
+fn main(p: vec2f) -> f32 {
+    var distance = shape(p);
+    for (var i = 1; i < count(); i++) {
+        distance = min(distance, shape(rotate(p, FULL_TURN * f32(i) / f32(count()))));
+    }
+    return distance;
+}
+```
