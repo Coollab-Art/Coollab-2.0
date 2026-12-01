@@ -2,31 +2,28 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NodeId};
+use crate::document::NodeId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use utils::Result;
 
-/// Bring one node to the newer version of what it runs - a library entry, or a file it was
-/// imported from, or a default function its unwired inputs place - leaving every other node
-/// running it as it is: the node gets copies of its own. Only for a node sharing what it runs
-/// with others: one alone takes `graph.update_all_nodes`.
+/// Give one node copies of its own of what it runs, which no other node runs, at the newer
+/// version of what they came from - a library entry, or a file it was imported from, or a default
+/// function its unwired inputs place - when there is one: every other node running them is left
+/// as it is. Only for a node sharing what it runs with others: one alone takes
+/// `graph.update_all_nodes`, or `scene.set_follows_origin`.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateOnlyNode {
     pub node: NodeId,
     /// Whether the copies of its own then take each newer version at once, from now on, the
-    /// others' not.
+    /// others' not. Offered even when nothing it runs has a newer version yet.
     pub always: bool,
 }
 
 impl Command for UpdateOnlyNode {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let runs_before = ctx
-            .document
-            .node(self.node)
-            .map(|node| node.payload.entries());
         // Outermost first: updating what the node places resolves what that depends on anew, so
         // an outdated default under it needs no split of its own. Each split changes what the
         // node runs, so what is left is asked again.
@@ -49,20 +46,10 @@ impl Command for UpdateOnlyNode {
                 ctx.apply(edit)?;
             }
         }
-        if self.always {
-            let runs_before = runs_before.unwrap_or_default();
-            let its_own: Vec<_> = (ctx.document.node(self.node))
-                .map(|node| node.payload.entries())
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|entry| !runs_before.contains(entry))
-                .collect();
-            for scene in its_own {
-                ctx.apply(Edit::SetFollowsOrigin {
-                    scene,
-                    follows: true,
-                })?;
-            }
+        // What it places may be shared still: a copy nothing outdated split, or the new version
+        // another node took alone before it.
+        for edit in (ctx.document).own_copies_edits(self.node, self.always)? {
+            ctx.apply(edit)?;
         }
         Ok(CommandOutput::Nothing.into())
     }
@@ -72,18 +59,20 @@ impl Command for UpdateOnlyNode {
             return super::require_nodes(ctx, [&self.node]);
         }
         let outdated = (ctx.document).outdated_entries_used_by(self.node, &ctx.origins.updates);
-        if outdated.is_empty() {
+        if outdated.is_empty() && !self.always {
             return Availability::unavailable(format!(
                 "node {} runs the newest version of everything it came from",
                 self.node
             ));
         }
-        let using: BTreeSet<NodeId> = (outdated.iter())
-            .flat_map(|entry| ctx.document.nodes_using(*entry))
-            .collect();
-        if using.len() <= 1 {
+        if !ctx.document.shares_copies(self.node, &outdated) {
+            let instead = if self.always {
+                "make it follow what it came from"
+            } else {
+                "update it for every node"
+            };
             return Availability::unavailable(format!(
-                "node {} is the only one running what it runs: update it for every node",
+                "node {} is the only one running what it runs: {instead}",
                 self.node
             ));
         }

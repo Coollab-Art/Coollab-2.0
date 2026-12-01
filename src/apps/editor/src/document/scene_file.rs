@@ -154,6 +154,7 @@ impl PortableNodes {
                     metadata: scene.metadata.clone(),
                     source: scene.copy_source()?.clone(),
                     dependencies: scene.dependencies.clone(),
+                    follows_origin: scene.follows_origin,
                 };
                 Some((*id, portable))
             })

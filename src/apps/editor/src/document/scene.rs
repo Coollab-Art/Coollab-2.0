@@ -147,6 +147,9 @@ pub struct PortableScene {
     pub source: CopySource<AssetId>,
     /// Named by the ids of the document it travels from: whoever adds it renames them.
     pub dependencies: Dependencies,
+    /// Whether it takes each newer version of its origin at once: part of what it is, so a
+    /// UiNode following never shares it with one that does not (`Document::copy_like`).
+    pub follows_origin: bool,
 }
 
 /// Where a scene that was not authored comes from, and what it held then:

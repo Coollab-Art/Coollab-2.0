@@ -774,11 +774,26 @@ fn node_menu_items(
             commands.push(commands::scene::SetFollowsOrigin { scene, follows });
         }
     }
+    // Ticking the box above makes every UiNode sharing the copy follow: this one alone, it
+    // needs a copy of its own, offered here as no update may be.
+    if document.shares_copies(id, &[])
+        && ui
+            .button("Always auto update only this one")
+            .on_hover_text(
+                "This node takes each newer version at once, from now on; the others keep the one they run",
+            )
+            .clicked()
+    {
+        commands.push(commands::graph::UpdateOnlyNode {
+            node: id,
+            always: true,
+        });
+    }
 }
 
 /// The menu of updates of the UiNode `id`, which runs the `outdated` entries: updating them for
 /// every UiNode running them, or for this one alone - its entries splitting from the others' -,
-/// and taking every newer version at once from now on.
+/// and taking every newer version at once from now on (`312-Project Copy Dependencies.md`).
 fn update_menu_items(
     ui: &mut Ui,
     document: &Document,
@@ -789,7 +804,7 @@ fn update_menu_items(
     let using: BTreeSet<NodeId> = (outdated.iter())
         .flat_map(|entry| document.nodes_using(*entry))
         .collect();
-    let is_shared = using.len() > 1;
+    let is_shared = document.shares_copies(id, outdated);
     let all = |action: &str| match using.len() {
         0 | 1 => action.to_owned(),
         count => format!("{action} all {count} nodes"),

@@ -637,6 +637,7 @@ mod tests {
             name: "From the future".to_owned(),
             origin: None,
             dependencies: Dependencies::default(),
+            follows_origin: false,
             metadata: EntryMetadata::default(),
             source: CopySource::Scene(SceneCopySource::BuiltIn(BuiltInSource {
                 id: "table.from_the_future".to_owned(),

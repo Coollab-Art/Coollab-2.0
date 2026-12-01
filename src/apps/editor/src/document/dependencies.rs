@@ -2,7 +2,8 @@
 //! default functions) and its code imports (its modules), stored on the copy as the `SceneId`s
 //! they resolve to. The project resolves both through them, never by library path, so two copies
 //! of one entry may resolve one path to two copies - which "Update only this one" makes, splitting
-//! the copy its UiNode places from the others. See `309-Default Functions.md`.
+//! the copy its UiNode places from the others. See `309-Default Functions.md` and
+//! `312-Project Copy Dependencies.md`.
 
 use super::{Document, EntryInProject, NodeId, SceneId, input_id};
 use compiler::{ModulePath, ModuleResolver, ResolvedModule, SharedModuleResolver};
@@ -208,6 +209,26 @@ impl Document {
             .map(|(id, _)| id)
             .filter(|id| self.entries_used_by(*id).contains(&entry))
             .collect()
+    }
+
+    /// The copies the UiNode `node` places that another UiNode runs too: what "only this one"
+    /// splits it from ([`Self::own_copies_edits`]).
+    pub fn copies_shared_by(&self, node: NodeId) -> BTreeSet<SceneId> {
+        let placed = self.node(node).map(|node| node.payload.entries());
+        (placed.unwrap_or_default().into_iter())
+            .filter(|entry| self.dependencies(*entry).is_some())
+            .filter(|entry| (self.nodes_using(*entry).iter()).any(|other| *other != node))
+            .collect()
+    }
+
+    /// Whether "only this one" on the UiNode `node` has something to split it from: a copy it
+    /// places another UiNode runs too ([`Self::copies_shared_by`]), or one of the `outdated` it
+    /// runs.
+    pub fn shares_copies(&self, node: NodeId, outdated: &[SceneId]) -> bool {
+        !self.copies_shared_by(node).is_empty()
+            || (outdated.iter())
+                .flat_map(|entry| self.nodes_using(*entry))
+                .any(|other| other != node)
     }
 
     /// The copies that follow their origin: each takes the newer version of its own origin, and

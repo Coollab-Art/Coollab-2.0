@@ -91,7 +91,7 @@ A Brick's newer version is offered on each node placing it, from its Update butt
 - **Update** (**Update all N nodes** when several nodes place the same Brick): every node placing it takes the new version, with the modules it imports.
 - **Update only this one** (when several nodes place the same Brick): this node alone takes it, from copies of its own; the others keep running the version they had. Two versions of one module can then be in one project, and even in one shader.
 - **Always auto update** (**Always auto update all N nodes** when several nodes place the same Brick): every node placing it takes each newer version as soon as it is in the library, from now on - so editing a module of your library shows up live on the nodes using it.
-- **Always auto update only this one** (when several nodes place the same Brick): this node alone does, from copies of its own; the others keep the version they run, and are still offered each newer one.
+- **Always auto update only this one** (when several nodes place the same Brick, also in the node's own menu before any newer version is out): this node alone does, from copies of its own; the others keep the version they run, and are still offered each newer one.
 
 Taking a version of a Brick whose module does not compile keeps the last image that rendered, the error on the node. Fix the module, and the next version replaces it.
 

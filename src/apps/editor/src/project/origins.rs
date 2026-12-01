@@ -5,7 +5,7 @@
 //! again. Library entries are the library watcher's; these are the user's
 //! own files - whose versions include those of the library's modules they
 //! import, so a module edit is an update of theirs too, with no file read.
-//! See `208-Project Assets.md`.
+//! See `208-Project Assets.md` and `312-Project Copy Dependencies.md`.
 
 use crate::document::{AssetFile, AssetId, Document, FileContent, NewVersion, SceneId};
 use crate::editor_state::EditorState;

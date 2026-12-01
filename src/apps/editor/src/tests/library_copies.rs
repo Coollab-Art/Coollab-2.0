@@ -2,7 +2,7 @@
 //! whatever happens to the library, and takes a newer version only when the
 //! user accepts it.
 
-use super::{place, reload_entries, reload_library_file, undo};
+use super::{nodes, place, reload_entries, reload_library_file, undo};
 use crate::command::commands::{graph, project, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{
@@ -681,10 +681,6 @@ fn always_auto_updating_only_one_node_leaves_the_others_as_they_are() {
         })
         .unwrap();
     editor.settle();
-    let follows = |editor: &TestEditor, node: NodeId| {
-        let entry = placed_entry(editor, node);
-        editor.document().scene(entry).unwrap().follows_origin()
-    };
     assert!(follows(&editor, first));
     assert!(!follows(&editor, second));
     let followed_disk = default_disk_of(&editor, first);
@@ -695,4 +691,101 @@ fn always_auto_updating_only_one_node_leaves_the_others_as_they_are() {
     assert_ne!(default_disk_of(&editor, first), followed_disk);
     assert_eq!(default_disk_of(&editor, second), old_disk);
     assert!(editor.origins().updates.contains_key(&old_disk));
+}
+
+/// Whether the copy the UiNode `node` places follows its origin.
+fn follows(editor: &TestEditor, node: NodeId) -> bool {
+    let entry = placed_entry(editor, node);
+    editor.document().scene(entry).unwrap().follows_origin()
+}
+
+/// Two Outlines sharing the copy "Update only this one" made (one updated alone, then
+/// duplicated), with nothing left to update: "Always auto update only this one" on one still gives
+/// it a copy of its own, which follows, the other's not. Following is part of what a copy is: neither
+/// placing the Outline again nor a paste of the other into a project holding the following copy
+/// lands on it.
+#[test]
+fn always_auto_updating_only_one_node_splits_it_with_nothing_to_update() {
+    let mut editor = TestEditor::new();
+    let first = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    place(
+        &mut editor,
+        "Shapes/Outline.clbbrick",
+        Pos2::new(300.0, 0.0),
+    );
+    let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
+    reload_entries(
+        &mut editor,
+        vec![brick_entry("Shapes/Disk.clbbrick", &wider)],
+    );
+    editor.settle();
+    editor
+        .run_command(graph::UpdateOnlyNode {
+            node: first,
+            always: false,
+        })
+        .unwrap();
+    editor.settle();
+    let before = nodes(&editor);
+    editor
+        .run_command(graph::Duplicate {
+            nodes: Some([first].into()),
+        })
+        .unwrap();
+    editor.settle();
+    let duplicate = *nodes(&editor).difference(&before).next().unwrap();
+    let updated = placed_entry(&editor, first);
+    assert_eq!(placed_entry(&editor, duplicate), updated);
+    let updates = &editor.origins().updates;
+    assert!(
+        editor
+            .document()
+            .outdated_entries_used_by(first, updates)
+            .is_empty()
+    );
+
+    editor
+        .run_command(graph::UpdateOnlyNode {
+            node: first,
+            always: true,
+        })
+        .unwrap();
+    editor.settle();
+    assert_ne!(placed_entry(&editor, first), updated);
+    assert_eq!(placed_entry(&editor, duplicate), updated);
+    assert!(follows(&editor, first));
+    assert!(!follows(&editor, duplicate));
+
+    let again = place(
+        &mut editor,
+        "Shapes/Outline.clbbrick",
+        Pos2::new(0.0, 300.0),
+    );
+    assert_eq!(placed_entry(&editor, again), updated);
+
+    let following_text = editor.portable_text([first].into());
+    let other_text = editor.portable_text([duplicate].into());
+    editor.run_command(project::New).unwrap();
+    editor.add_blank_graph_scene();
+    let paste = |editor: &mut TestEditor, text: String| {
+        let before = nodes(editor);
+        let scene = editor.shown_scene();
+        editor
+            .run_command(graph::Paste {
+                scene,
+                at: Pos2::ZERO,
+                text,
+            })
+            .unwrap();
+        editor.settle();
+        *nodes(editor).difference(&before).next().unwrap()
+    };
+    let pasted_following = paste(&mut editor, following_text);
+    let pasted_other = paste(&mut editor, other_text);
+    assert!(follows(&editor, pasted_following));
+    assert!(!follows(&editor, pasted_other));
+    assert_ne!(
+        placed_entry(&editor, pasted_other),
+        placed_entry(&editor, pasted_following)
+    );
 }

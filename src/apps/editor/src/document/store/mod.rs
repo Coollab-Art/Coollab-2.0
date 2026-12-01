@@ -152,7 +152,7 @@ struct SceneFields {
     /// Written only once the scene is filed.
     folder: Option<String>,
     metadata: MetadataFields,
-    /// Written only once the user sets it.
+    /// Written when a copy is added, and for any other scene only once the user sets it.
     #[serde(default)]
     follows_origin: bool,
     /// Never written for an authored graph or particle scene.
@@ -230,6 +230,9 @@ pub(super) fn insert_copy(doc: &LoroDoc, id: SceneId, copy: &PortableScene) -> R
     let scene = new_scene(doc, id, &copy.name, &copy.metadata)?;
     scene
         .insert(KIND, FILE_SCENE)
+        .internal_context("could not write a scene")?;
+    scene
+        .insert(FOLLOWS_ORIGIN, copy.follows_origin)
         .internal_context("could not write a scene")?;
     write_copy(
         &scene,
@@ -654,6 +657,7 @@ mod tests {
             metadata: EntryMetadata::default(),
             source: CopySource::Module(coollab_formats::ModuleText { text: text.into() }),
             dependencies: Dependencies::default(),
+            follows_origin: false,
         };
         let id = SceneId::from_raw(1);
         let doc = LoroDoc::new();

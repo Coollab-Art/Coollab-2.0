@@ -875,6 +875,7 @@ mod tests {
                 origin: None,
                 metadata: EntryMetadata::default(),
                 dependencies: Dependencies::default(),
+                follows_origin: false,
                 source: CopySource::Scene(SceneCopySource::BuiltIn(
                     coollab_formats::BuiltInSource {
                         id: "table.sort".to_owned(),
