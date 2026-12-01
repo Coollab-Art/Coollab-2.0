@@ -502,7 +502,7 @@ impl HirParticleSystem {
     /// The population or each Table spawner whose Table has role-less columns the particle Table
     /// leaves out, and the warning naming them and why.
     pub fn left_out_columns(&self) -> Vec<(UiNodePath, Error)> {
-        let (tables, fix): (Vec<(&UiNodePath, &[(SlotId, NotCopied)])>, _) = match &self.mode {
+        let (tables, fix): (Vec<LeftOutOfTable<'_>>, _) = match &self.mode {
             SystemMode::Fixed {
                 population,
                 left_out,
@@ -1744,6 +1744,9 @@ pub(super) fn buffer_state(
             .seeded_together_with(seeded_together_with),
     )
 }
+
+/// A Table's UiNode and the role-less columns the particle Table leaves out of it.
+type LeftOutOfTable<'a> = (&'a UiNodePath, &'a [(SlotId, NotCopied)]);
 
 #[cfg(test)]
 mod tests {
