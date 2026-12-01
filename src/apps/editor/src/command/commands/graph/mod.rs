@@ -22,6 +22,7 @@ pub(in crate::command) mod set_pin_value;
 pub(in crate::command) mod set_placed_as;
 pub(in crate::command) mod set_wire_conversion;
 pub(in crate::command) mod split_pin;
+pub(in crate::command) mod update_only_node;
 
 pub use add_node::AddNode;
 pub use connect::Connect;
@@ -47,6 +48,7 @@ pub use set_pin_value::SetPinValue;
 pub use set_placed_as::{SetPlacedAs, placed_as_label};
 pub use set_wire_conversion::SetWireConversion;
 pub use split_pin::SplitPin;
+pub use update_only_node::UpdateOnlyNode;
 
 pub(in crate::command) use add_node::add_node;
 

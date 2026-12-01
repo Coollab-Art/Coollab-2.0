@@ -23,7 +23,7 @@ mod source;
 mod spots;
 
 pub use modules::{LibraryModules, MODULES_FOLDER, USER_PACKAGE};
-pub use source::{CopySource, Format, SceneCopySource};
+pub use source::{CopySource, Format, LoadableScene, SceneCopySource};
 pub use spots::{
     EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SecondaryTab, SpotPlace, TypeColumn,
     entry_spots, intrinsic_ui_node_spot, pack_spot, rule_spots, scene_spots,
@@ -671,6 +671,17 @@ impl SceneLibrary {
             }
         }
         Ok(None)
+    }
+
+    /// The module entry at `path` that its package's provider holds ([`LibraryModules`]): the one
+    /// an import of `path` resolves to. `None` when no library provides it.
+    pub fn module_entry(&self, path: &ModulePath) -> Option<&LibraryEntry> {
+        let provider = self.modules.provider_of(path.package())?;
+        (self.entries.iter()).find(|entry| {
+            entry
+                .module()
+                .is_some_and(|(library, module_path, _)| library == provider && module_path == path)
+        })
     }
 
     /// Errs naming the folders of each package two libraries hold, each refused but the first:

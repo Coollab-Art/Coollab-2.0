@@ -4,8 +4,8 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, AuthoredSceneSpec, Document, NodeId, Origin, Person, PinAddress, PortableScene,
-    SceneId, UiNodeKind, store,
+    Asset, AssetId, AuthoredSceneSpec, Dependencies, Document, NodeId, Origin, Person, PinAddress,
+    PortableScene, SceneId, UiNodeKind, store,
 };
 use compiler::particles::ParticleFilter;
 use compiler::particles::ParticleShape;
@@ -56,6 +56,7 @@ pub enum Edit {
         origin: Option<Origin>,
         metadata: EntryMetadata,
         source: CopySource<AssetId>,
+        dependencies: Dependencies,
     },
     /// Its file must already be where `asset` says: an edit never touches a
     /// file, so undoing one leaves the files as they are.
@@ -293,26 +294,20 @@ impl Edit {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
                 verify_assets(&scene.source, "adding")?;
-                store::insert_copy(
-                    loro,
-                    id,
-                    &scene.name,
-                    &scene.metadata,
-                    scene.origin.as_ref(),
-                    &scene.source,
-                )?;
+                store::insert_copy(loro, id, &scene)?;
             }
             Edit::UpdateCopy {
                 id,
                 origin,
                 metadata,
                 source,
+                dependencies,
             } => {
                 if verify_scene(id, "updating")?.graph_source().is_some() {
                     return Err(internal_error!("updating scene {id}, which is no copy"));
                 }
                 verify_assets(&source, "updating")?;
-                store::update_copy(loro, id, origin.as_ref(), &metadata, &source)?;
+                store::update_copy(loro, id, origin.as_ref(), &metadata, &source, &dependencies)?;
             }
             Edit::AddAsset { id, asset } => {
                 if document.assets.contains_key(&id) {
@@ -879,6 +874,7 @@ mod tests {
                 name: "Sort".to_owned(),
                 origin: None,
                 metadata: EntryMetadata::default(),
+                dependencies: Dependencies::default(),
                 source: CopySource::Scene(SceneCopySource::BuiltIn(
                     coollab_formats::BuiltInSource {
                         id: "table.sort".to_owned(),

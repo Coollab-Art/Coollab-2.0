@@ -6,7 +6,7 @@
 use crate::command::CommandQueue;
 use crate::command::commands::{Placing, SceneToRun, asset, project, scene, table};
 use crate::command_button::command_button;
-use crate::document::{AssetFile, Document, EntryInProject, SceneId};
+use crate::document::{AssetFile, Document, SceneId};
 use crate::project::Origins;
 use egui::{Button, Ui};
 use std::collections::BTreeMap;
@@ -92,7 +92,8 @@ fn imported_by_folder(ui: &Ui, document: &Document) -> Arc<ByFolder> {
 }
 
 /// One scene: dragged onto the canvas to place it, with what it needs - its
-/// file missing, a newer version of it - and whether it follows its file.
+/// file missing, or missed by teammates. A newer version of it is offered on the UiNodes running
+/// it, which follow it too.
 fn show_entry(
     ui: &mut Ui,
     document: &Document,
@@ -146,24 +147,6 @@ fn show_entry(
                 .clicked()
         {
             commands.push(asset::CopyIn { asset });
-        }
-        if origins.updates.contains_key(&scene)
-            && ui
-                .small_button("Update")
-                .on_hover_text("Its file changed: use the new version")
-                .clicked()
-        {
-            commands.push(scene::UpdateFromOrigin { scene });
-        }
-        let mut follows = document
-            .scene(scene)
-            .is_some_and(EntryInProject::follows_origin);
-        if ui
-            .checkbox(&mut follows, "Follow")
-            .on_hover_text("Take each new version of its file at once")
-            .changed()
-        {
-            commands.push(scene::SetFollowsOrigin { scene, follows });
         }
     });
 }

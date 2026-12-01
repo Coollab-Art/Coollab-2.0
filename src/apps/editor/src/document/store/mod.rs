@@ -49,8 +49,8 @@ pub(super) use wires::{
 };
 
 use super::{
-    AssetId, AuthoredSceneSpec, EntryInProject, EntrySource, Field, NodeId, Origin, Person,
-    PinAddress, SceneId,
+    AssetId, AuthoredSceneSpec, Dependencies, EntryInProject, EntrySource, Field, NodeId, Origin,
+    Person, PinAddress, PortableScene, SceneId,
 };
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
@@ -111,6 +111,8 @@ const CATEGORIES: &str = "categories";
 const KEYWORDS: &str = "keywords";
 const DESCRIPTION: &str = "description";
 const FOLLOWS_ORIGIN: &str = "follows_origin";
+/// A copy's `Dependencies`.
+const DEPENDENCIES: &str = "dependencies";
 /// The kind of an authored table.
 const TABLE_SCENE: &str = "table";
 const COLUMNS: &str = "columns";
@@ -155,6 +157,8 @@ struct SceneFields {
     follows_origin: bool,
     /// Never written for an authored graph or particle scene.
     origin: Option<Origin>,
+    /// Written for a copy only.
+    dependencies: Option<Dependencies>,
     #[serde(flatten)]
     source: SourceFields,
 }
@@ -222,19 +226,17 @@ pub(super) fn insert_scene(
 }
 
 /// A copy: its UiNodes name it.
-pub(super) fn insert_copy(
-    doc: &LoroDoc,
-    id: SceneId,
-    name: &str,
-    metadata: &EntryMetadata,
-    origin: Option<&Origin>,
-    source: &CopySource<AssetId>,
-) -> Result<()> {
-    let scene = new_scene(doc, id, name, metadata)?;
+pub(super) fn insert_copy(doc: &LoroDoc, id: SceneId, copy: &PortableScene) -> Result<()> {
+    let scene = new_scene(doc, id, &copy.name, &copy.metadata)?;
     scene
         .insert(KIND, FILE_SCENE)
         .internal_context("could not write a scene")?;
-    write_copy(&scene, origin, source)
+    write_copy(
+        &scene,
+        copy.origin.as_ref(),
+        &copy.source,
+        &copy.dependencies,
+    )
 }
 
 fn new_scene(doc: &LoroDoc, id: SceneId, name: &str, metadata: &EntryMetadata) -> Result<LoroMap> {
@@ -332,6 +334,7 @@ pub(super) fn update_copy(
     origin: Option<&Origin>,
     metadata: &EntryMetadata,
     source: &CopySource<AssetId>,
+    dependencies: &Dependencies,
 ) -> Result<()> {
     set_metadata(doc, id, metadata)?;
     let scene = scene(doc, id)?;
@@ -343,16 +346,21 @@ pub(super) fn update_copy(
             .delete(table_part)
             .internal_context("could not write a scene")?;
     }
-    write_copy(&scene, origin, source)
+    write_copy(&scene, origin, source, dependencies)
 }
 
+/// Written whole: what a new version of the copy holds replaces what it held.
 fn write_copy(
     scene: &LoroMap,
     origin: Option<&Origin>,
     source: &CopySource<AssetId>,
+    dependencies: &Dependencies,
 ) -> Result<()> {
     scene
         .insert(ORIGIN, to_loro(&origin)?)
+        .internal_context("could not write a scene")?;
+    scene
+        .insert(DEPENDENCIES, to_loro(dependencies)?)
         .internal_context("could not write a scene")?;
     scene
         .insert(SOURCE, to_loro(source)?)
@@ -516,6 +524,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
             metadata: fields.metadata.into(),
             follows_origin: fields.follows_origin,
             origin: fields.origin,
+            dependencies: fields.dependencies.unwrap_or_default(),
             source,
         };
         stored.insert(id.parse()?, scene);

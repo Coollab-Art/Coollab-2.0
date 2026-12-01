@@ -11,6 +11,7 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
+use compiler::SharedModuleResolver;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
@@ -94,7 +95,12 @@ fn scenes(predicate: UiGraph) -> Result<Scenes> {
         ),
     ] {
         let hashes = SceneHashes::of_whole_source(source.version_hash());
-        scenes.insert_keeping_compiles(Scene::from_source(id, name, hashes, source));
+        scenes.insert_keeping_compiles(Scene::from_source(
+            id,
+            name,
+            hashes,
+            source.with_modules(SharedModuleResolver::none()),
+        ));
     }
     let predicate = GraphScene::new(predicate, scenes.clone());
     scenes.insert_keeping_compiles(Scene::from_source(

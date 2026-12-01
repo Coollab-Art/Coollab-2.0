@@ -47,6 +47,8 @@ pub struct GraphContent<'a> {
     performance_badges: Option<PerformanceBadges<'a>>,
     /// The theme the type colours are picked for.
     theme: Theme,
+    /// The UiNode whose Update button was clicked this frame: its menu of updates opens.
+    update_menu_requested: Option<NodeId>,
 }
 
 /// What the UiNodes' performance badges read.
@@ -75,7 +77,14 @@ impl<'a> GraphContent<'a> {
             highlighted,
             performance_badges,
             theme,
+            update_menu_requested: None,
         }
+    }
+
+    /// The UiNode whose Update button was clicked while it was shown, whose menu of updates
+    /// opens.
+    pub fn update_menu_requested(&self) -> Option<NodeId> {
+        self.update_menu_requested
     }
 }
 
@@ -126,15 +135,15 @@ impl NodeContent for GraphContent<'_> {
     }
 
     /// The title, a badge when something is wrong on the UiNode, a button when
-    /// the library has another version of what it runs, and an outline while
+    /// what it runs has another version, and an outline while
     /// an error toast points at it.
     fn header(&mut self, ui: &mut Ui, id: NodeId, node: &UiNode) {
         let title = self.title(node);
-        // The default functions it places too: the one place their copies show.
-        let outdated: Vec<SceneId> = (node.entries().into_iter())
-            .chain(self.document.default_functions_used_by(id))
-            .filter(|scene| self.outdated.contains_key(scene))
-            .collect();
+        // What it runs besides what it places too - the default functions its unwired inputs
+        // place, the modules its code imports: the one place their copies show.
+        let is_outdated = !(self.document)
+            .outdated_entries_used_by(id, self.outdated)
+            .is_empty();
         // egui-noodle sets the header's text to what reads on its fill.
         let title_ink = (ui.visuals().override_text_color).unwrap_or(ui.visuals().text_color());
         ui.horizontal(|ui| {
@@ -171,16 +180,13 @@ impl NodeContent for GraphContent<'_> {
                 )
                 .on_hover_text(what.as_str());
             }
-            if !outdated.is_empty()
+            if is_outdated
                 && ui
                     .small_button("Update")
-                    .on_hover_text("What this node came from has a newer version: use it")
+                    .on_hover_text("What this node runs has a newer version: choose how to use it")
                     .clicked()
             {
-                for scene in outdated {
-                    self.commands
-                        .push(commands::scene::UpdateFromOrigin { scene });
-                }
+                self.update_menu_requested = Some(id);
             }
         });
         if self.highlighted.contains(&id) {

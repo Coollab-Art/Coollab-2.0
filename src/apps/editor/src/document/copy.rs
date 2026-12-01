@@ -6,12 +6,11 @@
 //! copied in afterwards (`project::BringInAssetFiles`): edits never touch files.
 //! See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
-use super::scene::default_functions_of;
 use super::{
-    Asset, AssetFile, AssetId, Document, Edit, NewVersion, Origin, PortableScene, SceneId,
-    new_scene_id,
+    Asset, AssetFile, AssetId, Dependencies, Document, Edit, NewVersion, NodeId, Origin,
+    PortableScene, SceneId, new_scene_id,
 };
-use coollab_scenes::{Library, LibraryEntry, SceneLibrary};
+use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary};
 use scene_format::FileOnDisk;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result};
@@ -120,15 +119,49 @@ fn stored_asset(document: &Document, file: &FileOnDisk, revision: u64) -> Asset 
     }
 }
 
+/// The copies one change brings into the project besides the one it adds or updates: the
+/// library entries its default functions and imports resolve to, those theirs resolve to, each
+/// copied once, at the library's version, unless the project holds a copy of that version already.
+struct DependencyPlan<'library> {
+    library: &'library SceneLibrary,
+    /// The copy made of each origin, so a dependency two copies share is copied once, and an import
+    /// cycle ends.
+    copied: Vec<(Origin, SceneId)>,
+    /// The names of the copies the change adds, each unlike the others.
+    taken: Vec<String>,
+    edits: Vec<Edit>,
+}
+
+impl<'library> DependencyPlan<'library> {
+    fn new(library: &'library SceneLibrary, taken: Vec<String>) -> Self {
+        Self {
+            library,
+            copied: Vec::new(),
+            taken,
+            edits: Vec::new(),
+        }
+    }
+}
+
+/// What splitting an outdated copy from one UiNode's entries makes
+/// ([`Document::update_only_edits`]).
+struct Split {
+    /// The copy standing in for each entry met, `None` for one staying as it is.
+    renamed: BTreeMap<SceneId, Option<SceneId>>,
+    /// Those adding the outdated copy's new version first: the copies they add are named unlike
+    /// each other.
+    edits: Vec<Edit>,
+}
+
 impl Document {
-    /// The scene of `version`, named `name`, and the edits its files need
-    /// before it is added - each held as [`AssetPlan::asset_for`] says,
-    /// replacing the one the scene at `previous_scene` held under the same
-    /// name.
+    /// The scene of `version`, named `name`, depending on `dependencies`, and the edits its
+    /// files need before it is added - each held as [`AssetPlan::asset_for`] says, replacing the
+    /// one the scene at `previous_scene` held under the same name.
     pub fn scene_from(
         &self,
         name: &str,
         version: NewVersion,
+        dependencies: Dependencies,
         previous_scene: Option<SceneId>,
     ) -> Result<(PortableScene, Vec<Edit>)> {
         let previous_files = previous_scene
@@ -149,59 +182,94 @@ impl Document {
             origin: Some(version.origin),
             metadata: version.metadata,
             source,
+            dependencies,
         };
         Ok((scene, plan.into_edits()))
     }
 
     /// A new id, and the edits that add the scene of `version` under it,
     /// named `name` unless a scene already is ([`Document::unused_copy_name`]),
-    /// with its files - and with the default functions it may place
-    /// ([`Self::default_function_edits`]).
+    /// with its files - and with the copies its default functions and imports resolve to
+    /// ([`Self::dependencies_of`]).
     pub fn add_edits(
         &self,
         name: &str,
         version: NewVersion,
         library: &SceneLibrary,
     ) -> Result<(SceneId, Vec<Edit>)> {
-        let name = self.unused_copy_name(name);
-        let defaults = self.default_function_edits(
-            &version.default_functions,
-            version.origin.library(),
-            library,
-            &[&name],
-        )?;
-        let (scene, mut edits) = self.scene_from(&name, version, None)?;
         let id = new_scene_id()?;
-        edits.push(Edit::AddCopy { id, scene });
-        edits.extend(defaults);
+        let edits = self.edits_adding(id, name, version, library)?;
         Ok((id, edits))
     }
 
-    /// The edits adding a copy of each library entry a UiNode may run as a default function
-    /// placed by an unwired input, of those at `paths` and theirs, that the project holds no
-    /// copy of yet ([`Self::default_functions_to_copy`]), each named unlike the project's scenes
-    /// and `beside`: what adding or updating a scene copies along, so no way of bringing a
-    /// scene in can forget them (`309-Default Functions.md`).
-    fn default_function_edits(
+    /// [`Self::add_edits`], adding it as `id`.
+    fn edits_adding(
         &self,
-        paths: &[String],
-        declared_in: Library,
+        id: SceneId,
+        name: &str,
+        version: NewVersion,
         library: &SceneLibrary,
-        beside: &[&str],
     ) -> Result<Vec<Edit>> {
-        let mut taken: Vec<String> = beside.iter().map(|name| (*name).to_owned()).collect();
-        let mut edits = Vec::new();
-        for default in self.default_functions_to_copy(paths, declared_in, library)? {
-            let name = self.unused_copy_name_beside(default.id.display_name(), &taken);
-            let (scene, files) = self.scene_from(&name, NewVersion::of_entry(default), None)?;
-            edits.extend(files);
-            edits.push(Edit::AddCopy {
-                id: new_scene_id()?,
-                scene,
-            });
-            taken.push(name);
-        }
+        let name = self.unused_copy_name(name);
+        let mut plan = DependencyPlan::new(library, vec![name.clone()]);
+        let dependencies = self.dependencies_of(&version, &mut plan)?;
+        let (scene, mut edits) = self.scene_from(&name, version, dependencies, None)?;
+        edits.push(Edit::AddCopy { id, scene });
+        edits.extend(plan.edits);
         Ok(edits)
+    }
+
+    /// The copies the default functions and the imports of `version` resolve to: for each, the
+    /// library entry placing it chooses - a default by its library path, in the library of the
+    /// entry naming it first, then the shipped one ([`SceneLibrary::find_by_library_path`]); a
+    /// module by its path, in the library providing its package - copied into the project
+    /// ([`Self::copy_of_entry`]). One the library has no entry for is left out, for the compile
+    /// to name. See `309-Default Functions.md`.
+    fn dependencies_of(
+        &self,
+        version: &NewVersion,
+        plan: &mut DependencyPlan,
+    ) -> Result<Dependencies> {
+        let mut dependencies = Dependencies::default();
+        for path in &version.default_functions {
+            let found = plan
+                .library
+                .find_by_library_path(path, version.origin.library())?;
+            if let Some(entry) = found {
+                let copy = self.copy_of_entry(entry, plan)?;
+                dependencies.default_functions.insert(path.clone(), copy);
+            }
+        }
+        for module in &version.imports {
+            if let Some(entry) = plan.library.module_entry(module) {
+                let copy = self.copy_of_entry(entry, plan)?;
+                dependencies.modules.insert(module.to_string(), copy);
+            }
+        }
+        Ok(dependencies)
+    }
+
+    /// The project's copy of the library entry `entry` at its current version, hidden as every
+    /// library copy is: one it holds already, or one `plan` copies, with what it depends on.
+    fn copy_of_entry(&self, entry: &LibraryEntry, plan: &mut DependencyPlan) -> Result<SceneId> {
+        let version = NewVersion::of_entry(entry);
+        if let Some((_, id)) = (plan.copied.iter()).find(|(origin, _)| *origin == version.origin) {
+            return Ok(*id);
+        }
+        if let Some(id) = self.existing_copy(&version.origin) {
+            return Ok(id);
+        }
+        // Known before its own dependencies are resolved: a module importing one importing it
+        // ends there.
+        let id = new_scene_id()?;
+        plan.copied.push((version.origin.clone(), id));
+        let dependencies = self.dependencies_of(&version, plan)?;
+        let name = self.unused_copy_name_beside(entry.id.display_name(), &plan.taken);
+        let (scene, files) = self.scene_from(&name, version, dependencies, None)?;
+        plan.edits.extend(files);
+        plan.edits.push(Edit::AddCopy { id, scene });
+        plan.taken.push(name);
+        Ok(id)
     }
 
     /// The scene of this origin the project already holds, to share it rather
@@ -210,38 +278,6 @@ impl Document {
         self.copies_and_tables()
             .find(|(_, scene)| scene.origin() == Some(origin))
             .map(|(id, _)| id)
-    }
-
-    /// The library entries a UiNode may run as the default functions at `paths`, theirs
-    /// included, of which the project holds no copy yet: what placing it copies with it, at the
-    /// library's version, once per project. Each is a library copy, so no list shows it; a path
-    /// the library has no entry at is left out, for the compile to name.
-    fn default_functions_to_copy<'library>(
-        &self,
-        paths: &[String],
-        declared_in: Library,
-        library: &'library SceneLibrary,
-    ) -> Result<Vec<&'library LibraryEntry>> {
-        let mut to_copy = Vec::new();
-        let mut seen = BTreeSet::new();
-        let mut paths: Vec<(String, Library)> = (paths.iter())
-            .map(|path| (path.clone(), declared_in))
-            .collect();
-        while let Some((path, declared_in)) = paths.pop() {
-            if self.entries.scenes.default_function(&path).is_some() || !seen.insert(path.clone()) {
-                continue;
-            }
-            let Some(entry) = library.find_by_library_path(&path, declared_in)? else {
-                continue;
-            };
-            let its_library = entry.id.library().unwrap_or(Library::Shipped);
-            paths.extend(
-                (default_functions_of(entry.interface()).into_iter())
-                    .map(|path| (path, its_library)),
-            );
-            to_copy.push(entry);
-        }
-        Ok(to_copy)
     }
 
     /// The edit that brings the copy `existing` of `version`'s origin
@@ -257,18 +293,25 @@ impl Document {
     }
 
     /// The library's version of what the scene at `scene` was placed from,
-    /// when it differs from the scene's: what accepting an update brings.
+    /// when it differs from the scene's: what accepting an update brings. `None` for a module's
+    /// copy: a module's new version is a new version of each entry importing it, which the user
+    /// takes with that entry, never naming the module.
     pub fn library_update(&self, scene: SceneId, library: &SceneLibrary) -> Option<NewVersion> {
-        let origin = self.scenes.get(&scene)?.origin()?;
+        let copy = self.scenes.get(&scene)?;
+        if matches!(copy.copy_source(), Some(CopySource::Module(_))) {
+            return None;
+        }
+        let origin = copy.origin()?;
         let entry = library.find(origin.entry()?)?;
         // The entry is the one the scene names, so only the versions can differ.
         (entry.version_hash() != origin.version_hash()).then(|| NewVersion::of_entry(entry))
     }
 
     /// The edits that bring the scene at `scene` to `version`, the newer
-    /// version of what it came from. Its files are held as
-    /// [`AssetPlan::asset_for`] says; the default functions its new version may place are
-    /// copied along ([`Self::default_function_edits`]).
+    /// version of what it came from, for every UiNode running it. Its files are held as
+    /// [`AssetPlan::asset_for`] says; its default functions and imports resolve to copies of
+    /// the library's versions ([`Self::dependencies_of`]): the copies it depended on stay as they
+    /// are, for whatever else depends on them.
     pub fn update_edits(
         &self,
         scene: SceneId,
@@ -281,21 +324,97 @@ impl Document {
             .with_internal_context(|| format!("updating scene {scene}, which is not there"))?
             .name()
             .to_owned();
-        let defaults = self.default_function_edits(
-            &version.default_functions,
-            version.origin.library(),
-            library,
-            &[],
-        )?;
-        let (updated, mut edits) = self.scene_from(&name, version, Some(scene))?;
+        let mut plan = DependencyPlan::new(library, Vec::new());
+        let dependencies = self.dependencies_of(&version, &mut plan)?;
+        let (updated, mut edits) = self.scene_from(&name, version, dependencies, Some(scene))?;
         edits.push(Edit::UpdateCopy {
             id: scene,
             origin: updated.origin,
             metadata: updated.metadata,
             source: updated.source,
+            dependencies: updated.dependencies,
         });
-        edits.extend(defaults);
+        edits.extend(plan.edits);
         Ok(edits)
+    }
+
+    /// The edits that bring the UiNode `node` alone to `version`, the newer version of the copy
+    /// `outdated` it runs ([`Self::entries_used_by`]), every other UiNode running it left as it
+    /// is: a new copy of `version`, and a copy of each entry between the UiNode and `outdated` -
+    /// a Brick whose default it is - depending on it instead, which the UiNode then runs. The
+    /// project entry splits, as two ISFs share an image until one updates it.
+    pub fn update_only_edits(
+        &self,
+        node: NodeId,
+        outdated: SceneId,
+        version: NewVersion,
+        library: &SceneLibrary,
+    ) -> Result<Vec<Edit>> {
+        let kind = (self.node(node))
+            .with_internal_context(|| format!("updating node {node}, which is not there"))?
+            .payload
+            .kind()
+            .clone();
+        let name = (self.scene(outdated))
+            .with_internal_context(|| format!("updating scene {outdated}, which is not there"))?
+            .name()
+            .to_owned();
+        let updated = new_scene_id()?;
+        let mut split = Split {
+            renamed: BTreeMap::from([(outdated, Some(updated))]),
+            edits: self.edits_adding(updated, &name, version, library)?,
+        };
+        for entry in kind.entries() {
+            self.split_toward(entry, &mut split)?;
+        }
+        let mut edits = std::mem::take(&mut split.edits);
+        let kind = kind
+            .with_scenes_renamed(|id| (split.renamed.get(&id).copied().flatten()).unwrap_or(id));
+        edits.push(Edit::SetKind { id: node, kind });
+        Ok(edits)
+    }
+
+    /// The copy standing in for `entry` once the outdated copy is split from it: a copy of it
+    /// whose dependencies lead to the new one, made once; `None` when none of them leads to
+    /// the outdated one, and it stays as it is. `split` knows the outdated copy's new one.
+    fn split_toward(&self, entry: SceneId, split: &mut Split) -> Result<Option<SceneId>> {
+        if let Some(known) = split.renamed.get(&entry) {
+            return Ok(*known);
+        }
+        // Until it is known: a cycle of imports ends here.
+        split.renamed.insert(entry, None);
+        let Some(copy) = self.scenes.get(&entry) else {
+            return Ok(None);
+        };
+        let mut renamed_dependencies = BTreeMap::new();
+        for dependency in copy.dependencies.ids() {
+            if let Some(renamed) = self.split_toward(dependency, split)? {
+                renamed_dependencies.insert(dependency, renamed);
+            }
+        }
+        if renamed_dependencies.is_empty() {
+            return Ok(None);
+        }
+        let source = (copy.copy_source())
+            .with_internal_context(|| format!("splitting scene {entry}, which is no copy"))?;
+        let taken: Vec<String> = (split.edits.iter())
+            .filter_map(|edit| match edit {
+                Edit::AddCopy { scene, .. } => Some(scene.name.clone()),
+                _ => None,
+            })
+            .collect();
+        let scene = PortableScene {
+            name: self.unused_copy_name_beside(copy.name(), &taken),
+            origin: copy.origin.clone(),
+            metadata: copy.metadata.clone(),
+            source: source.clone(),
+            dependencies: (copy.dependencies.clone())
+                .renamed(|id| renamed_dependencies.get(&id).copied().unwrap_or(id)),
+        };
+        let id = new_scene_id()?;
+        split.edits.push(Edit::AddCopy { id, scene });
+        split.renamed.insert(entry, Some(id));
+        Ok(Some(id))
     }
 
     /// A stored asset whose file holds `content_hash`, to share it.
@@ -321,7 +440,7 @@ impl Document {
 mod tests {
     use super::*;
     use crate::document::test_support::entry_id;
-    use coollab_scenes::{CopySource, LibraryEntry, SceneCopySource};
+    use coollab_scenes::SceneCopySource;
     use std::path::Path;
 
     const TEXTURED: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" } } }*/

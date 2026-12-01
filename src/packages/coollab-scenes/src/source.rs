@@ -100,6 +100,23 @@ impl<Location> CopySource<Location> {
         }
     }
 
+    /// The library paths of the default functions its inputs place
+    /// (`slots::InputSlot::default_function`), without loading it: a Brick's; none for a format of
+    /// no function input.
+    pub fn default_functions(&self) -> Result<Vec<String>> {
+        match self {
+            CopySource::Scene(SceneCopySource::Brick(brick)) => brick.default_functions(),
+            CopySource::Scene(
+                SceneCopySource::Isf(_)
+                | SceneCopySource::Image(_)
+                | SceneCopySource::Table(_)
+                | SceneCopySource::BuiltIn(_),
+            )
+            | CopySource::ParticleRule(_)
+            | CopySource::Module(_) => Ok(Vec::new()),
+        }
+    }
+
     /// The modules its code imports, each once, without resolving them: a Brick's, a module's;
     /// none for a format of no WGSL.
     // TODO(Particles) a rule's imports, once rules are Bricks (step 4 of the functions plan).
@@ -169,15 +186,44 @@ impl CopySource<FileOnDisk> {
     /// dimensions. A Brick's imports resolve through `modules`, its holder's.
     pub fn interface(&self, modules: &SharedModuleResolver) -> Result<(Interface, Vec<Error>)> {
         match self {
-            CopySource::Scene(SceneCopySource::Brick(brick)) => brick.interface_with(modules),
-            CopySource::Scene(scene) => scene.interface(),
+            CopySource::Scene(scene) => scene.interface_with(modules),
             CopySource::ParticleRule(rule) => Ok((rule.interface()?, Vec::new())),
             CopySource::Module(_) => Ok((Interface::default(), Vec::new())),
         }
     }
 }
 
+/// A scene's source as its holder loads it: its files located, and what a Brick's imports resolve
+/// through - a library its packages, a project the copies of the modules its copy stores.
+#[derive(Debug, Clone)]
+pub struct LoadableScene {
+    pub source: SceneCopySource<FileOnDisk>,
+    pub modules: SharedModuleResolver,
+}
+
 impl SceneCopySource<FileOnDisk> {
+    /// It loaded with a Brick's imports resolved through `modules`, its holder's.
+    pub fn with_modules(self, modules: SharedModuleResolver) -> LoadableScene {
+        LoadableScene {
+            source: self,
+            modules,
+        }
+    }
+
+    /// [`SceneFormat::interface`], a Brick's imports resolved through `modules`, its holder's.
+    pub fn interface_with(
+        &self,
+        modules: &SharedModuleResolver,
+    ) -> Result<(Interface, Vec<Error>)> {
+        match self {
+            SceneCopySource::Isf(isf) => isf.interface(),
+            SceneCopySource::Image(image) => image.interface(),
+            SceneCopySource::Table(table) => table.interface(),
+            SceneCopySource::Brick(brick) => brick.interface_with(modules),
+            SceneCopySource::BuiltIn(built_in) => built_in.interface(),
+        }
+    }
+
     /// [`CopySource::version_hash`], the same as its copy source's.
     pub fn version_hash(&self) -> u64 {
         let Ok(hashes) = self.try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
@@ -338,23 +384,17 @@ fn read_scene(
     })
 }
 
-impl SceneFormat for SceneCopySource<FileOnDisk> {
+impl SceneFormat for LoadableScene {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        match self {
-            SceneCopySource::Isf(isf) => isf.interface(),
-            SceneCopySource::Image(image) => image.interface(),
-            SceneCopySource::Table(table) => table.interface(),
-            SceneCopySource::Brick(brick) => brick.interface(),
-            SceneCopySource::BuiltIn(built_in) => built_in.interface(),
-        }
+        self.source.interface_with(&self.modules)
     }
 
     fn load(&self, scene_name: &str) -> Result<Loaded> {
-        match self {
+        match &self.source {
             SceneCopySource::Isf(isf) => isf.load(scene_name),
             SceneCopySource::Image(image) => image.load(scene_name),
             SceneCopySource::Table(table) => table.load(scene_name),
-            SceneCopySource::Brick(brick) => brick.load(scene_name),
+            SceneCopySource::Brick(brick) => brick.load_with(scene_name, &self.modules),
             SceneCopySource::BuiltIn(built_in) => built_in.load(scene_name),
         }
     }
@@ -365,11 +405,14 @@ impl SceneFormat for SceneCopySource<FileOnDisk> {
         bound: &BoundSlots,
         task: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
-        match self {
+        match &self.source {
             SceneCopySource::Isf(isf) => isf.build_graph(scene_name, bound, task).await,
             SceneCopySource::Image(image) => image.build_graph(scene_name, bound, task).await,
             SceneCopySource::Table(table) => table.build_graph(scene_name, bound, task).await,
-            SceneCopySource::Brick(brick) => brick.build_graph(scene_name, bound, task).await,
+            SceneCopySource::Brick(brick) => {
+                let brick = brick.clone().with_modules(self.modules.clone());
+                brick.build_graph(scene_name, bound, task).await
+            }
             SceneCopySource::BuiltIn(built_in) => {
                 built_in.build_graph(scene_name, bound, task).await
             }

@@ -9,6 +9,7 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
+use compiler::SharedModuleResolver;
 use compiler::ir::UpdateRate;
 use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, ParticleFilter};
@@ -163,7 +164,12 @@ fn scenes(host: UiGraph) -> Result<Scenes> {
         id: "particles.sprites".to_owned(),
     });
     let hashes = SceneHashes::of_whole_source(sprites.version_hash());
-    scenes.insert_keeping_compiles(Scene::from_source(SPRITES, "Sprites", hashes, sprites));
+    scenes.insert_keeping_compiles(Scene::from_source(
+        SPRITES,
+        "Sprites",
+        hashes,
+        sprites.with_modules(SharedModuleResolver::none()),
+    ));
     let fountain = Arc::new(ParticleScene::new(
         fountain_graph()?,
         ParticleSceneSettings {

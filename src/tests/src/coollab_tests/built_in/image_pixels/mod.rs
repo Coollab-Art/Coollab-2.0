@@ -10,6 +10,7 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
+use compiler::SharedModuleResolver;
 use compiler::image::KeepPixelsBy;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
@@ -73,7 +74,12 @@ fn scenes() -> Result<Scenes> {
         (SPRITES, "Sprites", built_in("particles.sprites")),
     ] {
         let hashes = SceneHashes::of_whole_source(source.version_hash());
-        scenes.insert_keeping_compiles(Scene::from_source(id, name, hashes, source));
+        scenes.insert_keeping_compiles(Scene::from_source(
+            id,
+            name,
+            hashes,
+            source.with_modules(SharedModuleResolver::none()),
+        ));
     }
     Ok(scenes)
 }

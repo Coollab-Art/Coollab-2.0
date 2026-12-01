@@ -148,7 +148,7 @@ A function input nothing is wired into places a default function, so a Brick alw
 
 The default's own inputs stay at their defaults: they are not shown, nor editable. To change them, place the default yourself and wire it in.
 
-When a Brick is placed, the default functions it may use are copied into the project, at the library's version, once per project. They are listed nowhere - a project shows only what the user placed - but a newer version of one in the library is offered on the nodes using it, with their Update button.
+When a Brick is placed, the default functions it may use are copied into the project, at the library's version, unless the project holds that version already. They are listed nowhere - a project shows only what the user placed - but a newer version of one in the library is offered on the nodes using it, with their Update button: for every node using it, or for that node only, which then runs copies of its own.
 
 A default that places itself (its own default is itself, directly or through others) is an error.
 

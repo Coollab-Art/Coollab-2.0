@@ -21,7 +21,7 @@ use compiler::{
 };
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
-use scene_format::{Linkage, SceneId, Scenes};
+use scene_format::{Linkage, Scene, SceneId, Scenes};
 use slots::{Accepts, BoundTypes, Form, InputSlot, Interface, Placement, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
@@ -338,25 +338,26 @@ impl<'a> SceneLowering<'a> {
                         .connect(implicit.producer)?;
                 }
                 warnings.extend(connect_and_plug(graph, &mut inlined, &wiring)?);
-                self.plug_default_functions(graph, &mut inlined, interface, &mut Vec::new())?;
+                self.plug_default_functions(graph, &mut inlined, scene, &mut Vec::new())?;
                 graph.add_node(inlined)
             }
         };
         Ok((outputs, warnings))
     }
 
-    /// Plugs each function input of `inlined`, of `interface`, nothing is wired into with the
-    /// default function it names ([`slots::InputSlot::default_function`]), the project's copy
-    /// of it inlined there; a user error naming one that names none, a function of a type no
-    /// function stands in for. `placing` are the library paths of the defaults being placed, the
-    /// outermost first, to refuse one placing itself.
+    /// Plugs each function input of `inlined`, of `scene`, nothing is wired into with the
+    /// default function it names ([`slots::InputSlot::default_function`]), the scene its holder
+    /// resolved it to inlined there ([`Scene::default_function`]); a user error naming one that
+    /// names none, a function of a type no function stands in for. `placing` are the defaults
+    /// being placed, the outermost first, to refuse one placing itself.
     fn plug_default_functions(
         &self,
         graph: &mut HirGraph,
         inlined: &mut HirGraph,
-        interface: &Interface,
-        placing: &mut Vec<String>,
+        scene: &Scene,
+        placing: &mut Vec<SceneId>,
     ) -> Result<()> {
+        let interface = scene.interface()?;
         let unwired: Vec<(&InputSlot, String)> = (inlined.input_pins().iter())
             .filter(|pin| pin.from().is_none())
             .filter_map(|pin| Some((interface.input(pin.name())?, pin.name().to_owned())))
@@ -366,7 +367,7 @@ impl<'a> SceneLowering<'a> {
             })
             .collect();
         for (slot, input) in unwired {
-            let Some(path) = slot.default_function.clone() else {
+            let Some(path) = &slot.default_function else {
                 return Err(user_error!(
                     "nothing is wired into '{}', a {} no function stands in for",
                     slot.label(),
@@ -374,44 +375,51 @@ impl<'a> SceneLowering<'a> {
                 )
                 .fix("wire a function into it"));
             };
-            let producer = self
-                .placed_default_function(graph, &path, placing)
+            let default = scene.default_function(&slot.contract.id).ok_or_else(|| {
+                user_error!("the project holds no copy of '{path}', its default function")
+                    .fix("wire a function into it, or place it from the library again")
+            });
+            let producer = default
+                .and_then(|default| self.placed_default_function(graph, default, placing))
                 .with_context(|| format!("placing the default of the input '{input}'"))?;
             inlined.input_pin(&input)?.connect(producer)?;
         }
         Ok(())
     }
 
-    /// The project's copy of the function at the library path `path` inlined into `graph`, its
-    /// value inputs at their defaults and its function inputs at their own defaults: its output.
+    /// The scene `id` inlined into `graph` as a default function, its value inputs at their
+    /// defaults and its function inputs at their own defaults: its output.
     fn placed_default_function(
         &self,
         graph: &mut HirGraph,
-        path: &str,
-        placing: &mut Vec<String>,
+        id: SceneId,
+        placing: &mut Vec<SceneId>,
     ) -> Result<OutputPin<TypedAtConstruction>> {
-        if placing.iter().any(|outer| outer == path) {
-            return Err(user_error!(
-                "the default function '{path}' places itself, through {}",
-                placing.join(", then ")
-            )
-            .fix(format!("declare another default in '{path}', or none")));
-        }
-        let id = self.scenes.default_function(path).ok_or_else(|| {
-            user_error!("the project holds no copy of '{path}', its default function")
-                .fix("wire a function into it, or place it from the library again")
-        })?;
         let scene = self.scenes.get(id)?;
-        let interface = scene.interface()?;
+        if placing.contains(&id) {
+            let names: Vec<&str> = (placing.iter())
+                .filter_map(|outer| Some(self.scenes.get(*outer).ok()?.name()))
+                .collect();
+            return Err(user_error!(
+                "the default function '{}' places itself, through {}",
+                scene.name(),
+                names.join(", then ")
+            )
+            .fix(format!(
+                "declare another default in '{}', or none",
+                scene.name()
+            )));
+        }
         let (placed, _) =
             scene.place(scene.name(), &BoundSlots::default(), UpdateRate::EveryFrame)?;
         let Linkage::Inlined(mut inlined) = placed else {
             return Err(unsupported_error!(
-                "the default function '{path}', which is not a Brick"
+                "the default function '{}', which is not a Brick",
+                scene.name()
             ));
         };
-        placing.push(path.to_owned());
-        self.plug_default_functions(graph, &mut inlined, interface, placing)?;
+        placing.push(id);
+        self.plug_default_functions(graph, &mut inlined, scene, placing)?;
         placing.pop();
         // Nothing edits them: no UiNode shows the default (`309-Default Functions.md`).
         plug_unwired_value_inputs_with_constants(graph, &mut inlined)?;

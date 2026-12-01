@@ -425,7 +425,10 @@ fn add_portable_nodes(
         let kept = add_portable_asset(ctx, id, portable)?;
         assets.insert(id, kept);
     }
+    // Each copy's id here first, then the new ones added: one names the others it depends on,
+    // which may come after it, by their ids here.
     let mut scenes = BTreeMap::new();
+    let mut to_add = Vec::new();
     for (id, portable) in nodes.scenes {
         let portable =
             portable.with_assets_renamed(|asset| assets.get(&asset).copied().unwrap_or(asset));
@@ -440,9 +443,22 @@ fn add_portable_nodes(
         let kept = match (same_here, shared) {
             (true, _) => id,
             (false, Some(shared)) => shared,
-            (false, None) => add_copy(ctx, portable)?,
+            (false, None) => {
+                let new_id = new_scene_id()?;
+                to_add.push((new_id, portable));
+                new_id
+            }
         };
         scenes.insert(id, kept);
+    }
+    for (id, portable) in to_add {
+        let scene = PortableScene {
+            name: ctx.document.unused_copy_name(&portable.name),
+            dependencies: (portable.dependencies)
+                .renamed(|old| scenes.get(&old).copied().unwrap_or(old)),
+            ..portable
+        };
+        ctx.apply(Edit::AddCopy { id, scene })?;
     }
     // Shared only when the project holds the same cells: a table edited since
     // it was copied is pasted as a table of its own.

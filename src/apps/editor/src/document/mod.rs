@@ -12,6 +12,7 @@ mod asset;
 mod compilable;
 mod conflicts;
 mod copy;
+mod dependencies;
 mod edit;
 mod events;
 mod node;
@@ -40,6 +41,7 @@ use compilable::Placements;
 pub use compilable::{DerivedEntries, derive_entries, table_id};
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
+pub use dependencies::Dependencies;
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId, new_scene_id};
@@ -224,11 +226,11 @@ impl Document {
         packed.pack_pins().ok()
     }
 
-    /// What the project holds and nothing uses, for a cleanup. A default function a UiNode's
-    /// unwired input places is used, though no UiNode shows it.
+    /// What the project holds and nothing uses, for a cleanup. What an entry a UiNode places
+    /// depends on - a default function, a module - is used, though no UiNode shows it.
     pub fn unused(&self) -> Unused {
-        let used_scenes: BTreeSet<SceneId> = (self.entries.scenes)
-            .with_default_functions(self.nodes().flat_map(|(_, node)| node.payload.entries()));
+        let used_scenes: BTreeSet<SceneId> =
+            self.with_dependencies(self.nodes().flat_map(|(_, node)| node.payload.entries()));
         let mut unused = Unused {
             imported: Vec::new(),
             library: Vec::new(),
@@ -656,28 +658,6 @@ impl Document {
             .collect()
     }
 
-    /// The project's copies of the default functions the unwired inputs of the UiNode `node`
-    /// place, theirs included: what it runs besides its own scene, which no list shows, so a
-    /// newer version of one is offered on it.
-    pub fn default_functions_used_by(&self, node: NodeId) -> BTreeSet<SceneId> {
-        let Some(interface) = self
-            .node(node)
-            .and_then(|placed| placed.payload.interface.as_ref())
-        else {
-            return BTreeSet::new();
-        };
-        // Asked of every UiNode each frame: most have no function input to scan the wires for.
-        if (interface.inputs.iter()).all(|input| input.default_function.is_none()) {
-            return BTreeSet::new();
-        }
-        let wired = self.wired_inputs(node);
-        let scenes = &self.entries.scenes;
-        let placed = (interface.inputs.iter())
-            .filter(|input| !wired.contains(&input_id(input.contract.id.as_str())))
-            .filter_map(|input| scenes.default_function(input.default_function.as_deref()?));
-        scenes.with_default_functions(placed)
-    }
-
     /// Whether the input `slot` of the UiNode `node` is used, as its
     /// `used_when` says from the values of the inputs it reads: a wired
     /// one's is unknown, which counts as holding.
@@ -1092,6 +1072,7 @@ mod tests {
                 name: "sunset.png".to_owned(),
                 origin: None,
                 metadata: EntryMetadata::default(),
+                dependencies: Dependencies::default(),
                 source: CopySource::Scene(SceneCopySource::Image(image_file::ImageSource {
                     image: asset_id,
                 })),

@@ -3,12 +3,12 @@
 //! user accepts it.
 
 use super::{place, reload_library_file, undo};
-use crate::command::commands::{render, scene};
+use crate::command::commands::{graph, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{
     DISK_BRICK, OUTLINE_BRICK, POST_PROCESS_REORDERED, brick_entry, entry_id,
 };
-use crate::document::{NodeId, Origin};
+use crate::document::{NodeId, Origin, SceneId};
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
@@ -315,13 +315,11 @@ fn placing_outline_copies_its_default_disk_once() {
     let outline = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
     assert_eq!(copies_of(&editor, "Shapes/Disk.clbbrick"), 1);
     let document = editor.document();
-    let disk = (document.compilable_scenes())
-        .default_function("Shapes/Disk")
-        .unwrap();
+    let disk = default_disk_of(&editor, outline);
     assert!(!document.scene(disk).unwrap().is_listed_in_project());
     assert_eq!(
-        document.default_functions_used_by(outline),
-        BTreeSet::from([disk])
+        document.entries_used_by(outline),
+        BTreeSet::from([placed_entry(&editor, outline), disk])
     );
 
     place(
@@ -339,12 +337,22 @@ fn placing_outline_copies_its_default_disk_once() {
 #[test]
 fn a_default_function_in_use_is_kept_by_a_cleanup() {
     let mut editor = TestEditor::new();
-    place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let outline = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let disk = default_disk_of(&editor, outline);
+    assert!(!editor.document().unused().library.contains(&disk));
+}
+
+/// The entry the UiNode `node` places.
+fn placed_entry(editor: &TestEditor, node: NodeId) -> SceneId {
+    let payload = &editor.document().node(node).unwrap().payload;
+    payload.kind().scene().unwrap()
+}
+
+/// The copy the Outline the UiNode `node` places resolves its default shape to.
+fn default_disk_of(editor: &TestEditor, node: NodeId) -> SceneId {
     let document = editor.document();
-    let disk = (document.compilable_scenes())
-        .default_function("Shapes/Disk")
-        .unwrap();
-    assert!(!document.unused().library.contains(&disk));
+    let dependencies = document.dependencies(placed_entry(editor, node)).unwrap();
+    dependencies.default_functions["Shapes/Disk"]
 }
 
 /// A Brick following its origin, whose new version has a function input, copies the default
@@ -379,4 +387,123 @@ fn a_followed_brick_whose_new_version_places_a_default_copies_it() {
     editor.settle();
     assert_eq!(copies_of(&editor, "Shapes/Disk.clbbrick"), 1);
     render(&mut editor, node);
+}
+
+/// Upserts `entries` into the editor's library, as its watcher does.
+fn reload_entries(editor: &mut TestEditor, entries: Vec<LibraryEntry>) {
+    let changes = (entries.into_iter())
+        .map(|entry| LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings: Vec::new(),
+        })
+        .collect();
+    editor.apply_library_reload(changes, None);
+}
+
+/// "Update only this one" on one of two Outlines whose default Disk has a newer version: that
+/// one runs a copy of its own, resolving its default to the new Disk; the other is still offered
+/// the update. Undo takes it back.
+#[test]
+fn updating_only_one_node_leaves_the_others_offered_the_update() {
+    let mut editor = TestEditor::new();
+    let first = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let second = place(
+        &mut editor,
+        "Shapes/Outline.clbbrick",
+        Pos2::new(300.0, 0.0),
+    );
+    let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
+    reload_entries(
+        &mut editor,
+        vec![brick_entry("Shapes/Disk.clbbrick", &wider)],
+    );
+    editor.settle();
+    let old_disk = default_disk_of(&editor, second);
+
+    editor
+        .run_command(graph::UpdateOnlyNode { node: first })
+        .unwrap();
+    editor.settle();
+    assert_ne!(placed_entry(&editor, first), placed_entry(&editor, second));
+    assert_ne!(default_disk_of(&editor, first), old_disk);
+    assert_eq!(default_disk_of(&editor, second), old_disk);
+    let available = |editor: &mut TestEditor, node: NodeId| {
+        !matches!(
+            editor.run_command(graph::UpdateOnlyNode { node }).unwrap(),
+            CommandCompletion::Unavailable { .. }
+        )
+    };
+    assert!(!available(&mut editor, first));
+    render(&mut editor, first);
+
+    undo(&mut editor);
+    assert_eq!(placed_entry(&editor, first), placed_entry(&editor, second));
+}
+
+/// A module of the user's library, `user::base`, and a Brick importing it.
+fn module_and_ring(editor: &TestEditor, base: &str) -> Vec<LibraryEntry> {
+    let module = LibraryEntry::of_module(&entry_id("Modules/user/base.wgsl"), base).unwrap();
+    let mut modules = editor.scene_library().modules().as_ref().clone();
+    let (library, path, text) = module.module().unwrap();
+    modules.insert(library, path.clone(), text.into());
+    let ring = r#"
+```json5
+{
+    inputs: [],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+}
+```
+
+```wgsl
+import user::base::radius;
+fn main(p: vec2f) -> f32 {
+    return length(p) - radius();
+}
+```
+"#;
+    let (ring, _) = LibraryEntry::of_brick(
+        &entry_id("Shapes/Ring.clbbrick"),
+        ring,
+        &SharedModuleResolver::new(modules),
+    )
+    .unwrap();
+    vec![module, ring]
+}
+
+/// A Brick following its origin, whose imported module is edited into code that does not
+/// compile, takes the broken version - the error on its UiNode - and the preview keeps rendering
+/// the last good one.
+#[test]
+fn a_followed_brick_whose_module_breaks_keeps_its_last_good_image() {
+    let mut editor = TestEditor::new();
+    let entries = module_and_ring(&editor, "fn radius() -> f32 { return 0.5; }");
+    reload_entries(&mut editor, entries);
+    let node = place(&mut editor, "Shapes/Ring.clbbrick", Pos2::ZERO);
+    let scene = placed_entry(&editor, node);
+    editor
+        .run_command(scene::SetFollowsOrigin {
+            scene,
+            follows: true,
+        })
+        .unwrap();
+    let before = render(&mut editor, node);
+    let imported = |editor: &TestEditor| {
+        let dependencies = editor.document().dependencies(scene).unwrap();
+        dependencies.modules["user::base"]
+    };
+    let good = imported(&editor);
+
+    let broken = LibraryEntry::of_module(
+        &entry_id("Modules/user/base.wgsl"),
+        "fn radius() -> f32 { return nothing_here; }",
+    )
+    .unwrap();
+    reload_entries(&mut editor, vec![broken]);
+    editor.settle();
+    assert_ne!(imported(&editor), good);
+    let error = editor.take_error().unwrap();
+    assert_eq!(error.kind(), utils::ErrorKind::User);
+    while editor.take_error().is_some() {}
+    assert_eq!(render(&mut editor, node), before);
 }

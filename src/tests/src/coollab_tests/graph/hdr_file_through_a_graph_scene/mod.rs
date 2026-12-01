@@ -10,6 +10,7 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
+use compiler::SharedModuleResolver;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
@@ -67,7 +68,7 @@ fn scenes(child: UiGraph) -> Result<Scenes> {
         PHOTO,
         "photo",
         SceneHashes::of_whole_source(source.version_hash()),
-        source,
+        source.with_modules(SharedModuleResolver::none()),
     ));
     let child = GraphScene::new(child, scenes.clone());
     scenes.insert_keeping_compiles(Scene::from_source(

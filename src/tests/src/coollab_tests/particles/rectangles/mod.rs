@@ -7,6 +7,7 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
+use compiler::SharedModuleResolver;
 use compiler::ir::UpdateRate;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
@@ -74,7 +75,12 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
             .join("src/coollab_tests/particles/rectangles/sizes.csv"),
     )?;
     let hashes = SceneHashes::of_whole_source(sizes.version_hash());
-    scenes.insert_keeping_compiles(Scene::from_source(SIZES, "sizes", hashes, sizes));
+    scenes.insert_keeping_compiles(Scene::from_source(
+        SIZES,
+        "sizes",
+        hashes,
+        sizes.with_modules(SharedModuleResolver::none()),
+    ));
     let particles = ParticleScene::new(
         particles,
         ParticleSceneSettings {

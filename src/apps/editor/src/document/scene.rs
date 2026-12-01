@@ -6,8 +6,8 @@
 //! at assets of the project, so nothing it reads stays where it came from. See
 //! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
-use super::{AssetId, Edit, NodeId, NodeIdMinter, ProjectedPlug, SceneId, UiNode};
-use compiler::SharedModuleResolver;
+use super::{AssetId, Dependencies, Edit, NodeId, NodeIdMinter, ProjectedPlug, SceneId, UiNode};
+use compiler::ModulePath;
 use coollab_formats::{
     AuthoredSceneKind, EntryKind, GraphTemplate, ParticleSceneSettings, UiNodeKind,
 };
@@ -37,6 +37,9 @@ pub struct EntryInProject<G = GraphSource> {
     /// `None` for what the user authored, moved in or linked: nothing to
     /// update it from.
     pub(super) origin: Option<Origin>,
+    /// For a copy: the copies its default functions and imports resolve to. Empty for what the
+    /// user authored.
+    pub(super) dependencies: Dependencies,
     pub(super) source: EntrySource<G>,
 }
 
@@ -142,6 +145,8 @@ pub struct PortableScene {
     pub origin: Option<Origin>,
     pub metadata: EntryMetadata,
     pub source: CopySource<AssetId>,
+    /// Named by the ids of the document it travels from: whoever adds it renames them.
+    pub dependencies: Dependencies,
 }
 
 /// Where a scene that was not authored comes from, and what it held then:
@@ -176,9 +181,10 @@ pub struct NewVersion {
     /// What its origin says of it, which the scene is given with it.
     pub metadata: EntryMetadata,
     /// The library paths of the default functions its inputs place
-    /// (`slots::InputSlot::default_function`): what adding or updating it copies along
-    /// (`Document::add_edits`).
+    /// (`slots::InputSlot::default_function`), and the modules its code imports: what adding or
+    /// updating it copies along (`Document::add_edits`).
     pub default_functions: Vec<String>,
+    pub imports: Vec<ModulePath>,
 }
 
 impl<G> EntryInProject<G> {
@@ -200,6 +206,11 @@ impl<G> EntryInProject<G> {
 
     pub fn origin(&self) -> Option<&Origin> {
         self.origin.as_ref()
+    }
+
+    /// The copies its default functions and imports resolve to, for a copy; empty otherwise.
+    pub fn dependencies(&self) -> &Dependencies {
+        &self.dependencies
     }
 
     /// Its source, for a copy; `None` for an authored scene or table.
@@ -392,33 +403,33 @@ impl NewVersion {
             source: entry.source().clone(),
             metadata: entry.metadata().clone(),
             default_functions: default_functions_of(entry.interface()),
+            imports: entry.imports().to_vec(),
         }
     }
 
     /// What the user's file at `path` holds, and what it and its sidecar say
-    /// of it. Reads its interface, for its default functions: a Brick's is a naga parse.
+    /// of it. Its imports resolve to the library's modules, which adding it copies into the
+    /// project, as a library entry's do.
     pub fn of_file(path: PathBuf, source: CopySource<FileOnDisk>, metadata: EntryMetadata) -> Self {
         let origin = Origin::File {
             path,
             version_hash: source.version_hash(),
         };
-        // One whose interface does not load places nothing: deriving it shows why.
-        // TODO(Compiler) step 3b item 5 of the functions plan: a Brick's imports resolve through
-        // the project's copies of the modules, which importing the file copies.
-        let default_functions = (source.interface(&SharedModuleResolver::none()))
-            .map(|(interface, _)| default_functions_of(&interface))
-            .unwrap_or_default();
+        // One whose declarations do not read places nothing: deriving it shows why.
+        let default_functions = source.default_functions().unwrap_or_default();
+        let imports = source.imported_modules().unwrap_or_default();
         Self {
             origin,
             source,
             metadata,
             default_functions,
+            imports,
         }
     }
 }
 
 /// The library paths of the default functions the inputs of `interface` place.
-pub(super) fn default_functions_of(interface: &Interface) -> Vec<String> {
+fn default_functions_of(interface: &Interface) -> Vec<String> {
     (interface.inputs.iter())
         .filter_map(|input| input.default_function.clone())
         .collect()

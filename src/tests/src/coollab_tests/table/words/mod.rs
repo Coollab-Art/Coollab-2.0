@@ -9,6 +9,7 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
+use compiler::SharedModuleResolver;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{PlacedScene, UiNodeKind};
@@ -73,7 +74,12 @@ fn placing_words() -> UiGraph {
 fn scenes(words: SceneCopySource<FileOnDisk>) -> Scenes {
     let mut scenes = Scenes::new();
     let hashes = SceneHashes::of_whole_source(words.version_hash());
-    scenes.insert_keeping_compiles(Scene::from_source(WORDS, "words", hashes, words));
+    scenes.insert_keeping_compiles(Scene::from_source(
+        WORDS,
+        "words",
+        hashes,
+        words.with_modules(SharedModuleResolver::none()),
+    ));
     scenes
 }
 

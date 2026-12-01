@@ -13,6 +13,7 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
+use compiler::SharedModuleResolver;
 use compiler::ir::UpdateRate;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
@@ -80,7 +81,12 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
     let mut scenes = Scenes::new();
     let words = SceneCopySource::read(&beside_the_test("words.csv"))?;
     let hashes = SceneHashes::of_whole_source(words.version_hash());
-    scenes.insert_keeping_compiles(Scene::from_source(WORDS, "words", hashes, words));
+    scenes.insert_keeping_compiles(Scene::from_source(
+        WORDS,
+        "words",
+        hashes,
+        words.with_modules(SharedModuleResolver::none()),
+    ));
     let gravity = ParticleRuleText::read(&beside_the_test("gravity.clbparticlerule"))?;
     let rules = ParticleRules::from([(GRAVITY, Ok(Arc::new(gravity.reflect()?)))]);
     let particles = ParticleScene::new(

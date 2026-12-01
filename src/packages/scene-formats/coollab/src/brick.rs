@@ -108,6 +108,19 @@ impl BrickText {
         imported_modules(&code.wgsl).context("in the wgsl block")
     }
 
+    /// The library paths of the default functions its inputs place
+    /// (`slots::InputSlot::default_function`), read from its json5 block alone: no naga parse, no
+    /// import resolved.
+    pub fn default_functions(&self) -> Result<Vec<String>> {
+        let code = read_declared_code::<BrickDeclaration>(&self.text)?;
+        let (declared, default_functions) =
+            declared_inputs(&code.declaration.inputs).context("in the json5 block")?;
+        let inputs = input_slots(&declared, default_functions)?;
+        Ok((inputs.into_iter())
+            .filter_map(|input| input.default_function)
+            .collect())
+    }
+
     /// [`SceneFormat::interface`], its imports resolved through `modules`, its holder's.
     pub fn interface_with(
         &self,
@@ -127,19 +140,33 @@ impl BrickText {
     }
 }
 
-/// As a project holds it, which resolves no import yet.
-// TODO(Compiler) step 3b item 5 of the functions plan: a project's copy resolves its imports
-// through the copies of the modules it stores, `interface_with` and `load_with` given the
-// project's resolver.
-impl SceneFormat for BrickText {
+/// A Brick as its holder loads it: its text, and what its imports resolve through - a library its
+/// packages, a project the copies of the modules its copy stores.
+#[derive(Debug, Clone)]
+pub struct BrickSource {
+    pub text: BrickText,
+    pub modules: SharedModuleResolver,
+}
+
+impl BrickText {
+    /// It loaded with its imports resolved through `modules`, its holder's.
+    pub fn with_modules(self, modules: SharedModuleResolver) -> BrickSource {
+        BrickSource {
+            text: self,
+            modules,
+        }
+    }
+}
+
+impl SceneFormat for BrickSource {
     /// Reads it, verifying its code: a naga parse.
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        self.interface_with(&SharedModuleResolver::none())
+        self.text.interface_with(&self.modules)
     }
 
     /// Inlined: it is a ValueFunction, spliced into the shader of what reads it. Read once.
     fn load(&self, scene_name: &str) -> Result<Loaded> {
-        self.load_with(scene_name, &SharedModuleResolver::none())
+        self.text.load_with(scene_name, &self.modules)
     }
 
     /// Its graph, as it is inlined ([`Brick::graph`]).
@@ -149,7 +176,7 @@ impl SceneFormat for BrickText {
         _: &BoundSlots,
         _: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
-        let brick = read_brick(&self.text, &SharedModuleResolver::none())?;
+        let brick = read_brick(&self.text.text, &self.modules)?;
         Ok((brick.graph(scene_name)?, Vec::new()))
     }
 }
@@ -193,7 +220,7 @@ pub fn read_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
     } = code;
     let (declared, default_functions) =
         declared_inputs(&declaration.inputs).context("in the json5 block")?;
-    let slots = declared_input_slots(&declared).context("in the json5 block")?;
+    let inputs = input_slots(&declared, default_functions)?;
     let form = match declaration.parameter {
         Some(parameter) => Form::Function {
             parameters: Parameters::new(vec![parameter]).context("in the json5 block")?,
@@ -243,20 +270,7 @@ pub fn read_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
     output_slot.label = output.label.clone();
     let brick = Brick {
         metadata,
-        inputs: (slots.into_iter())
-            .zip(default_functions)
-            .map(|(mut slot, declared)| {
-                // Its code calls what it reads.
-                if let Some(leaf) = slot.contract.leaf_mut() {
-                    leaf.carrier = Carrier::Code;
-                }
-                slot.default_function = declared.or_else(|| {
-                    let leaf = slot.contract.leaf()?;
-                    Some(type_default_function(&leaf.slot_type)?.to_owned())
-                });
-                slot
-            })
-            .collect(),
+        inputs,
         output: output_slot,
         function,
     };
@@ -267,6 +281,30 @@ pub fn read_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
 /// The inputs `declared` declares, each with the library path of its default function, which a
 /// function input declares as its `default`. Its errors name the input, not its line, as a
 /// particle rule's do.
+/// The slots of the inputs `declared`, each function input's default function the one of
+/// `default_functions` it declares, else its type's.
+fn input_slots(
+    declared: &[DeclaredInput],
+    default_functions: Vec<Option<String>>,
+) -> Result<Vec<InputSlot>> {
+    let slots = declared_input_slots(declared).context("in the json5 block")?;
+    let inputs = (slots.into_iter())
+        .zip(default_functions)
+        .map(|(mut slot, declared)| {
+            // Its code calls what it reads.
+            if let Some(leaf) = slot.contract.leaf_mut() {
+                leaf.carrier = Carrier::Code;
+            }
+            slot.default_function = declared.or_else(|| {
+                let leaf = slot.contract.leaf()?;
+                Some(type_default_function(&leaf.slot_type)?.to_owned())
+            });
+            slot
+        })
+        .collect();
+    Ok(inputs)
+}
+
 fn declared_inputs(
     declared: &[serde_json::Value],
 ) -> Result<(Vec<DeclaredInput>, Vec<Option<String>>)> {
@@ -580,6 +618,12 @@ fn main() -> vec4f {
             brick.inputs[0].default_function.as_deref(),
             Some("Patterns/Checkerboard")
         );
+        // Read from its declarations alone, as a user's file imported is, whose imports the
+        // project does not hold yet: code that does not compile changes nothing.
+        let unresolved = invert.replace("image(p)", "missing_import(p)");
+        assert!(read_brick(&unresolved, &SharedModuleResolver::none()).is_err());
+        let text = BrickText { text: unresolved };
+        assert_eq!(text.default_functions().unwrap(), ["Patterns/Checkerboard"]);
     }
 
     /// Its graph compiles as the app compiles a scene's: its function baked at the root.
@@ -591,7 +635,7 @@ fn main() -> vec4f {
                 r#"parameter: {id: "p", type: "Position2D"}, outputs:"#,
             )
             .replace("fn main()", "fn main(p: vec2f)");
-        let brick = BrickText { text: image };
+        let brick = BrickText { text: image }.with_modules(SharedModuleResolver::none());
         let tasks = Tasks::new(Config {
             worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
             ..Config::default()

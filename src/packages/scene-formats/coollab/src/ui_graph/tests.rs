@@ -2232,7 +2232,9 @@ mod scenes_of_numbers {
 mod bricks {
     use super::*;
     use crate::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration};
+    use compiler::SharedModuleResolver;
     use runtime::operations::prelude::Operation;
+    use std::collections::BTreeMap;
 
     const DISK_ID: SceneId = SceneId::from_raw(30);
     const OUTLINE_ID: SceneId = SceneId::from_raw(31);
@@ -2276,15 +2278,27 @@ fn main(p: vec2f) -> f32 {
     fn brick_scenes() -> Scenes {
         let mut scenes = scenes();
         for (id, name, text) in [(DISK_ID, "Disk", DISK), (OUTLINE_ID, "Outline", OUTLINE)] {
-            scenes.insert_keeping_compiles(Scene::from_source(
-                id,
-                name,
-                SceneHashes::of_whole_source(0),
-                BrickText {
-                    text: text.to_owned(),
-                },
-            ));
+            scenes.insert_keeping_compiles(brick_scene(id, name, text));
         }
+        scenes
+    }
+
+    /// The Brick `text`, `id` named `name`, importing nothing.
+    fn brick_scene(id: SceneId, name: &str, text: &str) -> Scene {
+        let source = BrickText {
+            text: text.to_owned(),
+        }
+        .with_modules(SharedModuleResolver::none());
+        Scene::from_source(id, name, SceneHashes::of_whole_source(0), source)
+    }
+
+    /// [`brick_scenes`], the Outline's unwired shape input placing `default`.
+    fn brick_scenes_with_outline_default(default: SceneId) -> Scenes {
+        let mut scenes = brick_scenes();
+        let defaults = BTreeMap::from([(SlotId::new("shape").unwrap(), default)]);
+        scenes.insert_keeping_compiles(
+            brick_scene(OUTLINE_ID, "Outline", OUTLINE).with_default_functions(defaults),
+        );
         scenes
     }
 
@@ -2334,8 +2348,7 @@ fn main(p: vec2f) -> f32 {
             shown: UiNodeIndex(0),
         };
         assert!(compile_against(&previewed, &brick_scenes()).is_err());
-        let mut scenes = brick_scenes();
-        scenes.set_default_function("Shapes/Disk", DISK_ID);
+        let scenes = brick_scenes_with_outline_default(DISK_ID);
         let executable = compile_against(&previewed, &scenes).unwrap();
         assert!(!calls_a_scene(&executable));
         assert_eq!(
@@ -2347,8 +2360,7 @@ fn main(p: vec2f) -> f32 {
     /// A default whose own default is itself is refused, rather than placed forever.
     #[test]
     fn a_default_function_placing_itself_is_refused() {
-        let mut scenes = brick_scenes();
-        scenes.set_default_function("Shapes/Disk", OUTLINE_ID);
+        let scenes = brick_scenes_with_outline_default(OUTLINE_ID);
         let previewed = Previewed {
             graph: UiGraph {
                 scene: GRAPH_ID,
@@ -2457,14 +2469,7 @@ fn main(p: vec2f) -> f32 {
             (WHITE_ID, "White", WHITE),
             (CURVE_ID, "Curve", CURVE),
         ] {
-            scenes.insert_keeping_compiles(Scene::from_source(
-                id,
-                name,
-                SceneHashes::of_whole_source(0),
-                BrickText {
-                    text: text.to_owned(),
-                },
-            ));
+            scenes.insert_keeping_compiles(brick_scene(id, name, text));
         }
         scenes
     }

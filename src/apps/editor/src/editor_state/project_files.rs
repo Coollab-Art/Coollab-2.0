@@ -5,7 +5,7 @@
 
 use super::EditorState;
 use super::WatchLookedForAt;
-use crate::document::{AssetFile, AssetId, EntryInProject, NewVersion, ParticleChanges, SceneId};
+use crate::document::{AssetFile, AssetId, NewVersion, ParticleChanges, SceneId};
 use crate::errors::{Location, StatusKey};
 use crate::project::{
     BringInAssetFiles, Check, CheckProjectFiles, Found, StartWatchingProjectFiles,
@@ -176,21 +176,21 @@ impl EditorState {
     }
 
     /// Updates each scene that follows its origin to the newer version on
-    /// offer, off the undo history: undo never steps through each save of
+    /// offer - and each a scene following it depends on, a default function it places
+    /// (`Document::followed`) - off the undo history: undo never steps through each save of
     /// an image being painted. One that fails is reported once per version.
     /// A rule changed is the most recent change: what conflicts with its
     /// UiNodes is turned off too, and a filter they no longer take - their
     /// rule become a spawner - cleared, and the user told - the project then
     /// saved as modified, at its opening too.
     fn follow_origins(&mut self) {
+        let followed = self.document.followed();
         let following: Vec<(SceneId, NewVersion)> = self
             .origins
             .updates
             .iter()
             .filter(|(scene, version)| {
-                self.document
-                    .scene(**scene)
-                    .is_some_and(EntryInProject::follows_origin)
+                followed.contains(scene)
                     && !self
                         .failed_follows
                         .contains(&(**scene, version.origin.version_hash()))

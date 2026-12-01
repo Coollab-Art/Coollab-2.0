@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NewVersion, PortableScene, SceneId};
+use crate::document::{Dependencies, Edit, NewVersion, PortableScene, SceneId};
 use crate::placeable::PlaceAt;
 use crate::project::{Imported, ImportedContent};
 use coollab_scenes::{CopySource, SceneCopySource};
@@ -103,6 +103,7 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
                 origin: None,
                 metadata,
                 source: CopySource::Scene(SceneCopySource::Image(ImageSource { image: id })),
+                dependencies: Dependencies::default(),
             };
             add_copy(ctx, scene)?
         }

@@ -79,6 +79,25 @@ fn nodes_paste_into_another_project() {
     }));
 }
 
+/// A Brick pasted into another project brings what it depends on, its copy there resolving its
+/// default function to the Disk pasted with it.
+#[test]
+fn a_brick_pasted_into_another_project_brings_its_default() {
+    let mut editor = TestEditor::new();
+    let outline = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let text = text_of(&mut editor, &[outline]);
+
+    editor.run_command(project::New).unwrap();
+    editor.add_blank_graph_scene();
+    paste(&mut editor, &text, Pos2::ZERO);
+    let (_, pasted) = editor.shown_graph().nodes().next().unwrap();
+    let outline = pasted.payload.scene().unwrap();
+    let document = editor.document();
+    let disk = document.dependencies(outline).unwrap().default_functions["Shapes/Disk"];
+    assert!(document.interface(disk).is_some());
+    assert!(document.interface(outline).is_some());
+}
+
 #[test]
 fn cut_removes_the_nodes_and_a_paste_brings_them_back() {
     let mut editor = TestEditor::new();

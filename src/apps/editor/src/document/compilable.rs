@@ -9,17 +9,16 @@
 //! projected graph (`GraphScene`, `ParticleScene`), again when it changes or
 //! an entry it places is derived again, after the projection.
 
+use super::dependencies::{CopiedModules, resolver_of};
 use super::store::StoredScene;
-use super::{Asset, AssetId, AuthoredSceneSpec, Document, EntrySource, SceneId};
+use super::{Asset, AssetId, AuthoredSceneSpec, Dependencies, Document, EntrySource, SceneId};
 use compiler::particles::ReflectedRule;
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
     GraphScene, ParticleRuleText, ParticleRules, ParticleScene, ParticleScenes, RuleId, UiNodeKind,
     rule_pins,
 };
-use coollab_scenes::{
-    CopySource, EntrySpot, Library, LibraryEntryId, SceneCopySource, entry_spots,
-};
+use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
 use runtime::TableId;
 use scene_format::{FileOnDisk, Scene, SceneHashes, Scenes};
 use slots::Interface;
@@ -53,20 +52,29 @@ fn source_hash<Source: Hash>(
 
 /// The scene a UiNode calls, its files located on disk from the project's
 /// `assets` - none read here, so it is cheap for an image, and only parses
-/// for an ISF: its compile waits for a graph placing it. A scene that does
+/// for an ISF or a Brick: its compile waits for a graph placing it. A Brick's
+/// imports resolve through `modules`, and each of its function inputs places
+/// the copy `dependencies` resolve its default to. A scene that does
 /// not load says so on the UiNodes placing it.
 fn derive_scene(
-    id: SceneId,
-    name: &str,
+    (id, name): (SceneId, &str),
     source: &SceneCopySource<AssetId>,
+    (dependencies, modules): (&Dependencies, &Arc<CopiedModules>),
     assets: &BTreeMap<AssetId, Asset>,
     source_hash: u64,
 ) -> Scene {
     let loaded = locate_on_disk(name, source, assets).and_then(|on_disk| {
+        let on_disk = on_disk.with_modules(resolver_of(modules, &dependencies.modules));
         let scene =
             Scene::from_source(id, name, SceneHashes::of_whole_source(source_hash), on_disk);
-        scene.interface()?;
-        Ok(scene)
+        let default_functions = (scene.interface()?.inputs.iter())
+            .filter_map(|input| {
+                let path = input.default_function.as_ref()?;
+                let copy = dependencies.default_functions.get(path)?;
+                Some((input.contract.id.clone(), *copy))
+            })
+            .collect();
+        Ok(scene.with_default_functions(default_functions))
     });
     loaded.unwrap_or_else(|error| {
         let error = error
@@ -199,6 +207,7 @@ pub(super) fn refresh_derived_entries(
     assets: &BTreeMap<AssetId, Asset>,
 ) -> BTreeSet<SceneId> {
     let mut changed = remove_gone_entries(derived, stored);
+    let modules = Arc::new(CopiedModules::of(stored));
     for (&id, entry) in stored {
         let table;
         let scene = match &entry.source {
@@ -219,50 +228,25 @@ pub(super) fn refresh_derived_entries(
             | EntrySource::Particles { .. } => continue,
         };
         let files = scene.files_by_name().map(|(_, asset)| *asset);
-        let source_hash = source_hash(&entry.name, scene, files, assets);
+        let dependencies = &entry.dependencies;
+        // The modules it reads are part of what it is derived from.
+        let imported = modules.hash_reached(&dependencies.modules);
+        let derived_from = (scene, dependencies, imported);
+        let source_hash = source_hash(&entry.name, &derived_from, files, assets);
         if (derived.scenes.get(id)).is_ok_and(|known| known.source_hash() == source_hash) {
             continue;
         }
-        let derived_scene = derive_scene(id, &entry.name, scene, assets, source_hash);
+        let derived_scene = derive_scene(
+            (id, &entry.name),
+            scene,
+            (dependencies, &modules),
+            assets,
+            source_hash,
+        );
         derived.scenes.insert_keeping_compiles(derived_scene);
         changed.insert(id);
     }
-    derived
-        .scenes
-        .set_default_functions(default_functions(stored));
     changed
-}
-
-/// The copy each default function resolves to, by its library path
-/// (`slots::InputSlot::default_function`): a scene copied from a library, the
-/// user's library's where the project holds a copy from each. See
-/// `309-Default Functions.md`.
-// TODO(Compiler) step 3b item 5 of the functions plan: each copy stores the copies its defaults
-// and imports resolve to, and this map goes - the library no longer shadows a shipped entry with
-// the user's, and two UiNodes of one default path may resolve to two copies.
-fn default_functions(stored: &BTreeMap<SceneId, StoredScene>) -> BTreeMap<String, SceneId> {
-    let mut found: BTreeMap<String, (Library, SceneId)> = BTreeMap::new();
-    for (&id, entry) in stored {
-        let (EntrySource::Copy(CopySource::Scene(_)), Some(origin)) =
-            (&entry.source, &entry.origin)
-        else {
-            continue;
-        };
-        let Some(entry_id @ LibraryEntryId::File { library, .. }) = origin.entry() else {
-            continue;
-        };
-        let Some(path) = entry_id.library_path() else {
-            continue;
-        };
-        let shadows =
-            |known: &(Library, SceneId)| known.0 != Library::User && *library == Library::User;
-        if found.get(path).is_none_or(shadows) {
-            found.insert(path.to_owned(), (*library, id));
-        }
-    }
-    (found.into_iter())
-        .map(|(path, (_, id))| (path, id))
-        .collect()
 }
 
 /// Reflects the rule `rule` named `name` into `derived` as `id`, unless it
@@ -639,7 +623,7 @@ pub fn table_id(scene: SceneId) -> TableId {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Document, Edit, PortableScene, new_scene_id};
+    use super::super::{Dependencies, Document, Edit, PortableScene, new_scene_id};
     use coollab_formats::BuiltInSource;
     use coollab_scenes::{CopySource, SceneCopySource};
     use scene_format::EntryMetadata;
@@ -654,6 +638,7 @@ mod tests {
         let scene = PortableScene {
             name: "From the future".to_owned(),
             origin: None,
+            dependencies: Dependencies::default(),
             metadata: EntryMetadata::default(),
             source: CopySource::Scene(SceneCopySource::BuiltIn(BuiltInSource {
                 id: "table.from_the_future".to_owned(),

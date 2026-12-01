@@ -1,7 +1,8 @@
 //! What an unwired function input places, by its type: the one table of the functions a type
 //! defaults to, which an input declaring none of its own takes
-//! (`slots::InputSlot::default_function`). Each a library path (`"Shapes/Disk"`), which a
-//! project resolves against the copy it holds (`scene_format::Scenes::default_function`). See
+//! (`slots::InputSlot::default_function`). Each a library path (`"Shapes/Disk"`): placing an
+//! entry copies the library entry it names into the project, and the entry's copy stores the copy
+//! it resolves to, which its scene places (`scene_format::Scene::default_function`). See
 //! `309-Default Functions.md`.
 
 use slots::{LeafType, ValueType};

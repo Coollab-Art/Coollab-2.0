@@ -62,6 +62,8 @@ pub struct NodeGraphState {
     pin_menu: Option<PinMenu>,
     /// The UiNode a right-click opened a menu for, while it is open.
     node_menu: Option<NodeMenu>,
+    /// The UiNode whose Update button opened its menu of updates, while it is open.
+    update_menu: Option<NodeMenu>,
     /// The UiNodes offered to bridge a wire dropped on an input it does not
     /// plug into, while the menu is open.
     quick_fix_menu: Option<QuickFixMenu>,
@@ -136,6 +138,7 @@ impl NodeGraphState {
             renaming: None,
             pin_menu: None,
             node_menu: None,
+            update_menu: None,
             quick_fix_menu: None,
         }
     }
@@ -273,20 +276,22 @@ impl NodeGraphState {
         let Some(graph) = document.scene_graph(scene) else {
             return;
         };
-        let response = self.canvas.show(
-            ui,
-            graph,
-            &mut GraphContent::new(
-                document,
-                &origins.updates,
-                commands,
-                errors.node_errors(),
-                take_highlighted_nodes(ui.ctx()),
-                performance_badges,
-                self.theme,
-            ),
-            &self.style,
+        let mut content = GraphContent::new(
+            document,
+            &origins.updates,
+            commands,
+            errors.node_errors(),
+            take_highlighted_nodes(ui.ctx()),
+            performance_badges,
+            self.theme,
         );
+        let response = self.canvas.show(ui, graph, &mut content, &self.style);
+        if let Some(node) = content.update_menu_requested() {
+            self.update_menu = Some(NodeMenu {
+                node,
+                opening: true,
+            });
+        }
 
         for event in response.events {
             match event {
@@ -400,6 +405,7 @@ impl NodeGraphState {
         }
         self.show_pin_menu(ui, document, commands);
         self.show_node_menu(ui, document, graph, commands);
+        self.show_update_menu(ui, document, origins, commands);
         self.show_quick_fix_menu(ui, commands);
 
         if let Some(&selected) = single(&self.canvas.selection().nodes) {
@@ -481,6 +487,42 @@ impl NodeGraphState {
         .show(|ui| node_menu_items(ui, document, commands, id, &node.payload));
         if shown.is_none() {
             self.node_menu = None;
+        }
+    }
+
+    /// The menu a UiNode's Update button opened, at the pointer, until a click closes it or
+    /// nothing it runs is outdated any more: what to update of the newer version of what it
+    /// runs ([`update_menu_items`]).
+    fn show_update_menu(
+        &mut self,
+        ui: &Ui,
+        document: &Document,
+        origins: &Origins,
+        commands: &mut CommandQueue,
+    ) {
+        let Some(menu) = &mut self.update_menu else {
+            return;
+        };
+        let opening = std::mem::take(&mut menu.opening);
+        let id = menu.node;
+        let outdated = document.outdated_entries_used_by(id, &origins.updates);
+        if outdated.is_empty() {
+            self.update_menu = None;
+            return;
+        }
+        let shown = egui::Popup::new(
+            ui.id().with("update_menu"),
+            ui.ctx().clone(),
+            egui::PopupAnchor::PointerFixed,
+            ui.layer_id(),
+        )
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .open_memory(opening.then_some(egui::SetOpenCommand::Bool(true)))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+        .show(|ui| update_menu_items(ui, document, commands, id, &outdated));
+        if shown.is_none() {
+            self.update_menu = None;
         }
     }
 
@@ -729,6 +771,60 @@ fn node_menu_items(
             .on_hover_text("Take each newer version of its file or library entry at once")
             .changed()
         {
+            commands.push(commands::scene::SetFollowsOrigin { scene, follows });
+        }
+    }
+}
+
+/// The menu of updates of the UiNode `id`, which runs the `outdated` entries: updating them for
+/// every UiNode running them, or for this one alone - its entries splitting from the others' -,
+/// and taking every newer version at once from now on.
+fn update_menu_items(
+    ui: &mut Ui,
+    document: &Document,
+    commands: &mut CommandQueue,
+    id: NodeId,
+    outdated: &[SceneId],
+) {
+    let using: BTreeSet<NodeId> = (outdated.iter())
+        .flat_map(|entry| document.nodes_using(*entry))
+        .collect();
+    let all = match using.len() {
+        0 | 1 => "Update".to_owned(),
+        count => format!("Update all {count} nodes"),
+    };
+    if ui
+        .button(all)
+        .on_hover_text("Every node running what this one runs takes its newer version")
+        .clicked()
+    {
+        // What the UiNode places last: updated after the defaults it places, it finds their
+        // copies at the new version, rather than copying them again.
+        for scene in outdated.iter().rev() {
+            commands.push(commands::scene::UpdateFromOrigin { scene: *scene });
+        }
+    }
+    if using.len() > 1
+        && ui
+            .button("Update only this one")
+            .on_hover_text("This node takes the newer version; the others keep the one they run")
+            .clicked()
+    {
+        commands.push(commands::graph::UpdateOnlyNode { node: id });
+    }
+    let entries = document.node(id).map(|node| node.payload.entries());
+    let entries = entries.unwrap_or_default();
+    let mut follows = (entries.iter()).all(|entry| {
+        document
+            .scene(*entry)
+            .is_some_and(EntryInProject::follows_origin)
+    });
+    if ui
+        .checkbox(&mut follows, "Always auto update")
+        .on_hover_text("Take each newer version of what this node runs at once, from now on")
+        .changed()
+    {
+        for scene in entries {
             commands.push(commands::scene::SetFollowsOrigin { scene, follows });
         }
     }

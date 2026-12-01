@@ -7,6 +7,7 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
+use compiler::SharedModuleResolver;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
@@ -62,7 +63,7 @@ fn scenes() -> Result<Scenes> {
             id,
             name,
             SceneHashes::of_whole_source(source.version_hash()),
-            source,
+            source.with_modules(SharedModuleResolver::none()),
         ));
     }
     Ok(scenes)

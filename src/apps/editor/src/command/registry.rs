@@ -102,6 +102,7 @@ registry! {
     entry!(graph::pick_scene::PickScene),
     entry!(graph::split_pin::SplitPin),
     entry!(graph::recompose_pin::RecomposePin),
+    entry!(graph::update_only_node::UpdateOnlyNode),
     entry!(graph::connect::Connect),
     entry!(graph::set_wire_conversion::SetWireConversion),
     entry!(graph::reset_wire_conversion::ResetWireConversion),

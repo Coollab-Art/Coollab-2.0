@@ -265,6 +265,7 @@ impl Document {
                 metadata,
                 follows_origin,
                 origin,
+                dependencies,
                 source,
             } = stored_scene;
             let renamed = self
@@ -304,6 +305,7 @@ impl Document {
                     metadata,
                     follows_origin,
                     origin,
+                    dependencies,
                     source,
                 },
             );

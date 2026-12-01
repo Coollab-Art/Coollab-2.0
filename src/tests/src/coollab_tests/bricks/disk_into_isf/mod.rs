@@ -7,6 +7,7 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
+use compiler::SharedModuleResolver;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
@@ -51,14 +52,14 @@ fn scenes() -> Result<Scenes> {
         DISK,
         "disk",
         SceneHashes::of_whole_source(utils::stable_hash(&disk.text)),
-        disk,
+        disk.with_modules(SharedModuleResolver::none()),
     ));
     let tint = SceneCopySource::read(&folder.join("tint.fs"))?;
     scenes.insert_keeping_compiles(Scene::from_source(
         TINT,
         "tint",
         SceneHashes::of_whole_source(tint.version_hash()),
-        tint,
+        tint.with_modules(SharedModuleResolver::none()),
     ));
     Ok(scenes)
 }

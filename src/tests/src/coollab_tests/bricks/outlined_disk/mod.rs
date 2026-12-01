@@ -12,13 +12,14 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
+use compiler::SharedModuleResolver;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
 use runtime::NodeId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{LeafType, SlotId, SlotPath, SlotType};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 const ROOT: SceneId = SceneId::from_raw(0);
@@ -53,30 +54,33 @@ pub fn test_unwired() -> Result<Project> {
         nodes: vec![outline, image],
         connections: vec![wire(0, "main", 1, GRAPH_UI_NODE_PIN)?],
     };
-    let mut scenes = scenes()?;
-    // As the editor resolves it, the Disk copied into the project when the Outline was placed.
-    scenes.set_default_function("Shapes/Disk", DISK);
     Ok(Project {
         graph,
         shown: UiNodeIndex(1),
-        scenes,
+        scenes: scenes()?,
         authored: Authored::default(),
     })
 }
 
-/// The Bricks beside the test, read as a project copies them.
+/// The Bricks beside the test, read as a project copies them: the Outline's unwired shape input
+/// places the Disk, as the Disk copied into the project when the Outline was placed is.
 fn scenes() -> Result<Scenes> {
     let folder =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/coollab_tests/bricks/outlined_disk");
     let mut scenes = Scenes::new();
-    for (id, name) in [(DISK, "disk"), (OUTLINE, "outline")] {
+    let outline_defaults = BTreeMap::from([(SlotId::new("shape")?, DISK)]);
+    for (id, name, defaults) in [
+        (DISK, "disk", BTreeMap::new()),
+        (OUTLINE, "outline", outline_defaults),
+    ] {
         let source = BrickText::read(&folder.join(format!("{name}.clbbrick")))?;
-        scenes.insert_keeping_compiles(Scene::from_source(
+        let scene = Scene::from_source(
             id,
             name,
             SceneHashes::of_whole_source(utils::stable_hash(&source.text)),
-            source,
-        ));
+            source.with_modules(SharedModuleResolver::none()),
+        );
+        scenes.insert_keeping_compiles(scene.with_default_functions(defaults));
     }
     Ok(scenes)
 }

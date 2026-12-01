@@ -185,8 +185,8 @@ fn import_content(
         }
         (Format::Image, ImportMode::Link) => AssetFile::linked(path, folder, machine_id)?,
         (Format::Image, ImportMode::Move) => AssetFile::stored_like(path),
-        // TODO(Compiler) step 3b item 5 of the functions plan: a module comes in with the Bricks
-        // importing it, as a hidden copy.
+        // A module comes in with the Bricks importing it, a hidden copy of the library's
+        // (`Document::add_edits`): one imported alone would be no entry anything uses.
         (Format::Module, _) => {
             return Err(user_error!(
                 "'{}' is a module, which no node places",

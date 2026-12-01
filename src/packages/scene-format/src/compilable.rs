@@ -4,7 +4,7 @@ use compiler::ir::HirCall;
 use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee};
 use derivative::Derivative;
-use slots::Interface;
+use slots::{Interface, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result, session_hash, unsupported_error};
@@ -36,6 +36,9 @@ pub struct Scene {
     hashes: SceneHashes,
     /// Its compiles, or the graph each placement copies into the graph placing it.
     linkage: Linkage<Callees, Arc<HirGraph>>,
+    /// The scene each of its function inputs places while nothing is wired into it, by input:
+    /// what its holder resolved the default it names to (`slots::InputSlot::default_function`).
+    default_functions: BTreeMap<SlotId, SceneId>,
 }
 
 /// The compiles of a scene called.
@@ -144,6 +147,7 @@ impl Scene {
             interface_warnings: warnings,
             hashes,
             linkage,
+            default_functions: BTreeMap::new(),
         }
     }
 
@@ -213,7 +217,26 @@ impl Scene {
                 compiled: Arc::default(),
                 new_callee: Arc::new(new_callee),
             }),
+            default_functions: BTreeMap::new(),
         }
+    }
+
+    /// It, each of its function inputs placing the scene `default_functions` gives it while
+    /// nothing is wired into it: what its holder resolved their defaults to.
+    pub fn with_default_functions(mut self, default_functions: BTreeMap<SlotId, SceneId>) -> Self {
+        self.default_functions = default_functions;
+        self
+    }
+
+    /// The scene its function input `input` places while nothing is wired into it; `None` when
+    /// its holder resolved none.
+    pub fn default_function(&self, input: &SlotId) -> Option<SceneId> {
+        self.default_functions.get(input).copied()
+    }
+
+    /// The scenes its function inputs place while nothing is wired into them, by input.
+    pub fn default_functions(&self) -> &BTreeMap<SlotId, SceneId> {
+        &self.default_functions
     }
 
     pub fn id(&self) -> SceneId {
@@ -328,9 +351,6 @@ fn compile_key(id: SceneId, compile_hash: u64, bound: &BoundSlots) -> String {
 #[derive(Debug, Clone, Default)]
 pub struct Scenes {
     scenes: BTreeMap<SceneId, Scene>,
-    /// The scene of the project each function an unwired input places is, by its library path
-    /// (`slots::InputSlot::default_function`): the copy the project made of it, hidden.
-    default_functions: BTreeMap<String, SceneId>,
 }
 
 impl Scenes {
@@ -363,41 +383,17 @@ impl Scenes {
             .with_internal_context(|| format!("a node places scene {id}, which the project lacks"))
     }
 
-    /// Only the scenes of `ids` it holds, and the default functions among them.
+    /// Only the scenes of `ids` it holds.
     pub fn subset(&self, ids: impl IntoIterator<Item = SceneId>) -> Self {
-        let scenes: BTreeMap<SceneId, Scene> = ids
+        let scenes = ids
             .into_iter()
             .filter_map(|id| Some((id, self.scenes.get(&id)?.clone())))
             .collect();
-        let default_functions = (self.default_functions.iter())
-            .filter(|(_, id)| scenes.contains_key(id))
-            .map(|(path, id)| (path.clone(), *id))
-            .collect();
-        Self {
-            scenes,
-            default_functions,
-        }
+        Self { scenes }
     }
 
-    /// Makes `scene` what an unwired input naming the function at the library path `path`
-    /// places.
-    pub fn set_default_function(&mut self, path: impl Into<String>, scene: SceneId) {
-        self.default_functions.insert(path.into(), scene);
-    }
-
-    /// Replaces every default function with `default_functions`, by library path.
-    pub fn set_default_functions(&mut self, default_functions: BTreeMap<String, SceneId>) {
-        self.default_functions = default_functions;
-    }
-
-    /// The scene an unwired input naming the function at the library path `path` places; `None`
-    /// when the project holds no copy of it.
-    pub fn default_function(&self, path: &str) -> Option<SceneId> {
-        self.default_functions.get(path).copied()
-    }
-
-    /// `ids`, and every default function their inputs may place, theirs included: what placing
-    /// them may run.
+    /// `ids`, and every scene their function inputs may place while nothing is wired into them
+    /// ([`Scene::default_function`]), theirs included: what placing them may run.
     pub fn with_default_functions(
         &self,
         ids: impl IntoIterator<Item = SceneId>,
@@ -408,13 +404,9 @@ impl Scenes {
             if !found.insert(id) {
                 continue;
             }
-            let Some(interface) = self.interface(id) else {
-                continue;
-            };
-            to_visit.extend(
-                (interface.inputs.iter())
-                    .filter_map(|input| self.default_function(input.default_function.as_deref()?)),
-            );
+            if let Some(scene) = self.scenes.get(&id) {
+                to_visit.extend(scene.default_functions.values().copied());
+            }
         }
         found
     }
