@@ -11,7 +11,7 @@ use compiler::ModulePath;
 use coollab_formats::{
     AuthoredSceneKind, EntryKind, GraphTemplate, ParticleSceneSettings, UiNodeKind,
 };
-use coollab_scenes::{CopySource, Library, LibraryEntry, LibraryEntryId};
+use coollab_scenes::{CopySource, Library, LibraryEntry, LibraryEntryId, SceneLibrary};
 use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::{EntryMetadata, FileOnDisk};
@@ -166,7 +166,8 @@ pub enum Origin {
     /// Imported from a file of the user's.
     File {
         path: PathBuf,
-        /// `CopySource::version_hash`.
+        /// `CopySource::version_hash`, with the versions of the library's modules it imports
+        /// (`FileContent::origin_in`).
         #[serde(with = "utils::hash_as_string")]
         #[schemars(with = "String")]
         version_hash: u64,
@@ -355,7 +356,7 @@ impl PortableScene {
 
 impl Origin {
     /// The version of what the scene held when it came in: a library entry's
-    /// (`LibraryEntry::version_hash`), a file's `CopySource::version_hash`.
+    /// (`LibraryEntry::version_hash`), a file's (`FileContent::origin_in`).
     pub fn version_hash(&self) -> u64 {
         match self {
             Origin::Library { version_hash, .. } | Origin::File { version_hash, .. } => {
@@ -406,24 +407,54 @@ impl NewVersion {
             imports: entry.imports().to_vec(),
         }
     }
+}
 
-    /// What the user's file at `path` holds, and what it and its sidecar say
-    /// of it. Its imports resolve to the library's modules, which adding it copies into the
-    /// project, as a library entry's do.
-    pub fn of_file(path: PathBuf, source: CopySource<FileOnDisk>, metadata: EntryMetadata) -> Self {
-        let origin = Origin::File {
-            path,
-            version_hash: source.version_hash(),
-        };
+/// What a user's file holds, and what it and its sidecar say of it: read off the UI thread, it
+/// is a [`NewVersion`] once the library its imports resolve to is known ([`Self::version_in`]),
+/// which adding it copies them from, as a library entry's.
+#[derive(Clone, Debug)]
+pub struct FileContent {
+    path: PathBuf,
+    source: CopySource<FileOnDisk>,
+    metadata: EntryMetadata,
+    /// `CopySource::version_hash`, worked out once: a module edit changes the version, not it.
+    source_hash: u64,
+    default_functions: Vec<String>,
+    imports: Vec<ModulePath>,
+}
+
+impl FileContent {
+    pub fn new(path: PathBuf, source: CopySource<FileOnDisk>, metadata: EntryMetadata) -> Self {
         // One whose declarations do not read places nothing: deriving it shows why.
         let default_functions = source.default_functions().unwrap_or_default();
         let imports = source.imported_modules().unwrap_or_default();
         Self {
-            origin,
+            path,
+            source_hash: source.version_hash(),
             source,
             metadata,
             default_functions,
             imports,
+        }
+    }
+
+    /// Its origin, its imports resolving to `library`'s modules: an edit to one of them is a new
+    /// version of it, as of a library entry importing it.
+    pub fn origin_in(&self, library: &SceneLibrary) -> Origin {
+        Origin::File {
+            path: self.path.clone(),
+            version_hash: library.version_hash_importing(self.source_hash, &self.imports),
+        }
+    }
+
+    /// The version it is, its imports resolving to `library`'s modules.
+    pub fn version_in(&self, library: &SceneLibrary) -> NewVersion {
+        NewVersion {
+            origin: self.origin_in(library),
+            source: self.source.clone(),
+            metadata: self.metadata.clone(),
+            default_functions: self.default_functions.clone(),
+            imports: self.imports.clone(),
         }
     }
 }

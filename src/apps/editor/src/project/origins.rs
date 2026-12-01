@@ -3,9 +3,11 @@
 //! changed is an update to offer - or to take at once, for a scene that
 //! follows its origin - and what is gone is a file to relink, or to copy in
 //! again. Library entries are the library watcher's; these are the user's
-//! own files. See `208-Project Assets.md`.
+//! own files - whose versions include those of the library's modules they
+//! import, so a module edit is an update of theirs too, with no file read.
+//! See `208-Project Assets.md`.
 
-use crate::document::{AssetFile, AssetId, Document, NewVersion, Origin, SceneId};
+use crate::document::{AssetFile, AssetId, Document, FileContent, NewVersion, SceneId};
 use crate::editor_state::EditorState;
 use coollab_scenes::{CopySource, SceneLibrary};
 use scene_format::{FileFormat, metadata_of_file};
@@ -32,8 +34,11 @@ pub struct Origins {
     /// The scenes whose origin file cannot be read, with why: their updates
     /// are not offered.
     pub unreadable: BTreeMap<SceneId, Error>,
-    /// The part of `updates` the checks of the user's files found.
-    file_updates: BTreeMap<SceneId, NewVersion>,
+    /// What the user's file each scene came from held when last read: an
+    /// update while its version, its imports resolving to the library's
+    /// modules, is not the scene's - once the file or one of those modules
+    /// changed.
+    files: BTreeMap<SceneId, FileContent>,
     /// When each origin file was read last, and how big it was then: one the
     /// watcher reports again unchanged - every file, when it starts watching
     /// anew - is not read again.
@@ -44,7 +49,7 @@ pub struct Origins {
     /// again (`246-File Versions.md`).
     followed: BTreeMap<PathBuf, LastSeen>,
     /// The document's and the library's revisions `updates` was computed
-    /// at; `None` once a check changed `file_updates`.
+    /// at; `None` once a check changed `files`.
     computed_at: Option<(u64, u64)>,
     /// Whether a check of the user's files was taken: until then, `missing`
     /// says nothing.
@@ -63,17 +68,10 @@ impl Origins {
         self.updates = document
             .copies_and_tables()
             .filter_map(|(id, _)| Some((id, document.library_update(id, library)?)))
-            .chain(
-                self.file_updates
-                    .iter()
-                    .filter(|(id, version)| {
-                        document
-                            .scene(**id)
-                            .and_then(|scene| scene.origin())
-                            .is_some_and(|origin| *origin != version.origin)
-                    })
-                    .map(|(id, version)| (*id, version.clone())),
-            )
+            .chain(self.files.iter().filter_map(|(id, content)| {
+                let origin = document.scene(*id)?.origin()?;
+                (*origin != content.origin_in(library)).then(|| (*id, content.version_in(library)))
+            }))
             .collect();
         true
     }
@@ -96,12 +94,7 @@ impl Origins {
             files_changed,
         } = found;
         self.followed.append(&mut followed);
-        for (scene, version) in read {
-            match version {
-                Some(version) => self.file_updates.insert(scene, version),
-                None => self.file_updates.remove(&scene),
-            };
-        }
+        self.files.extend(read);
         for (scene, error) in unreadable {
             match error {
                 Some(error) => self.unreadable.insert(scene, error),
@@ -178,10 +171,9 @@ enum LastSeen {
     At(Stamp),
 }
 
-/// A user's file a scene came from, and what it held then.
+/// A user's file a scene came from.
 struct Watched {
     path: PathBuf,
-    version_hash: u64,
     /// When it was read last.
     read: Option<Stamp>,
 }
@@ -212,13 +204,10 @@ pub fn gather(
     let watched_origins = document
         .copies_and_tables()
         .filter_map(|(id, scene)| {
-            let Some(Origin::File { path, version_hash }) = scene.origin() else {
-                return None;
-            };
+            let path = scene.origin()?.file()?;
             changed.contains(path).then(|| {
                 let watched = Watched {
-                    path: path.clone(),
-                    version_hash: *version_hash,
+                    path: path.to_owned(),
                     read: origins.read.get(path).copied(),
                 };
                 (id, watched)
@@ -261,9 +250,8 @@ pub fn gather(
 
 /// What a check found.
 pub struct Found {
-    /// The newer version of each scene whose file was read, `None` when it
-    /// holds the scene's own.
-    read: BTreeMap<SceneId, Option<NewVersion>>,
+    /// What the file of each scene whose file was read holds.
+    read: BTreeMap<SceneId, FileContent>,
     /// The origin files read, by when.
     stamps: BTreeMap<PathBuf, Stamp>,
     /// Why each origin file looked at could not be read, `None` when it
@@ -315,12 +303,11 @@ fn check(check: Check) -> Found {
             .unreadable
             .insert(scene, outcome.as_ref().err().cloned());
         // Gone, or mid-save, say: read again on the next change.
-        let Ok(Some(version)) = outcome else {
+        let Ok(Some(content)) = outcome else {
             continue;
         };
         found.stamps.insert(watched.path, now);
-        let is_newer = version.origin.version_hash() != watched.version_hash;
-        found.read.insert(scene, is_newer.then_some(version));
+        found.read.insert(scene, content);
     }
     for Followed {
         path,
@@ -361,7 +348,7 @@ fn check(check: Check) -> Found {
 }
 
 /// What the file holds, read; `None` when it is gone.
-fn read(watched: &Watched) -> Result<Option<NewVersion>> {
+fn read(watched: &Watched) -> Result<Option<FileContent>> {
     let path = &watched.path;
     let source = match CopySource::read(path) {
         Ok(source) => source,
@@ -374,7 +361,7 @@ fn read(watched: &Watched) -> Result<Option<NewVersion>> {
         }
     };
     let metadata = metadata_of_file(&source, path)?;
-    Ok(Some(NewVersion::of_file(path.clone(), source, metadata)))
+    Ok(Some(FileContent::new(path.clone(), source, metadata)))
 }
 
 /// Builds the watcher of the project's files - on the Blocking lane, since

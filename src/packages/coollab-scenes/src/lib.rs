@@ -684,6 +684,16 @@ impl SceneLibrary {
         })
     }
 
+    /// The version of code outside the library - a file of the user's - whose source hashes to
+    /// `source_hash` and which imports `imports`: as an entry's ([`LibraryEntry::version_hash`]),
+    /// combined with the versions of the modules this library resolves them to.
+    pub fn version_hash_importing(&self, source_hash: u64, imports: &[ModulePath]) -> u64 {
+        let imported = (imports.iter())
+            .map(|path| self.module_entry(path).map(LibraryEntry::version_hash))
+            .collect();
+        combined_version(source_hash, imported)
+    }
+
     /// Errs naming the folders of each package two libraries hold, each refused but the first:
     /// the shipped library's is kept, which every shipped entry may import from, and the user's
     /// modules of that name are not loaded.

@@ -3,12 +3,13 @@
 //! user accepts it.
 
 use super::{place, reload_entries, reload_library_file, undo};
-use crate::command::commands::{graph, render, scene};
+use crate::command::commands::{graph, project, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{
     DISK_BRICK, OUTLINE_BRICK, POST_PROCESS_REORDERED, brick_entry, entry_id,
 };
 use crate::document::{NodeId, Origin, SceneId};
+use crate::placeable::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
@@ -429,13 +430,8 @@ fn updating_only_one_node_leaves_the_others_offered_the_update() {
     assert_eq!(placed_entry(&editor, first), placed_entry(&editor, second));
 }
 
-/// A module of the user's library, `user::base`, and a Brick importing it.
-fn module_and_ring(editor: &TestEditor, base: &str) -> Vec<LibraryEntry> {
-    let module = LibraryEntry::of_module(&entry_id("Modules/user/base.wgsl"), base).unwrap();
-    let mut modules = editor.scene_library().modules().as_ref().clone();
-    let (library, path, text) = module.module().unwrap();
-    modules.insert(library, path.clone(), text.into());
-    let ring = r#"
+/// A Brick importing `radius` from the module `user::base`.
+const RING_BRICK: &str = r#"
 ```json5
 {
     inputs: [],
@@ -451,9 +447,16 @@ fn main(p: vec2f) -> f32 {
 }
 ```
 "#;
+
+/// A module of the user's library, `user::base`, and a Brick importing it.
+fn module_and_ring(editor: &TestEditor, base: &str) -> Vec<LibraryEntry> {
+    let module = LibraryEntry::of_module(&entry_id("Modules/user/base.wgsl"), base).unwrap();
+    let mut modules = editor.scene_library().modules().as_ref().clone();
+    let (library, path, text) = module.module().unwrap();
+    modules.insert(library, path.clone(), text.into());
     let (ring, _) = LibraryEntry::of_brick(
         &entry_id("Shapes/Ring.clbbrick"),
-        ring,
+        RING_BRICK,
         &SharedModuleResolver::new(modules),
     )
     .unwrap();
@@ -495,4 +498,53 @@ fn a_followed_brick_whose_module_breaks_keeps_its_last_good_image() {
     assert_eq!(error.kind(), utils::ErrorKind::User);
     while editor.take_error().is_some() {}
     assert_eq!(render(&mut editor, node), before);
+}
+
+/// A Brick imported from a file of the user's outside the library, importing a module of the
+/// library: an edit of the module is a new version of it, offered as its file changing would be,
+/// and accepting it resolves its import to a copy of the edited module.
+#[test]
+fn a_brick_imported_from_a_file_is_offered_its_module_s_new_version() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let module = |radius: &str| {
+        let text = format!("fn radius() -> f32 {{ return {radius}; }}");
+        LibraryEntry::of_module(&entry_id("Modules/user/base.wgsl"), &text).unwrap()
+    };
+    reload_entries(&mut editor, vec![module("0.5")]);
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("Ring.clbbrick");
+    std::fs::write(&path, RING_BRICK).unwrap();
+    let shown = editor.shown_scene();
+    editor
+        .run_command(project::Import {
+            paths: vec![path],
+            large_files: None,
+            place_at: Some(PlaceAt::Free {
+                scene: shown,
+                top_left: Pos2::ZERO,
+            }),
+        })
+        .unwrap();
+    editor.settle();
+    let node = editor.shown_graph().nodes().next().unwrap().0;
+    let scene = placed_entry(&editor, node);
+    let origin = editor.document().scene(scene).unwrap().origin().cloned();
+    assert!(origin.unwrap().file().is_some());
+    let imported =
+        |editor: &TestEditor| editor.document().dependencies(scene).unwrap().modules["user::base"];
+    let before = imported(&editor);
+    assert!(!editor.origins().updates.contains_key(&scene));
+
+    reload_entries(&mut editor, vec![module("0.25")]);
+    editor.step_until("the new version is offered", |editor| {
+        editor.origins().updates.contains_key(&scene)
+    });
+    editor
+        .run_command(scene::UpdateFromOrigin { scene })
+        .unwrap();
+    editor.settle();
+    assert_ne!(imported(&editor), before);
+    assert!(!editor.origins().updates.contains_key(&scene));
+    render(&mut editor, node);
 }

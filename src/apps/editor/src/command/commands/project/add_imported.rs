@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Dependencies, Edit, NewVersion, PortableScene, SceneId};
+use crate::document::{Dependencies, Edit, FileContent, PortableScene, SceneId};
 use crate::placeable::PlaceAt;
 use crate::project::{Imported, ImportedContent};
 use coollab_scenes::{CopySource, SceneCopySource};
@@ -89,7 +89,7 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
     } = imported;
     let id = match content {
         ImportedContent::Copied { path, source } => {
-            let version = NewVersion::of_file(path, source, metadata);
+            let version = FileContent::new(path, source, metadata).version_in(ctx.library);
             let (id, edits) = ctx.document.add_edits(&name, version, ctx.library)?;
             for edit in edits {
                 ctx.apply(edit)?;
