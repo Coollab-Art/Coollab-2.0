@@ -10,9 +10,37 @@ use std::fmt;
 use std::ops::Range;
 use utils::{Error, Result, user_error};
 
-/// The path of a module: its package, then its folders and its file, `user::shapes`.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+/// The path of a module: its package, then its folders and its file, `user::shapes`. Serialized as
+/// an import spells it, and checked when deserialized.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ModulePath(Vec<String>);
+
+impl std::str::FromStr for ModulePath {
+    type Err = Error;
+
+    /// As an import spells it: `user::shapes`.
+    fn from_str(path: &str) -> Result<Self> {
+        Self::new(path.split("::").map(str::to_owned).collect())
+    }
+}
+
+impl serde::Serialize for ModulePath {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ModulePath {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let path = String::deserialize(deserializer)?;
+        path.parse().map_err(serde::de::Error::custom)
+    }
+}
 
 impl ModulePath {
     /// The module of `segments`, its package then its folders and its file: at least two, each
@@ -412,6 +440,20 @@ mod tests {
                 ((*module).to_owned(), (*item).to_owned(), (*name).to_owned())
             })
             .collect()
+    }
+
+    /// A stored path is read back as it was written, and one an import could not spell is refused.
+    #[test]
+    fn a_module_path_deserializes_checked() {
+        let path: ModulePath = "user::noise::value".parse().unwrap();
+        let serialized = serde_json::to_string(&path).unwrap();
+        assert_eq!(
+            serde_json::from_str::<ModulePath>(&serialized).unwrap(),
+            path
+        );
+        for refused in [r#""user""#, r#""User::shapes""#, r#""user::""#] {
+            assert!(serde_json::from_str::<ModulePath>(refused).is_err());
+        }
     }
 
     #[test]

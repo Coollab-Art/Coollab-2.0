@@ -518,13 +518,30 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 .fix("open the project with the version of Coollab that saved it, remove the scene there, and add it again here"));
             }
         };
+        let dependencies = match (&source, fields.dependencies) {
+            (EntrySource::Copy(_), Some(dependencies)) => dependencies,
+            (EntrySource::Copy(_), None) => {
+                return Err(user_error!(
+                    "the scene '{}' was saved by another version of Coollab, which did not store what it depends on",
+                    fields.name
+                )
+                .fix("remove it, and place it again from where it came from"));
+            }
+            // Authored: it depends on nothing.
+            (
+                EntrySource::Graph(_)
+                | EntrySource::Particles { .. }
+                | EntrySource::AuthoredTable(_),
+                _,
+            ) => Dependencies::default(),
+        };
         let scene = EntryInProject {
             name: fields.name,
             folder: fields.folder,
             metadata: fields.metadata.into(),
             follows_origin: fields.follows_origin,
             origin: fields.origin,
-            dependencies: fields.dependencies.unwrap_or_default(),
+            dependencies,
             source,
         };
         stored.insert(id.parse()?, scene);
@@ -624,6 +641,37 @@ mod tests {
         )
         .unwrap();
 
+        assert!(scenes(&doc).is_err());
+    }
+
+    /// A copy says what it depends on, and names its modules by paths an import could spell:
+    /// neither is made up when it does not.
+    #[test]
+    fn a_copy_lacking_its_dependencies_or_naming_a_bad_module_is_an_error() {
+        let module = |text: &str| PortableScene {
+            name: "base".to_owned(),
+            origin: None,
+            metadata: EntryMetadata::default(),
+            source: CopySource::Module(coollab_formats::ModuleText { text: text.into() }),
+            dependencies: Dependencies::default(),
+        };
+        let id = SceneId::from_raw(1);
+        let doc = LoroDoc::new();
+        insert_copy(&doc, id, &module("fn base() {}")).unwrap();
+        assert!(scenes(&doc).is_ok());
+
+        scene(&doc, id).unwrap().delete(DEPENDENCIES).unwrap();
+        assert!(scenes(&doc).is_err());
+
+        let named_badly: serde_json::Value = serde_json::json!({
+            "default_functions": {},
+            "modules": {"User::base": "1"},
+        });
+        let named_badly: LoroValue = serde_json::from_value(named_badly).unwrap();
+        scene(&doc, id)
+            .unwrap()
+            .insert(DEPENDENCIES, named_badly)
+            .unwrap();
         assert!(scenes(&doc).is_err());
     }
 }

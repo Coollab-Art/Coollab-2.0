@@ -7,14 +7,13 @@ pub use watch::{StartWatchingLibraryFiles, keep_watching_library_files};
 
 use compiler::SharedModuleResolver;
 use coollab_scenes::{CopySource, Format, LibraryModules, MODULES_FOLDER, USER_PACKAGE};
-use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
+use coollab_scenes::{Library, LibraryChange, LibraryEntry, LibraryEntryId, SceneLibrary};
 use scene_format::{
     EntryMetadata, FileFormat, FileOnDisk, ReadBy, SIDECAR_EXTENSION, entry_of_sidecar,
     read_sidecar_of,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, foldwatch};
 use utils::{ResultExt, internal_error};
@@ -171,11 +170,7 @@ pub fn read_library_file_changes(
         }
         let change = read_change(&path, event, id, root, &SharedModuleResolver::none());
         match &change {
-            LibraryFileChange::Upsert { entry, .. } => {
-                if let Some((library, module, text)) = entry.module() {
-                    modules.insert(library, module.clone(), Arc::from(text));
-                }
-            }
+            LibraryFileChange::Upsert { entry, .. } => modules.insert(entry),
             LibraryFileChange::Remove(id) => {
                 if let (Some(library), Ok(module)) = (id.library(), id.module_path()) {
                     modules.remove(library, &module);
@@ -331,21 +326,17 @@ pub fn apply_library_file_changes(
     changes: Vec<LibraryFileChange>,
 ) -> bool {
     let revision_before = scene_library.revision();
-    for change in changes {
-        match change {
-            LibraryFileChange::Upsert { entry, .. } => {
-                scene_library.add_or_replace_entry(*entry);
-            }
-            LibraryFileChange::Remove(id) => scene_library.remove_entry(&id),
-            // One that does not parse is reported by the caller.
-            LibraryFileChange::Sidecar { id, sidecar } => {
-                if let Ok(sidecar) = sidecar {
-                    scene_library.set_sidecar(&id, sidecar);
-                }
-            }
-            LibraryFileChange::Invalid { .. } => {}
+    // One batch: the versions are worked out once, not once per file.
+    scene_library.apply(changes.into_iter().filter_map(|change| match change {
+        LibraryFileChange::Upsert { entry, .. } => Some(LibraryChange::Upsert(entry)),
+        LibraryFileChange::Remove(id) => Some(LibraryChange::Remove(id)),
+        // One that does not parse is reported by the caller.
+        LibraryFileChange::Sidecar { id, sidecar } => {
+            let sidecar = sidecar.ok()?;
+            Some(LibraryChange::Sidecar { id, sidecar })
         }
-    }
+        LibraryFileChange::Invalid { .. } => None,
+    }));
     scene_library.revision() != revision_before
 }
 

@@ -223,9 +223,9 @@ fn add_part(
             let bound = (bound_functions.iter())
                 .map(|(id, index)| Ok((id.as_str(), part_of(parts, *index)?)))
                 .collect::<Result<Vec<_>>>()?;
-            let main = composer
-                .add_part(function.wgsl(), &bound, function.modules())?
-                .function(function.function_name())?;
+            // Verified here, off the UI thread, by the composition that parses it anyway.
+            let part = composer.add_part(function.wgsl(), &bound, function.modules())?;
+            let main = function.verify_signature(composer, &part)?;
             let computed = function.computed_type();
             // A constant one called as a function ignores its arguments.
             let called = if computed.form != Form::Value || read.form == Form::Value {

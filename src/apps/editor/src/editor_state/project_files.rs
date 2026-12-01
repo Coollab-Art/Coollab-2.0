@@ -5,7 +5,7 @@
 
 use super::EditorState;
 use super::WatchLookedForAt;
-use crate::document::{AssetFile, AssetId, NewVersion, ParticleChanges, SceneId};
+use crate::document::{AssetFile, AssetId, NewVersion, Origin, ParticleChanges, SceneId};
 use crate::errors::{Location, StatusKey};
 use crate::project::{
     BringInAssetFiles, Check, CheckProjectFiles, Found, StartWatchingProjectFiles,
@@ -155,90 +155,106 @@ impl EditorState {
         self.report_unreadable_origins();
     }
 
-    /// One status per scene whose origin file cannot be read, on the UiNodes
-    /// running it, and none for the others.
+    /// One status per origin file that cannot be read, on the UiNodes running
+    /// a scene that came from it, and none for the others.
     fn report_unreadable_origins(&mut self) {
-        let statuses: Vec<_> = self
-            .origins
-            .unreadable
-            .iter()
-            .filter(|(scene, _)| self.document.scene(**scene).is_some())
-            .map(|(scene, error)| {
-                (
-                    StatusKey::Origin(*scene),
-                    error.clone(),
-                    Some(Location::Nodes(self.document.nodes_placing(&[*scene]))),
-                )
+        let statuses: Vec<_> = (self.origins.unreadable.iter())
+            .filter_map(|(path, error)| {
+                let scenes: Vec<SceneId> = (self.document.copies_and_tables())
+                    .filter(|(_, scene)| {
+                        scene.origin().and_then(Origin::file) == Some(path.as_path())
+                    })
+                    .map(|(id, _)| id)
+                    .collect();
+                (!scenes.is_empty()).then(|| {
+                    (
+                        StatusKey::Origin(path.clone()),
+                        error.clone(),
+                        Some(Location::Nodes(self.document.nodes_placing(&scenes))),
+                    )
+                })
             })
             .collect();
         self.errors
             .replace_statuses(|key| matches!(key, StatusKey::Origin(_)), statuses);
     }
 
-    /// Updates each scene that follows its origin to the newer version on
-    /// offer - and each a scene following it depends on, a default function it places
-    /// (`Document::followed`) - off the undo history: undo never steps through each save of
-    /// an image being painted. One that fails is reported once per version.
+    /// Brings each copy that follows its origin to the newer versions on offer of itself and of
+    /// what it depends on (`Document::follow_edits`), off the undo history: undo never steps
+    /// through each save of an image being painted. A copy it depends on is resolved anew, never
+    /// changed: another copy, not following, may depend on it. One that fails is reported once
+    /// per version.
     /// A rule changed is the most recent change: what conflicts with its
     /// UiNodes is turned off too, and a filter they no longer take - their
     /// rule become a spawner - cleared, and the user told - the project then
     /// saved as modified, at its opening too.
     fn follow_origins(&mut self) {
-        let followed = self.document.followed();
-        let following: Vec<(SceneId, NewVersion)> = self
-            .origins
-            .updates
-            .iter()
-            .filter(|(scene, version)| {
-                followed.contains(scene)
-                    && !self
-                        .failed_follows
-                        .contains(&(**scene, version.origin.version_hash()))
-            })
-            .map(|(scene, version)| (*scene, version.clone()))
-            .collect();
-        for (scene, version) in following {
-            let version_hash = version.origin.version_hash();
-            let mut changes = ParticleChanges::default();
-            let applied = self
-                .document
-                .update_edits(scene, version, &self.scene_library)
-                .and_then(|edits| {
-                    for edit in &edits {
-                        self.document.note_particle_change(edit, &mut changes);
-                    }
-                    self.document.apply_unrecorded(edits)
-                });
-            let name = self
-                .document
-                .scene(scene)
-                .map_or_else(String::new, |scene| scene.name().to_owned());
-            if let Err(error) = applied {
-                self.failed_follows.insert((scene, version_hash));
-                self.errors.report(
-                    error.context(format!("could not follow the newer version of '{name}'")),
-                    None,
-                );
-                continue;
+        for follower in self.document.followed() {
+            // Outermost first: the follower updated resolves what it depends on anew. Each
+            // following changes what it depends on, so what is left is asked again.
+            let mut done = BTreeSet::new();
+            loop {
+                let next = (self.document)
+                    .outdated_entries_run_by(follower, &self.origins.updates)
+                    .into_iter()
+                    .filter(|outdated| !done.contains(outdated))
+                    .find_map(|outdated| {
+                        let version = self.origins.updates.get(&outdated)?;
+                        let has_failed = (self.failed_follows)
+                            .contains(&(outdated, version.origin.version_hash()));
+                        (!has_failed).then(|| (outdated, version.clone()))
+                    });
+                let Some((outdated, version)) = next else {
+                    break;
+                };
+                done.insert(outdated);
+                self.follow(follower, outdated, version);
             }
-            // Landed: what fails from here is settling what it leaves the
-            // particle scenes, as a command's edits end.
-            let settled = (self.document).settle_particle_changes(&changes, |document, edits| {
-                document.apply_unrecorded(edits)
-            });
-            match settled {
-                Ok(notices) => {
-                    for notice in notices {
-                        self.toasts.notice(notice);
-                    }
+        }
+    }
+
+    /// Brings the copy `follower` to `version`, the newer version of the copy `outdated` it
+    /// runs ([`Self::follow_origins`]).
+    fn follow(&mut self, follower: SceneId, outdated: SceneId, version: NewVersion) {
+        let version_hash = version.origin.version_hash();
+        let mut changes = ParticleChanges::default();
+        let applied = self
+            .document
+            .follow_edits(follower, outdated, version, &self.scene_library)
+            .and_then(|edits| {
+                for edit in &edits {
+                    self.document.note_particle_change(edit, &mut changes);
                 }
-                Err(error) => self.errors.report(
-                    error.context(format!(
-                        "could not adapt the particle scenes to the newer version of '{name}'"
-                    )),
-                    None,
-                ),
+                self.document.apply_unrecorded(edits)
+            });
+        let name = self
+            .document
+            .scene(outdated)
+            .map_or_else(String::new, |scene| scene.name().to_owned());
+        if let Err(error) = applied {
+            self.failed_follows.insert((outdated, version_hash));
+            self.errors.report(
+                error.context(format!("could not follow the newer version of '{name}'")),
+                None,
+            );
+            return;
+        }
+        // Landed: what fails from here is settling what it leaves the
+        // particle scenes, as a command's edits end.
+        let settled = (self.document)
+            .settle_particle_changes(&changes, |document, edits| document.apply_unrecorded(edits));
+        match settled {
+            Ok(notices) => {
+                for notice in notices {
+                    self.toasts.notice(notice);
+                }
             }
+            Err(error) => self.errors.report(
+                error.context(format!(
+                    "could not adapt the particle scenes to the newer version of '{name}'"
+                )),
+                None,
+            ),
         }
     }
 

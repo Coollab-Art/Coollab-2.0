@@ -23,7 +23,8 @@ pub struct Dependencies {
     /// (`slots::InputSlot::default_function`): `"Shapes/Disk"`.
     pub default_functions: BTreeMap<String, SceneId>,
     /// The copy of each module its code imports, by its path: `"user::shapes"`.
-    pub modules: BTreeMap<String, SceneId>,
+    #[schemars(with = "BTreeMap<String, SceneId>")]
+    pub modules: BTreeMap<ModulePath, SceneId>,
 }
 
 impl Dependencies {
@@ -51,7 +52,7 @@ pub(super) struct CopiedModules(BTreeMap<SceneId, CopiedModule>);
 struct CopiedModule {
     text: Arc<str>,
     /// The copies its own imports resolve to, by path.
-    imports: BTreeMap<String, SceneId>,
+    imports: BTreeMap<ModulePath, SceneId>,
 }
 
 impl CopiedModules {
@@ -63,7 +64,7 @@ impl CopiedModules {
                     return None;
                 };
                 let module = CopiedModule {
-                    text: Arc::from(module.text.as_str()),
+                    text: module.text.clone(),
                     imports: entry.dependencies.modules.clone(),
                 };
                 Some((*id, module))
@@ -74,7 +75,7 @@ impl CopiedModules {
 
     /// A hash of what code importing `imports` reads of them: each module it reaches, its text
     /// and what it imports in turn. Within a session only.
-    pub(super) fn hash_reached(&self, imports: &BTreeMap<String, SceneId>) -> u64 {
+    pub(super) fn hash_reached(&self, imports: &BTreeMap<ModulePath, SceneId>) -> u64 {
         let mut reached = BTreeSet::new();
         let mut to_visit: Vec<SceneId> = imports.values().copied().collect();
         while let Some(id) = to_visit.pop() {
@@ -98,12 +99,12 @@ impl CopiedModules {
 /// What the imports of one copy resolve through: the copies it stores, among the project's.
 struct CopyImports {
     modules: Arc<CopiedModules>,
-    imports: BTreeMap<String, SceneId>,
+    imports: BTreeMap<ModulePath, SceneId>,
 }
 
 impl ModuleResolver for CopyImports {
     fn resolve(&self, path: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
-        let module = (self.imports.get(&path.to_string())).and_then(|id| self.modules.0.get(id));
+        let module = (self.imports.get(path)).and_then(|id| self.modules.0.get(id));
         Ok(module.map(|module| ResolvedModule {
             wgsl: module.text.to_string(),
             imports: Box::new(CopyImports {
@@ -117,7 +118,7 @@ impl ModuleResolver for CopyImports {
 /// What code importing `imports`, of the project's `modules`, resolves them through.
 pub(super) fn resolver_of(
     modules: &Arc<CopiedModules>,
-    imports: &BTreeMap<String, SceneId>,
+    imports: &BTreeMap<ModulePath, SceneId>,
 ) -> SharedModuleResolver {
     SharedModuleResolver::new(CopyImports {
         modules: modules.clone(),
@@ -166,19 +167,22 @@ impl Document {
                     .filter_map(|input| input.default_function.as_deref())
                     .collect()
             };
-        let mut used = Vec::new();
-        for entry in placed.entries() {
-            used.push(entry);
-            let Some(dependencies) = self.dependencies(entry) else {
+        let placed = placed.entries();
+        // Not the placed entries' every dependency: a default behind a wired input runs nothing.
+        let mut runs = Vec::new();
+        for entry in &placed {
+            let Some(dependencies) = self.dependencies(*entry) else {
                 continue;
             };
-            used.extend(dependencies.modules.values());
-            used.extend(
+            runs.extend(dependencies.modules.values());
+            runs.extend(
                 (unwired_defaults.iter())
                     .filter_map(|path| dependencies.default_functions.get(*path)),
             );
         }
-        self.with_dependencies(used)
+        let mut used = self.with_dependencies(runs);
+        used.extend(placed);
+        used
     }
 
     /// The entries the UiNode `node` runs ([`Self::entries_used_by`]) of which `updates` holds a
@@ -206,25 +210,39 @@ impl Document {
             .collect()
     }
 
-    /// The copies that take each newer version of their origin at once: those following it, and
-    /// every copy one of them depends on - a hidden default or module follows its importers.
+    /// The copies that follow their origin: each takes the newer version of its own origin, and
+    /// of every copy it depends on, at once ([`Self::follow_edits`]).
     pub fn followed(&self) -> BTreeSet<SceneId> {
-        self.with_dependencies(
-            (self.copies_and_tables())
-                .filter(|(_, entry)| entry.follows_origin())
-                .map(|(id, _)| id),
-        )
+        (self.copies_and_tables())
+            .filter(|(_, entry)| entry.follows_origin())
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// The copy `entry` and every copy it depends on, of which `updates` holds a newer version,
+    /// `entry` first: what following its origin takes.
+    pub fn outdated_entries_run_by<V>(
+        &self,
+        entry: SceneId,
+        updates: &BTreeMap<SceneId, V>,
+    ) -> Vec<SceneId> {
+        let mut outdated: Vec<SceneId> = (self.with_dependencies([entry]).into_iter())
+            .filter(|id| updates.contains_key(id))
+            .collect();
+        outdated.sort_by_key(|id| *id != entry);
+        outdated
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::test_support::{DISK_BRICK, OUTLINE_BRICK, brick_entry, entry_id, scene};
-    use super::super::{Edit, NewVersion, NodeIdMinter, Origin, UiNodeKind};
+    use super::super::{Edit, NewVersion, NodeIdMinter, Origin, UiNodeKind, output_id};
     use super::*;
     use coollab_formats::PlacedScene;
     use coollab_scenes::{LibraryEntry, SceneLibrary};
     use egui::Pos2;
+    use egui_noodle::{InPin, OutPin, Wire};
 
     const BASE: &str = "fn base() -> f32 { return 0.25; }";
     const BASE_EDITED: &str = "fn base() -> f32 { return 0.125; }";
@@ -282,11 +300,8 @@ fn main(p: vec2f) -> f32 {{
     fn copy(document: &mut Document, library: &SceneLibrary, name: &str) -> SceneId {
         let entry = library.find(&entry_id(name)).unwrap();
         let version = NewVersion::of_entry(entry);
-        if let Some(id) = document.existing_copy(&version.origin) {
-            return id;
-        }
         let (id, edits) = document
-            .add_edits(entry.id.display_name(), version, library)
+            .copy_edits(entry.id.display_name(), version, library)
             .unwrap();
         apply(document, edits);
         id
@@ -327,7 +342,7 @@ fn main(p: vec2f) -> f32 {{
 
     /// The copy of `module` the copy `id` imports.
     fn module_of(document: &Document, id: SceneId, module: &str) -> SceneId {
-        document.dependencies(id).unwrap().modules[module]
+        document.dependencies(id).unwrap().modules[&module.parse().unwrap()]
     }
 
     /// The copy of `user::base` the copy `id` imports through `user::shapes`.
@@ -371,7 +386,15 @@ fn main(p: vec2f) -> f32 {{
         }
         .apply(&mut document)
         .unwrap();
-        assert!(document.interface(thin).is_none());
+        let modules = Arc::new(CopiedModules::of(&document.scenes));
+        let imports = &document.dependencies(thin).unwrap().modules;
+        let shapes = "user::shapes".parse().unwrap();
+        assert!(
+            resolver_of(&modules, imports)
+                .resolve(&shapes)
+                .unwrap()
+                .is_none()
+        );
     }
 
     /// Two UiNodes placing one Brick, an inner module of which has a newer version: accepted
@@ -454,21 +477,112 @@ fn main(p: vec2f) -> f32 {{
         assert_eq!(document.nodes_using(new_disk), [first]);
     }
 
-    /// An entry following its origin takes its hidden dependencies along: the default of a
-    /// following Outline follows too.
+    /// The library of modules, its Disk's radius changed.
+    fn with_a_wider_disk() -> SceneLibrary {
+        let mut edited = library_of_modules(BASE);
+        let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
+        edited.add_or_replace_entry(brick_entry("Shapes/Disk.clbbrick", &wider));
+        edited
+    }
+
+    /// The copy the copy `outline` resolves its default Disk to.
+    fn disk_of(document: &Document, outline: SceneId) -> SceneId {
+        document.dependencies(outline).unwrap().default_functions["Shapes/Disk"]
+    }
+
+    /// A default function behind a wired input runs nothing: the UiNode does not run it, and its
+    /// newer version is not offered on it.
     #[test]
-    fn a_followed_entry_s_dependencies_follow() {
+    fn a_default_behind_a_wired_input_is_not_used() {
         let library = library_of_modules(BASE);
+        let mut minter = NodeIdMinter::new().unwrap();
         let mut document = Document::new();
         let outline = copy(&mut document, &library, "Shapes/Outline.clbbrick");
-        let disk = document.dependencies(outline).unwrap().default_functions["Shapes/Disk"];
-        assert!(document.followed().is_empty());
+        let node = place(&mut document, &mut minter, outline);
+        let disk = disk_of(&document, outline);
+        assert!(document.entries_used_by(node).contains(&disk));
+
+        let ring = copy(&mut document, &library, "Shapes/Ring.clbbrick");
+        let wired = place(&mut document, &mut minter, ring);
+        Edit::AddWire(Wire {
+            from: OutPin {
+                node: wired,
+                output: output_id("main"),
+            },
+            to: InPin {
+                node,
+                input: input_id("shape"),
+            },
+        })
+        .apply(&mut document)
+        .unwrap();
+        assert_eq!(document.entries_used_by(node), BTreeSet::from([outline]));
+        let updates = BTreeMap::from([(disk, ())]);
+        assert!(document.outdated_entries_used_by(node, &updates).is_empty());
+    }
+
+    /// Following its origin, an Outline whose default Disk a UiNode also places resolves its
+    /// default to a copy of the Disk's newer version: the Disk the other UiNode runs is never
+    /// changed. Only the copies that follow are followed.
+    #[test]
+    fn following_resolves_a_shared_dependency_anew() {
+        let library = library_of_modules(BASE);
+        let edited = with_a_wider_disk();
+        let mut document = Document::new();
+        let outline = copy(&mut document, &library, "Shapes/Outline.clbbrick");
+        let old_disk = disk_of(&document, outline);
+        assert_eq!(
+            copy(&mut document, &library, "Shapes/Disk.clbbrick"),
+            old_disk
+        );
         Edit::SetFollowsOrigin {
             scene: outline,
             follows: true,
         }
         .apply(&mut document)
         .unwrap();
-        assert_eq!(document.followed(), BTreeSet::from([outline, disk]));
+        assert_eq!(document.followed(), BTreeSet::from([outline]));
+
+        let version = document.library_update(old_disk, &edited).unwrap();
+        let updates = BTreeMap::from([(old_disk, ())]);
+        assert_eq!(
+            document.outdated_entries_run_by(outline, &updates),
+            [old_disk]
+        );
+        let edits = (document.follow_edits(outline, old_disk, version, &edited)).unwrap();
+        apply(&mut document, edits);
+        let new_disk = disk_of(&document, outline);
+        assert_ne!(new_disk, old_disk);
+        assert!(document.library_update(old_disk, &edited).is_some());
+        assert!(document.library_update(new_disk, &edited).is_none());
+    }
+
+    /// Placing an entry again shares the copy of it resolving its dependencies as the library
+    /// does now: of an Outline split from another by "Update only this one", the one whose Disk
+    /// is the library's.
+    #[test]
+    fn placing_again_shares_the_copy_resolving_as_the_library_does() {
+        let library = library_of_modules(BASE);
+        let edited = with_a_wider_disk();
+        let mut minter = NodeIdMinter::new().unwrap();
+        let mut document = Document::new();
+        let outline = copy(&mut document, &library, "Shapes/Outline.clbbrick");
+        let first = place(&mut document, &mut minter, outline);
+        place(&mut document, &mut minter, outline);
+        let old_disk = disk_of(&document, outline);
+        let version = document.library_update(old_disk, &edited).unwrap();
+        let edits = (document.update_only_edits(first, old_disk, version, &edited)).unwrap();
+        apply(&mut document, edits);
+        let split = placed(&document, first);
+
+        assert_eq!(
+            copy(&mut document, &edited, "Shapes/Outline.clbbrick"),
+            split
+        );
+        assert_eq!(
+            copy(&mut document, &library, "Shapes/Outline.clbbrick"),
+            outline
+        );
+        assert_eq!(copies_of(&document, "Shapes/Outline.clbbrick").len(), 2);
     }
 }

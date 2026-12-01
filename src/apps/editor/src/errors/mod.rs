@@ -23,10 +23,11 @@ mod window;
 pub use widget::{highlight_nodes, show_error_body, show_location_link, take_highlighted_nodes};
 pub use window::{show_errors_menu, show_errors_window};
 
-use crate::document::{AssetId, NodeId, SceneId};
+use crate::document::{AssetId, NodeId};
 use coollab_formats::ui_graph::ParticleHint;
 use coollab_scenes::LibraryEntryId;
 use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
 use utils::{Error, ErrorKind, session_hash};
 
 /// Where the user fixes it, when the error knows.
@@ -78,9 +79,9 @@ pub enum StatusKey {
     /// A file of the project is nowhere: one status per file, on every UiNode
     /// using it.
     MissingFile(AssetId),
-    /// The file the scene came from cannot be read, so its updates are not
-    /// offered: on every UiNode running it.
-    Origin(SceneId),
+    /// A file scenes came from cannot be read, so their updates are not
+    /// offered: one status per file, on every UiNode running one of them.
+    Origin(PathBuf),
     HttpServer,
     /// The window's surface gives no texture to draw the UI on.
     WindowSurface,

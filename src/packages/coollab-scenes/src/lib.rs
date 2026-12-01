@@ -22,7 +22,7 @@ mod modules;
 mod source;
 mod spots;
 
-pub use modules::{LibraryModules, MODULES_FOLDER, USER_PACKAGE};
+pub use modules::{HeldModule, LibraryModules, MODULES_FOLDER, USER_PACKAGE};
 pub use source::{CopySource, Format, LoadableScene, SceneCopySource};
 pub use spots::{
     EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SecondaryTab, SpotPlace, TypeColumn,
@@ -158,7 +158,7 @@ impl LibraryEntry {
     /// holding the text; an error if `id` is in no package.
     pub fn of_module(id: &LibraryEntryId, text: &str) -> Result<Self> {
         let source = CopySource::Module(ModuleText {
-            text: text.to_owned(),
+            text: Arc::from(text),
         });
         let (entry, _) = Self::from_source(id, source, &SharedModuleResolver::none())?;
         Ok(entry)
@@ -263,7 +263,7 @@ impl LibraryEntry {
     }
 
     /// For a module entry: its library, its path as a module, and its text.
-    pub fn module(&self) -> Option<(Library, &ModulePath, &str)> {
+    pub fn module(&self) -> Option<(Library, &ModulePath, &Arc<str>)> {
         let (CopySource::Module(module), Some(path), Some(library)) =
             (&self.source, &self.module_path, self.id.library())
         else {
@@ -297,7 +297,7 @@ enum Place<'a> {
 )]
 pub enum Library {
     /// The library we ship. First: of two packages of one name, its own is
-    /// kept ([`LibraryModules::provider_of`]).
+    /// kept ([`LibraryModules::provided`]).
     Shipped,
     /// The user's own folder.
     User,
@@ -477,6 +477,16 @@ impl LibraryEntryId {
     }
 }
 
+/// One change to a library ([`SceneLibrary::apply`]).
+pub enum LibraryChange {
+    Upsert(Box<LibraryEntry>),
+    Remove(LibraryEntryId),
+    Sidecar {
+        id: LibraryEntryId,
+        sidecar: Option<EntryMetadata>,
+    },
+}
+
 impl SceneLibrary {
     /// With the built-in scenes, the shipped ones to be read from
     /// `shipped_root`; the user's library has no folder until
@@ -488,9 +498,14 @@ impl SceneLibrary {
             roots: BTreeMap::from([(Library::Shipped, shipped_root.into())]),
             revision: 0,
         };
-        for scene in built_in_scenes() {
-            library.add_or_replace_entry(LibraryEntry::built_in(scene)?);
-        }
+        let built_in = (built_in_scenes().iter())
+            .map(|scene| {
+                Ok(LibraryChange::Upsert(Box::new(LibraryEntry::built_in(
+                    scene,
+                )?)))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        library.apply(built_in);
         Ok(library)
     }
 
@@ -542,22 +557,8 @@ impl SceneLibrary {
     /// changes nothing, not even the revision: the sidecar is the only part
     /// of an entry outside its version, and the versions of the modules it
     /// imports are the library's to follow.
-    pub fn add_or_replace_entry(&mut self, mut entry: LibraryEntry) {
-        if let Some(known) = self.find(&entry.id) {
-            if known.source_hash == entry.source_hash {
-                return;
-            }
-            entry.set_sidecar(known.sidecar.clone());
-        }
-        self.revision += 1;
-        if let Some((library, path, text)) = entry.module() {
-            Arc::make_mut(&mut self.modules).insert(library, path.clone(), Arc::from(text));
-        }
-        match self.position_of(&entry.id) {
-            Ok(position) => self.entries[position] = entry,
-            Err(position) => self.entries.insert(position, entry),
-        }
-        self.derive_version_hashes();
+    pub fn add_or_replace_entry(&mut self, entry: LibraryEntry) {
+        self.apply([LibraryChange::Upsert(Box::new(entry))]);
     }
 
     /// Gives the entry at `id` the sidecar read beside its file, `None` once
@@ -565,27 +566,68 @@ impl SceneLibrary {
     /// library lacks, or a sidecar it already has, changes nothing, not even
     /// the revision.
     pub fn set_sidecar(&mut self, id: &LibraryEntryId, sidecar: Option<EntryMetadata>) {
-        let Some(entry) = self.find_mut(id) else {
-            return;
-        };
-        if entry.sidecar != sidecar {
-            entry.set_sidecar(sidecar);
-            self.revision += 1;
-        }
+        self.apply([LibraryChange::Sidecar {
+            id: id.clone(),
+            sidecar,
+        }]);
     }
 
     /// Removing an entry the library lacks changes nothing, not even the
     /// revision.
     pub fn remove_entry(&mut self, id: &LibraryEntryId) {
+        self.apply([LibraryChange::Remove(id.clone())]);
+    }
+
+    /// Makes each of `changes`, in order, as [`Self::add_or_replace_entry`],
+    /// [`Self::set_sidecar`] and [`Self::remove_entry`] do, working out the
+    /// modules and the versions they change once for all of them.
+    pub fn apply(&mut self, changes: impl IntoIterator<Item = LibraryChange>) {
+        let mut are_versions_moved = false;
+        for change in changes {
+            match change {
+                LibraryChange::Upsert(entry) => are_versions_moved |= self.upsert(*entry),
+                LibraryChange::Remove(id) => are_versions_moved |= self.remove(&id),
+                LibraryChange::Sidecar { id, sidecar } => {
+                    if let Some(entry) = self.find_mut(&id)
+                        && entry.sidecar != sidecar
+                    {
+                        entry.set_sidecar(sidecar);
+                        self.revision += 1;
+                    }
+                }
+            }
+        }
+        if are_versions_moved {
+            self.derive_modules_and_versions();
+        }
+    }
+
+    /// [`Self::add_or_replace_entry`], leaving the modules and the versions to derive. Whether it
+    /// changed the library.
+    fn upsert(&mut self, mut entry: LibraryEntry) -> bool {
+        if let Some(known) = self.find(&entry.id) {
+            if known.source_hash == entry.source_hash {
+                return false;
+            }
+            entry.set_sidecar(known.sidecar.clone());
+        }
+        self.revision += 1;
+        match self.position_of(&entry.id) {
+            Ok(position) => self.entries[position] = entry,
+            Err(position) => self.entries.insert(position, entry),
+        }
+        true
+    }
+
+    /// [`Self::remove_entry`], leaving the modules and the versions to derive. Whether it changed
+    /// the library.
+    fn remove(&mut self, id: &LibraryEntryId) -> bool {
         let Ok(position) = self.position_of(id) else {
-            return;
+            return false;
         };
         self.revision += 1;
-        let removed = self.entries.remove(position);
-        if let Some((library, path, _)) = removed.module() {
-            Arc::make_mut(&mut self.modules).remove(library, path);
-        }
-        self.derive_version_hashes();
+        self.entries.remove(position);
+        true
     }
 
     /// Where `id` is in `entries`; `Err` where it would be inserted.
@@ -593,24 +635,17 @@ impl SceneLibrary {
         (self.entries).binary_search_by(|entry| entry.id.sort_key().cmp(&id.sort_key()))
     }
 
-    /// Works out the version of each entry again: its source's, combined with the versions of
-    /// the modules it imports - those its packages' providers hold ([`LibraryModules`]) -
-    /// theirs included. Hashes only: cheap enough for each change.
-    fn derive_version_hashes(&mut self) {
-        let provided: HashMap<&ModulePath, &LibraryEntry> = (self.entries.iter())
-            .filter_map(|entry| {
-                let (library, path, _) = entry.module()?;
-                let provider = self.modules.provider_of(path.package());
-                (provider == Some(library)).then_some((path, entry))
-            })
-            .collect();
+    /// Works out the modules of the packages again, and the version of each entry: its source's,
+    /// combined with the versions of the modules it imports - those its packages' providers hold
+    /// ([`LibraryModules`]) - theirs included. Hashes only: cheap enough for each batch of
+    /// changes.
+    fn derive_modules_and_versions(&mut self) {
+        self.modules = Arc::new(LibraryModules::of(&self.entries));
         let mut module_versions = HashMap::new();
         let versions: Vec<u64> = (self.entries.iter())
             .map(|entry| {
                 let imported = (entry.imports.iter())
-                    .map(|path| {
-                        module_version(path, &provided, &mut module_versions, &mut Vec::new())
-                    })
+                    .map(|path| self.module_version(path, &mut module_versions, &mut Vec::new()))
                     .collect();
                 combined_version(entry.source_hash, imported)
             })
@@ -618,6 +653,32 @@ impl SceneLibrary {
         for (entry, version) in self.entries.iter_mut().zip(versions) {
             entry.version_hash = version;
         }
+    }
+
+    /// The version of the module at `path`, memoized in `versions`; `None` for a module no
+    /// package provides, or one importing itself through `importers` - its importers' compiles
+    /// name the cycle.
+    fn module_version(
+        &self,
+        path: &ModulePath,
+        versions: &mut HashMap<ModulePath, u64>,
+        importers: &mut Vec<ModulePath>,
+    ) -> Option<u64> {
+        if let Some(version) = versions.get(path) {
+            return Some(*version);
+        }
+        let module = self.module_entry(path)?;
+        if importers.contains(path) {
+            return None;
+        }
+        importers.push(path.clone());
+        let imported = (module.imports.iter())
+            .map(|imported| self.module_version(imported, versions, importers))
+            .collect();
+        importers.pop();
+        let version = combined_version(module.source_hash, imported);
+        versions.insert(path.clone(), version);
+        Some(version)
     }
 
     /// Changes whenever an entry is added, replaced or removed, or its
@@ -676,12 +737,7 @@ impl SceneLibrary {
     /// The module entry at `path` that its package's provider holds ([`LibraryModules`]): the one
     /// an import of `path` resolves to. `None` when no library provides it.
     pub fn module_entry(&self, path: &ModulePath) -> Option<&LibraryEntry> {
-        let provider = self.modules.provider_of(path.package())?;
-        (self.entries.iter()).find(|entry| {
-            entry
-                .module()
-                .is_some_and(|(library, module_path, _)| library == provider && module_path == path)
-        })
+        self.find(&self.modules.provided(path)?.entry)
     }
 
     /// The version of code outside the library - a file of the user's - whose source hashes to
@@ -726,32 +782,6 @@ impl SceneLibrary {
             None => Ok(()),
         }
     }
-}
-
-/// The version of the module at `path`, of those `provided`, memoized in `versions`; `None` for a
-/// module none provides, or one importing itself through `importers` - its importers' compiles
-/// name the cycle.
-fn module_version(
-    path: &ModulePath,
-    provided: &HashMap<&ModulePath, &LibraryEntry>,
-    versions: &mut HashMap<ModulePath, u64>,
-    importers: &mut Vec<ModulePath>,
-) -> Option<u64> {
-    if let Some(version) = versions.get(path) {
-        return Some(*version);
-    }
-    let module = provided.get(path)?;
-    if importers.contains(path) {
-        return None;
-    }
-    importers.push(path.clone());
-    let imported = (module.imports.iter())
-        .map(|imported| module_version(imported, provided, versions, importers))
-        .collect();
-    importers.pop();
-    let version = combined_version(module.source_hash, imported);
-    versions.insert(path.clone(), version);
-    Some(version)
 }
 
 /// `source_hash`, alone for code importing nothing, else with the versions of the modules it
@@ -1150,6 +1180,26 @@ fn main() -> f32 { return 1.0; }
         assert_ne!(version(&lib, &brick), before[0]);
         assert_ne!(version(&lib, &colors), before[1]);
         assert_eq!(version(&lib, &other), before[2]);
+    }
+
+    /// A batch of changes works out the versions once all of them are made: a Brick added before
+    /// the modules it imports, in one batch, has the version it has added after them.
+    #[test]
+    fn a_batch_derives_the_versions_of_all_its_changes() {
+        let (expected, brick) = library_of_modules();
+        let entry = |id: &str| expected.find(&entry_id(id)).unwrap().clone();
+        let mut lib = library();
+        lib.apply([
+            LibraryChange::Upsert(Box::new(entry("Tinted.clbbrick"))),
+            LibraryChange::Upsert(Box::new(entry("Modules/coollab/colors.wgsl"))),
+            LibraryChange::Upsert(Box::new(entry("Modules/coollab/base.wgsl"))),
+        ]);
+        let version = |lib: &SceneLibrary| lib.find(&brick).unwrap().version_hash();
+        assert_eq!(version(&lib), version(&expected));
+        assert!(
+            lib.module_entry(&ModulePath::new(vec!["coollab".into(), "base".into()]).unwrap())
+                .is_some()
+        );
     }
 
     /// A module is named by its path in its package's folder, in snake_case.

@@ -1,10 +1,11 @@
 //! Copy, cut, paste and duplicate: the UiNodes land under new ids with the
 //! wires between them, here or in another project, in one undo step.
 
-use super::{connect, nodes, place, selection, undo, wires};
+use super::{connect, nodes, place, reload_entries, selection, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::{graph, project};
 use crate::document::NodeId;
+use crate::document::test_support::{DISK_BRICK, brick_entry};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -96,6 +97,46 @@ fn a_brick_pasted_into_another_project_brings_its_default() {
     let disk = document.dependencies(outline).unwrap().default_functions["Shapes/Disk"];
     assert!(document.interface(disk).is_some());
     assert!(document.interface(outline).is_some());
+}
+
+/// An Outline pasted into a project whose Outline resolves its default to another version of
+/// the Disk is a copy of its own, resolving it to the Disk pasted with it: one of the same origin
+/// alone runs something else.
+#[test]
+fn a_brick_pasted_beside_one_of_another_default_keeps_its_own() {
+    let mut editor = TestEditor::new();
+    let outline = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let text = text_of(&mut editor, &[outline]);
+    let default_of = |editor: &TestEditor, node: NodeId| {
+        let document = editor.document();
+        let outline = document.node(node).unwrap().payload.scene().unwrap();
+        let disk = document.dependencies(outline).unwrap().default_functions["Shapes/Disk"];
+        (
+            outline,
+            document.scene(disk).unwrap().origin().cloned().unwrap(),
+        )
+    };
+    let (_, old_disk) = default_of(&editor, outline);
+
+    editor.run_command(project::New).unwrap();
+    editor.add_blank_graph_scene();
+    let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
+    reload_entries(
+        &mut editor,
+        vec![brick_entry("Shapes/Disk.clbbrick", &wider)],
+    );
+    let here = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let (outline_here, new_disk) = default_of(&editor, here);
+    assert_ne!(new_disk, old_disk);
+    paste(&mut editor, &text, Pos2::new(300.0, 0.0));
+    let pasted = (editor.shown_graph().nodes())
+        .map(|(id, _)| id)
+        .find(|id| *id != here)
+        .unwrap();
+    let (pasted_outline, pasted_disk) = default_of(&editor, pasted);
+    assert_ne!(pasted_outline, outline_here);
+    assert_eq!(pasted_disk, old_disk);
+    assert!(editor.document().unused().library.is_empty());
 }
 
 #[test]

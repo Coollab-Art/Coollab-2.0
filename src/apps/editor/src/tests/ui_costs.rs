@@ -181,8 +181,7 @@ fn fixture_entries(editor: &TestEditor, modules: &[&str], bricks: &[&str]) -> Ve
         .collect();
     let mut resolver = editor.scene_library().modules().as_ref().clone();
     for entry in &module_entries {
-        let (library, path, text) = entry.module().unwrap();
-        resolver.insert(library, path.clone(), text.into());
+        resolver.insert(entry);
     }
     let resolver = SharedModuleResolver::new(resolver);
     let brick_entries = bricks.iter().map(|name| read(name, &resolver));

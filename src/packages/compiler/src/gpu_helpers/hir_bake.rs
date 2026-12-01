@@ -419,48 +419,57 @@ mod tests {
         compiles(graph);
     }
 
+    /// A function of `wgsl`, computing a number of a position, read by nothing.
+    fn number_of_a_position(wgsl: &str) -> HirValueFunction {
+        HirValueFunction::new(
+            wgsl,
+            "main",
+            of_a_position(Encoding::Number(FloatWidth::F32)),
+            vec![],
+            SharedModuleResolver::none(),
+        )
+        .unwrap()
+    }
+
     #[test]
     fn a_function_whose_main_takes_other_arguments_than_its_type_is_refused() {
-        let function = HirValueFunction::new(
-            "fn main(p: vec2f, q: vec2f) -> f32 { return 0.5; }",
-            "main",
-            of_a_position(Encoding::Number(FloatWidth::F32)),
-            vec![],
-            SharedModuleResolver::none(),
-        );
-        assert!(function.is_err());
-        let of_a_point_in_3d = HirValueFunction::new(
-            "fn main(p: vec3f) -> f32 { return 0.5; }",
-            "main",
-            of_a_position(Encoding::Number(FloatWidth::F32)),
-            vec![],
-            SharedModuleResolver::none(),
-        );
-        assert!(of_a_point_in_3d.is_err());
+        let function = number_of_a_position("fn main(p: vec2f, q: vec2f) -> f32 { return 0.5; }");
+        assert!(function.verify().is_err());
+        let of_a_point_in_3d = number_of_a_position("fn main(p: vec3f) -> f32 { return 0.5; }");
+        assert!(of_a_point_in_3d.verify().is_err());
     }
 
     #[test]
     fn a_function_returning_another_type_than_it_computes_is_refused() {
-        let function = HirValueFunction::new(
-            "fn main(p: vec2f) -> vec4f { return vec4f(0.5); }",
-            "main",
-            of_a_position(Encoding::Number(FloatWidth::F32)),
-            vec![],
-            SharedModuleResolver::none(),
-        );
-        assert!(function.is_err());
+        let function = number_of_a_position("fn main(p: vec2f) -> vec4f { return vec4f(0.5); }");
+        assert!(function.verify().is_err());
     }
 
     #[test]
     fn a_function_calling_an_input_it_does_not_declare_is_refused() {
-        let function = HirValueFunction::new(
-            "fn main(p: vec2f) -> f32 { return radius(); }",
-            "main",
-            of_a_position(Encoding::Number(FloatWidth::F32)),
-            vec![],
-            SharedModuleResolver::none(),
+        let function = number_of_a_position("fn main(p: vec2f) -> f32 { return radius(); }");
+        assert!(function.verify().is_err());
+    }
+
+    /// Made unverified, a function of the wrong signature is refused by the compile composing it.
+    #[test]
+    fn a_function_of_the_wrong_signature_does_not_compile() {
+        let mut graph = HirGraph::new();
+        let red = graph.add_node(
+            HirValueFunction::new(
+                "fn main() -> f32 { return 1.0; }",
+                "main",
+                ValueFunctionType {
+                    encoding: COLOR,
+                    form: Form::Value,
+                },
+                vec![],
+                SharedModuleResolver::none(),
+            )
+            .unwrap(),
         );
-        assert!(function.is_err());
+        graph.set_output(red);
+        assert!(compile_root_blocking(Box::new(graph)).is_err());
     }
 
     #[test]

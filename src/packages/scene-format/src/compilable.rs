@@ -5,7 +5,7 @@ use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee};
 use derivative::Derivative;
 use slots::{Interface, SlotId};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result, session_hash, unsupported_error};
 
@@ -223,7 +223,7 @@ impl Scene {
 
     /// It, each of its function inputs placing the scene `default_functions` gives it while
     /// nothing is wired into it: what its holder resolved their defaults to.
-    pub fn with_default_functions(mut self, default_functions: BTreeMap<SlotId, SceneId>) -> Self {
+    pub fn resolving_defaults_to(mut self, default_functions: BTreeMap<SlotId, SceneId>) -> Self {
         self.default_functions = default_functions;
         self
     }
@@ -390,25 +390,6 @@ impl Scenes {
             .filter_map(|id| Some((id, self.scenes.get(&id)?.clone())))
             .collect();
         Self { scenes }
-    }
-
-    /// `ids`, and every scene their function inputs may place while nothing is wired into them
-    /// ([`Scene::default_function`]), theirs included: what placing them may run.
-    pub fn with_default_functions(
-        &self,
-        ids: impl IntoIterator<Item = SceneId>,
-    ) -> BTreeSet<SceneId> {
-        let mut found = BTreeSet::new();
-        let mut to_visit: Vec<SceneId> = ids.into_iter().collect();
-        while let Some(id) = to_visit.pop() {
-            if !found.insert(id) {
-                continue;
-            }
-            if let Some(scene) = self.scenes.get(&id) {
-                to_visit.extend(scene.default_functions.values().copied());
-            }
-        }
-        found
     }
 
     pub fn ids(&self) -> impl Iterator<Item = SceneId> + '_ {

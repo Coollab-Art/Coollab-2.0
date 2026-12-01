@@ -37,7 +37,10 @@ use utils::{OptionExt, Result};
 
 /// Brings the scene at `scene` to the newer version of what it came from:
 /// the library's, or its file's as the last check read it.
-fn update_from_origin(ctx: &mut CommandContext, scene: SceneId) -> Result<()> {
+pub(in crate::command) fn update_from_origin(
+    ctx: &mut CommandContext,
+    scene: SceneId,
+) -> Result<()> {
     let version = ctx
         .origins
         .updates

@@ -16,13 +16,12 @@ use compiler::SharedModuleResolver;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
-use coollab_scenes::{Library, LibraryEntryId, LibraryModules, MODULES_FOLDER};
+use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, LibraryModules, MODULES_FOLDER};
 use runtime::NodeId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{LeafType, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const DIAMOND: SceneId = SceneId::from_raw(1);
@@ -80,7 +79,7 @@ fn library_modules(root: &Path) -> Result<LibraryModules> {
             }
             let id = LibraryEntryId::from_path(&path, Library::Shipped, root)?;
             let text = std::fs::read_to_string(&path)?;
-            modules.insert(Library::Shipped, id.module_path()?, Arc::from(text));
+            modules.insert(&LibraryEntry::of_module(&id, &text)?);
         }
     }
     Ok(modules)

@@ -789,28 +789,28 @@ fn update_menu_items(
     let using: BTreeSet<NodeId> = (outdated.iter())
         .flat_map(|entry| document.nodes_using(*entry))
         .collect();
-    let all = match using.len() {
-        0 | 1 => "Update".to_owned(),
-        count => format!("Update all {count} nodes"),
+    let is_shared = using.len() > 1;
+    let all = |action: &str| match using.len() {
+        0 | 1 => action.to_owned(),
+        count => format!("{action} all {count} nodes"),
     };
     if ui
-        .button(all)
+        .button(all("Update"))
         .on_hover_text("Every node running what this one runs takes its newer version")
         .clicked()
     {
-        // What the UiNode places last: updated after the defaults it places, it finds their
-        // copies at the new version, rather than copying them again.
-        for scene in outdated.iter().rev() {
-            commands.push(commands::scene::UpdateFromOrigin { scene: *scene });
-        }
+        commands.push(commands::graph::UpdateAllNodes { node: id });
     }
-    if using.len() > 1
+    if is_shared
         && ui
             .button("Update only this one")
             .on_hover_text("This node takes the newer version; the others keep the one they run")
             .clicked()
     {
-        commands.push(commands::graph::UpdateOnlyNode { node: id });
+        commands.push(commands::graph::UpdateOnlyNode {
+            node: id,
+            always: false,
+        });
     }
     let entries = document.node(id).map(|node| node.payload.entries());
     let entries = entries.unwrap_or_default();
@@ -820,13 +820,28 @@ fn update_menu_items(
             .is_some_and(EntryInProject::follows_origin)
     });
     if ui
-        .checkbox(&mut follows, "Always auto update")
-        .on_hover_text("Take each newer version of what this node runs at once, from now on")
+        .checkbox(&mut follows, all("Always auto update"))
+        .on_hover_text(
+            "Every node running what this one runs takes each newer version at once, from now on",
+        )
         .changed()
     {
         for scene in entries {
             commands.push(commands::scene::SetFollowsOrigin { scene, follows });
         }
+    }
+    if is_shared
+        && ui
+            .button("Always auto update only this one")
+            .on_hover_text(
+                "This node takes each newer version at once, from now on; the others keep the one they run",
+            )
+            .clicked()
+    {
+        commands.push(commands::graph::UpdateOnlyNode {
+            node: id,
+            always: true,
+        });
     }
 }
 

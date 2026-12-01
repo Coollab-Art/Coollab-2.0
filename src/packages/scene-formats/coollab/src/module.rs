@@ -6,13 +6,14 @@ use compiler::{ModulePath, imported_modules};
 use scene_format::{EntryMetadata, FileFormat, ReadBy};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::Arc;
 use utils::{Result, ResultExt, without_bom};
 
 /// A module file as a library entry holds it and a project copies it: its text, reading no other
 /// file.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ModuleText {
-    pub text: String,
+    pub text: Arc<str>,
 }
 
 impl ModuleText {
@@ -44,7 +45,7 @@ impl FileFormat for ModuleText {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("could not read '{}'", path.display()))?;
         Ok(Self {
-            text: without_bom(&text).to_owned(),
+            text: Arc::from(without_bom(&text)),
         })
     }
 

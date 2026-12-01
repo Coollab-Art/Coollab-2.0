@@ -452,7 +452,10 @@ fn place_then_break_origin(
     let (scene, _) = editor.document().isfs().next().unwrap();
     std::fs::write(&path, unreadable).unwrap();
     editor.step_until("the file is read", |editor| {
-        editor.errors.status(&StatusKey::Origin(scene)).is_some()
+        editor
+            .errors
+            .status(&StatusKey::Origin(path.clone()))
+            .is_some()
     });
     (path, node, scene)
 }
@@ -466,9 +469,12 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(gone, vec2(0.5)); }"#;
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let picked = tempfile::tempdir().unwrap();
-    let (path, node, scene) =
+    let (path, node, _) =
         place_then_break_origin(&mut editor, picked.path(), IMPORTS_NOTHING_THERE);
-    let status = editor.errors.status(&StatusKey::Origin(scene)).unwrap();
+    let status = editor
+        .errors
+        .status(&StatusKey::Origin(path.clone()))
+        .unwrap();
     assert_eq!(status.nodes(), [node]);
     assert!(editor.take_error().is_some(), "the status was surfaced");
 
@@ -479,12 +485,18 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(gone, vec2(0.5)); }"#;
         })
         .unwrap();
     editor.settle();
-    let status = editor.errors.status(&StatusKey::Origin(scene)).unwrap();
+    let status = editor
+        .errors
+        .status(&StatusKey::Origin(path.clone()))
+        .unwrap();
     assert_eq!(status.nodes().len(), 2);
 
     std::fs::write(&path, format!("{WHITE}\n")).unwrap();
     editor.step_until("the file reads again", |editor| {
-        editor.errors.status(&StatusKey::Origin(scene)).is_none()
+        editor
+            .errors
+            .status(&StatusKey::Origin(path.clone()))
+            .is_none()
     });
 }
 
@@ -493,7 +505,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(gone, vec2(0.5)); }"#;
 fn an_unreadable_origin_says_nothing_once_its_scene_is_removed() {
     let mut editor = TestEditor::new();
     let picked = tempfile::tempdir().unwrap();
-    let (_, node, scene) = place_then_break_origin(&mut editor, picked.path(), "not an ISF");
+    let (path, node, scene) = place_then_break_origin(&mut editor, picked.path(), "not an ISF");
     assert!(editor.take_error().is_some(), "the status was surfaced");
 
     editor
@@ -510,7 +522,7 @@ fn an_unreadable_origin_says_nothing_once_its_scene_is_removed() {
         })
         .unwrap();
     editor.settle();
-    assert!(editor.errors.status(&StatusKey::Origin(scene)).is_none());
+    assert!(editor.errors.status(&StatusKey::Origin(path)).is_none());
 }
 
 /// Locating one missing file brings back the others found next to it, as

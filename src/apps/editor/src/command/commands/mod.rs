@@ -324,30 +324,19 @@ fn missing_library_entry(entry_id: &LibraryEntryId) -> Availability {
 }
 
 /// The project's copy of the library entry at `entry_id`, copied now unless
-/// the project already holds one of the same content: a project runs its own
-/// copies, never the library's files (`211-Scenes and Library Copies.md`).
+/// the project already holds one of its version depending on what the library
+/// resolves its dependencies to now (`Document::copy_edits`): a project runs its
+/// own copies, never the library's files (`211-Scenes and Library Copies.md`).
 fn ensure_copy(ctx: &mut CommandContext, entry_id: &LibraryEntryId) -> Result<SceneId> {
     let entry = ctx
         .library
         .find(entry_id)
         .with_internal_context(|| format!("copying {entry_id}, which the library lacks"))?;
     let version = NewVersion::of_entry(entry);
-    let id = match ctx.document.existing_copy(&version.origin) {
-        Some(existing) => {
-            if let Some(edit) = ctx.document.reuse_edit(existing, version) {
-                ctx.apply(edit)?;
-            }
-            existing
-        }
-        None => {
-            let (id, edits) =
-                (ctx.document).add_edits(entry.id.display_name(), version, ctx.library)?;
-            for edit in edits {
-                ctx.apply(edit)?;
-            }
-            id
-        }
-    };
+    let (id, edits) = (ctx.document).copy_edits(entry.id.display_name(), version, ctx.library)?;
+    for edit in edits {
+        ctx.apply(edit)?;
+    }
     Ok(id)
 }
 
@@ -425,37 +414,31 @@ fn add_portable_nodes(
         let kept = add_portable_asset(ctx, id, portable)?;
         assets.insert(id, kept);
     }
-    // Each copy's id here first, then the new ones added: one names the others it depends on,
-    // which may come after it, by their ids here.
-    let mut scenes = BTreeMap::new();
-    let mut to_add = Vec::new();
-    for (id, portable) in nodes.scenes {
-        let portable =
-            portable.with_assets_renamed(|asset| assets.get(&asset).copied().unwrap_or(asset));
-        let same_here = ctx
-            .document
-            .scene(id)
-            .is_some_and(|here| here.copy_source() == Some(&portable.source));
-        let shared = portable
-            .origin
-            .as_ref()
-            .and_then(|origin| ctx.document.existing_copy(origin));
-        let kept = match (same_here, shared) {
-            (true, _) => id,
-            (false, Some(shared)) => shared,
-            (false, None) => {
-                let new_id = new_scene_id()?;
-                to_add.push((new_id, portable));
-                new_id
-            }
-        };
-        scenes.insert(id, kept);
+    // Each copy's id here first, then the new ones added: one names the others it depends on by
+    // their ids here, and shares a copy of this project only when those are the same here too.
+    let mut pasted = PastedCopies {
+        portable: (nodes.scenes.into_iter())
+            .map(|(id, portable)| {
+                let portable = portable
+                    .with_assets_renamed(|asset| assets.get(&asset).copied().unwrap_or(asset));
+                (id, portable)
+            })
+            .collect(),
+        kept: BTreeMap::new(),
+        to_add: Vec::new(),
+    };
+    let ids: Vec<SceneId> = pasted.portable.keys().copied().collect();
+    for id in ids {
+        pasted.keep(ctx.document, id)?;
     }
+    let PastedCopies {
+        kept: mut scenes,
+        to_add,
+        ..
+    } = pasted;
     for (id, portable) in to_add {
         let scene = PortableScene {
             name: ctx.document.unused_copy_name(&portable.name),
-            dependencies: (portable.dependencies)
-                .renamed(|old| scenes.get(&old).copied().unwrap_or(old)),
             ..portable
         };
         ctx.apply(Edit::AddCopy { id, scene })?;
@@ -558,6 +541,63 @@ fn add_portable_nodes(
         ctx.apply(Edit::SetFilter { id, filter })?;
     }
     Ok(added)
+}
+
+/// The copies pasted UiNodes run, each kept as one of this project: the same, a copy this project
+/// holds of its origin depending on the same copies (`Document::copy_like`), or one added.
+struct PastedCopies {
+    /// By their ids in the project they come from, their assets named here.
+    portable: BTreeMap<SceneId, PortableScene>,
+    /// The copy here standing for each, by its id there.
+    kept: BTreeMap<SceneId, SceneId>,
+    /// The copies to add, depending on copies named here.
+    to_add: Vec<(SceneId, PortableScene)>,
+}
+
+impl PastedCopies {
+    /// The copy here standing for the one at `id` there, those it depends on kept first; `id`
+    /// itself for one the paste does not carry.
+    fn keep(&mut self, document: &Document, id: SceneId) -> Result<SceneId> {
+        if let Some(kept) = self.kept.get(&id) {
+            return Ok(*kept);
+        }
+        let Some(portable) = self.portable.get(&id).cloned() else {
+            return Ok(id);
+        };
+        // Known before what it depends on is: a cycle of imports ends here.
+        let added = new_scene_id()?;
+        self.kept.insert(id, added);
+        let mut renamed = BTreeMap::new();
+        for dependency in portable.dependencies.ids() {
+            renamed.insert(dependency, self.keep(document, dependency)?);
+        }
+        let portable = PortableScene {
+            dependencies: (portable.dependencies)
+                .renamed(|old| renamed.get(&old).copied().unwrap_or(old)),
+            ..portable
+        };
+        let is_the_same_here = document.scene(id).is_some_and(|here| {
+            here.copy_source() == Some(&portable.source)
+                && here.dependencies() == &portable.dependencies
+        });
+        let kept = if is_the_same_here {
+            id
+        } else if let Some(shared) = document.copy_like(&portable) {
+            shared
+        } else {
+            self.to_add.push((added, portable));
+            added
+        };
+        if kept != added {
+            for (_, scene) in &mut self.to_add {
+                let dependencies = std::mem::take(&mut scene.dependencies);
+                scene.dependencies =
+                    dependencies.renamed(|other| if other == added { kept } else { other });
+            }
+        }
+        self.kept.insert(id, kept);
+        Ok(kept)
+    }
 }
 
 /// The asset `portable` is in this project, answered by id: the same when it

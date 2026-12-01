@@ -411,7 +411,8 @@ fn show_picks(
                                         entry: entry.clone(),
                                         version_hash: current.version_hash(),
                                     };
-                                    picked.is_some() && document.existing_copy(&origin) == picked
+                                    picked.and_then(|picked| document.scene(picked)?.origin())
+                                        == Some(&origin)
                                 })
                             }
                         };

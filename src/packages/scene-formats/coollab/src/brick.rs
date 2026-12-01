@@ -40,7 +40,7 @@ pub struct BrickText {
     pub text: String,
 }
 
-/// A Brick file read, its code verified against what it declares.
+/// A Brick file read: what it declares, and its code, verified by [`read_brick`] only.
 #[derive(Debug, Clone)]
 pub struct Brick {
     pub metadata: EntryMetadata,
@@ -121,7 +121,8 @@ impl BrickText {
             .collect())
     }
 
-    /// [`SceneFormat::interface`], its imports resolved through `modules`, its holder's.
+    /// [`SceneFormat::interface`], its code verified ([`read_brick`]), its imports resolved
+    /// through `modules`, its holder's.
     pub fn interface_with(
         &self,
         modules: &SharedModuleResolver,
@@ -129,9 +130,10 @@ impl BrickText {
         Ok((read_brick(&self.text, modules)?.interface(), Vec::new()))
     }
 
-    /// [`SceneFormat::load`], its imports resolved through `modules`, its holder's.
+    /// [`SceneFormat::load`], its imports resolved through `modules`, its holder's. Its code is
+    /// not verified: the compile composing it does.
     pub fn load_with(&self, scene_name: &str, modules: &SharedModuleResolver) -> Result<Loaded> {
-        let brick = read_brick(&self.text, modules)?;
+        let brick = read_unverified_brick(&self.text, modules)?;
         Ok(Loaded {
             interface: brick.interface(),
             warnings: Vec::new(),
@@ -158,10 +160,12 @@ impl BrickText {
     }
 }
 
+/// Its code is verified only by the compile composing it: loading it parses no WGSL, so a holder
+/// may load it on the UI thread.
 impl SceneFormat for BrickSource {
-    /// Reads it, verifying its code: a naga parse.
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        self.text.interface_with(&self.modules)
+        let brick = read_unverified_brick(&self.text.text, &self.modules)?;
+        Ok((brick.interface(), Vec::new()))
     }
 
     /// Inlined: it is a ValueFunction, spliced into the shader of what reads it. Read once.
@@ -176,7 +180,7 @@ impl SceneFormat for BrickSource {
         _: &BoundSlots,
         _: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
-        let brick = read_brick(&self.text.text, &self.modules)?;
+        let brick = read_unverified_brick(&self.text.text, &self.modules)?;
         Ok((brick.graph(scene_name)?, Vec::new()))
     }
 }
@@ -211,8 +215,17 @@ impl Brick {
     }
 }
 
-/// The Brick `text`, its code's imports resolved through `modules`, its holder's.
+/// The Brick `text`, its code's imports resolved through `modules`, its holder's, and its code
+/// verified against what it declares: a naga parse of it with every module it imports, which
+/// errs naming its line.
 pub fn read_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
+    let brick = read_unverified_brick(text, modules)?;
+    brick.function.verify().context("in the wgsl block")?;
+    Ok(brick)
+}
+
+/// [`read_brick`], its code left for the compile composing it to verify: parses no WGSL.
+fn read_unverified_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
     let code = read_declared_code::<BrickDeclaration>(text)?;
     let metadata = code.metadata();
     let DeclaredCode {
@@ -278,9 +291,6 @@ pub fn read_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
     Ok(brick)
 }
 
-/// The inputs `declared` declares, each with the library path of its default function, which a
-/// function input declares as its `default`. Its errors name the input, not its line, as a
-/// particle rule's do.
 /// The slots of the inputs `declared`, each function input's default function the one of
 /// `default_functions` it declares, else its type's.
 fn input_slots(
@@ -305,6 +315,9 @@ fn input_slots(
     Ok(inputs)
 }
 
+/// The inputs `declared` declares, each with the library path of its default function, which a
+/// function input declares as its `default`. Its errors name the input, not its line, as a
+/// particle rule's do.
 fn declared_inputs(
     declared: &[serde_json::Value],
 ) -> Result<(Vec<DeclaredInput>, Vec<Option<String>>)> {

@@ -392,7 +392,8 @@ fn a_followed_brick_whose_new_version_places_a_default_copies_it() {
 
 /// "Update only this one" on one of two Outlines whose default Disk has a newer version: that
 /// one runs a copy of its own, resolving its default to the new Disk; the other is still offered
-/// the update. Undo takes it back.
+/// the update, though not "only" for itself, now that it runs the old Disk alone. Undo takes it
+/// back.
 #[test]
 fn updating_only_one_node_leaves_the_others_offered_the_update() {
     let mut editor = TestEditor::new();
@@ -411,7 +412,10 @@ fn updating_only_one_node_leaves_the_others_offered_the_update() {
     let old_disk = default_disk_of(&editor, second);
 
     editor
-        .run_command(graph::UpdateOnlyNode { node: first })
+        .run_command(graph::UpdateOnlyNode {
+            node: first,
+            always: false,
+        })
         .unwrap();
     editor.settle();
     assert_ne!(placed_entry(&editor, first), placed_entry(&editor, second));
@@ -419,11 +423,18 @@ fn updating_only_one_node_leaves_the_others_offered_the_update() {
     assert_eq!(default_disk_of(&editor, second), old_disk);
     let available = |editor: &mut TestEditor, node: NodeId| {
         !matches!(
-            editor.run_command(graph::UpdateOnlyNode { node }).unwrap(),
+            (editor.run_command(graph::UpdateOnlyNode {
+                node,
+                always: false,
+            }))
+            .unwrap(),
             CommandCompletion::Unavailable { .. }
         )
     };
     assert!(!available(&mut editor, first));
+    // The other is offered it still, but alone running the old Disk: nothing to split from.
+    assert!(editor.origins().updates.contains_key(&old_disk));
+    assert!(!available(&mut editor, second));
     render(&mut editor, first);
 
     undo(&mut editor);
@@ -452,8 +463,7 @@ fn main(p: vec2f) -> f32 {
 fn module_and_ring(editor: &TestEditor, base: &str) -> Vec<LibraryEntry> {
     let module = LibraryEntry::of_module(&entry_id("Modules/user/base.wgsl"), base).unwrap();
     let mut modules = editor.scene_library().modules().as_ref().clone();
-    let (library, path, text) = module.module().unwrap();
-    modules.insert(library, path.clone(), text.into());
+    modules.insert(&module);
     let (ring, _) = LibraryEntry::of_brick(
         &entry_id("Shapes/Ring.clbbrick"),
         RING_BRICK,
@@ -482,7 +492,7 @@ fn a_followed_brick_whose_module_breaks_keeps_its_last_good_image() {
     let before = render(&mut editor, node);
     let imported = |editor: &TestEditor| {
         let dependencies = editor.document().dependencies(scene).unwrap();
-        dependencies.modules["user::base"]
+        dependencies.modules[&"user::base".parse().unwrap()]
     };
     let good = imported(&editor);
 
@@ -531,8 +541,9 @@ fn a_brick_imported_from_a_file_is_offered_its_module_s_new_version() {
     let scene = placed_entry(&editor, node);
     let origin = editor.document().scene(scene).unwrap().origin().cloned();
     assert!(origin.unwrap().file().is_some());
-    let imported =
-        |editor: &TestEditor| editor.document().dependencies(scene).unwrap().modules["user::base"];
+    let imported = |editor: &TestEditor| {
+        editor.document().dependencies(scene).unwrap().modules[&"user::base".parse().unwrap()]
+    };
     let before = imported(&editor);
     assert!(!editor.origins().updates.contains_key(&scene));
 
@@ -547,4 +558,141 @@ fn a_brick_imported_from_a_file_is_offered_its_module_s_new_version() {
     assert_ne!(imported(&editor), before);
     assert!(!editor.origins().updates.contains_key(&scene));
     render(&mut editor, node);
+}
+
+/// A Brick imported from a file of the user's, placed twice, then split from the other by "Update
+/// only this one" on a module edit: its copy, of the same file, is offered the next module edit
+/// too, though no change of the file read it.
+#[test]
+fn a_split_copy_of_a_file_is_offered_its_module_s_new_version() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let module = |radius: &str| {
+        let text = format!("fn radius() -> f32 {{ return {radius}; }}");
+        LibraryEntry::of_module(&entry_id("Modules/user/base.wgsl"), &text).unwrap()
+    };
+    reload_entries(&mut editor, vec![module("0.5")]);
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("Ring.clbbrick");
+    std::fs::write(&path, RING_BRICK).unwrap();
+    let shown = editor.shown_scene();
+    editor
+        .run_command(project::Import {
+            paths: vec![path],
+            large_files: None,
+            place_at: Some(PlaceAt::Free {
+                scene: shown,
+                top_left: Pos2::ZERO,
+            }),
+        })
+        .unwrap();
+    editor.settle();
+    let node = editor.shown_graph().nodes().next().unwrap().0;
+    editor
+        .run_command(graph::Duplicate {
+            nodes: Some([node].into()),
+        })
+        .unwrap();
+    editor.settle();
+
+    reload_entries(&mut editor, vec![module("0.25")]);
+    let scene = placed_entry(&editor, node);
+    editor.step_until("the new version is offered", |editor| {
+        editor.origins().updates.contains_key(&scene)
+    });
+    editor
+        .run_command(graph::UpdateOnlyNode {
+            node,
+            always: false,
+        })
+        .unwrap();
+    editor.settle();
+    let split = placed_entry(&editor, node);
+    assert_ne!(split, scene);
+    assert!(!editor.origins().updates.contains_key(&split));
+
+    reload_entries(&mut editor, vec![module("0.125")]);
+    editor.step_until("the split copy is offered the new version", |editor| {
+        editor.origins().updates.contains_key(&split)
+    });
+}
+
+/// "Update all N nodes" on an Outline whose Outline and default Disk both have a newer version:
+/// both updated in one step, one undo taking both back.
+#[test]
+fn updating_all_nodes_is_one_step() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let outline = placed_entry(&editor, node);
+    let old_disk = default_disk_of(&editor, node);
+    let disk_origin = |editor: &TestEditor| {
+        let disk = default_disk_of(editor, node);
+        editor.document().scene(disk).unwrap().origin().cloned()
+    };
+    let old_disk_origin = disk_origin(&editor);
+    let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
+    let thicker = OUTLINE_BRICK.replace("default: 0.05", "default: 0.1");
+    reload_entries(
+        &mut editor,
+        vec![
+            brick_entry("Shapes/Disk.clbbrick", &wider),
+            brick_entry("Shapes/Outline.clbbrick", &thicker),
+        ],
+    );
+    editor.settle();
+    let outdated = |editor: &TestEditor| {
+        (editor.document()).outdated_entries_used_by(node, &editor.origins().updates)
+    };
+    assert_eq!(outdated(&editor), [outline, old_disk]);
+
+    editor.run_command(graph::UpdateAllNodes { node }).unwrap();
+    editor.settle();
+    assert!(outdated(&editor).is_empty());
+    assert_ne!(disk_origin(&editor), old_disk_origin);
+
+    undo(&mut editor);
+    editor.settle();
+    assert_eq!(outdated(&editor), [outline, old_disk]);
+}
+
+/// "Always auto update only this one" on one of two Outlines whose default Disk has a newer
+/// version: that one takes it, and each newer version after it, the other neither.
+#[test]
+fn always_auto_updating_only_one_node_leaves_the_others_as_they_are() {
+    let mut editor = TestEditor::new();
+    let first = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let second = place(
+        &mut editor,
+        "Shapes/Outline.clbbrick",
+        Pos2::new(300.0, 0.0),
+    );
+    let disk_of_radius = |radius: &str| {
+        let disk = DISK_BRICK.replace("default: 0.5", &format!("default: {radius}"));
+        brick_entry("Shapes/Disk.clbbrick", &disk)
+    };
+    reload_entries(&mut editor, vec![disk_of_radius("0.75")]);
+    editor.settle();
+    let old_disk = default_disk_of(&editor, second);
+
+    editor
+        .run_command(graph::UpdateOnlyNode {
+            node: first,
+            always: true,
+        })
+        .unwrap();
+    editor.settle();
+    let follows = |editor: &TestEditor, node: NodeId| {
+        let entry = placed_entry(editor, node);
+        editor.document().scene(entry).unwrap().follows_origin()
+    };
+    assert!(follows(&editor, first));
+    assert!(!follows(&editor, second));
+    let followed_disk = default_disk_of(&editor, first);
+    assert_ne!(followed_disk, old_disk);
+
+    reload_entries(&mut editor, vec![disk_of_radius("0.25")]);
+    editor.settle();
+    assert_ne!(default_disk_of(&editor, first), followed_disk);
+    assert_eq!(default_disk_of(&editor, second), old_disk);
+    assert!(editor.origins().updates.contains_key(&old_disk));
 }

@@ -74,7 +74,7 @@ fn derive_scene(
                 Some((input.contract.id.clone(), *copy))
             })
             .collect();
-        Ok(scene.with_default_functions(default_functions))
+        Ok(scene.resolving_defaults_to(default_functions))
     });
     loaded.unwrap_or_else(|error| {
         let error = error
@@ -473,12 +473,10 @@ impl Document {
             return Ok(Some((unloadable, None)));
         }
         let ui_graph = self.to_ui_graph(id)?;
-        // The default functions their unwired inputs may place too: a copy of one derived again
-        // derives it again.
-        let runs: BTreeSet<SceneId> = self
-            .entries
-            .scenes
-            .with_default_functions((ui_graph.nodes.iter()).flat_map(|node| node.kind.scenes()));
+        // What they depend on too - the default functions their unwired inputs may place: a copy
+        // of one derived again derives it again.
+        let runs: BTreeSet<SceneId> =
+            self.with_dependencies((ui_graph.nodes.iter()).flat_map(|node| node.kind.scenes()));
         // The rules its UiNodes place too: a changed rule derives it again.
         let places: BTreeSet<RuleId> = (ui_graph.nodes.iter())
             .filter_map(|node| node.kind.rule())

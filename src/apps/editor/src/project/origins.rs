@@ -31,14 +31,14 @@ pub struct Origins {
     /// The assets whose file is nowhere: a stored one gone from `assets` and
     /// from where it is copied from, a linked one moved or deleted.
     pub missing: BTreeSet<AssetId>,
-    /// The scenes whose origin file cannot be read, with why: their updates
-    /// are not offered.
-    pub unreadable: BTreeMap<SceneId, Error>,
-    /// What the user's file each scene came from held when last read: an
-    /// update while its version, its imports resolving to the library's
-    /// modules, is not the scene's - once the file or one of those modules
-    /// changed.
-    files: BTreeMap<SceneId, FileContent>,
+    /// The origin files that cannot be read, with why: the updates of the
+    /// scenes that came from them are not offered.
+    pub unreadable: BTreeMap<PathBuf, Error>,
+    /// What each user's file scenes came from held when last read: an update
+    /// of every scene from it whose version is not its own, its imports
+    /// resolving to the library's modules - once the file or one of those
+    /// modules changed, or for a scene from it made since (a split, a paste).
+    files: BTreeMap<PathBuf, FileContent>,
     /// When each origin file was read last, and how big it was then: one the
     /// watcher reports again unchanged - every file, when it starts watching
     /// anew - is not read again.
@@ -65,14 +65,29 @@ impl Origins {
             return false;
         }
         self.computed_at = Some(now);
-        self.updates = document
-            .copies_and_tables()
-            .filter_map(|(id, _)| Some((id, document.library_update(id, library)?)))
-            .chain(self.files.iter().filter_map(|(id, content)| {
-                let origin = document.scene(*id)?.origin()?;
-                (*origin != content.origin_in(library)).then(|| (*id, content.version_in(library)))
-            }))
-            .collect();
+        // Of each file, once, however many scenes came from it.
+        let mut versions: BTreeMap<&Path, NewVersion> = BTreeMap::new();
+        let mut updates = BTreeMap::new();
+        for (id, scene) in document.copies_and_tables() {
+            if let Some(version) = document.library_update(id, library) {
+                updates.insert(id, version);
+                continue;
+            }
+            let Some((origin, path)) = scene
+                .origin()
+                .and_then(|origin| Some((origin, origin.file()?)))
+            else {
+                continue;
+            };
+            let Some(content) = self.files.get(path) else {
+                continue;
+            };
+            let version = (versions.entry(path)).or_insert_with(|| content.version_in(library));
+            if version.origin != *origin {
+                updates.insert(id, version.clone());
+            }
+        }
+        self.updates = updates;
         true
     }
 
@@ -95,10 +110,10 @@ impl Origins {
         } = found;
         self.followed.append(&mut followed);
         self.files.extend(read);
-        for (scene, error) in unreadable {
+        for (path, error) in unreadable {
             match error {
-                Some(error) => self.unreadable.insert(scene, error),
-                None => self.unreadable.remove(&scene),
+                Some(error) => self.unreadable.insert(path, error),
+                None => self.unreadable.remove(&path),
             };
         }
         self.read.append(&mut stamps);
@@ -145,8 +160,8 @@ pub fn files_to_watch(
 /// What a check of the files that changed looks at, gathered from the
 /// document on the UI thread.
 pub struct Check {
-    /// The scenes whose origin file changed.
-    origins: Vec<(SceneId, Watched)>,
+    /// The origin files of scenes that changed.
+    origins: Vec<Watched>,
     /// Every asset: whether its file is there is checked each time, a stat
     /// apiece.
     assets: Vec<WatchedAsset>,
@@ -201,17 +216,15 @@ pub fn gather(
     read: &[(PathBuf, SystemTime)],
     changed: &BTreeSet<PathBuf>,
 ) -> Check {
-    let watched_origins = document
+    let origin_files: BTreeSet<&Path> = document
         .copies_and_tables()
-        .filter_map(|(id, scene)| {
-            let path = scene.origin()?.file()?;
-            changed.contains(path).then(|| {
-                let watched = Watched {
-                    path: path.to_owned(),
-                    read: origins.read.get(path).copied(),
-                };
-                (id, watched)
-            })
+        .filter_map(|(_, scene)| scene.origin()?.file())
+        .filter(|path| changed.contains(*path))
+        .collect();
+    let watched_origins = (origin_files.into_iter())
+        .map(|path| Watched {
+            path: path.to_owned(),
+            read: origins.read.get(path).copied(),
         })
         .collect();
     let assets = document
@@ -250,13 +263,13 @@ pub fn gather(
 
 /// What a check found.
 pub struct Found {
-    /// What the file of each scene whose file was read holds.
-    read: BTreeMap<SceneId, FileContent>,
+    /// What each origin file read holds.
+    read: BTreeMap<PathBuf, FileContent>,
     /// The origin files read, by when.
     stamps: BTreeMap<PathBuf, Stamp>,
     /// Why each origin file looked at could not be read, `None` when it
     /// could, or is gone.
-    unreadable: BTreeMap<SceneId, Option<Error>>,
+    unreadable: BTreeMap<PathBuf, Option<Error>>,
     /// The assets whose file is nowhere.
     missing: BTreeSet<AssetId>,
     /// The stored assets whose file is gone, which can be copied in - or for
@@ -289,10 +302,10 @@ fn check(check: Check) -> Found {
         followed: BTreeMap::new(),
         files_changed: Vec::new(),
     };
-    for (scene, watched) in check.origins {
+    for watched in check.origins {
         let Some(now) = stamp(&watched.path) else {
-            // Gone: nothing to update to; the scene keeps working.
-            found.unreadable.insert(scene, None);
+            // Gone: nothing to update to; the scenes keep working.
+            found.unreadable.insert(watched.path, None);
             continue;
         };
         if watched.read == Some(now) {
@@ -301,13 +314,13 @@ fn check(check: Check) -> Found {
         let outcome = read(&watched);
         found
             .unreadable
-            .insert(scene, outcome.as_ref().err().cloned());
+            .insert(watched.path.clone(), outcome.as_ref().err().cloned());
         // Gone, or mid-save, say: read again on the next change.
         let Ok(Some(content)) = outcome else {
             continue;
         };
-        found.stamps.insert(watched.path, now);
-        found.read.insert(scene, content);
+        found.stamps.insert(watched.path.clone(), now);
+        found.read.insert(watched.path, content);
     }
     for Followed {
         path,

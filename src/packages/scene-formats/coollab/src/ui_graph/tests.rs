@@ -2297,7 +2297,7 @@ fn main(p: vec2f) -> f32 {
         let mut scenes = brick_scenes();
         let defaults = BTreeMap::from([(SlotId::new("shape").unwrap(), default)]);
         scenes.insert_keeping_compiles(
-            brick_scene(OUTLINE_ID, "Outline", OUTLINE).with_default_functions(defaults),
+            brick_scene(OUTLINE_ID, "Outline", OUTLINE).resolving_defaults_to(defaults),
         );
         scenes
     }

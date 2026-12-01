@@ -2,7 +2,9 @@ use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
-use crate::wgsl_composer::{NoModules, SharedModuleResolver, WgslComposer};
+use crate::wgsl_composer::{
+    FunctionSignature, NoModules, PartFunction, PartNames, SharedModuleResolver, WgslComposer,
+};
 use slots::{Encoding, Form, LeafType, SlotId, ValueType};
 use utils::{
     Error, Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error,
@@ -95,9 +97,9 @@ impl ValueFunctionType {
 
 impl HirValueFunction {
     /// `wgsl` defines `fn <function>`, computing `computed_type`, calls each of `inputs` by its id,
-    /// and imports from the modules `modules` resolves. Errs on two inputs of one id, and on code
-    /// that does not compile or declares no `fn <function>` of `computed_type`'s parameters and
-    /// result, naming its line in `wgsl`.
+    /// and imports from the modules `modules` resolves. Errs on two inputs of one id; its code is
+    /// verified only when it is composed into a shader, or by [`Self::verify`]: a naga parse with
+    /// its modules, never for the UI thread to wait on.
     pub fn new(
         wgsl: &str,
         function: &str,
@@ -116,7 +118,6 @@ impl HirValueFunction {
                 reads,
             })
             .collect::<Vec<_>>();
-        verify_function(wgsl, function, &computed_type, &inputs, &modules)?;
         Ok(Self {
             label: None,
             wgsl: wgsl.to_owned(),
@@ -125,6 +126,49 @@ impl HirValueFunction {
             modules,
             inputs,
         })
+    }
+
+    /// Errs on code that does not compile, each input bound to a stub of its type, or declares no
+    /// `fn <function>` of its computed type's parameters and result, naming its line in its WGSL.
+    pub fn verify(&self) -> Result<()> {
+        let mut composer = WgslComposer::new("")?;
+        let stubs = (self.inputs.iter())
+            .map(|input| {
+                let zero = format!("{}()", wgsl_type_of(&input.reads.encoding)?);
+                let stub = input.reads.wgsl_function_returning("stub", &zero)?;
+                let stub = composer
+                    .add_part(&stub, &[], &NoModules)?
+                    .function("stub")?;
+                Ok((input.pin.name.as_str(), stub))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let part = composer
+            .add_part(&self.wgsl, &stubs, &self.modules)
+            .context("checking the ValueFunction")?;
+        self.verify_signature(&composer, &part)?;
+        Ok(())
+    }
+
+    /// The function computing it in `part`, its code as `composer` composed it, verified to take
+    /// one argument of each parameter of its computed type, in order, and to return a value of its
+    /// encoding; errs naming its line in its WGSL.
+    pub(crate) fn verify_signature(
+        &self,
+        composer: &WgslComposer,
+        part: &PartNames,
+    ) -> Result<PartFunction> {
+        let function = self.function.as_str();
+        let found = part.find_function(function).ok_or_else(|| {
+            user_error!("the code declares no `fn {function}`").fix(format!(
+                "declare the function it computes as `fn {function}`"
+            ))
+        })?;
+        verify_signature(
+            composer.signature(found, &self.wgsl),
+            function,
+            &self.computed_type,
+        )?;
+        Ok(found)
     }
 
     pub fn wgsl(&self) -> &str {
@@ -151,36 +195,13 @@ impl HirValueFunction {
     }
 }
 
-/// Composes `wgsl` as a shader composing it does, each input bound to a stub of its type, and
-/// verifies its `fn <function>` takes one argument of each parameter of `computed_type`, in order,
-/// and returns a value of its encoding.
-fn verify_function(
-    wgsl: &str,
+/// Verifies `signature`, of `fn <function>`, takes one argument of each parameter of
+/// `computed_type`, in order, and returns a value of its encoding.
+fn verify_signature(
+    signature: FunctionSignature,
     function: &str,
     computed_type: &ValueFunctionType,
-    inputs: &[ValueFunctionInput],
-    modules: &SharedModuleResolver,
 ) -> Result<()> {
-    let mut composer = WgslComposer::new("")?;
-    let stubs = (inputs.iter())
-        .map(|input| {
-            let zero = format!("{}()", wgsl_type_of(&input.reads.encoding)?);
-            let stub = input.reads.wgsl_function_returning("stub", &zero)?;
-            let stub = composer
-                .add_part(&stub, &[], &NoModules)?
-                .function("stub")?;
-            Ok((input.pin.name.as_str(), stub))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let part = composer
-        .add_part(wgsl, &stubs, modules)
-        .context("checking the ValueFunction")?;
-    let found = part.find_function(function).ok_or_else(|| {
-        user_error!("the code declares no `fn {function}`").fix(format!(
-            "declare the function it computes as `fn {function}`"
-        ))
-    })?;
-    let signature = composer.signature(found, wgsl);
     let on_its_line = |error: Error| match signature.line {
         Some(line) => error.context(format!("line {line}: in `fn {function}`")),
         None => error.context(format!("in `fn {function}`")),

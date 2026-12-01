@@ -80,7 +80,7 @@ fn scenes() -> Result<Scenes> {
             SceneHashes::of_whole_source(utils::stable_hash(&source.text)),
             source.with_modules(SharedModuleResolver::none()),
         );
-        scenes.insert_keeping_compiles(scene.with_default_functions(defaults));
+        scenes.insert_keeping_compiles(scene.resolving_defaults_to(defaults));
     }
     Ok(scenes)
 }

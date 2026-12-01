@@ -8,7 +8,9 @@
 
 use compiler::hir_graph::HirGraph;
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver};
-use coollab_formats::{BrickText, BuiltInSource, EntryKind, ModuleText, ParticleRuleText};
+use coollab_formats::{
+    BrickSource, BrickText, BuiltInSource, EntryKind, ModuleText, ParticleRuleText,
+};
 use image_file::ImageSource;
 use isf::IsfSource;
 use scene_format::{
@@ -193,20 +195,27 @@ impl CopySource<FileOnDisk> {
     }
 }
 
-/// A scene's source as its holder loads it: its files located, and what a Brick's imports resolve
-/// through - a library its packages, a project the copies of the modules its copy stores.
+/// A scene's source as its holder loads it: its files located, a Brick paired with what its
+/// imports resolve through - a library its packages, a project the copies of the modules its copy
+/// stores.
 #[derive(Debug, Clone)]
-pub struct LoadableScene {
-    pub source: SceneCopySource<FileOnDisk>,
-    pub modules: SharedModuleResolver,
+pub enum LoadableScene {
+    Isf(IsfSource<FileOnDisk>),
+    Image(ImageSource<FileOnDisk>),
+    Table(TableSource<FileOnDisk>),
+    Brick(BrickSource),
+    BuiltIn(BuiltInSource),
 }
 
 impl SceneCopySource<FileOnDisk> {
     /// It loaded with a Brick's imports resolved through `modules`, its holder's.
     pub fn with_modules(self, modules: SharedModuleResolver) -> LoadableScene {
-        LoadableScene {
-            source: self,
-            modules,
+        match self {
+            SceneCopySource::Isf(isf) => LoadableScene::Isf(isf),
+            SceneCopySource::Image(image) => LoadableScene::Image(image),
+            SceneCopySource::Table(table) => LoadableScene::Table(table),
+            SceneCopySource::Brick(brick) => LoadableScene::Brick(brick.with_modules(modules)),
+            SceneCopySource::BuiltIn(built_in) => LoadableScene::BuiltIn(built_in),
         }
     }
 
@@ -386,16 +395,22 @@ fn read_scene(
 
 impl SceneFormat for LoadableScene {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        self.source.interface_with(&self.modules)
+        match self {
+            LoadableScene::Isf(isf) => isf.interface(),
+            LoadableScene::Image(image) => image.interface(),
+            LoadableScene::Table(table) => table.interface(),
+            LoadableScene::Brick(brick) => brick.interface(),
+            LoadableScene::BuiltIn(built_in) => built_in.interface(),
+        }
     }
 
     fn load(&self, scene_name: &str) -> Result<Loaded> {
-        match &self.source {
-            SceneCopySource::Isf(isf) => isf.load(scene_name),
-            SceneCopySource::Image(image) => image.load(scene_name),
-            SceneCopySource::Table(table) => table.load(scene_name),
-            SceneCopySource::Brick(brick) => brick.load_with(scene_name, &self.modules),
-            SceneCopySource::BuiltIn(built_in) => built_in.load(scene_name),
+        match self {
+            LoadableScene::Isf(isf) => isf.load(scene_name),
+            LoadableScene::Image(image) => image.load(scene_name),
+            LoadableScene::Table(table) => table.load(scene_name),
+            LoadableScene::Brick(brick) => brick.load(scene_name),
+            LoadableScene::BuiltIn(built_in) => built_in.load(scene_name),
         }
     }
 
@@ -405,17 +420,12 @@ impl SceneFormat for LoadableScene {
         bound: &BoundSlots,
         task: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
-        match &self.source {
-            SceneCopySource::Isf(isf) => isf.build_graph(scene_name, bound, task).await,
-            SceneCopySource::Image(image) => image.build_graph(scene_name, bound, task).await,
-            SceneCopySource::Table(table) => table.build_graph(scene_name, bound, task).await,
-            SceneCopySource::Brick(brick) => {
-                let brick = brick.clone().with_modules(self.modules.clone());
-                brick.build_graph(scene_name, bound, task).await
-            }
-            SceneCopySource::BuiltIn(built_in) => {
-                built_in.build_graph(scene_name, bound, task).await
-            }
+        match self {
+            LoadableScene::Isf(isf) => isf.build_graph(scene_name, bound, task).await,
+            LoadableScene::Image(image) => image.build_graph(scene_name, bound, task).await,
+            LoadableScene::Table(table) => table.build_graph(scene_name, bound, task).await,
+            LoadableScene::Brick(brick) => brick.build_graph(scene_name, bound, task).await,
+            LoadableScene::BuiltIn(built_in) => built_in.build_graph(scene_name, bound, task).await,
         }
     }
 }
