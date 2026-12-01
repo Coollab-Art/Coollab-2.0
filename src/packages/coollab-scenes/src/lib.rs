@@ -47,8 +47,8 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 ///
 /// Nothing shadows anything: a user's entry at the place of a shipped one is
 /// listed beside it, and the menus tell the two apart where their names
-/// collide. Where the menus show an entry is derived from its pins and its
-/// metadata, never from its folder.
+/// collide (`311-Packages and Namesakes.md`). Where the menus show an entry is
+/// derived from its pins and its metadata, never from its folder.
 #[derive(Debug, Clone)]
 pub struct SceneLibrary {
     /// Sorted by place ([`LibraryEntryId::place`]), then by library.
@@ -235,7 +235,7 @@ impl LibraryEntry {
     /// What tells a version of it from another: its source's
     /// [`CopySource::version_hash`], combined with the versions of the
     /// modules it imports, theirs included, so an edit to one of them is a
-    /// new version of every entry importing it.
+    /// new version of every entry importing it (`312-Project Copy Dependencies.md`).
     pub fn version_hash(&self) -> u64 {
         self.version_hash
     }
@@ -709,6 +709,7 @@ impl SceneLibrary {
     /// user's entry builds on, never the other way round. `None` when none is there; a user error
     /// naming both files when two of different extensions are in one library
     /// (`Shapes/Disk.clbbrick` and `Shapes/Disk.fs`), which a library path cannot tell apart.
+    /// See `311-Packages and Namesakes.md`.
     pub fn find_by_library_path(
         &self,
         path: &str,

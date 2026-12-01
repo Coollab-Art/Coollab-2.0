@@ -56,7 +56,8 @@ const BOX_FOOTER_HEIGHT: f32 = 22.0;
 const COLLAPSED_ROWS: f32 = 1.5;
 const MAIN_TABS_WIDTH: f32 = 140.0;
 
-/// After the name of an entry of the user's library that another entry's name collides with.
+/// After the name of an entry of the user's library that another entry's name collides with
+/// (`311-Packages and Namesakes.md`).
 const USERS_MARKER: &str = "(yours)";
 
 /// The name of the entry importing image files.

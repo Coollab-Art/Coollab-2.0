@@ -143,7 +143,7 @@ impl BrickText {
 }
 
 /// A Brick as its holder loads it: its text, and what its imports resolve through - a library its
-/// packages, a project the copies of the modules its copy stores.
+/// packages, a project the copies of the modules its copy stores (`310-Module Imports.md`).
 #[derive(Debug, Clone)]
 pub struct BrickSource {
     pub text: BrickText,

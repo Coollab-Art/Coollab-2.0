@@ -3,7 +3,7 @@
 //! inside it, is named by its path there (`Modules/coollab/noise/value.wgsl` is
 //! `coollab::noise::value`). Packages are namespaces: an import names its package in full, so the
 //! libraries share them - a user's Brick imports `coollab::...` as a shipped one does - and two
-//! packages of one name are refused, the shipped one kept.
+//! packages of one name are refused, the shipped one kept. See `311-Packages and Namesakes.md`.
 
 use crate::{Library, LibraryEntry, LibraryEntryId};
 use compiler::{ModulePath, ModuleResolver, ResolvedModule};

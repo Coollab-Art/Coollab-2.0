@@ -80,7 +80,7 @@ pub(super) struct Modules {
 /// A module is the same when its path, its WGSL and what its imports resolve to are: two versions
 /// of one module are two identities, two copies of one version (`user::a` imported by two parts)
 /// one. What its imports resolve to tells apart two copies of one text importing two versions of
-/// another module, as a project may hold.
+/// another module, as a project may hold (`310-Module Imports.md`).
 #[derive(PartialEq, Eq, Hash)]
 struct ModuleIdentity {
     path: ModulePath,

@@ -2,7 +2,7 @@
 //! `import user::shapes::{circle, ring as annulus};`, nested braces included. Each names its
 //! package in full: there is no `package::` or `super::`. naga parses no import, so the reader
 //! removes them, each character but the line breaks replaced by a space: naga's line and column
-//! numbers stay the file's.
+//! numbers stay the file's. See `310-Module Imports.md`.
 
 use super::modules::module_only_import;
 use naga::keywords::wgsl::RESERVED_SET;

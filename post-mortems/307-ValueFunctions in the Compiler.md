@@ -2,7 +2,7 @@
 
 *2026 November 30*
 
-Step 2 of the functions plan: the first code passed between HirNodes. A ValueFunction is WGSL computing a value at a point its consumer passes (`fn main(p: vec2f) -> f32`); its consumer splices it, and every ValueFunction it calls, into its own shader, so WGSL's lack of function pointers is answered by composition. `HirValueFunction` holds one, `HirBake` evaluates one at each pixel of an image of the render size, and the root of a compilation bakes a ValueFunction image it outputs. The composing is `WgslComposer`'s, which now lets a part call earlier parts' functions (`273-WGSL Composer.md`). The toolchain under it was decided first, against naga_oil, the `wesl` crate and Slang (`Composition Toolchain.md`).
+Step 2 of the functions plan: the first code passed between HirNodes. A ValueFunction is WGSL computing a value at a point its consumer passes (`fn main(p: vec2f) -> f32`); its consumer splices it, and every ValueFunction it calls, into its own shader, so WGSL's lack of function pointers is answered by composition. `HirValueFunction` holds one, `HirBake` evaluates one at each pixel of an image of the render size, and the root of a compilation bakes a ValueFunction image it outputs. The composing is `WgslComposer`'s, which now lets a part call earlier parts' functions (`273-WGSL Composer.md`). The toolchain under it was decided first, against naga_oil, the `wesl` crate and Slang (`Composition Toolchain.md`, its findings since in `310-Module Imports.md`).
 
 ## Alternatives considered
 

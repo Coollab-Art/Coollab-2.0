@@ -43,6 +43,9 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- ✨ Modules: put WGSL code shared by several of your nodes in a `.wgsl` file of your library's `Modules/` folder, and import it from them (`import user::shapes::square;`)
+- 💥 An entry of your library no longer hides the one Coollab ships under the same name: both are listed, yours marked "(yours)"
+- ✨ When something a node runs has a newer version, its Update menu updates all the nodes running it or only this one, and can update them automatically from now on
 - 🟦 Disk: a disk, as a shape you can pass on to other nodes, or see drawn white on transparent
 - 🟦 Outline: the outline of a shape, of the thickness you choose; with nothing wired in, it outlines a disk
 - 🟦 Invert Color: turns an image into its negative, keeping its transparency; with nothing wired in, it inverts a checkerboard
