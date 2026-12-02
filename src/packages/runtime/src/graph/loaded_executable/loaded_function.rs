@@ -240,6 +240,9 @@ pub(super) struct FunctionAnalysis {
     /// One that may be is never handed over to its reader: the store may
     /// hold it.
     pub(super) publishes: Vec<bool>,
+    /// The op's outputs are all device objects (`Operation::makes_device_objects`):
+    /// published as soon as they are made, whatever asked for them before.
+    pub(super) makes_device_objects: Vec<bool>,
     /// What feeds each op's input pins, in order (`Operation::inputs`).
     pub(super) input_pins: Vec<Vec<Operand>>,
     /// Each op's distinct operands (`Operation::input_operations`).
@@ -784,6 +787,12 @@ impl FunctionAnalysis {
         for op in lending_chains.iter().flat_map(|chain| &chain.between) {
             between_lent_entry_and_write[op.0] = true;
         }
+        let makes_device_objects: Vec<bool> = function
+            .code
+            .operations
+            .iter()
+            .map(Operation::makes_device_objects)
+            .collect();
         let publishes = publishing_ops(
             function,
             &OpAnalyses {
@@ -794,6 +803,7 @@ impl FunctionAnalysis {
                 moves_every_step: &keys_moving_every_step(function),
                 reachable_by_an_output: &every_output_masks[scope_index(PullScope::Render)].decided,
                 read_while_deciding: &read_while_deciding,
+                makes_device_objects: &makes_device_objects,
                 lends_its_entry: &lends_its_entry,
                 between_lent_entry_and_write: &between_lent_entry_and_write,
             },
@@ -834,6 +844,7 @@ impl FunctionAnalysis {
             is_root,
             output_readers: output_readers(function),
             publishes,
+            makes_device_objects,
             calls_at_load,
             plan_inputs,
             argument_pins,
@@ -918,13 +929,17 @@ struct OpAnalyses<'a> {
     /// What a render may decide: the ops some output depends on.
     reachable_by_an_output: &'a [bool],
     read_while_deciding: &'a [bool],
+    makes_device_objects: &'a [bool],
     lends_its_entry: &'a [bool],
     between_lent_entry_and_write: &'a [bool],
 }
 
 /// `FunctionAnalysis::publishes`: a root's output, a job's - slow to compute
 /// again, and what stands in for the op while its next job runs is found
-/// there - one read while deciding another op, and one a consumer re-reads
+/// there - one read while deciding another op, device objects - few, costly
+/// to make, and shared by whatever makes one alike: a shader by every
+/// pipeline linking it, a pipeline by the next simulation of its graph - and
+/// one a consumer re-reads
 /// while it stays valid, its key moving with fewer leaves than the
 /// consumer's (`leaves_moving_keys`), unless it is in a lending chain
 /// (`LendingChain`). Never a fresh allocation's (`KeyKind::Fresh`), which
@@ -951,6 +966,7 @@ fn publishing_ops(function: &DataFunction, analyses: &OpAnalyses) -> Vec<bool> {
                 && (analyses.is_root[index]
                     || operation.is_job()
                     || analyses.read_while_deciding[index]
+                    || analyses.makes_device_objects[index]
                     || (!analyses.between_lent_entry_and_write[index]
                         && analyses.consumers[index].iter().any(|consumer| {
                             let leaves = analyses.leaves_moving_keys;

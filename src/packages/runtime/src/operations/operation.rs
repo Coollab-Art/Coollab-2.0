@@ -509,6 +509,14 @@ impl Operation {
         for_each_operation!(self, op => op.traits().callee_output)
     }
 
+    /// Its outputs are all device objects (`DataType::is_device_object`), as
+    /// its kind declares them (`Traits::output_types`).
+    pub(crate) fn makes_device_objects(&self) -> bool {
+        let output_types = for_each_operation!(self, op => (op.traits().output_types)());
+        output_types
+            .is_some_and(|types| !types.is_empty() && types.iter().all(DataType::is_device_object))
+    }
+
     /// See `Traits::sink`.
     pub(crate) fn is_sink(&self) -> bool {
         for_each_operation!(self, op => op.traits().sink)

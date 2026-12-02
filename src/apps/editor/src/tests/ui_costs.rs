@@ -86,14 +86,9 @@ fn moving_a_bricks_slider_recompiles_nothing() {
 /// Editing a module recompiles only the shaders it is in: of three Bricks each baked into an image
 /// input of one ISF, the two importing `fixtures::geometry` of the tests app's library - Diamond
 /// through `fixtures::shapes`, Ring of Copies directly - compile again once they follow their
-/// origin; the Disk's shader and the ISF's come from the cache, their text unchanged.
-// TODO(Runtime) 6 compile today, not 2: the store keeps a shader module only through the op its
-// cache frontier is (`publishing_ops`), so (1) the bakes' shared fullscreen vertex shader compiles
-// again with each changed bake's pipeline, and (2) the ISF's pipeline, which depends on its call's
-// arguments, is made in a step and asked for once per executable - its call keeps it - so it is
-// never published, and both its shaders compile again at every recompile of the graph, edit or no.
+/// origin; the Disk's shader, the vertex shader the bakes share and the ISF's come from the cache,
+/// their text unchanged - the store keeps a device object as soon as it is made.
 #[test]
-#[ignore = "a recompile also compiles shaders whose text did not change: see the TODO(Runtime)"]
 fn editing_a_module_recompiles_only_the_shaders_importing_it() {
     let mut editor = TestEditor::new();
     reload_library_file(&mut editor, "three_images.fs", THREE_IMAGES);

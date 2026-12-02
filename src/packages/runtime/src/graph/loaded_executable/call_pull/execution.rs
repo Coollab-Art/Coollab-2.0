@@ -63,7 +63,7 @@ impl CallPull<'_> {
     /// they may be kept and are to be published as they are made: when
     /// asked for before; a placeholder; a job's, slow to make, and what
     /// stands in for the op while its next job runs; one read while
-    /// deciding; or a warm-up's.
+    /// deciding; device objects, which no frame makes again; or a warm-up's.
     pub(super) fn keep_and_publish(
         &mut self,
         op: OpIndex,
@@ -76,6 +76,7 @@ impl CallPull<'_> {
             || matches!(decision.status, OpStatus::Placeholder(_))
             || self.function.function.code.operations[op.0].is_job()
             || self.function.analysis.read_while_deciding[op.0]
+            || self.function.analysis.makes_device_objects[op.0]
             || self.store_access == StoreAccess::WarmUp;
         if let Some(outputs) = self.keep(op, Arc::new(outputs))
             && publishes_when_made

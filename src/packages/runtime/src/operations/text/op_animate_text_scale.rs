@@ -37,6 +37,7 @@ impl OpTraits for OpAnimateTextScale {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
+        output_types: || Some(vec![DtyRichText::data_type()]),
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,

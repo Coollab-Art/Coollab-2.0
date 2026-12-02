@@ -40,7 +40,7 @@ fn uninitialized_image(encoding: Operand) -> Operation {
 /// of one image's encoding, which the stored value `encoding` gives: its
 /// pipeline's target and its attachment both take the join, known only at
 /// runtime.
-fn rendering_into_a_join() -> DataFunctionCode {
+pub(super) fn rendering_into_a_join() -> DataFunctionCode {
     let mut pool = Pool::default();
     let encoding = stored(&mut pool, "encoding", image_encoding_type());
     let red = constant(&mut pool, red());
@@ -139,10 +139,7 @@ fn a_pipeline_whose_target_is_resolved_at_runtime_is_linked_again_only_when_its_
     };
     let (first, _) = counted(&mut runtime, |runtime| step_at(runtime, 4));
     assert_eq!(first.get(Counter::PipelinesLinked), 1);
-    // Asked for again, the pipeline is published from then on: the store
-    // keeps what a later step asks for again.
-    step_at(&mut runtime, 8);
-    let (resized, _) = counted(&mut runtime, |runtime| step_at(runtime, 16));
+    let (resized, _) = counted(&mut runtime, |runtime| step_at(runtime, 8));
     assert_eq!(resized.get(Counter::PipelinesLinked), 0);
 
     set(

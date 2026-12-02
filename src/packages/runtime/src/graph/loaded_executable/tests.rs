@@ -27,6 +27,7 @@ mod call_outputs;
 mod call_steps;
 mod carry_over;
 mod compute;
+mod device_objects;
 mod fixed_rate;
 mod for_each_row;
 mod fork;

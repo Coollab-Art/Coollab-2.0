@@ -91,6 +91,7 @@ impl OpTraits for OpUninitializedBuffer {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
+        output_types: || None,
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,

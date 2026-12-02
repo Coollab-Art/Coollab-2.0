@@ -45,6 +45,7 @@ impl OpTraits for OpFft {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
+        output_types: || Some(vec![DtyBuffer::<DtyNumber>::data_type()]),
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,

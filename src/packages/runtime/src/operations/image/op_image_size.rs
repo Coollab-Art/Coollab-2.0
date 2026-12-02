@@ -19,6 +19,7 @@ impl OpTraits for OpImageSize {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
+        output_types: || Some(vec![DtyImageSize::data_type()]),
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,

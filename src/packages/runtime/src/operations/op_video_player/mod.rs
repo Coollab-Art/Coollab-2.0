@@ -52,6 +52,7 @@ impl OpTraits for OpVideoPlayer {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
+        output_types: || Some(vec![DtyColorImage::data_type()]),
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,

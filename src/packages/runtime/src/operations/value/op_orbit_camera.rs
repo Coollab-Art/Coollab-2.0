@@ -61,6 +61,13 @@ impl OpTraits for OpOrbitCamera {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
+        output_types: || {
+            Some(vec![
+                DtyMatrix4::data_type(),
+                DtyPosition3D::data_type(),
+                DtyMatrix4::data_type(),
+            ])
+        },
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,
