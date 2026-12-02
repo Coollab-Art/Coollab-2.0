@@ -10,11 +10,11 @@ Tip: with Gravity, balls bouncing on a floor.
 ```json5
 {
     inputs: [
-        {id: "center", label: "Center", type: {kind: "Vector"}, default: [0, 0]},
+        {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
         // TODO(Particles) as big as the image whatever its aspect, once a default can read the
         // render size.
-        {id: "size", label: "Size", type: {kind: "Vector"}, default: [3.56, 2, 2]},
-        {id: "bounciness", label: "Bounciness", type: {kind: "Normalized"}, default: 0.8},
+        {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2]},
+        {id: "bounciness", label: "Bounciness", type: {value_type: "Normalized"}, default: 0.8},
     ],
     hard: true,
 }

@@ -25,11 +25,11 @@ A disk: a shape, drawn white on transparent wherever an image is read.
 ```json5
 {
     inputs: [
-        {id: "center", type: {kind: "Position2D"}, default: [0, 0]},
-        {id: "radius", type: {kind: "Length"}, default: 0.5},
+        {id: "center", type: {value_type: "Position2D"}, default: [0, 0]},
+        {id: "radius", type: {value_type: "Length"}, default: 0.5},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
     categories: ["Shapes"],
     keywords: ["circle", "dot"],
 }
@@ -61,7 +61,7 @@ Each input is an object:
 | Key           | What it is                                                                                                                                             |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`          | Its name in the code, in snake_case: `radius`. Required.                                                                                               |
-| `type`        | Its type: `{kind: "Length"}`, or a function, `{kind: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}`. Required.                |
+| `type`        | Its type: `{value_type: "Length"}`, or a function, `{value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}`. Required.                |
 | `label`       | What the node shows; derived from the id when absent (`radius` shows "Radius").                                                                      |
 | `description` | A tooltip.                                                                                                                                             |
 | `default`     | For a value: its value while nothing is wired and the user set none (`0.5`, `[0, 0]`, `{r: 1, g: 1, b: 1, a: 1}`). For a function input: the library path of the function it places while nothing is wired (see *Default functions*). |
@@ -84,7 +84,7 @@ There is no global to declare: the call is all it takes.
 
 ### Function inputs
 
-An input whose type has `parameters` is a function of them: `{kind: "Color", parameters: [{id: "position", type: "Position2D"}], with_alpha: true}` is an image, a colour at each position. Whatever is wired into it is spliced into this Brick's code: another Brick's output, or a single value (a colour plugged into an image input reads as that colour everywhere).
+An input whose type has `parameters` is a function of them: `{value_type: "Color", parameters: [{id: "position", type: "Position2D"}], with_alpha: true}` is an image, a colour at each position. Whatever is wired into it is spliced into this Brick's code: another Brick's output, or a single value (a colour plugged into an image input reads as that colour everywhere).
 
 ## The main parameter
 
@@ -99,7 +99,7 @@ Each output is declared, since WGSL cannot say what an `f32` stands for (a `Sign
 | Key     | What it is                                                                                                                                       |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`    | The name of the WGSL function computing it. `main` by convention for a single output. Required.                                                 |
-| `type`  | Its type, without `parameters` - the main parameter gives them: `{kind: "SignedDistance"}`, `{kind: "Color", with_alpha: true}`. Required.      |
+| `type`  | Its type, without `parameters` - the main parameter gives them: `{value_type: "SignedDistance"}`, `{value_type: "Color", with_alpha: true}`. Required.      |
 | `label` | What the node shows.                                                                                                                             |
 | `space` | For a colour: the space its code returns it in, `"LinearSrgb"` or `"Srgb"`. Required for one.                                                    |
 | `alpha` | For a colour with alpha (`with_alpha: true` in its type): `"Straight"` or `"Premultiplied"`. Required for one; a colour without alpha is opaque. |
@@ -188,11 +188,11 @@ The outline of a shape: a band centred on its edge.
 ```json5
 {
     inputs: [
-        {id: "shape", type: {kind: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}, default: "Shapes/Disk"},
-        {id: "thickness", type: {kind: "Length"}, default: 0.05},
+        {id: "shape", type: {value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}, default: "Shapes/Disk"},
+        {id: "thickness", type: {value_type: "Length"}, default: 0.05},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
     categories: ["Shapes"],
     keywords: ["stroke", "border", "contour"],
 }
@@ -211,10 +211,10 @@ fn main(p: vec2f) -> f32 {
 ```json5
 {
     inputs: [
-        {id: "image", type: {kind: "Color", parameters: [{id: "position", type: "Position2D"}], with_alpha: true}, space: "Srgb", alpha: "Straight"},
+        {id: "image", type: {value_type: "Color", parameters: [{id: "position", type: "Position2D"}], with_alpha: true}, space: "Srgb", alpha: "Straight"},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "Srgb", alpha: "Straight"}],
+    outputs: [{id: "main", type: {value_type: "Color", with_alpha: true}, space: "Srgb", alpha: "Straight"}],
     categories: ["Color Adjustment"],
     keywords: ["negative"],
 }
@@ -233,7 +233,7 @@ fn main(p: vec2f) -> vec4f {
 ````
 ```json5
 {
-    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: {value_type: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
 }
 ```
 

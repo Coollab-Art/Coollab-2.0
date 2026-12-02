@@ -232,7 +232,11 @@ fn test_output(node: &dyn ErasedHirNode) -> Result<(TestOutput, Vec<String>)> {
         .map(rendered_output_type)
         .collect::<Result<Vec<_>>>()?;
     match (data_types.as_slice(), specs.as_slice()) {
-        ([image], _) if PinType::from(image.clone()).connects_into(&DataType::ANY_IMAGE.into()) => {
+        ([image], _)
+            if PinType::from(image.clone())
+                .connection_into(&DataType::ANY_IMAGE.into())
+                .is_some() =>
+        {
             Ok((TestOutput::Image, Vec::new()))
         }
         // An Event is snapshotted as the word it reads as (`text_of`).

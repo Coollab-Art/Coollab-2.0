@@ -65,7 +65,7 @@ impl HirBake {
 
     /// The bake of a ValueFunction of `function` into the image a pin of `reader` reads, of the
     /// ValueType `baked_value_type` decides: a shape drawn, as a colour. An internal error where
-    /// it is baked into none, which `PinType::connects_into` refuses.
+    /// it is baked into none, which `PinType::connection_into` refuses.
     pub fn read_by(function: &ValueFunctionType, reader: &DataType) -> Result<Self> {
         let value_type = baked_value_type(function, reader).with_internal_context(|| {
             format!(

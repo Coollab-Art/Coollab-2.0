@@ -44,46 +44,47 @@ pub enum PinType {
     ValueFunction(ValueFunctionType),
 }
 
+/// How a producer is wired into a pin it may feed ([`PinType::connection_into`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Connection {
+    /// Read as it is, nothing converted on the wire.
+    AsIs,
+    /// Converted on the way: by an op `insert_conversions` inserts, in the shader composing a
+    /// ValueFunction, or baked into the image the pin reads.
+    Converted,
+}
+
 impl PinType {
-    /// The connection rule: whether a producer of `self` may be wired into a pin of `expected`.
-    /// Data into data as it plugs in, or as the compiler converts it on the wire, the compiler's
-    /// half of `slots::plug` (an `Offer::is_implicit` choice): a single value of a subtype
-    /// (`is_subtype_conversion`), an image of `Radiance` into one reading a `Color`
-    /// (`is_radiance_image_into_color_image`), an integer into a count (`is_integer_into_count`).
-    /// A single value into a ValueFunction likewise, as a single value of its ValueType, which
-    /// its consumer calls as a constant function. A ValueFunction into one it reaches
-    /// (`function_reaches`: a supertype, or a shape drawn as a colour), converted in the shader
-    /// composing them; and into an image, which the graph holding the reader bakes it into
-    /// (`HirGraph::add_node`, [`baked_value_type`]), never into other data.
-    pub fn connects_into(&self, expected: &PinType) -> bool {
+    /// The connection rule: how a producer of `self` may be wired into a pin of `expected`, if
+    /// it may. Data into data as it is (`DataType::connects_as_is`), or as the compiler converts
+    /// it on the wire, the compiler's half of `slots::plug` (an `Offer::is_implicit` choice): a
+    /// single value of a subtype (`is_subtype_conversion`), an image of `Radiance` into one
+    /// reading a `Color` (`is_radiance_image_into_color_image`), an integer into a count
+    /// (`is_integer_into_count`). A single value into a ValueFunction likewise, as a single value
+    /// of its ValueType, which its consumer calls as a constant function. A ValueFunction into
+    /// one of a supertype as it is, into one it reaches drawn (`is_drawn`: a shape as a colour)
+    /// converted in the shader composing them; and into an image, which the
+    /// graph holding the reader bakes it into (`HirGraph::add_node`, [`baked_value_type`]),
+    /// never into other data.
+    pub fn connection_into(&self, expected: &PinType) -> Option<Connection> {
         match (self, expected) {
             (PinType::Data(produced), PinType::Data(expected)) => {
-                data_connects_into(produced, expected)
+                data_connection_into(produced, expected)
             }
             (PinType::Data(produced), PinType::ValueFunction(expected)) => {
-                data_connects_into(produced, &value_called_as(expected))
+                data_connection_into(produced, &value_called_as(expected))
             }
             (PinType::ValueFunction(produced), PinType::ValueFunction(expected)) => {
-                function_reaches(&produced.leaf_type(), &expected.leaf_type())
+                let (produced, expected) = (produced.leaf_type(), expected.leaf_type());
+                if produced.is_subtype_of(&expected) {
+                    Some(Connection::AsIs)
+                } else {
+                    is_drawn(&produced, &expected).then_some(Connection::Converted)
+                }
             }
             (PinType::ValueFunction(produced), PinType::Data(expected)) => {
-                baked_value_type(produced, expected).is_some()
+                baked_value_type(produced, expected).map(|_| Connection::Converted)
             }
-        }
-    }
-
-    /// Whether a producer of `self` feeds a pin of `expected` as it is, with nothing to convert
-    /// on a wire: the part of [`Self::connects_into`] that inserts no conversion.
-    pub fn plugs_into(&self, expected: &PinType) -> bool {
-        match (self, expected) {
-            (PinType::Data(produced), PinType::Data(expected)) => produced.plugs_into(expected),
-            (PinType::Data(produced), PinType::ValueFunction(expected)) => {
-                produced.plugs_into(&value_called_as(expected))
-            }
-            (PinType::ValueFunction(produced), PinType::ValueFunction(expected)) => {
-                produced.leaf_type().is_subtype_of(&expected.leaf_type())
-            }
-            (PinType::ValueFunction(_), PinType::Data(_)) => false,
         }
     }
 
@@ -163,15 +164,9 @@ fn value_called_as(function: &ValueFunctionType) -> DataType {
     )))
 }
 
-/// Whether a ValueFunction computing `produced` is read as one of `expected` by its consumer's
-/// shader: as it is, a subtype, or converted by the step `slots::plug` offers between them
-/// without asking - a shape drawn as a colour (`ValueTypeStep::Drawn`, for a function of a
-/// position only).
-fn function_reaches(produced: &LeafType, expected: &LeafType) -> bool {
-    produced.is_subtype_of(expected) || is_drawn(produced, expected)
-}
-
-/// Whether `produced` reaches `expected` drawn: a shape read as a colour.
+/// Whether `produced` reaches `expected` drawn: a shape read as a colour, the step `slots::plug`
+/// offers between them without asking (`ValueTypeStep::Drawn`, for a function of a position
+/// only).
 fn is_drawn(produced: &LeafType, expected: &LeafType) -> bool {
     let (from, to) = (
         SlotType::Leaf(produced.clone()),
@@ -338,7 +333,7 @@ impl OutputPin<TypedAtConstruction> {
     /// Recover a statically-typed producer from an erased one.
     /// Errs if the data type isn't `T`.
     pub fn try_typed<T: StaticPinKind + WithDataType>(&self) -> Result<OutputPin<T>> {
-        if !self.pin_type().plugs_into(&T::data_type().into()) {
+        if self.pin_type().connection_into(&T::data_type().into()) != Some(Connection::AsIs) {
             return Err(internal_error!(
                 "cannot view a {} producer as {}",
                 self.pin_type(),
@@ -417,7 +412,7 @@ impl<K: PinKind> ConnectInto<TypedAtConstruction> for OutputPin<K> {
 }
 
 /// An image of one ValueType into a pin reading any: infallible, as each ValueType's
-/// image is one (`PinType::connects_into`).
+/// image is one (`PinType::connection_into`).
 macro_rules! connect_image_of_a_kind_into_any {
     ($($marker:ty),*) => { $(
         impl ConnectInto<DtyAnyImage> for OutputPin<$marker> {
@@ -475,7 +470,7 @@ fn connect_checked<K: PinKind>(
     address: OutputPinAddress,
     producer_type: PinType,
 ) -> Result<()> {
-    if !producer_type.connects_into(&pin.pin_type()) {
+    if producer_type.connection_into(&pin.pin_type()).is_none() {
         return Err(user_error!(
             "cannot connect a {} producer to the '{}' pin, which expects {}",
             producer_type,
@@ -487,14 +482,18 @@ fn connect_checked<K: PinKind>(
     Ok(())
 }
 
-/// `PinType::connects_into` for data: as it plugs in (`DataType::plugs_into`: an image of any
+/// `PinType::connection_into` for data: as it is (`DataType::connects_as_is`: an image of any
 /// ValueType but depth into a pin reading any), or through a conversion `insert_conversions`
 /// inserts.
-fn data_connects_into(produced: &DataType, expected: &DataType) -> bool {
-    produced.plugs_into(expected)
-        || is_subtype_conversion(produced, expected)
-        || is_radiance_image_into_color_image(produced, expected)
-        || is_integer_into_count(produced, expected)
+fn data_connection_into(produced: &DataType, expected: &DataType) -> Option<Connection> {
+    if produced.connects_as_is(expected) {
+        Some(Connection::AsIs)
+    } else {
+        (is_subtype_conversion(produced, expected)
+            || is_radiance_image_into_color_image(produced, expected)
+            || is_integer_into_count(produced, expected))
+        .then_some(Connection::Converted)
+    }
 }
 
 /// Whether `produced` is an integer going into a count, which
@@ -518,7 +517,7 @@ fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) 
         && *from.value_type() == ValueType::Radiance
         && *to.value_type() == ValueType::Color
         && LeafType::new(ValueType::Color, from.form().clone(), from.wrappers())
-            .is_ok_and(|shown| DataType::Slot(SlotType::Leaf(shown)).plugs_into(expected))
+            .is_ok_and(|shown| DataType::Slot(SlotType::Leaf(shown)).connects_as_is(expected))
 }
 
 /// The type of what `producer` outputs, which a placement binds a generic
@@ -987,7 +986,7 @@ mod tests {
     /// whatever its encoding, a single value into a ValueFunction of its ValueType - as it is, or
     /// converted from a subtype - and a ValueFunction into data only as an image it is baked into.
     #[test]
-    fn connects_into_takes_data_functions_and_single_values_as_functions() {
+    fn connection_into_takes_data_functions_and_single_values_as_functions() {
         use slots::{AlphaEncoding, Encoding, FloatWidth};
         let number = Encoding::Number(FloatWidth::F32);
         let color = |alpha| Encoding::linear_float_color(alpha);
@@ -995,38 +994,65 @@ mod tests {
             |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });
         let number_image = function(number, Form::IMAGE);
         let data = |data_type: DataType| PinType::Data(data_type);
+        let (as_is, converted) = (Some(Connection::AsIs), Some(Connection::Converted));
 
         // A subtype of `Number`.
         let integer = data(DataType::INTEGER);
 
-        assert!(data(DataType::NUMBER).connects_into(&data(DataType::NUMBER)));
-        assert!(integer.connects_into(&data(DataType::NUMBER)));
-        assert!(!integer.plugs_into(&data(DataType::NUMBER)));
-        assert!(!data(DataType::COLOR_IMAGE).connects_into(&data(DataType::NUMBER)));
+        assert_eq!(
+            data(DataType::NUMBER).connection_into(&data(DataType::NUMBER)),
+            as_is
+        );
+        assert_eq!(integer.connection_into(&data(DataType::NUMBER)), converted);
+        assert_eq!(
+            data(DataType::COLOR_IMAGE).connection_into(&data(DataType::NUMBER)),
+            None
+        );
 
-        assert!(number_image.connects_into(&number_image));
-        assert!(function(number, Form::Value).connects_into(&number_image));
-        assert!(!number_image.connects_into(&function(number, Form::Value)));
-        assert!(
+        assert_eq!(number_image.connection_into(&number_image), as_is);
+        assert_eq!(
+            function(number, Form::Value).connection_into(&number_image),
+            as_is
+        );
+        assert_eq!(
+            number_image.connection_into(&function(number, Form::Value)),
+            None
+        );
+        assert_eq!(
             function(color(AlphaEncoding::Straight), Form::IMAGE)
-                .connects_into(&function(color(AlphaEncoding::Premultiplied), Form::IMAGE))
+                .connection_into(&function(color(AlphaEncoding::Premultiplied), Form::IMAGE)),
+            as_is
         );
-        assert!(
-            !function(color(AlphaEncoding::Premultiplied), Form::IMAGE)
-                .connects_into(&number_image)
+        assert_eq!(
+            function(color(AlphaEncoding::Premultiplied), Form::IMAGE)
+                .connection_into(&number_image),
+            None
         );
 
-        assert!(data(DataType::NUMBER).plugs_into(&number_image));
-        assert!(integer.connects_into(&number_image));
-        assert!(!integer.plugs_into(&number_image));
-        assert!(!data(DataType::NUMBER_BUFFER).connects_into(&number_image));
-        assert!(!data(DataType::NUMBER_IMAGE).connects_into(&number_image));
+        assert_eq!(data(DataType::NUMBER).connection_into(&number_image), as_is);
+        assert_eq!(integer.connection_into(&number_image), converted);
+        assert_eq!(
+            data(DataType::NUMBER_BUFFER).connection_into(&number_image),
+            None
+        );
+        assert_eq!(
+            data(DataType::NUMBER_IMAGE).connection_into(&number_image),
+            None
+        );
 
-        assert!(number_image.connects_into(&data(DataType::NUMBER_IMAGE)));
-        assert!(!number_image.plugs_into(&data(DataType::NUMBER_IMAGE)));
-        assert!(!number_image.connects_into(&data(DataType::NUMBER)));
-        assert!(!number_image.connects_into(&data(DataType::NUMBER_BUFFER)));
-        assert!(!function(number, Form::Value).connects_into(&data(DataType::NUMBER)));
+        assert_eq!(
+            number_image.connection_into(&data(DataType::NUMBER_IMAGE)),
+            converted
+        );
+        assert_eq!(number_image.connection_into(&data(DataType::NUMBER)), None);
+        assert_eq!(
+            number_image.connection_into(&data(DataType::NUMBER_BUFFER)),
+            None
+        );
+        assert_eq!(
+            function(number, Form::Value).connection_into(&data(DataType::NUMBER)),
+            None
+        );
     }
 
     /// A shape reaches a colour drawn, as a function or once baked into an image; a single
@@ -1039,13 +1065,28 @@ mod tests {
         let distance = Encoding::SignedDistance(FloatWidth::F32);
         let color = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
         let shape = function(distance, Form::IMAGE);
+        let converted = Some(Connection::Converted);
 
-        assert!(shape.connects_into(&function(color, Form::IMAGE)));
-        assert!(!shape.plugs_into(&function(color, Form::IMAGE)));
-        assert!(shape.connects_into(&PinType::Data(DataType::COLOR_IMAGE)));
-        assert!(shape.connects_into(&PinType::Data(DataType::ANY_IMAGE)));
-        assert!(!shape.connects_into(&function(Encoding::Number(FloatWidth::F32), Form::IMAGE)));
-        assert!(!function(distance, Form::Value).connects_into(&function(color, Form::Value)));
+        assert_eq!(
+            shape.connection_into(&function(color, Form::IMAGE)),
+            converted
+        );
+        assert_eq!(
+            shape.connection_into(&PinType::Data(DataType::COLOR_IMAGE)),
+            converted
+        );
+        assert_eq!(
+            shape.connection_into(&PinType::Data(DataType::ANY_IMAGE)),
+            converted
+        );
+        assert_eq!(
+            shape.connection_into(&function(Encoding::Number(FloatWidth::F32), Form::IMAGE)),
+            None
+        );
+        assert_eq!(
+            function(distance, Form::Value).connection_into(&function(color, Form::Value)),
+            None
+        );
     }
 
     /// A shape, or any image, is baked into what an image reader takes: drawn as a colour, into
@@ -1123,7 +1164,7 @@ mod tests {
         let image_of =
             |value_type| DataType::Slot(SlotType::Leaf(LeafType::image(value_type).with_alpha()));
         let address = OutputPinAddress::new(NodeIndex(0));
-        let connects_into = |pin_type: DataType, produced: DataType| {
+        let connects = |pin_type: DataType, produced: DataType| {
             InputPin::new_typed("a", pin_type)
                 .connect(OutputPin::new_typed(address, produced))
                 .is_ok()
@@ -1131,39 +1172,30 @@ mod tests {
 
         for value_type in [ValueType::Color, ValueType::Radiance, ValueType::Vector4] {
             assert!(
-                connects_into(DataType::ANY_IMAGE, image_of(value_type)),
+                connects(DataType::ANY_IMAGE, image_of(value_type)),
                 "{value_type:?}"
             );
         }
-        assert!(!connects_into(DataType::ANY_IMAGE, DataType::DEPTH_IMAGE));
-        assert!(!connects_into(
+        assert!(!connects(DataType::ANY_IMAGE, DataType::DEPTH_IMAGE));
+        assert!(!connects(
             DataType::ANY_IMAGE,
             DataType::COLOR_IMAGE.optional()
         ));
-        assert!(connects_into(
-            DataType::COLOR_IMAGE,
-            DataType::RADIANCE_IMAGE
-        ));
-        assert!(!connects_into(
+        assert!(connects(DataType::COLOR_IMAGE, DataType::RADIANCE_IMAGE));
+        assert!(!connects(
             DataType::COLOR_IMAGE,
             image_of(ValueType::Vector4)
         ));
-        assert!(!connects_into(
+        assert!(!connects(
             DataType::COLOR_IMAGE,
             DataType::Slot(SlotType::Leaf(LeafType::single(ValueType::Radiance)))
         ));
-        assert!(connects_into(
-            DataType::RADIANCE_IMAGE,
-            DataType::COLOR_IMAGE
-        ));
-        assert!(!connects_into(
+        assert!(connects(DataType::RADIANCE_IMAGE, DataType::COLOR_IMAGE));
+        assert!(!connects(
             DataType::RADIANCE_IMAGE,
             image_of(ValueType::Vector4)
         ));
-        assert!(!connects_into(
-            DataType::RADIANCE_IMAGE,
-            DataType::ANY_IMAGE
-        ));
+        assert!(!connects(DataType::RADIANCE_IMAGE, DataType::ANY_IMAGE));
     }
 
     /// A static producer erases into a dynamic connect, keeping its data type.

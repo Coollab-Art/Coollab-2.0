@@ -5,8 +5,8 @@ Pulls every particle toward a direction, by the same force whatever its mass: do
 ```json5
 {
     inputs: [
-        {id: "strength", label: "Strength", type: {kind: "Number"}, default: 9.81},
-        {id: "direction", label: "Direction", type: {kind: "Direction"}, default: [0, -1], space: "World"},
+        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 9.81},
+        {id: "direction", label: "Direction", type: {value_type: "Direction"}, default: [0, -1], space: "World"},
     ],
 }
 ```

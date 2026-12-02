@@ -302,7 +302,7 @@ impl Lower for ConvertNode {
         verify_value_type_step(
             &self.input.pin_type().into_data_type()?,
             &self.to,
-            self.conversion.reading.kind.as_ref(),
+            self.conversion.reading.value_type_step.as_ref(),
         )?;
         let operation = OpConvert {
             input: codegen.lower_untyped_pin(&self.input)?,
@@ -796,13 +796,13 @@ impl HirCall {
                     .filter(ValueType::is_color)
             };
             let is_image_of_a_subtype = data_type.is_image()
-                && returned.data_type.plugs_into(data_type)
+                && returned.data_type.connects_as_is(data_type)
                 && is_optional(data_type) == is_optional(&returned.data_type)
                 && !matches!(
                     (color_value_type(data_type), color_value_type(&returned.data_type)),
                     (Some(declared), Some(returned)) if declared != returned
                 );
-            if !data_type.plugs_into(&returned.data_type) && !is_image_of_a_subtype {
+            if !data_type.connects_as_is(&returned.data_type) && !is_image_of_a_subtype {
                 return Err(internal_error!(
                     "the call '{}' outputs {data_type:?} in '{name}', but its function returns {:?} there",
                     self.label,

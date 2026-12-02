@@ -4,7 +4,7 @@ Slows every particle down, the faster it goes the harder.
 
 ```json5
 {
-    inputs: [{id: "amount", label: "Amount", type: {kind: "Number"}, default: 0.5}],
+    inputs: [{id: "amount", label: "Amount", type: {value_type: "Number"}, default: 0.5}],
 }
 ```
 

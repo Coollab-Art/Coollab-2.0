@@ -343,11 +343,11 @@ impl HirGraph {
     /// Plugs each pin of data of `node` wired to a ValueFunction with a bake of it: stored data
     /// is required there - an ISF's image input fed a shape - so the function is evaluated at
     /// each pixel of an image of the render size, read as the pin reads images
-    /// (`HirBake::read_by`: a shape drawn). `PinType::connects_into` lets a ValueFunction into an
+    /// (`HirBake::read_by`: a shape drawn). `PinType::connection_into` lets a ValueFunction into an
     /// image for that. See `308-Called and Inlined Scenes.md`.
     fn bake_functions_read_as_data(&mut self, node: &mut dyn InputPinGroup) {
         for pin in node.input_pins_mut() {
-            // Only an image is baked from a ValueFunction (`PinType::connects_into`).
+            // Only an image is baked from a ValueFunction (`PinType::connection_into`).
             let (Some(from), PinType::Data(read)) = (pin.from(), pin.pin_type()) else {
                 continue;
             };

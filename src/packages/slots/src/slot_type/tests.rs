@@ -371,7 +371,7 @@ fn a_function_type_reads_as_arrows() {
 #[test]
 fn a_leaf_type_read_from_json_is_checked() {
     let image = serde_json::json!({
-        "kind": "Color",
+        "value_type": "Color",
         "parameters": [{"id": "position", "type": "Position2D"}],
         "with_alpha": true,
     });
@@ -379,14 +379,14 @@ fn a_leaf_type_read_from_json_is_checked() {
         serde_json::from_value::<LeafType>(image).unwrap(),
         LeafType::COLOR_IMAGE
     );
-    let infinite_text = serde_json::json!({"kind": "Text", "maybe_infinite": true});
+    let infinite_text = serde_json::json!({"value_type": "Text", "maybe_infinite": true});
     assert!(serde_json::from_value::<LeafType>(infinite_text).is_err());
-    let both = serde_json::json!({"kind": "Color", "parameters": [], "list": true});
+    let both = serde_json::json!({"value_type": "Color", "parameters": [], "list": true});
     assert!(serde_json::from_value::<LeafType>(both).is_err());
-    let no_parameter = serde_json::json!({"kind": "Color", "parameters": []});
+    let no_parameter = serde_json::json!({"value_type": "Color", "parameters": []});
     assert!(serde_json::from_value::<LeafType>(no_parameter).is_err());
     let bad_id = serde_json::json!({
-        "kind": "Color",
+        "value_type": "Color",
         "parameters": [{"id": "Not Snake", "type": "Position2D"}],
     });
     assert!(serde_json::from_value::<LeafType>(bad_id).is_err());

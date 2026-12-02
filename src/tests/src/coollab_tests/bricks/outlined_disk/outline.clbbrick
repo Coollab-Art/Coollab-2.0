@@ -5,11 +5,11 @@ The outline of a shape, as thick as `thickness`, centred on its edge.
 ```json5
 {
     inputs: [
-        {id: "shape", type: {kind: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}},
-        {id: "thickness", type: {kind: "Length"}, default: 0.1},
+        {id: "shape", type: {value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}},
+        {id: "thickness", type: {value_type: "Length"}, default: 0.1},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
 }
 ```
 

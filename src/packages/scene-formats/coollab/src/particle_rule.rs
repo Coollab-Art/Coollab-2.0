@@ -196,7 +196,7 @@ fn inputs_in(declared: &[serde_json::Value], dimension: Dimension) -> Result<Vec
 fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_json::Value> {
     let mut input = input.clone();
     let Some(family) = input
-        .pointer("/type/kind")
+        .pointer("/type/value_type")
         .and_then(serde_json::Value::as_str)
     else {
         return Ok(input);
@@ -205,8 +205,9 @@ fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_
     let Some(value_type) = value_type_in_dimension(&family, dimension)? else {
         return Ok(input);
     };
-    if let Some(slot_kind) = input.pointer_mut("/type/kind") {
-        *slot_kind = serde_json::to_value(value_type).internal_context("naming a ValueType")?;
+    if let Some(declared_value_type) = input.pointer_mut("/type/value_type") {
+        *declared_value_type =
+            serde_json::to_value(value_type).internal_context("naming a ValueType")?;
     }
     // A 3D direction's frame, which a 2D one has not.
     if value_type == ValueType::Direction2D
@@ -314,7 +315,7 @@ Pushes each particle along a direction that turns over time.
 ```json5
 {
     inputs: [
-        {id: "strength", type: {kind: "Number"}, default: 0.5},
+        {id: "strength", type: {value_type: "Number"}, default: 0.5},
     ],
     attributes: [{id: "phase"}],
     categories: ["Motion"],
@@ -359,11 +360,11 @@ fn force(p: ForceIn) -> ForceOut {
 
     /// A ValueType named without its dimension is each dimension's own, its default as long.
     #[test]
-    fn a_dimension_free_kind_follows_the_dimension() {
+    fn a_dimension_free_value_type_follows_the_dimension() {
         let text = WANDER.replace(
-            r#"{id: "strength", type: {kind: "Number"}, default: 0.5},"#,
-            r#"{id: "strength", type: {kind: "Number"}, default: 0.5},
-        {id: "toward", type: {kind: "Direction"}, default: [0, -1], space: "World"},"#,
+            r#"{id: "strength", type: {value_type: "Number"}, default: 0.5},"#,
+            r#"{id: "strength", type: {value_type: "Number"}, default: 0.5},
+        {id: "toward", type: {value_type: "Direction"}, default: [0, -1], space: "World"},"#,
         );
         let rule = reflect_rule(&read_particle_rule(&text).unwrap().source).unwrap();
         let toward = |dimension| rule.inputs(dimension).unwrap()[1].clone();
@@ -392,7 +393,7 @@ fn force(p: ForceIn) -> ForceOut {
 ```json5
 {
     inputs: [
-        {id: "tint", type: {kind: "Color", with_alpha: true}, default: {r: 1, g: 0.5, b: 0, a: 1}, space: "LinearSrgb", alpha: "Straight"},
+        {id: "tint", type: {value_type: "Color", with_alpha: true}, default: {r: 1, g: 0.5, b: 0, a: 1}, space: "LinearSrgb", alpha: "Straight"},
     ],
     attributes: [{id: "color", space: "LinearSrgb", alpha: "Straight"}],
 }
@@ -426,12 +427,12 @@ fn init() -> InitOut { return InitOut(tint()); }
     #[test]
     fn a_direction_declares_its_frame_for_3d() {
         let toward = serde_json::json!(
-            {"id": "toward", "type": {"kind": "Direction"}, "default": [0, -1], "space": "World"}
+            {"id": "toward", "type": {"value_type": "Direction"}, "default": [0, -1], "space": "World"}
         );
         assert!(inputs_in(std::slice::from_ref(&toward), Dimension::Two).is_ok());
         assert!(inputs_in(&[toward], Dimension::Three).is_ok());
         let unframed = serde_json::json!(
-            {"id": "toward", "type": {"kind": "Direction"}, "default": [0, -1]}
+            {"id": "toward", "type": {"value_type": "Direction"}, "default": [0, -1]}
         );
         assert!(inputs_in(&[unframed], Dimension::Three).is_err());
     }
@@ -446,7 +447,7 @@ fn init() -> InitOut { return InitOut(tint()); }
     #[test]
     fn a_shape_input_is_refused() {
         let shape = serde_json::json!({"id": "shape", "type": {
-            "kind": "SignedDistance",
+            "value_type": "SignedDistance",
             "parameters": [{"id": "position", "type": "Position2D"}]
         }});
         assert!(inputs_in(&[shape], Dimension::Two).is_err());
@@ -454,7 +455,7 @@ fn init() -> InitOut { return InitOut(tint()); }
 
     #[test]
     fn a_position_input_is_refused_until_one_holds_a_value() {
-        let center = serde_json::json!({"id": "center", "type": {"kind": "Position"}});
+        let center = serde_json::json!({"id": "center", "type": {"value_type": "Position"}});
         assert!(inputs_in(&[center], Dimension::Two).is_err());
     }
 
@@ -462,7 +463,7 @@ fn init() -> InitOut { return InitOut(tint()); }
     #[test]
     fn a_dimension_free_default_of_another_length_is_refused() {
         let toward = serde_json::json!(
-            {"id": "toward", "type": {"kind": "Direction"}, "default": [0, 0, 0, 1]}
+            {"id": "toward", "type": {"value_type": "Direction"}, "default": [0, 0, 0, 1]}
         );
         assert!(inputs_in(&[toward], Dimension::Two).is_err());
     }

@@ -14,7 +14,7 @@ use utils::{FloatBits, Result, internal_error, user_error};
 pub struct Conversion {
     /// Present when its offer reads one ValueType as another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<WireReading>,
+    pub value_type_step: Option<WireReading>,
     /// How a colour with alpha loses it, where it does: `None` for the way
     /// the input it goes into removes it (`Offer::alpha_removal`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -235,7 +235,7 @@ pub struct ResolvedConversion {
 /// image's conversion applies it per pixel.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct ResolvedReading {
-    pub kind: Option<ValueTypeStep>,
+    pub value_type_step: Option<ValueTypeStep>,
     pub fit: Option<ResolvedDomainFit>,
 }
 
@@ -263,7 +263,7 @@ pub enum ResolvedDomainFit {
 pub struct Offer {
     /// At its default: a subtype's, a narrowing, or a reading the wire may
     /// choose another of.
-    kind: Option<ValueTypeStep>,
+    value_type_step: Option<ValueTypeStep>,
     /// How the input removes alpha, where a colour with alpha goes into
     /// one without: the wire may remove it another way.
     alpha_removal: Option<AlphaRemoval>,
@@ -307,20 +307,20 @@ pub enum Applied {
 impl Offer {
     /// Converting nothing: the two slots are of one type.
     pub const NOTHING: Offer = Offer {
-        kind: None,
+        value_type_step: None,
         alpha_removal: None,
         fit_into: None,
         target: None,
     };
 
     pub(crate) fn new(
-        kind: Option<ValueTypeStep>,
+        value_type_step: Option<ValueTypeStep>,
         alpha_removal: Option<AlphaRemoval>,
         fit_into: Option<Domain>,
         target: (ValueType, ConvertedInto),
     ) -> Self {
         Self {
-            kind,
+            value_type_step,
             alpha_removal,
             fit_into,
             target: Some(target),
@@ -330,7 +330,7 @@ impl Offer {
     /// Each part at its default.
     pub fn default_choice(&self) -> Conversion {
         Conversion {
-            kind: match self.kind {
+            value_type_step: match self.value_type_step {
                 Some(ValueTypeStep::Reading(reading)) => Some(reading),
                 Some(
                     ValueTypeStep::Subtype
@@ -348,7 +348,7 @@ impl Offer {
 
     /// The step converting the ValueType, at its default.
     pub fn value_type_step(&self) -> Option<ValueTypeStep> {
-        self.kind
+        self.value_type_step
     }
 
     /// How the input removes alpha, when the wire loses it.
@@ -363,7 +363,7 @@ impl Offer {
 
     /// Whether there is anything to choose.
     pub fn has_choice(&self) -> bool {
-        matches!(self.kind, Some(ValueTypeStep::Reading(reading)) if reading.has_choice())
+        matches!(self.value_type_step, Some(ValueTypeStep::Reading(reading)) if reading.has_choice())
             || self.alpha_removal.is_some()
             || self.fit_into.is_some()
     }
@@ -372,7 +372,10 @@ impl Offer {
     /// its ValueType reading of the same pair of ValueTypes, its fit suiting the
     /// domain.
     pub fn admits(&self, choice: &Conversion) -> bool {
-        let kind_offered = match (self.default_choice().kind, choice.kind) {
+        let value_type_step_offered = match (
+            self.default_choice().value_type_step,
+            choice.value_type_step,
+        ) {
             (Some(default), Some(chosen)) => {
                 ValueTypeStep::Reading(default).is_same_step_as(&ValueTypeStep::Reading(chosen))
             }
@@ -384,7 +387,9 @@ impl Offer {
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
         };
-        kind_offered && fit_offered && (choice.alpha.is_none() || self.alpha_removal.is_some())
+        value_type_step_offered
+            && fit_offered
+            && (choice.alpha.is_none() || self.alpha_removal.is_some())
     }
 
     /// The conversion a wire storing `stored` applies.
@@ -399,11 +404,11 @@ impl Offer {
     /// `choice`, which it admits, as an op applies it. Errs on a domain
     /// holding no value of the target's ValueType.
     pub fn resolved(&self, choice: &Conversion) -> Result<ResolvedConversion> {
-        let kind = match (self.kind, choice.kind) {
+        let value_type_step = match (self.value_type_step, choice.value_type_step) {
             (Some(ValueTypeStep::Reading(_)), Some(reading)) => {
                 Some(ValueTypeStep::Reading(reading))
             }
-            (kind, _) => kind,
+            (offered, _) => offered,
         };
         let fit = match (choice.domain, &self.fit_into, self.target) {
             (Some(fit), Some(domain), Some((value_type, _))) => {
@@ -416,7 +421,10 @@ impl Offer {
             alpha: self
                 .alpha_removal
                 .map(|removal| choice.alpha.unwrap_or(removal)),
-            reading: ResolvedReading { kind, fit },
+            reading: ResolvedReading {
+                value_type_step,
+                fit,
+            },
         })
     }
 
@@ -431,14 +439,14 @@ impl Offer {
         } else {
             self.alpha_removal.is_none()
         };
-        let kind_is_implicit = match self.kind {
+        let value_type_step_is_implicit = match self.value_type_step {
             None | Some(ValueTypeStep::Subtype | ValueTypeStep::Drawn) => true,
             Some(ValueTypeStep::Reading(reading @ WireReading::RadianceToColor(_))) => {
-                into_image && choice.kind == Some(reading)
+                into_image && choice.value_type_step == Some(reading)
             }
             Some(_) => false,
         };
-        kind_is_implicit && alpha_is_implicit && choice.domain.is_none()
+        value_type_step_is_implicit && alpha_is_implicit && choice.domain.is_none()
     }
 }
 
@@ -460,7 +468,7 @@ impl ResolvedConversion {
         Self {
             alpha: None,
             reading: ResolvedReading {
-                kind: Some(step),
+                value_type_step: Some(step),
                 fit: None,
             },
         }
@@ -473,7 +481,7 @@ impl ResolvedConversion {
 
     /// How it shows `Radiance` as a `Color`, if it does.
     pub fn radiance_to_color(&self) -> Option<RadianceToColor> {
-        match self.reading.kind {
+        match self.reading.value_type_step {
             Some(ValueTypeStep::Reading(WireReading::RadianceToColor(radiance_to_color))) => {
                 Some(radiance_to_color)
             }
@@ -832,12 +840,12 @@ mod tests {
     fn a_stored_choice_falls_back_once_no_longer_offered() {
         let offer = rounding_offer();
         let floor = Conversion {
-            kind: Some(WireReading::NumberToInteger(Rounding::Floor)),
+            value_type_step: Some(WireReading::NumberToInteger(Rounding::Floor)),
             ..Conversion::default()
         };
         assert_eq!(offer.applied(Some(&floor)), Applied::Chosen(floor));
         let remap = Conversion {
-            kind: Some(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs)),
+            value_type_step: Some(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs)),
             ..Conversion::default()
         };
         assert!(offer.applied(Some(&remap)).fell_back());
@@ -899,7 +907,7 @@ mod tests {
     #[test]
     fn a_conversion_reads_back_as_it_was_written() {
         let conversion = Conversion {
-            kind: Some(WireReading::DurationToNumber(TimeUnit::Beats(
+            value_type_step: Some(WireReading::DurationToNumber(TimeUnit::Beats(
                 Tempo::DEFAULT,
             ))),
             alpha: Some(AlphaRemoval::Drop),
@@ -950,7 +958,7 @@ mod tests {
         );
         assert!(clamping.is_implicit(&default));
         let tonemap = Conversion {
-            kind: Some(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
+            value_type_step: Some(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
             ..default
         };
         assert!(!clamping.is_implicit(&tonemap), "the wire's own choice");

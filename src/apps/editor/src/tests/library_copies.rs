@@ -447,7 +447,7 @@ const RING_BRICK: &str = r#"
 {
     inputs: [],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
 }
 ```
 

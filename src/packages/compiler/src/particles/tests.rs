@@ -17,7 +17,7 @@ struct ForceIn { velocity: Vec, phase: f32 }
 struct ForceOut { force: Vec }
 fn force(p: ForceIn) -> ForceOut { return ForceOut(p.velocity * -strength() * sin(p.phase)); }
 ",
-        &[r#"{"id": "strength", "type": {"kind": "Number"}, "default": 0.5}"#],
+        &[r#"{"id": "strength", "type": {"value_type": "Number"}, "default": 0.5}"#],
         &["phase"],
     )
     .unwrap();
@@ -161,9 +161,9 @@ fn an_input_named_like_a_toggle_or_a_word_of_wgsl_is_refused() {
 struct Out { color: vec4<f32> }
 fn init() -> Out { return Out(vec4<f32>()); }
 ";
-    let toggle = r#"{"id": "drive_color", "type": {"kind": "Bool"}}"#;
+    let toggle = r#"{"id": "drive_color", "type": {"value_type": "Bool"}}"#;
     assert!(reflect(wgsl, &[toggle], &[]).is_err());
-    let builtin = r#"{"id": "length", "type": {"kind": "Number"}}"#;
+    let builtin = r#"{"id": "length", "type": {"value_type": "Number"}}"#;
     assert!(reflect(wgsl, &[builtin], &[]).is_err());
 }
 
@@ -210,7 +210,7 @@ struct EvolveOut { age: f32 }
 fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.age + dt()); }
 ";
     assert!(reflect(aging, &[], &[]).is_ok());
-    let named_dt = r#"{"id": "dt", "type": {"kind": "Number"}, "default": 0.5}"#;
+    let named_dt = r#"{"id": "dt", "type": {"value_type": "Number"}, "default": 0.5}"#;
     assert!(reflect(aging, &[named_dt], &[]).is_err());
 }
 
@@ -246,7 +246,7 @@ struct EvolveOut { opacity: f32 }
 fn evolve() -> EvolveOut { return EvolveOut(0.5); }
 ";
     assert!(reflect(fade, &[], &[]).is_ok());
-    let named_random = r#"{"id": "random", "type": {"kind": "Number"}, "default": 0.5}"#;
+    let named_random = r#"{"id": "random", "type": {"value_type": "Number"}, "default": 0.5}"#;
     assert!(reflect(fade, &[named_random], &[]).is_err());
 }
 
@@ -269,7 +269,7 @@ fn evolve() -> EvolveOut { return EvolveOut(0.5); }
             "{own}"
         );
     }
-    let named_helper = r#"{"id": "random_mix", "type": {"kind": "Number"}, "default": 0.5}"#;
+    let named_helper = r#"{"id": "random_mix", "type": {"value_type": "Number"}, "default": 0.5}"#;
     assert!(reflect(evolve, &[named_helper], &[]).is_err());
 }
 
@@ -285,7 +285,7 @@ struct EvolveIn { age: f32 }
 struct EvolveOut { age: f32 }
 fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.age + dt()); }
 ",
-        &[r#"{"id": "speed", "type": {"kind": "Number"}, "default": 1}"#],
+        &[r#"{"id": "speed", "type": {"value_type": "Number"}, "default": 1}"#],
         &[],
     )
     .unwrap();
@@ -315,7 +315,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
     assert_eq!(toggles, vec!["drive_color"]);
 }
 
-const GAIN: &str = r#"{"id": "gain", "type": {"kind": "Number"}, "default": 1.0}"#;
+const GAIN: &str = r#"{"id": "gain", "type": {"value_type": "Number"}, "default": 1.0}"#;
 
 #[test]
 fn a_slot_reaching_a_role_is_used_when_that_role_is_driven() {
@@ -397,7 +397,7 @@ fn init() -> Out { return Out(1.0); }
     assert_eq!(gain_used_when(unread, &[]), None);
 }
 
-const IMAGE: &str = r#"{"id": "image", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}"#;
+const IMAGE: &str = r#"{"id": "image", "type": {"value_type": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}"#;
 
 /// An image is read through `sample_image` and `uv_in_image`, a stage calling either reading it.
 #[test]
@@ -439,14 +439,14 @@ fn evolve() -> Out { return Out(sample_image(vec2<f32>(gain())), 1.0); }
 /// An image's generated functions may not clash with another input's.
 #[test]
 fn an_input_named_like_an_image_function_is_refused() {
-    let clashing = r#"{"id": "sample_image", "type": {"kind": "Number"}, "default": 1.0}"#;
+    let clashing = r#"{"id": "sample_image", "type": {"value_type": "Number"}, "default": 1.0}"#;
     assert!(reflect(OPACITY_INIT, &[IMAGE, clashing], &[]).is_err());
 }
 
 /// An image's id names no function, so it may be a built-in's.
 #[test]
 fn an_image_may_be_named_like_a_built_in() {
-    let named_like_a_built_in = r#"{"id": "dt", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}"#;
+    let named_like_a_built_in = r#"{"id": "dt", "type": {"value_type": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}"#;
     assert!(reflect(OPACITY_INIT, &[named_like_a_built_in], &[]).is_ok());
 }
 
@@ -457,7 +457,7 @@ fn init() -> Out { return Out(1.0); }
 
 const GAIN_AND_STRENGTH: [&str; 2] = [
     GAIN,
-    r#"{"id": "strength", "type": {"kind": "Number"}, "default": 1.0}"#,
+    r#"{"id": "strength", "type": {"value_type": "Number"}, "default": 1.0}"#,
 ];
 
 #[test]
@@ -520,8 +520,7 @@ fn a_hand_written_condition_is_anded_with_the_derived_one() {
 struct Out { color: vec4<f32>, opacity: f32 }
 fn evolve() -> Out { return Out(vec4<f32>(gain()), 1.0); }
 ";
-    let gain =
-        r#"{"id": "gain", "type": {"kind": "Number"}, "used_when": {"IsTrue": "drive_opacity"}}"#;
+    let gain = r#"{"id": "gain", "type": {"value_type": "Number"}, "used_when": {"IsTrue": "drive_opacity"}}"#;
     let rule = reflect(wgsl, &[gain], &[]).unwrap();
     assert_eq!(
         rule.inputs(Dimension::Two).unwrap()[0].contract.used_when,

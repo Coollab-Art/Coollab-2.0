@@ -12,8 +12,8 @@
 // linear light, and what a filtered texel is read with.
 struct TexelParams {
     backdrop: vec4<f32>,
-    // `READ_KIND_AFFINE`'s scale and offset.
-    kind: vec4<f32>,
+    // `READ_VALUE_TYPE_AFFINE`'s scale and offset.
+    value_type_step: vec4<f32>,
     // `FIT_CLAMP`'s bounds, `FIT_WRAP`'s start and period, or `FIT_AFFINE`'s
     // scale and offset.
     fit: vec4<f32>,
@@ -32,7 +32,7 @@ fn after_filtering(texel: vec4<f32>, conversion: u32, params: TexelParams) -> ve
     return converted(texel, conversion >> 16u, params, true);
 }
 
-// `TexelReading`'s steps, in linear straight light: a kind conversion, then a
+// `TexelReading`'s steps, in linear straight light: a ValueType step, then a
 // domain fit. A number is the red channel, written to all three.
 fn apply_reading(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
     var rgb = rgb_in;
@@ -46,8 +46,8 @@ fn apply_reading(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
     if ((steps & READ_AVERAGE) != 0u) {
         rgb = vec3<f32>((rgb.r + rgb.g + rgb.b) / 3.0);
     }
-    if ((steps & READ_KIND_AFFINE) != 0u) {
-        rgb = rgb * params.kind.x + params.kind.y;
+    if ((steps & READ_VALUE_TYPE_AFFINE) != 0u) {
+        rgb = rgb * params.value_type_step.x + params.value_type_step.y;
     }
     if ((steps & READ_ROUND) != 0u) {
         rgb = round(rgb);

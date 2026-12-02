@@ -74,9 +74,9 @@ impl HirConvertImage {
     /// it an image of `output_type` (`convert_image_with`).
     pub(crate) fn with_conversion(conversion: ResolvedConversion, output_type: LeafType) -> Self {
         let radiance = conversion.radiance_to_color();
-        let reading = match conversion.reading.kind {
+        let reading = match conversion.reading.value_type_step {
             Some(ValueTypeStep::Reading(WireReading::RadianceToColor(_))) => ResolvedReading {
-                kind: None,
+                value_type_step: None,
                 ..conversion.reading
             },
             _ => conversion.reading,

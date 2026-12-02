@@ -5,12 +5,12 @@ Throws particles up from a point, a few each step, each in a direction of its ow
 ```json5
 {
     inputs: [
-        {id: "count", label: "Count", type: {kind: "Integer"}, default: 3},
-        {id: "origin", label: "Origin", type: {kind: "Vector2"}, default: [0, -0.8]},
-        {id: "speed", label: "Speed", type: {kind: "Number"}, default: 1.5},
-        {id: "spread", label: "Spread", type: {kind: "Number"}, default: 0.8},
-        {id: "size", label: "Size", type: {kind: "Number"}, default: 0.06},
-        {id: "spraying", label: "Spraying", type: {kind: "Bool"}, default: true},
+        {id: "count", label: "Count", type: {value_type: "Integer"}, default: 3},
+        {id: "origin", label: "Origin", type: {value_type: "Vector2"}, default: [0, -0.8]},
+        {id: "speed", label: "Speed", type: {value_type: "Number"}, default: 1.5},
+        {id: "spread", label: "Spread", type: {value_type: "Number"}, default: 0.8},
+        {id: "size", label: "Size", type: {value_type: "Number"}, default: 0.06},
+        {id: "spraying", label: "Spraying", type: {value_type: "Bool"}, default: true},
     ],
 }
 ```

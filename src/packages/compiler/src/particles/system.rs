@@ -1883,7 +1883,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(
         let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
         let image = graph.add_parameter_dyn("image", DataType::COLOR_IMAGE);
         let declared: Vec<DeclaredInput> = serde_json::from_str(
-            r#"[{"id": "image", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}]"#,
+            r#"[{"id": "image", "type": {"value_type": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}]"#,
         )
         .unwrap();
         let rule = ParticleRuleInstance {
@@ -2882,7 +2882,7 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
         min_rate: Option<FrequencyValue>,
     ) -> ParticleRuleInstance {
         let declared: Vec<DeclaredInput> = serde_json::from_str(&format!(
-            r#"[{{"id": "{input}", "type": {{"kind": "Number"}}, "default": 1.0}}]"#
+            r#"[{{"id": "{input}", "type": {{"value_type": "Number"}}, "default": 1.0}}]"#
         ))
         .unwrap();
         let rule = reflect_rule(&ParticleRuleSource {

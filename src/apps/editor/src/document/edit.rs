@@ -1040,7 +1040,7 @@ mod tests {
         second.import(&[first.export()]).unwrap();
 
         let floor = Conversion {
-            kind: Some(slots::WireReading::NumberToInteger(slots::Rounding::Floor)),
+            value_type_step: Some(slots::WireReading::NumberToInteger(slots::Rounding::Floor)),
             ..Conversion::default()
         };
         let to = input(post, "input_image");

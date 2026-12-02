@@ -207,7 +207,11 @@ fn binding_resource(
     };
     let same_column = column_value_type(data_type).is_some_and(|value_type| value_type.is_color())
         && column_value_type(data_type) == column_value_type(&declared_data_type);
-    if !same_column && !pin_type.connects_into(&PinType::Data(declared_data_type.clone())) {
+    if !same_column
+        && pin_type
+            .connection_into(&PinType::Data(declared_data_type.clone()))
+            .is_none()
+    {
         return Err(internal_error!(
             "kind mismatch: the layout wants {ty:?}, fed by a {declared_data_type} producer, got a {data_type} producer"
         ));

@@ -138,7 +138,7 @@ pub fn entry_id(name: &str) -> LibraryEntryId {
 pub const SPRAY: &str = r#"
 ```json5
 {
-    inputs: [{id: "speed", type: {kind: "Number"}, default: 1.5}],
+    inputs: [{id: "speed", type: {value_type: "Number"}, default: 1.5}],
 }
 ```
 
@@ -155,8 +155,8 @@ pub const SPRAY_SIZED: &str = r#"
 ```json5
 {
     inputs: [
-        {id: "speed", type: {kind: "Number"}, default: 1.5},
-        {id: "size", type: {kind: "Number"}, default: 0.05},
+        {id: "speed", type: {value_type: "Number"}, default: 1.5},
+        {id: "size", type: {value_type: "Number"}, default: 0.05},
     ],
 }
 ```
@@ -173,7 +173,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
 pub const SPRAY_POSITIONED: &str = r#"
 ```json5
 {
-    inputs: [{id: "speed", type: {kind: "Number"}, default: 1.5}],
+    inputs: [{id: "speed", type: {value_type: "Number"}, default: 1.5}],
 }
 ```
 
@@ -208,7 +208,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
 pub const SPHERE: &str = r#"
 ```json5
 {
-    inputs: [{id: "radius", type: {kind: "Number"}, default: 0.5}],
+    inputs: [{id: "radius", type: {value_type: "Number"}, default: 0.5}],
 }
 ```
 
@@ -250,7 +250,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
 pub const GRAVITY: &str = r#"
 ```json5
 {
-    inputs: [{id: "strength", type: {kind: "Number"}, default: 1.0}],
+    inputs: [{id: "strength", type: {value_type: "Number"}, default: 1.0}],
 }
 ```
 
@@ -264,7 +264,7 @@ fn force() -> ForceOut { var down = Vec(); down.y = -strength(); return ForceOut
 pub const SPHERE_FARTHER: &str = r#"
 ```json5
 {
-    inputs: [{id: "radius", type: {kind: "Number"}, default: 0.5}],
+    inputs: [{id: "radius", type: {value_type: "Number"}, default: 0.5}],
 }
 ```
 
@@ -280,9 +280,9 @@ fn init(p: InitIn) -> InitOut { var at = Vec(); at.x = 2.0 * radius(); return In
 pub const DISK_BRICK: &str = r#"
 ```json5
 {
-    inputs: [{id: "radius", type: {kind: "Length"}, default: 0.5}],
+    inputs: [{id: "radius", type: {value_type: "Length"}, default: 0.5}],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
 }
 ```
 
@@ -300,11 +300,11 @@ pub const OUTLINE_BRICK: &str = r#"
 ```json5
 {
     inputs: [
-        {id: "shape", type: {kind: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}},
-        {id: "thickness", type: {kind: "Length"}, default: 0.05},
+        {id: "shape", type: {value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}},
+        {id: "thickness", type: {value_type: "Length"}, default: 0.05},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
 }
 ```
 

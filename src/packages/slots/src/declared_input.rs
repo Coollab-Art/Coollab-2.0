@@ -415,8 +415,8 @@ mod tests {
     fn a_declaration_array_round_trips() {
         let declared = read(
             r#"[
-                {"id": "strength", "label": "Strength", "type": {"kind": "Number"}, "default": 9.81},
-                {"id": "mode", "type": {"kind": "Enum"}, "options": ["calm", "wild"], "default": "wild"}
+                {"id": "strength", "label": "Strength", "type": {"value_type": "Number"}, "default": 9.81},
+                {"id": "mode", "type": {"value_type": "Enum"}, "options": ["calm", "wild"], "default": "wild"}
             ]"#,
         );
         let written = serde_json::to_string(&declared).unwrap();
@@ -427,9 +427,9 @@ mod tests {
     fn a_default_is_read_as_its_kind_holds_it() {
         let declared = read(
             r#"[
-                {"id": "strength", "type": {"kind": "Number"}, "default": 9.81},
-                {"id": "direction", "type": {"kind": "Vector2"}, "default": [0, -1]},
-                {"id": "gain", "type": {"kind": "Number"}}
+                {"id": "strength", "type": {"value_type": "Number"}, "default": 9.81},
+                {"id": "direction", "type": {"value_type": "Vector2"}, "default": [0, -1]},
+                {"id": "gain", "type": {"value_type": "Number"}}
             ]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
@@ -448,8 +448,8 @@ mod tests {
     fn an_enum_defaults_to_its_named_option_or_its_first() {
         let declared = read(
             r#"[
-                {"id": "named", "type": {"kind": "Enum"}, "options": ["calm", "wild"], "default": "wild"},
-                {"id": "first", "type": {"kind": "Enum"}, "options": ["calm", "wild"]}
+                {"id": "named", "type": {"value_type": "Enum"}, "options": ["calm", "wild"], "default": "wild"},
+                {"id": "first", "type": {"value_type": "Enum"}, "options": ["calm", "wild"]}
             ]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
@@ -464,7 +464,7 @@ mod tests {
     #[test]
     fn a_duplicate_id_is_refused() {
         let declared = read(
-            r#"[{"id": "gain", "type": {"kind": "Number"}}, {"id": "gain", "type": {"kind": "Integer"}}]"#,
+            r#"[{"id": "gain", "type": {"value_type": "Number"}}, {"id": "gain", "type": {"value_type": "Integer"}}]"#,
         );
         assert!(declared_input_slots(&declared).is_err());
     }
@@ -472,7 +472,7 @@ mod tests {
     #[test]
     fn an_enum_default_none_of_its_options_is_refused() {
         let declared = read(
-            r#"[{"id": "mode", "type": {"kind": "Enum"}, "options": ["calm", "wild"], "default": "wlid"}]"#,
+            r#"[{"id": "mode", "type": {"value_type": "Enum"}, "options": ["calm", "wild"], "default": "wlid"}]"#,
         );
         assert!(declared_input_slots(&declared).is_err());
     }
@@ -480,7 +480,7 @@ mod tests {
     #[test]
     fn an_enum_listing_an_option_twice_is_refused() {
         let declared = read(
-            r#"[{"id": "mode", "type": {"kind": "Enum"}, "options": ["calm", "wild", "calm"]}]"#,
+            r#"[{"id": "mode", "type": {"value_type": "Enum"}, "options": ["calm", "wild", "calm"]}]"#,
         );
         assert!(declared_input_slots(&declared).is_err());
     }
@@ -488,20 +488,21 @@ mod tests {
     #[test]
     fn an_enum_declaring_its_editing_is_refused() {
         let declared = read(
-            r#"[{"id": "mode", "type": {"kind": "Enum"}, "options": ["calm"], "editing": {"step": 2}}]"#,
+            r#"[{"id": "mode", "type": {"value_type": "Enum"}, "options": ["calm"], "editing": {"step": 2}}]"#,
         );
         assert!(declared_input_slots(&declared).is_err());
     }
 
     #[test]
     fn a_default_of_another_kind_is_refused() {
-        let declared = read(r#"[{"id": "gain", "type": {"kind": "Number"}, "default": "loud"}]"#);
+        let declared =
+            read(r#"[{"id": "gain", "type": {"value_type": "Number"}, "default": "loud"}]"#);
         assert!(declared_input_slots(&declared).is_err());
     }
 
     #[test]
     fn an_unknown_key_is_refused() {
-        let misspelt = r#"[{"id": "gain", "type": {"kind": "Number"}, "defualt": 1}]"#;
+        let misspelt = r#"[{"id": "gain", "type": {"value_type": "Number"}, "defualt": 1}]"#;
         assert!(serde_json::from_str::<Vec<DeclaredInput>>(misspelt).is_err());
     }
 
@@ -509,9 +510,9 @@ mod tests {
     fn an_image_has_straight_alpha_with_alpha_and_none_without() {
         let declared = read(
             r#"[
-                {"id": "picture", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true},
+                {"id": "picture", "type": {"value_type": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true},
                  "space": "LinearSrgb", "alpha": "Straight"},
-                {"id": "opaque", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}, "space": "LinearSrgb"}
+                {"id": "opaque", "type": {"value_type": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}, "space": "LinearSrgb"}
             ]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
@@ -535,9 +536,9 @@ mod tests {
     fn a_value_outside_an_input_s_domain_is_fitted_into_it() {
         let declared = read(
             r#"[
-                {"id": "mix", "type": {"kind": "Number"},
+                {"id": "mix", "type": {"value_type": "Number"},
                  "domain": {"min": {"Inclusive": 0.0}, "max": {"Inclusive": 1.0}}},
-                {"id": "count", "type": {"kind": "Integer"}, "default": 1,
+                {"id": "count", "type": {"value_type": "Integer"}, "default": 1,
                  "domain": {"min": {"Inclusive": 1.0}, "max": "Unbounded"}}
             ]"#,
         );
@@ -567,14 +568,14 @@ mod tests {
         let slots = |json: &str| declared_input_slots(&read(json));
         assert!(
             slots(
-                r#"[{"id": "gain", "type": {"kind": "Number"}, "default": -1.0,
+                r#"[{"id": "gain", "type": {"value_type": "Number"}, "default": -1.0,
                      "domain": {"min": {"Inclusive": 0.0}, "max": "Unbounded"}}]"#
             )
             .is_err()
         );
         assert!(
             slots(
-                r#"[{"id": "count", "type": {"kind": "Integer"}, "default": 0,
+                r#"[{"id": "count", "type": {"value_type": "Integer"}, "default": 0,
                      "domain": {"min": {"Inclusive": 0.2}, "max": {"Inclusive": 0.8}}}]"#
             )
             .is_err(),
@@ -587,26 +588,27 @@ mod tests {
         let identity =
             |json: &str| declared_input_slots(&read(json)).map(|slots| slots[0].identity.clone());
         assert_eq!(
-            identity(r#"[{"id": "gain", "type": {"kind": "Number"}, "identity": 1.0}]"#).unwrap(),
+            identity(r#"[{"id": "gain", "type": {"value_type": "Number"}, "identity": 1.0}]"#)
+                .unwrap(),
             Some(Value::Number(NumberValue(1.0)))
         );
         assert!(
             identity(
-                r#"[{"id": "gain", "type": {"kind": "Number"}, "identity": -1.0,
+                r#"[{"id": "gain", "type": {"value_type": "Number"}, "identity": -1.0,
                      "domain": {"min": {"Inclusive": 0.0}, "max": "Unbounded"}}]"#
             )
             .is_err()
         );
         assert!(
             identity(
-                r#"[{"id": "count", "type": {"kind": "Integer"}, "identity": 0,
+                r#"[{"id": "count", "type": {"value_type": "Integer"}, "identity": 0,
                      "domain": {"min": {"Inclusive": 1.0}, "max": "Unbounded"}}]"#
             )
             .is_err(),
             "an integer's identity is checked too"
         );
         assert_eq!(
-            identity(r#"[{"id": "mode", "type": {"kind": "Enum"}, "options": ["calm", "wild"], "identity": "calm"}]"#)
+            identity(r#"[{"id": "mode", "type": {"value_type": "Enum"}, "options": ["calm", "wild"], "identity": "calm"}]"#)
                 .unwrap()
                 .and_then(|identity| match identity {
                     Value::Enum(option) => option.as_str().map(str::to_owned),
@@ -619,7 +621,7 @@ mod tests {
     #[test]
     fn an_image_with_a_default_is_refused() {
         let declared = read(
-            r#"[{"id": "picture", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}, "space": "Srgb", "default": 1}]"#,
+            r#"[{"id": "picture", "type": {"value_type": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}, "space": "Srgb", "default": 1}]"#,
         );
         assert!(declared_input_slots(&declared).is_err());
     }
@@ -628,7 +630,7 @@ mod tests {
     #[test]
     fn a_shape_is_read_as_a_32_bit_distance() {
         let declared = read(
-            r#"[{"id": "shape", "type": {"kind": "SignedDistance", "parameters": [{"id": "position", "type": "Position2D"}]}}]"#,
+            r#"[{"id": "shape", "type": {"value_type": "SignedDistance", "parameters": [{"id": "position", "type": "Position2D"}]}}]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
         assert_eq!(
@@ -647,7 +649,7 @@ mod tests {
     #[test]
     fn a_colour_is_read_in_its_declared_space_and_alpha() {
         let declared = read(
-            r#"[{"id": "tint", "type": {"kind": "Color", "with_alpha": true}, "space": "LinearSrgb", "alpha": "Premultiplied"}]"#,
+            r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "space": "LinearSrgb", "alpha": "Premultiplied"}]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
         assert_eq!(
@@ -663,10 +665,10 @@ mod tests {
     #[test]
     fn a_colour_or_an_angle_declaring_no_encoding_is_refused() {
         for undeclared in [
-            r#"[{"id": "tint", "type": {"kind": "Color", "with_alpha": true}}]"#,
-            r#"[{"id": "tint", "type": {"kind": "Color", "with_alpha": true}, "space": "Srgb"}]"#,
-            r#"[{"id": "turn", "type": {"kind": "Angle"}}]"#,
-            r#"[{"id": "picture", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}}]"#,
+            r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}}]"#,
+            r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "space": "Srgb"}]"#,
+            r#"[{"id": "turn", "type": {"value_type": "Angle"}}]"#,
+            r#"[{"id": "picture", "type": {"value_type": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}}]"#,
         ] {
             assert!(
                 declared_input_slots(&read(undeclared)).is_err(),
@@ -678,9 +680,9 @@ mod tests {
     #[test]
     fn a_part_its_kind_has_not_is_refused() {
         for misplaced in [
-            r#"[{"id": "gain", "type": {"kind": "Number"}, "unit": "Degrees"}]"#,
-            r#"[{"id": "tint", "type": {"kind": "Color"}, "space": "Srgb", "alpha": "Straight"}]"#,
-            r#"[{"id": "turn", "type": {"kind": "Angle"}, "unit": "Turns", "space": "Srgb"}]"#,
+            r#"[{"id": "gain", "type": {"value_type": "Number"}, "unit": "Degrees"}]"#,
+            r#"[{"id": "tint", "type": {"value_type": "Color"}, "space": "Srgb", "alpha": "Straight"}]"#,
+            r#"[{"id": "turn", "type": {"value_type": "Angle"}, "unit": "Turns", "space": "Srgb"}]"#,
         ] {
             assert!(
                 declared_input_slots(&read(misplaced)).is_err(),
@@ -691,7 +693,8 @@ mod tests {
 
     #[test]
     fn an_angle_is_read_in_its_declared_unit() {
-        let declared = read(r#"[{"id": "turn", "type": {"kind": "Angle"}, "unit": "Degrees"}]"#);
+        let declared =
+            read(r#"[{"id": "turn", "type": {"value_type": "Angle"}, "unit": "Degrees"}]"#);
         assert_eq!(
             accepted(&declared_input_slots(&declared).unwrap()[0]),
             Encoding::Angle {

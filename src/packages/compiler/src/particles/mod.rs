@@ -180,7 +180,7 @@ pub(crate) fn ui_node_path(site: u64, counter: u64) -> UiNodePath {
 /// [`neighbors_within_radius`].
 #[cfg(test)]
 pub(crate) const RADIUS_INPUT: &str =
-    r#"{"id": "radius", "type": {"kind": "Number"}, "default": 0.1}"#;
+    r#"{"id": "radius", "type": {"value_type": "Number"}, "default": 0.1}"#;
 
 /// The inputs of a rule declaring [`RADIUS_INPUT`] alone.
 #[cfg(test)]

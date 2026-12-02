@@ -7,7 +7,7 @@ Colours every newborn particle.
 ```json5
 {
     inputs: [
-        {id: "color", label: "Color", type: {kind: "Color", with_alpha: true}, default: {r: 1, g: 0.6, b: 0.2, a: 1}, space: "LinearSrgb", alpha: "Straight"},
+        {id: "color", label: "Color", type: {value_type: "Color", with_alpha: true}, default: {r: 1, g: 0.6, b: 0.2, a: 1}, space: "LinearSrgb", alpha: "Straight"},
     ],
     // Read and written in linear light, where colours blend as light does.
     attributes: [{id: "color", space: "LinearSrgb", alpha: "Straight"}],

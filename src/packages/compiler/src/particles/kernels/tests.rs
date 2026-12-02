@@ -546,8 +546,8 @@ fn a_kernel_takes_only_what_the_stages_it_calls_need() {
         .collect()
     };
     let declared: Vec<DeclaredInput> = serde_json::from_str(
-        r#"[{"id": "speed", "type": {"kind": "Number"}, "default": 1.0},
-                {"id": "fade", "type": {"kind": "Number"}, "default": 0.5}]"#,
+        r#"[{"id": "speed", "type": {"value_type": "Number"}, "default": 1.0},
+                {"id": "fade", "type": {"value_type": "Number"}, "default": 0.5}]"#,
     )
     .unwrap();
     let born_moving = reflect_rule(&ParticleRuleSource {
@@ -1004,8 +1004,8 @@ fn a_particle_s_source_is_written_whatever_the_other_sources() {
 fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
     let declared: Vec<DeclaredInput> = serde_json::from_str(
             r#"[
-                {"id": "scale2", "type": {"kind": "Number"}, "default": 1.0},
-                {"id": "texture2", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}
+                {"id": "scale2", "type": {"value_type": "Number"}, "default": 1.0},
+                {"id": "texture2", "type": {"value_type": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}
             ]"#,
         )
         .unwrap();
@@ -1065,7 +1065,7 @@ fn evolve(p: EvolveIn) -> EvolveOut {
 /// The rule `wgsl` reading the Number input `input`, its source edited by `edit` first.
 fn rule_with(wgsl: &str, input: &str, edit: impl FnOnce(&mut ParticleRuleSource)) -> ReflectedRule {
     let declared: Vec<DeclaredInput> = serde_json::from_str(&format!(
-        r#"[{{"id": "{input}", "type": {{"kind": "Number"}}, "default": 1.0}}]"#
+        r#"[{{"id": "{input}", "type": {{"value_type": "Number"}}, "default": 1.0}}]"#
     ))
     .unwrap();
     let mut source = ParticleRuleSource {

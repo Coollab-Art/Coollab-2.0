@@ -751,7 +751,7 @@ void main() { gl_FragColor = vec4(1.0); }
 ```json5
 {
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: {value_type: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
 }
 ```
 

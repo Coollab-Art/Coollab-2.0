@@ -11,9 +11,9 @@ Tip: with Init Velocity at Random, an explosion.
 ```json5
 {
     inputs: [
-        {id: "count", label: "Count", type: {kind: "Integer"}, default: 100, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
-        {id: "position", label: "Position", type: {kind: "Vector"}, default: [0, 0]},
-        {id: "burst", label: "Burst", type: {kind: "Event"}},
+        {id: "count", label: "Count", type: {value_type: "Integer"}, default: 100, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "position", label: "Position", type: {value_type: "Vector"}, default: [0, 0]},
+        {id: "burst", label: "Burst", type: {value_type: "Event"}},
     ],
 }
 ```

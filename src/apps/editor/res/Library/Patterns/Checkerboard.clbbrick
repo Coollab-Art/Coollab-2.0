@@ -8,11 +8,11 @@ A checkerboard: squares of a colour alternating with transparent ones.
 ```json5
 {
     inputs: [
-        {id: "size", type: {kind: "Length"}, default: 0.25},
-        {id: "color", type: {kind: "Color", with_alpha: true}, default: {r: 1, g: 1, b: 1, a: 1}, space: "LinearSrgb", alpha: "Premultiplied"},
+        {id: "size", type: {value_type: "Length"}, default: 0.25},
+        {id: "color", type: {value_type: "Color", with_alpha: true}, default: {r: 1, g: 1, b: 1, a: 1}, space: "LinearSrgb", alpha: "Premultiplied"},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: {value_type: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
     categories: ["Patterns"],
     keywords: ["checker", "chessboard"],
 }

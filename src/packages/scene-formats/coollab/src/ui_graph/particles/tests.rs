@@ -30,7 +30,7 @@ const WORDS: SceneId = SceneId::from_raw(13);
 const SPRAY_RULE: &str = r#"
 ```json5
 {
-    inputs: [{id: "speed", type: {kind: "Number"}, default: 1.5}],
+    inputs: [{id: "speed", type: {value_type: "Number"}, default: 1.5}],
     min_rate_hz: 60,
 }
 ```

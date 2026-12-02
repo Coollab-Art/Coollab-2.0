@@ -9,8 +9,8 @@ Tip: with Init Position at Point, an explosion.
 ```json5
 {
     inputs: [
-        {id: "speed", label: "Speed", type: {kind: "Number"}, default: 0.5},
-        {id: "speed_variation", label: "Speed Variation", type: {kind: "Normalized"}, default: 0.5},
+        {id: "speed", label: "Speed", type: {value_type: "Number"}, default: 0.5},
+        {id: "speed_variation", label: "Speed Variation", type: {value_type: "Normalized"}, default: 0.5},
     ],
 }
 ```

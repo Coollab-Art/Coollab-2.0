@@ -8,7 +8,7 @@
 //! every one of its `outputs`, and its `categories` and `keywords`. An output is declared since
 //! WGSL cannot say its ValueType (an `f32`: a `SignedDistance` or a `Number`?) nor its encoding
 //! (a colour's `space` and `alpha`, an angle's `unit`, as `slots::DeclaredEncoding` reads them),
-//! in the shape an input is: `outputs: [{id: "main", type: {kind: "SignedDistance"}}]`, without
+//! in the shape an input is: `outputs: [{id: "main", type: {value_type: "SignedDistance"}}]`, without
 //! the `parameters` the main parameter gives it. Its id names the WGSL function computing it
 //! (`main` by convention, never reserved), which takes the main parameter if there is one and
 //! returns the output: `fn main(p: vec2f) -> f32`, of type `Position2D -> SignedDistance`;
@@ -244,7 +244,7 @@ fn read_unverified_brick(text: &str, modules: &SharedModuleResolver) -> Result<B
         [output] => output,
         [] => {
             return Err(user_error!("the Brick declares no output").fix(
-                r#"declare the one its code computes, in the json5 block: `outputs: [{id: "main", type: {kind: "SignedDistance"}}]`"#,
+                r#"declare the one its code computes, in the json5 block: `outputs: [{id: "main", type: {value_type: "SignedDistance"}}]`"#,
             ));
         }
         outputs => {
@@ -434,10 +434,10 @@ A disk.
 ```json5
 {
     inputs: [
-        {id: "radius", type: {kind: "Number"}, default: 0.5},
+        {id: "radius", type: {value_type: "Number"}, default: 0.5},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
     categories: ["Shapes"],
     keywords: ["circle"],
 }
@@ -453,7 +453,7 @@ fn main(p: vec2f) -> f32 {
     const WHITE: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: {value_type: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
 }
 ```
 
@@ -562,8 +562,8 @@ fn main() -> vec4f {
     #[test]
     fn an_output_declaring_parameters_is_refused() {
         let text = DISK.replace(
-            r#"type: {kind: "SignedDistance"}}"#,
-            r#"type: {kind: "SignedDistance", parameters: [{id: "q", type: "Position2D"}]}}"#,
+            r#"type: {value_type: "SignedDistance"}}"#,
+            r#"type: {value_type: "SignedDistance", parameters: [{id: "q", type: "Position2D"}]}}"#,
         );
         assert!(read_brick(&text, &SharedModuleResolver::none()).is_err());
     }
@@ -590,9 +590,9 @@ fn main() -> vec4f {
     fn a_function_input_keeps_its_default_function() {
         let outline = DISK
             .replace(
-                r#"{id: "radius", type: {kind: "Number"}, default: 0.5},"#,
-                r#"{id: "shape", type: {kind: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}, default: "Shapes/Disk"},
-        {id: "thickness", type: {kind: "Number"}, default: 0.05},"#,
+                r#"{id: "radius", type: {value_type: "Number"}, default: 0.5},"#,
+                r#"{id: "shape", type: {value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}, default: "Shapes/Disk"},
+        {id: "thickness", type: {value_type: "Number"}, default: 0.05},"#,
             )
             .replace("length(p) - radius()", "abs(shape(p)) - thickness()");
         let brick = read_brick(&outline, &SharedModuleResolver::none()).unwrap();
@@ -620,7 +620,7 @@ fn main() -> vec4f {
         let invert = WHITE
             .replace(
                 "outputs:",
-                r#"inputs: [{id: "image", type: {kind: "Color", parameters: [{id: "uv", type: "Position2D"}], with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
+                r#"inputs: [{id: "image", type: {value_type: "Color", parameters: [{id: "uv", type: "Position2D"}], with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
     parameter: {id: "p", type: "Position2D"},
     outputs:"#,
             )

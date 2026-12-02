@@ -6,7 +6,9 @@ use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::HirBake;
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode};
 use crate::ir::{HirConvertImage, IrGraph, codegen, verify_value_functions_stay_in_their_unit};
-use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{
+    Connection, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
+};
 use runtime::operations::prelude::{
     DataType, DtyImageEncoding, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
@@ -189,7 +191,11 @@ impl Rendered {
             PinType::Data(data_type) if holds_an_image_in_a_bundle(data_type) => Err(
                 unsupported_error!("rendering the Bundle output `{name}`, which holds an image"),
             ),
-            PinType::Data(_) if pin_type.connects_into(&DataType::ANY_IMAGE.into()) => {
+            PinType::Data(_)
+                if pin_type
+                    .connection_into(&DataType::ANY_IMAGE.into())
+                    .is_some() =>
+            {
                 Ok(Rendered::Fitted)
             }
             PinType::Data(_) => Ok(Rendered::AsIs),
@@ -299,10 +305,11 @@ pub(crate) fn verify_signature(node: &dyn HirNode, signature: &BodySignature) ->
         .take(parameters.len())
         .map(|pin| pin.pin_type())
         .collect();
-    let parameters_plug = parameters.len() == actual_parameters.len()
-        && (parameters.iter().zip(&actual_parameters))
-            .all(|(produced, expected)| produced.plugs_into(expected));
-    if !parameters_plug {
+    let parameters_connect_as_is = parameters.len() == actual_parameters.len()
+        && (parameters.iter().zip(&actual_parameters)).all(|(produced, expected)| {
+            produced.connection_into(expected) == Some(Connection::AsIs)
+        });
+    if !parameters_connect_as_is {
         return Err(internal_error!(
             "this container needs a body taking {parameters:?}, but the HirNode it holds takes {actual_parameters:?}"
         ));
@@ -321,7 +328,10 @@ pub(crate) fn verify_signature(node: &dyn HirNode, signature: &BodySignature) ->
     let outputs_fit = actual_outputs.len() == outputs.len()
         && actual_outputs.iter().zip(outputs).all(|(produced, read)| {
             read.accepts.is_some()
-                || (produced.pin_type).plugs_into(&PinType::Data(read.data_type.clone()))
+                || produced
+                    .pin_type
+                    .connection_into(&PinType::Data(read.data_type.clone()))
+                    == Some(Connection::AsIs)
         });
     if !outputs_fit {
         let read: Vec<&DataType> = outputs.iter().map(|output| &output.data_type).collect();

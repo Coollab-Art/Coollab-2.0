@@ -1227,7 +1227,7 @@ mod scenes_of_numbers {
         };
         let widened = conversion_into(&previewed, "takes number");
         assert_eq!(
-            widened.conversion.reading.kind,
+            widened.conversion.reading.value_type_step,
             Some(ValueTypeStep::Subtype)
         );
         assert_eq!(widened.to, DataType::NUMBER);
@@ -1255,7 +1255,7 @@ mod scenes_of_numbers {
     fn a_wire_s_choice_is_the_conversion_inserted() {
         let clamped = conversion_into(&number_into_level(None), "takes level");
         assert_eq!(
-            clamped.conversion.reading.kind,
+            clamped.conversion.reading.value_type_step,
             Some(ValueTypeStep::Narrowed)
         );
         assert!(matches!(
@@ -1279,7 +1279,7 @@ mod scenes_of_numbers {
     #[test]
     fn a_stale_choice_falls_back_to_the_default_with_a_warning() {
         let remap = Conversion {
-            kind: Some(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs)),
+            value_type_step: Some(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs)),
             ..Conversion::default()
         };
         let previewed = number_into_level(Some(remap));
@@ -2242,9 +2242,9 @@ mod bricks {
     const DISK: &str = r#"
 ```json5
 {
-    inputs: [{id: "radius", type: {kind: "Number"}, default: 0.5}],
+    inputs: [{id: "radius", type: {value_type: "Number"}, default: 0.5}],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
 }
 ```
 
@@ -2259,11 +2259,11 @@ fn main(p: vec2f) -> f32 {
 ```json5
 {
     inputs: [
-        {id: "shape", type: {kind: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}},
-        {id: "thickness", type: {kind: "Number"}, default: 0.05},
+        {id: "shape", type: {value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}},
+        {id: "thickness", type: {value_type: "Number"}, default: 0.05},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
 }
 ```
 
@@ -2418,7 +2418,7 @@ fn main(p: vec2f) -> f32 {
     const HALF: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: {kind: "Number"}}],
+    outputs: [{id: "main", type: {value_type: "Number"}}],
 }
 ```
 
@@ -2433,7 +2433,7 @@ fn main() -> f32 {
     const WHITE: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: {value_type: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
 }
 ```
 
@@ -2448,9 +2448,9 @@ fn main() -> vec4f {
     const CURVE: &str = r#"
 ```json5
 {
-    inputs: [{id: "curve", type: {kind: "Number", parameters: [{id: "position", type: "Position2D"}]}}],
+    inputs: [{id: "curve", type: {value_type: "Number", parameters: [{id: "position", type: "Position2D"}]}}],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "SignedDistance"}}],
+    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
 }
 ```
 

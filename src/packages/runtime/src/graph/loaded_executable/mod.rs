@@ -254,7 +254,7 @@ impl LoadedExecutable {
                 };
                 let value = arguments(asked).with_context(|| format!("giving {}", what()))?;
                 let given = DataType::of_value(&value);
-                if !given.plugs_into(&parameter.data_type) {
+                if !given.connects_as_is(&parameter.data_type) {
                     return Err(internal_error!(
                         "{} given is a {given}, but the entry function reads a {}",
                         what(),

@@ -9,10 +9,10 @@ Tip: at its default size, a field of particles that never runs out.
 ```json5
 {
     inputs: [
-        {id: "center", label: "Center", type: {kind: "Vector"}, default: [0, 0]},
+        {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
         // TODO(Particles) as big as the image whatever its aspect, once a default can read the
         // render size.
-        {id: "size", label: "Size", type: {kind: "Vector"}, default: [3.56, 2, 2]},
+        {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2]},
     ],
     hard: true,
 }

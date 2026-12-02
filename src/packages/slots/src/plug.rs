@@ -263,12 +263,12 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
     }
 }
 
-/// What plugs only as it is (`SlotType::plugs_as_is`): a Bundle, a column, a
+/// What plugs only as it is (`SlotType::connects_as_is`): a Bundle, a column, a
 /// volume, whose conversion would take one per member or per value.
 // TODO(Slots) a wire into a Bundle whose members need a conversion, member
 // by member.
 fn plug_as_is(from: &SlotType, to: &SlotType) -> Plug {
-    if from.plugs_as_is(to) {
+    if from.connects_as_is(to) {
         Plug::Allowed(Offer::NOTHING)
     } else if from.clone().optional() == to.clone().optional() {
         Plug::Refused(Refusal::Types(vec![QuickFix::HandleAbsence]))

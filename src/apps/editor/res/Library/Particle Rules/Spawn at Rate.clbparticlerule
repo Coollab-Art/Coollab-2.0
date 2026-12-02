@@ -9,7 +9,7 @@ Tip: without an Init rule writing it, every particle starts at the origin, at re
 ```json5
 {
     inputs: [
-        {id: "rate", label: "Rate", type: {kind: "Number"}, default: 60, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "rate", label: "Rate", type: {value_type: "Number"}, default: 60, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
     ],
 }
 ```

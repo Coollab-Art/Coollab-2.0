@@ -291,7 +291,7 @@ impl SlotType {
     // empty when the bits are the same, once the compiler inserts them;
     // until then an image of any ValueType is one RGBA texture, which nothing
     // converts.
-    pub fn plugs_as_is(&self, target: &SlotType) -> bool {
+    pub fn connects_as_is(&self, target: &SlotType) -> bool {
         match (self, target) {
             (produced, expected)
                 if produced.is_image()
@@ -304,7 +304,8 @@ impl SlotType {
                 self.is_optional() == target.is_optional()
                     && self.matched_leaves(target).is_some_and(|leaves| {
                         leaves.into_iter().all(|leaf| {
-                            SlotType::Leaf(leaf.produced).plugs_as_is(&SlotType::Leaf(leaf.wanted))
+                            SlotType::Leaf(leaf.produced)
+                                .connects_as_is(&SlotType::Leaf(leaf.wanted))
                         })
                     })
             }
@@ -741,11 +742,10 @@ impl SlotType {
 
 /// The serialized form, checked by [`LeafType::new`] when read: a single
 /// value by default, a function when it lists `parameters`, a `List` when
-/// `list` is set - an image is `{kind: "Color", parameters: [{id:
+/// `list` is set - an image is `{value_type: "Color", parameters: [{id:
 /// "position", type: "Position2D"}]}`.
 #[derive(Serialize, Deserialize)]
 struct LeafTypeParts {
-    #[serde(rename = "kind")]
     value_type: ValueType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parameters: Option<Vec<Parameter>>,

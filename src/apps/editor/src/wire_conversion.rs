@@ -21,7 +21,7 @@ pub fn short_label(conversion: &Conversion, fit_domain: Option<&Domain>) -> Opti
     if let Some(alpha) = conversion.alpha {
         parts.push(alpha.label().to_owned());
     }
-    if let Some(reading) = &conversion.kind {
+    if let Some(reading) = &conversion.value_type_step {
         parts.push(reading_label(reading));
     }
     if let Some(fit) = conversion.domain {
@@ -149,12 +149,12 @@ mod tests {
     #[test]
     fn a_label_names_each_part_chosen() {
         let rounding = Conversion {
-            kind: Some(WireReading::NumberToInteger(Rounding::Floor)),
+            value_type_step: Some(WireReading::NumberToInteger(Rounding::Floor)),
             ..Conversion::default()
         };
         assert!(short_label(&rounding, None).unwrap().contains("floor"));
         let remap = Conversion {
-            kind: Some(WireReading::NormalizedToNumber(NormalizedToNumber::Remap(
+            value_type_step: Some(WireReading::NormalizedToNumber(NormalizedToNumber::Remap(
                 ValueRange::new(-2.0, -5.0),
             ))),
             ..Conversion::default()

@@ -4,7 +4,7 @@ Kills each particle once it is older than the lifetime.
 
 ```json5
 {
-    inputs: [{id: "lifetime", label: "Lifetime", type: {kind: "Number"}, default: 1}],
+    inputs: [{id: "lifetime", label: "Lifetime", type: {value_type: "Number"}, default: 1}],
 }
 ```
 

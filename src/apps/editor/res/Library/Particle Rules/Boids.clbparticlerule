@@ -14,11 +14,11 @@ Tip: throw the particles first (Init Velocity at Random), and keep the flock in 
 {
     keywords: ["flock", "swarm", "school"],
     inputs: [
-        {id: "radius", label: "Radius", type: {kind: "Number"}, default: 0.2, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
-        {id: "cohesion", label: "Cohesion", type: {kind: "Number"}, default: 1},
-        {id: "alignment", label: "Alignment", type: {kind: "Number"}, default: 2},
-        {id: "separation", label: "Separation", type: {kind: "Number"}, default: 0.02},
-        {id: "speed", label: "Speed", type: {kind: "Number"}, default: 0.5, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "radius", label: "Radius", type: {value_type: "Number"}, default: 0.2, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "cohesion", label: "Cohesion", type: {value_type: "Number"}, default: 1},
+        {id: "alignment", label: "Alignment", type: {value_type: "Number"}, default: 2},
+        {id: "separation", label: "Separation", type: {value_type: "Number"}, default: 0.02},
+        {id: "speed", label: "Speed", type: {value_type: "Number"}, default: 0.5, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
     ],
     needs: [{neighbors: {reach: {radius: "radius"}}}],
 }

@@ -85,7 +85,7 @@ impl TexelConversion {
         // A number read as a grey is a level of linear light, which the
         // reading copies from its first channel into the others.
         let grey_source = Encoding::linear_float_color(AlphaEncoding::Opaque);
-        let from = match reading.kind {
+        let from = match reading.value_type_step {
             Some(PixelValueTypeStep::Grey) => &grey_source,
             Some(
                 PixelValueTypeStep::Luminance
@@ -122,7 +122,7 @@ impl TexelConversion {
         let [red, green, blue] = self.backdrop.in_linear_light();
         TexelParams {
             backdrop: [red, green, blue, 1.],
-            kind: self.reading.kind_params(),
+            value_type_step: self.reading.value_type_step_params(),
             fit: self.reading.fit_params(),
             reading: self.reading.flags(),
             _padding: [0; 3],
@@ -169,7 +169,7 @@ impl TexelConversion {
 /// encoded: a wire's resolved reading (`slots::ResolvedReading`), per pixel.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelReading {
-    pub kind: Option<PixelValueTypeStep>,
+    pub value_type_step: Option<PixelValueTypeStep>,
     pub fit: Option<ResolvedDomainFit>,
 }
 
@@ -190,7 +190,7 @@ const READING_FLAGS: [&str; 10] = [
     "READ_GREY",
     "READ_LUMINANCE",
     "READ_AVERAGE",
-    "READ_KIND_AFFINE",
+    "READ_VALUE_TYPE_AFFINE",
     "READ_ROUND",
     "READ_FLOOR",
     "READ_CEIL",
@@ -204,7 +204,7 @@ impl TexelReading {
     /// ValueType step no image is converted by.
     pub fn new(reading: &ResolvedReading, from: &Encoding) -> Result<Self> {
         Ok(Self {
-            kind: match &reading.kind {
+            value_type_step: match &reading.value_type_step {
                 Some(step) => pixel_value_type_step(step, from)?,
                 None => None,
             },
@@ -213,11 +213,11 @@ impl TexelReading {
     }
 
     fn flags(self) -> u32 {
-        let kind = self.kind.map(|step| match step {
+        let value_type_step = self.value_type_step.map(|step| match step {
             PixelValueTypeStep::Grey => "READ_GREY",
             PixelValueTypeStep::Luminance => "READ_LUMINANCE",
             PixelValueTypeStep::Average => "READ_AVERAGE",
-            PixelValueTypeStep::Remap(_) => "READ_KIND_AFFINE",
+            PixelValueTypeStep::Remap(_) => "READ_VALUE_TYPE_AFFINE",
             PixelValueTypeStep::Round(Rounding::Round) => "READ_ROUND",
             PixelValueTypeStep::Round(Rounding::Floor) => "READ_FLOOR",
             PixelValueTypeStep::Round(Rounding::Ceil) => "READ_CEIL",
@@ -227,16 +227,16 @@ impl TexelReading {
             ResolvedDomainFit::Wrap { .. } => "FIT_WRAP",
             ResolvedDomainFit::Remap(_) => "FIT_AFFINE",
         });
-        [kind, fit]
+        [value_type_step, fit]
             .into_iter()
             .flatten()
             .filter_map(|name| READING_FLAGS.iter().position(|flag| *flag == name))
             .fold(0, |flags, bit| flags | 1 << bit)
     }
 
-    /// `READ_KIND_AFFINE`'s scale and offset.
-    fn kind_params(self) -> [f32; 4] {
-        match self.kind {
+    /// `READ_VALUE_TYPE_AFFINE`'s scale and offset.
+    fn value_type_step_params(self) -> [f32; 4] {
+        match self.value_type_step {
             Some(PixelValueTypeStep::Remap(affine)) => affine_params(affine),
             Some(
                 PixelValueTypeStep::Grey
@@ -280,7 +280,9 @@ fn pixel_value_type_step(
             (!from.value_type().is_color()).then_some(PixelValueTypeStep::Grey)
         }
         ValueTypeStep::ShaderStorage => {
-            return Err(internal_error!("an image is never stored as another kind"));
+            return Err(internal_error!(
+                "an image is never stored as another ValueType"
+            ));
         }
         ValueTypeStep::EnumPosition(_) => {
             return Err(internal_error!("no image holds enums"));
@@ -324,7 +326,7 @@ fn pixel_value_type_step(
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct TexelParams {
     backdrop: [f32; 4],
-    kind: [f32; 4],
+    value_type_step: [f32; 4],
     fit: [f32; 4],
     reading: u32,
     _padding: [u32; 3],
@@ -485,7 +487,7 @@ impl TexelSteps {
                 "converting an image from {from:?} to {to:?}"
             )),
             _ => Err(internal_error!(
-                "an image of {:?} read as {:?}: no conversion turns one kind into another",
+                "an image of {:?} read as {:?}: no conversion turns one ValueType into another",
                 from.value_type(),
                 to.value_type()
             )),
@@ -1038,7 +1040,7 @@ mod tests {
     #[test]
     fn radiance_shown_as_a_color_is_no_reading() {
         let reading = ResolvedReading {
-            kind: Some(ValueTypeStep::Reading(WireReading::RadianceToColor(
+            value_type_step: Some(ValueTypeStep::Reading(WireReading::RadianceToColor(
                 RadianceToColor::Tonemap,
             ))),
             fit: None,

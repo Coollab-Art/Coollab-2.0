@@ -7,7 +7,7 @@ Starts every newborn particle at one point.
 ```json5
 {
     inputs: [
-        {id: "point", label: "Point", type: {kind: "Vector"}, default: [0, 0]},
+        {id: "point", label: "Point", type: {value_type: "Vector"}, default: [0, 0]},
     ],
 }
 ```

@@ -536,7 +536,7 @@ mod tests {
     #[test]
     fn a_colour_input_reaches_its_code_in_its_declared_space() {
         let tint = declared(
-            r#"{"id": "tint", "type": {"kind": "Color", "with_alpha": true}, "default": {"r": 0.5, "g": 0.5, "b": 0.5, "a": 1}, "space": "LinearSrgb", "alpha": "Straight"}"#,
+            r#"{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "default": {"r": 0.5, "g": 0.5, "b": 0.5, "a": 1}, "space": "LinearSrgb", "alpha": "Straight"}"#,
         );
         let stored = parameter_stored_as(&tint).unwrap().unwrap();
         assert_eq!(stored.color_space(), Some(slots::ColorSpace::LinearSrgb));
@@ -548,7 +548,7 @@ mod tests {
     #[test]
     fn an_angle_input_reaches_its_code_in_its_declared_unit() {
         let turn = declared(
-            r#"{"id": "turn", "type": {"kind": "Angle"}, "default": 3.141592653589793, "unit": "Degrees"}"#,
+            r#"{"id": "turn", "type": {"value_type": "Angle"}, "default": 3.141592653589793, "unit": "Degrees"}"#,
         );
         assert_eq!(
             parameter_stored_as(&turn).unwrap(),

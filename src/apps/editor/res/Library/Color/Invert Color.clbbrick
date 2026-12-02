@@ -7,10 +7,10 @@ Turns each colour of an image into its opposite, as a photographic negative: bla
 ```json5
 {
     inputs: [
-        {id: "image", type: {kind: "Color", parameters: [{id: "position", type: "Position2D"}], with_alpha: true}, space: "Srgb", alpha: "Straight"},
+        {id: "image", type: {value_type: "Color", parameters: [{id: "position", type: "Position2D"}], with_alpha: true}, space: "Srgb", alpha: "Straight"},
     ],
     parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "Srgb", alpha: "Straight"}],
+    outputs: [{id: "main", type: {value_type: "Color", with_alpha: true}, space: "Srgb", alpha: "Straight"}],
     categories: ["Color Adjustment"],
     keywords: ["negative"],
 }

@@ -131,7 +131,7 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
         )))
     );
     let above_one = Conversion {
-        kind: Some(WireReading::NumberToBool(TruthThreshold(FloatBits(1.0)))),
+        value_type_step: Some(WireReading::NumberToBool(TruthThreshold(FloatBits(1.0)))),
         ..Conversion::default()
     };
     editor
@@ -157,7 +157,7 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
 
 fn floor() -> Conversion {
     Conversion {
-        kind: Some(WireReading::NumberToInteger(Rounding::Floor)),
+        value_type_step: Some(WireReading::NumberToInteger(Rounding::Floor)),
         ..Conversion::default()
     }
 }
@@ -213,7 +213,7 @@ fn a_conversion_of_other_types_is_refused() {
     let mut editor = TestEditor::new();
     let wire = number_into_integer(&mut editor);
     let tonemap = Conversion {
-        kind: Some(WireReading::RadianceToColor(
+        value_type_step: Some(WireReading::RadianceToColor(
             slots::RadianceToColor::Tonemap,
         )),
         ..Conversion::default()

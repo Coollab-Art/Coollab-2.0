@@ -56,7 +56,7 @@ impl OpConvert {
             None => value.clone(),
         };
         let reading = self.conversion.reading;
-        let converted = match &reading.kind {
+        let converted = match &reading.value_type_step {
             Some(step) => converted_by_step(&without_alpha, step, to_value_type)?,
             None => without_alpha,
         };
@@ -540,7 +540,7 @@ mod tests {
     };
     use strum::IntoEnumIterator;
 
-    fn op(to: DataType, kind: Option<ValueTypeStep>) -> OpConvert {
+    fn op(to: DataType, value_type_step: Option<ValueTypeStep>) -> OpConvert {
         OpConvert {
             input: UntypedInputPin {
                 from: Operand::Parameter(0),
@@ -548,7 +548,10 @@ mod tests {
             to,
             conversion: ResolvedConversion {
                 alpha: None,
-                reading: ResolvedReading { kind, fit: None },
+                reading: ResolvedReading {
+                    value_type_step,
+                    fit: None,
+                },
             },
         }
     }

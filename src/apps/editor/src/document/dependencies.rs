@@ -279,7 +279,7 @@ fn ring(p: vec2f) -> f32 { return abs(length(p) - 0.5) - base(); }";
 {{
     inputs: [],
     parameter: {{id: "p", type: "Position2D"}},
-    outputs: [{{id: "main", type: {{kind: "SignedDistance"}}}}],
+    outputs: [{{id: "main", type: {{value_type: "SignedDistance"}}}}],
 }}
 ```
 

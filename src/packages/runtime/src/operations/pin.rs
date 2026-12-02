@@ -428,13 +428,13 @@ macro_rules! define_pin_data_types {
             }
 
             /// Whether a producer of `self` feeds a pin of `target` with
-            /// nothing to convert (`SlotType::plugs_as_is`): into a pin
+            /// nothing to convert (`SlotType::connects_as_is`): into a pin
             /// reading any image, an image of any ValueType but depth, missing
             /// only where the pin takes a missing one.
-            pub fn plugs_into(&self, target: &DataType) -> bool {
+            pub fn connects_as_is(&self, target: &DataType) -> bool {
                 match (self, target) {
                     (DataType::Slot(produced), DataType::Slot(expected)) => {
-                        produced.plugs_as_is(expected)
+                        produced.connects_as_is(expected)
                     }
                     (DataType::Slot(SlotType::Leaf(produced)), DataType::AnyImage { optional }) => {
                         produced.is_image()
@@ -778,9 +778,9 @@ mod tests {
     }
 
     /// A Table's columns share one length; a Bundle of loose buffers makes
-    /// no such promise, so it does not plug where a Table is asked.
+    /// no such promise, so it does not connect where a Table is asked.
     #[test]
-    fn a_bundle_plugs_where_a_shared_extent_is_asked_only_if_it_shares_one() {
+    fn a_bundle_connects_where_a_shared_extent_is_asked_only_if_it_shares_one() {
         let column = || {
             vec![Member {
                 id: SlotId::new("a").unwrap(),
@@ -790,7 +790,7 @@ mod tests {
         };
         let table = DataType::Slot(slots::Table::new(column(), vec![]).unwrap().slot_type());
         let loose = DataType::Slot(SlotType::bundle(Bundle::new(column(), false).unwrap()));
-        assert!(!loose.plugs_into(&table));
-        assert!(table.plugs_into(&loose));
+        assert!(!loose.connects_as_is(&table));
+        assert!(table.connects_as_is(&loose));
     }
 }

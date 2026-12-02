@@ -847,7 +847,7 @@ void main() { gl_FragColor = vec4(0.0); }
         let mut lib = library();
         let brick = r#"
 ```json5
-{outputs: [{id: "main", type: {kind: "Number"}}]}
+{outputs: [{id: "main", type: {value_type: "Number"}}]}
 ```
 
 ```wgsl
@@ -1086,7 +1086,7 @@ fn main() -> f32 { return 1.0; }
 ```json5
 {{
     parameter: {{id: "p", type: "Position2D"}},
-    outputs: [{{id: "main", type: {{kind: "Color", with_alpha: true}}, space: "LinearSrgb", alpha: "Premultiplied"}}],
+    outputs: [{{id: "main", type: {{value_type: "Color", with_alpha: true}}, space: "LinearSrgb", alpha: "Premultiplied"}}],
 }}
 ```
 
@@ -1285,7 +1285,7 @@ fn main() -> f32 { return 1.0; }
         let folder = root.path();
         let rule = r#"
 ```json5
-{ inputs: [{id: "strength", type: {kind: "Number"}, default: 1}] }
+{ inputs: [{id: "strength", type: {value_type: "Number"}, default: 1}] }
 ```
 
 ```wgsl
