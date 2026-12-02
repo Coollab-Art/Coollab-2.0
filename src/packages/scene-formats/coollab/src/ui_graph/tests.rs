@@ -1279,7 +1279,7 @@ mod scenes_of_numbers {
     #[test]
     fn a_stale_choice_falls_back_to_the_default_with_a_warning() {
         let remap = Conversion {
-            value_type_step: Some(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs)),
+            wire_reading: Some(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs)),
             ..Conversion::default()
         };
         let previewed = number_into_level(Some(remap));

@@ -14,7 +14,7 @@ use utils::{FloatBits, Result, internal_error, user_error};
 pub struct Conversion {
     /// Present when its offer reads one ValueType as another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value_type_step: Option<WireReading>,
+    pub wire_reading: Option<WireReading>,
     /// How a colour with alpha loses it, where it does: `None` for the way
     /// the input it goes into removes it (`Offer::alpha_removal`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -330,7 +330,7 @@ impl Offer {
     /// Each part at its default.
     pub fn default_choice(&self) -> Conversion {
         Conversion {
-            value_type_step: match self.value_type_step {
+            wire_reading: match self.value_type_step {
                 Some(ValueTypeStep::Reading(reading)) => Some(reading),
                 Some(
                     ValueTypeStep::Subtype
@@ -372,10 +372,7 @@ impl Offer {
     /// its ValueType reading of the same pair of ValueTypes, its fit suiting the
     /// domain.
     pub fn admits(&self, choice: &Conversion) -> bool {
-        let value_type_step_offered = match (
-            self.default_choice().value_type_step,
-            choice.value_type_step,
-        ) {
+        let wire_reading_offered = match (self.default_choice().wire_reading, choice.wire_reading) {
             (Some(default), Some(chosen)) => {
                 ValueTypeStep::Reading(default).is_same_step_as(&ValueTypeStep::Reading(chosen))
             }
@@ -387,7 +384,7 @@ impl Offer {
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
         };
-        value_type_step_offered
+        wire_reading_offered
             && fit_offered
             && (choice.alpha.is_none() || self.alpha_removal.is_some())
     }
@@ -404,7 +401,7 @@ impl Offer {
     /// `choice`, which it admits, as an op applies it. Errs on a domain
     /// holding no value of the target's ValueType.
     pub fn resolved(&self, choice: &Conversion) -> Result<ResolvedConversion> {
-        let value_type_step = match (self.value_type_step, choice.value_type_step) {
+        let value_type_step = match (self.value_type_step, choice.wire_reading) {
             (Some(ValueTypeStep::Reading(_)), Some(reading)) => {
                 Some(ValueTypeStep::Reading(reading))
             }
@@ -442,7 +439,7 @@ impl Offer {
         let value_type_step_is_implicit = match self.value_type_step {
             None | Some(ValueTypeStep::Subtype | ValueTypeStep::Drawn) => true,
             Some(ValueTypeStep::Reading(reading @ WireReading::RadianceToColor(_))) => {
-                into_image && choice.value_type_step == Some(reading)
+                into_image && choice.wire_reading == Some(reading)
             }
             Some(_) => false,
         };
@@ -840,12 +837,12 @@ mod tests {
     fn a_stored_choice_falls_back_once_no_longer_offered() {
         let offer = rounding_offer();
         let floor = Conversion {
-            value_type_step: Some(WireReading::NumberToInteger(Rounding::Floor)),
+            wire_reading: Some(WireReading::NumberToInteger(Rounding::Floor)),
             ..Conversion::default()
         };
         assert_eq!(offer.applied(Some(&floor)), Applied::Chosen(floor));
         let remap = Conversion {
-            value_type_step: Some(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs)),
+            wire_reading: Some(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs)),
             ..Conversion::default()
         };
         assert!(offer.applied(Some(&remap)).fell_back());
@@ -907,7 +904,7 @@ mod tests {
     #[test]
     fn a_conversion_reads_back_as_it_was_written() {
         let conversion = Conversion {
-            value_type_step: Some(WireReading::DurationToNumber(TimeUnit::Beats(
+            wire_reading: Some(WireReading::DurationToNumber(TimeUnit::Beats(
                 Tempo::DEFAULT,
             ))),
             alpha: Some(AlphaRemoval::Drop),
@@ -958,7 +955,7 @@ mod tests {
         );
         assert!(clamping.is_implicit(&default));
         let tonemap = Conversion {
-            value_type_step: Some(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
+            wire_reading: Some(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
             ..default
         };
         assert!(!clamping.is_implicit(&tonemap), "the wire's own choice");

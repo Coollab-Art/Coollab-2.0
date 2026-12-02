@@ -64,7 +64,7 @@ pub(super) fn show_wire(
     let mut edited = current;
     let mut released = false;
     ui.push_id(("inspector_wire", wire), |ui| {
-        if let Some(reading) = &mut edited.value_type_step {
+        if let Some(reading) = &mut edited.wire_reading {
             reading_editor(ui, reading, target_range, &mut released);
         }
         if let Some(input_removal) = offer.alpha_removal() {
