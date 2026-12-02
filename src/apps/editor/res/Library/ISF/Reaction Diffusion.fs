@@ -36,20 +36,20 @@
             "MAX": 2.0
         },
         {
-            "NAME":"f",
+            "NAME":"f_input",
             "LABEL": "Feed Rate",
             "TYPE": "float",
-            "DEFAULT": 0.055,
-            "MIN": 0.03,
-            "MAX": 0.075
+            "DEFAULT": 0.5,
+            "MIN": 0.0,
+            "MAX": 1.0
         },
         {
-            "NAME":"k",
+            "NAME":"k_input",
             "LABEL": "Kill Rate",
             "TYPE": "float",
-            "DEFAULT": 0.062,
-            "MIN": 0.06,
-            "MAX": 0.063
+            "DEFAULT": 0.5,
+            "MIN": 0.0,
+            "MAX": 1.0
         }
 
     ],
@@ -151,6 +151,12 @@ varying vec2 righta_coord;
 varying vec2 leftb_coord;
 varying vec2 rightb_coord;
 
+float remap(float t, float mi, float Mi, float mo,float Mo){
+
+    return mo + (t - mi) / (Mi - mi) * (Mo - mo);
+
+}
+
 void main() {
   vec2 coord = gl_FragCoord.xy;
     if(PASSINDEX< 16){  
@@ -167,7 +173,7 @@ void main() {
     vec4 LD = IMG_PIXEL(lastData, leftb_coord);
     vec4 RD = IMG_PIXEL(lastData, rightb_coord);
 
-    //float Da = 1., Db=.5,f=.055, k=.062, 
+    float f=remap(f_input,0.,1.,0.03,0.075), k=remap(k_input,0.,1.,0.06,0.063); 
     float dt =1.;
     float A = prev_color.x;
     float B = prev_color.y;
@@ -185,27 +191,20 @@ void main() {
         color.y*= IMG_PIXEL(mask,coord).r; 
     }
     
-
-
     color.xy= clamp(color.xy,0.,1.);
-
-
 
     if(Restart){
         vec4 input_col = IMG_PIXEL(inputImage,coord);
         if(input_col.a!=0){
             color =vec4(1.,IMG_PIXEL(inputImage,coord).x,1.,1.); 
-         }
-
+        }
         else{
             vec2 uv = isf_FragNormCoord;
             vec2 aspect = vec2(RENDERSIZE.x / RENDERSIZE.y, 1.0);
             uv = (uv - 0.5) * aspect + 0.5;
             float circle = step(0.2,length(fract(uv*10.)-0.5));
             color =vec4(1.,circle,1.,1.); 
-
         }
-
     }
     gl_FragColor = color;
     }

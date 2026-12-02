@@ -33,7 +33,7 @@
         {
             "NAME": "power",
             "LABEL":"Power",
-            "Type": "float",
+            "TYPE": "float",
             "DEFAULT": 3.0,
             "MIN": 2.0,
             "MAX": 8.0
@@ -41,7 +41,6 @@
     ]
 }*/
 
-const int MAX_RADIUS = 20;
 const float PI = 3.1415926535;
 
 float lumi(vec3 col){
