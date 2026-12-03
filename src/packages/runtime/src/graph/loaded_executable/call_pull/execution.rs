@@ -60,10 +60,9 @@ impl CallPull<'_> {
     }
 
     /// Keeps `op`'s outputs for the rest of the pull, and publishes them when
-    /// they may be kept and are to be published as they are made: when
-    /// asked for before; a placeholder; a job's, slow to make, and what
-    /// stands in for the op while its next job runs; one read while
-    /// deciding; device objects, which no frame makes again; or a warm-up's.
+    /// they may be kept and are to be published as they are made: always for
+    /// some ops (`FunctionAnalysis::publishes_when_made`), and in this pull
+    /// when asked for before, a placeholder, or a warm-up's.
     pub(super) fn keep_and_publish(
         &mut self,
         op: OpIndex,
@@ -72,11 +71,9 @@ impl CallPull<'_> {
         shared: &mut SharedContext<'_>,
     ) {
         let decision = &self.ops[op.0];
-        let publishes_when_made = decision.asked_before
+        let publishes_when_made = self.function.analysis.publishes_when_made[op.0]
+            || decision.asked_before
             || matches!(decision.status, OpStatus::Placeholder(_))
-            || self.function.function.code.operations[op.0].is_job()
-            || self.function.analysis.read_while_deciding[op.0]
-            || self.function.analysis.makes_device_objects[op.0]
             || self.store_access == StoreAccess::WarmUp;
         if let Some(outputs) = self.keep(op, Arc::new(outputs))
             && publishes_when_made

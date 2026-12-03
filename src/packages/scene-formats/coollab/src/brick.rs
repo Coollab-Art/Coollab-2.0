@@ -72,7 +72,7 @@ impl FileFormat for BrickText {
     }
 
     /// None: the modules it imports are entries of their own, whose changes read their importers
-    /// again (`coollab_scenes::SceneLibrary::importers_of`).
+    /// again (`coollab_scenes::LibraryModules::importers_of`).
     fn reads() -> Vec<(&'static str, ReadBy)> {
         Vec::new()
     }

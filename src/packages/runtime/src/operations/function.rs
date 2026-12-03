@@ -29,6 +29,10 @@ pub struct DataFunctionCode {
     /// Operands before consumers: an op only reads ops before it, which the
     /// runtime verifies. Indexed by `OpIndex`.
     pub operations: Vec<Operation>,
+    /// By op, parallel to `operations`, the data type of each of its outputs,
+    /// in order: its IrNode's output parts. What a load knows of an op's
+    /// outputs before it runs (`DataFunctionCode::makes_device_objects`).
+    pub output_types: Vec<Vec<DataType>>,
     /// The values baked into it, read through `Operand::Constant`.
     pub constants: Vec<Value>,
     /// The parameters it reads, by position, through `Operand::Parameter`.
@@ -110,10 +114,10 @@ impl DataFunctionOutput {
     }
 }
 
-/// The code: operations, constants, parameters, the values it reads and
-/// what it declares of each, outputs and states, and how each op's pins are
-/// wired - which an op's hash leaves out but which tells two functions
-/// apart. A read's whole declaration, though only its type shapes the code:
+/// The code: operations and their output types, constants, parameters, the
+/// values it reads and what it declares of each, outputs and states, and how
+/// each op's pins are wired - which an op's hash leaves out but which tells
+/// two functions apart. A read's whole declaration, though only its type shapes the code:
 /// two functions declaring one value differently stay two, so the
 /// executable sees the conflict (`Executable::stored_reads`) rather than
 /// keeping either. A stored value enters a cache key when an
@@ -122,6 +126,7 @@ impl std::hash::Hash for DataFunctionCode {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         let DataFunctionCode {
             operations,
+            output_types,
             constants,
             parameters,
             stored_reads,
@@ -129,6 +134,7 @@ impl std::hash::Hash for DataFunctionCode {
             states,
         } = self;
         operations.hash(hasher);
+        output_types.hash(hasher);
         constants.hash(hasher);
         parameters.hash(hasher);
         stored_reads.hash(hasher);
@@ -141,9 +147,17 @@ impl std::hash::Hash for DataFunctionCode {
 }
 
 impl DataFunction {
-    pub fn add_operation(&mut self, operation: Operation, origin: OpOrigin) -> OpIndex {
+    /// Appends `operation`, whose outputs are of `output_types`, named by
+    /// `origin`.
+    pub fn add_operation(
+        &mut self,
+        operation: Operation,
+        output_types: Vec<DataType>,
+        origin: OpOrigin,
+    ) -> OpIndex {
         let index = OpIndex(self.code.operations.len());
         self.code.operations.push(operation);
+        self.code.output_types.push(output_types);
         self.origins.push(origin);
         index
     }
@@ -161,26 +175,43 @@ impl DataFunction {
         self.origins.get(op.0)?.label.as_deref()
     }
 
-    /// One origin per op.
-    pub(crate) fn verify_origins(&self) -> Result<()> {
-        if self.origins.len() != self.code.operations.len() {
+    /// One origin and one list of output types per op.
+    pub(crate) fn verify_parallel_to_ops(&self) -> Result<()> {
+        let count = self.code.operations.len();
+        if self.origins.len() != count || self.code.output_types.len() != count {
             return Err(internal_error!(
-                "a function has {} ops but {} origins (compiler bug)",
-                self.code.operations.len(),
-                self.origins.len()
+                "a function has {count} ops but {} origins and {} lists of output types (compiler bug)",
+                self.origins.len(),
+                self.code.output_types.len()
             ));
         }
         Ok(())
     }
 }
 
-/// A function no origin names, as an executable built by hand makes: each op named
-/// by its kind.
+/// A function no origin names, as an executable built by hand makes: each op
+/// named by its kind. An op left untyped, past the types the test gave,
+/// outputs no type: it makes no device object
+/// (`DataFunctionCode::makes_device_objects`), the one thing the runtime reads
+/// the types for.
+#[cfg(test)]
 impl From<DataFunctionCode> for DataFunction {
-    fn from(code: DataFunctionCode) -> Self {
+    fn from(mut code: DataFunctionCode) -> Self {
+        code.output_types.resize(code.operations.len(), Vec::new());
         Self {
             origins: vec![OpOrigin::default(); code.operations.len()],
             code,
+        }
+    }
+}
+
+#[cfg(test)]
+impl DataFunction {
+    /// A function built by hand, its ops named by `origins`, in order.
+    pub(crate) fn named(code: DataFunctionCode, origins: Vec<OpOrigin>) -> Self {
+        Self {
+            origins,
+            ..Self::from(code)
         }
     }
 }
@@ -206,6 +237,14 @@ impl DataFunctionCode {
         self.stored_reads
             .get(index.0)
             .with_internal_context(|| format!("the function reads no stored value {index:?}"))
+    }
+
+    /// Whether its op `op` outputs device objects alone
+    /// (`Plumbing::is_device_object`).
+    pub(crate) fn makes_device_objects(&self, op: OpIndex) -> bool {
+        self.output_types
+            .get(op.0)
+            .is_some_and(|types| !types.is_empty() && types.iter().all(DataType::is_device_object))
     }
 
     /// The pin holding each of its outputs, in order.

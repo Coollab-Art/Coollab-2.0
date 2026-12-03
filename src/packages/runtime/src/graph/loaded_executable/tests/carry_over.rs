@@ -367,8 +367,8 @@ fn placing_a_labelled_scene(label: &str, unrelated_ops_before: usize) -> Arc<Exe
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let red = constant(&mut pool, red());
     let scene = functions
-        .add(DataFunction {
-            code: DataFunctionCode {
+        .add(DataFunction::named(
+            DataFunctionCode {
                 operations: vec![Operation::FlatColorImage(OpFlatColorImage {
                     color: InputPin::new(red),
                     size: InputPin::new(size),
@@ -378,8 +378,8 @@ fn placing_a_labelled_scene(label: &str, unrelated_ops_before: usize) -> Arc<Exe
                 outputs: vec![DataFunctionOutput::untyped(output_of(0))],
                 ..DataFunctionCode::default()
             },
-            origins: vec![labelled(label)],
-        })
+            vec![labelled(label)],
+        ))
         .unwrap();
     let mut operations: Vec<Operation> = (0..unrelated_ops_before)
         .map(|_| flat_color(red, size))
@@ -444,8 +444,8 @@ fn seeded_by_seeds(seeds: Seeds) -> Arc<Executable> {
         let size = constant(&mut seed_pool, Value::ImageSize(ImageSizeValue(size())));
         let color = constant(&mut seed_pool, color);
         functions
-            .add(DataFunction {
-                code: DataFunctionCode {
+            .add(DataFunction::named(
+                DataFunctionCode {
                     operations: vec![Operation::FlatColorImage(OpFlatColorImage {
                         color: InputPin::new(color),
                         size: InputPin::new(size),
@@ -455,8 +455,8 @@ fn seeded_by_seeds(seeds: Seeds) -> Arc<Executable> {
                     outputs: vec![DataFunctionOutput::untyped(output_of(0))],
                     ..DataFunctionCode::default()
                 },
-                origins: vec![labelled(label)],
-            })
+                vec![labelled(label)],
+            ))
             .unwrap()
     };
     let (shown_seed, other_seed) = (seed(seeds.shown), seed(seeds.other));

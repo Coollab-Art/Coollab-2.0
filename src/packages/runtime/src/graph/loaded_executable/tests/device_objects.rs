@@ -46,14 +46,18 @@ fn pipeline_returning(color: &str) -> DataFunctionCode {
                 vertex_buffer_layouts: vec![],
             }),
         ],
+        output_types: vec![
+            vec![DataType::SHADER],
+            vec![DataType::SHADER],
+            vec![DataType::RENDER_PIPELINE],
+        ],
         outputs: vec![DataFunctionOutput::untyped(output_of(2))],
         ..DataFunctionCode::default()
     }
 }
 
-/// The vertex shader is published though its only reader, the pipeline,
-/// reads nothing it does not: the second graph's pipeline, of another
-/// fragment shader, finds it.
+/// The vertex shader is published though nothing re-reads it: the second
+/// graph's pipeline, of another fragment shader, finds it in the store.
 #[test]
 fn a_shader_shared_by_two_pipelines_compiles_once() {
     let mut runtime = Runtime::new_headless().unwrap();

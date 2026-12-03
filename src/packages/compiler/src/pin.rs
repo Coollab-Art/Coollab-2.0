@@ -88,6 +88,12 @@ impl PinType {
         }
     }
 
+    /// Whether a producer of `self` is wired into a pin of `expected` as it is, nothing
+    /// converted (`PinType::connection_into`).
+    pub fn connects_as_is(&self, expected: &PinType) -> bool {
+        self.connection_into(expected) == Some(Connection::AsIs)
+    }
+
     /// Its data type; a ValueFunction is our bug where data is expected.
     pub fn into_data_type(self) -> Result<DataType> {
         match self {
@@ -333,7 +339,7 @@ impl OutputPin<TypedAtConstruction> {
     /// Recover a statically-typed producer from an erased one.
     /// Errs if the data type isn't `T`.
     pub fn try_typed<T: StaticPinKind + WithDataType>(&self) -> Result<OutputPin<T>> {
-        if self.pin_type().connection_into(&T::data_type().into()) != Some(Connection::AsIs) {
+        if !self.pin_type().connects_as_is(&T::data_type().into()) {
             return Err(internal_error!(
                 "cannot view a {} producer as {}",
                 self.pin_type(),
@@ -1058,7 +1064,7 @@ mod tests {
     /// A shape reaches a colour drawn, as a function or once baked into an image; a single
     /// distance, which no pixel spreads, is drawn into nothing.
     #[test]
-    fn a_shape_connects_into_a_colour_drawn() {
+    fn a_shape_is_converted_into_a_colour_drawn() {
         use slots::{AlphaEncoding, Encoding, FloatWidth};
         let function =
             |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });

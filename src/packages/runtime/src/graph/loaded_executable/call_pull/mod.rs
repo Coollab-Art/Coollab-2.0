@@ -147,8 +147,8 @@ impl PullScope {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum StoreAccess {
     /// Records the keys it asks for, and publishes what was asked for before
-    /// (`CacheStore::get_and_record_ask`), and what is published as it is
-    /// made (`CallPull::keep_and_publish`).
+    /// (`CacheStore::get_and_record_ask`), and what
+    /// `CallPull::keep_and_publish` publishes as it is made.
     Step,
     /// Only looks: what it asks for is its step's, or an export's that nobody
     /// asks for again.

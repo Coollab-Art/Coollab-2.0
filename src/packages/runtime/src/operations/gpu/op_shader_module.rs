@@ -43,7 +43,6 @@ impl OpTraits for OpShaderModule {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
-        output_types: || Some(vec![DtyShader::data_type()]),
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,

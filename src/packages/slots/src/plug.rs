@@ -180,7 +180,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     }
     let (SlotType::Leaf(from_type), SlotType::Leaf(to_type)) = (from.slot_type, to.end.slot_type)
     else {
-        return plug_as_is(from.slot_type, to.end.slot_type);
+        return connect_as_is(from.slot_type, to.end.slot_type);
     };
     if (from.carrier, to.end.carrier) == (Carrier::Code, Carrier::Data)
         && *from_type.form() == Form::Value
@@ -211,7 +211,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     // TODO(Slots) a column, a volume or another function whose values need
     // a conversion, value by value.
     let Some(converted_into) = ConvertedInto::of(to_type.form()) else {
-        return plug_as_is(from.slot_type, to.end.slot_type);
+        return connect_as_is(from.slot_type, to.end.slot_type);
     };
     let Some((kind, alpha_removal)) = type_conversion(from_type, to_type, &to) else {
         return Plug::Refused(Refusal::Types(vec![]));
@@ -263,11 +263,11 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
     }
 }
 
-/// What plugs only as it is (`SlotType::connects_as_is`): a Bundle, a column, a
+/// What connects only as it is (`SlotType::connects_as_is`): a Bundle, a column, a
 /// volume, whose conversion would take one per member or per value.
 // TODO(Slots) a wire into a Bundle whose members need a conversion, member
 // by member.
-fn plug_as_is(from: &SlotType, to: &SlotType) -> Plug {
+fn connect_as_is(from: &SlotType, to: &SlotType) -> Plug {
     if from.connects_as_is(to) {
         Plug::Allowed(Offer::NOTHING)
     } else if from.clone().optional() == to.clone().optional() {

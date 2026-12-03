@@ -539,10 +539,8 @@ macro_rules! define_pin_data_types {
 slots::for_each_value_variant!(define_pin_data_types);
 
 impl DataType {
-    /// What the device makes from code once - a shader, a pipeline, a layout,
-    /// a sampler - which a frame never makes again: the type of what
-    /// `Data::is_device_object` says is one.
-    pub fn is_device_object(&self) -> bool {
+    /// Whether it is the type of a device object (`Plumbing::is_device_object`).
+    pub(crate) fn is_device_object(&self) -> bool {
         match self {
             DataType::Plumbing { kind, .. } => kind.is_device_object(),
             DataType::Slot(_) | DataType::AnyImage { .. } => false,
@@ -551,8 +549,10 @@ impl DataType {
 }
 
 impl Plumbing {
-    /// See `DataType::is_device_object`.
-    pub fn is_device_object(self) -> bool {
+    /// Whether it is a device object: what the device makes from code once -
+    /// a shader, a pipeline, a layout, a sampler - which a frame never makes
+    /// again.
+    pub(crate) fn is_device_object(self) -> bool {
         match self {
             Plumbing::Shader
             | Plumbing::RenderPipeline

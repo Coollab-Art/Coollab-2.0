@@ -485,7 +485,7 @@ fn lowering_impl(
                     label: ::compiler::hir_graph::HirNode::label(self)
                         .map(::std::borrow::ToOwned::to_owned),
                 };
-                ::core::result::Result::Ok(codegen.add_operation(
+                ::core::result::Result::Ok(::compiler::ir::GeneratedNode::operation(
                     ::runtime::operations::prelude::Operation::#variant(operation),
                     origin,
                 ))

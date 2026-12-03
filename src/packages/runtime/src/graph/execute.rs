@@ -59,11 +59,6 @@ pub(crate) struct Traits<Op> {
     /// Its output is always a call's, which the callee keeps: publishing it
     /// too would keep one output twice.
     pub callee_output: bool,
-    /// The data type of each of its outputs, in order, when its kind alone
-    /// fixes them; `None` when its configuration or what it reads decides
-    /// them. What a load knows of an op's outputs before it runs
-    /// (`Operation::makes_device_objects`).
-    pub output_types: fn() -> Option<Vec<DataType>>,
     /// Instantiation may run it early, when all its inputs are constants
     /// and every function it calls can run then too (`LoadedExecutable::load`'s
     /// warm-up, on the instantiating thread): it reads nothing a frame

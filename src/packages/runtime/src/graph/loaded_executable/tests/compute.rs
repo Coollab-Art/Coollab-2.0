@@ -65,6 +65,7 @@ fn accumulating_executable() -> Arc<Executable> {
     ];
     operations.extend(draw(8, output_of(7), render_size, output_of(3))); // 8 to 12
     executable_of(DataFunctionCode {
+        output_types: Vec::new(),
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -259,6 +260,7 @@ fn buffer_state_executable() -> Arc<Executable> {
     ];
     operations.extend(draw(7, output_of(5), render_size, output_of(4))); // 7 to 11
     let entry = DataFunctionCode {
+        output_types: Vec::new(),
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -448,6 +450,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
     let mut simulation = runtime
         .instantiate(executable_with_image_state(
             DataFunctionCode {
+                output_types: Vec::new(),
                 operations,
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
@@ -559,6 +562,7 @@ fn a_dispatch_by_a_count_bounding_no_buffer_is_refused() {
         read_back(output_of(9)),      // 10
     ];
     let executable = executable_of(DataFunctionCode {
+        output_types: Vec::new(),
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -660,6 +664,7 @@ fn counted_dispatch_executable(appended: i64) -> Arc<Executable> {
         }), // 13
     ];
     executable_of(DataFunctionCode {
+        output_types: Vec::new(),
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -772,6 +777,7 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
         }), // 12
     ];
     let executable = executable_of(DataFunctionCode {
+        output_types: Vec::new(),
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -903,6 +909,7 @@ fn length_reading_executable(invocations: i64) -> Arc<Executable> {
         }), // 7
     ];
     executable_of(DataFunctionCode {
+        output_types: Vec::new(),
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -981,6 +988,7 @@ fn dispatched_by_zero_executable() -> Arc<Executable> {
         read_back(6),                        // 8
     ];
     executable_of(DataFunctionCode {
+        output_types: Vec::new(),
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,

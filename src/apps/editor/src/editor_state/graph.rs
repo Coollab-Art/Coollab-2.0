@@ -698,7 +698,7 @@ impl EditorState {
                     ),
                 ),
                 LibraryFileChange::Remove(id) => (StatusKey::LibraryFile(id.clone()), None),
-                LibraryFileChange::Invalid { id, error } => {
+                LibraryFileChange::Invalid { id, error, .. } => {
                     (StatusKey::LibraryFile(id.clone()), Some(error.clone()))
                 }
                 LibraryFileChange::Sidecar { id, sidecar } => (

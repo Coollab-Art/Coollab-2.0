@@ -385,25 +385,15 @@ fn a_call_failing_while_decided_is_named_in_its_reader_s_error() {
     let mut functions = ExecutableBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
-    let mut placing = DataFunction::from(calling_at_a_min_rate(
-        scene,
-        false,
-        NodeId::new(0, 1),
-        -1.0,
-        None,
-    ));
-    placing
-        .code
-        .operations
-        .push(Operation::ImageSize(OpImageSize {
-            image: InputPin::new(output_of(0)),
-        }));
-    placing.code.outputs = vec![DataFunctionOutput::untyped(output_of(1))];
-    placing.origins = ["the call", "its reader"]
-        .map(|label| OpOrigin {
-            label: Some(label.to_owned()),
-        })
-        .into();
+    let mut code = calling_at_a_min_rate(scene, false, NodeId::new(0, 1), -1.0, None);
+    code.operations.push(Operation::ImageSize(OpImageSize {
+        image: InputPin::new(output_of(0)),
+    }));
+    code.outputs = vec![DataFunctionOutput::untyped(output_of(1))];
+    let origins = ["the call", "its reader"].map(|label| OpOrigin {
+        label: Some(label.to_owned()),
+    });
+    let placing = DataFunction::named(code, origins.into());
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
         .instantiate(Arc::new(functions.finish(placing).unwrap()))

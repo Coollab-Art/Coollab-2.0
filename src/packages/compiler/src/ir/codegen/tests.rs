@@ -2370,7 +2370,7 @@ fn reads_b() -> (Callee, Interface) {
 /// A Bundle holding more members than a slot asks plugs into it, and passes
 /// only the member asked; one holding fewer does not plug.
 #[test]
-fn a_bundle_with_an_extra_member_plugs_into_a_slot_asking_fewer() {
+fn a_bundle_with_an_extra_member_connects_as_is_into_a_slot_asking_fewer() {
     let (scene, interface) = reads_b();
     let mut graph = HirGraph::new();
     let pair = add_pair(&mut graph);

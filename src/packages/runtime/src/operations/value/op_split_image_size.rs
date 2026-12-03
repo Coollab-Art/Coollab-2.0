@@ -24,7 +24,6 @@ impl OpTraits for OpSplitImageSize {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
-        output_types: || Some(vec![DtyInteger::data_type(), DtyInteger::data_type()]),
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,

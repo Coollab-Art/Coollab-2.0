@@ -42,6 +42,7 @@ mod runtime_encodings;
 
 fn shader_module_function(code: &str) -> DataFunctionCode {
     DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![Operation::ShaderModule(OpShaderModule {
             code: code.to_owned(),
             language: ShaderLanguage::Wgsl,
@@ -497,6 +498,7 @@ fn a_constant_graph_runs_at_instantiation_and_never_again() {
     let color = constant(&mut pool, red());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let function = DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![flat_color(color, size)],
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -521,6 +523,7 @@ fn constant_size_variable_color() -> DataFunctionCode {
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let tint = stored(&mut pool, "tint", DataType::COLOR);
     DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![
             flat_color(color, size),
             Operation::ImageSize(OpImageSize {
@@ -550,6 +553,7 @@ fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let color = constant(&mut pool, red());
     let function = DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![
             flat_color(tint, size),
             Operation::ImageSize(OpImageSize {
@@ -591,6 +595,7 @@ fn two_outputs_of_one_op_key_their_readers_apart() {
         })
     };
     let function = DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![
             Operation::SplitImageSize(OpSplitImageSize {
                 size: InputPin::new(four_by_two),
@@ -727,6 +732,7 @@ fn switching_between_two_states() -> (Runtime, Simulation) {
     let mut pool = Pool::default();
     let selected = stored(&mut pool, "scene", DataType::INTEGER);
     let function = DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![Operation::Switcher(OpSwitcher {
             active_scene: InputPin::new(selected),
             scenes: vec![scene, scene],
@@ -782,6 +788,7 @@ fn scene_with_a_state(functions: &mut ExecutableBuilder) -> DataFunctionCode {
     let color = constant(&mut pool, red());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let mut scene = DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![
             flat_color(color, size),
             Operation::StateWrite(OpStateWrite {
@@ -809,6 +816,7 @@ fn switcher_hiding_a_missing_file() -> (Arc<Executable>, DataFunctionId) {
         let color = constant(&mut pool, red());
         let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
         DataFunctionCode {
+            output_types: Vec::new(),
             operations: vec![flat_color(color, size)],
             constants: pool.constants,
             stored_reads: pool.stored_reads,
@@ -825,6 +833,7 @@ fn switcher_hiding_a_missing_file() -> (Arc<Executable>, DataFunctionId) {
             Value::Path(PathValue::new("/this/file/does/not/exist.png")),
         );
         DataFunctionCode {
+            output_types: Vec::new(),
             operations: load_image(&mut scenes, path, None).into(),
             constants: pool.constants,
             stored_reads: pool.stored_reads,
@@ -838,6 +847,7 @@ fn switcher_hiding_a_missing_file() -> (Arc<Executable>, DataFunctionId) {
     let mut pool = Pool::default();
     let active = constant(&mut pool, Value::Integer(IntegerValue(0)));
     let function = DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![Operation::Switcher(OpSwitcher {
             active_scene: InputPin::new(active),
             scenes: scenes_ids,
@@ -868,6 +878,7 @@ fn load_manifest(content_hash: Option<u64>) -> Arc<Executable> {
     let mut pool = Pool::default();
     let path = constant(&mut pool, Value::Path(PathValue::new(manifest_path())));
     executable_of(DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![Operation::LoadFile(OpLoadFile {
             path: InputPin::new(path),
             is_hot_reloaded: false,
@@ -1086,6 +1097,7 @@ fn a_forward_operand_reference_is_refused() {
     let color = constant(&mut pool, red());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let function = DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![
             Operation::ImageSize(OpImageSize {
                 image: InputPin::new(output_of(1)),
@@ -1110,6 +1122,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
     let mut functions = ExecutableBuilder::new();
     let body = functions
         .add(DataFunctionCode {
+            output_types: Vec::new(),
             operations: vec![],
             constants: vec![],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
@@ -1121,6 +1134,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         })
         .unwrap();
     let entry = DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![call(body, Operand::Parameter(0))],
         constants: vec![],
         parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
@@ -1190,6 +1204,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
 #[test]
 fn a_call_with_another_argument_recomputes() {
     let function = DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![Operation::AudioVolume(OpAudioVolume {
             audio: InputPin::new(Operand::Parameter(0)),
         })],
@@ -1250,6 +1265,7 @@ fn render_size_feedback() -> Arc<Executable> {
     let color = constant(&mut pool, red());
     let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(1)));
     let mut entry = DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![
             flat_color(color, Operand::Parameter(0)),
             Operation::StateWrite(OpStateWrite {
@@ -2037,6 +2053,7 @@ fn a_clamped_uniform_integer_warns_once_while_it_lasts() {
     let mut pool = Pool::default();
     let count = stored(&mut pool, "count", DataType::INTEGER);
     let function = DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![Operation::UniformBuffer(OpUniformBuffer {
             size_in_bytes: 4,
             uniforms: vec![Uniform {
@@ -2150,6 +2167,7 @@ fn two_calls_of_one_scene() -> Arc<Executable> {
     let scene = functions.add(scene).unwrap();
     let first_of_two = functions
         .add(DataFunctionCode {
+            output_types: Vec::new(),
             operations: vec![],
             constants: vec![],
             parameters: BTreeMap::from([
@@ -2173,6 +2191,7 @@ fn two_calls_of_one_scene() -> Arc<Executable> {
         })
     };
     let entry = DataFunctionCode {
+        output_types: Vec::new(),
         operations: vec![
             call(scene, vec![]),
             call(scene, vec![]),

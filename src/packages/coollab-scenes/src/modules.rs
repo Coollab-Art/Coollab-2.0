@@ -8,7 +8,7 @@
 
 use crate::{Library, LibraryEntry, LibraryEntryId};
 use compiler::{ModulePath, ModuleResolver, ResolvedModule};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use utils::Result;
 
@@ -20,8 +20,9 @@ pub const MODULES_FOLDER: &str = "Modules";
 pub const USER_PACKAGE: &str = "user";
 
 /// Every module of the libraries' packages, by path, resolving each import as the library does:
-/// of two packages of one name, the shipped one's; and the imports of every entry. A snapshot: what
-/// the library hands to code read off its thread, and what that code keeps until it is composed.
+/// of two packages of one name, the shipped one's. Also who imports what, held here so that code
+/// read off the library's thread finds the importers of a changed module. A snapshot: what the
+/// library hands to code read off its thread, and what that code keeps until it is composed.
 #[derive(Debug, Clone, Default)]
 pub struct LibraryModules {
     /// Each module, by the library holding it: two libraries may hold a package of one name,
@@ -30,10 +31,18 @@ pub struct LibraryModules {
     /// The library each import of a path resolves in: its package's provider, the first library
     /// holding it. Derived from `held` whenever it changes.
     provided: HashMap<ModulePath, Library>,
-    /// What each entry importing any module imports - one that failed to load included, whose
-    /// imports the library keeps ([`crate::LibraryChange::Invalid`]) - and its path as a module, for
-    /// a module: what [`Self::importers_of`] follows.
-    imports: HashMap<LibraryEntryId, (Option<ModulePath>, Vec<ModulePath>)>,
+    /// What each entry importing any module imports - an invalid one included, whose imports the
+    /// library keeps ([`crate::LibraryChange::Invalid`]).
+    imports: HashMap<LibraryEntryId, EntryImports>,
+    /// The entries importing each module, `imports` reversed: what [`Self::importers_of`] follows.
+    importers: HashMap<ModulePath, BTreeSet<LibraryEntryId>>,
+}
+
+/// What an entry's code imports, and its path as a module, for a module.
+#[derive(Debug, Clone, Default)]
+struct EntryImports {
+    as_module: Option<ModulePath>,
+    imports: Vec<ModulePath>,
 }
 
 /// A module a library holds.
@@ -45,20 +54,21 @@ pub struct HeldModule {
 }
 
 impl LibraryModules {
-    /// Those of the module entries among `entries`, and the imports of every one of them and of
-    /// each entry that `failed` to load, by the modules its code imports.
+    /// Those of the module entries among `entries`, and the imports of every entry importing a
+    /// module, and of each invalid one, by the modules its code imports (`imports_of_invalid`).
     pub fn of<'a>(
         entries: impl IntoIterator<Item = &'a LibraryEntry>,
-        failed: &BTreeMap<LibraryEntryId, Vec<ModulePath>>,
+        imports_of_invalid: &BTreeMap<LibraryEntryId, Vec<ModulePath>>,
     ) -> Self {
         let mut modules = Self::default();
         for entry in entries {
             modules.hold(entry);
         }
         // Beside the imports of its last good version, if it has one.
-        for (id, imports) in failed {
-            let (_, known) = (modules.imports.entry(id.clone())).or_insert((None, Vec::new()));
-            known.extend(imports.iter().cloned());
+        for (id, imports) in imports_of_invalid {
+            let mut entry_imports = modules.unindex(id).unwrap_or_default();
+            entry_imports.imports.extend(imports.iter().cloned());
+            modules.index(id, entry_imports);
         }
         modules.derive_provided();
         modules
@@ -73,23 +83,27 @@ impl LibraryModules {
 
     /// Removes the module at `path` of `library`, and its imports, if it has it.
     pub fn remove(&mut self, library: Library, path: &ModulePath) {
+        let mut removed = None;
         if let Some(by_library) = self.held.get_mut(path) {
-            if let Some(removed) = by_library.remove(&library) {
-                self.imports.remove(&removed.entry);
-            }
+            removed = by_library.remove(&library);
             if by_library.is_empty() {
                 self.held.remove(path);
             }
+        }
+        if let Some(removed) = removed {
+            self.unindex(&removed.entry);
         }
         self.derive_provided();
     }
 
     fn hold(&mut self, entry: &LibraryEntry) {
-        if entry.imports().is_empty() {
-            self.imports.remove(&entry.id);
-        } else {
-            let module_path = entry.module().map(|(_, path, _)| path.clone());
-            (self.imports).insert(entry.id.clone(), (module_path, entry.imports().to_vec()));
+        self.unindex(&entry.id);
+        if !entry.imports().is_empty() {
+            let entry_imports = EntryImports {
+                as_module: entry.module().map(|(_, path, _)| path.clone()),
+                imports: entry.imports().to_vec(),
+            };
+            self.index(&entry.id, entry_imports);
         }
         if let Some((library, path, text)) = entry.module() {
             let held = HeldModule {
@@ -98,6 +112,28 @@ impl LibraryModules {
             };
             (self.held.entry(path.clone()).or_default()).insert(library, held);
         }
+    }
+
+    /// Records that `id` imports `entry_imports`, which it held nothing of.
+    fn index(&mut self, id: &LibraryEntryId, entry_imports: EntryImports) {
+        for module in &entry_imports.imports {
+            (self.importers.entry(module.clone()).or_default()).insert(id.clone());
+        }
+        self.imports.insert(id.clone(), entry_imports);
+    }
+
+    /// Forgets what `id` imports, and returns it.
+    fn unindex(&mut self, id: &LibraryEntryId) -> Option<EntryImports> {
+        let entry_imports = self.imports.remove(id)?;
+        for module in &entry_imports.imports {
+            if let Some(importers) = self.importers.get_mut(module) {
+                importers.remove(id);
+                if importers.is_empty() {
+                    self.importers.remove(module);
+                }
+            }
+        }
+        Some(entry_imports)
     }
 
     /// Of each package, the first library holding it - the shipped one before the user's -
@@ -127,23 +163,24 @@ impl LibraryModules {
 
     /// The entries whose imports reach one of `modules`, directly or through other modules.
     pub fn importers_of(&self, modules: &[ModulePath]) -> BTreeSet<LibraryEntryId> {
-        let mut reached: BTreeSet<&ModulePath> = modules.iter().collect();
         let mut importers = BTreeSet::new();
-        // A round per module between an importer and `modules`, and one finding no more.
-        loop {
-            let mut has_grown = false;
-            for (id, (module_path, imports)) in &self.imports {
-                if importers.contains(id) || !imports.iter().any(|path| reached.contains(path)) {
+        let mut reached: BTreeSet<&ModulePath> = modules.iter().collect();
+        let mut to_visit: VecDeque<&ModulePath> = modules.iter().collect();
+        while let Some(module) = to_visit.pop_front() {
+            for importer in self.importers.get(module).into_iter().flatten() {
+                if !importers.insert(importer.clone()) {
                     continue;
                 }
-                importers.insert(id.clone());
-                reached.extend(module_path);
-                has_grown = true;
-            }
-            if !has_grown {
-                return importers;
+                let as_module =
+                    (self.imports.get(importer)).and_then(|imports| imports.as_module.as_ref());
+                if let Some(as_module) = as_module
+                    && reached.insert(as_module)
+                {
+                    to_visit.push_back(as_module);
+                }
             }
         }
+        importers
     }
 
     /// The packages two libraries hold, each with the libraries holding it, in order: the first

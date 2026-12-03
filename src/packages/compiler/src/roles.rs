@@ -4,8 +4,7 @@
 
 use crate::Callee;
 use crate::pin::{
-    Connection, InputPin, InputPinGroup, IntoOutputPin, OutputPin, PinType, StaticPinKind,
-    TypedAtConstruction,
+    InputPin, InputPinGroup, IntoOutputPin, OutputPin, PinType, StaticPinKind, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, WithDataType};
 use slots::{Accepts, InheritedRole, Role};
@@ -55,9 +54,7 @@ pub fn connect_role_inputs(
         let Some(role) = pin.role().and_then(Role::inherited).cloned() else {
             continue;
         };
-        if PinType::Data(DataType::Slot(role.slot_type())).connection_into(&pin.pin_type())
-            != Some(Connection::AsIs)
-        {
+        if !PinType::Data(DataType::Slot(role.slot_type())).connects_as_is(&pin.pin_type()) {
             continue;
         }
         if let Some(producer) = producer_of(&role) {

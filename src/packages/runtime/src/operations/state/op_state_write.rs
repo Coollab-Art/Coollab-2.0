@@ -41,7 +41,6 @@ impl OpTraits for OpStateWrite {
     const TRAITS: Traits<Self> = Traits {
         sink: true,
         callee_output: false,
-        output_types: || Some(vec![]),
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,

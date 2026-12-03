@@ -7,9 +7,7 @@ pub use watch::{StartWatchingLibraryFiles, keep_watching_library_files};
 
 use compiler::{ModulePath, SharedModuleResolver};
 use coollab_scenes::{CopySource, Format, LibraryModules, MODULES_FOLDER, USER_PACKAGE};
-use coollab_scenes::{
-    Library, LibraryChange, LibraryEntry, LibraryEntryId, RefusedImports, SceneLibrary,
-};
+use coollab_scenes::{Library, LibraryChange, LibraryEntry, LibraryEntryId, SceneLibrary};
 use scene_format::{
     EntryMetadata, FileFormat, FileOnDisk, ReadBy, SIDECAR_EXTENSION, entry_of_sidecar,
     read_sidecar_of,
@@ -110,10 +108,13 @@ pub enum LibraryFileChange {
     },
     Remove(LibraryEntryId),
     /// The file could not be read or parsed: the library keeps its last
-    /// good version, and the editor shows the error on the UiNode.
+    /// good version, and the editor shows the error on the UiNode. With the
+    /// modules its code imports, `None` when it failed before they were known
+    /// (`LibraryChange::Invalid`).
     Invalid {
         id: LibraryEntryId,
         error: Error,
+        imports: Option<Vec<ModulePath>>,
     },
     /// The sidecar beside the entry's file, read again whenever it or the
     /// entry changes: `None` once removed. The entry is not read again. A
@@ -141,17 +142,17 @@ pub fn read_library_file_changes(
                 "check the library folder is readable: changes to those files are not picked up",
             )
         });
-    (read_library_events(events, roots, modules), watch_failure)
+    (changes_of_events(events, roots, modules), watch_failure)
 }
 
 /// The changes `events` make to the library, each file read and parsed. The
 /// modules changed are read first: the other entries' imports resolve through
 /// them. The entries importing one of them are read again with them, directly
 /// or through other modules ([`LibraryModules::importers_of`]), and only those:
-/// a Brick verified with a module, or refused for lacking it until now. A file
-/// that does not parse is an `Invalid` change: the library keeps its last good
-/// version, and the editor reports it.
-fn read_library_events(
+/// a Brick whose module changed, or one invalid until now for lacking it. A
+/// file that does not parse is an `Invalid` change: the library keeps its last
+/// good version, and the editor reports it.
+fn changes_of_events(
     events: Vec<(PathBuf, foldwatch::Event)>,
     roots: &BTreeMap<Library, PathBuf>,
     modules: &LibraryModules,
@@ -168,22 +169,9 @@ fn read_library_events(
             None => true,
         })
         .collect();
-    let mut library_events = library_file_events(events, roots);
-    // The importers of the modules changed, which their imports resolve to.
-    let changed_modules: Vec<ModulePath> = (library_events.keys())
-        .filter(|path| Format::Module.recognizes(path))
-        .filter_map(|path| entry_id_of(path, roots)?.0.module_path().ok())
-        .collect();
-    for importer in modules.importers_of(&changed_modules) {
-        if let Some(root) = importer.library().and_then(|library| roots.get(&library))
-            && let Ok(path) = importer.path_in(root)
-            // A module is read without the modules it imports.
-            && !Format::Module.recognizes(&path)
-            && path.is_file()
-        {
-            (library_events.entry(path)).or_insert(foldwatch::Event::Changed);
-        }
-    }
+    let mut library_events = events_with_readers(events, roots);
+    // Read again the entries importing a changed module: their imports resolve through it.
+    add_importers_of_changed_modules(&mut library_events, roots, modules);
     // The entries whose sidecar to read again, by their file.
     let mut with_sidecar_to_read: BTreeMap<PathBuf, LibraryEntryId> = BTreeMap::new();
     // The modules first, which the others import: a module imports nothing to be read.
@@ -237,6 +225,30 @@ fn read_library_events(
     changes
 }
 
+/// Adds to `library_events` a change of every entry whose imports reach a module they change,
+/// directly or through other modules. Found in `modules`, those from before the batch: a Brick
+/// whose new text imports a module changed in the same batch is read anyway, as its own event.
+fn add_importers_of_changed_modules(
+    library_events: &mut BTreeMap<PathBuf, foldwatch::Event>,
+    roots: &BTreeMap<Library, PathBuf>,
+    modules: &LibraryModules,
+) {
+    let changed_modules: Vec<ModulePath> = (library_events.keys())
+        .filter(|path| Format::Module.recognizes(path))
+        .filter_map(|path| entry_id_of(path, roots)?.0.module_path().ok())
+        .collect();
+    for importer in modules.importers_of(&changed_modules) {
+        if let Some(root) = importer.library().and_then(|library| roots.get(&library))
+            && let Ok(path) = importer.path_in(root)
+            // A module is read without the modules it imports.
+            && !Format::Module.recognizes(&path)
+            && path.is_file()
+        {
+            (library_events.entry(path)).or_insert(foldwatch::Event::Changed);
+        }
+    }
+}
+
 /// The change `event` makes to the entry `id` of the library at `root`, its file at `path` read
 /// again unless it is removed, its imports resolved through `modules`.
 fn read_change(
@@ -253,11 +265,12 @@ fn read_change(
                     entry: Box::new(entry),
                     warnings,
                 },
-                Err(error) => LibraryFileChange::Invalid {
+                Err(invalid) => LibraryFileChange::Invalid {
                     id,
-                    error: error
+                    error: (invalid.error)
                         .context(format!("the library file '{}' is invalid", path.display()))
                         .fix("fix the file - the node keeps its last good version until then"),
+                    imports: invalid.imports,
                 },
             }
         }
@@ -284,7 +297,7 @@ fn entry_id_of<'a>(
 /// the files of a format reading a file that changed (`FileFormat::reads`):
 /// the `.fs` beside a `.vs`, and for an image every `.fs` of its library,
 /// since an IMPORTED path may climb out of the scene's folder.
-fn library_file_events(
+fn events_with_readers(
     events: Vec<(PathBuf, foldwatch::Event)>,
     roots: &BTreeMap<Library, PathBuf>,
 ) -> BTreeMap<PathBuf, foldwatch::Event> {
@@ -363,10 +376,9 @@ pub fn apply_library_file_changes(
             Some(LibraryChange::Sidecar { id, sidecar })
         }
         // Read again once a module it imports changes.
-        LibraryFileChange::Invalid { id, error } => Some(LibraryChange::Invalid {
-            imports: RefusedImports::of(&error),
-            id,
-        }),
+        LibraryFileChange::Invalid { id, imports, .. } => {
+            Some(LibraryChange::Invalid { id, imports })
+        }
     }));
     scene_library.revision() != revision_before
 }
@@ -832,7 +844,7 @@ fn main(p: vec2f) -> vec4f { return vec4f(p.x); }
 
     impl Libraries {
         /// Holding the modules and the Bricks, each `(file name, text)`, read in one batch: with
-        /// what [`Self::read`] gave.
+        /// what [`Self::read_and_apply`] gave.
         fn new(
             modules: &[(&str, &str)],
             bricks: &[(&str, &str)],
@@ -862,7 +874,7 @@ fn main(p: vec2f) -> vec4f { return vec4f(p.x); }
                 std::fs::write(&path, text).unwrap();
                 events.push((path, foldwatch::Event::Added));
             }
-            let read = libraries.read(events);
+            let read = libraries.read_and_apply(events);
             (libraries, read)
         }
 
@@ -879,15 +891,15 @@ fn main(p: vec2f) -> vec4f { return vec4f(p.x); }
         }
 
         /// Applies the changes `events` make: each entry read, with the error that refused it.
-        fn read(
+        fn read_and_apply(
             &mut self,
             events: Vec<(PathBuf, foldwatch::Event)>,
         ) -> BTreeMap<LibraryEntryId, Option<Error>> {
-            let changes = read_library_events(events, &self.roots, self.scene_library.modules());
+            let changes = changes_of_events(events, &self.roots, self.scene_library.modules());
             let read = (changes.iter())
                 .filter_map(|change| match change {
                     LibraryFileChange::Upsert { entry, .. } => Some((entry.id.clone(), None)),
-                    LibraryFileChange::Invalid { id, error } => {
+                    LibraryFileChange::Invalid { id, error, .. } => {
                         Some((id.clone(), Some(error.clone())))
                     }
                     LibraryFileChange::Remove(_) | LibraryFileChange::Sidecar { .. } => None,
@@ -911,8 +923,8 @@ fn main(p: vec2f) -> vec4f { return vec4f(p.x); }
     /// and no other.
     #[test]
     fn a_brick_loads_with_the_module_it_imports_and_follows_its_edits() {
-        let shades =
-            "import coollab::colors::base;\nfn shade(x: f32) -> vec4f { return base() * x; }";
+        let shades = r"import coollab::colors::base;
+fn shade(x: f32) -> vec4f { return base() * x; }";
         let (mut libraries, read) = Libraries::new(
             &[
                 ("colors.wgsl", "fn base() -> vec4f { return vec4f(1.0); }"),
@@ -935,7 +947,7 @@ fn main(p: vec2f) -> vec4f { return vec4f(p.x); }
 
         let edited =
             libraries.write_module("colors.wgsl", "fn base() -> vec4f { return vec4f(0.5); }");
-        let read = libraries.read(vec![edited]);
+        let read = libraries.read_and_apply(vec![edited]);
         let colors = LibraryEntryId::File {
             library: Library::Shipped,
             path: "Modules/coollab/colors.wgsl".to_owned(),
@@ -960,7 +972,7 @@ fn main(p: vec2f) -> vec4f { return vec4f(p.x); }
 
         let added =
             libraries.write_module("colors.wgsl", "fn base() -> vec4f { return vec4f(1.0); }");
-        let read = libraries.read(vec![added]);
+        let read = libraries.read_and_apply(vec![added]);
         assert!(matches!(read.get(&tinted), Some(None)), "{read:?}");
         assert!(libraries.scene_library.find(&tinted).is_some());
     }
@@ -979,7 +991,7 @@ fn main(p: vec2f) -> vec4f { return vec4f(p.x); }
         let roots = BTreeMap::from([(Library::Shipped, root.path().to_owned())]);
         let reloaded = |changed: &str| -> Vec<PathBuf> {
             let events = vec![(folder.join(changed), foldwatch::Event::Changed)];
-            library_file_events(events, &roots).into_keys().collect()
+            events_with_readers(events, &roots).into_keys().collect()
         };
         assert_eq!(reloaded("a.vs"), [folder.join("a.fs")]);
         // A format's own file: a particle rule's, which no other reads.

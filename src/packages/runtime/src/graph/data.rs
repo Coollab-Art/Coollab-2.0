@@ -108,8 +108,7 @@ impl Data {
         }
     }
 
-    /// What the device made from code once - a shader, a pipeline, a layout,
-    /// a sampler - which a frame never makes again (`DataType::is_device_object`).
+    /// Whether it is a device object (`Plumbing::is_device_object`).
     pub(crate) fn is_device_object(&self) -> bool {
         match self {
             Data::Option(data) => data.as_ref().is_some_and(|data| data.is_device_object()),

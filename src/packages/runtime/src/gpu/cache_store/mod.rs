@@ -223,12 +223,13 @@ impl CacheStore {
     /// The published outputs under `key`, marked as used this pull, and
     /// whether `key` was asked for in an earlier step - of any simulation -
     /// marked as asked for in this one. An output is published only once
-    /// its key is asked for again - but for what a pull publishes as it is
-    /// made, a device object among them (`CallPull::keep_and_publish`): a key
-    /// that changes every frame is never asked for twice, and keeping its
-    /// outputs would fill the store for nobody. Dated by steps, not pulls, so that the renders of a step -
-    /// which ask for the step's keys again - count as the step
-    /// (`219-Cache Store.md`, `223-Step and Render.md`).
+    /// its key is asked for again: a key that changes every frame is never
+    /// asked for twice, and keeping its outputs would fill the store for
+    /// nobody. A pull also publishes some outputs as they are made, device
+    /// objects among them (`CallPull::keep_and_publish`). Dated by steps, not
+    /// pulls, so that the renders of a step - which ask for the step's keys
+    /// again - count as the step (`219-Cache Store.md`,
+    /// `223-Step and Render.md`).
     pub(crate) fn get_and_record_ask(&self, key: Key) -> (Option<Arc<KeyedOutputs>>, KeyAsked) {
         let mut keyed = lock(&self.keyed);
         let step = keyed.current_step;

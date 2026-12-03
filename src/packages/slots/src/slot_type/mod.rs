@@ -284,8 +284,8 @@ impl SlotType {
 
     /// Whether what produces `self` feeds a slot of `target` with nothing
     /// to convert: the same type, an image of a subtype, or a Bundle holding
-    /// every member `target` asks ([`Self::matched_leaves`]), each plugging
-    /// as it is into the member it is found for. Its other members are not
+    /// every member `target` asks ([`Self::matched_leaves`]), each connecting
+    /// as it is to the member it is found for. Its other members are not
     /// wired.
     // TODO(Slots) the subtype plugs through an explicit conversion op,
     // empty when the bits are the same, once the compiler inserts them;

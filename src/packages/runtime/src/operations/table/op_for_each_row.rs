@@ -178,7 +178,6 @@ impl OpTraits for OpForEachRow {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
-        output_types: || None,
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
