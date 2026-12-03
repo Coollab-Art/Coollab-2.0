@@ -150,9 +150,6 @@ pub enum ReadBy {
     /// Any file of its library, which may name it by a path climbing out of
     /// its own folder: an image an ISF IMPORTs.
     AnyFileOfItsLibrary,
-    /// Any file of every library, which may import it whichever library holds it: a module a
-    /// Brick imports, the libraries sharing their packages.
-    AnyFileOfEveryLibrary,
 }
 
 /// A file a scene reads, where its holder found it: where it is, and what it

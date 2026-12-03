@@ -112,7 +112,7 @@ Each error says what is wrong and how to fix it, on its line of the file where t
 - two packages of one name, naming both folders;
 - a WGSL error in a module, naga's, reported naming the module.
 
-A Brick importing a module that does not compile does not load, and says why on the nodes placing it.
+A Brick importing a module that does not compile does not load, and says why on the nodes placing it. Fixing the module, or adding the one it lacked, reloads it.
 
 ## A complete example
 

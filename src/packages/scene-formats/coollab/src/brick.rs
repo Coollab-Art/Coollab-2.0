@@ -17,7 +17,6 @@
 
 use crate::declared_code::{DeclaredCode, DeclaresMetadata, read_declared_code};
 use crate::default_function::type_default_function;
-use crate::module::ModuleText;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, ValueFunctionType};
 use compiler::pin::{InputPin, InputPinGroup};
@@ -72,11 +71,10 @@ impl FileFormat for BrickText {
         vec!["clbbrick"]
     }
 
-    /// The modules it imports, which an edit to may break or mend it.
+    /// None: the modules it imports are entries of their own, whose changes read their importers
+    /// again (`coollab_scenes::SceneLibrary::importers_of`).
     fn reads() -> Vec<(&'static str, ReadBy)> {
-        (ModuleText::extensions().into_iter())
-            .map(|extension| (extension, ReadBy::AnyFileOfEveryLibrary))
-            .collect()
+        Vec::new()
     }
 
     // TODO(Web) a file the user picked reaches a browser build as bytes, not a path.
