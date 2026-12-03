@@ -44,6 +44,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 ### All changes
 
 - ✨ Modules: put WGSL code shared by several of your nodes in a `.wgsl` file of your library's `Modules/` folder, and import it from them (`import user::shapes::square;`)
+- ⚡ Editing a module recompiles only the shaders that import it, and reloads only the nodes that import it; a node that failed for lack of a module loads as soon as you add it
+- 💥 Particle rule files name an input's type with `value_type` instead of `kind` (`type: {value_type: "Number"}`)
 - 💥 An entry of your library no longer hides the one Coollab ships under the same name: both are listed, yours marked "(yours)"
 - ✨ When something a node runs has a newer version, its Update menu updates all the nodes running it or only this one, and can update them automatically from now on
 - 🟦 Disk: a disk, as a shape you can pass on to other nodes, or see drawn white on transparent
