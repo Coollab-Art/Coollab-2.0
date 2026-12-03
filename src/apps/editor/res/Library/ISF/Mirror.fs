@@ -24,13 +24,13 @@
         {
             "NAME": "ReverseX",
             "TYPE": "bool",
-            "DEFAULT": true
+            "DEFAULT": false
         },
         {
             "NAME": "ReverseY",
 
             "TYPE": "bool",
-            "DEFAULT": true
+            "DEFAULT": false
         }
 
     ]
