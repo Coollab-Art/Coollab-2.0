@@ -41,6 +41,13 @@
             "MIN": 0.0, 
             "MAX": 1.0,
             "DEFAULT": 0.0 
+         },
+         { 
+            "NAME": "Damping",
+            "TYPE": "float", 
+            "MIN": 0.0, 
+            "MAX": 7.0,
+            "DEFAULT": 0.0 
          }
 
 
@@ -193,7 +200,7 @@ void main() {
         vec3 density0 =IMG_NORM_PIXEL(Density, loop_coord(uv)).rgb;
         vec3 neighbours= du+dl+dr+dd;
 
-        float a = diffusion*TIMEDELTA;
+        float a = diffusion*TIMEDELTA*speed;
 
         vec3 density1 = (density0 + a*neighbours)/(1.+4.*a);
 
@@ -213,6 +220,7 @@ void main() {
             velocity =IMG_NORM_PIXEL(flowImage, loop_coord(uv)).xy*2.-1.;
         }
         velocity+=(IMG_NORM_PIXEL(flowImage, loop_coord(uv)).xy*2.-1.)*inject*TIMEDELTA;
+        velocity *= 1. - Damping*TIMEDELTA; 
 
         if (uv.x < texel.x || uv.x > 1.0 - texel.x) velocity.x = 0.;
         if (uv.y < texel.y || uv.y > 1.0 - texel.y) velocity.y = 0.;
@@ -270,6 +278,9 @@ void main() {
         vec2 velocity = IMG_NORM_PIXEL(VelocityTemp,loop_coord(uv)).xy;
 
         velocity-=pressure_gradient;
+
+        if (uv.x < texel.x || uv.x > 1.0 - texel.x) velocity.x = 0.;
+        if (uv.y < texel.y || uv.y > 1.0 - texel.y) velocity.y = 0.;
 
         gl_FragColor = vec4(velocity,0.,1.);
 
