@@ -490,7 +490,7 @@ const LIGHT_F32: Encoding = Encoding::Radiance {
     alpha: AlphaEncoding::Straight,
 };
 
-/// Linear `Color`s, kept past 1: what a reading's result is read back
+/// Linear `Color`s, kept past 1: what a value conversion's result is read back
 /// in, a tonemap applying only into a `Color`.
 const LINEAR_COLOR_F32: Encoding = Encoding::linear_float_color(AlphaEncoding::Straight);
 
@@ -527,7 +527,8 @@ fn read_as_rgba8(
         None => conversion.value,
     };
     in_frame(runtime, store, pull, |ctx| {
-        let reading = TexelReading::new(&value_conversion, image.encoding()).unwrap();
+        let texel_value_conversion =
+            TexelValueConversion::new(&value_conversion, image.encoding()).unwrap();
         let read = image
             .read_as(
                 target,
@@ -535,7 +536,7 @@ fn read_as_rgba8(
                     radiance,
                     ..ColorLosses::default()
                 },
-                reading,
+                texel_value_conversion,
                 None,
                 Key::of(&(pull, "read")),
                 ctx,

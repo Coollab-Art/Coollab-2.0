@@ -11,16 +11,16 @@ use utils::{Result, internal_error, unsupported_error};
 
 /// What a blit, or a mip level's generation, does to texels: `per_texel`
 /// to each texel it reads, then `after_filtering` to the value it filters
-/// from them, which it also reads as `reading` says, in linear straight
-/// light. A texel is a colour, a direction or plain numbers, each filtered
-/// as its type wants. See `254-Encodings as Contracts.md`.
+/// from them, which it also converts as `value_conversion` says, in linear
+/// straight light. A texel is a colour, a direction or plain numbers, each
+/// filtered as its type wants. See `254-Encodings as Contracts.md`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelConversion {
     pub per_texel: TexelSteps,
     pub after_filtering: TexelSteps,
     /// What a colour is composited over (`TexelSteps::composite`).
     pub backdrop: Backdrop,
-    pub reading: TexelReading,
+    pub value_conversion: TexelValueConversion,
 }
 
 /// Whether a conversion clamps a colour's channels into [0, 1], losing
@@ -69,23 +69,23 @@ impl TexelConversion {
                 AlphaRemoval::CompositeOver(backdrop) => backdrop,
                 AlphaRemoval::Drop => Backdrop::BLACK,
             },
-            reading: TexelReading::default(),
+            value_conversion: TexelValueConversion::default(),
         })
     }
 
-    /// [`Self::through_filtering`], each filtered texel then read as
-    /// `reading` says (a remap, a luminance), in linear straight light: a
-    /// premultiplied one is unpremultiplied around it.
-    pub fn with_reading(
+    /// [`Self::through_filtering`], each filtered texel then converted as
+    /// `value_conversion` says (a remap, a luminance), in linear straight
+    /// light: a premultiplied one is unpremultiplied around it.
+    pub fn with_value_conversion(
         from: &Encoding,
         to: &Encoding,
         losses: ColorLosses,
-        reading: TexelReading,
+        value_conversion: TexelValueConversion,
     ) -> Result<Self> {
         // A number read as a grey is a level of linear light, which the
-        // reading copies from its first channel into the others.
+        // value conversion copies from its first channel into the others.
         let grey_source = Encoding::linear_float_color(AlphaEncoding::Opaque);
-        let from = match reading.value_type_step {
+        let from = match value_conversion.value_type_step {
             Some(PixelValueTypeStep::Grey) => &grey_source,
             Some(
                 PixelValueTypeStep::Luminance
@@ -107,7 +107,7 @@ impl TexelConversion {
             conversion.after_filtering.premultiply |=
                 to.alpha() == Some(AlphaEncoding::Premultiplied);
         }
-        conversion.reading = reading;
+        conversion.value_conversion = value_conversion;
         Ok(conversion)
     }
 
@@ -122,19 +122,19 @@ impl TexelConversion {
         let [red, green, blue] = self.backdrop.in_linear_light();
         TexelParams {
             backdrop: [red, green, blue, 1.],
-            value_type_step: self.reading.value_type_step_params(),
-            fit: self.reading.fit_params(),
-            reading: self.reading.flags(),
+            value_type_step: self.value_conversion.value_type_step_params(),
+            domain_fit: self.value_conversion.domain_fit_params(),
+            value_conversion: self.value_conversion.flags(),
             _padding: [0; 3],
         }
     }
 
     /// `texel` converted on the CPU as a copy's shader converts it, nothing
     /// filtered between its two sets of steps: one value, a buffer's
-    /// element. Unsupported with a reading, which only an image's
+    /// element. Unsupported with a value conversion, which only an image's
     /// conversion has.
     pub fn applied_to(&self, texel: [f32; 4]) -> Result<[f32; 4]> {
-        self.verify_no_reading()?;
+        self.verify_no_value_conversion()?;
         let backdrop = self.backdrop.in_linear_light();
         Ok(self
             .after_filtering
@@ -146,7 +146,7 @@ impl TexelConversion {
     /// take, and nothing for a conversion taking none: for a value whose
     /// conversion is known when its shader is written.
     pub fn wgsl_applied_to(&self, texel: &str) -> Result<String> {
-        self.verify_no_reading()?;
+        self.verify_no_value_conversion()?;
         let [red, green, blue] = self.backdrop.in_linear_light();
         let backdrop = format!("vec3<f32>({red:?}, {green:?}, {blue:?})");
         Ok(self
@@ -154,24 +154,24 @@ impl TexelConversion {
             .wgsl_applied_to(&self.per_texel.wgsl_applied_to(texel, &backdrop), &backdrop))
     }
 
-    fn verify_no_reading(&self) -> Result<()> {
-        if self.reading != TexelReading::default() {
+    fn verify_no_value_conversion(&self) -> Result<()> {
+        if self.value_conversion != TexelValueConversion::default() {
             return Err(unsupported_error!(
-                "reading a value as {:?} outside an image's conversion",
-                self.reading
+                "converting a value by {:?} outside an image's conversion",
+                self.value_conversion
             ));
         }
         Ok(())
     }
 }
 
-/// How a filtered texel is read, in linear straight light, before it is
-/// encoded: a wire's resolved value conversion (`slots::ResolvedValueConversion`),
-/// per pixel.
+/// How a filtered texel's value is converted, in linear straight light,
+/// before it is encoded: a wire's resolved value conversion
+/// (`slots::ResolvedValueConversion`), per pixel.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct TexelReading {
+pub struct TexelValueConversion {
     pub value_type_step: Option<PixelValueTypeStep>,
-    pub fit: Option<ResolvedDomainFit>,
+    pub domain_fit: Option<ResolvedDomainFit>,
 }
 
 /// What a ValueType step does to a pixel.
@@ -185,9 +185,9 @@ pub enum PixelValueTypeStep {
     Round(Rounding),
 }
 
-/// The name the shaders know each flag of a [`TexelReading`] by, the flag
-/// being the bit at its index: a ValueType step's, then a fit's.
-const READING_FLAGS: [&str; 10] = [
+/// The name the shaders know each flag of a [`TexelValueConversion`] by, the
+/// flag being the bit at its index: a ValueType step's, then a domain fit's.
+const VALUE_CONVERSION_FLAGS: [&str; 10] = [
     "READ_GREY",
     "READ_LUMINANCE",
     "READ_AVERAGE",
@@ -200,8 +200,8 @@ const READING_FLAGS: [&str; 10] = [
     "FIT_AFFINE",
 ];
 
-impl TexelReading {
-    /// What an image encoded as `from` is read as, per pixel. Errs on a
+impl TexelValueConversion {
+    /// What an image encoded as `from` is converted by, per pixel. Errs on a
     /// ValueType step no image is converted by.
     pub fn new(value_conversion: &ResolvedValueConversion, from: &Encoding) -> Result<Self> {
         Ok(Self {
@@ -209,7 +209,7 @@ impl TexelReading {
                 Some(step) => pixel_value_type_step(step, from)?,
                 None => None,
             },
-            fit: value_conversion.domain_fit,
+            domain_fit: value_conversion.domain_fit,
         })
     }
 
@@ -223,15 +223,15 @@ impl TexelReading {
             PixelValueTypeStep::Round(Rounding::Floor) => "READ_FLOOR",
             PixelValueTypeStep::Round(Rounding::Ceil) => "READ_CEIL",
         });
-        let fit = self.fit.map(|fit| match fit {
+        let domain_fit = self.domain_fit.map(|domain_fit| match domain_fit {
             ResolvedDomainFit::Clamp { .. } => "FIT_CLAMP",
             ResolvedDomainFit::Wrap { .. } => "FIT_WRAP",
             ResolvedDomainFit::Remap(_) => "FIT_AFFINE",
         });
-        [value_type_step, fit]
+        [value_type_step, domain_fit]
             .into_iter()
             .flatten()
-            .filter_map(|name| READING_FLAGS.iter().position(|flag| *flag == name))
+            .filter_map(|name| VALUE_CONVERSION_FLAGS.iter().position(|flag| *flag == name))
             .fold(0, |flags, bit| flags | 1 << bit)
     }
 
@@ -251,8 +251,8 @@ impl TexelReading {
 
     /// `FIT_CLAMP`'s bounds, `FIT_WRAP`'s start and period, or
     /// `FIT_AFFINE`'s scale and offset.
-    fn fit_params(self) -> [f32; 4] {
-        match self.fit {
+    fn domain_fit_params(self) -> [f32; 4] {
+        match self.domain_fit {
             Some(ResolvedDomainFit::Clamp { min, max }) => [min.0 as f32, max.0 as f32, 0., 0.],
             Some(ResolvedDomainFit::Wrap { start, period }) => {
                 [start.0 as f32, period.0 as f32, 0., 0.]
@@ -303,7 +303,7 @@ fn pixel_value_type_step(
             }
             WireReading::RadianceToColor(_) => {
                 return Err(internal_error!(
-                    "`Radiance` shown as a `Color` by an image's reading, not its `ColorLosses`"
+                    "`Radiance` shown as a `Color` by an image's value conversion, not its `ColorLosses`"
                 ));
             }
             WireReading::ColorToNumber(ColorToNumber::Luminance) => Some(PixelValueTypeStep::Luminance),
@@ -328,8 +328,8 @@ fn pixel_value_type_step(
 pub(crate) struct TexelParams {
     backdrop: [f32; 4],
     value_type_step: [f32; 4],
-    fit: [f32; 4],
-    reading: u32,
+    domain_fit: [f32; 4],
+    value_conversion: u32,
     _padding: [u32; 3],
 }
 
@@ -612,8 +612,8 @@ enum TexelStep {
 }
 
 impl TexelStep {
-    /// In the order a texel goes through them, a filtered texel read
-    /// (`TexelReading`) between `Tonemap` and `ToNits`.
+    /// In the order a texel goes through them, a filtered texel's value
+    /// conversion (`TexelValueConversion`) between `Tonemap` and `ToNits`.
     const IN_ORDER: [TexelStep; 15] = [
         TexelStep::Unpremultiply(Unpremultiply::Plainly),
         TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaIntoRange),
@@ -780,8 +780,8 @@ pub(crate) fn texel_conversion_shader(
 }
 
 /// `texel_conversion.wgsl`, preceded by the constants naming each of
-/// `TexelSteps`' and `TexelReading`'s flags, which it reads - written once,
-/// by [`TexelSteps::flags`] and `TexelReading::flags` - and by the functions
+/// `TexelSteps`' and `TexelValueConversion`'s flags, which it reads - written
+/// once, by [`TexelSteps::flags`] and `TexelValueConversion::flags` - and by the functions
 /// it calls, its `converted` among them, written from [`TexelStep::IN_ORDER`].
 fn texel_conversion_wgsl() -> String {
     let constants = |names: &mut dyn Iterator<Item = &str>| -> String {
@@ -791,7 +791,7 @@ fn texel_conversion_wgsl() -> String {
             .collect()
     };
     constants(&mut TexelStep::IN_ORDER.iter().map(|step| step.flag_name()))
-        + &constants(&mut READING_FLAGS.into_iter())
+        + &constants(&mut VALUE_CONVERSION_FLAGS.into_iter())
         + &encoding_conversion_wgsl()
         + &luminance_wgsl()
         + &converted_wgsl()
@@ -800,15 +800,15 @@ fn texel_conversion_wgsl() -> String {
 
 /// `fn converted(texel, steps, params, is_after_filtering) -> vec4<f32>`:
 /// each step whose flag `steps` sets, in their order, each by the call
-/// [`TexelStep::wgsl_applied_to`] writes, and the filtered texel read
-/// (`apply_reading`) where [`TexelStep::IN_ORDER`] says.
+/// [`TexelStep::wgsl_applied_to`] writes, and the filtered texel's value
+/// converted (`apply_value_conversion`) where [`TexelStep::IN_ORDER`] says.
 fn converted_wgsl() -> String {
     let mut steps = String::new();
     for step in TexelStep::IN_ORDER {
         if step == TexelStep::ToNits {
             steps += r"
     if (is_after_filtering) {
-        texel = vec4<f32>(apply_reading(texel.rgb, params), texel.a);
+        texel = vec4<f32>(apply_value_conversion(texel.rgb, params), texel.a);
     }";
         }
         steps += &format!(
@@ -1036,10 +1036,10 @@ mod tests {
         assert!(copy.tonemap && copy.unpremultiply.is_some() && copy.premultiply);
     }
 
-    /// A wire's reading never shows `Radiance` as a `Color`: a conversion's
-    /// losses do.
+    /// An image's value conversion never shows `Radiance` as a `Color`: a
+    /// conversion's losses do.
     #[test]
-    fn radiance_shown_as_a_color_is_no_reading() {
+    fn radiance_shown_as_a_color_is_no_value_conversion() {
         let value_conversion = ResolvedValueConversion {
             value_type_step: Some(ValueTypeStep::Reading(WireReading::RadianceToColor(
                 RadianceToColor::Tonemap,
@@ -1047,7 +1047,7 @@ mod tests {
             domain_fit: None,
         };
         let radiance = light(RadianceUnit::Relative, AlphaEncoding::Straight);
-        assert!(TexelReading::new(&value_conversion, &radiance).is_err());
+        assert!(TexelValueConversion::new(&value_conversion, &radiance).is_err());
     }
 
     const OVER_BLACK: ColorLosses = ColorLosses {

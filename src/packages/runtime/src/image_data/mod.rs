@@ -249,20 +249,25 @@ impl ImageData {
     }
 
     /// The image in `target`'s encoding, what it can't hold lost as `losses`
-    /// says, each pixel read as `reading` says (a wire's remap, a
-    /// luminance), at `fitted`'s size, placed and filtered as it says, or at
-    /// its own, under `key`. Never itself: even in `target`, its pixels
-    /// change.
+    /// says, each pixel's value converted as `value_conversion` says (a
+    /// wire's remap, a luminance), at `fitted`'s size, placed and filtered as
+    /// it says, or at its own, under `key`. Never itself: even in `target`,
+    /// its pixels change.
     pub fn read_as(
         &self,
         target: &Encoding,
         losses: ColorLosses,
-        reading: TexelReading,
+        value_conversion: TexelValueConversion,
         fitted: Option<(ImageSize, ResizeBehaviour)>,
         key: Key,
         ctx: &mut FrameContext<'_>,
     ) -> Result<Converted> {
-        let conversion = TexelConversion::with_reading(&self.encoding, target, losses, reading)?;
+        let conversion = TexelConversion::with_value_conversion(
+            &self.encoding,
+            target,
+            losses,
+            value_conversion,
+        )?;
         let (target_size, settings) = match fitted {
             Some(fitted) => fitted,
             None => (

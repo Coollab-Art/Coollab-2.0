@@ -15,7 +15,7 @@ pub struct OpConvertImage {
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
     /// What else passes through as it is: the other encodings its reader
-    /// accepts. Only when not `fitted`, and reading nothing at runtime.
+    /// accepts. Only when not `fitted`, and converting no value at runtime.
     pub also_accepted: Vec<Encoding>,
     pub losses: ColorLosses,
     pub value_conversion: ResolvedValueConversion,
@@ -84,8 +84,8 @@ impl Execute for OpConvertImage {
             Some(fitted) => Some((ctx.resolve(&fitted.target_size)?.0, fitted.behaviour)),
             None => None,
         };
-        let reading = TexelReading::new(&self.value_conversion, image.encoding())?;
-        let passes_through = reading == TexelReading::default()
+        let value_conversion = TexelValueConversion::new(&self.value_conversion, image.encoding())?;
+        let passes_through = value_conversion == TexelValueConversion::default()
             && fitted.is_none()
             && (self.also_accepted.iter()).any(|accepted| image.encoding().holds_as(accepted));
         let converted = if passes_through {
@@ -93,11 +93,11 @@ impl Execute for OpConvertImage {
                 image,
                 clamp: ColorClamp::None,
             }
-        } else if reading != TexelReading::default() {
+        } else if value_conversion != TexelValueConversion::default() {
             image.read_as(
                 &target,
                 self.losses,
-                reading,
+                value_conversion,
                 fitted,
                 key,
                 &mut ctx.frame_context(),
