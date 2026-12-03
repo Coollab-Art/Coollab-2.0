@@ -254,7 +254,7 @@ which the kind builds as the editor's preview does (`build_preview_graph`).
 
 ### The test library
 
-`library/` is laid out as a library folder, for what a test needs as the library holds it rather than as a file beside the test: modules, which a Brick imports through the packages of its library's `Modules/`. It holds the package `fixtures` - `fixtures::shapes`, which imports `fixtures::geometry` - and Bricks importing them, in `Shapes/`; `library-edited/` holds the second version of `fixtures::geometry`, at its place in the library, for a test editing it. Never shipped. Used by `coollab_tests/bricks/ring_of_diamonds` and by the editor's `ui_costs` tests.
+`library/` is laid out as a library folder, for what a test needs as the library holds it rather than as a file beside the test: modules, which a Brick imports from its library's `Modules/`. It is read as the package `coollab`, standing in for the shipped library: it holds `coollab::shapes`, which imports `coollab::geometry`, and Bricks importing them, in `Bricks/`; `library-edited/` holds the second version of `coollab::geometry`, at its place in the library, for a test editing it. Never shipped. Used by `coollab_tests/bricks/ring_of_diamonds` and by the editor's `ui_costs` tests.
 
 ## Custom Test Configuration (`config.json5`)
 

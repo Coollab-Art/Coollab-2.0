@@ -3,9 +3,10 @@
 //! code, an optional ```md block documents it, read as `declared_code` reads them.
 //!
 //! The json5 block declares its `inputs` (`slots::DeclaredInput`s: a function input may name the
-//! function an unwired one places by its library path, `default: "Shapes/Disk"`), its optional
+//! function an unwired one places by its package and its id, `default: "coollab::Disk"`), its
+//! optional
 //! main `parameter` (`{id: "p", type: "Position2D"}`: the point its outputs are computed at),
-//! every one of its `outputs`, and its `categories` and `keywords`. An output is declared since
+//! every one of its `outputs`, and its `id`, `name`, `categories` and `keywords`. An output is declared since
 //! WGSL cannot say its ValueType (an `f32`: a `SignedDistance` or a `Number`?) nor its encoding
 //! (a colour's `space` and `alpha`, an angle's `unit`, as `slots::DeclaredEncoding` reads them),
 //! in the shape an input is: `outputs: [{id: "main", type: {value_type: "SignedDistance"}}]`, without
@@ -21,7 +22,9 @@ use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, ValueFunctionType};
 use compiler::pin::{InputPin, InputPinGroup};
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver, imported_modules};
-use scene_format::{EntryMetadata, FileFormat, Linkage, Loaded, ReadBy, SceneFormat};
+use scene_format::{
+    EntryMetadata, FileFormat, Linkage, Loaded, ReadBy, SceneFormat, split_entry_reference,
+};
 use serde::{Deserialize, Serialize};
 use slots::{
     AlphaEncoding, AngleUnit, Carrier, DeclaredEncoding, DeclaredInput, DeclaredSpace, Form,
@@ -95,7 +98,7 @@ impl FileFormat for BrickText {
 
     /// Read from its json5 and md blocks alone: no naga parse, no import resolved.
     fn declared_metadata(&self) -> Result<EntryMetadata> {
-        Ok(read_declared_code::<BrickDeclaration>(&self.text)?.metadata())
+        read_declared_code::<BrickDeclaration>(&self.text)?.metadata()
     }
 }
 
@@ -106,7 +109,7 @@ impl BrickText {
         imported_modules(&code.wgsl).context("in the wgsl block")
     }
 
-    /// The library paths of the default functions its inputs place
+    /// The entries its inputs place as their default functions, each named with its package
     /// (`slots::InputSlot::default_function`), read from its json5 block alone: no naga parse, no
     /// import resolved.
     pub fn default_functions(&self) -> Result<Vec<String>> {
@@ -225,7 +228,7 @@ pub fn read_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
 /// [`read_brick`], its code left for the compile composing it to verify: parses no WGSL.
 fn read_unverified_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
     let code = read_declared_code::<BrickDeclaration>(text)?;
-    let metadata = code.metadata();
+    let metadata = code.metadata()?;
     let DeclaredCode {
         declaration, wgsl, ..
     } = code;
@@ -313,8 +316,8 @@ fn input_slots(
     Ok(inputs)
 }
 
-/// The inputs `declared` declares, each with the library path of its default function, which a
-/// function input declares as its `default`. Its errors name the input, not its line, as a
+/// The inputs `declared` declares, each with the entry its default function is, named with its
+/// package, which a function input declares as its `default`. Its errors name the input, not its line, as a
 /// particle rule's do.
 fn declared_inputs(
     declared: &[serde_json::Value],
@@ -330,10 +333,16 @@ fn declared_inputs(
         let is_function = input.pointer("/type/parameters").is_some();
         let default_function = match input.as_object_mut() {
             Some(declaration) if is_function => match declaration.remove("default") {
-                Some(serde_json::Value::String(path)) => Some(path),
+                Some(serde_json::Value::String(reference)) => {
+                    split_entry_reference(&reference)
+                        .context("its default names no entry")
+                        .with_context(named)?;
+                    Some(reference)
+                }
                 Some(_) => {
-                    return Err(user_error!("its default is no library path")
-                        .fix(r#"name the function it places, `default: "Shapes/Disk"`"#))
+                    return Err(user_error!("its default names no entry").fix(
+                        r#"name the function it places with its package, `default: "coollab::Disk"`"#,
+                    ))
                     .with_context(named);
                 }
                 None => None,
@@ -350,6 +359,12 @@ fn declared_inputs(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BrickDeclaration {
+    /// Its [`EntryMetadata::id`].
+    #[serde(default)]
+    id: Option<String>,
+    /// Its [`EntryMetadata::name`].
+    #[serde(default)]
+    name: Option<String>,
     /// Its [`EntryMetadata::categories`].
     #[serde(default)]
     categories: Vec<String>,
@@ -366,6 +381,14 @@ struct BrickDeclaration {
 }
 
 impl DeclaresMetadata for BrickDeclaration {
+    fn id(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
+    fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn categories(&self) -> &[String] {
         &self.categories
     }
@@ -583,32 +606,35 @@ fn main() -> vec4f {
         assert_eq!(outputs, ["main"]);
     }
 
-    /// A function input reads a function, calling it at a point; its default is a library path.
+    /// A function input reads a function, calling it at a point; its default names an entry with
+    /// its package, and one naming none is refused.
     #[test]
     fn a_function_input_keeps_its_default_function() {
         let outline = DISK
             .replace(
                 r#"{id: "radius", type: {value_type: "Number"}, default: 0.5},"#,
-                r#"{id: "shape", type: {value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}, default: "Shapes/Disk"},
+                r#"{id: "shape", type: {value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}, default: "coollab::Disk"},
         {id: "thickness", type: {value_type: "Number"}, default: 0.05},"#,
             )
             .replace("length(p) - radius()", "abs(shape(p)) - thickness()");
         let brick = read_brick(&outline, &SharedModuleResolver::none()).unwrap();
         assert_eq!(
             brick.inputs[0].default_function.as_deref(),
-            Some("Shapes/Disk")
+            Some("coollab::Disk")
         );
         assert_eq!(brick.inputs[1].default_function, None);
-        let not_a_path = outline.replace(r#"default: "Shapes/Disk""#, "default: 1");
-        assert!(read_brick(&not_a_path, &SharedModuleResolver::none()).is_err());
-        let its_own = outline.replace(r#"default: "Shapes/Disk""#, r#"default: "Shapes/Star""#);
+        let not_a_name = outline.replace(r#"default: "coollab::Disk""#, "default: 1");
+        assert!(read_brick(&not_a_name, &SharedModuleResolver::none()).is_err());
+        let unqualified = outline.replace(r#"default: "coollab::Disk""#, r#"default: "Disk""#);
+        assert!(read_brick(&unqualified, &SharedModuleResolver::none()).is_err());
+        let its_own = outline.replace(r#"default: "coollab::Disk""#, r#"default: "user::Star""#);
         assert_eq!(
             read_brick(&its_own, &SharedModuleResolver::none())
                 .unwrap()
                 .inputs[0]
                 .default_function
                 .as_deref(),
-            Some("Shapes/Star")
+            Some("user::Star")
         );
     }
 
@@ -627,14 +653,14 @@ fn main() -> vec4f {
         let brick = read_brick(&invert, &SharedModuleResolver::none()).unwrap();
         assert_eq!(
             brick.inputs[0].default_function.as_deref(),
-            Some("Patterns/Checkerboard")
+            Some("coollab::Checkerboard")
         );
         // Read from its declarations alone, as a user's file imported is, whose imports the
         // project does not hold yet: code that does not compile changes nothing.
         let unresolved = invert.replace("image(p)", "missing_import(p)");
         assert!(read_brick(&unresolved, &SharedModuleResolver::none()).is_err());
         let text = BrickText { text: unresolved };
-        assert_eq!(text.default_functions().unwrap(), ["Patterns/Checkerboard"]);
+        assert_eq!(text.default_functions().unwrap(), ["coollab::Checkerboard"]);
     }
 
     /// Its graph compiles as the app compiles a scene's: its function baked at the root.

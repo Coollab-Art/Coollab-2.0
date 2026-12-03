@@ -5,7 +5,7 @@
 use super::{node_pos, place, preview, reload_entries, reload_library_file};
 use crate::command::commands::canvas::Select;
 use crate::command::commands::{graph, scene};
-use crate::document::test_support::entry_id;
+use crate::document::test_support::location;
 use crate::document::{NodeId, output_id};
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
@@ -67,7 +67,7 @@ fn moving_a_slider_recompiles_nothing() {
 #[test]
 fn moving_a_bricks_slider_recompiles_nothing() {
     let mut editor = TestEditor::new();
-    let node = place(&mut editor, "Shapes/Disk.clbbrick", Pos2::ZERO);
+    let node = place(&mut editor, "Bricks/Disk.clbbrick", Pos2::ZERO);
     editor.settle();
     let compiles = editor.compiles_ended();
     for step in 0..10 {
@@ -84,8 +84,8 @@ fn moving_a_bricks_slider_recompiles_nothing() {
 }
 
 /// Editing a module recompiles only the shaders it is in: of three Bricks each baked into an image
-/// input of one ISF, the two importing `fixtures::geometry` of the tests app's library - Diamond
-/// through `fixtures::shapes`, Ring of Copies directly - compile again once they follow their
+/// input of one ISF, the two importing `coollab::geometry` of the tests app's library - Diamond
+/// through `coollab::shapes`, Ring of Copies directly - compile again once they follow their
 /// origin; the Disk's shader, the vertex shader the bakes share and the ISF's come from the cache,
 /// their text unchanged - the store keeps a device object as soon as it is made.
 #[test]
@@ -106,7 +106,7 @@ fn editing_a_module_recompiles_only_the_shaders_importing_it() {
             .unwrap();
         node
     });
-    let disk = place(&mut editor, "Shapes/Disk.clbbrick", Pos2::ZERO);
+    let disk = place(&mut editor, "Bricks/Disk.clbbrick", Pos2::ZERO);
     for (brick, input) in importing.into_iter().chain([disk]).zip(["a", "b", "c"]) {
         editor
             .run_command(graph::Connect {
@@ -123,9 +123,9 @@ fn editing_a_module_recompiles_only_the_shaders_importing_it() {
     editor.settle();
     let before_the_edit = editor.runtime().counter_snapshot();
 
-    // The second version of `fixtures::geometry`, at its place in the library.
+    // The second version of `coollab::geometry`, at its place in the library.
     let edited = fixture_library_root().join("../library-edited");
-    let geometry = LibraryEntry::read(&edited, &entry_id(GEOMETRY), &SharedModuleResolver::none())
+    let geometry = LibraryEntry::read(&edited, &location(GEOMETRY), &SharedModuleResolver::none())
         .unwrap()
         .0;
     reload_entries(&mut editor, vec![geometry]);
@@ -152,10 +152,10 @@ const THREE_IMAGES: &str = r#"/*
 void main() { gl_FragColor = IMG_THIS_PIXEL(a) + IMG_THIS_PIXEL(b) + IMG_THIS_PIXEL(c); }
 "#;
 
-const GEOMETRY: &str = "Modules/fixtures/geometry.wgsl";
-const SHAPES: &str = "Modules/fixtures/shapes.wgsl";
-const DIAMOND: &str = "Shapes/Diamond.clbbrick";
-const RING_OF_COPIES: &str = "Shapes/Ring of Copies.clbbrick";
+const GEOMETRY: &str = "Modules/geometry.wgsl";
+const SHAPES: &str = "Modules/shapes.wgsl";
+const DIAMOND: &str = "Bricks/Diamond.clbbrick";
+const RING_OF_COPIES: &str = "Bricks/Ring of Copies.clbbrick";
 
 /// The tests app's library: Bricks importing its fixture modules (`src/tests/README.md`).
 fn fixture_library_root() -> PathBuf {
@@ -167,7 +167,7 @@ fn fixture_library_root() -> PathBuf {
 fn fixture_entries(editor: &TestEditor, modules: &[&str], bricks: &[&str]) -> Vec<LibraryEntry> {
     let root = fixture_library_root();
     let read = |name: &str, resolver: &SharedModuleResolver| {
-        LibraryEntry::read(&root, &entry_id(name), resolver)
+        LibraryEntry::read(&root, &location(name), resolver)
             .unwrap()
             .0
     };

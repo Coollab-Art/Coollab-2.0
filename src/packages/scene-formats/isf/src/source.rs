@@ -152,6 +152,7 @@ impl FileFormat for IsfSource<FileOnDisk> {
             description: header
                 .DESCRIPTION
                 .filter(|description| !description.is_empty()),
+            ..EntryMetadata::default()
         })
     }
 }

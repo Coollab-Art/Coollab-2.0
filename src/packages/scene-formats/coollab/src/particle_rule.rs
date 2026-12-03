@@ -131,7 +131,7 @@ impl FileFormat for ParticleRuleText {
 
 pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
     let code = read_declared_code::<RuleDeclaration>(text)?;
-    let metadata = code.metadata();
+    let metadata = code.metadata()?;
     let DeclaredCode {
         declaration, wgsl, ..
     } = code;
@@ -257,6 +257,12 @@ fn value_type_in_dimension(family: &str, dimension: Dimension) -> Result<Option<
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuleDeclaration {
+    /// Its [`EntryMetadata::id`].
+    #[serde(default)]
+    id: Option<String>,
+    /// Its [`EntryMetadata::name`].
+    #[serde(default)]
+    name: Option<String>,
     /// Its [`EntryMetadata::categories`].
     #[serde(default)]
     categories: Vec<String>,
@@ -293,6 +299,14 @@ struct RuleDeclaration {
 }
 
 impl DeclaresMetadata for RuleDeclaration {
+    fn id(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
+    fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn categories(&self) -> &[String] {
         &self.categories
     }

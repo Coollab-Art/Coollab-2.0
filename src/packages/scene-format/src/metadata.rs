@@ -2,18 +2,28 @@ use crate::FileFormat;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use utils::{Error, OptionExt, Result, ResultExt};
+use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 /// The extension of a sidecar: `blur.fs.clbmeta` describes `blur.fs`.
 pub const SIDECAR_EXTENSION: &str = "clbmeta";
 
 /// What tells the user what an entry is for, and where to find it, without
 /// changing what it is: never part of its version (`288-Entry Metadata.md`).
+/// Also the id a library knows it by, which a project keeps none of: what
+/// identifies its copy is its origin.
 #[derive(
     Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
 )]
 #[serde(deny_unknown_fields)]
 pub struct EntryMetadata {
+    /// What its package knows it by, `Disk` for `coollab::Disk`, in place of its file's name
+    /// without the extension: declaring it keeps every reference to it working once its file is
+    /// renamed or moved.
+    #[serde(default, deserialize_with = "deserialize_entry_id")]
+    pub id: Option<String>,
+    /// What the menus show it as, in place of its file's name without the extension.
+    #[serde(default)]
+    pub name: Option<String>,
     /// The group boxes of the nodes menu it sits in.
     #[serde(default)]
     pub categories: BTreeSet<String>,
@@ -25,12 +35,14 @@ pub struct EntryMetadata {
 }
 
 impl EntryMetadata {
-    /// Its sets joined with `sidecar`'s; the sidecar's description wins.
+    /// Its sets joined with `sidecar`'s; the sidecar's id, name and description win.
     pub fn merged_with(&self, sidecar: Option<&EntryMetadata>) -> EntryMetadata {
         let Some(sidecar) = sidecar else {
             return self.clone();
         };
         EntryMetadata {
+            id: sidecar.id.clone().or_else(|| self.id.clone()),
+            name: sidecar.name.clone().or_else(|| self.name.clone()),
             categories: &self.categories | &sidecar.categories,
             keywords: &self.keywords | &sidecar.keywords,
             description: sidecar
@@ -91,8 +103,41 @@ pub fn read_sidecar_of(entry: &Path) -> Result<Option<EntryMetadata>> {
     };
     let metadata = json5::from_str(utils::without_bom(&text))
         .with_context(|| format!("reading the metadata file '{}'", sidecar.display()))
-        .fix("its keys are `categories`, `keywords` and `description`")?;
+        .fix("its keys are `id`, `name`, `categories`, `keywords` and `description`")?;
     Ok(Some(metadata))
+}
+
+/// Errs unless `id` can identify an entry of a package: neither blank nor holding the `::` that
+/// separates a package from its entry's id (`coollab::Disk`).
+pub fn verify_entry_id(id: &str) -> Result<()> {
+    if id.trim().is_empty() || id.contains("::") {
+        return Err(user_error!("`{id}` cannot be the id of an entry")
+            .fix("give it an id of its own, without `::`: `Disk`, `Soft Blur`"));
+    }
+    Ok(())
+}
+
+/// The package and the entry's id `reference` names, as every reference to an entry names it, in
+/// full: `coollab::Disk`. A user error for one naming no package.
+pub fn split_entry_reference(reference: &str) -> Result<(&str, &str)> {
+    let Some((package, id)) = reference.split_once("::") else {
+        return Err(user_error!("`{reference}` names no package").fix(format!(
+            "name the entry with its package: `coollab::{reference}` for a shipped one, `user::{reference}` for one of your library"
+        )));
+    };
+    verify_entry_id(id).with_context(|| format!("in `{reference}`"))?;
+    Ok((package, id))
+}
+
+/// An `id` key, refused where it cannot identify an entry ([`verify_entry_id`]).
+fn deserialize_entry_id<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    let id = Option::<String>::deserialize(deserializer)?;
+    if let Some(id) = &id {
+        verify_entry_id(id).map_err(serde::de::Error::custom)?;
+    }
+    Ok(id)
 }
 
 #[cfg(test)]
@@ -109,11 +154,13 @@ mod tests {
             categories: strings(&["Blur", "Stylize"]),
             keywords: strings(&["soft"]),
             description: Some("declared".to_owned()),
+            ..EntryMetadata::default()
         };
         let sidecar = EntryMetadata {
             categories: strings(&["Stylize", "Mine"]),
             keywords: BTreeSet::new(),
             description: Some("sidecar".to_owned()),
+            ..EntryMetadata::default()
         };
         let merged = declared.merged_with(Some(&sidecar));
         assert_eq!(merged.categories, strings(&["Blur", "Stylize", "Mine"]));
@@ -152,5 +199,7 @@ mod tests {
 
         std::fs::write(sidecar_path_of(&entry).unwrap(), "{ tags: [] }").unwrap();
         assert!(read_sidecar_of(&entry).is_err());
+        std::fs::write(sidecar_path_of(&entry).unwrap(), "{ id: 'coollab::Logo' }").unwrap();
+        assert!(read_sidecar_of(&entry).is_err(), "an id naming a package");
     }
 }

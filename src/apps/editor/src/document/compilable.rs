@@ -18,7 +18,7 @@ use coollab_formats::{
     GraphScene, ParticleRuleText, ParticleRules, ParticleScene, ParticleScenes, RuleId, UiNodeKind,
     rule_pins,
 };
-use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
+use coollab_scenes::{CopySource, EntrySpot, LibraryEntryId, SceneCopySource, entry_spots};
 use runtime::TableId;
 use scene_format::{FileOnDisk, Scene, SceneHashes, Scenes};
 use slots::Interface;
@@ -69,8 +69,8 @@ fn derive_scene(
             Scene::from_source(id, name, SceneHashes::of_whole_source(source_hash), on_disk);
         let default_functions = (scene.interface()?.inputs.iter())
             .filter_map(|input| {
-                let path = input.default_function.as_ref()?;
-                let copy = dependencies.default_functions.get(path)?;
+                let entry: LibraryEntryId = input.default_function.as_deref()?.parse().ok()?;
+                let copy = dependencies.default_functions.get(&entry)?;
                 Some((input.contract.id.clone(), *copy))
             })
             .collect();

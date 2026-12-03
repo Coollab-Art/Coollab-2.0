@@ -190,7 +190,7 @@ impl SceneToRun {
     /// What a command's name calls it.
     fn name(&self) -> String {
         match self {
-            SceneToRun::Library(entry) => entry.display_name().to_owned(),
+            SceneToRun::Library(entry) => entry.id.clone(),
             SceneToRun::Scene(scene) => format!("scene {scene}"),
         }
     }
@@ -289,7 +289,7 @@ fn require_placeable_in(placing: &Placing, ctx: &CommandContext, into: SceneId) 
         Placing::Scene(SceneToRun::Library(entry)) => {
             (ctx.library.find(entry)).map_or(Ok(()), |entry| {
                 let kind = (entry.source().entry_kind()).with_internal_context(|| {
-                    format!("placing the module '{}', which nothing places", entry.id)
+                    format!("placing the module '{}', which nothing places", entry.id())
                 })?;
                 document.verify_may_place_entry_of_kind(into, kind)
             })
@@ -319,11 +319,11 @@ fn pack_not_loading(scene: SceneId) -> Error {
 /// What every command that names a library entry answers when it is not there.
 fn missing_library_entry(entry_id: &LibraryEntryId) -> Availability {
     Availability::unavailable(format!(
-        "no library file {entry_id} - check it exists in a library folder"
+        "no library entry is `{entry_id}` - check it exists in a library folder, and no other entry has its id"
     ))
 }
 
-/// The project's copy of the library entry at `entry_id`, copied now unless
+/// The project's copy of the library entry `entry_id`, copied now unless
 /// the project already holds one of its version depending on what the library
 /// resolves its dependencies to now (`Document::copy_edits`): a project runs its
 /// own copies, never the library's files (`211-Scenes and Library Copies.md`).
@@ -333,7 +333,7 @@ fn ensure_copy(ctx: &mut CommandContext, entry_id: &LibraryEntryId) -> Result<Sc
         .find(entry_id)
         .with_internal_context(|| format!("copying {entry_id}, which the library lacks"))?;
     let version = NewVersion::of_entry(entry);
-    let (id, edits) = (ctx.document).copy_edits(entry.id.display_name(), version, ctx.library)?;
+    let (id, edits) = (ctx.document).copy_edits(entry.display_name(), version, ctx.library)?;
     for edit in edits {
         ctx.apply(edit)?;
     }

@@ -238,9 +238,8 @@ impl Document {
     }
 
     /// The copies the default functions and the imports of `version` resolve to: for each, the
-    /// library entry placing it chooses - a default by its library path, in the library of the
-    /// entry naming it first, then the shipped one ([`SceneLibrary::find_by_library_path`]); a
-    /// module by its path, in the library providing its package - copied into the project
+    /// library entry placing it chooses - a default by its id ([`SceneLibrary::find`]), a module
+    /// by its path - copied into the project
     /// ([`Self::copy_of_entry`]). One the library has no entry for is left out, for the compile
     /// to name. See `309-Default Functions.md`.
     fn dependencies_of(
@@ -249,13 +248,12 @@ impl Document {
         plan: &mut DependencyPlan,
     ) -> Result<Dependencies> {
         let mut dependencies = Dependencies::default();
-        for path in &version.default_functions {
-            let found = plan
-                .library
-                .find_by_library_path(path, version.origin.library())?;
-            if let Some(entry) = found {
+        for reference in &version.default_functions {
+            if let Some(entry) = plan.library.find(reference) {
                 let copy = self.copy_of_entry(entry, plan)?;
-                dependencies.default_functions.insert(path.clone(), copy);
+                dependencies
+                    .default_functions
+                    .insert(reference.clone(), copy);
             }
         }
         for module in &version.imports {
@@ -300,7 +298,7 @@ impl Document {
             }
             return Ok(existing);
         }
-        let name = self.unused_copy_name_beside(entry.id.display_name(), &plan.taken);
+        let name = self.unused_copy_name_beside(entry.display_name(), &plan.taken);
         let (scene, files) = self.scene_from(&name, version, dependencies, None)?;
         plan.edits.extend(files);
         plan.edits.push(Edit::AddCopy { id, scene });
@@ -604,7 +602,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::test_support::entry_id;
+    use crate::document::test_support::location;
     use coollab_scenes::SceneCopySource;
     use std::path::Path;
 
@@ -618,13 +616,13 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     /// The library's `name`, of ISF `source`, beside each `(file, bytes)` of
     /// `images`.
     fn entry(root: &Path, name: &str, source: &str, images: &[(&str, &str)]) -> LibraryEntry {
-        let id = entry_id(name);
+        let at = location(name);
         let folder = root.to_owned();
         utils::create_folder(&folder).unwrap();
         for (file, bytes) in images {
             std::fs::write(folder.join(file), bytes).unwrap();
         }
-        LibraryEntry::read_isf_beside(root, &id, source).unwrap().0
+        LibraryEntry::read_isf_beside(root, &at, source).unwrap().0
     }
 
     /// Adds the copy of `entry`, or updates the one at `previous` to it.
@@ -637,7 +635,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
                 document.update_edits(scene, version, &library).unwrap(),
             ),
             None => document
-                .add_edits(entry.id.display_name(), version, &library)
+                .add_edits(entry.display_name(), version, &library)
                 .unwrap(),
         };
         for edit in edits {

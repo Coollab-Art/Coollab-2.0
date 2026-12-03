@@ -1,4 +1,4 @@
-import fixtures::geometry::{rotate, TAU};
+import coollab::geometry::{rotate, TAU};
 
 /// The signed distance from `p` to a square centred on the origin, `half_side` from its centre to
 /// each side, turned by `turns` of a full turn.

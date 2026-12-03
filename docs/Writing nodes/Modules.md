@@ -8,19 +8,19 @@ Write a module only where code really is shared. A Brick is self-contained: when
 
 ## Packages: where a module lives
 
-Every module lives in a **package**: a folder directly inside the `Modules/` folder of a library. Your library (`Documents/Coollab/Library/` by default) starts with one, `Modules/user/`; add as many as you like next to it (`Modules/julesfouchy/` for what you share with others). The library Coollab ships holds its own packages, `Modules/coollab/` among them.
+Every library is a **package**: your library (`Documents/Coollab/Library/` by default) is the package `user`, the library Coollab ships the package `coollab`. A library's modules are the `.wgsl` files inside its `Modules/` folder, which Coollab creates in yours.
 
-A module's **path** is its file's path inside `Modules/`, folders separated by `::`, without the `.wgsl` extension. The package is the first segment:
+A module's **path** is its package, then its file's path inside `Modules/`, folders separated by `::`, without the `.wgsl` extension:
 
-| File                                       | Module path             |
-| ------------------------------------------ | ----------------------- |
-| `Modules/user/shapes.wgsl`                 | `user::shapes`          |
-| `Modules/user/noise/value.wgsl`            | `user::noise::value`    |
-| `Modules/coollab/random.wgsl`              | `coollab::random`       |
+| File                       | In the library of | Module path          |
+| -------------------------- | ----------------- | -------------------- |
+| `Modules/shapes.wgsl`      | yours             | `user::shapes`       |
+| `Modules/noise/value.wgsl` | yours             | `user::noise::value` |
+| `Modules/random.wgsl`      | Coollab's         | `coollab::random`    |
 
-Each segment - the package, every folder, the file's name - is snake_case and starts with a letter (`my_shapes`, not `My Shapes` nor `2d`). A `.wgsl` file in no package - directly in `Modules/`, or outside it - is an error.
+Each segment - every folder, the file's name - is snake_case and starts with a letter (`my_shapes`, not `My Shapes` nor `2d`). A `.wgsl` file outside `Modules/` is an error.
 
-Packages are namespaces shared by every library: a Brick of your library imports `coollab::...` as a shipped one does. So two packages cannot have the same name: if your library holds a package named like one Coollab ships (`Modules/coollab/`), Coollab keeps its own, yours is not loaded, and an error names both folders until you rename yours. Sharing a package with someone is giving them its folder, to drop into their `Modules/`.
+Packages are namespaces shared by every library: a Brick of your library imports `coollab::...` as a shipped one does, and refers to its own modules as `user::...`.
 
 ## Writing a module
 
@@ -108,15 +108,14 @@ Each error says what is wrong and how to fix it, on its line of the file where t
 - an import of a constant of no type;
 - modules importing each other, naming the cycle: `user::a -> user::b -> user::a`;
 - a module declaring an entry point, a binding, an override or a module-wide `diagnostic` directive;
-- a module in no package, or a path segment that is not snake_case;
-- two packages of one name, naming both folders;
+- a module outside `Modules/`, or a path segment that is not snake_case;
 - a WGSL error in a module, naga's, reported naming the module.
 
 A Brick importing a module that does not compile does not load, and says why on the nodes placing it. Fixing the module, or adding the one it lacked, reloads it.
 
 ## A complete example
 
-`Modules/user/geometry.wgsl`:
+`Modules/geometry.wgsl`, in your library: `user::geometry`.
 
 ```wgsl
 /// A full turn, in radians.
@@ -130,7 +129,7 @@ fn rotate(p: vec2f, angle: f32) -> vec2f {
 }
 ```
 
-`Shapes/Ring of Copies.clbbrick`, copies of a shape turned around the middle of the image:
+`Bricks/Ring of Copies.clbbrick`, copies of a shape turned around the middle of the image:
 
 ````
 ```json5

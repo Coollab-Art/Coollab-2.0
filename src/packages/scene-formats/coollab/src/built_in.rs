@@ -223,10 +223,12 @@ impl BuiltInScene {
         (self.hir_node)(bound)
     }
 
-    /// What it says of itself.
+    /// What it says of itself: its label its name, its id the library's to give.
     pub fn metadata(&self) -> EntryMetadata {
         let strings = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect();
         EntryMetadata {
+            id: None,
+            name: Some(self.label.to_owned()),
             categories: strings(self.categories),
             keywords: strings(self.keywords),
             description: None,

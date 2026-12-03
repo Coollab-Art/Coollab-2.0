@@ -3,7 +3,7 @@
 
 use super::{connect, place, reload_library_file};
 use crate::command::commands;
-use crate::document::test_support::entry_id;
+use crate::document::test_support::location;
 use crate::errors::StatusKey;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -252,11 +252,11 @@ void main() { gl_FragColor = vec4(inputImage); }"#;
 #[test]
 fn a_library_file_that_loads_with_a_warning_keeps_it_as_its_status() {
     let mut editor = TestEditor::new();
-    let id = entry_id("future.fs");
+    let at = location("future.fs");
     let future = r#"/*{ "ISFVSN": "3", "INPUTS": [] }*/
 void main() { gl_FragColor = vec4(1.0); }"#;
     reload_library_file(&mut editor, "future.fs", future);
-    let status = editor.errors.status(&StatusKey::LibraryFile(id.clone()));
+    let status = editor.errors.status(&StatusKey::LibraryFile(at.clone()));
     assert_eq!(
         status.map(|report| report.error.kind()),
         Some(ErrorKind::Unsupported)
@@ -265,5 +265,5 @@ void main() { gl_FragColor = vec4(1.0); }"#;
     assert!(editor.take_error().is_some());
 
     reload_library_file(&mut editor, "future.fs", &future.replace("\"3\"", "\"2\""));
-    assert!(editor.errors.status(&StatusKey::LibraryFile(id)).is_none());
+    assert!(editor.errors.status(&StatusKey::LibraryFile(at)).is_none());
 }

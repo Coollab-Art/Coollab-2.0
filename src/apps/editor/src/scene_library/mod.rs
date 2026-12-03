@@ -5,7 +5,7 @@ mod watch;
 
 pub use watch::{StartWatchingLibraryFiles, keep_watching_library_files};
 
-use coollab_scenes::{CopySource, ImportIndex, LibraryModules, MODULES_FOLDER, USER_PACKAGE};
+use coollab_scenes::{CopySource, ImportIndex, LibraryModules, MODULES_FOLDER};
 use coollab_scenes::{Library, LibraryFileChange, SceneLibrary, read_file_changes};
 use scene_format::{FileFormat, FileOnDisk, SIDECAR_EXTENSION};
 use std::collections::BTreeMap;
@@ -14,8 +14,9 @@ use std::sync::Arc;
 use utils::{Error, OptionExt, Result, foldwatch};
 use utils::{ResultExt, internal_error};
 
-/// Where the library we ship lives (`214-Scene Formats.md`: a folder of scenes
-/// of every format, organised by topic). A debug build reads them from the
+/// Where the library we ship lives (`214-Scene Formats.md`: a folder of entries
+/// of every format, filed by format: `Bricks/`, `ISF/`, `Particles/`, `Images/`,
+/// `Modules/`). A debug build reads them from the
 /// sources, so editing one shows up live. A release build looks where the
 /// packages put them first, then in the sources, for a release build run from
 /// its `target/` folder. See `201-Cross-Platform Release Builds.md`.
@@ -56,13 +57,13 @@ fn packaged_resources_folder() -> Result<PathBuf> {
 }
 
 /// Watches the libraries' folders for their files, and the sidecars beside
-/// them. Creates the user's folder, with its package of modules, `Modules/user/`, when they are
+/// them. Creates the user's folder, with its folder of modules, `Modules/`, when they are
 /// missing, so they can find where to put theirs; never the shipped one, which we never write to.
 /// Its first batch of events is every file there, so taking it loads the
 /// whole library. Walks every folder: off the UI thread.
 pub fn watch_library_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldwatch::Watcher> {
     if let Some(root) = roots.get(&Library::User) {
-        utils::create_folder(&root.join(MODULES_FOLDER).join(USER_PACKAGE))
+        utils::create_folder(&root.join(MODULES_FOLDER))
             .context("could not create the library folder")
             .fix("check where it goes is writable")?;
     }
@@ -155,7 +156,9 @@ mod tests {
     use compiler::pin::IntoOutputPin;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
     use coollab_formats::{Audience, PlacedScene, UiNodeKind};
-    use coollab_scenes::{CopySource, LibraryEntry, LibraryEntryId, SceneCopySource};
+    use coollab_scenes::{
+        CopySource, EntryLocation, LibraryEntry, LibraryEntryId, SceneCopySource,
+    };
     use runtime::{NodeId, UiNodePath};
     use slots::prelude::ColorValue;
     use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
@@ -189,13 +192,13 @@ void main() { gl_FragColor = vec4(1.0); }
         assert!(failure.is_none(), "{failure:?}");
         assert!((changes.iter()).any(|change| matches!(change, LibraryFileChange::Sidecar { .. })));
         apply_library_file_changes(&mut scene_library, changes);
-        let id = LibraryEntryId::File {
+        let location = EntryLocation::File {
             library: Library::Shipped,
             path: "Mine/Soft ones/soft.fs".to_owned(),
         };
         assert!(
             scene_library
-                .find(&id)
+                .entry_at(&location)
                 .unwrap()
                 .metadata()
                 .keywords
@@ -215,12 +218,13 @@ void main() { gl_FragColor = vec4(1.0); }
         ]);
         // Fails to watch the missing shipped folder: only what it made matters.
         let _ = watch_library_folders(&roots);
-        assert!(user.join("Modules").join("user").is_dir());
+        assert!(user.join("Modules").is_dir());
         assert!(!shipped.exists());
     }
 
     /// The user's library is read next to ours: its own scenes are listed, and
-    /// one at the place of a shipped one beside it - nothing shadows anything.
+    /// one of the id of a shipped one beside it, in its own package - nothing
+    /// shadows anything.
     #[test]
     fn the_users_library_is_read_next_to_the_shipped_one() {
         let shipped = tempfile::tempdir().unwrap();
@@ -252,19 +256,17 @@ void main() { gl_FragColor = vec4(1.0); }
         assert!(failure.is_none(), "{failure:?}");
         apply_library_file_changes(&mut scene_library, changes);
 
-        let listed: Vec<(Library, String)> = (scene_library.entries().iter())
-            .filter_map(|entry| match &entry.id {
-                LibraryEntryId::File { library, path } => Some((*library, path.clone())),
-                LibraryEntryId::BuiltIn { .. } => None,
-            })
+        let listed: Vec<String> = (scene_library.entries())
+            .filter(|entry| matches!(entry.location(), EntryLocation::File { .. }))
+            .map(|entry| entry.id().to_string())
             .collect();
         assert_eq!(
             listed,
             [
-                (Library::User, "mine.fs".to_owned()),
-                (Library::Shipped, "shared.fs".to_owned()),
-                (Library::User, "shared.fs".to_owned()),
-                (Library::Shipped, "shipped.fs".to_owned()),
+                "coollab::shared",
+                "coollab::shipped",
+                "user::mine",
+                "user::shared",
             ]
         );
     }
@@ -278,17 +280,15 @@ void main() { gl_FragColor = vec4(1.0); }
         let mut document = Document::new();
         let mut placed = Vec::new();
         // A module is imported, never placed.
-        for entry in
-            (library.entries().iter()).filter(|entry| entry.source().entry_kind().is_some())
-        {
+        for entry in (library.entries()).filter(|entry| entry.source().entry_kind().is_some()) {
             let version = NewVersion::of_entry(entry);
             let (id, edits) = document
-                .add_edits(entry.id.display_name(), version, library)
+                .add_edits(entry.display_name(), version, library)
                 .unwrap();
             for edit in edits {
                 edit.apply(&mut document).unwrap();
             }
-            placed.push((entry.id.clone(), id));
+            placed.push((entry.id().clone(), id));
         }
         (document, placed)
     }
@@ -304,7 +304,7 @@ void main() { gl_FragColor = vec4(1.0); }
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
-        let skipped: Vec<LibraryEntryId> = (scene_library.entries().iter())
+        let skipped: Vec<LibraryEntryId> = (scene_library.entries())
             .filter(|entry| match entry.source() {
                 CopySource::Scene(SceneCopySource::BuiltIn(source)) => {
                     source.scene().unwrap().audience == Audience::Tests
@@ -317,7 +317,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     | SceneCopySource::Brick(_),
                 ) => false,
             })
-            .map(|entry| entry.id.clone())
+            .map(|entry| entry.id().clone())
             .collect();
         let (document, placed) = placed_in_a_project(&scene_library);
         assert!(
@@ -346,7 +346,7 @@ void main() { gl_FragColor = vec4(1.0); }
                         // The graph placing it: any does.
                         scene: SceneId::from_raw(0),
                         nodes: vec![UiNode {
-                            instance_label: entry.display_name().to_owned(),
+                            instance_label: entry.id.clone(),
                             id: NodeId::new(0, 0),
                             kind: UiNodeKind::Scene(PlacedScene::new(scene)),
                             update_rate: UpdateRate::EveryFrame,
@@ -389,7 +389,7 @@ void main() { gl_FragColor = vec4(1.0); }
     fn every_shipped_particle_rule_compiles_in_the_dimensions_it_works_in() {
         let scene_library = load_scene_library();
         // Beside the renderers, built in.
-        let rules: Vec<&LibraryEntry> = (scene_library.entries().iter())
+        let rules: Vec<&LibraryEntry> = (scene_library.entries())
             .filter(|entry| entry.rule().is_some())
             .collect();
         assert!(
@@ -399,7 +399,7 @@ void main() { gl_FragColor = vec4(1.0); }
         );
         let reflected = |entry: &LibraryEntry| entry.rule().cloned().unwrap();
         for entry in &rules {
-            let name = entry.id.display_name();
+            let name = entry.display_name();
             let rule = reflected(entry);
             assert_eq!(
                 rule.dimensions().collect::<Vec<_>>(),
@@ -444,7 +444,7 @@ void main() { gl_FragColor = vec4(1.0); }
             }
         }
         let spawn_at_rate = (rules.iter())
-            .find(|entry| entry.id.display_name() == "Spawn at Rate")
+            .find(|entry| entry.display_name() == "Spawn at Rate")
             .map(|entry| reflected(entry))
             .unwrap();
         let systems: Vec<(String, Vec<Arc<ReflectedRule>>)> = (rules.iter())
@@ -454,7 +454,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 if rule.stage(StageKind::Kill).is_some() {
                     system_rules.push(spawn_at_rate.clone());
                 }
-                (entry.id.to_string(), system_rules)
+                (entry.id().to_string(), system_rules)
             })
             .collect();
 

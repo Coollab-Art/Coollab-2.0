@@ -1,13 +1,13 @@
 //! What a copy depends on: the copies of the project its unwired function inputs place (its
 //! default functions) and its code imports (its modules), stored on the copy as the `SceneId`s
-//! they resolve to. The project resolves both through them, never by library path, so two copies
-//! of one entry may resolve one path to two copies - which "Update only this one" makes, splitting
+//! they resolve to. The project resolves both through them, never through the library, so two
+//! copies of one entry may resolve one reference to two copies - which "Update only this one" makes, splitting
 //! the copy its UiNode places from the others. See `309-Default Functions.md` and
 //! `312-Project Copy Dependencies.md`.
 
 use super::{Document, EntryInProject, NodeId, SceneId, input_id};
 use compiler::{ModulePath, ModuleResolver, ResolvedModule, SharedModuleResolver};
-use coollab_scenes::CopySource;
+use coollab_scenes::{CopySource, LibraryEntryId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
@@ -20,9 +20,9 @@ use utils::{Result, session_hash_with};
 )]
 #[serde(deny_unknown_fields)]
 pub struct Dependencies {
-    /// The copy each default function its inputs name places, by its library path
-    /// (`slots::InputSlot::default_function`): `"Shapes/Disk"`.
-    pub default_functions: BTreeMap<String, SceneId>,
+    /// The copy each default function its inputs name places, by the library entry they name
+    /// (`slots::InputSlot::default_function`): `"coollab::Disk"`.
+    pub default_functions: BTreeMap<LibraryEntryId, SceneId>,
     /// The copy of each module its code imports, by its path: `"user::shapes"`.
     #[schemars(with = "BTreeMap<String, SceneId>")]
     pub modules: BTreeMap<ModulePath, SceneId>,
@@ -158,14 +158,14 @@ impl Document {
         };
         let inputs = (placed.interface.iter()).flat_map(|interface| interface.inputs.iter());
         // Asked of every UiNode each frame: most have no function input to scan the wires for.
-        let unwired_defaults: Vec<&str> =
+        let unwired_defaults: Vec<LibraryEntryId> =
             if inputs.clone().all(|input| input.default_function.is_none()) {
                 Vec::new()
             } else {
                 let wired = self.wired_inputs(node);
                 inputs
                     .filter(|input| !wired.contains(&input_id(input.contract.id.as_str())))
-                    .filter_map(|input| input.default_function.as_deref())
+                    .filter_map(|input| input.default_function.as_deref()?.parse().ok())
                     .collect()
             };
         let placed = placed.entries();
@@ -178,7 +178,7 @@ impl Document {
             runs.extend(dependencies.modules.values());
             runs.extend(
                 (unwired_defaults.iter())
-                    .filter_map(|path| dependencies.default_functions.get(*path)),
+                    .filter_map(|entry| dependencies.default_functions.get(entry)),
             );
         }
         let mut used = self.with_dependencies(runs);
@@ -257,7 +257,9 @@ impl Document {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{DISK_BRICK, OUTLINE_BRICK, brick_entry, entry_id, scene};
+    use super::super::test_support::{
+        DISK_BRICK, OUTLINE_BRICK, brick_entry, entry_id, location, scene,
+    };
     use super::super::{Edit, NewVersion, NodeIdMinter, Origin, UiNodeKind, output_id};
     use super::*;
     use coollab_formats::PlacedScene;
@@ -267,10 +269,10 @@ mod tests {
 
     const BASE: &str = "fn base() -> f32 { return 0.25; }";
     const BASE_EDITED: &str = "fn base() -> f32 { return 0.125; }";
-    const SHAPES: &str = r"import user::base::base;
+    const SHAPES: &str = r"import coollab::base::base;
 fn ring(p: vec2f) -> f32 { return abs(length(p) - 0.5) - base(); }";
 
-    /// A Brick computing `function` of a ring of `user::shapes`, which imports `user::base` in
+    /// A Brick computing `function` of a ring of `coollab::shapes`, which imports `coollab::base` in
     /// turn.
     fn ring_brick(function: &str) -> String {
         format!(
@@ -284,7 +286,7 @@ fn ring(p: vec2f) -> f32 { return abs(length(p) - 0.5) - base(); }";
 ```
 
 ```wgsl
-import user::shapes::ring;
+import coollab::shapes::ring;
 fn main(p: vec2f) -> f32 {{
     return {function};
 }}
@@ -293,27 +295,24 @@ fn main(p: vec2f) -> f32 {{
         )
     }
 
-    /// A library of the modules `user::base`, holding `base`, and `user::shapes`, of two
-    /// Bricks importing `user::shapes`, `Ring` and `Thin Ring`, and of the Disk and the Outline.
+    /// A library of the modules `coollab::base`, holding `base`, and `coollab::shapes`, of two
+    /// Bricks importing `coollab::shapes`, `Ring` and `Thin Ring`, and of the Disk and the Outline.
     fn library_of_modules(base: &str) -> SceneLibrary {
         let mut library = SceneLibrary::new("nodes").unwrap();
-        for (path, text) in [
-            ("Modules/user/base.wgsl", base),
-            ("Modules/user/shapes.wgsl", SHAPES),
-        ] {
-            library.add_or_replace_entry(LibraryEntry::of_module(&entry_id(path), text).unwrap());
+        for (path, text) in [("Modules/base.wgsl", base), ("Modules/shapes.wgsl", SHAPES)] {
+            library.add_or_replace_entry(LibraryEntry::of_module(&location(path), text).unwrap());
         }
         let modules = SharedModuleResolver::new(library.modules().as_ref().clone());
         for (path, function) in [
-            ("Shapes/Ring.clbbrick", "ring(p)"),
-            ("Shapes/Thin Ring.clbbrick", "ring(p) + 0.1"),
+            ("Bricks/Ring.clbbrick", "ring(p)"),
+            ("Bricks/Thin Ring.clbbrick", "ring(p) + 0.1"),
         ] {
             let text = ring_brick(function);
-            let (entry, _) = LibraryEntry::of_brick(&entry_id(path), &text, &modules).unwrap();
+            let (entry, _) = LibraryEntry::of_brick(&location(path), &text, &modules).unwrap();
             library.add_or_replace_entry(entry);
         }
-        library.add_or_replace_entry(brick_entry("Shapes/Disk.clbbrick", DISK_BRICK));
-        library.add_or_replace_entry(brick_entry("Shapes/Outline.clbbrick", OUTLINE_BRICK));
+        library.add_or_replace_entry(brick_entry("Bricks/Disk.clbbrick", DISK_BRICK));
+        library.add_or_replace_entry(brick_entry("Bricks/Outline.clbbrick", OUTLINE_BRICK));
         library
     }
 
@@ -322,7 +321,7 @@ fn main(p: vec2f) -> f32 {{
         let entry = library.find(&entry_id(name)).unwrap();
         let version = NewVersion::of_entry(entry);
         let (id, edits) = document
-            .copy_edits(entry.id.display_name(), version, library)
+            .copy_edits(entry.display_name(), version, library)
             .unwrap();
         apply(document, edits);
         id
@@ -366,12 +365,12 @@ fn main(p: vec2f) -> f32 {{
         document.dependencies(id).unwrap().modules[&module.parse().unwrap()]
     }
 
-    /// The copy of `user::base` the copy `id` imports through `user::shapes`.
+    /// The copy of `coollab::base` the copy `id` imports through `coollab::shapes`.
     fn base_of(document: &Document, id: SceneId) -> SceneId {
         module_of(
             document,
-            module_of(document, id, "user::shapes"),
-            "user::base",
+            module_of(document, id, "coollab::shapes"),
+            "coollab::base",
         )
     }
 
@@ -382,18 +381,18 @@ fn main(p: vec2f) -> f32 {{
     fn placing_a_brick_copies_the_modules_it_imports_once() {
         let library = library_of_modules(BASE);
         let mut document = Document::new();
-        let ring = copy(&mut document, &library, "Shapes/Ring.clbbrick");
-        let shapes = module_of(&document, ring, "user::shapes");
+        let ring = copy(&mut document, &library, "Bricks/Ring.clbbrick");
+        let shapes = module_of(&document, ring, "coollab::shapes");
         let base = base_of(&document, ring);
         for module in [shapes, base] {
             assert!(!document.scene(module).unwrap().is_listed_in_project());
         }
         assert!(document.interface(ring).is_some());
 
-        let thin = copy(&mut document, &library, "Shapes/Thin Ring.clbbrick");
-        assert_eq!(module_of(&document, thin, "user::shapes"), shapes);
-        assert_eq!(copies_of(&document, "Modules/user/shapes.wgsl"), [shapes]);
-        assert_eq!(copies_of(&document, "Modules/user/base.wgsl"), [base]);
+        let thin = copy(&mut document, &library, "Bricks/Thin Ring.clbbrick");
+        assert_eq!(module_of(&document, thin, "coollab::shapes"), shapes);
+        assert_eq!(copies_of(&document, "Modules/shapes.wgsl"), [shapes]);
+        assert_eq!(copies_of(&document, "Modules/base.wgsl"), [base]);
         assert!(document.interface(thin).is_some());
 
         // Its imports resolve through the copies it stores, and nothing else.
@@ -409,7 +408,7 @@ fn main(p: vec2f) -> f32 {{
         .unwrap();
         let modules = Arc::new(CopiedModules::of(&document.scenes));
         let imports = &document.dependencies(thin).unwrap().modules;
-        let shapes = "user::shapes".parse().unwrap();
+        let shapes = "coollab::shapes".parse().unwrap();
         assert!(
             resolver_of(&modules, imports)
                 .resolve(&shapes)
@@ -427,7 +426,7 @@ fn main(p: vec2f) -> f32 {{
         let edited = library_of_modules(BASE_EDITED);
         let mut minter = NodeIdMinter::new().unwrap();
         let mut document = Document::new();
-        let ring = copy(&mut document, &library, "Shapes/Ring.clbbrick");
+        let ring = copy(&mut document, &library, "Bricks/Ring.clbbrick");
         let first = place(&mut document, &mut minter, ring);
         let second = place(&mut document, &mut minter, ring);
         let old_base = base_of(&document, ring);
@@ -465,13 +464,14 @@ fn main(p: vec2f) -> f32 {{
         let library = library_of_modules(BASE);
         let mut edited = library_of_modules(BASE);
         let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
-        edited.add_or_replace_entry(brick_entry("Shapes/Disk.clbbrick", &wider));
+        edited.add_or_replace_entry(brick_entry("Bricks/Disk.clbbrick", &wider));
         let mut minter = NodeIdMinter::new().unwrap();
         let mut document = Document::new();
-        let outline = copy(&mut document, &library, "Shapes/Outline.clbbrick");
+        let outline = copy(&mut document, &library, "Bricks/Outline.clbbrick");
         let first = place(&mut document, &mut minter, outline);
         let second = place(&mut document, &mut minter, outline);
-        let old_disk = document.dependencies(outline).unwrap().default_functions["Shapes/Disk"];
+        let old_disk = document.dependencies(outline).unwrap().default_functions
+            [&entry_id("Bricks/Disk.clbbrick")];
         let version = document.library_update(old_disk, &edited).unwrap();
         let updates = BTreeMap::from([(old_disk, ())]);
         assert_eq!(
@@ -494,7 +494,7 @@ fn main(p: vec2f) -> f32 {{
         assert_eq!(default_of(outline), old_disk);
         let new_disk = default_of(split);
         assert_ne!(new_disk, old_disk);
-        assert_eq!(copies_of(&document, "Shapes/Disk.clbbrick").len(), 2);
+        assert_eq!(copies_of(&document, "Bricks/Disk.clbbrick").len(), 2);
         assert_eq!(document.nodes_using(new_disk), [first]);
     }
 
@@ -502,13 +502,13 @@ fn main(p: vec2f) -> f32 {{
     fn with_a_wider_disk() -> SceneLibrary {
         let mut edited = library_of_modules(BASE);
         let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
-        edited.add_or_replace_entry(brick_entry("Shapes/Disk.clbbrick", &wider));
+        edited.add_or_replace_entry(brick_entry("Bricks/Disk.clbbrick", &wider));
         edited
     }
 
     /// The copy the copy `outline` resolves its default Disk to.
     fn disk_of(document: &Document, outline: SceneId) -> SceneId {
-        document.dependencies(outline).unwrap().default_functions["Shapes/Disk"]
+        document.dependencies(outline).unwrap().default_functions[&entry_id("Bricks/Disk.clbbrick")]
     }
 
     /// A default function behind a wired input runs nothing: the UiNode does not run it, and its
@@ -518,12 +518,12 @@ fn main(p: vec2f) -> f32 {{
         let library = library_of_modules(BASE);
         let mut minter = NodeIdMinter::new().unwrap();
         let mut document = Document::new();
-        let outline = copy(&mut document, &library, "Shapes/Outline.clbbrick");
+        let outline = copy(&mut document, &library, "Bricks/Outline.clbbrick");
         let node = place(&mut document, &mut minter, outline);
         let disk = disk_of(&document, outline);
         assert!(document.entries_used_by(node).contains(&disk));
 
-        let ring = copy(&mut document, &library, "Shapes/Ring.clbbrick");
+        let ring = copy(&mut document, &library, "Bricks/Ring.clbbrick");
         let wired = place(&mut document, &mut minter, ring);
         Edit::AddWire(Wire {
             from: OutPin {
@@ -550,10 +550,10 @@ fn main(p: vec2f) -> f32 {{
         let library = library_of_modules(BASE);
         let edited = with_a_wider_disk();
         let mut document = Document::new();
-        let outline = copy(&mut document, &library, "Shapes/Outline.clbbrick");
+        let outline = copy(&mut document, &library, "Bricks/Outline.clbbrick");
         let old_disk = disk_of(&document, outline);
         assert_eq!(
-            copy(&mut document, &library, "Shapes/Disk.clbbrick"),
+            copy(&mut document, &library, "Bricks/Disk.clbbrick"),
             old_disk
         );
         Edit::SetFollowsOrigin {
@@ -587,7 +587,7 @@ fn main(p: vec2f) -> f32 {{
         let edited = with_a_wider_disk();
         let mut minter = NodeIdMinter::new().unwrap();
         let mut document = Document::new();
-        let outline = copy(&mut document, &library, "Shapes/Outline.clbbrick");
+        let outline = copy(&mut document, &library, "Bricks/Outline.clbbrick");
         let first = place(&mut document, &mut minter, outline);
         place(&mut document, &mut minter, outline);
         let old_disk = disk_of(&document, outline);
@@ -597,13 +597,13 @@ fn main(p: vec2f) -> f32 {{
         let split = placed(&document, first);
 
         assert_eq!(
-            copy(&mut document, &edited, "Shapes/Outline.clbbrick"),
+            copy(&mut document, &edited, "Bricks/Outline.clbbrick"),
             split
         );
         assert_eq!(
-            copy(&mut document, &library, "Shapes/Outline.clbbrick"),
+            copy(&mut document, &library, "Bricks/Outline.clbbrick"),
             outline
         );
-        assert_eq!(copies_of(&document, "Shapes/Outline.clbbrick").len(), 2);
+        assert_eq!(copies_of(&document, "Bricks/Outline.clbbrick").len(), 2);
     }
 }

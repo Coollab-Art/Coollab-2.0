@@ -1,7 +1,7 @@
-//! Two Bricks of the test library importing its modules: Diamond imports `fixtures::shapes`,
-//! which imports `fixtures::geometry`, and Ring of Copies imports `fixtures::geometry` itself,
+//! Two Bricks of the test library importing its modules: Diamond imports `coollab::shapes`,
+//! which imports `coollab::geometry`, and Ring of Copies imports `coollab::geometry` itself,
 //! renaming its `TAU`. The Diamond is wired into the Ring of Copies, so both are spliced into one
-//! shader, which holds `fixtures::geometry` once: the module both reach is added once per shader.
+//! shader, which holds `coollab::geometry` once: the module both reach is added once per shader.
 //!
 //! The picture: six white squares on transparent, evenly spaced on a circle around the middle of
 //! the image, a quarter of its height from it (the Diamond's default centre, `(0.5, 0)`). Each is
@@ -16,7 +16,7 @@ use compiler::SharedModuleResolver;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
-use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, LibraryModules, MODULES_FOLDER};
+use coollab_scenes::{EntryLocation, Library, LibraryEntry, LibraryModules, MODULES_FOLDER};
 use runtime::NodeId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{LeafType, SlotId, SlotPath, SlotType};
@@ -47,14 +47,14 @@ pub fn test() -> Result<Project> {
     })
 }
 
-/// The two Bricks of the test library, their imports resolved through its packages, as a
+/// The two Bricks of the test library, their imports resolved through its modules, as a
 /// project's copies resolve them through the copies of the modules they import.
 fn scenes() -> Result<Scenes> {
     let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("library");
     let modules = SharedModuleResolver::new(library_modules(&library)?);
     let mut scenes = Scenes::new();
     for (id, name) in [(DIAMOND, "Diamond"), (RING, "Ring of Copies")] {
-        let source = BrickText::read(&library.join(format!("Shapes/{name}.clbbrick")))?;
+        let source = BrickText::read(&library.join(format!("Bricks/{name}.clbbrick")))?;
         let scene = Scene::from_source(
             id,
             name,
@@ -66,7 +66,8 @@ fn scenes() -> Result<Scenes> {
     Ok(scenes)
 }
 
-/// Every module of the packages of the library at `root`.
+/// Every module of the library at `root`, read as the package `coollab`: the test library stands
+/// in for the shipped one.
 fn library_modules(root: &Path) -> Result<LibraryModules> {
     let mut modules = LibraryModules::default();
     let mut folders = vec![root.join(MODULES_FOLDER)];
@@ -77,9 +78,9 @@ fn library_modules(root: &Path) -> Result<LibraryModules> {
                 folders.push(path);
                 continue;
             }
-            let id = LibraryEntryId::from_path(&path, Library::Shipped, root)?;
+            let location = EntryLocation::from_path(&path, Library::Shipped, root)?;
             let text = std::fs::read_to_string(&path)?;
-            modules.insert(&LibraryEntry::of_module(&id, &text)?);
+            modules.insert(&LibraryEntry::of_module(&location, &text)?);
         }
     }
     Ok(modules)

@@ -25,7 +25,7 @@ pub use window::{show_errors_menu, show_errors_window};
 
 use crate::document::{AssetId, NodeId};
 use coollab_formats::ui_graph::ParticleHint;
-use coollab_scenes::LibraryEntryId;
+use coollab_scenes::EntryLocation;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use utils::{Error, ErrorKind, session_hash};
@@ -61,13 +61,13 @@ pub enum StatusKey {
     /// The audio input the graph needs could not be opened, or stopped.
     AudioDevice,
     /// A library file on disk does not parse, or loaded with warnings.
-    LibraryFile(LibraryEntryId),
+    LibraryFile(EntryLocation),
     /// The sidecar beside a library file does not parse.
-    LibrarySidecar(LibraryEntryId),
+    LibrarySidecar(EntryLocation),
     /// Some of the library folders cannot be watched.
     LibraryFolder,
-    /// Two libraries hold a package of modules of one name.
-    LibraryPackages,
+    /// Two entries of one package share an id, which identifies neither.
+    LibraryIds,
     /// A value set on one of the UiNode's pins no longer fits it.
     PinValue(NodeId),
     /// The UiNode's scene loaded or compiled degraded: an ISF of an unsupported

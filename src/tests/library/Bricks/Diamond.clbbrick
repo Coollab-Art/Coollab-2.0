@@ -1,5 +1,5 @@
 ```md
-A diamond: a square standing on one of its corners. A test fixture importing `fixtures::shapes`, which imports `fixtures::geometry`.
+A diamond: a square standing on one of its corners. A test fixture importing `coollab::shapes`, which imports `coollab::geometry`.
 
 - **Center**: where it is, `(0, 0)` the middle of the image.
 - **Size**: from its centre to each side, 1 being half the image's height.
@@ -18,7 +18,7 @@ A diamond: a square standing on one of its corners. A test fixture importing `fi
 ```
 
 ```wgsl
-import fixtures::shapes::square;
+import coollab::shapes::square;
 
 fn main(p: vec2f) -> f32 {
     return square(p - center(), size(), 0.125);

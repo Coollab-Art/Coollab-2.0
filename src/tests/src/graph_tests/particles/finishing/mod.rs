@@ -61,7 +61,7 @@ pub(super) fn stopping_spray(
         Death::Never => rules.push(rule(
             3,
             include_str!(
-                "../../../../../apps/editor/res/Library/Particle Rules/Never Die.clbparticlerule"
+                "../../../../../apps/editor/res/Library/Particles/Never Die.clbparticlerule"
             ),
         )?),
     }

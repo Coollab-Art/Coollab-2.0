@@ -473,7 +473,7 @@ fn box_of_role(role: ElementRole) -> Option<ParticleBox> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Library, LibraryEntry, LibraryEntryId};
+    use crate::{EntryLocation, Library, LibraryEntry};
     use coollab_formats::{ParticleRuleText, built_in_scenes, intrinsic_ui_node_entry};
     use slots::LeafType;
     use std::path::Path;
@@ -513,11 +513,11 @@ mod tests {
     fn an_isf_generator_is_listed_under_each_of_its_categories_or_other() {
         let isf = r#"/*{ "CATEGORIES": ["Blur", "Glow"], "INPUTS": [] }*/
 void main() { gl_FragColor = vec4(1.0); }"#;
-        let id = LibraryEntryId::File {
+        let location = EntryLocation::File {
             library: Library::Shipped,
             path: "soft.fs".to_owned(),
         };
-        let (entry, _) = LibraryEntry::read_isf_beside(Path::new("nodes"), &id, isf).unwrap();
+        let (entry, _) = LibraryEntry::read_isf_beside(Path::new("nodes"), &location, isf).unwrap();
         let in_images = |group_box: GroupBox| EntrySpot {
             main_tab: MainTab::Images,
             secondary_tab: Some(SecondaryTab::Generators),

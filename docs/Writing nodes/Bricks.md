@@ -9,7 +9,7 @@ This page is the complete reference: it is meant to be enough, on its own, for a
 A Brick file is a Markdown-like file holding up to three fenced code blocks, in any order:
 
 - a ` ```md ` block (optional): its description, shown to the user. Write what it does, then one bullet per input.
-- a ` ```json5 ` block (required): what it declares - its inputs, its main parameter, its outputs, its categories and keywords.
+- a ` ```json5 ` block (required): what it declares - its inputs, its main parameter, its outputs, its id, name, categories and keywords.
 - a ` ```wgsl ` block (required): its code.
 
 Disk, the whole file:
@@ -51,6 +51,8 @@ The json5 block refuses keys it does not know, so a misspelt key is an error rat
 | `inputs`     | no       | The inputs, in the order the node shows them (see *Inputs*).                                       |
 | `parameter`  | no       | The main parameter: the point every output is computed at (see *The main parameter*).              |
 | `outputs`    | yes      | The outputs. Exactly one today (see *Outputs*).                                                    |
+| `id`         | no       | What references name it by in its package, `"Disk"` for `coollab::Disk`: by default its file's name without the extension. Declare it to keep every reference to it working once its file is renamed or moved. Two entries of one id in one library are both refused. |
+| `name`       | no       | What the menus show it as: by default its file's name without the extension.                     |
 | `categories` | no       | Where the library files it, `["Shapes"]`.                                                          |
 | `keywords`   | no       | Words a user would search it by instead of its name: "circle" for Disk. None when there is no natural synonym. |
 
@@ -64,7 +66,7 @@ Each input is an object:
 | `type`        | Its type: `{value_type: "Length"}`, or a function, `{value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}`. Required.                |
 | `label`       | What the node shows; derived from the id when absent (`radius` shows "Radius").                                                                      |
 | `description` | A tooltip.                                                                                                                                             |
-| `default`     | For a value: its value while nothing is wired and the user set none (`0.5`, `[0, 0]`, `{r: 1, g: 1, b: 1, a: 1}`). For a function input: the library path of the function it places while nothing is wired (see *Default functions*). |
+| `default`     | For a value: its value while nothing is wired and the user set none (`0.5`, `[0, 0]`, `{r: 1, g: 1, b: 1, a: 1}`). For a function input: the function it places while nothing is wired, named with its package, `"coollab::Disk"` (see *Default functions*). |
 | `domain`      | The range of values it takes.                                                                                                                          |
 | `editing`     | How its slider edits it.                                                                                                                               |
 | `space`       | For a colour: the space the code reads it in, `"LinearSrgb"` or `"Srgb"`. Required for a colour.                                                      |
@@ -143,8 +145,10 @@ Everything stays a function until something requires an image: a chain of Bricks
 
 A function input nothing is wired into places a default function, so a Brick always shows something:
 
-- the one it declares, by its **library path** - its file's path in the library without the extension: `default: "Shapes/Disk"`;
-- else its type's: a `Position2D -> SignedDistance` places `Shapes/Disk`, a `Position2D -> Color` (an image) places `Patterns/Checkerboard`.
+- the one it declares, named in full - its **package**, then its **id** - as an import names a module: `default: "coollab::Disk"` for the Disk Coollab ships, `default: "user::Star"` for a Brick of your own library (the package `user`). A default naming no package (`"Disk"`) is an error;
+- else its type's: a `Position2D -> SignedDistance` places `coollab::Disk`, a `Position2D -> Color` (an image) places `coollab::Checkerboard`.
+
+An entry's id is the one it declares (`id` in its json5 block, or in a `.clbmeta` sidecar beside the file), else its file's name without the extension: moving the file into another folder never changes it.
 
 The default's own inputs stay at their defaults: they are not shown, nor editable. To change them, place the default yourself and wire it in.
 
@@ -154,7 +158,7 @@ A default that places itself (its own default is itself, directly or through oth
 
 ## Importing modules
 
-Code shared by several Bricks lives in a module, a `.wgsl` file in a package of a library's `Modules/` folder, which a Brick imports at the top of its wgsl block:
+Code shared by several Bricks lives in a module, a `.wgsl` file in a library's `Modules/` folder, which a Brick imports at the top of its wgsl block:
 
 ```wgsl
 import user::shapes::square;
@@ -171,7 +175,7 @@ Prefer a Brick that is self-contained: write a module only for code several Bric
 
 ## Errors
 
-A file that does not read says why, naming the block, and for the code the line: an output declaring no function of its id, a function whose parameter or return type disagrees with the declaration, a colour declaring no `space` or `alpha`, a default function that is no library path, an unknown key, an import that does not resolve (see [Modules](Modules.md#errors)). A WGSL error is naga's, on its line of the file. A Brick that does not load shows its error on the nodes placing it; fix the file and it reloads.
+A file that does not read says why, naming the block, and for the code the line: an output declaring no function of its id, a function whose parameter or return type disagrees with the declaration, a colour declaring no `space` or `alpha`, a default function naming no package, an unknown key, an import that does not resolve (see [Modules](Modules.md#errors)). A WGSL error is naga's, on its line of the file. A Brick that does not load shows its error on the nodes placing it; fix the file and it reloads.
 
 ## Examples
 
@@ -188,7 +192,7 @@ The outline of a shape: a band centred on its edge.
 ```json5
 {
     inputs: [
-        {id: "shape", type: {value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}, default: "Shapes/Disk"},
+        {id: "shape", type: {value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}, default: "coollab::Disk"},
         {id: "thickness", type: {value_type: "Length"}, default: 0.05},
     ],
     parameter: {id: "p", type: "Position2D"},

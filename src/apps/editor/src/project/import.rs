@@ -188,11 +188,11 @@ fn import_content(
         // A module comes in with the Bricks importing it, a hidden copy of the library's
         // (`Document::add_edits`): one imported alone would be no entry anything uses.
         (Format::Module, _) => {
-            return Err(user_error!(
-                "'{}' is a module, which no node places",
-                path.display()
-            )
-            .fix("put it in a package folder of your library, `Modules/user/`, where Bricks import it from"));
+            return Err(
+                user_error!("'{}' is a module, which no node places", path.display()).fix(
+                    "put it in the `Modules/` folder of your library, where Bricks import it from",
+                ),
+            );
         }
         (Format::BuiltIn, _) => {
             return Err(internal_error!(

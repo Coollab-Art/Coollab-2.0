@@ -102,7 +102,7 @@ impl<Location> CopySource<Location> {
         }
     }
 
-    /// The library paths of the default functions its inputs place
+    /// The entries its inputs place as their default functions, each named with its package
     /// (`slots::InputSlot::default_function`), without loading it: a Brick's; none for a format of
     /// no function input.
     pub fn default_functions(&self) -> Result<Vec<String>> {

@@ -42,7 +42,7 @@ mod wires;
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{AddNode, Connect};
 use crate::command::commands::preview::ShowNode;
-use crate::document::test_support::{entry_id, image_output, input, isf_entry};
+use crate::document::test_support::{entry_id, image_output, input, isf_entry, location};
 use crate::document::{NodeId, SceneId};
 use crate::placeable::{PlaceAt, WireToFit};
 use crate::test_harness::TestEditor;
@@ -233,7 +233,7 @@ fn open_nodes_menu(editor: &mut TestEditor, wire: Option<WireToFit>) {
 fn set_sidecar(editor: &mut TestEditor, name: &str, metadata: EntryMetadata) {
     editor.apply_library_reload(
         vec![LibraryFileChange::Sidecar {
-            id: entry_id(name),
+            location: location(name),
             sidecar: Ok(Some(metadata)),
         }],
         None,

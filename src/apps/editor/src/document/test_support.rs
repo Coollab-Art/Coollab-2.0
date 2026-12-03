@@ -3,7 +3,7 @@
 
 use super::*;
 use compiler::SharedModuleResolver;
-use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
+use coollab_scenes::{EntryLocation, Library, LibraryEntry, LibraryEntryId, SceneLibrary};
 use egui::Pos2;
 use egui_noodle::Wire;
 use scene_format::EntryMetadata;
@@ -126,11 +126,18 @@ pub const BROKEN: &str = r#"/*
 void main() { gl_FragColor = not_declared_anywhere; }
 "#;
 
-pub fn entry_id(name: &str) -> LibraryEntryId {
-    LibraryEntryId::File {
+/// The file at `path` in the shipped library.
+pub fn location(path: &str) -> EntryLocation {
+    EntryLocation::File {
         library: Library::Shipped,
-        path: name.into(),
+        path: path.into(),
     }
+}
+
+/// The id of the shipped file at `path`, declaring none: its name without the extension, in the
+/// package `coollab`.
+pub fn entry_id(path: &str) -> LibraryEntryId {
+    location(path).entry_id(&EntryMetadata::default())
 }
 
 /// A spawner throwing particles up, `speed` fast: the library's
@@ -275,7 +282,7 @@ fn init(p: InitIn) -> InitOut { var at = Vec(); at.x = 2.0 * radius(); return In
 ```
 "#;
 
-/// A disk: a stand-in for the shipped `Shapes/Disk.clbbrick`, at its library path in the test
+/// A disk: a stand-in for the shipped `Bricks/Disk.clbbrick`, `coollab::Disk` in the test
 /// library ([`library`]).
 pub const DISK_BRICK: &str = r#"
 ```json5
@@ -293,9 +300,9 @@ fn main(p: vec2f) -> f32 {
 ```
 "#;
 
-/// A stand-in for the shipped `Shapes/Outline.clbbrick`, at its library path in the test
+/// A stand-in for the shipped `Bricks/Outline.clbbrick`, `coollab::Outline` in the test
 /// library ([`library`]). Its shape input declares no default: it takes its type's,
-/// `Shapes/Disk`.
+/// `coollab::Disk`.
 pub const OUTLINE_BRICK: &str = r#"
 ```json5
 {
@@ -315,48 +322,48 @@ fn main(p: vec2f) -> f32 {
 ```
 "#;
 
-/// The library entry of the Brick `text`, named `name`.
-pub fn brick_entry(name: &str, text: &str) -> LibraryEntry {
-    LibraryEntry::of_brick(&entry_id(name), text, &SharedModuleResolver::none())
+/// The library entry of the Brick `text`, its file at `path`.
+pub fn brick_entry(path: &str, text: &str) -> LibraryEntry {
+    LibraryEntry::of_brick(&location(path), text, &SharedModuleResolver::none())
         .unwrap()
         .0
 }
 
-/// The library entry of the particle rule `text`, named `name`.
-pub fn rule_entry(name: &str, text: &str) -> (LibraryEntry, Vec<Error>) {
-    LibraryEntry::of_particle_rule(&entry_id(name), text).unwrap()
+/// The library entry of the particle rule `text`, its file at `path`.
+pub fn rule_entry(path: &str, text: &str) -> (LibraryEntry, Vec<Error>) {
+    LibraryEntry::of_particle_rule(&location(path), text).unwrap()
 }
 
-/// The library file `name` holding the ISF `source`, and its warnings.
-pub fn isf_entry(name: &str, source: &str) -> (LibraryEntry, Vec<Error>) {
-    LibraryEntry::read_isf_beside(std::path::Path::new("nodes"), &entry_id(name), source).unwrap()
+/// The library file at `path` holding the ISF `source`, and its warnings.
+pub fn isf_entry(path: &str, source: &str) -> (LibraryEntry, Vec<Error>) {
+    LibraryEntry::read_isf_beside(std::path::Path::new("nodes"), &location(path), source).unwrap()
 }
 
 pub fn library() -> SceneLibrary {
     let mut library = SceneLibrary::new("nodes").unwrap();
     library
-        .add_or_replace_isf(&entry_id("generator.fs"), GENERATOR.into())
+        .add_or_replace_isf(&location("generator.fs"), GENERATOR.into())
         .unwrap();
     library
-        .add_or_replace_isf(&entry_id("post.fs"), POST_PROCESS.into())
+        .add_or_replace_isf(&location("post.fs"), POST_PROCESS.into())
         .unwrap();
     library
-        .add_or_replace_isf(&entry_id("audio.fs"), POST_PROCESS_WITH_AUDIO.into())
+        .add_or_replace_isf(&location("audio.fs"), POST_PROCESS_WITH_AUDIO.into())
         .unwrap();
     library
         .add_or_replace_isf(
-            &entry_id("float_then_image.fs"),
+            &location("float_then_image.fs"),
             POST_PROCESS_WITH_FLOAT.into(),
         )
         .unwrap();
     library
-        .add_or_replace_isf(&entry_id("broken.fs"), BROKEN.into())
+        .add_or_replace_isf(&location("broken.fs"), BROKEN.into())
         .unwrap();
     library
-        .add_or_replace_isf(&entry_id("trail.fs"), TRAIL.into())
+        .add_or_replace_isf(&location("trail.fs"), TRAIL.into())
         .unwrap();
     library
-        .add_or_replace_isf(&entry_id("modes.fs"), MODES.into())
+        .add_or_replace_isf(&location("modes.fs"), MODES.into())
         .unwrap();
     library.add_or_replace_entry(rule_entry("spray.clbparticlerule", SPRAY).0);
     library.add_or_replace_entry(rule_entry("sized.clbparticlerule", SPRAY_SIZED).0);
@@ -365,18 +372,18 @@ pub fn library() -> SceneLibrary {
     library.add_or_replace_entry(rule_entry("kill_old.clbparticlerule", KILL_OLD).0);
     library.add_or_replace_entry(rule_entry("never_die.clbparticlerule", NEVER_DIE).0);
     library.add_or_replace_entry(rule_entry("gravity.clbparticlerule", GRAVITY).0);
-    library.add_or_replace_entry(brick_entry("Shapes/Disk.clbbrick", DISK_BRICK));
-    library.add_or_replace_entry(brick_entry("Shapes/Outline.clbbrick", OUTLINE_BRICK));
+    library.add_or_replace_entry(brick_entry("Bricks/Disk.clbbrick", DISK_BRICK));
+    library.add_or_replace_entry(brick_entry("Bricks/Outline.clbbrick", OUTLINE_BRICK));
     library
 }
 
-/// The document's copy of the test library's `name`, made if it has none.
+/// The document's copy of the test library's file at `name`, made if it has none.
 pub fn copy(document: &mut Document, name: &str) -> SceneId {
     let library = library();
     let entry = library.find(&entry_id(name)).unwrap();
     let version = NewVersion::of_entry(entry);
     let (id, edits) = document
-        .copy_edits(entry.id.display_name(), version, &library)
+        .copy_edits(entry.display_name(), version, &library)
         .unwrap();
     for edit in edits {
         edit.apply(document).unwrap();

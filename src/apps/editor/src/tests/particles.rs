@@ -28,7 +28,7 @@ use coollab_formats::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs, built_in_scenes,
 };
 use coollab_scenes::LibraryFileChange;
-use coollab_scenes::{Library, LibraryEntry, LibraryEntryId};
+use coollab_scenes::{EntryLocation, Library, LibraryEntry, LibraryEntryId};
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
@@ -164,8 +164,8 @@ fn the_nodes_menu_offers_rules_only_in_a_particle_scene() {
 #[test]
 fn the_nodes_menu_offers_the_shipped_rules_in_a_particle_scene() {
     let mut editor = TestEditor::new();
-    let names: Vec<String> = (load_shipped_particle_rules(&mut editor).iter())
-        .map(|id| id.display_name().to_owned())
+    let names: Vec<String> = (load_shipped_particle_rules(&mut editor).into_iter())
+        .map(|(name, _)| name)
         .collect();
     assert!(names.len() >= 20, "{names:?}");
     add_particle_scene(&mut editor);
@@ -183,8 +183,8 @@ fn never_die_and_init_lifetime_turn_each_other_off() {
     let shipped = load_shipped_particle_rules(&mut editor);
     let named = |name: &str| {
         (shipped.iter())
-            .find(|id| id.display_name() == name)
-            .cloned()
+            .find(|(shipped_name, _)| shipped_name == name)
+            .map(|(_, id)| id.clone())
             .unwrap()
     };
     let particles = add_particle_scene(&mut editor);
@@ -225,8 +225,8 @@ fn never_die_and_init_lifetime_turn_each_other_off() {
     }
 }
 
-/// Every rule we ship, read into the editor's library: their ids.
-fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<LibraryEntryId> {
+/// Every rule we ship, read into the editor's library: their names and their ids.
+fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryEntryId)> {
     let root = crate::scene_library::shipped_library_folder().unwrap();
     let mut ids = Vec::new();
     let mut changes = Vec::new();
@@ -239,14 +239,14 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<LibraryEntryId> {
         {
             continue;
         }
-        let id = LibraryEntryId::from_path(file.path(), Library::Shipped, &root).unwrap();
+        let location = EntryLocation::from_path(file.path(), Library::Shipped, &root).unwrap();
         let (entry, warnings) =
-            LibraryEntry::read(&root, &id, &SharedModuleResolver::none()).unwrap();
+            LibraryEntry::read(&root, &location, &SharedModuleResolver::none()).unwrap();
+        ids.push((entry.display_name().to_owned(), entry.id().clone()));
         changes.push(LibraryFileChange::Upsert {
             entry: Box::new(entry),
             warnings,
         });
-        ids.push(id);
     }
     editor.apply_library_reload(changes, None);
     ids
@@ -519,8 +519,8 @@ fn the_inspector_button_triggers_an_event_for_one_step() {
     let mut editor = TestEditor::new();
     let shipped = load_shipped_particle_rules(&mut editor);
     let spawn_burst = (shipped.iter())
-        .find(|id| id.display_name() == "Spawn Burst on Event")
-        .cloned()
+        .find(|(name, _)| name == "Spawn Burst on Event")
+        .map(|(_, id)| id.clone())
         .unwrap();
     let particles = add_particle_scene(&mut editor);
     let burst = editor.node(AddNode {

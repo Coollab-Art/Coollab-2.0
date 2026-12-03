@@ -2,11 +2,11 @@
 //! whatever happens to the library, and takes a newer version only when the
 //! user accepts it.
 
-use super::{nodes, place, reload_entries, reload_library_file, undo};
+use super::{nodes, place, reload_entries, reload_library_file, set_sidecar, undo};
 use crate::command::commands::{graph, project, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{
-    DISK_BRICK, OUTLINE_BRICK, POST_PROCESS_REORDERED, brick_entry, entry_id,
+    DISK_BRICK, OUTLINE_BRICK, POST_PROCESS_REORDERED, brick_entry, entry_id, location,
 };
 use crate::document::{NodeId, Origin, SceneId};
 use crate::placeable::PlaceAt;
@@ -94,16 +94,15 @@ fn a_placed_library_file_is_named_without_its_extension() {
     assert_eq!(scene_name(&editor, node), "generator");
 }
 
-/// Two library files whose names differ only by their extension are told
-/// apart in the project.
+/// Two library entries of one name, each of an id of its own, are told apart in the project.
 #[test]
-fn library_files_sharing_a_name_get_names_of_their_own() {
+fn library_entries_sharing_a_name_get_names_of_their_own() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
-    red_image(library.path(), "generator.png");
+    red_image(library.path(), "red.png");
     let entry = LibraryEntry::read(
         library.path(),
-        &entry_id("generator.png"),
+        &location("red.png"),
         &SharedModuleResolver::none(),
     )
     .unwrap()
@@ -115,9 +114,14 @@ fn library_files_sharing_a_name_get_names_of_their_own() {
         }],
         None,
     );
+    let named_generator = EntryMetadata {
+        name: Some("generator".to_owned()),
+        ..EntryMetadata::default()
+    };
+    set_sidecar(&mut editor, "red.png", named_generator);
 
     let isf = place(&mut editor, "generator.fs", Pos2::ZERO);
-    let image = place(&mut editor, "generator.png", Pos2::new(300.0, 0.0));
+    let image = place(&mut editor, "red.png", Pos2::new(300.0, 0.0));
     assert_eq!(scene_name(&editor, isf), "generator");
     assert_eq!(scene_name(&editor, image), "generator 2");
 }
@@ -130,14 +134,14 @@ fn a_node_outlives_its_library_file() {
     editor.settle();
     editor
         .scene_library_mut()
-        .remove_entry(&entry_id("float_then_image.fs"));
+        .remove_entry(&location("float_then_image.fs"));
     preview(&mut editor, node);
     assert!(editor.take_error().is_none());
 
     let mut editor = editor.restart();
     editor
         .scene_library_mut()
-        .remove_entry(&entry_id("float_then_image.fs"));
+        .remove_entry(&location("float_then_image.fs"));
     assert!(input_names(&editor, node).contains(&"amount".to_owned()));
     preview(&mut editor, node);
     assert!(editor.take_error().is_none());
@@ -199,7 +203,7 @@ fn an_image_of_the_library_is_placed_as_a_node() {
     red_image(library.path(), "logo.png");
     let entry = LibraryEntry::read(
         library.path(),
-        &entry_id("logo.png"),
+        &location("logo.png"),
         &SharedModuleResolver::none(),
     )
     .unwrap()
@@ -232,7 +236,7 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
     let load = |editor: &mut TestEditor| {
         let entry = LibraryEntry::read(
             library.path(),
-            &entry_id("logo.png"),
+            &location("logo.png"),
             &SharedModuleResolver::none(),
         )
         .unwrap()
@@ -280,9 +284,9 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
 fn an_imported_image_is_copied_into_the_project() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
-    let id = entry_id("textured.fs");
+    let at = location("textured.fs");
     red_image(library.path(), "noise.png");
-    let (entry, warnings) = LibraryEntry::read_isf_beside(library.path(), &id, TEXTURED).unwrap();
+    let (entry, warnings) = LibraryEntry::read_isf_beside(library.path(), &at, TEXTURED).unwrap();
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
             entry: Box::new(entry),
@@ -313,8 +317,8 @@ fn copies_of(editor: &TestEditor, name: &str) -> usize {
 #[test]
 fn placing_outline_copies_its_default_disk_once() {
     let mut editor = TestEditor::new();
-    let outline = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
-    assert_eq!(copies_of(&editor, "Shapes/Disk.clbbrick"), 1);
+    let outline = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
+    assert_eq!(copies_of(&editor, "Bricks/Disk.clbbrick"), 1);
     let document = editor.document();
     let disk = default_disk_of(&editor, outline);
     assert!(!document.scene(disk).unwrap().is_listed_in_project());
@@ -325,11 +329,11 @@ fn placing_outline_copies_its_default_disk_once() {
 
     place(
         &mut editor,
-        "Shapes/Outline.clbbrick",
+        "Bricks/Outline.clbbrick",
         Pos2::new(300.0, 0.0),
     );
-    assert_eq!(copies_of(&editor, "Shapes/Disk.clbbrick"), 1);
-    assert_eq!(copies_of(&editor, "Shapes/Outline.clbbrick"), 1);
+    assert_eq!(copies_of(&editor, "Bricks/Disk.clbbrick"), 1);
+    assert_eq!(copies_of(&editor, "Bricks/Outline.clbbrick"), 1);
     render(&mut editor, outline);
 }
 
@@ -338,7 +342,7 @@ fn placing_outline_copies_its_default_disk_once() {
 #[test]
 fn a_default_function_in_use_is_kept_by_a_cleanup() {
     let mut editor = TestEditor::new();
-    let outline = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let outline = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
     let disk = default_disk_of(&editor, outline);
     assert!(!editor.document().unused().library.contains(&disk));
 }
@@ -353,7 +357,7 @@ fn placed_entry(editor: &TestEditor, node: NodeId) -> SceneId {
 fn default_disk_of(editor: &TestEditor, node: NodeId) -> SceneId {
     let document = editor.document();
     let dependencies = document.dependencies(placed_entry(editor, node)).unwrap();
-    dependencies.default_functions["Shapes/Disk"]
+    dependencies.default_functions[&entry_id("Bricks/Disk.clbbrick")]
 }
 
 /// A Brick following its origin, whose new version has a function input, copies the default
@@ -364,15 +368,15 @@ fn a_followed_brick_whose_new_version_places_a_default_copies_it() {
     let reload = |editor: &mut TestEditor, text: &str| {
         editor.apply_library_reload(
             vec![LibraryFileChange::Upsert {
-                entry: Box::new(brick_entry("Shapes/Ring.clbbrick", text)),
+                entry: Box::new(brick_entry("Bricks/Ring.clbbrick", text)),
                 warnings: Vec::new(),
             }],
             None,
         );
     };
     reload(&mut editor, DISK_BRICK);
-    let node = place(&mut editor, "Shapes/Ring.clbbrick", Pos2::ZERO);
-    assert_eq!(copies_of(&editor, "Shapes/Disk.clbbrick"), 0);
+    let node = place(&mut editor, "Bricks/Ring.clbbrick", Pos2::ZERO);
+    assert_eq!(copies_of(&editor, "Bricks/Disk.clbbrick"), 0);
     let scene = (editor.document().node(node).unwrap().payload.kind())
         .as_placed_scene()
         .unwrap()
@@ -386,7 +390,7 @@ fn a_followed_brick_whose_new_version_places_a_default_copies_it() {
 
     reload(&mut editor, OUTLINE_BRICK);
     editor.settle();
-    assert_eq!(copies_of(&editor, "Shapes/Disk.clbbrick"), 1);
+    assert_eq!(copies_of(&editor, "Bricks/Disk.clbbrick"), 1);
     render(&mut editor, node);
 }
 
@@ -397,16 +401,16 @@ fn a_followed_brick_whose_new_version_places_a_default_copies_it() {
 #[test]
 fn updating_only_one_node_leaves_the_others_offered_the_update() {
     let mut editor = TestEditor::new();
-    let first = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let first = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
     let second = place(
         &mut editor,
-        "Shapes/Outline.clbbrick",
+        "Bricks/Outline.clbbrick",
         Pos2::new(300.0, 0.0),
     );
     let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
     reload_entries(
         &mut editor,
-        vec![brick_entry("Shapes/Disk.clbbrick", &wider)],
+        vec![brick_entry("Bricks/Disk.clbbrick", &wider)],
     );
     editor.settle();
     let old_disk = default_disk_of(&editor, second);
@@ -441,7 +445,7 @@ fn updating_only_one_node_leaves_the_others_offered_the_update() {
     assert_eq!(placed_entry(&editor, first), placed_entry(&editor, second));
 }
 
-/// A Brick importing `radius` from the module `user::base`.
+/// A Brick importing `radius` from the module `coollab::base`.
 const RING_BRICK: &str = r#"
 ```json5
 {
@@ -452,20 +456,20 @@ const RING_BRICK: &str = r#"
 ```
 
 ```wgsl
-import user::base::radius;
+import coollab::base::radius;
 fn main(p: vec2f) -> f32 {
     return length(p) - radius();
 }
 ```
 "#;
 
-/// A module of the user's library, `user::base`, and a Brick importing it.
+/// A module of the shipped library, `coollab::base`, and a Brick importing it.
 fn module_and_ring(editor: &TestEditor, base: &str) -> Vec<LibraryEntry> {
-    let module = LibraryEntry::of_module(&entry_id("Modules/user/base.wgsl"), base).unwrap();
+    let module = LibraryEntry::of_module(&location("Modules/base.wgsl"), base).unwrap();
     let mut modules = editor.scene_library().modules().as_ref().clone();
     modules.insert(&module);
     let (ring, _) = LibraryEntry::of_brick(
-        &entry_id("Shapes/Ring.clbbrick"),
+        &location("Bricks/Ring.clbbrick"),
         RING_BRICK,
         &SharedModuleResolver::new(modules),
     )
@@ -481,7 +485,7 @@ fn a_followed_brick_whose_module_breaks_keeps_its_last_good_image() {
     let mut editor = TestEditor::new();
     let entries = module_and_ring(&editor, "fn radius() -> f32 { return 0.5; }");
     reload_entries(&mut editor, entries);
-    let node = place(&mut editor, "Shapes/Ring.clbbrick", Pos2::ZERO);
+    let node = place(&mut editor, "Bricks/Ring.clbbrick", Pos2::ZERO);
     let scene = placed_entry(&editor, node);
     editor
         .run_command(scene::SetFollowsOrigin {
@@ -492,12 +496,12 @@ fn a_followed_brick_whose_module_breaks_keeps_its_last_good_image() {
     let before = render(&mut editor, node);
     let imported = |editor: &TestEditor| {
         let dependencies = editor.document().dependencies(scene).unwrap();
-        dependencies.modules[&"user::base".parse().unwrap()]
+        dependencies.modules[&"coollab::base".parse().unwrap()]
     };
     let good = imported(&editor);
 
     let broken = LibraryEntry::of_module(
-        &entry_id("Modules/user/base.wgsl"),
+        &location("Modules/base.wgsl"),
         "fn radius() -> f32 { return nothing_here; }",
     )
     .unwrap();
@@ -519,7 +523,7 @@ fn a_brick_imported_from_a_file_is_offered_its_module_s_new_version() {
     editor.add_blank_graph_scene();
     let module = |radius: &str| {
         let text = format!("fn radius() -> f32 {{ return {radius}; }}");
-        LibraryEntry::of_module(&entry_id("Modules/user/base.wgsl"), &text).unwrap()
+        LibraryEntry::of_module(&location("Modules/base.wgsl"), &text).unwrap()
     };
     reload_entries(&mut editor, vec![module("0.5")]);
     let picked = tempfile::tempdir().unwrap();
@@ -542,7 +546,7 @@ fn a_brick_imported_from_a_file_is_offered_its_module_s_new_version() {
     let origin = editor.document().scene(scene).unwrap().origin().cloned();
     assert!(origin.unwrap().file().is_some());
     let imported = |editor: &TestEditor| {
-        editor.document().dependencies(scene).unwrap().modules[&"user::base".parse().unwrap()]
+        editor.document().dependencies(scene).unwrap().modules[&"coollab::base".parse().unwrap()]
     };
     let before = imported(&editor);
     assert!(!editor.origins().updates.contains_key(&scene));
@@ -569,7 +573,7 @@ fn a_split_copy_of_a_file_is_offered_its_module_s_new_version() {
     editor.add_blank_graph_scene();
     let module = |radius: &str| {
         let text = format!("fn radius() -> f32 {{ return {radius}; }}");
-        LibraryEntry::of_module(&entry_id("Modules/user/base.wgsl"), &text).unwrap()
+        LibraryEntry::of_module(&location("Modules/base.wgsl"), &text).unwrap()
     };
     reload_entries(&mut editor, vec![module("0.5")]);
     let picked = tempfile::tempdir().unwrap();
@@ -622,7 +626,7 @@ fn a_split_copy_of_a_file_is_offered_its_module_s_new_version() {
 #[test]
 fn updating_all_nodes_is_one_step() {
     let mut editor = TestEditor::new();
-    let node = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let node = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
     let outline = placed_entry(&editor, node);
     let old_disk = default_disk_of(&editor, node);
     let disk_origin = |editor: &TestEditor| {
@@ -635,8 +639,8 @@ fn updating_all_nodes_is_one_step() {
     reload_entries(
         &mut editor,
         vec![
-            brick_entry("Shapes/Disk.clbbrick", &wider),
-            brick_entry("Shapes/Outline.clbbrick", &thicker),
+            brick_entry("Bricks/Disk.clbbrick", &wider),
+            brick_entry("Bricks/Outline.clbbrick", &thicker),
         ],
     );
     editor.settle();
@@ -660,15 +664,15 @@ fn updating_all_nodes_is_one_step() {
 #[test]
 fn always_auto_updating_only_one_node_leaves_the_others_as_they_are() {
     let mut editor = TestEditor::new();
-    let first = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let first = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
     let second = place(
         &mut editor,
-        "Shapes/Outline.clbbrick",
+        "Bricks/Outline.clbbrick",
         Pos2::new(300.0, 0.0),
     );
     let disk_of_radius = |radius: &str| {
         let disk = DISK_BRICK.replace("default: 0.5", &format!("default: {radius}"));
-        brick_entry("Shapes/Disk.clbbrick", &disk)
+        brick_entry("Bricks/Disk.clbbrick", &disk)
     };
     reload_entries(&mut editor, vec![disk_of_radius("0.75")]);
     editor.settle();
@@ -707,16 +711,16 @@ fn follows(editor: &TestEditor, node: NodeId) -> bool {
 #[test]
 fn always_auto_updating_only_one_node_splits_it_with_nothing_to_update() {
     let mut editor = TestEditor::new();
-    let first = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    let first = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
     place(
         &mut editor,
-        "Shapes/Outline.clbbrick",
+        "Bricks/Outline.clbbrick",
         Pos2::new(300.0, 0.0),
     );
     let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
     reload_entries(
         &mut editor,
-        vec![brick_entry("Shapes/Disk.clbbrick", &wider)],
+        vec![brick_entry("Bricks/Disk.clbbrick", &wider)],
     );
     editor.settle();
     editor
@@ -758,7 +762,7 @@ fn always_auto_updating_only_one_node_splits_it_with_nothing_to_update() {
 
     let again = place(
         &mut editor,
-        "Shapes/Outline.clbbrick",
+        "Bricks/Outline.clbbrick",
         Pos2::new(0.0, 300.0),
     );
     assert_eq!(placed_entry(&editor, again), updated);

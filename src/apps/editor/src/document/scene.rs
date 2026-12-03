@@ -11,7 +11,7 @@ use compiler::ModulePath;
 use coollab_formats::{
     AuthoredSceneKind, EntryKind, GraphTemplate, ParticleSceneSettings, UiNodeKind,
 };
-use coollab_scenes::{CopySource, Library, LibraryEntry, LibraryEntryId, SceneLibrary};
+use coollab_scenes::{CopySource, LibraryEntry, LibraryEntryId, SceneLibrary};
 use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::{EntryMetadata, FileOnDisk};
@@ -184,10 +184,10 @@ pub struct NewVersion {
     pub source: CopySource<FileOnDisk>,
     /// What its origin says of it, which the scene is given with it.
     pub metadata: EntryMetadata,
-    /// The library paths of the default functions its inputs place
+    /// The library entries its inputs place as their default functions
     /// (`slots::InputSlot::default_function`), and the modules its code imports: what adding or
     /// updating it copies along (`Document::add_edits`).
-    pub default_functions: Vec<String>,
+    pub default_functions: Vec<LibraryEntryId>,
     pub imports: Vec<ModulePath>,
 }
 
@@ -383,23 +383,13 @@ impl Origin {
             Origin::Library { .. } => None,
         }
     }
-
-    /// The library the library paths it names are looked for in first
-    /// (`SceneLibrary::find_by_library_path`): its entry's, the shipped one
-    /// for a built-in scene, the user's for a file of theirs.
-    pub fn library(&self) -> Library {
-        match self {
-            Origin::Library { entry, .. } => entry.library().unwrap_or(Library::Shipped),
-            Origin::File { .. } => Library::User,
-        }
-    }
 }
 
 impl NewVersion {
     /// What a library entry holds.
     pub fn of_entry(entry: &LibraryEntry) -> Self {
         let origin = Origin::Library {
-            entry: entry.id.clone(),
+            entry: entry.id().clone(),
             version_hash: entry.version_hash(),
         };
         Self {
@@ -422,14 +412,14 @@ pub struct FileContent {
     metadata: EntryMetadata,
     /// `CopySource::version_hash`, worked out once: a module edit changes the version, not it.
     source_hash: u64,
-    default_functions: Vec<String>,
+    default_functions: Vec<LibraryEntryId>,
     imports: Vec<ModulePath>,
 }
 
 impl FileContent {
     pub fn new(path: PathBuf, source: CopySource<FileOnDisk>, metadata: EntryMetadata) -> Self {
         // One whose declarations do not read places nothing: deriving it shows why.
-        let default_functions = source.default_functions().unwrap_or_default();
+        let default_functions = entries_named(&source.default_functions().unwrap_or_default());
         let imports = source.imported_modules().unwrap_or_default();
         Self {
             path,
@@ -462,9 +452,18 @@ impl FileContent {
     }
 }
 
-/// The library paths of the default functions the inputs of `interface` place.
-fn default_functions_of(interface: &Interface) -> Vec<String> {
-    (interface.inputs.iter())
+/// The library entries the inputs of `interface` place as their default functions.
+fn default_functions_of(interface: &Interface) -> Vec<LibraryEntryId> {
+    let references: Vec<String> = (interface.inputs.iter())
         .filter_map(|input| input.default_function.clone())
+        .collect();
+    entries_named(&references)
+}
+
+/// The library entries `references` name. One naming no package of a library is left out, as
+/// one the library lacks: the compile of the scene placing it names it.
+fn entries_named(references: &[String]) -> Vec<LibraryEntryId> {
+    (references.iter())
+        .filter_map(|reference| reference.parse().ok())
         .collect()
 }

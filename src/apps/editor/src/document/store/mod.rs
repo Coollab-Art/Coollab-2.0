@@ -469,9 +469,12 @@ struct MetadataFields {
 
 impl From<MetadataFields> for EntryMetadata {
     /// Categories and keywords come out sorted: the order they were added in
-    /// is not stored.
+    /// is not stored. No id nor name: a scene of the project has a name of its
+    /// own, and its origin says which library entry it came from.
     fn from(fields: MetadataFields) -> Self {
         EntryMetadata {
+            id: None,
+            name: None,
             categories: fields.categories.into_keys().collect(),
             keywords: fields.keywords.into_keys().collect(),
             description: (!fields.description.is_empty()).then_some(fields.description),

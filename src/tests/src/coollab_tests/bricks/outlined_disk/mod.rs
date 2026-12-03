@@ -6,7 +6,7 @@
 //! edges one partly covered pixel wide.
 //!
 //! Its sources: the Disk wired into the Outline, and the Outline alone, whose unwired shape input
-//! places its type's default function, the project's copy of `Shapes/Disk` - this Disk, at its
+//! places its type's default function, the project's copy of `coollab::Disk` - this Disk, at its
 //! default radius - so both render the same ring.
 
 use crate::Result;

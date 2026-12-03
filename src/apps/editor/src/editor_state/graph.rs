@@ -691,18 +691,26 @@ impl EditorState {
         for change in &changes {
             let (key, problem) = match change {
                 LibraryFileChange::Upsert { entry, warnings } => (
-                    StatusKey::LibraryFile(entry.id.clone()),
+                    StatusKey::LibraryFile(entry.location().clone()),
                     Error::merged(
-                        format!("the library file '{}' loaded with warnings", entry.id),
+                        format!(
+                            "the library file '{}' loaded with warnings",
+                            entry.location()
+                        ),
                         warnings.clone(),
                     ),
                 ),
-                LibraryFileChange::Remove(id) => (StatusKey::LibraryFile(id.clone()), None),
-                LibraryFileChange::Invalid { id, error, .. } => {
-                    (StatusKey::LibraryFile(id.clone()), Some(error.clone()))
+                LibraryFileChange::Remove(location) => {
+                    (StatusKey::LibraryFile(location.clone()), None)
                 }
-                LibraryFileChange::Sidecar { id, sidecar } => (
-                    StatusKey::LibrarySidecar(id.clone()),
+                LibraryFileChange::Invalid {
+                    location, error, ..
+                } => (
+                    StatusKey::LibraryFile(location.clone()),
+                    Some(error.clone()),
+                ),
+                LibraryFileChange::Sidecar { location, sidecar } => (
+                    StatusKey::LibrarySidecar(location.clone()),
                     sidecar.as_ref().err().cloned(),
                 ),
             };
@@ -714,10 +722,7 @@ impl EditorState {
         // The project runs its own copies: a library file it copied shows an
         // update on the UiNodes using it, which the user accepts or not.
         apply_library_file_changes(&mut self.scene_library, changes);
-        self.errors.set_status_from(
-            StatusKey::LibraryPackages,
-            self.scene_library.verify_packages(),
-        );
+        (self.errors).set_status_from(StatusKey::LibraryIds, self.scene_library.verify_ids());
     }
 
     /// What a reload reads the library's entries against: a snapshot of its

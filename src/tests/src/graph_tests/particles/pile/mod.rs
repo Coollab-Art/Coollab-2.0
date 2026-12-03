@@ -29,7 +29,7 @@ use std::sync::Arc;
 macro_rules! shipped {
     ($path:literal) => {
         include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particle Rules/",
+            "../../../../../apps/editor/res/Library/Particles/",
             $path,
             ".clbparticlerule"
         ))

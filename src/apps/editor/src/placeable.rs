@@ -7,7 +7,7 @@
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, NodeId, SceneId};
 use coollab_formats::{AuthoredSceneKind, UiNodeKind, intrinsic_ui_node_entries};
-use coollab_scenes::{EntrySpot, LibraryEntryId, SceneLibrary, intrinsic_ui_node_spot, pack_spot};
+use coollab_scenes::{EntryLocation, EntrySpot, SceneLibrary, intrinsic_ui_node_spot, pack_spot};
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::EntryMetadata;
@@ -21,6 +21,8 @@ use utils::{OptionExt, Result, user_error};
 /// The metadata of an entry no file describes: a scene's own Inputs,
 /// Outputs and Values.
 static NO_METADATA: EntryMetadata = EntryMetadata {
+    id: None,
+    name: None,
     categories: BTreeSet::new(),
     keywords: BTreeSet::new(),
     description: None,
@@ -294,12 +296,12 @@ pub fn entries<'a>(
     into: SceneId,
 ) -> Vec<PlaceableEntry<'a>> {
     // A module is imported, never placed.
-    let mut entries: Vec<PlaceableEntry> = (library.entries().iter())
+    let mut entries: Vec<PlaceableEntry> = (library.entries())
         .filter_map(|entry| {
             let kind = entry.source().entry_kind()?;
             Some(PlaceableEntry {
-                placing: Placing::from(entry.id.clone()),
-                name: entry.id.display_name(),
+                placing: Placing::from(entry.id().clone()),
+                name: entry.display_name(),
                 interface: Some(entry.interface().clone()),
                 metadata: entry.metadata(),
                 spots: Cow::Borrowed(entry.spots()),
@@ -365,10 +367,11 @@ fn project_entries(document: &Document, into: SceneId) -> Vec<PlaceableEntry<'_>
 pub fn file_of(document: &Document, library: &SceneLibrary, placing: &Placing) -> Option<PathBuf> {
     match placing {
         Placing::Scene(SceneToRun::Library(id)) => {
-            let LibraryEntryId::File {
+            let entry = library.find(id)?;
+            let EntryLocation::File {
                 library: folder,
                 path,
-            } = id
+            } = entry.location()
             else {
                 return None;
             };

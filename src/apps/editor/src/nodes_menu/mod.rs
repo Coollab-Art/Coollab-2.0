@@ -302,7 +302,7 @@ fn menu_entries(
             .filter(|(_, entry)| counts.get(entry.name).is_some_and(|count| *count > 1))
             .filter(|(_, entry)| {
                 matches!(&entry.placing, Placing::Scene(SceneToRun::Library(id))
-                    if id.library() == Some(Library::User))
+                    if id.package == Library::User)
             })
             .map(|(index, _)| index)
             .collect()
@@ -350,6 +350,7 @@ fn import_image_files_entry(
         description: Some(
             "Pick image files to bring into the project, a node placed for each.".to_owned(),
         ),
+        ..EntryMetadata::default()
     };
     // A PNG's pins, to list the entry and fit the wire: an EXR's give
     // radiance instead, listed in the same spots and fitting wherever a
@@ -1020,20 +1021,26 @@ fn rule_placing_notes(
 mod tests {
     use super::*;
     use crate::document::test_support::{GENERATOR, entry_id, library, scene};
-    use coollab_scenes::LibraryEntryId;
+    use coollab_scenes::{EntryLocation, LibraryEntryId};
 
-    /// An entry of the user's library is marked where another is named as it - a shipped one at
-    /// its place - and only there.
+    /// An entry of the user's library is marked where another is named as it - a shipped one of
+    /// its id - and only there.
     #[test]
     fn a_users_entry_named_as_another_is_marked_as_theirs() {
         let mut library = library().with_user_root("user");
-        let user = |path: &str| LibraryEntryId::File {
+        let user = |path: &str| EntryLocation::File {
             library: Library::User,
             path: path.to_owned(),
         };
-        for id in [user("generator.fs"), user("mine.fs")] {
-            library.add_or_replace_isf(&id, GENERATOR.into()).unwrap();
+        for location in [user("generator.fs"), user("mine.fs")] {
+            library
+                .add_or_replace_isf(&location, GENERATOR.into())
+                .unwrap();
         }
+        let user_id = |id: &str| LibraryEntryId {
+            package: Library::User,
+            id: id.to_owned(),
+        };
         let mut document = Document::new();
         let into = scene(&mut document);
         let entries = menu_entries(&document, &library, into, None);
@@ -1045,9 +1052,9 @@ mod tests {
         };
         assert_eq!(named(Placing::from(entry_id("generator.fs"))), "generator");
         assert_eq!(
-            named(Placing::from(user("generator.fs"))),
+            named(Placing::from(user_id("generator"))),
             format!("generator {USERS_MARKER}")
         );
-        assert_eq!(named(Placing::from(user("mine.fs"))), "mine");
+        assert_eq!(named(Placing::from(user_id("mine"))), "mine");
     }
 }
