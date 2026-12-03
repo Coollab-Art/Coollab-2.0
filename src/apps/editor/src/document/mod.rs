@@ -1073,7 +1073,6 @@ mod tests {
                 origin: None,
                 metadata: EntryMetadata::default(),
                 dependencies: Dependencies::default(),
-                follows_origin: false,
                 source: CopySource::Scene(SceneCopySource::Image(image_file::ImageSource {
                     image: asset_id,
                 })),

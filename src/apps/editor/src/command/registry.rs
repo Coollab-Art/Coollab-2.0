@@ -116,7 +116,6 @@ registry! {
     entry!(scene::add::Add),
     entry!(scene::rename::Rename),
     entry!(scene::reveal_file::RevealFile),
-    entry!(scene::set_follows_origin::SetFollowsOrigin),
     entry!(scene::set_metadata::SetMetadata),
     entry!(scene::set_particle_shape::SetParticleShape),
     entry!(scene::delete::Delete),

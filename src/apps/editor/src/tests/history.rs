@@ -1,8 +1,8 @@
 //! What lands in the undo history, and what one undo takes back.
 
 use super::{
-    add_intrinsic, connect, node_pos, nodes, place, redo, reload_library_file, selection, undo,
-    wires,
+    add_intrinsic, connect, load_library_file_after_opening, node_pos, nodes, place, redo,
+    selection, undo, wires,
 };
 use crate::command::commands;
 use crate::command::{Command, CommandCompletion, CommandOutput};
@@ -358,7 +358,7 @@ fn an_update_that_loses_an_input_hides_its_wire_and_undo_brings_it_back() {
     connect(&mut editor, a, x, "input_image");
     let wired = wires(&editor);
     // Its image input is gone from the shader.
-    reload_library_file(&mut editor, "float_then_image.fs", GENERATOR);
+    load_library_file_after_opening(&mut editor, "float_then_image.fs", GENERATOR);
     editor
         .run_command(commands::scene::UpdateAllFromOrigin)
         .unwrap();

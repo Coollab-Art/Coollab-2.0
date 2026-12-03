@@ -110,7 +110,6 @@ const METADATA: &str = "metadata";
 const CATEGORIES: &str = "categories";
 const KEYWORDS: &str = "keywords";
 const DESCRIPTION: &str = "description";
-const FOLLOWS_ORIGIN: &str = "follows_origin";
 /// A copy's `Dependencies`.
 const DEPENDENCIES: &str = "dependencies";
 /// The kind of an authored table.
@@ -152,9 +151,6 @@ struct SceneFields {
     /// Written only once the scene is filed.
     folder: Option<String>,
     metadata: MetadataFields,
-    /// Written when a copy is added, and for any other scene only once the user sets it.
-    #[serde(default)]
-    follows_origin: bool,
     /// Never written for an authored graph or particle scene.
     origin: Option<Origin>,
     /// Written for a copy only.
@@ -231,9 +227,6 @@ pub(super) fn insert_copy(doc: &LoroDoc, id: SceneId, copy: &PortableScene) -> R
     scene
         .insert(KIND, FILE_SCENE)
         .internal_context("could not write a scene")?;
-    scene
-        .insert(FOLLOWS_ORIGIN, copy.follows_origin)
-        .internal_context("could not write a scene")?;
     write_copy(
         &scene,
         copy.origin.as_ref(),
@@ -259,12 +252,6 @@ pub(super) fn set_particle_shape(doc: &LoroDoc, id: SceneId, shape: ParticleShap
     scene(doc, id)?
         .insert(SHAPE, to_loro(&shape)?)
         .internal_context("could not write the shape of a particle scene's particles")
-}
-
-pub(super) fn set_follows_origin(doc: &LoroDoc, id: SceneId, follows: bool) -> Result<()> {
-    scene(doc, id)?
-        .insert(FOLLOWS_ORIGIN, follows)
-        .internal_context("could not write whether a scene follows its origin")
 }
 
 /// Files the scene under `folder`, or at the top.
@@ -545,7 +532,6 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
             name: fields.name,
             folder: fields.folder,
             metadata: fields.metadata.into(),
-            follows_origin: fields.follows_origin,
             origin: fields.origin,
             dependencies,
             source,
@@ -660,7 +646,6 @@ mod tests {
             metadata: EntryMetadata::default(),
             source: CopySource::Module(coollab_formats::ModuleText { text: text.into() }),
             dependencies: Dependencies::default(),
-            follows_origin: false,
         };
         let id = SceneId::from_raw(1);
         let doc = LoroDoc::new();

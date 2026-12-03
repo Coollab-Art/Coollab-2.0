@@ -82,16 +82,18 @@ Only Bricks and modules import, for now: a particle rule cannot yet.
 
 ## Versions and updates
 
-A module has no version of its own that you ever see: a Brick's version includes the modules it imports, and theirs, all the way down. So editing a module gives every Brick importing it - directly or through other modules - a new version, offered as any newer version of a Brick is.
+A module has no version of its own that you ever see: a Brick's version includes the modules it imports, and theirs, all the way down. So editing a module gives every Brick importing it - directly or through other modules - a new version, taken or offered as any newer version of a Brick is (below).
 
-When a Brick is placed, the modules it imports are copied into the project along with it, at the library's version, and so are the modules those import. Like the default functions of a Brick, these copies are listed nowhere: a project shows only what the user placed. The project then renders with its copies, whatever happens to the library, until the user takes a newer version.
+When a Brick is placed, the modules it imports are copied into the project along with it, at the library's version, and so are the modules those import. Like the default functions of a Brick, these copies are listed nowhere: a project shows only what the user placed. The project then renders with its copies, whatever happens to the library, until it takes a newer version.
 
-A Brick's newer version is offered on each node placing it, from its Update button:
+Editing a module or a Brick of the library while a project is open shows up live: every node running the version it had just before your save takes the new one at once (hot reload), so you see your edit as you make it. This is not an edit of the project: undo does not take it back - edit the file again for that.
+
+A newer version found when a project opens - the library changed while the project was closed, or a newer Coollab ships another version - is never taken by itself. It is offered on each node placing the Brick, from its Update button:
 
 - **Update** (**Update all N nodes** when several nodes place the same Brick): every node placing it takes the new version, with the modules it imports.
-- **Update only this one** (when several nodes place the same Brick): this node alone takes it, from copies of its own; the others keep running the version they had. Two versions of one module can then be in one project, and even in one shader.
-- **Always auto update** (**Always auto update all N nodes** when several nodes place the same Brick): every node placing it takes each newer version as soon as it is in the library, from now on - so editing a module of your library shows up live on the nodes using it.
-- **Always auto update only this one** (when several nodes place the same Brick, also in the node's own menu before any newer version is out): this node alone does, from copies of its own; the others keep the version they run, and are still offered each newer one.
+- **Update only this one** (when several nodes place the same Brick): this node alone takes it, from copies of its own; the others keep running the version they had, and hot reload leaves them be. Two versions of one module can then be in one project, and even in one shader.
+
+A Brick imported from a file of your own, outside the library, takes each edit of that file at once; an edit of a library module it imports is offered, as above.
 
 Taking a version of a Brick whose module does not compile keeps the last image that rendered, the error on the node. Fix the module, and the next version replaces it.
 

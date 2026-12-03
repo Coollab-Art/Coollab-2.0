@@ -544,8 +544,7 @@ fn add_portable_nodes(
 }
 
 /// The copies pasted UiNodes run, each kept as one of this project: the same, a copy this project
-/// holds of its origin depending on the same copies and following it alike
-/// (`Document::copy_like`), or one added.
+/// holds of its origin depending on the same copies (`Document::copy_like`), or one added.
 struct PastedCopies {
     /// By their ids in the project they come from, their assets named here.
     portable: BTreeMap<SceneId, PortableScene>,
@@ -580,7 +579,6 @@ impl PastedCopies {
         let is_the_same_here = document.scene(id).is_some_and(|here| {
             here.copy_source() == Some(&portable.source)
                 && here.dependencies() == &portable.dependencies
-                && here.follows_origin() == portable.follows_origin
         });
         let kept = if is_the_same_here {
             id

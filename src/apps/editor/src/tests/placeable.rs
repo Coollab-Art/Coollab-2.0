@@ -1,7 +1,7 @@
 //! One list of what a UiNode can be placed from (`crate::placeable`): a
 //! library entry at its current version, never a project's copy of it.
 
-use super::{place, reload_library_file};
+use super::{load_library_file_after_opening, place};
 use crate::command::commands::scene::{self, NewScene};
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::Edit;
@@ -46,7 +46,7 @@ fn a_library_entry_already_copied_is_listed_once_and_placing_reuses_its_copy() {
 fn once_the_library_entry_changes_only_its_new_version_is_listed() {
     let mut editor = TestEditor::new();
     let old = place(&mut editor, "generator.fs", Pos2::ZERO);
-    reload_library_file(&mut editor, "generator.fs", POST_PROCESS);
+    load_library_file_after_opening(&mut editor, "generator.fs", POST_PROCESS);
     assert_eq!(
         listed(&editor, "generator"),
         [Placing::from(entry_id("generator.fs"))]

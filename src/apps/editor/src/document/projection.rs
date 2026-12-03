@@ -263,7 +263,6 @@ impl Document {
                 name,
                 folder,
                 metadata,
-                follows_origin,
                 origin,
                 dependencies,
                 source,
@@ -303,7 +302,6 @@ impl Document {
                     name,
                     folder,
                     metadata,
-                    follows_origin,
                     origin,
                     dependencies,
                     source,
@@ -417,16 +415,9 @@ type SceneNodes = (
 );
 
 /// A scene's own fields, for a test to compare: its name, folder and
-/// metadata, whether it follows its origin, and a graph's order.
+/// metadata, and a graph's order.
 #[cfg(test)]
-type SceneFields = (
-    SceneId,
-    String,
-    Option<String>,
-    EntryMetadata,
-    bool,
-    Option<f64>,
-);
+type SceneFields = (SceneId, String, Option<String>, EntryMetadata, Option<f64>);
 
 #[cfg(test)]
 impl Document {
@@ -500,7 +491,6 @@ impl Document {
                         scene.name.clone(),
                         scene.folder.clone(),
                         scene.metadata.clone(),
-                        scene.follows_origin,
                         order,
                     )
                 })

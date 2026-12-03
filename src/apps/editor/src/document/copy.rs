@@ -1,7 +1,8 @@
 //! Scenes brought into the project from elsewhere: a library entry placed, a
 //! file of the user's imported, either's newer version. The project holds its
 //! own copy, so it keeps working whatever happens to where it came from, and
-//! only changes when the user accepts a newer version - or follows it. The
+//! only changes when the user accepts a newer version - or by itself, when the
+//! file's own text changes, or the library while the project is open. The
 //! files a scene reads become assets, held by one rule ([`AssetPlan::asset_for`]),
 //! copied in afterwards (`project::BringInAssetFiles`): edits never touch files.
 //! See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
@@ -10,9 +11,10 @@ use super::{
     Asset, AssetFile, AssetId, Dependencies, Document, Edit, NewVersion, NodeId, Origin,
     PortableScene, SceneId, new_scene_id,
 };
-use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary};
+use coollab_scenes::{CopySource, LibraryEntry, LibraryEntryId, SceneLibrary};
 use scene_format::FileOnDisk;
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 use utils::{OptionExt, Result};
 
 /// The assets one update holds its files in, and the edits that brings,
@@ -190,7 +192,6 @@ impl Document {
             metadata: version.metadata,
             source,
             dependencies,
-            follows_origin: false,
         };
         Ok((scene, plan.into_edits()))
     }
@@ -216,9 +217,8 @@ impl Document {
     }
 
     /// The project's copy of `version`, and the edits it needs: one it holds already whose
-    /// dependencies resolve as the library resolves them now, and which does not follow its
-    /// origin ([`Self::copy_with`]), shared - its metadata brought in line
-    /// ([`Self::reuse_edit`]) - else a new one ([`Self::add_edits`]).
+    /// dependencies resolve as the library resolves them now ([`Self::copy_with`]), shared - its
+    /// metadata brought in line ([`Self::reuse_edit`]) - else a new one ([`Self::add_edits`]).
     pub fn copy_edits(
         &self,
         name: &str,
@@ -228,7 +228,7 @@ impl Document {
         let mut plan = DependencyPlan::new(library, Vec::new());
         let dependencies = self.dependencies_of(&version, &mut plan)?;
         // A dependency the plan copies is new, so no copy holding one is.
-        if let Some(existing) = self.copy_with(&version.origin, &dependencies, false) {
+        if let Some(existing) = self.copy_with(&version.origin, &dependencies) {
             return Ok((
                 existing,
                 self.reuse_edit(existing, version).into_iter().collect(),
@@ -277,7 +277,7 @@ impl Document {
         let id = new_scene_id()?;
         plan.copied.push((version.origin.clone(), id));
         let dependencies = self.dependencies_of(&version, plan)?;
-        if let Some(existing) = self.copy_with(&version.origin, &dependencies, false) {
+        if let Some(existing) = self.copy_with(&version.origin, &dependencies) {
             // The copies of a cycle through it name it by the id it would have had.
             for (origin, copied) in &mut plan.copied {
                 if *origin == version.origin {
@@ -306,22 +306,13 @@ impl Document {
         Ok(id)
     }
 
-    /// The copy of `origin` the project already holds depending on `dependencies`, following its
-    /// origin as `follows_origin` says, to share it rather than copy again. Its origin alone does
-    /// not say what a copy runs: a copy split from another keeps its origin, and depends on other
-    /// copies. Nor whether it changes by itself: a UiNode following its origin never shares its
-    /// copy with one that does not, so "only this one" stays its own.
-    fn copy_with(
-        &self,
-        origin: &Origin,
-        dependencies: &Dependencies,
-        follows_origin: bool,
-    ) -> Option<SceneId> {
+    /// The copy of `origin` the project already holds depending on `dependencies`, to share it
+    /// rather than copy again. Its origin alone does not say what a copy runs: a copy split from
+    /// another keeps its origin, and depends on other copies.
+    fn copy_with(&self, origin: &Origin, dependencies: &Dependencies) -> Option<SceneId> {
         self.copies_and_tables()
             .find(|(_, scene)| {
-                scene.origin() == Some(origin)
-                    && scene.dependencies() == dependencies
-                    && scene.follows_origin() == follows_origin
+                scene.origin() == Some(origin) && scene.dependencies() == dependencies
             })
             .map(|(id, _)| id)
     }
@@ -329,11 +320,7 @@ impl Document {
     /// [`Self::copy_with`], for a copy as it travels, its dependencies named here: the copy
     /// pasting it shares.
     pub fn copy_like(&self, scene: &PortableScene) -> Option<SceneId> {
-        self.copy_with(
-            scene.origin.as_ref()?,
-            &scene.dependencies,
-            scene.follows_origin,
-        )
+        self.copy_with(scene.origin.as_ref()?, &scene.dependencies)
     }
 
     /// The edit that brings the copy `existing` of `version`'s origin
@@ -421,92 +408,42 @@ impl Document {
         Ok(edits)
     }
 
-    /// The edits that leave the UiNode `node` placing copies no other UiNode runs
-    /// ([`Self::copies_shared_by`]): each another runs split into one of its own, outdated or
-    /// not, however it came to be shared. Each follows its origin when `follows`, and each
-    /// following already keeps following.
-    pub fn own_copies_edits(&self, node: NodeId, follows: bool) -> Result<Vec<Edit>> {
-        let kind = (self.node(node))
-            .with_internal_context(|| format!("splitting node {node}, which is not there"))?
-            .payload
-            .kind()
-            .clone();
-        let shared = self.copies_shared_by(node);
-        let mut edits = Vec::new();
-        let mut renamed = BTreeMap::new();
-        let mut taken = Vec::new();
-        for entry in kind.entries() {
-            let Some(copy) = self.scenes.get(&entry) else {
-                continue;
-            };
-            let Some(source) = copy.copy_source() else {
-                continue;
-            };
-            if renamed.contains_key(&entry) {
-                continue;
-            }
-            if shared.contains(&entry) {
-                let name = self.unused_copy_name_beside(copy.name(), &taken);
-                taken.push(name.clone());
-                let id = new_scene_id()?;
-                let scene = PortableScene {
-                    name,
-                    origin: copy.origin.clone(),
-                    metadata: copy.metadata.clone(),
-                    source: source.clone(),
-                    dependencies: copy.dependencies.clone(),
-                    follows_origin: follows || copy.follows_origin,
-                };
-                edits.push(Edit::AddCopy { id, scene });
-                renamed.insert(entry, id);
-            } else if follows && !copy.follows_origin {
-                edits.push(Edit::SetFollowsOrigin {
-                    scene: entry,
-                    follows: true,
-                });
-            }
-        }
-        if !renamed.is_empty() {
-            let kind = kind.with_scenes_renamed(|id| renamed.get(&id).copied().unwrap_or(id));
-            edits.push(Edit::SetKind { id: node, kind });
-        }
-        Ok(edits)
+    /// Whether `version`, a newer version of the copy `scene`'s origin, holds other text or file
+    /// bytes than the copy: `false` when only the versions of the library modules it imports
+    /// differ.
+    pub fn is_own_source_changed(&self, scene: SceneId, version: &NewVersion) -> bool {
+        let Some(source) = self.scenes.get(&scene).and_then(|copy| copy.copy_source()) else {
+            return true;
+        };
+        let Ok(own) = source.try_map_files(|_, asset| {
+            Ok::<_, Infallible>(self.assets.get(asset).and_then(|asset| asset.content_hash))
+        });
+        let Ok(new) =
+            (version.source).try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
+        own != new
     }
 
-    /// The edits that bring the copy `follower`, which follows its origin, to `version`, the
-    /// newer version of the copy `outdated` it runs - itself, or one it depends on: `follower`
-    /// updated in place, or depending instead on a copy of `version`, through a copy of each
-    /// entry between them. A copy it depends on is never changed, since a copy that does not
-    /// follow may depend on it too: a hidden dependency follows its follower by being resolved
-    /// anew (`208-Project Assets.md`: nothing changes by itself).
-    pub fn follow_edits(
+    /// The copies a change of the library hot reloads, each with its new version: those whose
+    /// entry has another version now, and which ran nothing outdated just before the change -
+    /// their own origin and every copy they depend on, transitively, at the version
+    /// `versions_before` gives its entry. A copy kept on an older version of itself or of a
+    /// dependency ("Update only this one") is left to the update offered on it.
+    pub fn hot_reloads(
         &self,
-        follower: SceneId,
-        outdated: SceneId,
-        version: NewVersion,
         library: &SceneLibrary,
-    ) -> Result<Vec<Edit>> {
-        if follower == outdated {
-            return self.update_edits(follower, version, library);
-        }
-        let copy = (self.scenes.get(&follower))
-            .with_internal_context(|| format!("following scene {follower}, which is not there"))?;
-        let source = (copy.copy_source())
-            .with_internal_context(|| format!("following scene {follower}, which is no copy"))?;
-        let mut split = self.split_from(outdated, version, library)?;
-        for dependency in copy.dependencies.ids() {
-            self.split_toward(dependency, &mut split)?;
-        }
-        let dependencies = (copy.dependencies.clone()).renamed(|id| split.renamed(id));
-        let mut edits = split.edits;
-        edits.push(Edit::UpdateCopy {
-            id: follower,
-            origin: copy.origin.clone(),
-            metadata: copy.metadata.clone(),
-            source: source.clone(),
-            dependencies,
-        });
-        Ok(edits)
+        versions_before: &BTreeMap<LibraryEntryId, u64>,
+    ) -> Vec<(SceneId, NewVersion)> {
+        let was_current = |id: SceneId| {
+            let origin = self.scenes.get(&id).and_then(|copy| copy.origin());
+            origin.is_some_and(|origin| {
+                origin.entry().and_then(|entry| versions_before.get(entry))
+                    == Some(&origin.version_hash())
+            })
+        };
+        (self.copies_and_tables())
+            .filter(|(id, _)| (self.with_dependencies([*id]).into_iter()).all(was_current))
+            .filter_map(|(id, _)| Some((id, self.library_update(id, library)?)))
+            .collect()
     }
 
     /// The split of the copy `outdated` from what runs it: the copy of `version`, its newer
@@ -552,8 +489,8 @@ impl Document {
         let dependencies = (copy.dependencies.clone())
             .renamed(|id| renamed_dependencies.get(&id).copied().unwrap_or(id));
         // One split the same way before: two UiNodes updated alone share it.
-        if let Some(existing) = (copy.origin.as_ref())
-            .and_then(|origin| self.copy_with(origin, &dependencies, copy.follows_origin))
+        if let Some(existing) =
+            (copy.origin.as_ref()).and_then(|origin| self.copy_with(origin, &dependencies))
         {
             split.renamed.insert(entry, Some(existing));
             return Ok(Some(existing));
@@ -572,7 +509,6 @@ impl Document {
             metadata: copy.metadata.clone(),
             source: source.clone(),
             dependencies,
-            follows_origin: copy.follows_origin,
         };
         let id = new_scene_id()?;
         split.edits.push(Edit::AddCopy { id, scene });

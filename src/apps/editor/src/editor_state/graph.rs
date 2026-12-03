@@ -14,14 +14,14 @@ use crate::document::{NodeId, SceneId, TranslatedParticleScene, table_id};
 use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::{GraphPng, PNG_ENCODING};
-use crate::scene_library::apply_library_file_changes;
+use crate::scene_library::{LibraryBatch, apply_library_file_changes};
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
     shows_only_with_its_particle_scene,
 };
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
-use coollab_scenes::{ImportIndex, LibraryFileChange, LibraryModules};
+use coollab_scenes::{ImportIndex, LibraryEntryId, LibraryFileChange, LibraryModules};
 use runtime::DeviceLost;
 use runtime::debug_options::FAULT_CALL;
 use runtime::{
@@ -673,12 +673,15 @@ impl EditorState {
 
     /// Applies the library files read and parsed since the last time, added,
     /// changed or removed on disk, and records whether the folder could be
-    /// watched as the `LibraryFolder` status. What `ReloadLibraryFiles` does on
-    /// the Main lane, once the slow part is done.
+    /// watched as the `LibraryFolder` status; a `batch` of changes hot reloads
+    /// the project's copies of the entries they change. What
+    /// `StartWatchingLibraryFiles` and `ReloadLibraryFiles` do on the Main
+    /// lane, once the slow part is done.
     pub fn apply_library_reload(
         &mut self,
         changes: Vec<LibraryFileChange>,
         watch_failure: Option<Error>,
+        batch: LibraryBatch,
     ) {
         self.errors
             .set_status_from(StatusKey::LibraryFolder, watch_failure.map_or(Ok(()), Err));
@@ -720,9 +723,17 @@ impl EditorState {
             }
         }
         // The project runs its own copies: a library file it copied shows an
-        // update on the UiNodes using it, which the user accepts or not.
+        // update on the UiNodes using it, which the user accepts or not - unless
+        // it changed while the project was open.
+        let versions_before: BTreeMap<LibraryEntryId, u64> = match batch {
+            LibraryBatch::Load => BTreeMap::new(),
+            LibraryBatch::Change => (self.scene_library.entries())
+                .map(|entry| (entry.id().clone(), entry.version_hash()))
+                .collect(),
+        };
         apply_library_file_changes(&mut self.scene_library, changes);
         (self.errors).set_status_from(StatusKey::LibraryIds, self.scene_library.verify_ids());
+        self.hot_reload(&versions_before);
     }
 
     /// What a reload reads the library's entries against: a snapshot of its

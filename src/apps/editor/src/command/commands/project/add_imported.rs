@@ -104,7 +104,6 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
                 metadata,
                 source: CopySource::Scene(SceneCopySource::Image(ImageSource { image: id })),
                 dependencies: Dependencies::default(),
-                follows_origin: false,
             };
             add_copy(ctx, scene)?
         }

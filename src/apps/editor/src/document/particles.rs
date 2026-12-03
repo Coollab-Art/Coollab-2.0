@@ -145,7 +145,6 @@ impl Document {
             | Edit::SetMissing { .. }
             | Edit::SetFolder { .. }
             | Edit::SetMetadata { .. }
-            | Edit::SetFollowsOrigin { .. }
             | Edit::SetParticleShape { .. }
             | Edit::MoveNode { .. } => {}
         }

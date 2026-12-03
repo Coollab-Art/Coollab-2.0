@@ -31,9 +31,6 @@ pub struct EntryInProject<G = GraphSource> {
     /// Its own, never read from its origin when shown: a project stands on
     /// its own (`288-Entry Metadata.md`).
     pub(super) metadata: EntryMetadata,
-    /// Whether it takes the newer version of its origin as soon as there is
-    /// one, rather than offering it.
-    pub(super) follows_origin: bool,
     /// `None` for what the user authored, moved in or linked: nothing to
     /// update it from.
     pub(super) origin: Option<Origin>,
@@ -147,9 +144,6 @@ pub struct PortableScene {
     pub source: CopySource<AssetId>,
     /// Named by the ids of the document it travels from: whoever adds it renames them.
     pub dependencies: Dependencies,
-    /// Whether it takes each newer version of its origin at once: part of what it is, so a
-    /// UiNode following never shares it with one that does not (`Document::copy_like`).
-    pub follows_origin: bool,
 }
 
 /// Where a scene that was not authored comes from, and what it held then:
@@ -202,10 +196,6 @@ impl<G> EntryInProject<G> {
 
     pub fn metadata(&self) -> &EntryMetadata {
         &self.metadata
-    }
-
-    pub fn follows_origin(&self) -> bool {
-        self.follows_origin
     }
 
     pub fn origin(&self) -> Option<&Origin> {

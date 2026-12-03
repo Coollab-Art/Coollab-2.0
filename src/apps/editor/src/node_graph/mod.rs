@@ -18,9 +18,7 @@ pub use content::{GraphContent, PerformanceBadges, node_toggles};
 use crate::command::commands::Placing;
 use crate::command::keymap::Chord;
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use crate::document::{
-    Document, EntryInProject, NodeId, Pin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
-};
+use crate::document::{Document, NodeId, Pin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug};
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::placeable::PlaceAt;
 use crate::placeable::{DanglingWire, WireToFit};
@@ -404,7 +402,7 @@ impl NodeGraphState {
             }
         }
         self.show_pin_menu(ui, document, commands);
-        self.show_node_menu(ui, document, graph, commands);
+        self.show_node_menu(ui, graph, commands);
         self.show_update_menu(ui, document, origins, commands);
         self.show_quick_fix_menu(ui, commands);
 
@@ -461,7 +459,6 @@ impl NodeGraphState {
     fn show_node_menu(
         &mut self,
         ui: &Ui,
-        document: &Document,
         graph: &Graph<UiNode, NodeId>,
         commands: &mut CommandQueue,
     ) {
@@ -484,7 +481,7 @@ impl NodeGraphState {
         .layout(egui::Layout::top_down_justified(egui::Align::Min))
         .open_memory(opening.then_some(egui::SetOpenCommand::Bool(true)))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
-        .show(|ui| node_menu_items(ui, document, commands, id, &node.payload));
+        .show(|ui| node_menu_items(ui, commands, id, &node.payload));
         if shown.is_none() {
             self.node_menu = None;
         }
@@ -721,15 +718,8 @@ impl NodeGraphState {
 }
 
 /// The menu of the UiNode `id`: previewing it, enabling or disabling a rule,
-/// a Table of particles or a pack, converting a Value into an Input or back,
-/// and following what each scene it runs came from.
-fn node_menu_items(
-    ui: &mut Ui,
-    document: &Document,
-    commands: &mut CommandQueue,
-    id: NodeId,
-    node: &UiNode,
-) {
+/// a Table of particles or a pack, converting a Value into an Input or back.
+fn node_menu_items(ui: &mut Ui, commands: &mut CommandQueue, id: NodeId, node: &UiNode) {
     if !node.output_pins().is_empty() && ui.button("Preview this node").clicked() {
         commands.push(commands::preview::ShowNode { node: Some(id) });
     }
@@ -755,45 +745,11 @@ fn node_menu_items(
         | UiNodeKind::Rule(_)
         | UiNodeKind::TableOfParticles(_) => {}
     }
-    // One per scene it runs: the one it places, then those picked for its
-    // function slots, each named once there are several.
-    let scenes = node.entries();
-    let named = scenes.len() > 1;
-    for scene in scenes {
-        let in_project = document.scene(scene);
-        let mut follows = in_project.is_some_and(EntryInProject::follows_origin);
-        let label = match (named, in_project) {
-            (true, Some(in_project)) => format!("Follow what {} came from", in_project.name()),
-            (true, None) | (false, _) => "Follow what it came from".to_owned(),
-        };
-        if ui
-            .checkbox(&mut follows, label)
-            .on_hover_text("Take each newer version of its file or library entry at once")
-            .changed()
-        {
-            commands.push(commands::scene::SetFollowsOrigin { scene, follows });
-        }
-    }
-    // Ticking the box above makes every UiNode sharing the copy follow: this one alone, it
-    // needs a copy of its own, offered here as no update may be.
-    if document.shares_copies(id, &[])
-        && ui
-            .button("Always auto update only this one")
-            .on_hover_text(
-                "This node takes each newer version at once, from now on; the others keep the one they run",
-            )
-            .clicked()
-    {
-        commands.push(commands::graph::UpdateOnlyNode {
-            node: id,
-            always: true,
-        });
-    }
 }
 
 /// The menu of updates of the UiNode `id`, which runs the `outdated` entries: updating them for
-/// every UiNode running them, or for this one alone - its entries splitting from the others' -,
-/// and taking every newer version at once from now on (`312-Project Copy Dependencies.md`).
+/// every UiNode running them, or for this one alone - its entries splitting from the others'
+/// (`312-Project Copy Dependencies.md`).
 fn update_menu_items(
     ui: &mut Ui,
     document: &Document,
@@ -804,7 +760,7 @@ fn update_menu_items(
     let using: BTreeSet<NodeId> = (outdated.iter())
         .flat_map(|entry| document.nodes_using(*entry))
         .collect();
-    let is_shared = document.shares_copies(id, outdated);
+    let is_shared = document.shares_outdated(id, outdated);
     let all = |action: &str| match using.len() {
         0 | 1 => action.to_owned(),
         count => format!("{action} all {count} nodes"),
@@ -822,41 +778,7 @@ fn update_menu_items(
             .on_hover_text("This node takes the newer version; the others keep the one they run")
             .clicked()
     {
-        commands.push(commands::graph::UpdateOnlyNode {
-            node: id,
-            always: false,
-        });
-    }
-    let entries = document.node(id).map(|node| node.payload.entries());
-    let entries = entries.unwrap_or_default();
-    let mut follows = (entries.iter()).all(|entry| {
-        document
-            .scene(*entry)
-            .is_some_and(EntryInProject::follows_origin)
-    });
-    if ui
-        .checkbox(&mut follows, all("Always auto update"))
-        .on_hover_text(
-            "Every node running what this one runs takes each newer version at once, from now on",
-        )
-        .changed()
-    {
-        for scene in entries {
-            commands.push(commands::scene::SetFollowsOrigin { scene, follows });
-        }
-    }
-    if is_shared
-        && ui
-            .button("Always auto update only this one")
-            .on_hover_text(
-                "This node takes each newer version at once, from now on; the others keep the one they run",
-            )
-            .clicked()
-    {
-        commands.push(commands::graph::UpdateOnlyNode {
-            node: id,
-            always: true,
-        });
+        commands.push(commands::graph::UpdateOnlyNode { node: id });
     }
 }
 

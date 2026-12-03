@@ -1,7 +1,7 @@
 //! Values set on a UiNode's pins: they live in the document, undo like any
 //! edit, and reach the graph through the simulation's value store.
 
-use super::{connect, place, preview, redo, reload_library_file, undo};
+use super::{connect, load_library_file_after_opening, place, preview, redo, undo};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph;
 use crate::document::NodeId;
@@ -103,7 +103,7 @@ fn a_value_that_no_longer_fits_its_pin_is_reported_on_the_node() {
     set_amount(&mut editor, node, Some(Value::Number(NumberValue(0.5))));
 
     let as_bool = POST_PROCESS_WITH_FLOAT.replace(r#""TYPE": "float""#, r#""TYPE": "bool""#);
-    reload_library_file(&mut editor, "float_then_image.fs", &as_bool);
+    load_library_file_after_opening(&mut editor, "float_then_image.fs", &as_bool);
     editor
         .run_command(crate::command::commands::scene::UpdateAllFromOrigin)
         .unwrap();

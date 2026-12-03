@@ -1,10 +1,11 @@
 //! Keeping an eye on the files the project's scenes came from, and on the
 //! files its assets are, watched as the library's are (`watching`): what
-//! changed is an update to offer - or to take at once, for a scene that
-//! follows its origin - and what is gone is a file to relink, or to copy in
+//! changed is an update - taken at once when the file's own text changed,
+//! offered otherwise - and what is gone is a file to relink, or to copy in
 //! again. Library entries are the library watcher's; these are the user's
 //! own files - whose versions include those of the library's modules they
-//! import, so a module edit is an update of theirs too, with no file read.
+//! import, so a module edit is an update of theirs too, with no file read,
+//! offered.
 //! See `208-Project Assets.md` and `312-Project Copy Dependencies.md`.
 
 use crate::document::{AssetFile, AssetId, Document, FileContent, NewVersion, SceneId};

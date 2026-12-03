@@ -9,8 +9,8 @@ use utils::Result;
 
 /// Bring a scene to the newer version of what it came from - the library's
 /// entry, or the file it was imported from - for every node using it. A
-/// project never takes such a change by itself, unless the scene follows its
-/// origin: this is how it does.
+/// project takes such a change by itself only when the file's own text changed, or the library
+/// changed while it was open: this is how it takes the others.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateFromOrigin {

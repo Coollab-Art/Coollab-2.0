@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use utils::{OptionExt, Result};
 
 /// Shows the file a scene was read from in the system's file manager: a
-/// library entry's, or the user's file a project's copy follows.
+/// library entry's, or the user's file a project's copy came from.
 #[derive(Deserialize, JsonSchema)]
 pub struct RevealFile {
     pub placing: Placing,

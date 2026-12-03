@@ -211,47 +211,12 @@ impl Document {
             .collect()
     }
 
-    /// The copies the UiNode `node` places that another UiNode runs too: what "only this one"
-    /// splits it from ([`Self::own_copies_edits`]).
-    pub fn copies_shared_by(&self, node: NodeId) -> BTreeSet<SceneId> {
-        let placed = self.node(node).map(|node| node.payload.entries());
-        (placed.unwrap_or_default().into_iter())
-            .filter(|entry| self.dependencies(*entry).is_some())
-            .filter(|entry| (self.nodes_using(*entry).iter()).any(|other| *other != node))
-            .collect()
-    }
-
-    /// Whether "only this one" on the UiNode `node` has something to split it from: a copy it
-    /// places another UiNode runs too ([`Self::copies_shared_by`]), or one of the `outdated` it
-    /// runs.
-    pub fn shares_copies(&self, node: NodeId, outdated: &[SceneId]) -> bool {
-        !self.copies_shared_by(node).is_empty()
-            || (outdated.iter())
-                .flat_map(|entry| self.nodes_using(*entry))
-                .any(|other| other != node)
-    }
-
-    /// The copies that follow their origin: each takes the newer version of its own origin, and
-    /// of every copy it depends on, at once ([`Self::follow_edits`]).
-    pub fn followed(&self) -> BTreeSet<SceneId> {
-        (self.copies_and_tables())
-            .filter(|(_, entry)| entry.follows_origin())
-            .map(|(id, _)| id)
-            .collect()
-    }
-
-    /// The copy `entry` and every copy it depends on, of which `updates` holds a newer version,
-    /// `entry` first: what following its origin takes.
-    pub fn outdated_entries_run_by<V>(
-        &self,
-        entry: SceneId,
-        updates: &BTreeMap<SceneId, V>,
-    ) -> Vec<SceneId> {
-        let mut outdated: Vec<SceneId> = (self.with_dependencies([entry]).into_iter())
-            .filter(|id| updates.contains_key(id))
-            .collect();
-        outdated.sort_by_key(|id| *id != entry);
-        outdated
+    /// Whether "only this one" on the UiNode `node` has something to split it from: another
+    /// UiNode runs one of the `outdated` entries it runs.
+    pub fn shares_outdated(&self, node: NodeId, outdated: &[SceneId]) -> bool {
+        (outdated.iter())
+            .flat_map(|entry| self.nodes_using(*entry))
+            .any(|other| other != node)
     }
 }
 
@@ -540,42 +505,6 @@ fn main(p: vec2f) -> f32 {{
         assert_eq!(document.entries_used_by(node), BTreeSet::from([outline]));
         let updates = BTreeMap::from([(disk, ())]);
         assert!(document.outdated_entries_used_by(node, &updates).is_empty());
-    }
-
-    /// Following its origin, an Outline whose default Disk a UiNode also places resolves its
-    /// default to a copy of the Disk's newer version: the Disk the other UiNode runs is never
-    /// changed. Only the copies that follow are followed.
-    #[test]
-    fn following_resolves_a_shared_dependency_anew() {
-        let library = library_of_modules(BASE);
-        let edited = with_a_wider_disk();
-        let mut document = Document::new();
-        let outline = copy(&mut document, &library, "Bricks/Outline.clbbrick");
-        let old_disk = disk_of(&document, outline);
-        assert_eq!(
-            copy(&mut document, &library, "Bricks/Disk.clbbrick"),
-            old_disk
-        );
-        Edit::SetFollowsOrigin {
-            scene: outline,
-            follows: true,
-        }
-        .apply(&mut document)
-        .unwrap();
-        assert_eq!(document.followed(), BTreeSet::from([outline]));
-
-        let version = document.library_update(old_disk, &edited).unwrap();
-        let updates = BTreeMap::from([(old_disk, ())]);
-        assert_eq!(
-            document.outdated_entries_run_by(outline, &updates),
-            [old_disk]
-        );
-        let edits = (document.follow_edits(outline, old_disk, version, &edited)).unwrap();
-        apply(&mut document, edits);
-        let new_disk = disk_of(&document, outline);
-        assert_ne!(new_disk, old_disk);
-        assert!(document.library_update(old_disk, &edited).is_some());
-        assert!(document.library_update(new_disk, &edited).is_none());
     }
 
     /// Placing an entry again shares the copy of it resolving its dependencies as the library

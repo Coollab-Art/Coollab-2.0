@@ -4,7 +4,7 @@
 
 use super::{node_pos, place, preview, reload_entries, reload_library_file};
 use crate::command::commands::canvas::Select;
-use crate::command::commands::{graph, scene};
+use crate::command::commands::graph;
 use crate::document::test_support::location;
 use crate::document::{NodeId, output_id};
 use crate::test_harness::TestEditor;
@@ -85,9 +85,9 @@ fn moving_a_bricks_slider_recompiles_nothing() {
 
 /// Editing a module recompiles only the shaders it is in: of three Bricks each baked into an image
 /// input of one ISF, the two importing `coollab::geometry` of the tests app's library - Diamond
-/// through `coollab::shapes`, Ring of Copies directly - compile again once they follow their
-/// origin; the Disk's shader, the vertex shader the bakes share and the ISF's come from the cache,
-/// their text unchanged - the store keeps a device object as soon as it is made.
+/// through `coollab::shapes`, Ring of Copies directly - compile again once hot reloaded; the Disk's
+/// shader, the vertex shader the bakes share and the ISF's come from the cache, their text
+/// unchanged - the store keeps a device object as soon as it is made.
 #[test]
 fn editing_a_module_recompiles_only_the_shaders_importing_it() {
     let mut editor = TestEditor::new();
@@ -95,17 +95,7 @@ fn editing_a_module_recompiles_only_the_shaders_importing_it() {
     let fixtures = fixture_entries(&editor, &[GEOMETRY, SHAPES], &[DIAMOND, RING_OF_COPIES]);
     reload_entries(&mut editor, fixtures);
     let isf = place(&mut editor, "three_images.fs", Pos2::new(400.0, 0.0));
-    let importing = [DIAMOND, RING_OF_COPIES].map(|brick| {
-        let node = place(&mut editor, brick, Pos2::ZERO);
-        let scene = editor.document().node(node).unwrap().payload.kind().scene();
-        editor
-            .run_command(scene::SetFollowsOrigin {
-                scene: scene.unwrap(),
-                follows: true,
-            })
-            .unwrap();
-        node
-    });
+    let importing = [DIAMOND, RING_OF_COPIES].map(|brick| place(&mut editor, brick, Pos2::ZERO));
     let disk = place(&mut editor, "Bricks/Disk.clbbrick", Pos2::ZERO);
     for (brick, input) in importing.into_iter().chain([disk]).zip(["a", "b", "c"]) {
         editor

@@ -1,7 +1,7 @@
 //! The error sink as the user meets it: toasts, the preview's status, the
 //! UiNode a compile error points at, and the view that goes there.
 
-use super::{connect, place, reload_library_file};
+use super::{connect, load_library_file_after_opening, place, reload_library_file};
 use crate::command::commands;
 use crate::document::test_support::location;
 use crate::errors::StatusKey;
@@ -215,7 +215,7 @@ fn a_build_error_shows_its_cause_and_where_it_is() {
     // can't be built.
     let image_now_a_float = r#"/*{ "INPUTS": [{ "NAME": "inputImage", "TYPE": "float" }] }*/
 void main() { gl_FragColor = vec4(inputImage); }"#;
-    reload_library_file(&mut editor, "float_then_image.fs", image_now_a_float);
+    load_library_file_after_opening(&mut editor, "float_then_image.fs", image_now_a_float);
     editor
         .run_command(commands::scene::UpdateAllFromOrigin)
         .unwrap();

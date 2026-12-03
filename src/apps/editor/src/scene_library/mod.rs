@@ -123,6 +123,17 @@ pub fn read_library_file_changes(
     )
 }
 
+/// What a batch of library file changes is to the open project.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LibraryBatch {
+    /// The library's first batch, every file there: where it differs from the project's copies,
+    /// the update is offered, as it is for a project opened since.
+    Load,
+    /// Files changed while the editor runs: the copies at the version just before take it at
+    /// once, off the undo history - hot reload.
+    Change,
+}
+
 /// `true` if the library changed: a file whose content it already has (a
 /// save that changed nothing) changes nothing.
 pub fn apply_library_file_changes(

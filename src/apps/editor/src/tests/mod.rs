@@ -45,6 +45,7 @@ use crate::command::commands::preview::ShowNode;
 use crate::document::test_support::{entry_id, image_output, input, isf_entry, location};
 use crate::document::{NodeId, SceneId};
 use crate::placeable::{PlaceAt, WireToFit};
+use crate::scene_library::LibraryBatch;
 use crate::test_harness::TestEditor;
 use coollab_scenes::LibraryEntry;
 use coollab_scenes::LibraryFileChange;
@@ -106,8 +107,19 @@ fn redo(editor: &mut TestEditor) {
         .unwrap();
 }
 
-/// `content` loaded as the library file `name`, as the watcher hands an edit on.
+/// `content` loaded as the library file `name`, as the watcher hands an edit on: the project's
+/// copies of its version just before take it at once (hot reload).
 fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
+    upsert_library_file(editor, name, content, LibraryBatch::Change);
+}
+
+/// `content` loaded as the library file `name` by the library's first scan finishing after the
+/// project opened: the project's copies are offered it.
+fn load_library_file_after_opening(editor: &mut TestEditor, name: &str, content: &str) {
+    upsert_library_file(editor, name, content, LibraryBatch::Load);
+}
+
+fn upsert_library_file(editor: &mut TestEditor, name: &str, content: &str, batch: LibraryBatch) {
     let (entry, warnings) = isf_entry(name, content);
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
@@ -115,18 +127,29 @@ fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
             warnings,
         }],
         None,
+        batch,
     );
 }
 
-/// Upserts `entries` into the editor's library, as its watcher does.
+/// Upserts `entries` into the editor's library, as its watcher does: hot reloaded.
 fn reload_entries(editor: &mut TestEditor, entries: Vec<LibraryEntry>) {
+    upsert_entries(editor, entries, LibraryBatch::Change);
+}
+
+/// Upserts `entries` into the editor's library, as its first scan does when it finishes after
+/// the project opened: offered.
+fn load_entries_after_opening(editor: &mut TestEditor, entries: Vec<LibraryEntry>) {
+    upsert_entries(editor, entries, LibraryBatch::Load);
+}
+
+fn upsert_entries(editor: &mut TestEditor, entries: Vec<LibraryEntry>, batch: LibraryBatch) {
     let changes = (entries.into_iter())
         .map(|entry| LibraryFileChange::Upsert {
             entry: Box::new(entry),
             warnings: Vec::new(),
         })
         .collect();
-    editor.apply_library_reload(changes, None);
+    editor.apply_library_reload(changes, None, batch);
 }
 
 fn previewed_ui_node(editor: &TestEditor) -> Option<NodeId> {
@@ -237,5 +260,6 @@ fn set_sidecar(editor: &mut TestEditor, name: &str, metadata: EntryMetadata) {
             sidecar: Ok(Some(metadata)),
         }],
         None,
+        LibraryBatch::Change,
     );
 }

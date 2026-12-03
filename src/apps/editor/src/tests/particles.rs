@@ -18,6 +18,7 @@ use crate::document::{NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id}
 use crate::errors::StatusKey;
 use crate::placeable;
 use crate::placeable::PlaceAt;
+use crate::scene_library::LibraryBatch;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::SharedModuleResolver;
@@ -248,7 +249,7 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryE
             warnings,
         });
     }
-    editor.apply_library_reload(changes, None);
+    editor.apply_library_reload(changes, None, LibraryBatch::Change);
     ids
 }
 
@@ -271,9 +272,9 @@ fn a_node_graph_refuses_a_rule() {
     assert!(editor.shown_graph().nodes().next().is_none());
 }
 
-/// A rule file edited in the library is offered as an update of its copy,
-/// and the UiNode placing it takes the pins of the new version once it is
-/// accepted.
+/// A rule file found edited in the library when the project opens is offered
+/// as an update of its copy, and the UiNode placing it takes the pins of the
+/// new version once it is accepted.
 #[test]
 fn an_edited_rule_file_updates_its_copy() {
     let mut editor = TestEditor::new();
@@ -287,6 +288,7 @@ fn an_edited_rule_file_updates_its_copy() {
             warnings,
         }],
         None,
+        LibraryBatch::Load,
     );
     editor.settle();
     assert_eq!(input_names(&editor, spray), ["speed", "drive_velocity"]);
@@ -628,23 +630,13 @@ fn an_input_is_never_minted_the_id_of_the_minimum_rate() {
     assert_ne!(minted.slot_id().map(SlotId::as_str), Some(MIN_RATE_INPUT));
 }
 
-/// A rule's copy following its origin takes the edited file at once: the
+/// A rule file edited while the project is open is hot reloaded: the
 /// UiNode placing it takes the new pins, nothing offered.
 #[test]
-fn an_edited_rule_file_is_followed() {
+fn an_edited_rule_file_is_hot_reloaded() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     let spray = place_spray(&mut editor, particles);
-    let UiNodeKind::Rule(rule) = editor.document().node(spray).unwrap().payload.kind() else {
-        panic!("a rule");
-    };
-    let copy = rule.entry.entry();
-    editor
-        .run_command(scene::SetFollowsOrigin {
-            scene: copy,
-            follows: true,
-        })
-        .unwrap();
 
     let (entry, warnings) = rule_entry(SPRAY, SPRAY_SIZED);
     editor.apply_library_reload(
@@ -653,6 +645,7 @@ fn an_edited_rule_file_is_followed() {
             warnings,
         }],
         None,
+        LibraryBatch::Change,
     );
     editor.settle();
     assert_eq!(

@@ -1,6 +1,7 @@
 //! The files the open project uses: copying in what its stored assets name,
-//! watching them and the files its scenes came from, taking the updates of
-//! the scenes that follow their origin, and reporting the files it misses.
+//! watching them and the files its scenes came from, taking the updates the
+//! user caused - a file of theirs edited, the library edited while the project
+//! is open - and reporting the files it misses.
 //! What `project`'s file tasks call on the Main lane.
 
 use super::EditorState;
@@ -12,7 +13,8 @@ use crate::project::{
     files_to_bring_in, files_to_watch, gather,
 };
 use crate::watching::keep_watching;
-use std::collections::BTreeSet;
+use coollab_scenes::LibraryEntryId;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use utils::{Error, foldwatch, user_error};
@@ -138,10 +140,10 @@ impl EditorState {
     }
 
     /// Brings the updates on offer in line with the document, the library and
-    /// the files, and takes those of the scenes that follow their origin.
+    /// the files, and takes those of the project's own files whose text changed.
     pub(super) fn refresh_origins(&mut self) {
         if self.origins.refresh(&self.document, &self.scene_library) {
-            self.follow_origins();
+            self.update_own_files();
             // On the UiNodes using them now: a UiNode placed or deleted since,
             // a scene removed, changes which.
             self.report_origin_problems();
@@ -179,48 +181,50 @@ impl EditorState {
             .replace_statuses(|key| matches!(key, StatusKey::Origin(_)), statuses);
     }
 
-    /// Brings each copy that follows its origin to the newer versions on offer of itself and of
-    /// what it depends on (`Document::follow_edits`), off the undo history: undo never steps
-    /// through each save of an image being painted. A copy it depends on is resolved anew, never
-    /// changed: another copy, not following, may depend on it. One that fails is reported once
-    /// per version.
+    /// Brings each copy of a project's own file whose text changed to the newer version on offer
+    /// (`Document::is_own_source_changed`): a file's author changing it is the user acting. A
+    /// difference coming only from a library module it imports stays offered, as the library's
+    /// own changes are (`312-Project Copy Dependencies.md`).
+    fn update_own_files(&mut self) {
+        let updates: Vec<(SceneId, NewVersion)> = (self.origins.updates.iter())
+            .filter(|(scene, version)| {
+                matches!(version.origin, Origin::File { .. })
+                    && !(self.failed_automatic_updates)
+                        .contains(&(**scene, version.origin.version_hash()))
+                    && self.document.is_own_source_changed(**scene, version)
+            })
+            .map(|(scene, version)| (*scene, version.clone()))
+            .collect();
+        for (scene, version) in updates {
+            self.update_automatically(scene, version);
+        }
+    }
+
+    /// Hot reloads the copies of the library's entries the project held at their version just
+    /// before the library's latest change (`Document::hot_reloads`): a library change made while
+    /// the project is open is the user acting.
+    pub(super) fn hot_reload(&mut self, versions_before: &BTreeMap<LibraryEntryId, u64>) {
+        for (scene, version) in self
+            .document
+            .hot_reloads(&self.scene_library, versions_before)
+        {
+            self.update_automatically(scene, version);
+        }
+    }
+
+    /// Brings the copy `scene` to `version`, the newer version of its origin, for every UiNode
+    /// running it (`Document::update_edits`), off the undo history: undo never steps through
+    /// each save of a file being edited. One that fails is reported once per version.
     /// A rule changed is the most recent change: what conflicts with its
     /// UiNodes is turned off too, and a filter they no longer take - their
     /// rule become a spawner - cleared, and the user told - the project then
     /// saved as modified, at its opening too.
-    fn follow_origins(&mut self) {
-        for follower in self.document.followed() {
-            // Outermost first: the follower updated resolves what it depends on anew. Each
-            // following changes what it depends on, so what is left is asked again.
-            let mut done = BTreeSet::new();
-            loop {
-                let next = (self.document)
-                    .outdated_entries_run_by(follower, &self.origins.updates)
-                    .into_iter()
-                    .filter(|outdated| !done.contains(outdated))
-                    .find_map(|outdated| {
-                        let version = self.origins.updates.get(&outdated)?;
-                        let has_failed = (self.failed_follows)
-                            .contains(&(outdated, version.origin.version_hash()));
-                        (!has_failed).then(|| (outdated, version.clone()))
-                    });
-                let Some((outdated, version)) = next else {
-                    break;
-                };
-                done.insert(outdated);
-                self.follow(follower, outdated, version);
-            }
-        }
-    }
-
-    /// Brings the copy `follower` to `version`, the newer version of the copy `outdated` it
-    /// runs ([`Self::follow_origins`]).
-    fn follow(&mut self, follower: SceneId, outdated: SceneId, version: NewVersion) {
+    fn update_automatically(&mut self, scene: SceneId, version: NewVersion) {
         let version_hash = version.origin.version_hash();
         let mut changes = ParticleChanges::default();
         let applied = self
             .document
-            .follow_edits(follower, outdated, version, &self.scene_library)
+            .update_edits(scene, version, &self.scene_library)
             .and_then(|edits| {
                 for edit in &edits {
                     self.document.note_particle_change(edit, &mut changes);
@@ -229,12 +233,12 @@ impl EditorState {
             });
         let name = self
             .document
-            .scene(outdated)
+            .scene(scene)
             .map_or_else(String::new, |scene| scene.name().to_owned());
         if let Err(error) = applied {
-            self.failed_follows.insert((outdated, version_hash));
+            self.failed_automatic_updates.insert((scene, version_hash));
             self.errors.report(
-                error.context(format!("could not follow the newer version of '{name}'")),
+                error.context(format!("could not take the newer version of '{name}'")),
                 None,
             );
             return;

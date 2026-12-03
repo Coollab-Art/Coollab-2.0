@@ -140,12 +140,6 @@ pub enum Edit {
         scene: SceneId,
         metadata: EntryMetadata,
     },
-    /// Whether the scene takes the newer version of what it came from as
-    /// soon as there is one, rather than offering it.
-    SetFollowsOrigin {
-        scene: SceneId,
-        follows: bool,
-    },
     /// The shape the particles of the particle scene have for its physics,
     /// which its renderers draw by default. Recompiles it.
     SetParticleShape {
@@ -424,10 +418,6 @@ impl Edit {
             Edit::SetMetadata { scene, metadata } => {
                 verify_scene(scene, "describing")?;
                 store::set_metadata(loro, scene, &metadata)?;
-            }
-            Edit::SetFollowsOrigin { scene, follows } => {
-                verify_scene(scene, "setting whether it follows its origin")?;
-                store::set_follows_origin(loro, scene, follows)?;
             }
             Edit::SetParticleShape { scene, shape } => {
                 if !verify_scene(scene, "shaping the particles of")?.is_particle_scene() {
@@ -875,7 +865,6 @@ mod tests {
                 origin: None,
                 metadata: EntryMetadata::default(),
                 dependencies: Dependencies::default(),
-                follows_origin: false,
                 source: CopySource::Scene(SceneCopySource::BuiltIn(
                     coollab_formats::BuiltInSource {
                         id: "table.sort".to_owned(),

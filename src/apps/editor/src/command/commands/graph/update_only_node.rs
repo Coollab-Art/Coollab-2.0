@@ -8,18 +8,14 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 use utils::Result;
 
-/// Give one node copies of its own of what it runs, which no other node runs, at the newer
-/// version of what they came from - a library entry, or a file it was imported from, or a default
-/// function its unwired inputs place - when there is one: every other node running them is left
-/// as it is. Only for a node sharing what it runs with others: one alone takes
-/// `graph.update_all_nodes`, or `scene.set_follows_origin`.
+/// Bring one node to the newer version of what it runs - a library entry, or a file it was
+/// imported from, or a default function its unwired inputs place - every other node running it
+/// left as it is: the node gets copies of its own of what changes. Only for a node sharing what is
+/// outdated with others: one alone takes `graph.update_all_nodes`.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateOnlyNode {
     pub node: NodeId,
-    /// Whether the copies of its own then take each newer version at once, from now on, the
-    /// others' not. Offered even when nothing it runs has a newer version yet.
-    pub always: bool,
 }
 
 impl Command for UpdateOnlyNode {
@@ -46,11 +42,6 @@ impl Command for UpdateOnlyNode {
                 ctx.apply(edit)?;
             }
         }
-        // What it places may be shared still: a copy nothing outdated split, or the new version
-        // another node took alone before it.
-        for edit in (ctx.document).own_copies_edits(self.node, self.always)? {
-            ctx.apply(edit)?;
-        }
         Ok(CommandOutput::Nothing.into())
     }
 
@@ -59,20 +50,15 @@ impl Command for UpdateOnlyNode {
             return super::require_nodes(ctx, [&self.node]);
         }
         let outdated = (ctx.document).outdated_entries_used_by(self.node, &ctx.origins.updates);
-        if outdated.is_empty() && !self.always {
+        if outdated.is_empty() {
             return Availability::unavailable(format!(
                 "node {} runs the newest version of everything it came from",
                 self.node
             ));
         }
-        if !ctx.document.shares_copies(self.node, &outdated) {
-            let instead = if self.always {
-                "make it follow what it came from"
-            } else {
-                "update it for every node"
-            };
+        if !ctx.document.shares_outdated(self.node, &outdated) {
             return Availability::unavailable(format!(
-                "node {} is the only one running what it runs: {instead}",
+                "node {} is the only one running what it runs: update it for every node",
                 self.node
             ));
         }
@@ -80,11 +66,7 @@ impl Command for UpdateOnlyNode {
     }
 
     fn display_name(&self) -> String {
-        if self.always {
-            "Always auto update only this one".to_owned()
-        } else {
-            "Update only this one".to_owned()
-        }
+        "Update only this one".to_owned()
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

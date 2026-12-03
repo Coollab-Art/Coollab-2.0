@@ -296,39 +296,10 @@ fn import_and_place(editor: &mut TestEditor, path: &Path) -> NodeId {
     editor.shown_graph().nodes().next().unwrap().0
 }
 
-/// The file an image came from changing offers its update; the update
-/// brings the new pixels.
+/// A scene imported from a file of the user's takes each new version of the file at once, off
+/// the undo history: undo takes back what the user did before it.
 #[test]
-fn a_changed_file_offers_its_update() {
-    let mut editor = TestEditor::new();
-    editor.add_blank_graph_scene();
-    let picked = tempfile::tempdir().unwrap();
-    let path = picked.path().join("painting.png");
-    red_png(&path);
-    let node = import_and_place(&mut editor, &path);
-    let (scene, _) = editor.document().images().next().unwrap();
-
-    solid_png(&path, [0, 0, 255, 255]);
-    editor.step_until("the change is noticed", |editor| {
-        editor.origins().updates.contains_key(&scene)
-    });
-    assert_eq!(
-        render(&mut editor, node)[(2, 2)],
-        image::Rgba([255, 0, 0, 255])
-    );
-    editor
-        .run_command(scene::UpdateFromOrigin { scene })
-        .unwrap();
-    editor.settle();
-    assert_eq!(
-        render(&mut editor, node)[(2, 2)],
-        image::Rgba([0, 0, 255, 255])
-    );
-}
-
-/// A scene that follows its file takes each new version at once.
-#[test]
-fn a_scene_following_its_file_updates_by_itself() {
+fn a_scene_from_a_file_takes_its_changes_by_itself() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let picked = tempfile::tempdir().unwrap();
@@ -337,10 +308,11 @@ fn a_scene_following_its_file_updates_by_itself() {
     let node = import_and_place(&mut editor, &path);
     let (scene, image) = editor.document().images().next().unwrap();
     let asset = image.assets()[0];
+    let renamed = "Painted".to_owned();
     editor
-        .run_command(scene::SetFollowsOrigin {
+        .run_command(scene::Rename {
             scene,
-            follows: true,
+            name: renamed.clone(),
         })
         .unwrap();
 
@@ -350,14 +322,14 @@ fn a_scene_following_its_file_updates_by_itself() {
         editor.document().assets()[&asset].revision > before
     });
     editor.settle();
+    assert!(!editor.origins().updates.contains_key(&scene));
     assert_eq!(
         render(&mut editor, node)[(2, 2)],
         image::Rgba([0, 255, 0, 255])
     );
 
-    // Off the undo history: undo takes back the toggle, not the new version.
     undo(&mut editor);
-    assert!(!editor.document().scene(scene).unwrap().follows_origin());
+    assert_ne!(editor.document().scene(scene).unwrap().name(), renamed);
     assert!(editor.document().assets()[&asset].revision > before);
 }
 

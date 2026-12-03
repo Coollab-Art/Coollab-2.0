@@ -202,9 +202,9 @@ pub struct EditorState {
     /// The linked files whose copy into the project, for those who miss them,
     /// failed: reported once, not tried again by itself.
     failed_copies_in: BTreeSet<AssetId>,
-    /// The automatic updates of scenes that follow their origin that failed,
-    /// by scene and version: each reported once, not tried again.
-    failed_follows: BTreeSet<(SceneId, u64)>,
+    /// The updates taken without asking - a project's own file edited, a hot reload - that
+    /// failed, by scene and version: each reported once, not tried again.
+    failed_automatic_updates: BTreeSet<(SceneId, u64)>,
     /// The cleanup dialog, while it is open.
     cleanup: Option<Cleanup>,
     /// An import asking the user what to do with its big files.
@@ -458,7 +458,7 @@ impl EditorState {
             large_import: None,
             cleanup: None,
             origins: Origins::default(),
-            failed_follows: BTreeSet::new(),
+            failed_automatic_updates: BTreeSet::new(),
             failed_copies_in: BTreeSet::new(),
             project_watch: None,
             watch_looked_for_at: None,
@@ -539,8 +539,8 @@ impl EditorState {
     }
 
     /// Starts keeping the library in step with the files `watcher` watches,
-    /// whose first batch - every file there - it then loads. What
-    /// `StartWatchingLibraryFiles` ends with.
+    /// once their first batch is loaded. What `StartWatchingLibraryFiles`
+    /// ends with.
     pub fn watch_library_files(&mut self, watcher: foldwatch::Watcher) -> Result<()> {
         let watcher = Arc::new(watcher);
         keep_watching_library_files(&self.tasks, &watcher, self.scene_library.roots().clone())?;

@@ -152,7 +152,7 @@ An entry's id is the one it declares (`id` in its json5 block, or in a `.clbmeta
 
 The default's own inputs stay at their defaults: they are not shown, nor editable. To change them, place the default yourself and wire it in.
 
-When a Brick is placed, the default functions it may use are copied into the project, at the library's version, unless the project holds that version already. They are listed nowhere - a project shows only what the user placed - but a newer version of one in the library is offered on the nodes using it, with their Update button: for every node using it, or for that node only, which then runs copies of its own.
+When a Brick is placed, the default functions it may use are copied into the project, at the library's version, unless the project holds that version already. They are listed nowhere - a project shows only what the user placed - but a newer version of one in the library is offered on the nodes using it, with their Update button: for every node using it, or for that node only, which then runs copies of its own. One saved while the project is open is taken at once instead (hot reload, see [Modules](Modules.md#versions-and-updates)).
 
 A default that places itself (its own default is itself, directly or through others) is an error.
 
@@ -169,7 +169,7 @@ fn main(p: vec2f) -> f32 {
 }
 ```
 
-Each import names the module by its full path - its package, its folders, its file - then the items it takes, which the code then calls by their name, or by the name `as` gives them. A module's new version gives every Brick importing it a new version, offered on the nodes placing them; placing a Brick copies the modules it imports into the project, hidden, as its default functions are. Packages, the import syntax, what can be imported and the errors are in [Modules](Modules.md).
+Each import names the module by its full path - its package, its folders, its file - then the items it takes, which the code then calls by their name, or by the name `as` gives them. A module's new version gives every Brick importing it a new version, taken at once when saved while the project is open, offered on the nodes placing them otherwise; placing a Brick copies the modules it imports into the project, hidden, as its default functions are. Packages, the import syntax, what can be imported and the errors are in [Modules](Modules.md).
 
 Prefer a Brick that is self-contained: write a module only for code several Bricks really share.
 

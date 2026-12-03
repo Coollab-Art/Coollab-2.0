@@ -21,6 +21,7 @@ use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
 use crate::placeable::DanglingWire;
 use crate::placeable::PlaceAt;
+use crate::scene_library::LibraryBatch;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::particles::Dimension;
@@ -415,25 +416,15 @@ fn a_particle_scene_of_another_dimension_is_no_pack() {
     may_place(UiNodeKind::Scene(PlacedScene::new(three))).unwrap();
 }
 
-/// A rule file changed on disk is the most recent change: once its copy
-/// follows it, what conflicts with its UiNodes is turned off, off the undo
-/// history, and the user told.
+/// A rule file changed on disk while the project is open is the most recent
+/// change: its copy hot reloaded, what conflicts with its UiNodes is turned
+/// off, off the undo history, and the user told.
 #[test]
 fn a_rule_file_update_introducing_a_conflict_resolves_it() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     let spray = place(&mut editor, particles, "spray.clbparticlerule");
     let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
-    let UiNodeKind::Rule(rule) = editor.document().node(spray).unwrap().payload.kind() else {
-        panic!("a rule");
-    };
-    let copy = rule.entry.entry();
-    editor
-        .run_command(scene::SetFollowsOrigin {
-            scene: copy,
-            follows: true,
-        })
-        .unwrap();
     let changes_before = editor.document().own_change_count();
     let notices = editor.notices().len();
 
@@ -444,6 +435,7 @@ fn a_rule_file_update_introducing_a_conflict_resolves_it() {
             warnings,
         }],
         None,
+        LibraryBatch::Change,
     );
     editor.settle();
     assert!(drives_position(&editor, spray));
@@ -476,6 +468,7 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
     };
     let notices = editor.notices().len();
 
+    // Found when the project opens: offered, not taken.
     let (entry, warnings) = rule_entry("sphere.clbparticlerule", SPRAY);
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
@@ -483,6 +476,7 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
             warnings,
         }],
         None,
+        LibraryBatch::Load,
     );
     editor.settle();
     let UiNodeKind::Rule(rule) = editor.document().node(sphere).unwrap().payload.kind() else {
@@ -928,16 +922,6 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
     editor.settle();
     assert_eq!(runs_after(&mut editor, 2), running, "moved");
 
-    let UiNodeKind::Rule(rule) = editor.document().node(sphere).unwrap().payload.kind() else {
-        panic!("a rule");
-    };
-    let copy = rule.entry.entry();
-    editor
-        .run_command(scene::SetFollowsOrigin {
-            scene: copy,
-            follows: true,
-        })
-        .unwrap();
     let (entry, warnings) = rule_entry("sphere.clbparticlerule", SPHERE_FARTHER);
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
@@ -945,6 +929,7 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
             warnings,
         }],
         None,
+        LibraryBatch::Change,
     );
     editor.settle();
     assert_ne!(runs_after(&mut editor, 2), running, "the Init rule edited");

@@ -363,7 +363,7 @@ fn project_entries(document: &Document, into: SceneId) -> Vec<PlaceableEntry<'_>
 }
 
 /// The file the entry `placing` places was read from: a library file, or the
-/// user's file a project's copy follows; `None` for one read from no file.
+/// user's file a project's copy came from; `None` for one read from no file.
 pub fn file_of(document: &Document, library: &SceneLibrary, placing: &Placing) -> Option<PathBuf> {
     match placing {
         Placing::Scene(SceneToRun::Library(id)) => {

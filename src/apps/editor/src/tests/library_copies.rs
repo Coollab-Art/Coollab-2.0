@@ -1,8 +1,12 @@
 //! A project runs its own copies of the library's scenes: it keeps working
-//! whatever happens to the library, and takes a newer version only when the
-//! user accepts it.
+//! whatever happens to the library, and takes a newer version when the user
+//! accepts it - or at once, off the undo history, when the library changes
+//! while it is open (hot reload).
 
-use super::{nodes, place, reload_entries, reload_library_file, set_sidecar, undo};
+use super::{
+    load_entries_after_opening, load_library_file_after_opening, place, reload_entries,
+    reload_library_file, set_sidecar, undo,
+};
 use crate::command::commands::{graph, project, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{
@@ -10,6 +14,7 @@ use crate::document::test_support::{
 };
 use crate::document::{NodeId, Origin, SceneId};
 use crate::placeable::PlaceAt;
+use crate::scene_library::LibraryBatch;
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
 use coollab_scenes::LibraryEntry;
@@ -113,6 +118,7 @@ fn library_entries_sharing_a_name_get_names_of_their_own() {
             warnings: Vec::new(),
         }],
         None,
+        LibraryBatch::Change,
     );
     let named_generator = EntryMetadata {
         name: Some("generator".to_owned()),
@@ -147,16 +153,18 @@ fn a_node_outlives_its_library_file() {
     assert!(editor.take_error().is_none());
 }
 
-/// Editing the library file changes nothing until the update is accepted,
-/// which undo takes back.
+/// A library file found changed by the library's first scan, finished after the project
+/// opened, changes nothing until the update is accepted, which undo takes back.
 #[test]
-fn a_library_change_applies_only_once_accepted() {
+fn a_library_change_found_on_opening_applies_only_once_accepted() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     let before = input_names(&editor, node);
 
-    reload_library_file(&mut editor, "float_then_image.fs", POST_PROCESS_REORDERED);
+    load_library_file_after_opening(&mut editor, "float_then_image.fs", POST_PROCESS_REORDERED);
+    editor.settle();
     assert_eq!(input_names(&editor, node), before);
+    assert!(!editor.origins().updates.is_empty());
 
     editor.run_command(scene::UpdateAllFromOrigin).unwrap();
     assert!(input_names(&editor, node).contains(&"strength".to_owned()));
@@ -167,6 +175,24 @@ fn a_library_change_applies_only_once_accepted() {
 
     undo(&mut editor);
     assert_eq!(input_names(&editor, node), before);
+}
+
+/// A library file edited while the project is open is hot reloaded: its UiNodes take the new
+/// version at once, off the undo history - undo takes back what the user did before it.
+#[test]
+fn a_library_change_while_open_is_hot_reloaded_off_the_undo_history() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
+    let generator = place(&mut editor, "generator.fs", Pos2::new(300.0, 0.0));
+
+    reload_library_file(&mut editor, "float_then_image.fs", POST_PROCESS_REORDERED);
+    editor.settle();
+    assert!(input_names(&editor, node).contains(&"strength".to_owned()));
+    assert!(editor.origins().updates.is_empty());
+
+    undo(&mut editor);
+    assert!(editor.document().node(generator).is_none());
+    assert!(input_names(&editor, node).contains(&"strength".to_owned()));
 }
 
 /// The 4x4 render of what the UiNode `node` shows: what the preview would.
@@ -214,6 +240,7 @@ fn an_image_of_the_library_is_placed_as_a_node() {
             warnings: Vec::new(),
         }],
         None,
+        LibraryBatch::Change,
     );
 
     let node = place(&mut editor, "logo.png", Pos2::ZERO);
@@ -227,13 +254,13 @@ fn an_image_of_the_library_is_placed_as_a_node() {
     );
 }
 
-/// A changed image of the library offers its update, and the update brings
-/// the new pixels.
+/// An image of the library found changed when the project opens offers its update, and the update
+/// brings the new pixels.
 #[test]
 fn a_changed_image_of_the_library_is_updated_on_request() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
-    let load = |editor: &mut TestEditor| {
+    let load = |editor: &mut TestEditor, batch: LibraryBatch| {
         let entry = LibraryEntry::read(
             library.path(),
             &location("logo.png"),
@@ -247,17 +274,18 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
                 warnings: Vec::new(),
             }],
             None,
+            batch,
         );
     };
     red_image(library.path(), "logo.png");
-    load(&mut editor);
+    load(&mut editor, LibraryBatch::Change);
     let node = place(&mut editor, "logo.png", Pos2::ZERO);
     editor.settle();
 
     image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 255, 255]))
         .save(library.path().join("logo.png"))
         .unwrap();
-    load(&mut editor);
+    load(&mut editor, LibraryBatch::Load);
     assert_eq!(
         render(&mut editor, node)[(2, 2)],
         image::Rgba([255, 0, 0, 255])
@@ -293,6 +321,7 @@ fn an_imported_image_is_copied_into_the_project() {
             warnings,
         }],
         None,
+        LibraryBatch::Change,
     );
 
     let node = place(&mut editor, "textured.fs", Pos2::ZERO);
@@ -360,10 +389,10 @@ fn default_disk_of(editor: &TestEditor, node: NodeId) -> SceneId {
     dependencies.default_functions[&entry_id("Bricks/Disk.clbbrick")]
 }
 
-/// A Brick following its origin, whose new version has a function input, copies the default
-/// that input places along with the new version: the UiNode placing it renders.
+/// A Brick hot reloaded to a new version that has a function input copies the default that input
+/// places along with the new version: the UiNode placing it renders.
 #[test]
-fn a_followed_brick_whose_new_version_places_a_default_copies_it() {
+fn a_hot_reloaded_brick_whose_new_version_places_a_default_copies_it() {
     let mut editor = TestEditor::new();
     let reload = |editor: &mut TestEditor, text: &str| {
         editor.apply_library_reload(
@@ -372,21 +401,12 @@ fn a_followed_brick_whose_new_version_places_a_default_copies_it() {
                 warnings: Vec::new(),
             }],
             None,
+            LibraryBatch::Change,
         );
     };
     reload(&mut editor, DISK_BRICK);
     let node = place(&mut editor, "Bricks/Ring.clbbrick", Pos2::ZERO);
     assert_eq!(copies_of(&editor, "Bricks/Disk.clbbrick"), 0);
-    let scene = (editor.document().node(node).unwrap().payload.kind())
-        .as_placed_scene()
-        .unwrap()
-        .scene;
-    editor
-        .run_command(scene::SetFollowsOrigin {
-            scene,
-            follows: true,
-        })
-        .unwrap();
 
     reload(&mut editor, OUTLINE_BRICK);
     editor.settle();
@@ -408,7 +428,7 @@ fn updating_only_one_node_leaves_the_others_offered_the_update() {
         Pos2::new(300.0, 0.0),
     );
     let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
-    reload_entries(
+    load_entries_after_opening(
         &mut editor,
         vec![brick_entry("Bricks/Disk.clbbrick", &wider)],
     );
@@ -416,10 +436,7 @@ fn updating_only_one_node_leaves_the_others_offered_the_update() {
     let old_disk = default_disk_of(&editor, second);
 
     editor
-        .run_command(graph::UpdateOnlyNode {
-            node: first,
-            always: false,
-        })
+        .run_command(graph::UpdateOnlyNode { node: first })
         .unwrap();
     editor.settle();
     assert_ne!(placed_entry(&editor, first), placed_entry(&editor, second));
@@ -427,11 +444,7 @@ fn updating_only_one_node_leaves_the_others_offered_the_update() {
     assert_eq!(default_disk_of(&editor, second), old_disk);
     let available = |editor: &mut TestEditor, node: NodeId| {
         !matches!(
-            (editor.run_command(graph::UpdateOnlyNode {
-                node,
-                always: false,
-            }))
-            .unwrap(),
+            (editor.run_command(graph::UpdateOnlyNode { node })).unwrap(),
             CommandCompletion::Unavailable { .. }
         )
     };
@@ -477,22 +490,16 @@ fn module_and_ring(editor: &TestEditor, base: &str) -> Vec<LibraryEntry> {
     vec![module, ring]
 }
 
-/// A Brick following its origin, whose imported module is edited into code that does not
-/// compile, takes the broken version - the error on its UiNode - and the preview keeps rendering
-/// the last good one.
+/// A Brick whose imported module is edited into code that does not compile while the project is
+/// open is hot reloaded to the broken version - the error on its UiNode - and the preview keeps
+/// rendering the last good one.
 #[test]
-fn a_followed_brick_whose_module_breaks_keeps_its_last_good_image() {
+fn a_hot_reloaded_brick_whose_module_breaks_keeps_its_last_good_image() {
     let mut editor = TestEditor::new();
     let entries = module_and_ring(&editor, "fn radius() -> f32 { return 0.5; }");
     reload_entries(&mut editor, entries);
     let node = place(&mut editor, "Bricks/Ring.clbbrick", Pos2::ZERO);
     let scene = placed_entry(&editor, node);
-    editor
-        .run_command(scene::SetFollowsOrigin {
-            scene,
-            follows: true,
-        })
-        .unwrap();
     let before = render(&mut editor, node);
     let imported = |editor: &TestEditor| {
         let dependencies = editor.document().dependencies(scene).unwrap();
@@ -515,8 +522,9 @@ fn a_followed_brick_whose_module_breaks_keeps_its_last_good_image() {
 }
 
 /// A Brick imported from a file of the user's outside the library, importing a module of the
-/// library: an edit of the module is a new version of it, offered as its file changing would be,
-/// and accepting it resolves its import to a copy of the edited module.
+/// library: an edit of the module, made while the project is open, is a new version of it, offered
+/// (only its file's own text changing is taken at once), and accepting it resolves its import to a
+/// copy of the edited module.
 #[test]
 fn a_brick_imported_from_a_file_is_offered_its_module_s_new_version() {
     let mut editor = TestEditor::new();
@@ -555,9 +563,66 @@ fn a_brick_imported_from_a_file_is_offered_its_module_s_new_version() {
     editor.step_until("the new version is offered", |editor| {
         editor.origins().updates.contains_key(&scene)
     });
+    assert_eq!(imported(&editor), before);
     editor
         .run_command(scene::UpdateFromOrigin { scene })
         .unwrap();
+    editor.settle();
+    assert_ne!(imported(&editor), before);
+    assert!(!editor.origins().updates.contains_key(&scene));
+    render(&mut editor, node);
+}
+
+/// A Brick imported from a file of the user's: its file's own text edited, it takes the new
+/// version at once - and with it the edit of the module it imports, offered until then.
+#[test]
+fn a_brick_imported_from_a_file_takes_its_own_edits_at_once() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let module = |radius: &str| {
+        let text = format!("fn radius() -> f32 {{ return {radius}; }}");
+        LibraryEntry::of_module(&location("Modules/base.wgsl"), &text).unwrap()
+    };
+    reload_entries(&mut editor, vec![module("0.5")]);
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("Ring.clbbrick");
+    std::fs::write(&path, RING_BRICK).unwrap();
+    let shown = editor.shown_scene();
+    editor
+        .run_command(project::Import {
+            paths: vec![path.clone()],
+            large_files: None,
+            place_at: Some(PlaceAt::Free {
+                scene: shown,
+                top_left: Pos2::ZERO,
+            }),
+        })
+        .unwrap();
+    editor.settle();
+    let node = editor.shown_graph().nodes().next().unwrap().0;
+    let scene = placed_entry(&editor, node);
+    let imported = |editor: &TestEditor| {
+        editor.document().dependencies(scene).unwrap().modules[&"coollab::base".parse().unwrap()]
+    };
+    let before = imported(&editor);
+    reload_entries(&mut editor, vec![module("0.25")]);
+    editor.step_until("the module's new version is offered", |editor| {
+        editor.origins().updates.contains_key(&scene)
+    });
+    let source = |editor: &TestEditor| {
+        editor
+            .document()
+            .scene(scene)
+            .unwrap()
+            .copy_source()
+            .cloned()
+    };
+    let old_source = source(&editor);
+
+    std::fs::write(&path, RING_BRICK.replace("- radius()", "- 2.0 * radius()")).unwrap();
+    editor.step_until("the file's new text is taken", |editor| {
+        source(editor) != old_source
+    });
     editor.settle();
     assert_ne!(imported(&editor), before);
     assert!(!editor.origins().updates.contains_key(&scene));
@@ -604,12 +669,7 @@ fn a_split_copy_of_a_file_is_offered_its_module_s_new_version() {
     editor.step_until("the new version is offered", |editor| {
         editor.origins().updates.contains_key(&scene)
     });
-    editor
-        .run_command(graph::UpdateOnlyNode {
-            node,
-            always: false,
-        })
-        .unwrap();
+    editor.run_command(graph::UpdateOnlyNode { node }).unwrap();
     editor.settle();
     let split = placed_entry(&editor, node);
     assert_ne!(split, scene);
@@ -636,7 +696,7 @@ fn updating_all_nodes_is_one_step() {
     let old_disk_origin = disk_origin(&editor);
     let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
     let thicker = OUTLINE_BRICK.replace("default: 0.05", "default: 0.1");
-    reload_entries(
+    load_entries_after_opening(
         &mut editor,
         vec![
             brick_entry("Bricks/Disk.clbbrick", &wider),
@@ -659,10 +719,12 @@ fn updating_all_nodes_is_one_step() {
     assert_eq!(outdated(&editor), [outline, old_disk]);
 }
 
-/// "Always auto update only this one" on one of two Outlines whose default Disk has a newer
-/// version: that one takes it, and each newer version after it, the other neither.
+/// A library edit while the project is open hot reloads the UiNodes running its version just
+/// before: of two Outlines, one updated alone to the newer Disk found on opening, the other kept
+/// on the old one, a further edit of the Disk is taken at once by the first, and only offered to
+/// the second.
 #[test]
-fn always_auto_updating_only_one_node_leaves_the_others_as_they_are() {
+fn a_hot_reload_leaves_a_node_kept_on_an_older_version_offered_the_update() {
     let mut editor = TestEditor::new();
     let first = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
     let second = place(
@@ -674,122 +736,79 @@ fn always_auto_updating_only_one_node_leaves_the_others_as_they_are() {
         let disk = DISK_BRICK.replace("default: 0.5", &format!("default: {radius}"));
         brick_entry("Bricks/Disk.clbbrick", &disk)
     };
-    reload_entries(&mut editor, vec![disk_of_radius("0.75")]);
+    load_entries_after_opening(&mut editor, vec![disk_of_radius("0.75")]);
     editor.settle();
     let old_disk = default_disk_of(&editor, second);
-
     editor
-        .run_command(graph::UpdateOnlyNode {
-            node: first,
-            always: true,
-        })
+        .run_command(graph::UpdateOnlyNode { node: first })
         .unwrap();
     editor.settle();
-    assert!(follows(&editor, first));
-    assert!(!follows(&editor, second));
-    let followed_disk = default_disk_of(&editor, first);
-    assert_ne!(followed_disk, old_disk);
+    let first_disk = default_disk_of(&editor, first);
+    assert_ne!(first_disk, old_disk);
+    let disk_origin = |editor: &TestEditor, disk: SceneId| {
+        editor.document().scene(disk).unwrap().origin().cloned()
+    };
+    let first_disk_origin = disk_origin(&editor, first_disk);
+    let old_disk_origin = disk_origin(&editor, old_disk);
 
     reload_entries(&mut editor, vec![disk_of_radius("0.25")]);
     editor.settle();
-    assert_ne!(default_disk_of(&editor, first), followed_disk);
+    assert_ne!(
+        disk_origin(&editor, default_disk_of(&editor, first)),
+        first_disk_origin
+    );
     assert_eq!(default_disk_of(&editor, second), old_disk);
-    assert!(editor.origins().updates.contains_key(&old_disk));
+    assert_eq!(disk_origin(&editor, old_disk), old_disk_origin);
+    let updates = &editor.origins().updates;
+    assert!(updates.contains_key(&old_disk));
+    assert!(!updates.contains_key(&default_disk_of(&editor, first)));
+    render(&mut editor, first);
 }
 
-/// Whether the copy the UiNode `node` places follows its origin.
-fn follows(editor: &TestEditor, node: NodeId) -> bool {
-    let entry = placed_entry(editor, node);
-    editor.document().scene(entry).unwrap().follows_origin()
-}
-
-/// Two Outlines sharing the copy "Update only this one" made (one updated alone, then
-/// duplicated), with nothing left to update: "Always auto update only this one" on one still gives
-/// it a copy of its own, which follows, the other's not. Following is part of what a copy is: neither
-/// placing the Outline again nor a paste of the other into a project holding the following copy
-/// lands on it.
+/// A hot reload takes only the copies running nothing outdated: of two Outlines, one updated alone
+/// to the newer Disk found on opening, the other kept on the old one, an edit of the Outline while
+/// the project is open is taken at once by the first, while the second keeps its old Disk and is
+/// offered the update, as the user chose to keep it.
 #[test]
-fn always_auto_updating_only_one_node_splits_it_with_nothing_to_update() {
+fn a_hot_reload_leaves_a_copy_kept_on_an_older_dependency_offered_the_update() {
     let mut editor = TestEditor::new();
     let first = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
-    place(
+    let second = place(
         &mut editor,
         "Bricks/Outline.clbbrick",
         Pos2::new(300.0, 0.0),
     );
     let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
-    reload_entries(
+    load_entries_after_opening(
         &mut editor,
         vec![brick_entry("Bricks/Disk.clbbrick", &wider)],
     );
     editor.settle();
+    let old_disk = default_disk_of(&editor, second);
     editor
-        .run_command(graph::UpdateOnlyNode {
-            node: first,
-            always: false,
-        })
+        .run_command(graph::UpdateOnlyNode { node: first })
         .unwrap();
     editor.settle();
-    let before = nodes(&editor);
-    editor
-        .run_command(graph::Duplicate {
-            nodes: Some([first].into()),
-        })
-        .unwrap();
-    editor.settle();
-    let duplicate = *nodes(&editor).difference(&before).next().unwrap();
-    let updated = placed_entry(&editor, first);
-    assert_eq!(placed_entry(&editor, duplicate), updated);
-    let updates = &editor.origins().updates;
-    assert!(
-        editor
-            .document()
-            .outdated_entries_used_by(first, updates)
-            .is_empty()
-    );
-
-    editor
-        .run_command(graph::UpdateOnlyNode {
-            node: first,
-            always: true,
-        })
-        .unwrap();
-    editor.settle();
-    assert_ne!(placed_entry(&editor, first), updated);
-    assert_eq!(placed_entry(&editor, duplicate), updated);
-    assert!(follows(&editor, first));
-    assert!(!follows(&editor, duplicate));
-
-    let again = place(
-        &mut editor,
-        "Bricks/Outline.clbbrick",
-        Pos2::new(0.0, 300.0),
-    );
-    assert_eq!(placed_entry(&editor, again), updated);
-
-    let following_text = editor.portable_text([first].into());
-    let other_text = editor.portable_text([duplicate].into());
-    editor.run_command(project::New).unwrap();
-    editor.add_blank_graph_scene();
-    let paste = |editor: &mut TestEditor, text: String| {
-        let before = nodes(editor);
-        let scene = editor.shown_scene();
-        editor
-            .run_command(graph::Paste {
-                scene,
-                at: Pos2::ZERO,
-                text,
-            })
-            .unwrap();
-        editor.settle();
-        *nodes(editor).difference(&before).next().unwrap()
+    let origin = |editor: &TestEditor, scene: SceneId| {
+        editor.document().scene(scene).unwrap().origin().cloned()
     };
-    let pasted_following = paste(&mut editor, following_text);
-    let pasted_other = paste(&mut editor, other_text);
-    assert!(follows(&editor, pasted_following));
-    assert!(!follows(&editor, pasted_other));
-    assert_ne!(
-        placed_entry(&editor, pasted_other),
-        placed_entry(&editor, pasted_following)
+    let kept = placed_entry(&editor, second);
+    let kept_origin = origin(&editor, kept);
+    let first_origin = origin(&editor, placed_entry(&editor, first));
+
+    let thicker = OUTLINE_BRICK.replace("default: 0.05", "default: 0.1");
+    reload_entries(
+        &mut editor,
+        vec![brick_entry("Bricks/Outline.clbbrick", &thicker)],
     );
+    editor.settle();
+    let reloaded = placed_entry(&editor, first);
+    assert_ne!(origin(&editor, reloaded), first_origin);
+    assert_eq!(placed_entry(&editor, second), kept);
+    assert_eq!(origin(&editor, kept), kept_origin);
+    assert_eq!(default_disk_of(&editor, second), old_disk);
+    let updates = &editor.origins().updates;
+    assert!(updates.contains_key(&kept));
+    assert!(!updates.contains_key(&reloaded));
+    render(&mut editor, first);
 }
