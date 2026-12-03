@@ -4,7 +4,8 @@
 //! default names into the project, and the entry's copy stores the copy it resolves to, which
 //! its scene places (`scene_format::Scene::default_function`). See `309-Default Functions.md`.
 
-use slots::{LeafType, LibraryEntryId, Package, ValueType};
+use slots::{EntryId, LeafType, LibraryEntryId, ValueType};
+use utils::{Result, ResultExt};
 
 /// The functions each type defaults to: the type of its parameter, the type it computes, and
 /// the function, an entry of the package `coollab`.
@@ -17,15 +18,15 @@ const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 2] = [
 
 /// The function an unwired input of `leaf` places when it declares none; `None` for a single
 /// value, and a type no function stands in for.
-pub fn type_default_function(leaf: &LeafType) -> Option<LibraryEntryId> {
+pub fn type_default_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> {
     let computed = leaf.value_type();
-    DEFAULT_FUNCTIONS
-        .iter()
+    let Some((_, _, id)) = (DEFAULT_FUNCTIONS.iter())
         .find(|(parameter, of, _)| of == computed && leaf.form().is_function_of(*parameter))
-        .map(|(_, _, id)| LibraryEntryId {
-            package: Package::Coollab,
-            id: (*id).to_owned(),
-        })
+    else {
+        return Ok(None);
+    };
+    let id = EntryId::new(*id).internal_context("a default function of the table")?;
+    Ok(Some(LibraryEntryId::coollab(id)))
 }
 
 #[cfg(test)]
@@ -45,11 +46,13 @@ mod tests {
     #[test]
     fn a_shape_defaults_to_a_disk_and_a_single_value_to_nothing() {
         let shape = LeafType::of(ValueType::SignedDistance, Form::IMAGE);
-        let default = type_default_function(&shape).map(|id| id.to_string());
+        let default = type_default_function(&shape)
+            .unwrap()
+            .map(|id| id.to_string());
         assert_eq!(default.as_deref(), Some("coollab::Disk"));
         let distance = LeafType::single(ValueType::SignedDistance);
-        assert_eq!(type_default_function(&distance), None);
+        assert_eq!(type_default_function(&distance).unwrap(), None);
         let curve = function_of(ValueType::Number, ValueType::SignedDistance);
-        assert_eq!(type_default_function(&curve), None);
+        assert_eq!(type_default_function(&curve).unwrap(), None);
     }
 }

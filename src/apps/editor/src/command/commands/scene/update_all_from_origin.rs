@@ -16,9 +16,7 @@ pub struct UpdateAllFromOrigin;
 impl Command for UpdateAllFromOrigin {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let outdated: Vec<_> = ctx.origins.updates.keys().copied().collect();
-        for scene in outdated {
-            super::update_from_origin(ctx, scene)?;
-        }
+        super::update_from_origin(ctx, outdated)?;
         Ok(CommandOutput::Nothing.into())
     }
 

@@ -4,8 +4,8 @@
 //! while it is open (hot reload).
 
 use super::{
-    load_entries_after_opening, load_library_file_after_opening, place, reload_entries,
-    reload_library_file, set_sidecar_declaring, undo,
+    forget_library_files, load_entries_after_opening, load_library_file_after_opening, place,
+    reload_entries, reload_library_file, set_sidecar_declaring, undo,
 };
 use crate::command::commands::{graph, project, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
@@ -14,7 +14,6 @@ use crate::document::test_support::{
 };
 use crate::document::{NodeId, Origin, SceneId};
 use crate::placeable::PlaceAt;
-use crate::scene_library::LibraryReloadCause;
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
 use coollab_scenes::LibraryEntry;
@@ -118,7 +117,6 @@ fn library_entries_sharing_a_name_get_names_of_their_own() {
             warnings: Vec::new(),
         }],
         None,
-        LibraryReloadCause::LiveEdit,
     );
     let named_generator = EntryDeclaration {
         name: Some("generator".to_owned()),
@@ -240,7 +238,6 @@ fn an_image_of_the_library_is_placed_as_a_node() {
             warnings: Vec::new(),
         }],
         None,
-        LibraryReloadCause::LiveEdit,
     );
 
     let node = place(&mut editor, "logo.png", Pos2::ZERO);
@@ -260,7 +257,7 @@ fn an_image_of_the_library_is_placed_as_a_node() {
 fn a_changed_image_of_the_library_is_updated_on_request() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
-    let load = |editor: &mut TestEditor, cause: LibraryReloadCause| {
+    let load = |editor: &mut TestEditor| {
         let entry = LibraryEntry::read(
             library.path(),
             &location("logo.png"),
@@ -274,18 +271,19 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
                 warnings: Vec::new(),
             }],
             None,
-            cause,
         );
     };
     red_image(library.path(), "logo.png");
-    load(&mut editor, LibraryReloadCause::LiveEdit);
+    load(&mut editor);
     let node = place(&mut editor, "logo.png", Pos2::ZERO);
     editor.settle();
 
     image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 255, 255]))
         .save(library.path().join("logo.png"))
         .unwrap();
-    load(&mut editor, LibraryReloadCause::InitialLoad);
+    // Found when the project opens: the entry new to the library.
+    forget_library_files(&mut editor, [location("logo.png")]);
+    load(&mut editor);
     assert_eq!(
         render(&mut editor, node)[(2, 2)],
         image::Rgba([255, 0, 0, 255])
@@ -321,7 +319,6 @@ fn an_imported_image_is_copied_into_the_project() {
             warnings,
         }],
         None,
-        LibraryReloadCause::LiveEdit,
     );
 
     let node = place(&mut editor, "textured.fs", Pos2::ZERO);
@@ -401,7 +398,6 @@ fn a_hot_reloaded_brick_whose_new_version_places_a_default_copies_it() {
                 warnings: Vec::new(),
             }],
             None,
-            LibraryReloadCause::LiveEdit,
         );
     };
     reload(&mut editor, DISK_BRICK);
@@ -522,11 +518,11 @@ fn a_hot_reloaded_brick_whose_module_breaks_keeps_its_last_good_image() {
 }
 
 /// A Brick imported from a file of the user's outside the library, importing a module of the
-/// library: an edit of the module, made while the project is open, is a new version of it, offered
-/// (only its file's own text changing is taken at once), and accepting it resolves its import to a
-/// copy of the edited module.
+/// library: an edit of the module, made while the project is open, is a new version of it, hot
+/// reloaded as a library entry importing it is - its import resolving to a copy of the edited
+/// module at once, no update offered.
 #[test]
-fn a_brick_imported_from_a_file_is_offered_its_module_s_new_version() {
+fn a_brick_imported_from_a_file_hot_reloads_its_module_s_new_version() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let module = |radius: &str| {
@@ -540,7 +536,7 @@ fn a_brick_imported_from_a_file_is_offered_its_module_s_new_version() {
     let shown = editor.shown_scene();
     editor
         .run_command(project::Import {
-            paths: vec![path],
+            paths: vec![path.clone()],
             large_files: None,
             place_at: Some(PlaceAt::Free {
                 scene: shown,
@@ -558,23 +554,34 @@ fn a_brick_imported_from_a_file_is_offered_its_module_s_new_version() {
     };
     let before = imported(&editor);
     assert!(!editor.origins().updates.contains_key(&scene));
+    // The file read, as a check of the project's files does once it is watched: what the copy
+    // was current with until the module edit.
+    let source = |editor: &TestEditor| {
+        editor
+            .document()
+            .scene(scene)
+            .unwrap()
+            .copy_source()
+            .cloned()
+    };
+    let old_source = source(&editor);
+    std::fs::write(&path, RING_BRICK.replace("- radius()", "- 2.0 * radius()")).unwrap();
+    editor.step_until("the file's new text is taken", |editor| {
+        source(editor) != old_source
+    });
+    editor.settle();
+    assert_eq!(imported(&editor), before);
 
     reload_entries(&mut editor, vec![module("0.25")]);
-    editor.step_until("the new version is offered", |editor| {
-        editor.origins().updates.contains_key(&scene)
-    });
-    assert_eq!(imported(&editor), before);
-    editor
-        .run_command(scene::UpdateFromOrigin { scene })
-        .unwrap();
-    editor.settle();
     assert_ne!(imported(&editor), before);
+    editor.settle();
     assert!(!editor.origins().updates.contains_key(&scene));
     render(&mut editor, node);
 }
 
 /// A Brick imported from a file of the user's: its file's own text edited, it takes the new
-/// version at once - and with it the edit of the module it imports, offered until then.
+/// version at once - and with it the edit of the module it imports, found on opening and offered
+/// until then.
 #[test]
 fn a_brick_imported_from_a_file_takes_its_own_edits_at_once() {
     let mut editor = TestEditor::new();
@@ -605,7 +612,7 @@ fn a_brick_imported_from_a_file_takes_its_own_edits_at_once() {
         editor.document().dependencies(scene).unwrap().modules[&"coollab::base".parse().unwrap()]
     };
     let before = imported(&editor);
-    reload_entries(&mut editor, vec![module("0.25")]);
+    load_entries_after_opening(&mut editor, vec![module("0.25")]);
     editor.step_until("the module's new version is offered", |editor| {
         editor.origins().updates.contains_key(&scene)
     });
@@ -630,10 +637,11 @@ fn a_brick_imported_from_a_file_takes_its_own_edits_at_once() {
 }
 
 /// A Brick imported from a file of the user's, placed twice, then split from the other by "Update
-/// only this one" on a module edit: its copy, of the same file, is offered the next module edit
-/// too, though no change of the file read it.
+/// only this one" on a module edit found on opening: its copy, of the same file, current, hot
+/// reloads the next module edit too, though no change of the file read it, while the other, kept
+/// on the older version, is still offered it.
 #[test]
-fn a_split_copy_of_a_file_is_offered_its_module_s_new_version() {
+fn a_split_copy_of_a_file_hot_reloads_its_module_s_new_version() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let module = |radius: &str| {
@@ -647,7 +655,7 @@ fn a_split_copy_of_a_file_is_offered_its_module_s_new_version() {
     let shown = editor.shown_scene();
     editor
         .run_command(project::Import {
-            paths: vec![path],
+            paths: vec![path.clone()],
             large_files: None,
             place_at: Some(PlaceAt::Free {
                 scene: shown,
@@ -664,7 +672,7 @@ fn a_split_copy_of_a_file_is_offered_its_module_s_new_version() {
         .unwrap();
     editor.settle();
 
-    reload_entries(&mut editor, vec![module("0.25")]);
+    load_entries_after_opening(&mut editor, vec![module("0.25")]);
     let scene = placed_entry(&editor, node);
     editor.step_until("the new version is offered", |editor| {
         editor.origins().updates.contains_key(&scene)
@@ -675,10 +683,15 @@ fn a_split_copy_of_a_file_is_offered_its_module_s_new_version() {
     assert_ne!(split, scene);
     assert!(!editor.origins().updates.contains_key(&split));
 
+    let imported = |editor: &TestEditor| {
+        editor.document().dependencies(split).unwrap().modules[&"coollab::base".parse().unwrap()]
+    };
+    let before = imported(&editor);
     reload_entries(&mut editor, vec![module("0.125")]);
-    editor.step_until("the split copy is offered the new version", |editor| {
-        editor.origins().updates.contains_key(&split)
-    });
+    assert_ne!(imported(&editor), before);
+    editor.settle();
+    assert!(!editor.origins().updates.contains_key(&split));
+    assert!(editor.origins().updates.contains_key(&scene));
 }
 
 /// "Update all N nodes" on an Outline whose Outline and default Disk both have a newer version:

@@ -33,19 +33,21 @@ use crate::command::CommandContext;
 use crate::document::SceneId;
 use utils::{OptionExt, Result};
 
-/// Brings the scene at `scene` to the newer version of what it came from:
-/// the library's, or its file's as the last check read it.
+/// Brings each of `scenes` to the newer version of what it came from - the library's, or its
+/// file's as the last check read it - in one batch, whatever their order
+/// (`Document::update_edits`).
 pub(in crate::command) fn update_from_origin(
     ctx: &mut CommandContext,
-    scene: SceneId,
+    scenes: impl IntoIterator<Item = SceneId>,
 ) -> Result<()> {
-    let version = ctx
-        .origins
-        .updates
-        .get(&scene)
-        .with_internal_context(|| format!("updating scene {scene}, which is up to date"))?
-        .clone();
-    for edit in ctx.document.update_edits(scene, version, ctx.library)? {
+    let versions = (scenes.into_iter())
+        .map(|scene| {
+            let update = (ctx.origins.updates.get(&scene))
+                .with_internal_context(|| format!("updating scene {scene}, which is up to date"))?;
+            Ok((scene, ctx.origins.new_version(update, ctx.library)?))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    for edit in ctx.document.update_edits(versions, ctx.library)? {
         ctx.apply(edit)?;
     }
     Ok(())

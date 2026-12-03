@@ -16,7 +16,7 @@
 //! (`compiler::particles::role_encoding_in_rule`). Either is required: an undeclared one is
 //! refused, naming it.
 
-use crate::declared_code::{DeclaredCode, DeclaresEntry, read_declared_code};
+use crate::declared_code::{DeclaredCode, DeclaresEntry, EntryKeys, read_declared_code};
 use compiler::particles::{
     DeclaredAttribute, Dimension, Need, ParticleRuleSource, PerDimension, ReflectedRule,
     reflect_rule,
@@ -25,7 +25,8 @@ use scene_format::{EntryDeclaration, FileFormat, ReadBy, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
 use slots::{
-    DeclaredInput, Form, InputSlot, Interface, SlotId, SlotType, ValueType, declared_input_slots,
+    DeclaredInput, EntryId, Form, InputSlot, Interface, SlotId, SlotType, ValueType,
+    declared_input_slots,
 };
 use std::num::NonZeroU32;
 use std::path::Path;
@@ -131,7 +132,7 @@ impl FileFormat for ParticleRuleText {
 
 pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
     let code = read_declared_code::<RuleDeclaration>(text)?;
-    let entry_declaration = code.entry_declaration()?;
+    let entry_declaration = code.entry_declaration();
     let DeclaredCode {
         declaration, wgsl, ..
     } = code;
@@ -259,7 +260,7 @@ fn value_type_in_dimension(family: &str, dimension: Dimension) -> Result<Option<
 struct RuleDeclaration {
     /// Its [`EntryDeclaration::id`].
     #[serde(default)]
-    id: Option<String>,
+    id: Option<EntryId>,
     /// Its [`EntryDeclaration::name`].
     #[serde(default)]
     name: Option<String>,
@@ -299,20 +300,13 @@ struct RuleDeclaration {
 }
 
 impl DeclaresEntry for RuleDeclaration {
-    fn id(&self) -> Option<&str> {
-        self.id.as_deref()
-    }
-
-    fn name(&self) -> Option<&str> {
-        self.name.as_deref()
-    }
-
-    fn categories(&self) -> &[String] {
-        &self.categories
-    }
-
-    fn keywords(&self) -> &[String] {
-        &self.keywords
+    fn entry_keys(&self) -> EntryKeys<'_> {
+        EntryKeys {
+            id: self.id.as_ref(),
+            name: self.name.as_deref(),
+            categories: &self.categories,
+            keywords: &self.keywords,
+        }
     }
 }
 

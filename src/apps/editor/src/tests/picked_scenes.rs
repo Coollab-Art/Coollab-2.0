@@ -26,7 +26,7 @@ fn built_in(id: &str) -> LibraryEntryId {
         .iter()
         .find(|scene| scene.id == id)
         .unwrap();
-    scene.entry_id()
+    scene.entry_id().unwrap()
 }
 
 /// Places Call on each row, built in, and answers it; with `wired`, after a

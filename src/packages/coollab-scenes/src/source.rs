@@ -9,7 +9,7 @@
 use compiler::hir_graph::HirGraph;
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver};
 use coollab_formats::{
-    BrickSource, BrickText, BuiltInSource, EntryKind, ModuleText, ParticleRuleText,
+    BrickSource, BrickText, BuiltInSource, EntryKind, ModuleText, ParsedBrick, ParticleRuleText,
 };
 use image_file::ImageSource;
 use isf::IsfSource;
@@ -108,53 +108,9 @@ impl<Location> CopySource<Location> {
             CopySource::ParticleRule(_) | CopySource::Module(_) => None,
         }
     }
-
-    /// The entries its inputs place as their default functions
-    /// (`slots::InputSlot::default_function`), without loading it: a Brick's; none for a format of
-    /// no function input.
-    pub fn default_functions(&self) -> Result<Vec<LibraryEntryId>> {
-        match self {
-            CopySource::Scene(SceneCopySource::Brick(brick)) => brick.default_functions(),
-            CopySource::Scene(
-                SceneCopySource::Isf(_)
-                | SceneCopySource::Image(_)
-                | SceneCopySource::Table(_)
-                | SceneCopySource::BuiltIn(_),
-            )
-            | CopySource::ParticleRule(_)
-            | CopySource::Module(_) => Ok(Vec::new()),
-        }
-    }
-
-    /// The modules its code imports, each once, without resolving them: a Brick's, a module's;
-    /// none for a format of no WGSL.
-    // TODO(Particles) a rule's imports, once rules are Bricks (step 4 of the functions plan).
-    pub fn imported_modules(&self) -> Result<Vec<ModulePath>> {
-        match self {
-            CopySource::Scene(SceneCopySource::Brick(brick)) => brick.imported_modules(),
-            CopySource::Module(module) => module.imported_modules(),
-            CopySource::Scene(
-                SceneCopySource::Isf(_)
-                | SceneCopySource::Image(_)
-                | SceneCopySource::Table(_)
-                | SceneCopySource::BuiltIn(_),
-            )
-            | CopySource::ParticleRule(_) => Ok(Vec::new()),
-        }
-    }
 }
 
 impl<Location> SceneCopySource<Location> {
-    /// As [`CopySource::map_files`].
-    pub fn map_files<To>(
-        &self,
-        mut locate: impl FnMut(&str, &Location) -> To,
-    ) -> SceneCopySource<To> {
-        let Ok(mapped) =
-            self.try_map_files(|name, location| Ok::<_, Infallible>(locate(name, location)));
-        mapped
-    }
-
     /// As [`CopySource::try_map_files`].
     pub fn try_map_files<To, E>(
         &self,
@@ -189,7 +145,30 @@ impl CopySource<FileOnDisk> {
     /// are entries of their own, whose versions its holder adds to it
     /// (`SceneLibrary`).
     pub fn version_hash(&self) -> u64 {
+        // One reading no file serializes as its files' hashes would: hashed as it is, uncopied.
+        if self.files_by_name().next().is_none() {
+            return hash_serialized(self);
+        }
         hash_serialized(&self.map_files(|_, file| file.content_hash))
+    }
+
+    /// Its code parsed once, for all that reading it as an entry asks of it.
+    pub fn parsed(&self) -> Result<ParsedSource<'_>> {
+        let brick = match self {
+            CopySource::Scene(SceneCopySource::Brick(brick)) => Some(brick.parse()?),
+            CopySource::Scene(
+                SceneCopySource::Isf(_)
+                | SceneCopySource::Image(_)
+                | SceneCopySource::Table(_)
+                | SceneCopySource::BuiltIn(_),
+            )
+            | CopySource::ParticleRule(_)
+            | CopySource::Module(_) => None,
+        };
+        Ok(ParsedSource {
+            source: self,
+            brick,
+        })
     }
 
     /// The format of the file at `path`, told from its name; `None` for a
@@ -197,14 +176,61 @@ impl CopySource<FileOnDisk> {
     pub fn format_of(path: &Path) -> Option<Format> {
         Format::iter().find(|format| format.recognizes(path))
     }
+}
+
+/// A source, its code parsed once ([`CopySource::parsed`]): a Brick's blocks.
+pub struct ParsedSource<'a> {
+    source: &'a CopySource<FileOnDisk>,
+    brick: Option<ParsedBrick>,
+}
+
+impl ParsedSource<'_> {
+    /// What its file declares of it ([`FileFormat::declaration`]).
+    pub fn declaration(&self) -> Result<EntryDeclaration> {
+        match &self.brick {
+            Some(brick) => Ok(brick.declaration()),
+            None => self.source.declaration(),
+        }
+    }
+
+    /// The modules its code imports, each once, without resolving them: a Brick's, a module's;
+    /// none for a format of no WGSL.
+    // TODO(Particles) a rule's imports, once rules are Bricks (step 4 of the functions plan).
+    pub fn imported_modules(&self) -> Result<Vec<ModulePath>> {
+        match (&self.brick, self.source) {
+            (Some(brick), _) => brick.imported_modules(),
+            (None, CopySource::Module(module)) => module.imported_modules(),
+            (None, CopySource::Scene(_) | CopySource::ParticleRule(_)) => Ok(Vec::new()),
+        }
+    }
+
+    /// The entries its inputs place as their default functions
+    /// (`slots::InputSlot::default_function`), without loading it: a Brick's; none for a format of
+    /// no function input.
+    pub fn default_functions(&self) -> Result<Vec<LibraryEntryId>> {
+        match &self.brick {
+            Some(brick) => brick.default_functions(),
+            None => Ok(Vec::new()),
+        }
+    }
 
     /// The pins of a UiNode placing it: its scene's interface, or its rule's
     /// pins; none for a module. Also what loaded differently from what the
     /// source asked for. A rule is reflected: naga validates its WGSL in both
     /// dimensions. A Brick's imports resolve through `modules`, its holder's.
     pub fn interface(&self, modules: &SharedModuleResolver) -> Result<(Interface, Vec<Error>)> {
-        match self {
-            CopySource::Scene(scene) => scene.interface_with(modules),
+        if let Some(brick) = &self.brick {
+            return brick.interface_with(modules);
+        }
+        match self.source {
+            CopySource::Scene(SceneCopySource::Isf(isf)) => isf.interface(),
+            CopySource::Scene(SceneCopySource::Image(image)) => image.interface(),
+            CopySource::Scene(SceneCopySource::Table(table)) => table.interface(),
+            CopySource::Scene(SceneCopySource::BuiltIn(built_in)) => built_in.interface(),
+            // Parsed already, by `CopySource::parsed`.
+            CopySource::Scene(SceneCopySource::Brick(brick)) => {
+                brick.parse()?.interface_with(modules)
+            }
             CopySource::ParticleRule(rule) => Ok((rule.interface()?, Vec::new())),
             CopySource::Module(_) => Ok((Interface::default(), Vec::new())),
         }
@@ -235,23 +261,14 @@ impl SceneCopySource<FileOnDisk> {
         }
     }
 
-    /// [`SceneFormat::interface`], a Brick's imports resolved through `modules`, its holder's.
-    pub fn interface_with(
-        &self,
-        modules: &SharedModuleResolver,
-    ) -> Result<(Interface, Vec<Error>)> {
-        match self {
-            SceneCopySource::Isf(isf) => isf.interface(),
-            SceneCopySource::Image(image) => image.interface(),
-            SceneCopySource::Table(table) => table.interface(),
-            SceneCopySource::Brick(brick) => brick.interface_with(modules),
-            SceneCopySource::BuiltIn(built_in) => built_in.interface(),
-        }
-    }
-
-    /// [`CopySource::version_hash`], the same as its copy source's.
+    /// As [`CopySource::version_hash`], for a scene no copy holds: one a test builds.
     pub fn version_hash(&self) -> u64 {
-        hash_serialized(&self.map_files(|_, file| file.content_hash))
+        // One reading no file serializes as its files' hashes would: hashed as it is, uncopied.
+        if self.files_by_name().next().is_none() {
+            return hash_serialized(self);
+        }
+        let Ok(hashed) = self.try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
+        hash_serialized(&hashed)
     }
 }
 
@@ -376,7 +393,7 @@ impl FileFormat for SceneCopySource<FileOnDisk> {
             SceneCopySource::Image(image) => image.declaration(),
             SceneCopySource::Table(table) => table.declaration(),
             SceneCopySource::Brick(brick) => brick.declaration(),
-            SceneCopySource::BuiltIn(built_in) => Ok(built_in.scene()?.declaration()),
+            SceneCopySource::BuiltIn(built_in) => built_in.scene()?.declaration(),
         }
     }
 }

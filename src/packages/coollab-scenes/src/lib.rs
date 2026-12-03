@@ -22,7 +22,7 @@
 //! [`Format::reads`]), which the editor watches, with the sidecars beside
 //! them; `read_file_changes` reads what a batch of their changes reaches.
 
-mod entry_id;
+mod entry_location;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_changes;
 mod import_index;
@@ -30,12 +30,12 @@ mod modules;
 mod source;
 mod spots;
 
-pub use entry_id::EntryLocation;
+pub use entry_location::EntryLocation;
 #[cfg(not(target_arch = "wasm32"))]
 pub use file_changes::{LibraryFileChange, read_file_changes};
 pub use import_index::ImportIndex;
 pub use modules::{LibraryModules, MODULES_FOLDER};
-pub use source::{CopySource, Format, LoadableScene, SceneCopySource};
+pub use source::{CopySource, Format, LoadableScene, ParsedSource, SceneCopySource};
 pub use spots::{
     EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SecondaryTab, SpotPlace, TypeColumn,
     entry_spots, intrinsic_ui_node_spot, pack_spot, rule_spots, scene_spots,
@@ -46,12 +46,12 @@ use compiler::{ModulePath, SharedModuleResolver};
 use coollab_formats::{BrickText, BuiltInScene, ModuleText, ParticleRuleText, built_in_scenes};
 use isf::IsfSource;
 use scene_format::{EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk};
-use slots::{Interface, LibraryEntryId, Package};
+use slots::{EntryId, Interface, LibraryEntryId, Package};
 use source::hash_serialized;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, producers_first, user_error};
 
 /// The entries of the libraries' folders - the ones we ship, and the user's -
 /// and the built-in scenes, each found by its id ([`Self::find`]), the ids of
@@ -100,8 +100,8 @@ pub struct SceneLibrary {
 pub struct LibraryEntry {
     /// Where it was read from: only what maps its file's events to it.
     location: EntryLocation,
-    /// What identifies it: worked out from its location and its metadata
-    /// ([`EntryLocation::entry_id`]) whenever they change.
+    /// What identifies it: worked out from its location and its declaration
+    /// ([`Self::derive_id`]) whenever they change.
     id: LibraryEntryId,
     /// Always loads: an entry whose interface does not is rejected.
     interface: Arc<Interface>,
@@ -217,8 +217,8 @@ impl LibraryEntry {
         Ok(entry)
     }
 
-    /// The entry at `location` holding `source`, with no sidecar; an error if its
-    /// interface does not load, or if `location` is outside `Modules/` for a module.
+    /// The entry at `location` holding `source`, its code parsed once, with no sidecar; an error
+    /// if its interface does not load, or if `location` is outside `Modules/` for a module.
     fn from_source(
         location: &EntryLocation,
         source: CopySource<FileOnDisk>,
@@ -230,7 +230,8 @@ impl LibraryEntry {
             }
             CopySource::Scene(_) | CopySource::ParticleRule(_) => None,
         };
-        let imports = (source.imported_modules()).map_err(InvalidEntry::before_its_imports)?;
+        let parsed = source.parsed().map_err(InvalidEntry::before_its_imports)?;
+        let imports = (parsed.imported_modules()).map_err(InvalidEntry::before_its_imports)?;
         let invalid = |error: Error| InvalidEntry {
             error,
             imports: Some(imports.clone()),
@@ -241,15 +242,16 @@ impl LibraryEntry {
                 (interface, Vec::new(), Some(Arc::new(rule)))
             }
             CopySource::Scene(_) | CopySource::Module(_) => {
-                let (interface, warnings) = source.interface(modules).map_err(invalid)?;
+                let (interface, warnings) = parsed.interface(modules).map_err(invalid)?;
                 (interface, warnings, None)
             }
         };
-        let declared = source.declaration().map_err(invalid)?;
+        let declared = parsed.declaration().map_err(invalid)?;
+        let id = Self::derive_id(location, declared.id.as_ref()).map_err(invalid)?;
         let spots = entry_spots(rule.as_deref(), &interface, &declared.metadata);
         let source_hash = source.version_hash();
         let entry = Self {
-            id: (location.entry_id(declared.id.as_deref())).map_err(invalid)?,
+            id,
             location: location.clone(),
             interface: Arc::new(interface),
             source_hash,
@@ -266,6 +268,43 @@ impl LibraryEntry {
         Ok((entry, warnings))
     }
 
+    /// What identifies the entry at `location` declaring `declared_id`, in its file or its
+    /// sidecar: a module's path under `Modules/`, since an import names it by its path
+    /// ([`EntryLocation::module_path`]) - a module declaring an id is refused; else its declared
+    /// id, else its file's name without the extension.
+    pub fn derive_id(
+        location: &EntryLocation,
+        declared_id: Option<&EntryId>,
+    ) -> Result<LibraryEntryId> {
+        let package = location.package();
+        if location.is_module() {
+            if let Some(id) = declared_id {
+                return Err(
+                    user_error!("the module '{location}' declares the id `{id}`").fix(format!(
+                        "remove its `id`: a module is named by its path under `{MODULES_FOLDER}/`, which its importers name"
+                    )),
+                );
+            }
+            let path = location.module_path()?;
+            let ids = (path.segments().iter().skip(1))
+                .map(EntryId::new)
+                .collect::<Result<Vec<_>>>()?;
+            return (LibraryEntryId::of_module(package, ids))
+                .with_internal_context(|| format!("the module '{location}' has an empty path"));
+        }
+        let id = match declared_id {
+            Some(id) => id.clone(),
+            None => {
+                let stem = (location.file_stem())
+                    .with_internal_context(|| format!("'{location}' declares no id"))?;
+                EntryId::new(stem)
+                    .with_context(|| format!("the name of '{location}'"))
+                    .fix("rename the file, or declare an `id` in it or in its `.clbmeta` sidecar")?
+            }
+        };
+        Ok(LibraryEntryId::new(package, id))
+    }
+
     pub fn id(&self) -> &LibraryEntryId {
         &self.id
     }
@@ -275,9 +314,12 @@ impl LibraryEntry {
     }
 
     /// What a menu lists it as: the name it declares, else its
-    /// file's name without the extension.
+    /// file's name without the extension, else its id.
     pub fn display_name(&self) -> &str {
-        (self.declaration.name.as_deref()).unwrap_or_else(|| self.location.file_stem())
+        (self.declaration.name.as_deref())
+            .or_else(|| self.location.file_stem())
+            .or_else(|| self.id.path().last().map(EntryId::as_str))
+            .unwrap_or_default()
     }
 
     /// The rule it holds, reflected; `None` for a scene.
@@ -317,16 +359,15 @@ impl LibraryEntry {
         &self.spots
     }
 
-    /// Gives it `sidecar`, and works out its declaration, its id and its spots again.
-    fn set_sidecar(&mut self, sidecar: Option<EntryDeclaration>) {
+    /// Gives it `sidecar`, and works out its declaration, its id and its spots again; an error,
+    /// changing nothing, for an id it cannot declare ([`Self::derive_id`]).
+    fn set_sidecar(&mut self, sidecar: Option<EntryDeclaration>) -> Result<()> {
+        let declaration = self.declared.merged_with(sidecar.as_ref());
+        self.id = Self::derive_id(&self.location, declaration.id.as_ref())?;
+        self.spots = entry_spots(self.rule.as_deref(), &self.interface, &declaration.metadata);
+        self.declaration = declaration;
         self.sidecar = sidecar;
-        self.declaration = self.declared.merged_with(self.sidecar.as_ref());
-        // A module's id is its path, which no sidecar changes.
-        if self.module_path.is_none() {
-            self.id = (self.location).declared_entry_id(self.declaration.id.as_deref());
-        }
-        let metadata = &self.declaration.metadata;
-        self.spots = entry_spots(self.rule.as_deref(), &self.interface, metadata);
+        Ok(())
     }
 
     /// For a module entry: its path as a module, and its text.
@@ -342,6 +383,8 @@ impl LibraryEntry {
 pub enum LibraryChange {
     Upsert(Box<LibraryEntry>),
     Remove(EntryLocation),
+    /// Refused when its id cannot be declared ([`LibraryEntry::derive_id`]), as reading it does
+    /// (`read_file_changes`).
     Sidecar {
         location: EntryLocation,
         sidecar: Option<EntryDeclaration>,
@@ -379,6 +422,78 @@ impl From<InvalidEntry> for Error {
     fn from(invalid: InvalidEntry) -> Self {
         invalid.error
     }
+}
+
+/// The versions a batch of changes moved ([`SceneLibrary::apply`]), as they were just before it:
+/// each entry's and each module's whose version changed, `None` for one the library lacked - one
+/// whose id changed, or a module added. Empty for a batch changing no version: a sidecar
+/// changing only the metadata.
+#[derive(Debug, Default)]
+pub struct VersionsBefore {
+    entries: BTreeMap<LibraryEntryId, Option<u64>>,
+    modules: BTreeMap<ModulePath, Option<u64>>,
+}
+
+impl VersionsBefore {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty() && self.modules.is_empty()
+    }
+
+    /// The version the entry of `id` had just before the batch: `library`'s, after it, unless
+    /// the batch moved it.
+    pub fn entry_version(&self, id: &LibraryEntryId, library: &SceneLibrary) -> Option<u64> {
+        match self.entries.get(id) {
+            Some(before) => *before,
+            None => library.find(id).map(LibraryEntry::version_hash),
+        }
+    }
+
+    /// [`SceneLibrary::version_hash_importing`], as it was just before the batch.
+    pub fn version_hash_importing(
+        &self,
+        source_hash: u64,
+        imports: &[ModulePath],
+        library: &SceneLibrary,
+    ) -> u64 {
+        let imported = (imports.iter())
+            .map(|path| match self.modules.get(path) {
+                Some(before) => *before,
+                None => library.module_entry(path).map(LibraryEntry::version_hash),
+            })
+            .collect();
+        combined_version(source_hash, imported)
+    }
+}
+
+/// Each entry's version by its id, and each module's by its path: what a batch compares.
+struct Versions {
+    entries: BTreeMap<LibraryEntryId, u64>,
+    modules: BTreeMap<ModulePath, u64>,
+}
+
+impl Versions {
+    /// What moved from `self` to `now`, as it was in `self`.
+    fn moved_to(self, now: Versions) -> VersionsBefore {
+        VersionsBefore {
+            entries: moved(self.entries, now.entries),
+            modules: moved(self.modules, now.modules),
+        }
+    }
+}
+
+/// The keys of `before` and `after` whose values differ, each with its value in `before`.
+fn moved<Key: Ord>(
+    before: BTreeMap<Key, u64>,
+    mut after: BTreeMap<Key, u64>,
+) -> BTreeMap<Key, Option<u64>> {
+    let mut moved = BTreeMap::new();
+    for (key, version) in before {
+        if after.remove(&key) != Some(version) {
+            moved.insert(key, Some(version));
+        }
+    }
+    moved.extend(after.into_keys().map(|key| (key, None)));
+    moved
 }
 
 impl SceneLibrary {
@@ -480,66 +595,104 @@ impl SceneLibrary {
     /// Makes each of `changes`, in order, as [`Self::add_or_replace_entry`],
     /// [`Self::set_sidecar`] and [`Self::remove_entry`] do, working out the
     /// ids, the modules and the versions they change once for all of them. An
-    /// invalid entry changes neither its version nor the revision.
-    pub fn apply(&mut self, changes: impl IntoIterator<Item = LibraryChange>) {
-        let mut is_changed = false;
+    /// invalid entry changes neither its version nor the revision. Returns the versions it moved,
+    /// as they were.
+    pub fn apply(&mut self, changes: impl IntoIterator<Item = LibraryChange>) -> VersionsBefore {
+        // Taken before the first change that changes something.
+        let mut before: Option<Versions> = None;
+        let mut is_module_changed = false;
         for change in changes {
             match change {
                 LibraryChange::Upsert(entry) => {
-                    if self.imports.imports_of(&entry.location) != entry.imports() {
-                        (Arc::make_mut(&mut self.imports))
-                            .set(&entry.location, entry.imports().to_vec());
+                    self.record_imports(&entry.location, entry.imports(), false);
+                    let is_same = (self.entries.get(&entry.location))
+                        .is_some_and(|known| known.source_hash == entry.source_hash);
+                    if is_same {
+                        continue;
                     }
-                    is_changed |= self.upsert(*entry);
+                    before.get_or_insert_with(|| self.versions());
+                    is_module_changed |= entry.module_path.is_some();
+                    self.upsert(*entry);
                 }
                 LibraryChange::Remove(location) => {
                     if !self.imports.imports_of(&location).is_empty() {
                         Arc::make_mut(&mut self.imports).forget(&location);
                     }
-                    is_changed |= self.entries.remove(&location).is_some();
+                    if !self.entries.contains_key(&location) {
+                        continue;
+                    }
+                    before.get_or_insert_with(|| self.versions());
+                    is_module_changed |= location.is_module();
+                    self.entries.remove(&location);
                 }
                 LibraryChange::Sidecar { location, sidecar } => {
-                    if let Some(entry) = self.entries.get_mut(&location)
-                        && entry.sidecar != sidecar
-                    {
-                        entry.set_sidecar(sidecar);
-                        is_changed = true;
+                    let is_new =
+                        (self.entries.get(&location)).is_some_and(|entry| entry.sidecar != sidecar);
+                    if !is_new {
+                        continue;
+                    }
+                    before.get_or_insert_with(|| self.versions());
+                    if let Some(entry) = self.entries.get_mut(&location) {
+                        // Refused when it was read (`read_file_changes`) for an id it cannot
+                        // declare.
+                        let accepted = entry.set_sidecar(sidecar);
+                        debug_assert!(accepted.is_ok(), "{accepted:?}");
                     }
                 }
                 // What it imported before is forgotten when it failed before its imports were
                 // known.
                 LibraryChange::Invalid { location, imports } => {
-                    let imports = imports.unwrap_or_default();
-                    if self.imports.imports_of(&location) != imports.as_slice() {
-                        Arc::make_mut(&mut self.imports).set(&location, imports);
-                    }
+                    self.record_imports(&location, &imports.unwrap_or_default(), true);
                 }
             }
         }
-        if is_changed {
-            self.revision += 1;
-            self.derive_ids_modules_and_versions();
+        let Some(before) = before else {
+            return VersionsBefore::default();
+        };
+        self.revision += 1;
+        self.derive_ids_modules_and_versions(is_module_changed);
+        before.moved_to(self.versions())
+    }
+
+    /// Records in the import index that the entry at `location` imports `imports`, and whether
+    /// its file failed to load; copies the index only when that is news.
+    fn record_imports(&mut self, location: &EntryLocation, imports: &[ModulePath], invalid: bool) {
+        if !self.imports.is_recorded(location, imports, invalid) {
+            Arc::make_mut(&mut self.imports).set(location, imports.to_vec(), invalid);
         }
     }
 
-    /// [`Self::add_or_replace_entry`], leaving the ids, the modules and the versions to derive.
-    /// Whether it changed the library.
-    fn upsert(&mut self, mut entry: LibraryEntry) -> bool {
-        if let Some(known) = self.entries.get(&entry.location) {
-            if known.source_hash == entry.source_hash {
-                return false;
-            }
-            entry.set_sidecar(known.sidecar.clone());
+    /// Each entry's version by its id, and each module's by its path.
+    fn versions(&self) -> Versions {
+        let version =
+            |location: &EntryLocation| self.entries.get(location).map(|entry| entry.version_hash);
+        Versions {
+            entries: (self.ids.iter())
+                .filter_map(|(id, location)| Some((id.clone(), version(location)?)))
+                .collect(),
+            modules: (self.module_locations.iter())
+                .filter_map(|(path, location)| Some((path.clone(), version(location)?)))
+                .collect(),
+        }
+    }
+
+    /// [`Self::add_or_replace_entry`] of an entry of another source than the one it replaces,
+    /// leaving the ids, the modules and the versions to derive.
+    fn upsert(&mut self, mut entry: LibraryEntry) {
+        let sidecar = (self.entries.get(&entry.location)).and_then(|known| known.sidecar.clone());
+        if let Some(sidecar) = sidecar {
+            // Accepted for the entry it replaces, at the same location.
+            let accepted = entry.set_sidecar(Some(sidecar));
+            debug_assert!(accepted.is_ok(), "{accepted:?}");
         }
         self.entries.insert(entry.location.clone(), entry);
-        true
     }
 
     /// Works out the entry each id identifies, the ids two entries share, the modules of the
-    /// libraries again, and the version of each entry: its source's, combined with the versions
-    /// of the modules it imports, theirs included. Hashes only: cheap enough for each batch of
-    /// changes.
-    fn derive_ids_modules_and_versions(&mut self) {
+    /// libraries again when `is_module_changed`, and the version of each entry: its source's,
+    /// combined with the versions of the modules it imports, theirs included. Hashes only: cheap
+    /// enough for each batch of changes.
+    fn derive_ids_modules_and_versions(&mut self, is_module_changed: bool) {
         let mut by_id: BTreeMap<LibraryEntryId, Vec<EntryLocation>> = BTreeMap::new();
         for (location, entry) in &self.entries {
             (by_id.entry(entry.id.clone()).or_default()).push(location.clone());
@@ -550,48 +703,42 @@ impl SceneLibrary {
         self.ids = (unique.into_iter())
             .filter_map(|(id, mut locations)| Some((id, locations.pop()?)))
             .collect();
-        self.modules = Arc::new(LibraryModules::of(self.entries.values()));
-        self.module_locations = (self.entries.values())
-            .filter_map(|entry| Some((entry.module_path.clone()?, entry.location.clone())))
-            .collect();
-        let mut module_versions = HashMap::new();
-        let versions: Vec<u64> = (self.entries.values())
-            .map(|entry| {
-                let imported = (entry.imports.iter())
-                    .map(|path| self.module_version(path, &mut module_versions, &mut Vec::new()))
-                    .collect();
-                combined_version(entry.source_hash, imported)
-            })
-            .collect();
-        for (entry, version) in self.entries.values_mut().zip(versions) {
-            entry.version_hash = version;
+        if is_module_changed {
+            self.modules = Arc::new(LibraryModules::of(self.entries.values()));
+            self.module_locations = (self.entries.values())
+                .filter_map(|entry| Some((entry.module_path.clone()?, entry.location.clone())))
+                .collect();
+        }
+        let module_versions = self.module_versions();
+        for entry in self.entries.values_mut() {
+            let imported = (entry.imports.iter())
+                .map(|path| module_versions.get(path).copied())
+                .collect();
+            entry.version_hash = combined_version(entry.source_hash, imported);
         }
     }
 
-    /// The version of the module at `path`, memoized in `versions`; `None` for a module no
-    /// library holds, or one importing itself through `importers` - its importers' compiles
-    /// name the cycle.
-    fn module_version(
-        &self,
-        path: &ModulePath,
-        versions: &mut HashMap<ModulePath, u64>,
-        importers: &mut Vec<ModulePath>,
-    ) -> Option<u64> {
-        if let Some(version) = versions.get(path) {
-            return Some(*version);
+    /// The version of each module the libraries hold, each after those it imports; one importing
+    /// itself, through others, misses its own version there - its importers' compiles name the
+    /// cycle.
+    fn module_versions(&self) -> HashMap<ModulePath, u64> {
+        let imports_of = |path: &ModulePath| {
+            (self.module_entry(path))
+                .map(|module| module.imports.iter().collect())
+                .unwrap_or_default()
+        };
+        let (order, _) = producers_first(self.module_locations.keys(), imports_of);
+        let mut versions = HashMap::new();
+        for path in order {
+            let Some(module) = self.module_entry(path) else {
+                continue;
+            };
+            let imported = (module.imports.iter())
+                .map(|imported| versions.get(imported).copied())
+                .collect();
+            versions.insert(path.clone(), combined_version(module.source_hash, imported));
         }
-        let module = self.module_entry(path)?;
-        if importers.contains(path) {
-            return None;
-        }
-        importers.push(path.clone());
-        let imported = (module.imports.iter())
-            .map(|imported| self.module_version(imported, versions, importers))
-            .collect();
-        importers.pop();
-        let version = combined_version(module.source_hash, imported);
-        versions.insert(path.clone(), version);
-        Some(version)
+        versions
     }
 
     /// Changes whenever an entry is added, replaced or removed, or its
@@ -627,10 +774,7 @@ impl SceneLibrary {
     /// `source_hash` and which imports `imports`: as an entry's ([`LibraryEntry::version_hash`]),
     /// combined with the versions of the modules this library resolves them to.
     pub fn version_hash_importing(&self, source_hash: u64, imports: &[ModulePath]) -> u64 {
-        let imported = (imports.iter())
-            .map(|path| self.module_entry(path).map(LibraryEntry::version_hash))
-            .collect();
-        combined_version(source_hash, imported)
+        VersionsBefore::default().version_hash_importing(source_hash, imports, self)
     }
 
     /// Errs naming the files of each id two entries share in one package: each of them refused,
@@ -804,7 +948,7 @@ fn main() -> f32 { return 1.0; }
         lib.add_or_replace_isf(&isf, GENERATOR_ISF.into()).unwrap();
         assert!(lib.find(&id("coollab::soft")).is_some());
         let sidecar = EntryDeclaration {
-            id: Some("Soft Blur".to_owned()),
+            id: Some(EntryId::new("Soft Blur").unwrap()),
             ..EntryDeclaration::default()
         };
         lib.set_sidecar(&isf, Some(sidecar));
@@ -812,6 +956,56 @@ fn main() -> f32 { return 1.0; }
         assert_eq!(
             lib.find(&id("coollab::Soft Blur")).unwrap().location(),
             &isf
+        );
+    }
+
+    /// An entry is identified by the id it declares, else by its file's name without the
+    /// extension, at any depth; a module by its path under `Modules/`, which reads back as it is
+    /// written, an id it declares refused.
+    #[test]
+    fn an_id_is_the_declared_one_else_the_file_name_and_a_module_s_its_path() {
+        let location = shipped("ISF/Blurs/Soft Blur.fs");
+        let derived = |location: &EntryLocation, declared: Option<&str>| {
+            let declared = declared.map(|id| EntryId::new(id).unwrap());
+            LibraryEntry::derive_id(location, declared.as_ref())
+        };
+        assert_eq!(derived(&location, None).unwrap(), id("coollab::Soft Blur"));
+        assert_eq!(
+            derived(&location, Some("Blur")).unwrap(),
+            id("coollab::Blur")
+        );
+        let module = shipped("Modules/noise/value.wgsl");
+        let module_id = derived(&module, None).unwrap();
+        assert_eq!(module_id.to_string(), "coollab::noise::value");
+        assert_eq!(
+            module_id.to_string().parse::<LibraryEntryId>().unwrap(),
+            module_id
+        );
+        assert!(derived(&module, Some("Noise")).is_err());
+    }
+
+    /// A batch answers the versions it moved as they were just before it: an edited module's
+    /// importer's, an added entry's as absent; one moving nothing answers none.
+    #[test]
+    fn a_batch_answers_the_versions_it_moved() {
+        let (mut lib, brick) = library_of_modules();
+        let tinted = lib.entry_at(&brick).unwrap().id().clone();
+        let before = lib.find(&tinted).unwrap().version_hash();
+        let edited =
+            LibraryEntry::of_module(&shipped("Modules/base.wgsl"), &BASE.replace("0.25", "0.75"))
+                .unwrap();
+        let moved = lib.apply([LibraryChange::Upsert(Box::new(edited.clone()))]);
+        assert_eq!(moved.entry_version(&tinted, &lib), Some(before));
+        assert_ne!(lib.find(&tinted).unwrap().version_hash(), before);
+
+        let (generator, _) =
+            LibraryEntry::read_isf_beside(Path::new("nodes"), &shipped("node.fs"), GENERATOR_ISF)
+                .unwrap();
+        let moved = lib.apply([LibraryChange::Upsert(Box::new(generator))]);
+        assert_eq!(moved.entry_version(&id("coollab::node"), &lib), None);
+        assert!(
+            lib.apply([LibraryChange::Upsert(Box::new(edited))])
+                .is_empty()
         );
     }
 
@@ -962,7 +1156,7 @@ fn main() -> f32 { return 1.0; }
     fn a_library_lists_the_built_in_scenes() {
         let lib = library();
         for scene in built_in_scenes() {
-            let entry = lib.find(&scene.entry_id()).unwrap();
+            let entry = lib.find(&scene.entry_id().unwrap()).unwrap();
             assert_eq!(entry.id().package, Package::Coollab);
             assert_eq!(entry.display_name(), scene.label);
             assert_eq!(entry.source().files_by_name().count(), 0);

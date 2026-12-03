@@ -23,6 +23,7 @@ use utils::{Error, Result, ResultExt, user_error};
     serde::Deserialize,
     schemars::JsonSchema,
     strum::EnumIter,
+    strum::EnumString,
     strum::IntoStaticStr,
 )]
 #[serde(rename_all = "snake_case")]
@@ -42,68 +43,152 @@ impl Package {
 
     /// The package named `name`; a user error for none.
     pub fn named(name: &str) -> Result<Self> {
-        Package::iter()
-            .find(|package| package.name() == name)
-            .ok_or_else(|| {
-                user_error!("no package is named `{name}`")
-                    .fix("name `coollab` for a shipped entry, `user` for one of your library's")
-            })
+        name.parse().map_err(|_| {
+            user_error!("no package is named `{name}`")
+                .fix("name `coollab` for a shipped entry, `user` for one of your library's")
+        })
     }
 }
 
-/// Identifies an entry of a library: its package, and its id there - the one it declares, else
-/// its file's name without the extension; a built-in scene's id; a module's path under `Modules/`
-/// (`noise::value`). Written, and saved in projects, as `coollab::Disk`.
-#[derive(Debug, Clone, Hash, PartialEq, Eq, PartialOrd, Ord)]
+/// What a package knows an entry by, `Disk` for `coollab::Disk`: the `id` its metadata declares,
+/// else its file's name without the extension; a built-in scene's id; one segment of a nested
+/// module's path. Neither blank nor holding the `::` that separates a package from its entries.
+#[derive(
+    Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, serde::Serialize, serde::Deserialize,
+)]
+#[serde(try_from = "String", into = "String")]
+pub struct EntryId(String);
+
+impl EntryId {
+    /// A user error unless `id` can identify an entry of a package.
+    pub fn new(id: impl Into<String>) -> Result<Self> {
+        let id = id.into();
+        if id.trim().is_empty() || id.contains("::") {
+            return Err(user_error!("`{id}` cannot be the id of an entry")
+                .fix("give it an id of its own, without `::`: `Disk`, `Soft Blur`"));
+        }
+        Ok(Self(id))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// What [`Self::new`] takes: something besides spaces, and no `::`.
+    const PATTERN: &str = r"\s*(?:(?!::)\S)(?:(?!::).)*";
+}
+
+impl TryFrom<String> for EntryId {
+    type Error = Error;
+
+    fn try_from(id: String) -> Result<Self> {
+        Self::new(id)
+    }
+}
+
+impl From<EntryId> for String {
+    fn from(id: EntryId) -> String {
+        id.0
+    }
+}
+
+impl fmt::Display for EntryId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl schemars::JsonSchema for EntryId {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "EntryId".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let pattern = format!("^{}$", EntryId::PATTERN);
+        schemars::json_schema!({"type": "string", "pattern": pattern})
+    }
+}
+
+/// Identifies an entry of a library: its package, and its id there - a nested module's path
+/// under `Modules/`, several ids (`noise::value`). Written, and saved in projects, as
+/// `coollab::Disk`.
+#[derive(
+    Debug, Clone, Hash, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(try_from = "String", into = "String")]
 pub struct LibraryEntryId {
     pub package: Package,
-    pub id: String,
+    /// Never empty.
+    path: Vec<EntryId>,
+}
+
+impl LibraryEntryId {
+    pub fn new(package: Package, id: EntryId) -> Self {
+        Self {
+            package,
+            path: vec![id],
+        }
+    }
+
+    /// The entry `id` of the package `coollab`, the shipped library's or a built-in scene.
+    pub fn coollab(id: EntryId) -> Self {
+        Self::new(Package::Coollab, id)
+    }
+
+    /// The module at `path` under `package`'s `Modules/` folder; `None` for an empty path.
+    pub fn of_module(package: Package, path: Vec<EntryId>) -> Option<Self> {
+        (!path.is_empty()).then_some(Self { package, path })
+    }
+
+    /// Its id in its package, each segment of a nested module's path.
+    pub fn path(&self) -> &[EntryId] {
+        &self.path
+    }
 }
 
 impl fmt::Display for LibraryEntryId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}::{}", self.package.name(), self.id)
+        formatter.write_str(self.package.name())?;
+        for id in &self.path {
+            write!(formatter, "::{id}")?;
+        }
+        Ok(())
     }
 }
 
 impl std::str::FromStr for LibraryEntryId {
     type Err = Error;
 
-    /// Split on its first `::`: its package, then its id, whose `::`-separated segments are each
-    /// non-blank (`coollab::noise::value`, a nested module). A user error for one naming no
-    /// package, an unknown one, or no id.
+    /// Split on its first `::`: its package, then its `::`-separated ids (`coollab::noise::value`,
+    /// a nested module). A user error for one naming no package, an unknown one, or no id.
     fn from_str(reference: &str) -> Result<Self> {
-        let Some((package, id)) = reference.split_once("::") else {
+        let Some((package, path)) = reference.split_once("::") else {
             return Err(user_error!("`{reference}` names no package").fix(format!(
                 "name the entry with its package: `coollab::{reference}` for a shipped one, `user::{reference}` for one of your library's"
             )));
         };
-        if id.split("::").any(|segment| segment.trim().is_empty()) {
-            return Err(user_error!("`{reference}` names no entry of `{package}`")
-                .fix(format!("name one after its package: `{package}::Disk`")));
-        }
+        let path = (path.split("::"))
+            .map(EntryId::new)
+            .collect::<Result<Vec<_>>>()
+            .with_context(|| format!("in `{reference}`"))?;
         Ok(Self {
             package: Package::named(package).with_context(|| format!("in `{reference}`"))?,
-            id: id.to_owned(),
+            path,
         })
     }
 }
 
-impl serde::Serialize for LibraryEntryId {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+impl TryFrom<String> for LibraryEntryId {
+    type Error = Error;
+
+    fn try_from(reference: String) -> Result<Self> {
+        reference.parse()
     }
 }
 
-impl<'de> serde::Deserialize<'de> for LibraryEntryId {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let reference = String::deserialize(deserializer)?;
-        reference.parse().map_err(serde::de::Error::custom)
+impl From<LibraryEntryId> for String {
+    fn from(id: LibraryEntryId) -> String {
+        id.to_string()
     }
 }
 
@@ -112,12 +197,10 @@ impl schemars::JsonSchema for LibraryEntryId {
         "LibraryEntryId".into()
     }
 
-    /// What [`std::str::FromStr`] reads: a package, then segments each holding something besides
-    /// spaces, none holding `::`.
+    /// What [`std::str::FromStr`] reads: a package, then ids, each after a `::`.
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         let packages: Vec<&str> = Package::iter().map(Package::name).collect();
-        let segment = r"\s*(?:(?!::)\S)(?:(?!::).)*";
-        let pattern = format!("^(?:{})(?:::{segment})+$", packages.join("|"));
+        let pattern = format!("^(?:{})(?:::{})+$", packages.join("|"), EntryId::PATTERN);
         schemars::json_schema!({"type": "string", "pattern": pattern})
     }
 }
@@ -132,13 +215,14 @@ mod tests {
     fn an_id_reads_as_it_is_written() {
         let disk: LibraryEntryId = "coollab::Disk".parse().unwrap();
         assert_eq!(disk.package, Package::Coollab);
-        assert_eq!(disk.id, "Disk");
+        assert_eq!(disk, LibraryEntryId::coollab(EntryId::new("Disk").unwrap()));
         assert_eq!(disk.to_string().parse::<LibraryEntryId>().unwrap(), disk);
         let json = serde_json::to_string(&disk).unwrap();
         assert_eq!(serde_json::from_str::<LibraryEntryId>(&json).unwrap(), disk);
         let nested: LibraryEntryId = "user::noise::value".parse().unwrap();
         assert_eq!(nested.package, Package::User);
-        assert_eq!(nested.id, "noise::value");
+        assert_eq!(nested.path().len(), 2);
+        assert_eq!(nested.to_string(), "user::noise::value");
         for refused in [
             "Disk",
             "nope::Disk",
@@ -149,5 +233,15 @@ mod tests {
         ] {
             assert!(refused.parse::<LibraryEntryId>().is_err(), "{refused}");
         }
+    }
+
+    /// An entry's own id is one segment: blank, or holding `::`, it is refused, from json too.
+    #[test]
+    fn an_entry_id_holds_no_separator() {
+        assert!(EntryId::new("Soft Blur").is_ok());
+        for refused in ["", "  ", "coollab::Disk", "a::b"] {
+            assert!(EntryId::new(refused).is_err(), "{refused:?}");
+        }
+        assert!(serde_json::from_str::<EntryId>("\"coollab::Logo\"").is_err());
     }
 }

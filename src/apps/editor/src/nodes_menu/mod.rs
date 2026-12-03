@@ -1021,7 +1021,7 @@ mod tests {
     use super::*;
     use crate::document::test_support::{GENERATOR, entry_id, library, scene};
     use coollab_scenes::EntryLocation;
-    use slots::LibraryEntryId;
+    use slots::{EntryId, LibraryEntryId};
 
     /// An entry of the user's library is marked where another is named as it - a shipped one of
     /// its id - and only there.
@@ -1037,10 +1037,7 @@ mod tests {
                 .add_or_replace_isf(&location, GENERATOR.into())
                 .unwrap();
         }
-        let user_id = |id: &str| LibraryEntryId {
-            package: Package::User,
-            id: id.to_owned(),
-        };
+        let user_id = |id: &str| LibraryEntryId::new(Package::User, EntryId::new(id).unwrap());
         let mut document = Document::new();
         let into = scene(&mut document);
         let entries = menu_entries(&document, &library, into, None);

@@ -11,7 +11,7 @@
 use crate::attribute_icons::{DISABLED_ICON, ENABLED_ICON, attribute_icon};
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    DerivedEntries, Document, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
+    DerivedEntries, Document, NodeId, Origin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
     input_id, output_id,
 };
 use crate::preview_profile::PreviewProfile;
@@ -37,7 +37,7 @@ use utils::{DurationSummary, in_milliseconds};
 pub struct GraphContent<'a> {
     document: &'a Document,
     /// The scenes whose origin holds a newer version, for the Update button.
-    outdated: &'a BTreeMap<SceneId, NewVersion>,
+    outdated: &'a BTreeMap<SceneId, Origin>,
     commands: &'a mut CommandQueue,
     /// What is wrong on each UiNode that has an error, for its badge.
     node_errors: BTreeMap<NodeId, String>,
@@ -62,7 +62,7 @@ pub struct PerformanceBadges<'a> {
 impl<'a> GraphContent<'a> {
     pub fn new(
         document: &'a Document,
-        outdated: &'a BTreeMap<SceneId, NewVersion>,
+        outdated: &'a BTreeMap<SceneId, Origin>,
         commands: &'a mut CommandQueue,
         node_errors: BTreeMap<NodeId, String>,
         highlighted: Vec<NodeId>,
@@ -141,9 +141,7 @@ impl NodeContent for GraphContent<'_> {
         let title = self.title(node);
         // What it runs besides what it places too - the default functions its unwired inputs
         // place, the modules its code imports: the one place their copies show.
-        let is_outdated = !(self.document)
-            .outdated_entries_used_by(id, self.outdated)
-            .is_empty();
+        let is_outdated = self.document.runs_outdated(id, self.outdated);
         // egui-noodle sets the header's text to what reads on its fill.
         let title_ink = (ui.visuals().override_text_color).unwrap_or(ui.visuals().text_color());
         ui.horizontal(|ui| {

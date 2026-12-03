@@ -1,8 +1,9 @@
 use crate::FileFormat;
 use serde::{Deserialize, Serialize};
+use slots::EntryId;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use utils::{Error, OptionExt, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, ResultExt};
 
 /// The extension of a sidecar: `blur.fs.clbmeta` describes `blur.fs`.
 pub const SIDECAR_EXTENSION: &str = "clbmeta";
@@ -44,8 +45,8 @@ impl EntryMetadata {
 pub struct EntryDeclaration {
     /// What its package knows it by, `Disk` for `coollab::Disk`, in place of its file's name
     /// without the extension: declaring it keeps every reference to it working once its file is
-    /// renamed or moved. Never holds `::` ([`verify_entry_id`]).
-    pub id: Option<String>,
+    /// renamed or moved.
+    pub id: Option<EntryId>,
     /// What the menus show it as, in place of its file's name without the extension.
     pub name: Option<String>,
     pub metadata: EntryMetadata,
@@ -70,8 +71,8 @@ impl EntryDeclaration {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DeclarationKeys {
-    #[serde(default, deserialize_with = "deserialize_entry_id")]
-    id: Option<String>,
+    #[serde(default)]
+    id: Option<EntryId>,
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
@@ -149,27 +150,6 @@ pub fn read_sidecar_of(entry: &Path) -> Result<Option<EntryDeclaration>> {
     Ok(Some(declaration))
 }
 
-/// Errs unless `id` can be declared as the id of an entry of a package: neither blank nor
-/// holding the `::` that separates a package from its entry's id (`coollab::Disk`).
-pub fn verify_entry_id(id: &str) -> Result<()> {
-    if id.trim().is_empty() || id.contains("::") {
-        return Err(user_error!("`{id}` cannot be the id of an entry")
-            .fix("give it an id of its own, without `::`: `Disk`, `Soft Blur`"));
-    }
-    Ok(())
-}
-
-/// An `id` key, refused where it cannot identify an entry ([`verify_entry_id`]).
-fn deserialize_entry_id<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> std::result::Result<Option<String>, D::Error> {
-    let id = Option::<String>::deserialize(deserializer)?;
-    if let Some(id) = &id {
-        verify_entry_id(id).map_err(serde::de::Error::custom)?;
-    }
-    Ok(id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,7 +161,7 @@ mod tests {
     #[test]
     fn merging_joins_the_sets_and_the_sidecar_s_description_wins() {
         let declared = EntryDeclaration {
-            id: Some("Blur".to_owned()),
+            id: Some(EntryId::new("Blur").unwrap()),
             name: None,
             metadata: EntryMetadata {
                 categories: strings(&["Blur", "Stylize"]),
@@ -199,7 +179,7 @@ mod tests {
             ..EntryDeclaration::default()
         };
         let merged = declared.merged_with(Some(&sidecar));
-        assert_eq!(merged.id.as_deref(), Some("Blur"));
+        assert_eq!(merged.id.as_ref().map(EntryId::as_str), Some("Blur"));
         assert_eq!(merged.name.as_deref(), Some("Soft Blur"));
         assert_eq!(
             merged.metadata.categories,
@@ -235,7 +215,7 @@ mod tests {
         )
         .unwrap();
         let declaration = read_sidecar_of(&entry).unwrap().unwrap();
-        assert_eq!(declaration.id.as_deref(), Some("Logo"));
+        assert_eq!(declaration.id.as_ref().map(EntryId::as_str), Some("Logo"));
         assert_eq!(declaration.metadata.categories, strings(&["Logos"]));
         assert_eq!(declaration.metadata.keywords, strings(&["brand"]));
 

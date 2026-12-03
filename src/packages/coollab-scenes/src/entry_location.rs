@@ -1,18 +1,18 @@
 //! Where a library entry was read from - a file of a library, or the built-in scenes - which
-//! identifies nothing: a file renamed or moved keeps its entry's id ([`LibraryEntryId`], its
-//! package and its id there, `coollab::Disk`) when it declares one. See
-//! `313-Entry Ids and Packages.md`.
+//! identifies nothing: a file renamed or moved keeps its entry's id ([`slots::LibraryEntryId`],
+//! its package and its id there, `coollab::Disk`) when it declares one
+//! ([`crate::LibraryEntry::derive_id`]). See `313-Entry Ids and Packages.md`.
 
 use crate::{Format, MODULES_FOLDER};
 use compiler::ModulePath;
 use coollab_formats::BuiltInScene;
-use slots::{LibraryEntryId, Package};
+use slots::Package;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Where an entry was read from: a file of a library, or the scenes defined in Rust. Only what a
-/// file's events are mapped to entries through: [`LibraryEntryId`] is what identifies one.
+/// file's events are mapped to entries through: [`slots::LibraryEntryId`] is what identifies one.
 #[derive(Debug, Clone, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EntryLocation {
     /// A file of a library's folder.
@@ -52,38 +52,12 @@ impl EntryLocation {
         }
     }
 
-    /// The name of its file without the extension, or a built-in scene's id: what identifies an
-    /// entry declaring no id, and names one declaring no name.
-    pub fn file_stem(&self) -> &str {
+    /// The name of its file without the extension: what identifies an entry declaring no id, and
+    /// names one declaring no name. `None` for a built-in scene, which no file holds.
+    pub fn file_stem(&self) -> Option<&str> {
         match self {
-            Self::BuiltIn { id } => id,
-            Self::File { path, .. } => Path::new(path)
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .unwrap_or(path),
-        }
-    }
-
-    /// The id of the entry it holds, which declares `declared_id`: a module's path under
-    /// `Modules/` whatever it declares, since an import names it by its path
-    /// ([`Self::module_path`]); else its declared id, else its file's name without the
-    /// extension. A user error for a module [`Self::module_path`] refuses.
-    pub fn entry_id(&self, declared_id: Option<&str>) -> Result<LibraryEntryId> {
-        if !self.is_module() {
-            return Ok(self.declared_entry_id(declared_id));
-        }
-        let path = self.module_path()?;
-        Ok(LibraryEntryId {
-            package: self.package(),
-            id: path.segments()[1..].join("::"),
-        })
-    }
-
-    /// [`Self::entry_id`] for an entry other than a module.
-    pub(crate) fn declared_entry_id(&self, declared_id: Option<&str>) -> LibraryEntryId {
-        LibraryEntryId {
-            package: self.package(),
-            id: declared_id.unwrap_or_else(|| self.file_stem()).to_owned(),
+            Self::BuiltIn { .. } => None,
+            Self::File { path, .. } => Path::new(path).file_stem()?.to_str(),
         }
     }
 
@@ -110,14 +84,12 @@ impl EntryLocation {
                     .fix(format!("move it into `{MODULES_FOLDER}/`"))
             })?;
         let mut segments = vec![package.name().to_owned()];
-        segments.extend(in_modules.split('/').map(str::to_owned));
-        if let Some(file) = segments.last_mut()
-            && let Some(stem) = Path::new(file.as_str())
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-        {
-            *file = stem.to_owned();
+        if let Some((folders, _)) = in_modules.rsplit_once('/') {
+            segments.extend(folders.split('/').map(str::to_owned));
         }
+        let stem =
+            (self.file_stem()).with_context(|| format!("the module '{self}' has no name"))?;
+        segments.push(stem.to_owned());
         ModulePath::new(segments).with_context(|| format!("the module '{self}'"))
     }
 
@@ -183,19 +155,7 @@ mod tests {
         }
     }
 
-    /// An entry is identified by the id it declares, else by its file's name without the
-    /// extension, at any depth.
-    #[test]
-    fn an_id_is_the_declared_one_else_the_file_name() {
-        let location = shipped("ISF/Blurs/Soft Blur.fs");
-        let undeclared = location.entry_id(None).unwrap();
-        assert_eq!(undeclared.to_string(), "coollab::Soft Blur");
-        let declared = location.entry_id(Some("Blur")).unwrap();
-        assert_eq!(declared.to_string(), "coollab::Blur");
-    }
-
-    /// A module is named from its library's `Modules/` folder, its package its library's, and its
-    /// id, nested, reads back as it is written.
+    /// A module is named from its library's `Modules/` folder, its package its library's.
     #[test]
     fn a_module_is_named_from_the_modules_folder() {
         let path = |location: EntryLocation| location.module_path().unwrap().to_string();
@@ -207,11 +167,6 @@ mod tests {
             }),
             "user::noise::value"
         );
-        let id = shipped("Modules/noise/value.wgsl")
-            .entry_id(Some("Ignored"))
-            .unwrap();
-        assert_eq!(id.to_string(), "coollab::noise::value");
-        assert_eq!(id.to_string().parse::<LibraryEntryId>().unwrap(), id);
         assert!(shipped("Bricks/colors.wgsl").module_path().is_err());
         assert!(shipped("Modules/Colors.wgsl").module_path().is_err());
     }
@@ -229,7 +184,7 @@ mod tests {
             let location =
                 EntryLocation::from_path(Path::new(path), Package::Coollab, &root).unwrap();
             assert_eq!(location, shipped(expected));
-            assert_eq!(location.file_stem(), "coco");
+            assert_eq!(location.file_stem(), Some("coco"));
             assert_eq!(location.path_in(&root).unwrap(), PathBuf::from(path));
         }
         let elsewhere = PathBuf::from("/elsewhere/foo.fs");

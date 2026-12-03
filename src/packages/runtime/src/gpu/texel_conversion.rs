@@ -6,6 +6,7 @@ use slots::{
     REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit,
     ResolvedDomainFit, ResolvedValueConversion, Rounding, ValueType, ValueTypeStep, WireReading,
 };
+use strum::IntoEnumIterator;
 use utils::Clamped;
 use utils::{Result, internal_error, unsupported_error};
 
@@ -185,20 +186,22 @@ pub enum PixelValueTypeStep {
     Round(Rounding),
 }
 
-/// The name the shaders know each flag of a [`TexelValueConversion`] by, the
-/// flag being the bit at its index: a ValueType step's, then a domain fit's.
-const VALUE_CONVERSION_FLAGS: [&str; 10] = [
-    "VALUE_TYPE_GREY",
-    "VALUE_TYPE_LUMINANCE",
-    "VALUE_TYPE_AVERAGE",
-    "VALUE_TYPE_AFFINE",
-    "VALUE_TYPE_ROUND",
-    "VALUE_TYPE_FLOOR",
-    "VALUE_TYPE_CEIL",
-    "DOMAIN_FIT_CLAMP",
-    "DOMAIN_FIT_WRAP",
-    "DOMAIN_FIT_AFFINE",
-];
+/// The flags of a [`TexelValueConversion`], each the bit at its discriminant, which the shaders
+/// know by its name: a ValueType step's, then a domain fit's.
+#[derive(Clone, Copy, strum::EnumIter, strum::IntoStaticStr)]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
+enum ValueConversionFlag {
+    ValueTypeGrey,
+    ValueTypeLuminance,
+    ValueTypeAverage,
+    ValueTypeAffine,
+    ValueTypeRound,
+    ValueTypeFloor,
+    ValueTypeCeil,
+    DomainFitClamp,
+    DomainFitWrap,
+    DomainFitAffine,
+}
 
 impl TexelValueConversion {
     /// What an image encoded as `from` is converted by, per pixel. Errs on a
@@ -215,24 +218,23 @@ impl TexelValueConversion {
 
     fn flags(self) -> u32 {
         let value_type_step = self.value_type_step.map(|step| match step {
-            PixelValueTypeStep::Grey => "VALUE_TYPE_GREY",
-            PixelValueTypeStep::Luminance => "VALUE_TYPE_LUMINANCE",
-            PixelValueTypeStep::Average => "VALUE_TYPE_AVERAGE",
-            PixelValueTypeStep::Remap(_) => "VALUE_TYPE_AFFINE",
-            PixelValueTypeStep::Round(Rounding::Round) => "VALUE_TYPE_ROUND",
-            PixelValueTypeStep::Round(Rounding::Floor) => "VALUE_TYPE_FLOOR",
-            PixelValueTypeStep::Round(Rounding::Ceil) => "VALUE_TYPE_CEIL",
+            PixelValueTypeStep::Grey => ValueConversionFlag::ValueTypeGrey,
+            PixelValueTypeStep::Luminance => ValueConversionFlag::ValueTypeLuminance,
+            PixelValueTypeStep::Average => ValueConversionFlag::ValueTypeAverage,
+            PixelValueTypeStep::Remap(_) => ValueConversionFlag::ValueTypeAffine,
+            PixelValueTypeStep::Round(Rounding::Round) => ValueConversionFlag::ValueTypeRound,
+            PixelValueTypeStep::Round(Rounding::Floor) => ValueConversionFlag::ValueTypeFloor,
+            PixelValueTypeStep::Round(Rounding::Ceil) => ValueConversionFlag::ValueTypeCeil,
         });
         let domain_fit = self.domain_fit.map(|domain_fit| match domain_fit {
-            ResolvedDomainFit::Clamp { .. } => "DOMAIN_FIT_CLAMP",
-            ResolvedDomainFit::Wrap { .. } => "DOMAIN_FIT_WRAP",
-            ResolvedDomainFit::Remap(_) => "DOMAIN_FIT_AFFINE",
+            ResolvedDomainFit::Clamp { .. } => ValueConversionFlag::DomainFitClamp,
+            ResolvedDomainFit::Wrap { .. } => ValueConversionFlag::DomainFitWrap,
+            ResolvedDomainFit::Remap(_) => ValueConversionFlag::DomainFitAffine,
         });
         [value_type_step, domain_fit]
             .into_iter()
             .flatten()
-            .filter_map(|name| VALUE_CONVERSION_FLAGS.iter().position(|flag| *flag == name))
-            .fold(0, |flags, bit| flags | 1 << bit)
+            .fold(0, |flags, flag| flags | 1 << flag as u32)
     }
 
     /// `VALUE_TYPE_AFFINE`'s scale and offset.
@@ -791,7 +793,7 @@ fn texel_conversion_wgsl() -> String {
             .collect()
     };
     constants(&mut TexelStep::IN_ORDER.iter().map(|step| step.flag_name()))
-        + &constants(&mut VALUE_CONVERSION_FLAGS.into_iter())
+        + &constants(&mut ValueConversionFlag::iter().map(<&str>::from))
         + &encoding_conversion_wgsl()
         + &luminance_wgsl()
         + &converted_wgsl()

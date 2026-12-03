@@ -30,7 +30,7 @@ fn built_in(id: &str) -> LibraryEntryId {
         .iter()
         .find(|scene| scene.id == id)
         .unwrap();
-    scene.entry_id()
+    scene.entry_id().unwrap()
 }
 
 /// Pastes a UiNode of `kind` into `scene`.

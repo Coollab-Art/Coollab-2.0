@@ -32,9 +32,9 @@ use slots::{
     NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, SlotId, Table,
     ValueType,
 };
-use slots::{EditingSpec, LibraryEntryId, Package};
+use slots::{EditingSpec, EntryId, LibraryEntryId};
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 /// A built-in scene, by its id ([`BuiltInScene::id`]).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -224,26 +224,27 @@ impl BuiltInScene {
     }
 
     /// What the library and a project identify it by: its id, in the package `coollab`.
-    pub fn entry_id(&self) -> LibraryEntryId {
-        LibraryEntryId {
-            package: Package::Coollab,
-            id: self.id.to_owned(),
-        }
+    pub fn entry_id(&self) -> Result<LibraryEntryId> {
+        Ok(LibraryEntryId::coollab(self.declared_id()?))
     }
 
-    /// What it declares of itself: its label is its name. It declares no id: the library
-    /// identifies it by [`Self::id`].
-    pub fn declaration(&self) -> EntryDeclaration {
+    /// What it declares of itself: its id, and its label as its name.
+    pub fn declaration(&self) -> Result<EntryDeclaration> {
         let strings = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect();
-        EntryDeclaration {
-            id: None,
+        Ok(EntryDeclaration {
+            id: Some(self.declared_id()?),
             name: Some(self.label.to_owned()),
             metadata: EntryMetadata {
                 categories: strings(self.categories),
                 keywords: strings(self.keywords),
                 description: None,
             },
-        }
+        })
+    }
+
+    /// [`Self::id`], as its package knows it.
+    fn declared_id(&self) -> Result<EntryId> {
+        EntryId::new(self.id).with_internal_context(|| format!("the built-in scene `{}`", self.id))
     }
 
     /// What a project stores of it.

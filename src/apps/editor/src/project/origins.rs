@@ -5,13 +5,13 @@
 //! again. Library entries are the library watcher's; these are the user's
 //! own files - whose versions include those of the library's modules they
 //! import, so a module edit is an update of theirs too, with no file read,
-//! offered.
+//! hot reloaded as a library entry's (`314-Library Hot Reload.md`).
 //! See `208-Project Assets.md` and `312-Project Copy Dependencies.md`.
 
-use crate::document::{AssetFile, AssetId, Document, FileContent, NewVersion, SceneId};
+use crate::document::{AssetFile, AssetId, Document, FileContent, NewVersion, Origin, SceneId};
 use crate::editor_state::EditorState;
-use coollab_scenes::{CopySource, SceneLibrary};
-use scene_format::{FileFormat, declaration_of_file};
+use coollab_scenes::{CopySource, SceneLibrary, VersionsBefore};
+use scene_format::FileFormat;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Weak;
@@ -20,15 +20,16 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
     WhenUnwanted,
 };
-use utils::{Error, Result, foldwatch};
+use utils::{Error, OptionExt, Result, foldwatch, internal_error};
 
 /// Where the scenes' origins stand: which hold a newer version, and which
 /// files the project misses.
 #[derive(Default)]
 pub struct Origins {
     /// Every scene whose origin - the library, or the user's file - holds a
-    /// version other than its own, with that version: what an update brings.
-    pub updates: BTreeMap<SceneId, NewVersion>,
+    /// version other than its own, with that version's origin: an update,
+    /// whose version is built when it is taken ([`Self::new_version`]).
+    pub updates: BTreeMap<SceneId, Origin>,
     /// The assets whose file is nowhere: a stored one gone from `assets` and
     /// from where it is copied from, a linked one moved or deleted.
     pub missing: BTreeSet<AssetId>,
@@ -67,11 +68,11 @@ impl Origins {
         }
         self.computed_at = Some(now);
         // Of each file, once, however many scenes came from it.
-        let mut versions: BTreeMap<&Path, NewVersion> = BTreeMap::new();
+        let mut file_origins: BTreeMap<&Path, Origin> = BTreeMap::new();
         let mut updates = BTreeMap::new();
         for (id, scene) in document.copies_and_tables() {
-            if let Some(version) = document.library_update(id, library) {
-                updates.insert(id, version);
+            if let Some(update) = document.library_update(id, library) {
+                updates.insert(id, update);
                 continue;
             }
             let Some((origin, path)) = scene
@@ -83,13 +84,54 @@ impl Origins {
             let Some(content) = self.files.get(path) else {
                 continue;
             };
-            let version = (versions.entry(path)).or_insert_with(|| content.version_in(library));
-            if version.origin != *origin {
-                updates.insert(id, version.clone());
+            let update = (file_origins.entry(path)).or_insert_with(|| content.origin_in(library));
+            if update != origin {
+                updates.insert(id, update.clone());
             }
         }
         self.updates = updates;
         true
+    }
+
+    /// The version `update`, an origin of [`Self::updates`], brings: the library entry's, or
+    /// the file's as last read, its imports resolving to `library`'s modules.
+    pub fn new_version(&self, update: &Origin, library: &SceneLibrary) -> Result<NewVersion> {
+        let version = match update {
+            Origin::Library { entry, .. } => library
+                .find(entry)
+                .map(NewVersion::of_entry)
+                .with_internal_context(|| format!("updating to {entry}, which the library lost"))?,
+            Origin::File { path, .. } => (self.files.get(path))
+                .with_internal_context(|| {
+                    format!("updating to '{}', which was never read", path.display())
+                })?
+                .version_in(library),
+        };
+        if version.origin != *update {
+            return Err(internal_error!(
+                "updating to a version of {update:?} the library or the file no longer holds"
+            ));
+        }
+        Ok(version)
+    }
+
+    /// Whether `held`, the origin of one of the project's copies, was current just before the
+    /// library batch that moved `before`'s versions: its entry's version then, or its file's as
+    /// last read, its imports resolving to the modules then.
+    pub fn was_current(
+        &self,
+        held: &Origin,
+        before: &VersionsBefore,
+        library: &SceneLibrary,
+    ) -> bool {
+        match held {
+            Origin::Library {
+                entry,
+                version_hash,
+            } => before.entry_version(entry, library) == Some(*version_hash),
+            Origin::File { path, .. } => (self.files.get(path))
+                .is_some_and(|content| content.origin_before(before, library) == *held),
+        }
     }
 
     pub fn has_checked(&self) -> bool {
@@ -374,12 +416,7 @@ fn read(watched: &Watched) -> Result<Option<FileContent>> {
             )));
         }
     };
-    let declaration = declaration_of_file(&source, path)?;
-    Ok(Some(FileContent::new(
-        path.clone(),
-        source,
-        declaration.metadata,
-    )))
+    FileContent::read(path.clone(), source).map(Some)
 }
 
 /// Builds the watcher of the project's files - on the Blocking lane, since

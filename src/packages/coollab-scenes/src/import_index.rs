@@ -1,4 +1,5 @@
-//! Who imports which module: the entries a module's change reaches, which a reload reads again.
+//! Who imports which module: the entries a module's change reaches, those that failed to load
+//! read again by a reload.
 
 use crate::EntryLocation;
 use compiler::ModulePath;
@@ -8,13 +9,15 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 /// though its file failed to load ([`crate::LibraryChange::Invalid`]) - and the entries importing
 /// each module, each by its location: an invalid entry has no id. Kept by the library as entries
 /// change; a snapshot of it is what code reading a batch of changes off the library's thread
-/// finds the importers of a changed module in.
+/// finds the invalid importers of a changed module in, which the change may make load.
 #[derive(Debug, Clone, Default)]
 pub struct ImportIndex {
     /// Only the entries importing something.
     imports: HashMap<EntryLocation, Vec<ModulePath>>,
     /// `imports` reversed: what [`Self::importers_of`] follows.
     importers: HashMap<ModulePath, BTreeSet<EntryLocation>>,
+    /// Those of `imports` whose file last failed to load.
+    invalid: BTreeSet<EntryLocation>,
 }
 
 impl ImportIndex {
@@ -24,12 +27,30 @@ impl ImportIndex {
         self.imports.get(location).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether the entry at `location` imports `imports`, and is `invalid`, as last recorded.
+    pub(crate) fn is_recorded(
+        &self,
+        location: &EntryLocation,
+        imports: &[ModulePath],
+        invalid: bool,
+    ) -> bool {
+        self.imports_of(location) == imports && self.invalid.contains(location) == invalid
+    }
+
     /// Records that the entry at `location` imports `imports`, in place of what it imported
-    /// before.
-    pub(crate) fn set(&mut self, location: &EntryLocation, imports: Vec<ModulePath>) {
+    /// before, and whether its file last failed to load.
+    pub(crate) fn set(
+        &mut self,
+        location: &EntryLocation,
+        imports: Vec<ModulePath>,
+        invalid: bool,
+    ) {
         self.forget(location);
         if imports.is_empty() {
             return;
+        }
+        if invalid {
+            self.invalid.insert(location.clone());
         }
         for module in &imports {
             (self.importers.entry(module.clone()).or_default()).insert(location.clone());
@@ -39,6 +60,7 @@ impl ImportIndex {
 
     /// Forgets what the entry at `location` imports.
     pub(crate) fn forget(&mut self, location: &EntryLocation) {
+        self.invalid.remove(location);
         let Some(imports) = self.imports.remove(location) else {
             return;
         };
@@ -70,6 +92,15 @@ impl ImportIndex {
                 }
             }
         }
+        importers
+    }
+
+    /// [`Self::importers_of`] whose file last failed to load: a change of one of `modules` may
+    /// make them load. The others' versions move with the modules' (`SceneLibrary`), and their
+    /// code is verified as it is compiled.
+    pub fn invalid_importers_of(&self, modules: &[ModulePath]) -> BTreeSet<EntryLocation> {
+        let mut importers = self.importers_of(modules);
+        importers.retain(|importer| self.invalid.contains(importer));
         importers
     }
 }

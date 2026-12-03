@@ -23,7 +23,7 @@ mod metadata;
 pub use compilable::{Scene, SceneHashes, Scenes};
 pub use metadata::{
     EntryDeclaration, EntryMetadata, SIDECAR_EXTENSION, declaration_of_file, entry_of_sidecar,
-    read_sidecar_of, sidecar_path_of, verify_entry_id,
+    read_sidecar_of, sidecar_path_of,
 };
 /// Defined in `runtime`, whose value store keys by it.
 pub use runtime::SceneId;

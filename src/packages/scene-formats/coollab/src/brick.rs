@@ -16,7 +16,7 @@
 //! without a parameter, `fn main() -> vec4f`, a single `Color`. Every other function is the
 //! file's own helper. Its code reads an input by calling it by its id: `radius()`, `shape(p)`.
 
-use crate::declared_code::{DeclaredCode, DeclaresEntry, read_declared_code};
+use crate::declared_code::{DeclaredCode, DeclaresEntry, EntryKeys, read_declared_code};
 use crate::default_function::type_default_function;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, ValueFunctionType};
@@ -25,9 +25,9 @@ use compiler::{BoundSlots, ModulePath, SharedModuleResolver, imported_modules};
 use scene_format::{EntryDeclaration, FileFormat, Linkage, Loaded, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::{
-    AlphaEncoding, AngleUnit, Carrier, DeclaredEncoding, DeclaredInput, DeclaredSpace, Form,
-    InputSlot, Interface, LeafType, LibraryEntryId, OutputSlot, OutputSlotContract, Parameter,
-    Parameters, Produces, SlotId, declared_input_slots,
+    AlphaEncoding, AngleUnit, Carrier, DeclaredEncoding, DeclaredInput, DeclaredSpace, EntryId,
+    Form, InputSlot, Interface, LeafType, LibraryEntryId, OutputSlot, OutputSlotContract,
+    Parameter, Parameters, Produces, SlotId, declared_input_slots,
 };
 use std::path::Path;
 use tasks::TaskContext;
@@ -96,24 +96,31 @@ impl FileFormat for BrickText {
 
     /// Read from its json5 and md blocks alone: no naga parse, no import resolved.
     fn declaration(&self) -> Result<EntryDeclaration> {
-        read_declared_code::<BrickDeclaration>(&self.text)?.entry_declaration()
+        Ok(self.parse()?.declaration())
     }
 }
 
-impl BrickText {
+/// A Brick's blocks, parsed once for all that is asked of it: what it declares, imports and
+/// places, and its interface.
+pub struct ParsedBrick(DeclaredCode<BrickDeclaration>);
+
+impl ParsedBrick {
+    /// What it declares of its entry.
+    pub fn declaration(&self) -> EntryDeclaration {
+        self.0.entry_declaration()
+    }
+
     /// The modules its code imports, each once: no import resolved, no naga parse.
     pub fn imported_modules(&self) -> Result<Vec<ModulePath>> {
-        let code = read_declared_code::<BrickDeclaration>(&self.text)?;
-        imported_modules(&code.wgsl).context("in the wgsl block")
+        imported_modules(&self.0.wgsl).context("in the wgsl block")
     }
 
     /// The entries its inputs place as their default functions
     /// (`slots::InputSlot::default_function`), read from its json5 block alone: no naga parse, no
     /// import resolved.
     pub fn default_functions(&self) -> Result<Vec<LibraryEntryId>> {
-        let code = read_declared_code::<BrickDeclaration>(&self.text)?;
         let (declared, default_functions) =
-            declared_inputs(&code.declaration.inputs).context("in the json5 block")?;
+            declared_inputs(&self.0.declaration.inputs).context("in the json5 block")?;
         let inputs = input_slots(&declared, default_functions)?;
         Ok((inputs.into_iter())
             .filter_map(|input| input.default_function)
@@ -126,7 +133,17 @@ impl BrickText {
         &self,
         modules: &SharedModuleResolver,
     ) -> Result<(Interface, Vec<Error>)> {
-        Ok((read_brick(&self.text, modules)?.interface(), Vec::new()))
+        Ok((
+            verified(brick_of(&self.0, modules)?)?.interface(),
+            Vec::new(),
+        ))
+    }
+}
+
+impl BrickText {
+    /// Its blocks parsed: no naga parse, no import resolved.
+    pub fn parse(&self) -> Result<ParsedBrick> {
+        Ok(ParsedBrick(read_declared_code(&self.text)?))
     }
 
     /// [`SceneFormat::load`], its imports resolved through `modules`, its holder's. Its code is
@@ -218,22 +235,32 @@ impl Brick {
 /// verified against what it declares: a naga parse of it with every module it imports, which
 /// errs naming its line.
 pub fn read_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
-    let brick = read_unverified_brick(text, modules)?;
+    verified(read_unverified_brick(text, modules)?)
+}
+
+/// `brick`, its code verified against what it declares.
+fn verified(brick: Brick) -> Result<Brick> {
     brick.function.verify().context("in the wgsl block")?;
     Ok(brick)
 }
 
 /// [`read_brick`], its code left for the compile composing it to verify: parses no WGSL.
 fn read_unverified_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
-    let code = read_declared_code::<BrickDeclaration>(text)?;
-    let entry_declaration = code.entry_declaration()?;
+    brick_of(&read_declared_code(text)?, modules)
+}
+
+/// The Brick of the blocks `code`, its code unverified.
+fn brick_of(
+    code: &DeclaredCode<BrickDeclaration>,
+    modules: &SharedModuleResolver,
+) -> Result<Brick> {
     let DeclaredCode {
         declaration, wgsl, ..
     } = code;
     let (declared, default_functions) =
         declared_inputs(&declaration.inputs).context("in the json5 block")?;
     let inputs = input_slots(&declared, default_functions)?;
-    let form = match declaration.parameter {
+    let form = match declaration.parameter.clone() {
         Some(parameter) => Form::Function {
             parameters: Parameters::new(vec![parameter]).context("in the json5 block")?,
         },
@@ -264,7 +291,7 @@ fn read_unverified_brick(text: &str, modules: &SharedModuleResolver) -> Result<B
         .collect::<Result<Vec<_>>>()
         .context("in the json5 block")?;
     let function = HirValueFunction::new(
-        &wgsl,
+        wgsl,
         output.id.as_str(),
         computed_type.clone(),
         reads,
@@ -281,7 +308,7 @@ fn read_unverified_brick(text: &str, modules: &SharedModuleResolver) -> Result<B
     }
     output_slot.label = output.label.clone();
     let brick = Brick {
-        declaration: entry_declaration,
+        declaration: code.entry_declaration(),
         inputs,
         output: output_slot,
         function,
@@ -297,19 +324,21 @@ fn input_slots(
     default_functions: Vec<Option<LibraryEntryId>>,
 ) -> Result<Vec<InputSlot>> {
     let slots = declared_input_slots(declared).context("in the json5 block")?;
-    let inputs = (slots.into_iter())
+    (slots.into_iter())
         .zip(default_functions)
         .map(|(mut slot, declared)| {
             // Its code calls what it reads.
             if let Some(leaf) = slot.contract.leaf_mut() {
                 leaf.carrier = Carrier::Code;
             }
-            slot.default_function =
-                declared.or_else(|| type_default_function(&slot.contract.leaf()?.slot_type));
-            slot
+            slot.default_function = match (declared, slot.contract.leaf()) {
+                (Some(declared), _) => Some(declared),
+                (None, Some(leaf)) => type_default_function(&leaf.slot_type)?,
+                (None, None) => None,
+            };
+            Ok(slot)
         })
-        .collect();
-    Ok(inputs)
+        .collect()
 }
 
 /// The inputs `declared` declares, each with the entry its default function is, which a function
@@ -356,7 +385,7 @@ fn declared_inputs(
 struct BrickDeclaration {
     /// Its [`EntryDeclaration::id`].
     #[serde(default)]
-    id: Option<String>,
+    id: Option<EntryId>,
     /// Its [`EntryDeclaration::name`].
     #[serde(default)]
     name: Option<String>,
@@ -376,20 +405,13 @@ struct BrickDeclaration {
 }
 
 impl DeclaresEntry for BrickDeclaration {
-    fn id(&self) -> Option<&str> {
-        self.id.as_deref()
-    }
-
-    fn name(&self) -> Option<&str> {
-        self.name.as_deref()
-    }
-
-    fn categories(&self) -> &[String] {
-        &self.categories
-    }
-
-    fn keywords(&self) -> &[String] {
-        &self.keywords
+    fn entry_keys(&self) -> EntryKeys<'_> {
+        EntryKeys {
+            id: self.id.as_ref(),
+            name: self.name.as_deref(),
+            categories: &self.categories,
+            keywords: &self.keywords,
+        }
     }
 }
 
@@ -661,7 +683,7 @@ fn main() -> vec4f {
         let unresolved = invert.replace("image(p)", "missing_import(p)");
         assert!(read_brick(&unresolved, &SharedModuleResolver::none()).is_err());
         let text = BrickText { text: unresolved };
-        let defaults = text.default_functions().unwrap();
+        let defaults = text.parse().unwrap().default_functions().unwrap();
         assert_eq!(defaults, ["coollab::Checkerboard".parse().unwrap()]);
     }
 

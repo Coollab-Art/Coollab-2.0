@@ -45,10 +45,9 @@ use crate::command::commands::preview::ShowNode;
 use crate::document::test_support::{entry_id, image_output, input, isf_entry, location};
 use crate::document::{NodeId, SceneId};
 use crate::placeable::{PlaceAt, WireToFit};
-use crate::scene_library::LibraryReloadCause;
 use crate::test_harness::TestEditor;
-use coollab_scenes::LibraryEntry;
 use coollab_scenes::LibraryFileChange;
+use coollab_scenes::{EntryLocation, LibraryChange, LibraryEntry};
 use egui::{Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{Wire, testing};
@@ -110,21 +109,6 @@ fn redo(editor: &mut TestEditor) {
 /// `content` loaded as the library file `name`, as the watcher hands an edit on: the project's
 /// copies of its version just before take it at once (hot reload).
 fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
-    upsert_library_file(editor, name, content, LibraryReloadCause::LiveEdit);
-}
-
-/// `content` loaded as the library file `name` by the library's first scan finishing after the
-/// project opened: the project's copies are offered it.
-fn load_library_file_after_opening(editor: &mut TestEditor, name: &str, content: &str) {
-    upsert_library_file(editor, name, content, LibraryReloadCause::InitialLoad);
-}
-
-fn upsert_library_file(
-    editor: &mut TestEditor,
-    name: &str,
-    content: &str,
-    cause: LibraryReloadCause,
-) {
     let (entry, warnings) = isf_entry(name, content);
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
@@ -132,29 +116,44 @@ fn upsert_library_file(
             warnings,
         }],
         None,
-        cause,
     );
+}
+
+/// `content` loaded as the library file `name` by the library's first scan finishing after the
+/// project opened - the entry new to the library, so no copy was current with it: the project's
+/// copies are offered it.
+fn load_library_file_after_opening(editor: &mut TestEditor, name: &str, content: &str) {
+    forget_library_files(editor, [location(name)]);
+    reload_library_file(editor, name, content);
 }
 
 /// Upserts `entries` into the editor's library, as its watcher does: hot reloaded.
 fn reload_entries(editor: &mut TestEditor, entries: Vec<LibraryEntry>) {
-    upsert_entries(editor, entries, LibraryReloadCause::LiveEdit);
-}
-
-/// Upserts `entries` into the editor's library, as its first scan does when it finishes after
-/// the project opened: offered.
-fn load_entries_after_opening(editor: &mut TestEditor, entries: Vec<LibraryEntry>) {
-    upsert_entries(editor, entries, LibraryReloadCause::InitialLoad);
-}
-
-fn upsert_entries(editor: &mut TestEditor, entries: Vec<LibraryEntry>, cause: LibraryReloadCause) {
     let changes = (entries.into_iter())
         .map(|entry| LibraryFileChange::Upsert {
             entry: Box::new(entry),
             warnings: Vec::new(),
         })
         .collect();
-    editor.apply_library_reload(changes, None, cause);
+    editor.apply_library_reload(changes, None);
+}
+
+/// Upserts `entries` into the editor's library, as its first scan does when it finishes after
+/// the project opened - each new to the library: offered.
+fn load_entries_after_opening(editor: &mut TestEditor, entries: Vec<LibraryEntry>) {
+    forget_library_files(editor, entries.iter().map(|entry| entry.location().clone()));
+    reload_entries(editor, entries);
+}
+
+/// Removes the library files at `locations` from the library, unbeknownst to the project, as
+/// its first scan finds them absent until it reads them: the batch reading them then makes them
+/// new to the library, and no copy was current with them.
+fn forget_library_files(
+    editor: &mut TestEditor,
+    locations: impl IntoIterator<Item = EntryLocation>,
+) {
+    let changes = locations.into_iter().map(LibraryChange::Remove);
+    editor.scene_library_mut().apply(changes);
 }
 
 fn previewed_ui_node(editor: &TestEditor) -> Option<NodeId> {
@@ -278,6 +277,5 @@ fn set_sidecar_declaring(editor: &mut TestEditor, name: &str, declaration: Entry
             sidecar: Ok(Some(declaration)),
         }],
         None,
-        LibraryReloadCause::LiveEdit,
     );
 }

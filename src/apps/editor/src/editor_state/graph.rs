@@ -14,7 +14,7 @@ use crate::document::{NodeId, SceneId, TranslatedParticleScene, table_id};
 use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::{GraphPng, PNG_ENCODING};
-use crate::scene_library::{LibraryReloadCause, apply_library_file_changes};
+use crate::scene_library::apply_library_file_changes;
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
     shows_only_with_its_particle_scene,
@@ -29,7 +29,6 @@ use runtime::{
     SetOutcome, Simulation, ValueKey, ValueStore, WriteOrigin, roles_only,
 };
 use scene_format::Scenes;
-use slots::LibraryEntryId;
 use slots::prelude::{
     DateValue, EventValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value,
 };
@@ -675,15 +674,14 @@ impl EditorState {
 
     /// Applies the library files read and parsed since the last time, added,
     /// changed or removed on disk, and records whether the folder could be
-    /// watched as the `LibraryFolder` status; changes `cause`d by a live edit
-    /// hot reload the project's copies of the entries they change. What
-    /// `StartWatchingLibraryFiles` and `ReloadLibraryFiles` do on the Main
-    /// lane, once the slow part is done.
+    /// watched as the `LibraryFolder` status; the project's copies current
+    /// with the entries just before take their new versions - hot reload
+    /// (`314-Library Hot Reload.md`). What `StartWatchingLibraryFiles` and
+    /// `ReloadLibraryFiles` do on the Main lane, once the slow part is done.
     pub fn apply_library_reload(
         &mut self,
         changes: Vec<LibraryFileChange>,
         watch_failure: Option<Error>,
-        cause: LibraryReloadCause,
     ) {
         self.errors
             .set_status_from(StatusKey::LibraryFolder, watch_failure.map_or(Ok(()), Err));
@@ -691,23 +689,13 @@ impl EditorState {
             return;
         }
         self.set_library_file_statuses(&changes);
+        let moved = apply_library_file_changes(&mut self.scene_library, changes);
+        self.set_library_ids_status();
         // The project runs its own copies: a library file it copied shows an
         // update on the UiNodes using it, which the user accepts or not - unless
-        // it changed while the project was open.
-        match cause {
-            LibraryReloadCause::InitialLoad => {
-                apply_library_file_changes(&mut self.scene_library, changes);
-                self.set_library_ids_status();
-            }
-            LibraryReloadCause::LiveEdit => {
-                let versions_before: BTreeMap<LibraryEntryId, u64> =
-                    (self.scene_library.listed_entries())
-                        .map(|entry| (entry.id().clone(), entry.version_hash()))
-                        .collect();
-                apply_library_file_changes(&mut self.scene_library, changes);
-                self.set_library_ids_status();
-                self.hot_reload(&versions_before);
-            }
+        // the copy was current with it until now.
+        if !moved.is_empty() {
+            self.hot_reload(&moved);
         }
     }
 

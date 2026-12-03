@@ -138,7 +138,7 @@ pub fn location(path: &str) -> EntryLocation {
 /// The id of the shipped file at `path`, declaring none: its name without the extension, in the
 /// package `coollab`.
 pub fn entry_id(path: &str) -> LibraryEntryId {
-    location(path).entry_id(None).unwrap()
+    LibraryEntry::derive_id(&location(path), None).unwrap()
 }
 
 /// A spawner throwing particles up, `speed` fast: the library's
@@ -402,7 +402,10 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
         .unwrap();
     let (entry, _) = isf_entry(name, source);
     let version = NewVersion::of_entry(&entry);
-    for edit in document.update_edits(scene, version, &library()).unwrap() {
+    for edit in document
+        .update_edits(vec![(scene, version)], &library())
+        .unwrap()
+    {
         edit.apply(document).unwrap();
     }
 }

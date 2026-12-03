@@ -146,7 +146,7 @@ fn place_quick_fix(
             .map(|(a, b)| a.lerp(b, 0.5))
             .internal_context("bridging nodes that are gone, which availability refuses")?
     };
-    let placing = Placing::from(inserted.entry_id());
+    let placing = Placing::from(inserted.entry_id()?);
     let kind = placed_kind(ctx, &placing, scene)?;
     let id = ctx.node_ids.mint();
     ctx.apply(Edit::AddNode {

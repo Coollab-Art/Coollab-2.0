@@ -611,7 +611,7 @@ fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> No
         .find(|scene| scene.id == id)
         .unwrap();
     let placed = editor.node(AddNode {
-        placing: scene.entry_id().into(),
+        placing: scene.entry_id().unwrap().into(),
         place_at: PlaceAt::Free {
             scene: editor.shown_scene(),
             top_left: pos,

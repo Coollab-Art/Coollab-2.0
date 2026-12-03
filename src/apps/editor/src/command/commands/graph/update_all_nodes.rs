@@ -22,9 +22,7 @@ impl Command for UpdateAllNodes {
         // What the UiNode places last: updated after the defaults it places, it finds their
         // copies at the new version, rather than copying them again.
         let outdated = (ctx.document).outdated_entries_used_by(self.node, &ctx.origins.updates);
-        for scene in outdated.into_iter().rev() {
-            update_from_origin(ctx, scene)?;
-        }
+        update_from_origin(ctx, outdated)?;
         Ok(CommandOutput::Nothing.into())
     }
 
@@ -32,14 +30,13 @@ impl Command for UpdateAllNodes {
         if ctx.document.node(self.node).is_none() {
             return super::require_nodes(ctx, [&self.node]);
         }
-        let outdated = (ctx.document).outdated_entries_used_by(self.node, &ctx.origins.updates);
-        if outdated.is_empty() {
+        if ctx.document.runs_outdated(self.node, &ctx.origins.updates) {
+            Availability::Available
+        } else {
             Availability::unavailable(format!(
                 "node {} runs the newest version of everything it came from",
                 self.node
             ))
-        } else {
-            Availability::Available
         }
     }
 

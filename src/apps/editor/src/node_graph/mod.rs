@@ -757,10 +757,8 @@ fn update_menu_items(
     id: NodeId,
     outdated: &[SceneId],
 ) {
-    let using: BTreeSet<NodeId> = (outdated.iter())
-        .flat_map(|entry| document.nodes_using(*entry))
-        .collect();
-    let is_shared = document.shares_outdated(id, outdated);
+    let using = document.nodes_using_any(outdated);
+    let is_shared = using.iter().any(|node| *node != id);
     let all = |action: &str| match using.len() {
         0 | 1 => action.to_owned(),
         count => format!("{action} all {count} nodes"),

@@ -541,8 +541,7 @@ impl EditorState {
     /// Starts keeping the library in step with the files `watcher` watches,
     /// once their first batch is loaded. What `StartWatchingLibraryFiles`
     /// ends with.
-    pub fn watch_library_files(&mut self, watcher: foldwatch::Watcher) -> Result<()> {
-        let watcher = Arc::new(watcher);
+    pub fn watch_library_files(&mut self, watcher: Arc<foldwatch::Watcher>) -> Result<()> {
         keep_watching_library_files(&self.tasks, &watcher, self.scene_library.roots().clone())?;
         self.library_watcher = Some(watcher);
         Ok(())

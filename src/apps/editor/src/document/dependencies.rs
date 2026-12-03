@@ -194,6 +194,10 @@ impl Document {
         node: NodeId,
         updates: &BTreeMap<SceneId, V>,
     ) -> Vec<SceneId> {
+        // Asked of every UiNode each frame: with nothing outdated, nothing to look up.
+        if updates.is_empty() {
+            return Vec::new();
+        }
         let placed = self.node(node).map(|node| node.payload.entries());
         let placed = placed.unwrap_or_default();
         let mut outdated: Vec<SceneId> = (self.entries_used_by(node).into_iter())
@@ -203,21 +207,29 @@ impl Document {
         outdated
     }
 
-    /// The UiNodes running the entry `entry` ([`Self::entries_used_by`]): those an update of it
+    /// Whether the UiNode `node` runs an entry of which `updates` holds a newer version: whether
+    /// [`Self::outdated_entries_used_by`] finds any, without collecting them.
+    pub fn runs_outdated<V>(&self, node: NodeId, updates: &BTreeMap<SceneId, V>) -> bool {
+        !updates.is_empty()
+            && (self.entries_used_by(node).iter()).any(|entry| updates.contains_key(entry))
+    }
+
+    /// The UiNodes running one of `entries` ([`Self::entries_used_by`]): those an update of them
     /// changes.
-    pub fn nodes_using(&self, entry: SceneId) -> Vec<NodeId> {
+    pub fn nodes_using_any(&self, entries: &[SceneId]) -> Vec<NodeId> {
         (self.nodes())
             .map(|(id, _)| id)
-            .filter(|id| self.entries_used_by(*id).contains(&entry))
+            .filter(|id| {
+                let used = self.entries_used_by(*id);
+                entries.iter().any(|entry| used.contains(entry))
+            })
             .collect()
     }
 
     /// Whether "only this one" on the UiNode `node` has something to split it from: another
     /// UiNode runs one of the `outdated` entries it runs.
     pub fn shares_outdated(&self, node: NodeId, outdated: &[SceneId]) -> bool {
-        (outdated.iter())
-            .flat_map(|entry| self.nodes_using(*entry))
-            .any(|other| other != node)
+        (self.nodes_using_any(outdated).into_iter()).any(|other| other != node)
     }
 }
 
@@ -291,6 +303,12 @@ fn main(p: vec2f) -> f32 {{
             .unwrap();
         apply(document, edits);
         id
+    }
+
+    /// The library's version of the copy `scene`, newer than the copy's.
+    fn library_version(document: &Document, scene: SceneId, library: &SceneLibrary) -> NewVersion {
+        let update = document.library_update(scene, library).unwrap();
+        NewVersion::of_entry(library.find(update.entry().unwrap()).unwrap())
     }
 
     fn apply(document: &mut Document, edits: Vec<Edit>) {
@@ -396,7 +414,7 @@ fn main(p: vec2f) -> f32 {{
         let first = place(&mut document, &mut minter, ring);
         let second = place(&mut document, &mut minter, ring);
         let old_base = base_of(&document, ring);
-        let version = document.library_update(ring, &edited).unwrap();
+        let version = library_version(&document, ring, &edited);
         // The module's new version is the Brick's: never offered on its own.
         assert!(document.library_update(old_base, &edited).is_none());
 
@@ -415,7 +433,9 @@ fn main(p: vec2f) -> f32 {{
         assert!(split.entries_used_by(second).contains(&old_base));
         assert!(split.interface(updated).is_some());
 
-        let edits = document.update_edits(ring, version, &edited).unwrap();
+        let edits = document
+            .update_edits(vec![(ring, version)], &edited)
+            .unwrap();
         apply(&mut document, edits);
         assert_eq!(placed(&document, first), ring);
         assert_eq!(placed(&document, second), ring);
@@ -438,7 +458,7 @@ fn main(p: vec2f) -> f32 {{
         let second = place(&mut document, &mut minter, outline);
         let old_disk = document.dependencies(outline).unwrap().default_functions
             [&entry_id("Bricks/Disk.clbbrick")];
-        let version = document.library_update(old_disk, &edited).unwrap();
+        let version = library_version(&document, old_disk, &edited);
         let updates = BTreeMap::from([(old_disk, ())]);
         assert_eq!(
             document.outdated_entries_used_by(first, &updates),
@@ -461,7 +481,7 @@ fn main(p: vec2f) -> f32 {{
         let new_disk = default_of(split);
         assert_ne!(new_disk, old_disk);
         assert_eq!(copies_of(&document, "Bricks/Disk.clbbrick").len(), 2);
-        assert_eq!(document.nodes_using(new_disk), [first]);
+        assert_eq!(document.nodes_using_any(&[new_disk]), [first]);
     }
 
     /// The library of modules, its Disk's radius changed.
@@ -521,7 +541,7 @@ fn main(p: vec2f) -> f32 {{
         let first = place(&mut document, &mut minter, outline);
         place(&mut document, &mut minter, outline);
         let old_disk = disk_of(&document, outline);
-        let version = document.library_update(old_disk, &edited).unwrap();
+        let version = library_version(&document, old_disk, &edited);
         let edits = (document.update_only_edits(first, old_disk, version, &edited)).unwrap();
         apply(&mut document, edits);
         let split = placed(&document, first);

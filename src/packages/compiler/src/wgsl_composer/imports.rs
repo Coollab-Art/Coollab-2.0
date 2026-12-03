@@ -12,7 +12,10 @@ use utils::{Error, Result, user_error};
 
 /// The path of a module: its package, then its folders and its file, `user::shapes`. Serialized as
 /// an import spells it, and checked when deserialized.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(
+    Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, serde::Serialize, serde::Deserialize,
+)]
+#[serde(try_from = "String", into = "String")]
 pub struct ModulePath(Vec<String>);
 
 impl std::str::FromStr for ModulePath {
@@ -24,21 +27,17 @@ impl std::str::FromStr for ModulePath {
     }
 }
 
-impl serde::Serialize for ModulePath {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+impl TryFrom<String> for ModulePath {
+    type Error = Error;
+
+    fn try_from(path: String) -> Result<Self> {
+        path.parse()
     }
 }
 
-impl<'de> serde::Deserialize<'de> for ModulePath {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let path = String::deserialize(deserializer)?;
-        path.parse().map_err(serde::de::Error::custom)
+impl From<ModulePath> for String {
+    fn from(path: ModulePath) -> String {
+        path.to_string()
     }
 }
 

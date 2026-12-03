@@ -8,7 +8,10 @@ use utils::{Error, OptionExt, Result};
 /// `196-Node and Wire Identity.md` in `egui-noodle` for why identity is the
 /// application's. Serialized as its text (`Display`): a document stores a
 /// number as a float, which a 64-bit `site` does not survive.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(try_from = "String", into = "String")]
 pub struct NodeId {
     site: u64,
     counter: u64,
@@ -125,21 +128,17 @@ impl std::str::FromStr for NodeId {
     }
 }
 
-impl serde::Serialize for NodeId {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+impl TryFrom<String> for NodeId {
+    type Error = Error;
+
+    fn try_from(text: String) -> Result<Self> {
+        text.parse()
     }
 }
 
-impl<'de> serde::Deserialize<'de> for NodeId {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let text = <String as serde::Deserialize>::deserialize(deserializer)?;
-        text.parse().map_err(serde::de::Error::custom)
+impl From<NodeId> for String {
+    fn from(id: NodeId) -> String {
+        id.to_string()
     }
 }
 

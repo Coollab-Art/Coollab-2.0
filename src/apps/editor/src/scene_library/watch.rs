@@ -1,10 +1,9 @@
 //! Keeping the library in step with its files once the editor runs: the
 //! reload `watching` runs whenever they change.
 
-use super::{LibraryReloadCause, read_library_file_changes, watch_library_folders};
+use super::{read_library_file_changes, watch_library_folders};
 use crate::editor_state::EditorState;
 use crate::watching::keep_watching;
-use coollab_scenes::LibraryFileChange;
 use slots::Package;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -18,8 +17,8 @@ use utils::{Result, foldwatch};
 
 /// Keeps the library in step with its files: a reload once their changes
 /// have settled, and the poll that catches what the native watcher misses
-/// (`watching`). Each reload is a change, hot reloaded: the library's load,
-/// its first batch, is taken before (`StartWatchingLibraryFiles`).
+/// (`watching`): each batch read and applied as the library's load is
+/// ([`read_and_apply`]).
 pub fn keep_watching_library_files(
     tasks: &Tasks,
     watcher: &Arc<foldwatch::Watcher>,
@@ -37,7 +36,7 @@ pub fn keep_watching_library_files(
 /// is built on the Blocking lane - it walks every folder - its first batch,
 /// every file there, read there too, and both handed to the editor on the
 /// Main lane, which loads the batch as the library's load
-/// (`LibraryReloadCause::InitialLoad`) before keeping up with later changes. The editor
+/// ([`read_and_apply`]) before keeping up with later changes. The editor
 /// starts with an empty library, so its window is up before any file is read.
 #[derive(Debug)]
 pub struct StartWatchingLibraryFiles {
@@ -100,7 +99,7 @@ impl Task for StartWatchingLibraryFiles {
             })
             .await?;
         let watcher = match watched {
-            Ok(watcher) => watcher,
+            Ok(watcher) => Arc::new(watcher),
             // Where the user looks: with no library files, the nodes menu
             // offers nothing from the library.
             // Reported here, where the fix is known; the task then ends `Ok`,
@@ -118,23 +117,31 @@ impl Task for StartWatchingLibraryFiles {
                     .await;
             }
         };
-        // Its first batch, every file there, is the library's load: what differs from the
-        // project's copies is offered, never hot reloaded - the project may have opened first.
-        let (modules, imports) = task
-            .main(|editor: &mut EditorState| editor.library_imports())
-            .await?;
-        let (watcher, (changes, watch_failure)) = task
-            .blocking(move || {
-                let read = read_library_file_changes(&watcher, &roots, &modules, &imports);
-                (watcher, read)
-            })
-            .await?;
-        task.main(|editor: &mut EditorState| {
-            editor.apply_library_reload(changes, watch_failure, LibraryReloadCause::InitialLoad);
-            editor.watch_library_files(watcher)
-        })
-        .await?
+        // Its first batch, every file there: an entry a project's copy came from is new to
+        // the library, so no copy was current with it, and what differs is offered, never hot
+        // reloaded - the project may have opened first.
+        read_and_apply(&task, Arc::clone(&watcher), roots).await?;
+        task.main(|editor: &mut EditorState| editor.watch_library_files(watcher))
+            .await?
     }
+}
+
+/// Reads the library files `watcher` reported changed - on the Blocking lane, against a
+/// snapshot of what the entries read import from, and who imports it - and applies them on the
+/// Main lane (`EditorState::apply_library_reload`).
+async fn read_and_apply(
+    task: &TaskContext,
+    watcher: Arc<foldwatch::Watcher>,
+    roots: BTreeMap<Package, PathBuf>,
+) -> Result<()> {
+    let (modules, imports) = task
+        .main(|editor: &mut EditorState| editor.library_imports())
+        .await?;
+    let (changes, watch_failure) = task
+        .blocking(move || read_library_file_changes(&watcher, &roots, &modules, &imports))
+        .await?;
+    task.main(|editor: &mut EditorState| editor.apply_library_reload(changes, watch_failure))
+        .await
 }
 
 /// Picks up what changed in the library files, once the changes have
@@ -207,16 +214,6 @@ impl Task for ReloadLibraryFiles {
         let Some(watcher) = watcher.upgrade() else {
             return Ok(());
         };
-        // What the entries read import from, and who imports it: a snapshot, cheap to take.
-        let (modules, imports) = task
-            .main(|editor: &mut EditorState| editor.library_imports())
-            .await?;
-        let (changes, watch_failure): (Vec<LibraryFileChange>, _) = task
-            .blocking(move || read_library_file_changes(&watcher, &roots, &modules, &imports))
-            .await?;
-        task.main(|editor: &mut EditorState| {
-            editor.apply_library_reload(changes, watch_failure, LibraryReloadCause::LiveEdit);
-        })
-        .await
+        read_and_apply(&task, watcher, roots).await
     }
 }

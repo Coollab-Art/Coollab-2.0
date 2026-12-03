@@ -44,7 +44,7 @@ fn built_in(id: &str) -> LibraryEntryId {
     let scene = (built_in_scenes().iter())
         .find(|scene| scene.id == id)
         .unwrap();
-    scene.entry_id()
+    scene.entry_id().unwrap()
 }
 
 #[test]

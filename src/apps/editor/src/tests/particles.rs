@@ -5,7 +5,7 @@
 //! drawing them by default; an Event of a rule triggered from the Inspector.
 
 use super::preview::export;
-use super::{is_shown, open_nodes_menu};
+use super::{forget_library_files, is_shown, open_nodes_menu};
 use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::runtime::ReadCounters;
@@ -18,7 +18,6 @@ use crate::document::{NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id}
 use crate::errors::StatusKey;
 use crate::placeable;
 use crate::placeable::PlaceAt;
-use crate::scene_library::LibraryReloadCause;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::SharedModuleResolver;
@@ -250,7 +249,7 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryE
             warnings,
         });
     }
-    editor.apply_library_reload(changes, None, LibraryReloadCause::LiveEdit);
+    editor.apply_library_reload(changes, None);
     ids
 }
 
@@ -283,13 +282,14 @@ fn an_edited_rule_file_updates_its_copy() {
     let spray = place_spray(&mut editor, particles);
 
     let (entry, warnings) = rule_entry(SPRAY, SPRAY_SIZED);
+    // Found when the project opens: the entry new to the library.
+    forget_library_files(&mut editor, [entry.location().clone()]);
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
             entry: Box::new(entry),
             warnings,
         }],
         None,
-        LibraryReloadCause::InitialLoad,
     );
     editor.settle();
     assert_eq!(input_names(&editor, spray), ["speed", "drive_velocity"]);
@@ -378,7 +378,7 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();
     let sprites = editor.node(AddNode {
-        placing: sprites_scene.entry_id().into(),
+        placing: sprites_scene.entry_id().unwrap().into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -437,7 +437,7 @@ fn a_wire_into_a_renderer_s_particles_input_is_accepted() {
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();
     let sprites = editor.node(AddNode {
-        placing: sprites_scene.entry_id().into(),
+        placing: sprites_scene.entry_id().unwrap().into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -482,7 +482,7 @@ fn a_pool_exports_and_renders() {
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();
     let sprites = editor.node(AddNode {
-        placing: sprites_scene.entry_id().into(),
+        placing: sprites_scene.entry_id().unwrap().into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -646,7 +646,6 @@ fn an_edited_rule_file_is_hot_reloaded() {
             warnings,
         }],
         None,
-        LibraryReloadCause::LiveEdit,
     );
     editor.settle();
     assert_eq!(
@@ -811,7 +810,7 @@ fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();
     editor.node(AddNode {
-        placing: sprites_scene.entry_id().into(),
+        placing: sprites_scene.entry_id().unwrap().into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -1040,7 +1039,7 @@ fn place_sprites(editor: &mut TestEditor, scene: SceneId) -> NodeId {
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();
     editor.node(AddNode {
-        placing: sprites.entry_id().into(),
+        placing: sprites.entry_id().unwrap().into(),
         place_at: PlaceAt::Free {
             scene,
             top_left: Pos2::ZERO,

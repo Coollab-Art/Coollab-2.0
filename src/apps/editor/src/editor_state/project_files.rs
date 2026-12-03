@@ -6,18 +6,18 @@
 
 use super::EditorState;
 use super::WatchLookedForAt;
-use crate::document::{AssetFile, AssetId, NewVersion, Origin, ParticleChanges, SceneId};
+use crate::document::{AssetFile, AssetId, Origin, ParticleChanges, SceneId};
 use crate::errors::{Location, StatusKey};
 use crate::project::{
     BringInAssetFiles, Check, CheckProjectFiles, Found, StartWatchingProjectFiles,
     files_to_bring_in, files_to_watch, gather,
 };
 use crate::watching::keep_watching;
-use slots::LibraryEntryId;
-use std::collections::{BTreeMap, BTreeSet};
+use coollab_scenes::VersionsBefore;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use utils::{Error, foldwatch, user_error};
+use utils::{Error, Result, foldwatch, user_error};
 
 impl EditorState {
     /// Copies into the project the files its stored assets name, those added
@@ -183,57 +183,66 @@ impl EditorState {
 
     /// Brings each copy of a project's own file whose text changed to the newer version on offer
     /// (`Document::is_own_source_changed`): a file's author changing it is the user acting. A
-    /// difference coming only from a library module it imports stays offered, as the library's
-    /// own changes are (`314-Library Hot Reload.md`).
+    /// difference coming only from a library module it imports follows the library's rule
+    /// instead ([`Self::hot_reload`], `314-Library Hot Reload.md`).
     fn update_own_files(&mut self) {
-        let updates: Vec<(SceneId, NewVersion)> = (self.origins.updates.iter())
-            .filter(|(scene, version)| {
-                matches!(version.origin, Origin::File { .. })
-                    && !(self.failed_automatic_updates)
-                        .contains(&(**scene, version.origin.version_hash()))
-                    && self.document.is_own_source_changed(**scene, version)
+        let updates: Vec<(SceneId, Origin)> = (self.origins.updates.iter())
+            .filter(|(scene, update)| {
+                !(self.failed_automatic_updates).contains(&(**scene, update.version_hash()))
+                    && self.document.is_own_source_changed(**scene, update)
             })
-            .map(|(scene, version)| (*scene, version.clone()))
+            .map(|(scene, update)| (*scene, update.clone()))
             .collect();
-        for (scene, version) in updates {
-            self.update_automatically(scene, version);
-        }
+        self.update_automatically(updates);
     }
 
-    /// Hot reloads the copies of the library's entries the project held at their version just
-    /// before the library's latest change (`Document::copies_to_hot_reload`): a library change
-    /// made while the project is open is the user acting.
-    pub(super) fn hot_reload(&mut self, versions_before: &BTreeMap<LibraryEntryId, u64>) {
-        for (scene, version) in
-            (self.document).copies_to_hot_reload(&self.scene_library, versions_before)
-        {
-            self.update_automatically(scene, version);
-        }
+    /// Hot reloads the copies the project held current just before the library's latest change,
+    /// which moved the versions `before` gives (`Document::copies_to_hot_reload`): a library
+    /// change made while the project is open is the user acting - one reaching a project's own
+    /// file through a module it imports too.
+    pub(super) fn hot_reload(&mut self, before: &VersionsBefore) {
+        self.origins.refresh(&self.document, &self.scene_library);
+        let reloaded = (self.document).copies_to_hot_reload(&self.origins.updates, |held| {
+            self.origins.was_current(held, before, &self.scene_library)
+        });
+        self.update_automatically(reloaded);
     }
 
-    /// Brings the copy `scene` to `version`, the newer version of its origin, for every UiNode
-    /// running it (`Document::update_edits`), off the undo history: undo never steps through
-    /// each save of a file being edited. One that fails is reported once per version.
-    fn update_automatically(&mut self, scene: SceneId, version: NewVersion) {
-        let version_hash = version.origin.version_hash();
+    /// Brings each copy of `updates` to the version its origin there names, for every UiNode
+    /// running it, in one batch (`Document::update_edits`), off the undo history: undo never
+    /// steps through each save of a file being edited. A batch that fails is reported once per
+    /// version.
+    fn update_automatically(&mut self, updates: Vec<(SceneId, Origin)>) {
+        if updates.is_empty() {
+            return;
+        }
+        let names = (updates.iter())
+            .filter_map(|(scene, _)| Some(format!("'{}'", self.document.scene(*scene)?.name())))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let tried: Vec<(SceneId, u64)> = (updates.iter())
+            .map(|(scene, update)| (*scene, update.version_hash()))
+            .collect();
         let mut changes = ParticleChanges::default();
-        let applied = self
-            .document
-            .update_edits(scene, version, &self.scene_library)
+        let applied = (updates.iter())
+            .map(|(scene, update)| {
+                Ok((
+                    *scene,
+                    self.origins.new_version(update, &self.scene_library)?,
+                ))
+            })
+            .collect::<Result<Vec<_>>>()
+            .and_then(|versions| self.document.update_edits(versions, &self.scene_library))
             .and_then(|edits| {
                 for edit in &edits {
                     self.document.note_particle_change(edit, &mut changes);
                 }
                 self.document.apply_unrecorded(edits)
             });
-        let name = self
-            .document
-            .scene(scene)
-            .map_or_else(String::new, |scene| scene.name().to_owned());
         if let Err(error) = applied {
-            self.failed_automatic_updates.insert((scene, version_hash));
+            self.failed_automatic_updates.extend(tried);
             self.errors.report(
-                error.context(format!("could not take the newer version of '{name}'")),
+                error.context(format!("could not take the newer version of {names}")),
                 None,
             );
             return;
@@ -254,7 +263,7 @@ impl EditorState {
             }
             Err(error) => self.errors.report(
                 error.context(format!(
-                    "could not adapt the particle scenes to the newer version of '{name}'"
+                    "could not adapt the particle scenes to the newer version of {names}"
                 )),
                 None,
             ),

@@ -39,7 +39,7 @@ fn place_built_in(editor: &mut TestEditor, id: &str, pos: Pos2) -> NodeId {
         .unwrap();
     let in_scene = editor.shown_scene();
     let node = editor.node(AddNode {
-        placing: scene.entry_id().into(),
+        placing: scene.entry_id().unwrap().into(),
         place_at: PlaceAt::Free {
             scene: in_scene,
             top_left: pos,

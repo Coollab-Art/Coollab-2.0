@@ -33,9 +33,10 @@ impl Command for UpdateOnlyNode {
                 break;
             };
             done.insert(outdated);
-            let Some(version) = ctx.origins.updates.get(&outdated).cloned() else {
+            let Some(update) = ctx.origins.updates.get(&outdated) else {
                 continue;
             };
+            let version = ctx.origins.new_version(update, ctx.library)?;
             let edits =
                 (ctx.document).update_only_edits(self.node, outdated, version, ctx.library)?;
             for edit in edits {

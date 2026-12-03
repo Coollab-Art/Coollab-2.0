@@ -11,16 +11,17 @@ use compiler::ModulePath;
 use coollab_formats::{
     AuthoredSceneKind, EntryKind, GraphTemplate, ParticleSceneSettings, UiNodeKind,
 };
-use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary};
+use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary, VersionsBefore};
 use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
-use scene_format::{EntryMetadata, FileOnDisk};
+use scene_format::{EntryMetadata, FileOnDisk, read_sidecar_of};
 use serde::{Deserialize, Serialize};
 use slots::LibraryEntryId;
 use slots::{Conversion, Interface};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use table::AuthoredTable;
+use utils::Result;
 
 /// An entry as the project holds it; an authored scene's graph as the
 /// canvas shows it by default.
@@ -375,17 +376,21 @@ impl Origin {
             Origin::Library { .. } => None,
         }
     }
+
+    /// A library entry's, at its current version.
+    pub fn of_entry(entry: &LibraryEntry) -> Self {
+        Origin::Library {
+            entry: entry.id().clone(),
+            version_hash: entry.version_hash(),
+        }
+    }
 }
 
 impl NewVersion {
     /// What a library entry holds.
     pub fn of_entry(entry: &LibraryEntry) -> Self {
-        let origin = Origin::Library {
-            entry: entry.id().clone(),
-            version_hash: entry.version_hash(),
-        };
         Self {
-            origin,
+            origin: Origin::of_entry(entry),
             source: entry.source().clone(),
             metadata: entry.metadata().clone(),
             default_functions: default_functions_of(entry.interface()),
@@ -412,8 +417,13 @@ pub struct FileContent {
 impl FileContent {
     pub fn new(path: PathBuf, source: CopySource<FileOnDisk>, metadata: EntryMetadata) -> Self {
         // One whose declarations do not read places nothing: deriving it shows why.
-        let default_functions = source.default_functions().unwrap_or_default();
-        let imports = source.imported_modules().unwrap_or_default();
+        let (default_functions, imports) = match source.parsed() {
+            Ok(parsed) => (
+                parsed.default_functions().unwrap_or_default(),
+                parsed.imported_modules().unwrap_or_default(),
+            ),
+            Err(_) => (Vec::new(), Vec::new()),
+        };
         Self {
             path,
             source_hash: source.version_hash(),
@@ -424,12 +434,51 @@ impl FileContent {
         }
     }
 
+    /// What the file at `path` holds, `source`, and what it and its sidecar declare of it, its
+    /// code parsed once.
+    pub fn read(path: PathBuf, source: CopySource<FileOnDisk>) -> Result<Self> {
+        let (metadata, default_functions, imports) = {
+            let parsed = source.parsed()?;
+            let declaration = parsed
+                .declaration()?
+                .merged_with(read_sidecar_of(&path)?.as_ref());
+            // One whose declarations do not read places nothing: deriving it shows why.
+            (
+                declaration.metadata,
+                parsed.default_functions().unwrap_or_default(),
+                parsed.imported_modules().unwrap_or_default(),
+            )
+        };
+        Ok(Self {
+            path,
+            source_hash: source.version_hash(),
+            source,
+            metadata,
+            default_functions,
+            imports,
+        })
+    }
+
     /// Its origin, its imports resolving to `library`'s modules: an edit to one of them is a new
     /// version of it, as of a library entry importing it.
     pub fn origin_in(&self, library: &SceneLibrary) -> Origin {
+        self.origin_importing(library.version_hash_importing(self.source_hash, &self.imports))
+    }
+
+    /// Its origin just before the library batch that moved `before`'s versions
+    /// ([`VersionsBefore::version_hash_importing`]).
+    pub fn origin_before(&self, before: &VersionsBefore, library: &SceneLibrary) -> Origin {
+        self.origin_importing(before.version_hash_importing(
+            self.source_hash,
+            &self.imports,
+            library,
+        ))
+    }
+
+    fn origin_importing(&self, version_hash: u64) -> Origin {
         Origin::File {
             path: self.path.clone(),
-            version_hash: library.version_hash_importing(self.source_hash, &self.imports),
+            version_hash,
             source_hash: self.source_hash,
         }
     }
@@ -447,7 +496,7 @@ impl FileContent {
 }
 
 /// The library entries the inputs of `interface` place as their default functions.
-fn default_functions_of(interface: &Interface) -> Vec<LibraryEntryId> {
+pub(super) fn default_functions_of(interface: &Interface) -> Vec<LibraryEntryId> {
     (interface.inputs.iter())
         .filter_map(|input| input.default_function.clone())
         .collect()

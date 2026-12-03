@@ -6,7 +6,7 @@ mod watch;
 pub use watch::{StartWatchingLibraryFiles, keep_watching_library_files};
 
 use coollab_scenes::{CopySource, ImportIndex, LibraryModules, MODULES_FOLDER};
-use coollab_scenes::{LibraryFileChange, SceneLibrary, read_file_changes};
+use coollab_scenes::{LibraryFileChange, SceneLibrary, VersionsBefore, read_file_changes};
 use scene_format::{FileFormat, FileOnDisk, SIDECAR_EXTENSION};
 use slots::Package;
 use std::collections::BTreeMap;
@@ -123,32 +123,20 @@ pub fn read_library_file_changes(
     )
 }
 
-/// Why a batch of library file changes was read, which says what it is to the open project.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LibraryReloadCause {
-    /// The library's first scan, every file there: where it differs from the project's copies,
-    /// the update is offered, as it is for a project opened since.
-    InitialLoad,
-    /// Files edited while the editor runs: the copies at the version just before take it at
-    /// once, off the undo history - hot reload (`314-Library Hot Reload.md`).
-    LiveEdit,
-}
-
-/// `true` if the library changed: a file whose content it already has (a
-/// save that changed nothing) changes nothing.
+/// Applies `changes` to the library in one batch, and answers the versions it moved, as they
+/// were just before ([`SceneLibrary::apply`]): none when a file whose content the library
+/// already has (a save that changed nothing) is all it held.
 pub fn apply_library_file_changes(
     scene_library: &mut SceneLibrary,
     changes: Vec<LibraryFileChange>,
-) -> bool {
-    let revision_before = scene_library.revision();
+) -> VersionsBefore {
     // One batch: the versions are worked out once, not once per file. A
     // sidecar that does not parse is reported by the caller.
     scene_library.apply(
         changes
             .into_iter()
             .filter_map(LibraryFileChange::into_library_change),
-    );
-    scene_library.revision() != revision_before
+    )
 }
 
 #[cfg(test)]
@@ -358,7 +346,7 @@ void main() { gl_FragColor = vec4(1.0); }
                         // The graph placing it: any does.
                         scene: SceneId::from_raw(0),
                         nodes: vec![UiNode {
-                            instance_label: entry.id.clone(),
+                            instance_label: entry.to_string(),
                             id: NodeId::new(0, 0),
                             kind: UiNodeKind::Scene(PlacedScene::new(scene)),
                             update_rate: UpdateRate::EveryFrame,

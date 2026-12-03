@@ -65,10 +65,11 @@ impl LibraryFileChange {
 /// resolved through `modules` and the importers of a module found in `imports` - the library's
 /// ([`crate::SceneLibrary::modules`], [`crate::SceneLibrary::import_index`]). The modules changed
 /// are read first: the other entries' imports resolve through them. The entries importing one of
-/// them are read again with them, directly or through other modules
-/// ([`ImportIndex::importers_of`]), and only those: a Brick whose module changed, or one invalid
-/// until now for lacking it. A file that does not parse is an `Invalid` change: the library keeps
-/// its last good version, and the editor reports it.
+/// them that failed to load are read again with them, directly or through other modules
+/// ([`ImportIndex::invalid_importers_of`]): a Brick lacking a module, until it is added. The
+/// others' versions move with the module's, which the library works out. A file that does not
+/// parse is an `Invalid` change: the library keeps its last good version, and the editor reports
+/// it. The sidecars read are those of the files `events` names.
 pub fn read_file_changes(
     events: Vec<(PathBuf, foldwatch::Event)>,
     roots: &BTreeMap<Package, PathBuf>,
@@ -87,12 +88,15 @@ pub fn read_file_changes(
             None => true,
         })
         .collect();
+    // The files the watcher reported, apart from those read again with them.
+    let reported: BTreeSet<PathBuf> = events.iter().map(|(path, _)| path.clone()).collect();
     // The entries whose sidecar to read again, by their file.
     let mut with_sidecar_to_read: BTreeMap<PathBuf, EntryLocation> = BTreeMap::new();
-    // Each file's entry, its sidecar read again unless it is removed.
+    // Each file's entry, its sidecar read again when the watcher reported it, unless it is
+    // removed.
     let mut located = |(path, event): (PathBuf, foldwatch::Event)| {
         let (location, root) = location_of(&path, roots)?;
-        if event != foldwatch::Event::Removed {
+        if event != foldwatch::Event::Removed && reported.contains(&path) {
             with_sidecar_to_read.insert(path.clone(), location.clone());
         }
         Some((path, event, location, root))
@@ -102,13 +106,13 @@ pub fn read_file_changes(
         (events_with_readers(events, roots).into_iter())
             .partition(|(path, _)| Format::Module.recognizes(path));
     let module_events: Vec<_> = module_events.into_iter().filter_map(&mut located).collect();
-    // Read again the entries importing a changed module: their imports resolve through it. Found
-    // in `imports`, those from before the batch: a Brick whose new text imports a module changed
-    // in the same batch is read anyway, as its own event.
+    // Read again the entries importing a changed module that failed to load: it may make them
+    // load. Found in `imports`, those from before the batch: a Brick whose new text imports a
+    // module changed in the same batch is read anyway, as its own event.
     let changed_modules: Vec<ModulePath> = (module_events.iter())
         .filter_map(|(_, _, location, _)| location.module_path().ok())
         .collect();
-    for importer in imports.importers_of(&changed_modules) {
+    for importer in imports.invalid_importers_of(&changed_modules) {
         // A module is read without the modules it imports.
         if !importer.is_module()
             && let Some(root) = roots.get(&importer.package())
@@ -146,9 +150,15 @@ pub fn read_file_changes(
     }
     // After the entries, which keep the sidecar the library gave them.
     for (entry, location) in with_sidecar_to_read {
-        let sidecar = read_sidecar_of(&entry).map_err(|error| {
-            error.fix("fix the file - the node keeps its last good metadata until then")
-        });
+        let sidecar = read_sidecar_of(&entry)
+            .and_then(|sidecar| {
+                let declared_id = sidecar.as_ref().and_then(|sidecar| sidecar.id.as_ref());
+                LibraryEntry::derive_id(&location, declared_id)?;
+                Ok(sidecar)
+            })
+            .map_err(|error| {
+                error.fix("fix the file - the node keeps its last good metadata until then")
+            });
         changes.push(LibraryFileChange::Sidecar { location, sidecar });
     }
     changes
@@ -416,9 +426,9 @@ fn main(p: vec2f) -> vec4f { return vec4f(p.x); }
     }
 
     /// Bricks and the modules they import, read in one batch whichever comes first on disk: the
-    /// modules are read first. Editing a module, of another library than the Bricks', reads again
-    /// the Bricks importing it, directly or through another module, giving them new versions,
-    /// and no other.
+    /// modules are read first. Editing a module, of another library than the Bricks', gives the
+    /// Bricks importing it, directly or through another module, new versions, reading none of
+    /// them again: they loaded already.
     #[test]
     fn a_brick_loads_with_the_module_it_imports_and_follows_its_edits() {
         let shades = r"import coollab::colors::base;
@@ -456,11 +466,38 @@ fn shade(x: f32) -> vec4f { return base() * x; }";
         };
         assert_eq!(
             read.into_keys().collect::<BTreeSet<_>>(),
-            BTreeSet::from([colors, importers[0].clone(), importers[1].clone()])
+            BTreeSet::from([colors])
         );
         for (id, before) in importers.iter().zip(versions) {
             assert_ne!(version(&libraries, id), before, "{id}");
         }
+    }
+
+    /// A module is named by its path: its sidecar declaring an id is refused.
+    #[test]
+    fn a_module_s_sidecar_declaring_an_id_is_refused() {
+        let (libraries, _) =
+            Libraries::new(&[("colors.wgsl", "fn base() -> f32 { return 1.0; }")], &[]);
+        let sidecar = libraries
+            .shipped
+            .path()
+            .join("Modules")
+            .join("colors.wgsl.clbmeta");
+        std::fs::write(&sidecar, "{ id: 'Colors' }").unwrap();
+        let library = &libraries.scene_library;
+        let changes = read_file_changes(
+            vec![(sidecar, foldwatch::Event::Added)],
+            &libraries.roots,
+            library.modules(),
+            library.import_index(),
+        );
+        assert!(matches!(
+            changes.as_slice(),
+            [LibraryFileChange::Sidecar {
+                sidecar: Err(_),
+                ..
+            }]
+        ));
     }
 
     /// A Brick refused for lacking the module it imports is read again once the module is added,

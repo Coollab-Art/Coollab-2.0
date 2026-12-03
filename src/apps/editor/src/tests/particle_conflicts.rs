@@ -6,7 +6,7 @@
 //! and `enabled` recompiling it, what keeps its particles and what seeds
 //! them again, and its hints.
 
-use super::open_nodes_menu;
+use super::{forget_library_files, open_nodes_menu};
 use crate::command::commands::graph::{
     AddNode, Connect, Delete, MoveNodes, Paste, SetEnabled, SetFilter, SetLabel, SetPinValue,
 };
@@ -21,7 +21,6 @@ use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
 use crate::placeable::DanglingWire;
 use crate::placeable::PlaceAt;
-use crate::scene_library::LibraryReloadCause;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::particles::Dimension;
@@ -435,7 +434,6 @@ fn a_rule_file_update_introducing_a_conflict_resolves_it() {
             warnings,
         }],
         None,
-        LibraryReloadCause::LiveEdit,
     );
     editor.settle();
     assert!(drives_position(&editor, spray));
@@ -468,15 +466,15 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
     };
     let notices = editor.notices().len();
 
-    // Found when the project opens: offered, not taken.
+    // Found when the project opens, the entry new to the library: offered, not taken.
     let (entry, warnings) = rule_entry("sphere.clbparticlerule", SPRAY);
+    forget_library_files(&mut editor, [entry.location().clone()]);
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
             entry: Box::new(entry),
             warnings,
         }],
         None,
-        LibraryReloadCause::InitialLoad,
     );
     editor.settle();
     let UiNodeKind::Rule(rule) = editor.document().node(sphere).unwrap().payload.kind() else {
@@ -929,7 +927,6 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
             warnings,
         }],
         None,
-        LibraryReloadCause::LiveEdit,
     );
     editor.settle();
     assert_ne!(runs_after(&mut editor, 2), running, "the Init rule edited");

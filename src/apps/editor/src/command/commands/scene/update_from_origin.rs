@@ -20,7 +20,7 @@ pub struct UpdateFromOrigin {
 
 impl Command for UpdateFromOrigin {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        super::update_from_origin(ctx, self.scene)?;
+        super::update_from_origin(ctx, [self.scene])?;
         Ok(CommandOutput::Nothing.into())
     }
 
