@@ -24,7 +24,7 @@ pub fn short_label(conversion: &Conversion, fit_domain: Option<&Domain>) -> Opti
     if let Some(reading) = &conversion.wire_reading {
         parts.push(reading_label(reading));
     }
-    if let Some(fit) = conversion.domain {
+    if let Some(fit) = conversion.domain_fit {
         parts.push(match fit {
             DomainFit::Remap(range) => match fit_domain.and_then(Domain::range) {
                 Some(onto) => format!("{} -> {}", range_label(range), range_label(onto)),

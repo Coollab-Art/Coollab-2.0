@@ -360,8 +360,8 @@ mod tests {
         Part, Produces, RadianceToColor, SlotId,
     };
     use slots::{
-        Accepts, Encoding, RadianceUnit, ResolvedConversion, ResolvedReading, SlotType, ValueType,
-        WireReading,
+        Accepts, Encoding, RadianceUnit, ResolvedConversion, ResolvedValueConversion, SlotType,
+        ValueType, WireReading,
     };
 
     /// An image arriving in an encoding its reader accepts goes straight in;
@@ -726,7 +726,7 @@ mod tests {
             panic!("only the wire converts: {conversions:?}");
         };
         assert_eq!(wire.losses.radiance, Some(RadianceToColor::Clamp));
-        assert_eq!(wire.reading, ResolvedReading::default());
+        assert_eq!(wire.value_conversion, ResolvedValueConversion::default());
     }
 
     /// A callee's output declared the same as an input is what that input

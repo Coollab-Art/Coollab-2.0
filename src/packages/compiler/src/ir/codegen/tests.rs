@@ -1752,7 +1752,7 @@ fn a_subtype_connects_and_is_converted_explicitly() {
         })
         .expect("the integer is widened by an explicit op");
     assert_eq!(
-        widened.conversion.reading.value_type_step,
+        widened.conversion.value.value_type_step,
         Some(slots::ValueTypeStep::Subtype)
     );
     assert_eq!(widened.to, DataType::NUMBER);

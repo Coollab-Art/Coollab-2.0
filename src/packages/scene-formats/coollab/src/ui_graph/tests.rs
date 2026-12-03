@@ -1227,7 +1227,7 @@ mod scenes_of_numbers {
         };
         let widened = conversion_into(&previewed, "takes number");
         assert_eq!(
-            widened.conversion.reading.value_type_step,
+            widened.conversion.value.value_type_step,
             Some(ValueTypeStep::Subtype)
         );
         assert_eq!(widened.to, DataType::NUMBER);
@@ -1255,20 +1255,20 @@ mod scenes_of_numbers {
     fn a_wire_s_choice_is_the_conversion_inserted() {
         let clamped = conversion_into(&number_into_level(None), "takes level");
         assert_eq!(
-            clamped.conversion.reading.value_type_step,
+            clamped.conversion.value.value_type_step,
             Some(ValueTypeStep::Narrowed)
         );
         assert!(matches!(
-            clamped.conversion.reading.fit,
+            clamped.conversion.value.domain_fit,
             Some(ResolvedDomainFit::Clamp { .. })
         ));
         let wrap = Conversion {
-            domain: Some(DomainFit::Wrap),
+            domain_fit: Some(DomainFit::Wrap),
             ..Conversion::default()
         };
         let wrapped = conversion_into(&number_into_level(Some(wrap)), "takes level");
         assert!(matches!(
-            wrapped.conversion.reading.fit,
+            wrapped.conversion.value.domain_fit,
             Some(ResolvedDomainFit::Wrap { .. })
         ));
     }
@@ -1287,7 +1287,7 @@ mod scenes_of_numbers {
         assert_eq!(warnings.len(), 1);
         let clamped = conversion_into(&previewed, "takes level");
         assert!(matches!(
-            clamped.conversion.reading.fit,
+            clamped.conversion.value.domain_fit,
             Some(ResolvedDomainFit::Clamp { .. })
         ));
     }

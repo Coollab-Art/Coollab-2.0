@@ -56,13 +56,13 @@ impl OpConvert {
             Some(removal) => without_alpha(value, removal)?,
             None => value.clone(),
         };
-        let reading = self.conversion.reading;
-        let converted = match &reading.value_type_step {
+        let value_conversion = self.conversion.value;
+        let converted = match &value_conversion.value_type_step {
             Some(step) => converted_by_step(&without_alpha, step, to_value_type)?,
             None => without_alpha,
         };
-        let fitted = match reading.fit {
-            Some(fit) => converted.fitted(fit).with_internal_context(|| {
+        let fitted = match value_conversion.domain_fit {
+            Some(domain_fit) => converted.fitted(domain_fit).with_internal_context(|| {
                 format!(
                     "a {:?} value has no domain to fit into",
                     converted.value_type()
@@ -536,8 +536,8 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 mod tests {
     use super::*;
     use slots::{
-        Backdrop, Domain, DomainFit, ResolvedDomainFit, ResolvedReading, Tempo, TruthThreshold,
-        ValueRange,
+        Backdrop, Domain, DomainFit, ResolvedDomainFit, ResolvedValueConversion, Tempo,
+        TruthThreshold, ValueRange,
     };
     use strum::IntoEnumIterator;
 
@@ -549,9 +549,9 @@ mod tests {
             to,
             conversion: ResolvedConversion {
                 alpha: None,
-                reading: ResolvedReading {
+                value: ResolvedValueConversion {
                     value_type_step,
-                    fit: None,
+                    domain_fit: None,
                 },
             },
         }
@@ -713,7 +713,7 @@ mod tests {
     #[test]
     fn a_number_narrowed_into_a_normalized_is_one() {
         let mut narrowed = op(DataType::NORMALIZED, Some(ValueTypeStep::Narrowed));
-        narrowed.conversion.reading.fit = Some(
+        narrowed.conversion.value.domain_fit = Some(
             ResolvedDomainFit::new(DomainFit::Clamp, &Domain::UNIT, ValueType::Normalized).unwrap(),
         );
         assert_eq!(
@@ -918,7 +918,7 @@ mod tests {
             WireReading::ColorToNumber(ColorToNumber::Luminance),
         );
         luminance.conversion.alpha = Some(AlphaRemoval::CompositeOver(Backdrop::BLACK));
-        luminance.conversion.reading.fit = Some(ResolvedDomainFit::Clamp {
+        luminance.conversion.value.domain_fit = Some(ResolvedDomainFit::Clamp {
             min: 0.0.into(),
             max: 1.0.into(),
         });

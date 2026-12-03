@@ -726,7 +726,7 @@ mod tests {
             Some(half)
         );
         let clamp = Conversion {
-            domain: Some(DomainFit::Clamp),
+            domain_fit: Some(DomainFit::Clamp),
             ..Conversion::default()
         };
         assert_eq!(
@@ -737,7 +737,7 @@ mod tests {
         assert_eq!(
             allowed(plug(from(&number, None), to(&number, Some(&cycle))))
                 .default_choice()
-                .domain,
+                .domain_fit,
             Some(DomainFit::Wrap),
             "a wire into a cycle wraps unless its author chooses otherwise"
         );

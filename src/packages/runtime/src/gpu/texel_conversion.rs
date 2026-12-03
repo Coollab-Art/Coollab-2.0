@@ -4,7 +4,7 @@ use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
     ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, NormalizedToNumber,
     REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit,
-    ResolvedDomainFit, ResolvedReading, Rounding, ValueType, ValueTypeStep, WireReading,
+    ResolvedDomainFit, ResolvedValueConversion, Rounding, ValueType, ValueTypeStep, WireReading,
 };
 use utils::Clamped;
 use utils::{Result, internal_error, unsupported_error};
@@ -166,7 +166,8 @@ impl TexelConversion {
 }
 
 /// How a filtered texel is read, in linear straight light, before it is
-/// encoded: a wire's resolved reading (`slots::ResolvedReading`), per pixel.
+/// encoded: a wire's resolved value conversion (`slots::ResolvedValueConversion`),
+/// per pixel.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelReading {
     pub value_type_step: Option<PixelValueTypeStep>,
@@ -202,13 +203,13 @@ const READING_FLAGS: [&str; 10] = [
 impl TexelReading {
     /// What an image encoded as `from` is read as, per pixel. Errs on a
     /// ValueType step no image is converted by.
-    pub fn new(reading: &ResolvedReading, from: &Encoding) -> Result<Self> {
+    pub fn new(value_conversion: &ResolvedValueConversion, from: &Encoding) -> Result<Self> {
         Ok(Self {
-            value_type_step: match &reading.value_type_step {
+            value_type_step: match &value_conversion.value_type_step {
                 Some(step) => pixel_value_type_step(step, from)?,
                 None => None,
             },
-            fit: reading.fit,
+            fit: value_conversion.domain_fit,
         })
     }
 
@@ -1039,14 +1040,14 @@ mod tests {
     /// losses do.
     #[test]
     fn radiance_shown_as_a_color_is_no_reading() {
-        let reading = ResolvedReading {
+        let value_conversion = ResolvedValueConversion {
             value_type_step: Some(ValueTypeStep::Reading(WireReading::RadianceToColor(
                 RadianceToColor::Tonemap,
             ))),
-            fit: None,
+            domain_fit: None,
         };
         let radiance = light(RadianceUnit::Relative, AlphaEncoding::Straight);
-        assert!(TexelReading::new(&reading, &radiance).is_err());
+        assert!(TexelReading::new(&value_conversion, &radiance).is_err());
     }
 
     const OVER_BLACK: ColorLosses = ColorLosses {

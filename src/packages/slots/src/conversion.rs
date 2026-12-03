@@ -21,7 +21,7 @@ pub struct Conversion {
     pub alpha: Option<AlphaRemoval>,
     /// Present when what arrives can leave the target's domain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub domain: Option<DomainFit>,
+    pub domain_fit: Option<DomainFit>,
 }
 
 /// A value of one ValueType read as another, the way a wire chooses: one
@@ -223,20 +223,20 @@ pub struct Affine {
     pub offset: FloatBits<f64>,
 }
 
-/// A conversion as an op applies it: each part resolved, its fit against
-/// the target's domain.
+/// A conversion as an op applies it: each part resolved, its domain fit
+/// against the target's domain.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct ResolvedConversion {
     pub alpha: Option<AlphaRemoval>,
-    pub reading: ResolvedReading,
+    pub value: ResolvedValueConversion,
 }
 
-/// What a resolved conversion does to each value once its alpha is gone: an
-/// image's conversion applies it per pixel.
+/// What a resolved conversion does to each value once its alpha is gone, its
+/// ValueType step then its domain fit: an image's conversion applies it per pixel.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct ResolvedReading {
+pub struct ResolvedValueConversion {
     pub value_type_step: Option<ValueTypeStep>,
-    pub fit: Option<ResolvedDomainFit>,
+    pub domain_fit: Option<ResolvedDomainFit>,
 }
 
 /// A domain fit resolved against the domain it fits into, its numbers worked out
@@ -342,7 +342,7 @@ impl Offer {
                 | None => None,
             },
             alpha: None,
-            domain: self.fit_into.as_ref().map(DomainFit::default_for),
+            domain_fit: self.fit_into.as_ref().map(DomainFit::default_for),
         }
     }
 
@@ -379,7 +379,7 @@ impl Offer {
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
         };
-        let fit_offered = match (&self.fit_into, choice.domain) {
+        let fit_offered = match (&self.fit_into, choice.domain_fit) {
             (Some(domain), Some(fit)) => fit.suits(domain),
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
@@ -407,7 +407,7 @@ impl Offer {
             }
             (offered, _) => offered,
         };
-        let fit = match (choice.domain, &self.fit_into, self.target) {
+        let domain_fit = match (choice.domain_fit, &self.fit_into, self.target) {
             (Some(fit), Some(domain), Some((value_type, _))) => {
                 Some(ResolvedDomainFit::new(fit, domain, value_type)?)
             }
@@ -418,9 +418,9 @@ impl Offer {
             alpha: self
                 .alpha_removal
                 .map(|removal| choice.alpha.unwrap_or(removal)),
-            reading: ResolvedReading {
+            value: ResolvedValueConversion {
                 value_type_step,
-                fit,
+                domain_fit,
             },
         })
     }
@@ -443,7 +443,7 @@ impl Offer {
             }
             Some(_) => false,
         };
-        value_type_step_is_implicit && alpha_is_implicit && choice.domain.is_none()
+        value_type_step_is_implicit && alpha_is_implicit && choice.domain_fit.is_none()
     }
 }
 
@@ -464,9 +464,9 @@ impl ResolvedConversion {
     pub fn of_value_type_step(step: ValueTypeStep) -> Self {
         Self {
             alpha: None,
-            reading: ResolvedReading {
+            value: ResolvedValueConversion {
                 value_type_step: Some(step),
-                fit: None,
+                domain_fit: None,
             },
         }
     }
@@ -478,7 +478,7 @@ impl ResolvedConversion {
 
     /// How it shows `Radiance` as a `Color`, if it does.
     pub fn radiance_to_color(&self) -> Option<RadianceToColor> {
-        match self.reading.value_type_step {
+        match self.value.value_type_step {
             Some(ValueTypeStep::Reading(WireReading::RadianceToColor(radiance_to_color))) => {
                 Some(radiance_to_color)
             }
@@ -860,7 +860,7 @@ mod tests {
             )
         };
         let wrap = Conversion {
-            domain: Some(DomainFit::Wrap),
+            domain_fit: Some(DomainFit::Wrap),
             ..Conversion::default()
         };
         assert_eq!(
@@ -908,7 +908,7 @@ mod tests {
                 Tempo::DEFAULT,
             ))),
             alpha: Some(AlphaRemoval::Drop),
-            domain: Some(DomainFit::Remap(ValueRange::new(2., 5.))),
+            domain_fit: Some(DomainFit::Remap(ValueRange::new(2., 5.))),
         };
         let json = serde_json::to_string(&conversion).unwrap();
         assert_eq!(
@@ -916,9 +916,9 @@ mod tests {
             conversion
         );
         assert_eq!(
-            serde_json::from_str::<Conversion>(r#"{"domain":{"Remap":{"min":2.0,"max":5.0}}}"#)
+            serde_json::from_str::<Conversion>(r#"{"domain_fit":{"Remap":{"min":2.0,"max":5.0}}}"#)
                 .unwrap()
-                .domain,
+                .domain_fit,
             Some(DomainFit::Remap(ValueRange::new(2., 5.))),
             "a range is two plain numbers"
         );

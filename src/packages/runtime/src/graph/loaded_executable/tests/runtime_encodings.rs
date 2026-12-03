@@ -12,7 +12,7 @@ use crate::operations::{
 };
 use slots::{
     AlphaEncoding, ColorLosses, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
-    ResolvedReading, SlotType, ValueType,
+    ResolvedValueConversion, SlotType, ValueType,
 };
 
 fn image_encoding_type() -> DataType {
@@ -204,7 +204,7 @@ fn a_clamp_known_only_at_runtime_warns_at_runtime() {
             target: InputPin::new(target),
             also_accepted: Vec::new(),
             losses: ColorLosses::default(),
-            reading: ResolvedReading::default(),
+            value_conversion: ResolvedValueConversion::default(),
             fitted: None,
             runtime_clamp_warning: Some(clamped_reading()),
         })

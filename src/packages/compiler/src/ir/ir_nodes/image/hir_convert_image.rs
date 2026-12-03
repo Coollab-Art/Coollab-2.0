@@ -4,8 +4,8 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_
 use runtime::operations::prelude::*;
 use slots::Accepts;
 use slots::{
-    ColorLosses, Encoding, LeafType, MemberPath, Produces, ResolvedConversion, ResolvedReading,
-    SlotType, ValueTypeStep, WireReading,
+    ColorLosses, Encoding, LeafType, MemberPath, Produces, ResolvedConversion,
+    ResolvedValueConversion, SlotType, ValueTypeStep, WireReading,
 };
 
 /// `image` in the `target` encoding, passed through when it already is: what
@@ -31,7 +31,7 @@ pub struct HirConvertImage {
     /// luminance): only where the user graph asks one, read with the image's
     /// own encoding at runtime. Never `Radiance` shown as a `Color`, which
     /// is one of its `losses`.
-    pub reading: ResolvedReading,
+    pub value_conversion: ResolvedValueConversion,
     /// What its image is: what it received, or, through a wire's
     /// conversion, what the input it feeds reads. Only the encoding is
     /// converted at runtime; the type is the IR's.
@@ -74,19 +74,21 @@ impl HirConvertImage {
     /// it an image of `output_type` (`convert_image_with`).
     pub(crate) fn with_conversion(conversion: ResolvedConversion, output_type: LeafType) -> Self {
         let radiance = conversion.radiance_to_color();
-        let reading = match conversion.reading.value_type_step {
-            Some(ValueTypeStep::Reading(WireReading::RadianceToColor(_))) => ResolvedReading {
-                value_type_step: None,
-                ..conversion.reading
-            },
-            _ => conversion.reading,
+        let value_conversion = match conversion.value.value_type_step {
+            Some(ValueTypeStep::Reading(WireReading::RadianceToColor(_))) => {
+                ResolvedValueConversion {
+                    value_type_step: None,
+                    ..conversion.value
+                }
+            }
+            _ => conversion.value,
         };
         Self {
             losses: ColorLosses {
                 alpha: conversion.alpha.unwrap_or_default(),
                 radiance,
             },
-            reading,
+            value_conversion,
             output_type,
             ..Self::default()
         }
@@ -99,7 +101,7 @@ impl Default for HirConvertImage {
             label: None,
             also_accepted: Vec::new(),
             losses: ColorLosses::default(),
-            reading: ResolvedReading::default(),
+            value_conversion: ResolvedValueConversion::default(),
             output_type: LeafType::RADIANCE_IMAGE,
             runtime_clamp_warning: None,
             fitted: None,

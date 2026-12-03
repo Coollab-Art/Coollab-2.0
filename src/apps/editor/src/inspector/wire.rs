@@ -70,7 +70,7 @@ pub(super) fn show_wire(
         if let Some(input_removal) = offer.alpha_removal() {
             alpha_editor(ui, &mut edited.alpha, input_removal, &mut released);
         }
-        if let (Some(fit), Some(domain)) = (&mut edited.domain, offer.fit_domain()) {
+        if let (Some(fit), Some(domain)) = (&mut edited.domain_fit, offer.fit_domain()) {
             domain_editor(ui, fit, domain, &mut released);
         }
     });

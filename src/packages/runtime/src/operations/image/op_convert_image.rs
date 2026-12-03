@@ -1,14 +1,14 @@
 use crate::operations::gpu::encoding_from_pin;
 use crate::prelude::*;
 use crate::{Converted, NodeId, attached_to_ui_node};
-use slots::{ColorLosses, ResolvedReading};
+use slots::{ColorLosses, ResolvedValueConversion};
 use utils::{Error, user_error};
 
 /// `image` in the `target` encoding and, `fitted`, at its size, placed and
 /// filtered as it says: itself when it already is both
 /// (`ImageData::converted_to`, `ImageData::resampled`), what `target` can't
 /// hold lost as `losses` says. A wire's conversion is applied per pixel in
-/// the same blit: its alpha step is `losses`', then `reading`, read with the
+/// the same blit: its alpha step is `losses`', then `value_conversion`, read with the
 /// image's own encoding (`ImageData::read_as`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpConvertImage {
@@ -18,7 +18,7 @@ pub struct OpConvertImage {
     /// accepts. Only when not `fitted`, and reading nothing at runtime.
     pub also_accepted: Vec<Encoding>,
     pub losses: ColorLosses,
-    pub reading: ResolvedReading,
+    pub value_conversion: ResolvedValueConversion,
     #[input_pins]
     pub fitted: Option<FitTo>,
     /// Who to warn when it clamps a `Color` past 1 into `target`: only for an
@@ -84,7 +84,7 @@ impl Execute for OpConvertImage {
             Some(fitted) => Some((ctx.resolve(&fitted.target_size)?.0, fitted.behaviour)),
             None => None,
         };
-        let reading = TexelReading::new(&self.reading, image.encoding())?;
+        let reading = TexelReading::new(&self.value_conversion, image.encoding())?;
         let passes_through = reading == TexelReading::default()
             && fitted.is_none()
             && (self.also_accepted.iter()).any(|accepted| image.encoding().holds_as(accepted));

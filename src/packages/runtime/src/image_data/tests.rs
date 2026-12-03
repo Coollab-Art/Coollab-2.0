@@ -522,12 +522,12 @@ fn read_as_rgba8(
     conversion: &slots::ResolvedConversion,
 ) -> Vec<[u8; 4]> {
     let radiance = conversion.radiance_to_color();
-    let reading = match radiance {
-        Some(_) => slots::ResolvedReading::default(),
-        None => conversion.reading,
+    let value_conversion = match radiance {
+        Some(_) => slots::ResolvedValueConversion::default(),
+        None => conversion.value,
     };
     in_frame(runtime, store, pull, |ctx| {
-        let reading = TexelReading::new(&reading, image.encoding()).unwrap();
+        let reading = TexelReading::new(&value_conversion, image.encoding()).unwrap();
         let read = image
             .read_as(
                 target,
@@ -583,11 +583,11 @@ fn an_hdr_image_is_tonemapped_per_pixel() {
     assert_eq!(clamped[0], [255, 255, 255, 255]);
 }
 
-/// A reading gives on a pixel what it gives on a value: the CPU and the GPU
+/// A value conversion gives on a pixel what it gives on a value: the CPU and the GPU
 /// apply the same numbers (`slots::ResolvedDomainFit`, `slots::Affine`), each read in
 /// linear light.
 #[test]
-fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
+fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
     use crate::operations::OpConvert;
     use crate::operations::input_pin::UntypedInputPin;
     use slots::prelude::{
@@ -595,10 +595,10 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
     };
     use slots::{
         Bound, ColorToNumber, Domain, DomainFit, NormalizedToNumber, RadianceToColor,
-        ResolvedConversion, ResolvedDomainFit, ResolvedReading, Rounding, ValueRange, ValueType,
-        ValueTypeStep, WireReading,
+        ResolvedConversion, ResolvedDomainFit, ResolvedValueConversion, Rounding, ValueRange,
+        ValueType, ValueTypeStep, WireReading,
     };
-    let fit = |fit, domain: Domain, value_type| {
+    let domain_fit = |fit, domain: Domain, value_type| {
         Some(ResolvedDomainFit::new(fit, &domain, value_type).unwrap())
     };
     let half_open = Domain::new(Bound::inclusive(0.2), Bound::exclusive(0.6)).unwrap();
@@ -609,51 +609,51 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             linear.map(|channel| ColorSpace::Srgb.channel_from_linear(channel));
         ColorValue::new(red, green, blue, 1.)
     };
-    // Each pixel, the value it stands for, the value's target and the reading.
-    let cases: Vec<([f32; 3], Value, DataType, ResolvedReading)> = vec![
+    // Each pixel, the value it stands for, the value's target and the value conversion.
+    let cases: Vec<([f32; 3], Value, DataType, ResolvedValueConversion)> = vec![
         (
             [0.9; 3],
             Value::Number(NumberValue(0.9)),
             DataType::NUMBER,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: None,
-                fit: fit(DomainFit::Clamp, middle, ValueType::Number),
+                domain_fit: domain_fit(DomainFit::Clamp, middle, ValueType::Number),
             },
         ),
         (
             [0.9; 3],
             Value::Number(NumberValue(0.9)),
             DataType::NUMBER,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: None,
-                fit: fit(DomainFit::Clamp, half_open, ValueType::Number),
+                domain_fit: domain_fit(DomainFit::Clamp, half_open, ValueType::Number),
             },
         ),
         (
             [0.7; 3],
             Value::Number(NumberValue(0.7)),
             DataType::NUMBER,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: None,
-                fit: fit(DomainFit::Wrap, half_open, ValueType::Number),
+                domain_fit: domain_fit(DomainFit::Wrap, half_open, ValueType::Number),
             },
         ),
         (
             [-0.3; 3],
             Value::Number(NumberValue(-0.3)),
             DataType::NUMBER,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: None,
-                fit: fit(DomainFit::Wrap, half_open, ValueType::Number),
+                domain_fit: domain_fit(DomainFit::Wrap, half_open, ValueType::Number),
             },
         ),
         (
             [1.5; 3],
             Value::Number(NumberValue(1.5)),
             DataType::NUMBER,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: None,
-                fit: fit(
+                domain_fit: domain_fit(
                     DomainFit::Remap(ValueRange::new(0., 2.)),
                     half_open,
                     ValueType::Number,
@@ -664,9 +664,9 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [1.; 3],
             Value::Integer(IntegerValue(1)),
             DataType::INTEGER,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: None,
-                fit: fit(
+                domain_fit: domain_fit(
                     DomainFit::Wrap,
                     Domain::inclusive(0., 1.).unwrap(),
                     ValueType::Integer,
@@ -677,74 +677,74 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [0.7; 3],
             Value::Number(NumberValue(0.7)),
             DataType::INTEGER,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: reading(WireReading::NumberToInteger(Rounding::Floor)),
-                fit: None,
+                domain_fit: None,
             },
         ),
         (
             [0.3; 3],
             Value::Number(NumberValue(0.3)),
             DataType::INTEGER,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: reading(WireReading::NumberToInteger(Rounding::Ceil)),
-                fit: None,
+                domain_fit: None,
             },
         ),
         (
             [0.25; 3],
             Value::Normalized(NormalizedValue(0.25)),
             DataType::NUMBER,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: reading(WireReading::NormalizedToNumber(
                     NormalizedToNumber::Remap(ValueRange::new(0.2, 0.8)),
                 )),
-                fit: None,
+                domain_fit: None,
             },
         ),
         (
             [0.2, 0.5, 0.9],
             Value::Color(srgb([0.2, 0.5, 0.9])),
             DataType::NUMBER,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: reading(WireReading::ColorToNumber(ColorToNumber::Luminance)),
-                fit: None,
+                domain_fit: None,
             },
         ),
         (
             [0.2, 0.5, 0.9],
             Value::Color(srgb([0.2, 0.5, 0.9])),
             DataType::NUMBER,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: reading(WireReading::ColorToNumber(ColorToNumber::Average)),
-                fit: None,
+                domain_fit: None,
             },
         ),
         (
             [2., 0.5, 0.1],
             Value::Radiance(RadianceValue::new(2., 0.5, 0.1, 1.)),
             DataType::COLOR,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: reading(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
-                fit: None,
+                domain_fit: None,
             },
         ),
         (
             [1.5, 0.5, -0.2],
             Value::Radiance(RadianceValue::new(1.5, 0.5, -0.2, 1.)),
             DataType::COLOR,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: reading(WireReading::RadianceToColor(RadianceToColor::Clamp)),
-                fit: None,
+                domain_fit: None,
             },
         ),
         (
             [0.6, 0.2, 0.05],
             Value::Radiance(RadianceValue::new(0.6, 0.2, 0.05, 1.)),
             DataType::NUMBER,
-            ResolvedReading {
+            ResolvedValueConversion {
                 value_type_step: reading(WireReading::ColorToNumber(ColorToNumber::Luminance)),
-                fit: None,
+                domain_fit: None,
             },
         ),
     ];
@@ -775,9 +775,9 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
                 ))),
                 encoding,
             );
-            let subtype = ResolvedReading {
+            let subtype = ResolvedValueConversion {
                 value_type_step: Some(ValueTypeStep::Subtype),
-                fit: None,
+                domain_fit: None,
             };
             (image, value, to, subtype)
         });
@@ -787,9 +787,9 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
         .map(|linear| {
             let encoded = srgb(linear);
             let image = float_pixel([encoded.r, encoded.g, encoded.b, 1.], ColorValue::ENCODING);
-            let subtype = ResolvedReading {
+            let subtype = ResolvedValueConversion {
                 value_type_step: Some(ValueTypeStep::Subtype),
-                fit: None,
+                domain_fit: None,
             };
             (image, Value::Color(encoded), DataType::RADIANCE, subtype)
         });
@@ -803,7 +803,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             to,
             conversion: ResolvedConversion {
                 alpha: None,
-                reading: bound,
+                value: bound,
             },
         };
         let on_value = match op.converted(&value).unwrap() {

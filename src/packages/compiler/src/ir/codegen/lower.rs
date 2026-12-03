@@ -302,7 +302,7 @@ impl Lower for ConvertNode {
         verify_value_type_step(
             &self.input.pin_type().into_data_type()?,
             &self.to,
-            self.conversion.reading.value_type_step.as_ref(),
+            self.conversion.value.value_type_step.as_ref(),
         )?;
         let operation = OpConvert {
             input: codegen.lower_untyped_pin(&self.input)?,
@@ -637,7 +637,7 @@ impl Lower for HirConvertImage {
             target: codegen.lower_pin(&self.target)?,
             also_accepted: self.also_accepted.clone(),
             losses: self.losses,
-            reading: self.reading,
+            value_conversion: self.value_conversion,
             fitted,
             runtime_clamp_warning: self.runtime_clamp_warning.clone(),
         };
