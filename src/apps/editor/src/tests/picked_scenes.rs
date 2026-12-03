@@ -14,9 +14,9 @@ use crate::document::{NodeId, SceneId, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use coollab_formats::built_in_scenes;
-use coollab_scenes::LibraryEntryId;
 use egui::Pos2;
 use runtime::Data;
+use slots::LibraryEntryId;
 use slots::prelude::{NumberValue, Value};
 use utils::ErrorKind;
 
@@ -26,7 +26,7 @@ fn built_in(id: &str) -> LibraryEntryId {
         .iter()
         .find(|scene| scene.id == id)
         .unwrap();
-    LibraryEntryId::built_in(scene)
+    scene.entry_id()
 }
 
 /// Places Call on each row, built in, and answers it; with `wired`, after a

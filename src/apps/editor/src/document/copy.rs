@@ -11,10 +11,10 @@ use super::{
     Asset, AssetFile, AssetId, Dependencies, Document, Edit, NewVersion, NodeId, Origin,
     PortableScene, SceneId, new_scene_id,
 };
-use coollab_scenes::{CopySource, LibraryEntry, LibraryEntryId, SceneLibrary};
+use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary};
 use scene_format::FileOnDisk;
+use slots::LibraryEntryId;
 use std::collections::{BTreeMap, BTreeSet};
-use std::convert::Infallible;
 use utils::{OptionExt, Result};
 
 /// The assets one update holds its files in, and the edits that brings,
@@ -239,9 +239,8 @@ impl Document {
 
     /// The copies the default functions and the imports of `version` resolve to: for each, the
     /// library entry placing it chooses - a default by its id ([`SceneLibrary::find`]), a module
-    /// by its path - copied into the project
-    /// ([`Self::copy_of_entry`]). One the library has no entry for is left out, for the compile
-    /// to name. See `309-Default Functions.md`.
+    /// by its path - copied into the project ([`Self::copy_of_entry`]). One the library has no
+    /// entry for is left out, for the compile to name. See `309-Default Functions.md`.
     fn dependencies_of(
         &self,
         version: &NewVersion,
@@ -408,28 +407,33 @@ impl Document {
         Ok(edits)
     }
 
-    /// Whether `version`, a newer version of the copy `scene`'s origin, holds other text or file
-    /// bytes than the copy: `false` when only the versions of the library modules it imports
-    /// differ.
+    /// Whether `version`, a newer version of the copy `scene`'s user file, holds other text or
+    /// file bytes than the copy: `false` when only the versions of the library modules it imports
+    /// differ, and for a scene that is no copy of a file.
     pub fn is_own_source_changed(&self, scene: SceneId, version: &NewVersion) -> bool {
-        let Some(source) = self.scenes.get(&scene).and_then(|copy| copy.copy_source()) else {
-            return true;
+        let held = self.scenes.get(&scene).and_then(|copy| copy.origin());
+        let (
+            Some(Origin::File {
+                source_hash: held, ..
+            }),
+            Origin::File {
+                source_hash: new, ..
+            },
+        ) = (held, &version.origin)
+        else {
+            return false;
         };
-        let Ok(own) = source.try_map_files(|_, asset| {
-            Ok::<_, Infallible>(self.assets.get(asset).and_then(|asset| asset.content_hash))
-        });
-        let Ok(new) =
-            (version.source).try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
-        own != new
+        held != new
     }
 
-    /// The copies a change of the library hot reloads, each with its new version: those whose
-    /// entry has another version now, and which ran nothing outdated just before the change -
-    /// their own origin and every copy they depend on, transitively, at the version
-    /// `versions_before` gives its entry. A copy kept on an older version of itself or of a
-    /// dependency ("Update only this one") is left to the update offered on it
-    /// (`314-Library Hot Reload.md`).
-    pub fn hot_reloads(
+    /// The copies a change of the library hot reloads, each with its new version, each after the
+    /// copies it depends on: a dependent's update then shares the copy just updated rather than
+    /// copying its entry again. Those whose entry has another version now, and which ran nothing
+    /// outdated just before the change - their own origin and every copy they depend on,
+    /// transitively, at the version `versions_before` gives its entry. A copy kept on an older
+    /// version of itself or of a dependency ("Update only this one") is left to the update
+    /// offered on it (`314-Library Hot Reload.md`).
+    pub fn copies_to_hot_reload(
         &self,
         library: &SceneLibrary,
         versions_before: &BTreeMap<LibraryEntryId, u64>,
@@ -441,10 +445,39 @@ impl Document {
                     == Some(&origin.version_hash())
             })
         };
-        (self.copies_and_tables())
+        let mut reloaded: BTreeMap<SceneId, NewVersion> = (self.copies_and_tables())
             .filter(|(id, _)| (self.with_dependencies([*id]).into_iter()).all(was_current))
             .filter_map(|(id, _)| Some((id, self.library_update(id, library)?)))
-            .collect()
+            .collect();
+        let mut ordered = Vec::new();
+        let mut visited = BTreeSet::new();
+        let ids: Vec<SceneId> = reloaded.keys().copied().collect();
+        for id in ids {
+            self.push_dependencies_first(id, &mut reloaded, &mut visited, &mut ordered);
+        }
+        ordered
+    }
+
+    /// Moves `id` from `reloaded` to `ordered`, after the copies it depends on, transitively;
+    /// `visited` ends a cycle of imports.
+    fn push_dependencies_first(
+        &self,
+        id: SceneId,
+        reloaded: &mut BTreeMap<SceneId, NewVersion>,
+        visited: &mut BTreeSet<SceneId>,
+        ordered: &mut Vec<(SceneId, NewVersion)>,
+    ) {
+        if !visited.insert(id) {
+            return;
+        }
+        if let Some(dependencies) = self.dependencies(id) {
+            for dependency in dependencies.ids() {
+                self.push_dependencies_first(dependency, reloaded, visited, ordered);
+            }
+        }
+        if let Some(version) = reloaded.remove(&id) {
+            ordered.push((id, version));
+        }
     }
 
     /// The split of the copy `outdated` from what runs it: the copy of `version`, its newer

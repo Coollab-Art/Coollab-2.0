@@ -13,7 +13,7 @@ use crate::project::{
     files_to_bring_in, files_to_watch, gather,
 };
 use crate::watching::keep_watching;
-use coollab_scenes::LibraryEntryId;
+use slots::LibraryEntryId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -201,12 +201,11 @@ impl EditorState {
     }
 
     /// Hot reloads the copies of the library's entries the project held at their version just
-    /// before the library's latest change (`Document::hot_reloads`): a library change made while
-    /// the project is open is the user acting.
+    /// before the library's latest change (`Document::copies_to_hot_reload`): a library change
+    /// made while the project is open is the user acting.
     pub(super) fn hot_reload(&mut self, versions_before: &BTreeMap<LibraryEntryId, u64>) {
-        for (scene, version) in self
-            .document
-            .hot_reloads(&self.scene_library, versions_before)
+        for (scene, version) in
+            (self.document).copies_to_hot_reload(&self.scene_library, versions_before)
         {
             self.update_automatically(scene, version);
         }
@@ -215,10 +214,6 @@ impl EditorState {
     /// Brings the copy `scene` to `version`, the newer version of its origin, for every UiNode
     /// running it (`Document::update_edits`), off the undo history: undo never steps through
     /// each save of a file being edited. One that fails is reported once per version.
-    /// A rule changed is the most recent change: what conflicts with its
-    /// UiNodes is turned off too, and a filter they no longer take - their
-    /// rule become a spawner - cleared, and the user told - the project then
-    /// saved as modified, at its opening too.
     fn update_automatically(&mut self, scene: SceneId, version: NewVersion) {
         let version_hash = version.origin.version_hash();
         let mut changes = ParticleChanges::default();
@@ -244,7 +239,11 @@ impl EditorState {
             return;
         }
         // Landed: what fails from here is settling what it leaves the
-        // particle scenes, as a command's edits end.
+        // particle scenes, as a command's edits end. A rule changed is the
+        // most recent change: what conflicts with its UiNodes is turned off
+        // too, and a filter they no longer take - their rule become a
+        // spawner - cleared, and the user told - the project then saved as
+        // modified, at its opening too.
         let settled = (self.document)
             .settle_particle_changes(&changes, |document, edits| document.apply_unrecorded(edits));
         match settled {

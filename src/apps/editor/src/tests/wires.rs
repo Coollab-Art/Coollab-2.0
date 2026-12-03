@@ -15,7 +15,6 @@ use crate::document::{NodeId, WirePlug, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use coollab_formats::{GRAPH_UI_NODE_PIN, built_in_scenes};
-use coollab_scenes::LibraryEntryId;
 use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
@@ -40,7 +39,7 @@ fn place_built_in(editor: &mut TestEditor, id: &str, pos: Pos2) -> NodeId {
         .unwrap();
     let in_scene = editor.shown_scene();
     let node = editor.node(AddNode {
-        placing: LibraryEntryId::built_in(scene).into(),
+        placing: scene.entry_id().into(),
         place_at: PlaceAt::Free {
             scene: in_scene,
             top_left: pos,

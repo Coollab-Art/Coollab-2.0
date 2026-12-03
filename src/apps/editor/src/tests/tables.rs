@@ -14,7 +14,7 @@ use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use ::table::{AuthoredTable, ColumnAlpha, CsvCells};
 use coollab_formats::built_in_scenes;
-use coollab_scenes::{CopySource, LibraryEntryId, SceneCopySource};
+use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
 use runtime::Data;
 use slots::prelude::{BoolValue, IntegerValue, TextValue, Value};
@@ -611,7 +611,7 @@ fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> No
         .find(|scene| scene.id == id)
         .unwrap();
     let placed = editor.node(AddNode {
-        placing: LibraryEntryId::built_in(scene).into(),
+        placing: scene.entry_id().into(),
         place_at: PlaceAt::Free {
             scene: editor.shown_scene(),
             top_left: pos,

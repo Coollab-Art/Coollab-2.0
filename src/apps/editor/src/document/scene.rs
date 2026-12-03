@@ -11,14 +11,14 @@ use compiler::ModulePath;
 use coollab_formats::{
     AuthoredSceneKind, EntryKind, GraphTemplate, ParticleSceneSettings, UiNodeKind,
 };
-use coollab_scenes::{CopySource, LibraryEntry, LibraryEntryId, SceneLibrary};
+use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary};
 use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::{EntryMetadata, FileOnDisk};
 use serde::{Deserialize, Serialize};
+use slots::LibraryEntryId;
 use slots::{Conversion, Interface};
 use std::collections::{BTreeMap, BTreeSet};
-use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use table::AuthoredTable;
 
@@ -168,6 +168,11 @@ pub enum Origin {
         #[serde(with = "utils::hash_as_string")]
         #[schemars(with = "String")]
         version_hash: u64,
+        /// `CopySource::version_hash` alone: what tells an edit of the file's own text or bytes
+        /// from a change of a module it imports (`Document::is_own_source_changed`).
+        #[serde(with = "utils::hash_as_string")]
+        #[schemars(with = "String")]
+        source_hash: u64,
     },
 }
 
@@ -339,10 +344,7 @@ impl GraphSource {
 impl PortableScene {
     /// The same scene, each asset named through `rename`.
     pub fn with_assets_renamed(mut self, rename: impl Fn(AssetId) -> AssetId) -> Self {
-        let Ok(source) = self
-            .source
-            .try_map_files(|_, asset| Ok::<_, Infallible>(rename(*asset)));
-        self.source = source;
+        self.source = self.source.map_files(|_, asset| rename(*asset));
         self
     }
 }
@@ -400,7 +402,8 @@ pub struct FileContent {
     path: PathBuf,
     source: CopySource<FileOnDisk>,
     metadata: EntryMetadata,
-    /// `CopySource::version_hash`, worked out once: a module edit changes the version, not it.
+    /// `CopySource::version_hash`, worked out once: a module edit changes the version, not it
+    /// (`Origin::File::source_hash`).
     source_hash: u64,
     default_functions: Vec<LibraryEntryId>,
     imports: Vec<ModulePath>,
@@ -409,7 +412,7 @@ pub struct FileContent {
 impl FileContent {
     pub fn new(path: PathBuf, source: CopySource<FileOnDisk>, metadata: EntryMetadata) -> Self {
         // One whose declarations do not read places nothing: deriving it shows why.
-        let default_functions = entries_named(&source.default_functions().unwrap_or_default());
+        let default_functions = source.default_functions().unwrap_or_default();
         let imports = source.imported_modules().unwrap_or_default();
         Self {
             path,
@@ -427,6 +430,7 @@ impl FileContent {
         Origin::File {
             path: self.path.clone(),
             version_hash: library.version_hash_importing(self.source_hash, &self.imports),
+            source_hash: self.source_hash,
         }
     }
 
@@ -444,16 +448,7 @@ impl FileContent {
 
 /// The library entries the inputs of `interface` place as their default functions.
 fn default_functions_of(interface: &Interface) -> Vec<LibraryEntryId> {
-    let references: Vec<String> = (interface.inputs.iter())
+    (interface.inputs.iter())
         .filter_map(|input| input.default_function.clone())
-        .collect();
-    entries_named(&references)
-}
-
-/// The library entries `references` name. One naming no package of a library is left out, as
-/// one the library lacks: the compile of the scene placing it names it.
-fn entries_named(references: &[String]) -> Vec<LibraryEntryId> {
-    (references.iter())
-        .filter_map(|reference| reference.parse().ok())
         .collect()
 }

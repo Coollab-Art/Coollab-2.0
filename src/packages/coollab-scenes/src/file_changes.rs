@@ -3,11 +3,11 @@
 //! half of a reload, which needs only a snapshot of the library and so runs off its thread.
 
 use crate::{
-    CopySource, EntryLocation, Format, ImportIndex, Library, LibraryChange, LibraryEntry,
-    LibraryModules,
+    CopySource, EntryLocation, Format, ImportIndex, LibraryChange, LibraryEntry, LibraryModules,
 };
 use compiler::{ModulePath, SharedModuleResolver};
-use scene_format::{EntryMetadata, FileOnDisk, ReadBy, entry_of_sidecar, read_sidecar_of};
+use scene_format::{EntryDeclaration, FileOnDisk, ReadBy, entry_of_sidecar, read_sidecar_of};
+use slots::Package;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -38,7 +38,7 @@ pub enum LibraryFileChange {
     /// with a status of its own.
     Sidecar {
         location: EntryLocation,
-        sidecar: Result<Option<EntryMetadata>>,
+        sidecar: Result<Option<EntryDeclaration>>,
     },
 }
 
@@ -71,7 +71,7 @@ impl LibraryFileChange {
 /// its last good version, and the editor reports it.
 pub fn read_file_changes(
     events: Vec<(PathBuf, foldwatch::Event)>,
-    roots: &BTreeMap<Library, PathBuf>,
+    roots: &BTreeMap<Package, PathBuf>,
     modules: &Arc<LibraryModules>,
     imports: &ImportIndex,
 ) -> Vec<LibraryFileChange> {
@@ -109,15 +109,16 @@ pub fn read_file_changes(
         .filter_map(|(_, _, location, _)| location.module_path().ok())
         .collect();
     for importer in imports.importers_of(&changed_modules) {
-        if let Some(root) = roots.get(&importer.library())
+        // A module is read without the modules it imports.
+        if !importer.is_module()
+            && let Some(root) = roots.get(&importer.package())
             && let Ok(path) = importer.path_in(root)
-            // A module is read without the modules it imports.
-            && !Format::Module.recognizes(&path)
         {
             (other_events.entry(path)).or_insert(foldwatch::Event::Changed);
         }
     }
-    // Copied only when a module changes: the library holds the snapshot too.
+    // Copied only when a module changes: the library holds the snapshot too. Every module read
+    // is in it, as in the library's (`SceneLibrary::module_entry`).
     let mut modules = Arc::clone(modules);
     for (path, event, location, root) in module_events {
         let change = read_change(&path, event, location, root, &SharedModuleResolver::none());
@@ -186,7 +187,7 @@ fn read_change(
 /// whichever folder holds it, as the user's may sit inside ours.
 fn location_of<'a>(
     path: &Path,
-    roots: &'a BTreeMap<Library, PathBuf>,
+    roots: &'a BTreeMap<Package, PathBuf>,
 ) -> Option<(EntryLocation, &'a PathBuf)> {
     roots
         .iter()
@@ -203,7 +204,7 @@ fn location_of<'a>(
 /// since an IMPORTED path may climb out of the scene's folder.
 fn events_with_readers(
     events: Vec<(PathBuf, foldwatch::Event)>,
-    roots: &BTreeMap<Library, PathBuf>,
+    roots: &BTreeMap<Package, PathBuf>,
 ) -> BTreeMap<PathBuf, foldwatch::Event> {
     let mut library_events = BTreeMap::new();
     // The libraries a file read by any file of a format changed in, with
@@ -323,7 +324,7 @@ fn main(p: vec2f) -> vec4f { return vec4f(p.x); }
     struct Libraries {
         shipped: tempfile::TempDir,
         user: tempfile::TempDir,
-        roots: BTreeMap<Library, PathBuf>,
+        roots: BTreeMap<Package, PathBuf>,
         scene_library: SceneLibrary,
     }
 
@@ -338,8 +339,8 @@ fn main(p: vec2f) -> vec4f { return vec4f(p.x); }
             let user = tempfile::tempdir().unwrap();
             utils::create_folder(&shipped.path().join("Modules")).unwrap();
             let roots = BTreeMap::from([
-                (Library::Shipped, shipped.path().to_owned()),
-                (Library::User, user.path().to_owned()),
+                (Package::Coollab, shipped.path().to_owned()),
+                (Package::User, user.path().to_owned()),
             ]);
             let scene_library = SceneLibrary::new(shipped.path())
                 .unwrap()
@@ -409,7 +410,7 @@ fn main(p: vec2f) -> vec4f { return vec4f(p.x); }
 
     fn user_brick(name: &str) -> EntryLocation {
         EntryLocation::File {
-            library: Library::User,
+            package: Package::User,
             path: name.to_owned(),
         }
     }
@@ -450,7 +451,7 @@ fn shade(x: f32) -> vec4f { return base() * x; }";
             libraries.write_module("colors.wgsl", "fn base() -> vec4f { return vec4f(0.5); }");
         let read = libraries.read_and_apply(vec![edited]);
         let colors = EntryLocation::File {
-            library: Library::Shipped,
+            package: Package::Coollab,
             path: "Modules/colors.wgsl".to_owned(),
         };
         assert_eq!(
@@ -489,7 +490,7 @@ fn shade(x: f32) -> vec4f { return base() * x; }";
         for name in ["a.fs", "a.vs", "b.fs"] {
             std::fs::write(folder.join(name), GENERATOR).unwrap();
         }
-        let roots = BTreeMap::from([(Library::Shipped, root.path().to_owned())]);
+        let roots = BTreeMap::from([(Package::Coollab, root.path().to_owned())]);
         let reloaded = |changed: &str| -> Vec<PathBuf> {
             let events = vec![(folder.join(changed), foldwatch::Event::Changed)];
             events_with_readers(events, &roots).into_keys().collect()

@@ -13,16 +13,17 @@
 //! compiling it is the compiler's, through `compiler::compile_unit` like
 //! every unit. See `214-Scene Formats.md`,
 //! `224-Scenes as Called Functions.md` and `308-Called and Inlined Scenes.md`.
-//! Every entry also has its metadata ([`EntryMetadata`]): what its file declares, merged with the `.clbmeta`
-//! sidecar beside it (`288-Entry Metadata.md`).
+//! Every entry also has its declaration ([`EntryDeclaration`]): what its file declares, merged
+//! with the `.clbmeta` sidecar beside it - the id and name a library knows it by, and its
+//! [`EntryMetadata`], which a project keeps (`288-Entry Metadata.md`).
 
 mod compilable;
 mod metadata;
 
 pub use compilable::{Scene, SceneHashes, Scenes};
 pub use metadata::{
-    EntryMetadata, SIDECAR_EXTENSION, entry_of_sidecar, metadata_of_file, read_sidecar_of,
-    sidecar_path_of, split_entry_reference, verify_entry_id,
+    EntryDeclaration, EntryMetadata, SIDECAR_EXTENSION, declaration_of_file, entry_of_sidecar,
+    read_sidecar_of, sidecar_path_of, verify_entry_id,
 };
 /// Defined in `runtime`, whose value store keys by it.
 pub use runtime::SceneId;
@@ -130,9 +131,9 @@ pub trait FileFormat: Sized + Clone + std::hash::Hash + Eq + Serialize + Deseria
     /// hashed.
     fn read(path: &Path) -> Result<Self>;
 
-    /// What the file itself says of its entry: an ISF's `CATEGORIES`, a
+    /// What the file itself declares of its entry: an ISF's `CATEGORIES`, a
     /// rule's doc. A sidecar adds to it ([`read_sidecar_of`]).
-    fn declared_metadata(&self) -> Result<EntryMetadata>;
+    fn declaration(&self) -> Result<EntryDeclaration>;
 }
 
 /// Whether the extension of `path`, lowercased, is one of `extensions`.

@@ -3,7 +3,7 @@
 //! syntax (`compiler::imported_modules`).
 
 use compiler::{ModulePath, imported_modules};
-use scene_format::{EntryMetadata, FileFormat, ReadBy};
+use scene_format::{EntryDeclaration, FileFormat, ReadBy};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
@@ -50,7 +50,7 @@ impl FileFormat for ModuleText {
     }
 
     /// None: a module is listed in no menu.
-    fn declared_metadata(&self) -> Result<EntryMetadata> {
-        Ok(EntryMetadata::default())
+    fn declaration(&self) -> Result<EntryDeclaration> {
+        Ok(EntryDeclaration::default())
     }
 }

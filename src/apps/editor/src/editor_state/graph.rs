@@ -14,14 +14,14 @@ use crate::document::{NodeId, SceneId, TranslatedParticleScene, table_id};
 use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::{GraphPng, PNG_ENCODING};
-use crate::scene_library::{LibraryBatch, apply_library_file_changes};
+use crate::scene_library::{LibraryReloadCause, apply_library_file_changes};
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
     shows_only_with_its_particle_scene,
 };
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
-use coollab_scenes::{ImportIndex, LibraryEntryId, LibraryFileChange, LibraryModules};
+use coollab_scenes::{ImportIndex, LibraryFileChange, LibraryModules};
 use runtime::DeviceLost;
 use runtime::debug_options::FAULT_CALL;
 use runtime::{
@@ -29,6 +29,7 @@ use runtime::{
     SetOutcome, Simulation, ValueKey, ValueStore, WriteOrigin, roles_only,
 };
 use scene_format::Scenes;
+use slots::LibraryEntryId;
 use slots::prelude::{
     DateValue, EventValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value,
 };
@@ -582,7 +583,8 @@ impl EditorState {
         };
         let clock = clock.next();
         // A frame every frame: what is loading shows what stands in for it.
-        // TODO(Profiling) Capture the next export too, a Gpu-lane task of its own (`236-GPU Captures.md`).
+        // TODO(Profiling) Capture the next export too, a Gpu-lane task of its own
+        // (`236-GPU Captures.md`).
         let frame_capture = self.preview_captures.before_frame(runtime);
         // TODO(Profiling) Off in Perform mode, once it exists: nothing may hitch there.
         let profiler = self.preview_profile.profiler_mut();
@@ -673,25 +675,46 @@ impl EditorState {
 
     /// Applies the library files read and parsed since the last time, added,
     /// changed or removed on disk, and records whether the folder could be
-    /// watched as the `LibraryFolder` status; a `batch` of changes hot reloads
-    /// the project's copies of the entries they change. What
+    /// watched as the `LibraryFolder` status; changes `cause`d by a live edit
+    /// hot reload the project's copies of the entries they change. What
     /// `StartWatchingLibraryFiles` and `ReloadLibraryFiles` do on the Main
     /// lane, once the slow part is done.
     pub fn apply_library_reload(
         &mut self,
         changes: Vec<LibraryFileChange>,
         watch_failure: Option<Error>,
-        batch: LibraryBatch,
+        cause: LibraryReloadCause,
     ) {
         self.errors
             .set_status_from(StatusKey::LibraryFolder, watch_failure.map_or(Ok(()), Err));
         if changes.is_empty() {
             return;
         }
-        // A file that loads with warnings keeps them as its status, as one
-        // that does not load keeps its error; a sidecar has a status of its
-        // own.
-        for change in &changes {
+        self.set_library_file_statuses(&changes);
+        // The project runs its own copies: a library file it copied shows an
+        // update on the UiNodes using it, which the user accepts or not - unless
+        // it changed while the project was open.
+        match cause {
+            LibraryReloadCause::InitialLoad => {
+                apply_library_file_changes(&mut self.scene_library, changes);
+                self.set_library_ids_status();
+            }
+            LibraryReloadCause::LiveEdit => {
+                let versions_before: BTreeMap<LibraryEntryId, u64> =
+                    (self.scene_library.listed_entries())
+                        .map(|entry| (entry.id().clone(), entry.version_hash()))
+                        .collect();
+                apply_library_file_changes(&mut self.scene_library, changes);
+                self.set_library_ids_status();
+                self.hot_reload(&versions_before);
+            }
+        }
+    }
+
+    /// The status each of `changes` leaves its file: a file that loads with warnings keeps them,
+    /// as one that does not load keeps its error; a sidecar has a status of its own.
+    fn set_library_file_statuses(&mut self, changes: &[LibraryFileChange]) {
+        for change in changes {
             let (key, problem) = match change {
                 LibraryFileChange::Upsert { entry, warnings } => (
                     StatusKey::LibraryFile(entry.location().clone()),
@@ -722,18 +745,11 @@ impl EditorState {
                 None => self.errors.clear_status(&key),
             }
         }
-        // The project runs its own copies: a library file it copied shows an
-        // update on the UiNodes using it, which the user accepts or not - unless
-        // it changed while the project was open.
-        let versions_before: BTreeMap<LibraryEntryId, u64> = match batch {
-            LibraryBatch::Load => BTreeMap::new(),
-            LibraryBatch::Change => (self.scene_library.entries())
-                .map(|entry| (entry.id().clone(), entry.version_hash()))
-                .collect(),
-        };
-        apply_library_file_changes(&mut self.scene_library, changes);
+    }
+
+    /// The `LibraryIds` status: the ids two library entries share.
+    fn set_library_ids_status(&mut self) {
         (self.errors).set_status_from(StatusKey::LibraryIds, self.scene_library.verify_ids());
-        self.hot_reload(&versions_before);
     }
 
     /// What a reload reads the library's entries against: a snapshot of its

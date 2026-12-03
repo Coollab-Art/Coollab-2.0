@@ -13,15 +13,15 @@
 //! angle's `unit`), and in its `attributes`, the encoding it reads and writes each such role in -
 //! `{id: "color", space: "LinearSrgb", alpha: "Straight"}`, `{id: "rotation", unit: "Radians"}`,
 //! which its system converts from and into the role's storage around each call
-//! (`compiler::particles::role_encoding_in_rule`). Either is required: an undeclared one is refused, naming
-//! it.
+//! (`compiler::particles::role_encoding_in_rule`). Either is required: an undeclared one is
+//! refused, naming it.
 
-use crate::declared_code::{DeclaredCode, DeclaresMetadata, read_declared_code};
+use crate::declared_code::{DeclaredCode, DeclaresEntry, read_declared_code};
 use compiler::particles::{
     DeclaredAttribute, Dimension, Need, ParticleRuleSource, PerDimension, ReflectedRule,
     reflect_rule,
 };
-use scene_format::{EntryMetadata, FileFormat, ReadBy, SceneId};
+use scene_format::{EntryDeclaration, FileFormat, ReadBy, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
 use slots::{
@@ -53,9 +53,9 @@ impl RuleId {
 
 #[derive(Clone, Debug)]
 pub struct ParticleRuleFile {
-    /// Its json5 block's `categories` and `keywords`, its ```md block the
-    /// description: what it does, for whoever places it.
-    pub metadata: EntryMetadata,
+    /// What its json5 block declares of it, its ```md block the description: what it does, for
+    /// whoever places it.
+    pub declaration: EntryDeclaration,
     pub source: ParticleRuleSource,
 }
 
@@ -124,14 +124,14 @@ impl FileFormat for ParticleRuleText {
         })
     }
 
-    fn declared_metadata(&self) -> Result<EntryMetadata> {
-        Ok(read_particle_rule(&self.text)?.metadata)
+    fn declaration(&self) -> Result<EntryDeclaration> {
+        Ok(read_particle_rule(&self.text)?.declaration)
     }
 }
 
 pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
     let code = read_declared_code::<RuleDeclaration>(text)?;
-    let metadata = code.metadata()?;
+    let entry_declaration = code.entry_declaration()?;
     let DeclaredCode {
         declaration, wgsl, ..
     } = code;
@@ -140,7 +140,7 @@ pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
         three: inputs_in(&declaration.inputs, Dimension::Three).context("in the json5 block")?,
     };
     Ok(ParticleRuleFile {
-        metadata,
+        declaration: entry_declaration,
         source: ParticleRuleSource {
             wgsl,
             inputs,
@@ -257,10 +257,10 @@ fn value_type_in_dimension(family: &str, dimension: Dimension) -> Result<Option<
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuleDeclaration {
-    /// Its [`EntryMetadata::id`].
+    /// Its [`EntryDeclaration::id`].
     #[serde(default)]
     id: Option<String>,
-    /// Its [`EntryMetadata::name`].
+    /// Its [`EntryDeclaration::name`].
     #[serde(default)]
     name: Option<String>,
     /// Its [`EntryMetadata::categories`].
@@ -298,7 +298,7 @@ struct RuleDeclaration {
     iterations: Option<NonZeroU32>,
 }
 
-impl DeclaresMetadata for RuleDeclaration {
+impl DeclaresEntry for RuleDeclaration {
     fn id(&self) -> Option<&str> {
         self.id.as_deref()
     }
@@ -352,10 +352,11 @@ fn force(p: ForceIn) -> ForceOut {
     #[test]
     fn a_rule_file_reads_into_a_reflectable_source() {
         let file = read_particle_rule(WANDER).unwrap();
-        assert!(file.metadata.categories.iter().eq(["Motion"]));
-        assert!(file.metadata.keywords.iter().eq(["drift"]));
+        assert!(file.declaration.metadata.categories.iter().eq(["Motion"]));
+        assert!(file.declaration.metadata.keywords.iter().eq(["drift"]));
         assert!(
-            file.metadata
+            file.declaration
+                .metadata
                 .description
                 .unwrap()
                 .contains("turns over time")

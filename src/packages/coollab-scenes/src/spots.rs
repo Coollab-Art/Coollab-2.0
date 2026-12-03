@@ -473,9 +473,9 @@ fn box_of_role(role: ElementRole) -> Option<ParticleBox> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EntryLocation, Library, LibraryEntry};
+    use crate::{EntryLocation, LibraryEntry};
     use coollab_formats::{ParticleRuleText, built_in_scenes, intrinsic_ui_node_entry};
-    use slots::LeafType;
+    use slots::{LeafType, Package};
     use std::path::Path;
 
     fn particle_boxes_of(text: &str) -> Vec<ParticleBox> {
@@ -514,7 +514,7 @@ mod tests {
         let isf = r#"/*{ "CATEGORIES": ["Blur", "Glow"], "INPUTS": [] }*/
 void main() { gl_FragColor = vec4(1.0); }"#;
         let location = EntryLocation::File {
-            library: Library::Shipped,
+            package: Package::Coollab,
             path: "soft.fs".to_owned(),
         };
         let (entry, _) = LibraryEntry::read_isf_beside(Path::new("nodes"), &location, isf).unwrap();

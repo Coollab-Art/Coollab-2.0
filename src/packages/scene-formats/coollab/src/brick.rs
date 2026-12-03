@@ -4,32 +4,30 @@
 //!
 //! The json5 block declares its `inputs` (`slots::DeclaredInput`s: a function input may name the
 //! function an unwired one places by its package and its id, `default: "coollab::Disk"`), its
-//! optional
-//! main `parameter` (`{id: "p", type: "Position2D"}`: the point its outputs are computed at),
-//! every one of its `outputs`, and its `id`, `name`, `categories` and `keywords`. An output is declared since
-//! WGSL cannot say its ValueType (an `f32`: a `SignedDistance` or a `Number`?) nor its encoding
-//! (a colour's `space` and `alpha`, an angle's `unit`, as `slots::DeclaredEncoding` reads them),
-//! in the shape an input is: `outputs: [{id: "main", type: {value_type: "SignedDistance"}}]`, without
-//! the `parameters` the main parameter gives it. Its id names the WGSL function computing it
+//! optional main `parameter` (`{id: "p", type: "Position2D"}`: the point its outputs are
+//! computed at), every one of its `outputs`, and its `id`, `name`, `categories` and `keywords`.
+//! An output is declared since WGSL cannot say its ValueType (an `f32`: a `SignedDistance` or a
+//! `Number`?) nor its encoding (a colour's `space` and `alpha`, an angle's `unit`, as
+//! `slots::DeclaredEncoding` reads them), in the shape an input is:
+//! `outputs: [{id: "main", type: {value_type: "SignedDistance"}}]`, without the `parameters` the
+//! main parameter gives it. Its id names the WGSL function computing it
 //! (`main` by convention, never reserved), which takes the main parameter if there is one and
 //! returns the output: `fn main(p: vec2f) -> f32`, of type `Position2D -> SignedDistance`;
 //! without a parameter, `fn main() -> vec4f`, a single `Color`. Every other function is the
 //! file's own helper. Its code reads an input by calling it by its id: `radius()`, `shape(p)`.
 
-use crate::declared_code::{DeclaredCode, DeclaresMetadata, read_declared_code};
+use crate::declared_code::{DeclaredCode, DeclaresEntry, read_declared_code};
 use crate::default_function::type_default_function;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, ValueFunctionType};
 use compiler::pin::{InputPin, InputPinGroup};
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver, imported_modules};
-use scene_format::{
-    EntryMetadata, FileFormat, Linkage, Loaded, ReadBy, SceneFormat, split_entry_reference,
-};
+use scene_format::{EntryDeclaration, FileFormat, Linkage, Loaded, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::{
     AlphaEncoding, AngleUnit, Carrier, DeclaredEncoding, DeclaredInput, DeclaredSpace, Form,
-    InputSlot, Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters,
-    Produces, SlotId, declared_input_slots,
+    InputSlot, Interface, LeafType, LibraryEntryId, OutputSlot, OutputSlotContract, Parameter,
+    Parameters, Produces, SlotId, declared_input_slots,
 };
 use std::path::Path;
 use tasks::TaskContext;
@@ -45,7 +43,7 @@ pub struct BrickText {
 /// A Brick file read: what it declares, and its code, verified by [`read_brick`] only.
 #[derive(Debug, Clone)]
 pub struct Brick {
-    pub metadata: EntryMetadata,
+    pub declaration: EntryDeclaration,
     /// A function input's `default_function` is the one it declares, else its type's
     /// ([`type_default_function`]).
     pub inputs: Vec<InputSlot>,
@@ -97,8 +95,8 @@ impl FileFormat for BrickText {
     }
 
     /// Read from its json5 and md blocks alone: no naga parse, no import resolved.
-    fn declared_metadata(&self) -> Result<EntryMetadata> {
-        read_declared_code::<BrickDeclaration>(&self.text)?.metadata()
+    fn declaration(&self) -> Result<EntryDeclaration> {
+        read_declared_code::<BrickDeclaration>(&self.text)?.entry_declaration()
     }
 }
 
@@ -109,10 +107,10 @@ impl BrickText {
         imported_modules(&code.wgsl).context("in the wgsl block")
     }
 
-    /// The entries its inputs place as their default functions, each named with its package
+    /// The entries its inputs place as their default functions
     /// (`slots::InputSlot::default_function`), read from its json5 block alone: no naga parse, no
     /// import resolved.
-    pub fn default_functions(&self) -> Result<Vec<String>> {
+    pub fn default_functions(&self) -> Result<Vec<LibraryEntryId>> {
         let code = read_declared_code::<BrickDeclaration>(&self.text)?;
         let (declared, default_functions) =
             declared_inputs(&code.declaration.inputs).context("in the json5 block")?;
@@ -228,7 +226,7 @@ pub fn read_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
 /// [`read_brick`], its code left for the compile composing it to verify: parses no WGSL.
 fn read_unverified_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
     let code = read_declared_code::<BrickDeclaration>(text)?;
-    let metadata = code.metadata()?;
+    let entry_declaration = code.entry_declaration()?;
     let DeclaredCode {
         declaration, wgsl, ..
     } = code;
@@ -283,7 +281,7 @@ fn read_unverified_brick(text: &str, modules: &SharedModuleResolver) -> Result<B
     }
     output_slot.label = output.label.clone();
     let brick = Brick {
-        metadata,
+        declaration: entry_declaration,
         inputs,
         output: output_slot,
         function,
@@ -296,7 +294,7 @@ fn read_unverified_brick(text: &str, modules: &SharedModuleResolver) -> Result<B
 /// `default_functions` it declares, else its type's.
 fn input_slots(
     declared: &[DeclaredInput],
-    default_functions: Vec<Option<String>>,
+    default_functions: Vec<Option<LibraryEntryId>>,
 ) -> Result<Vec<InputSlot>> {
     let slots = declared_input_slots(declared).context("in the json5 block")?;
     let inputs = (slots.into_iter())
@@ -306,22 +304,20 @@ fn input_slots(
             if let Some(leaf) = slot.contract.leaf_mut() {
                 leaf.carrier = Carrier::Code;
             }
-            slot.default_function = declared.or_else(|| {
-                let leaf = slot.contract.leaf()?;
-                Some(type_default_function(&leaf.slot_type)?.to_owned())
-            });
+            slot.default_function =
+                declared.or_else(|| type_default_function(&slot.contract.leaf()?.slot_type));
             slot
         })
         .collect();
     Ok(inputs)
 }
 
-/// The inputs `declared` declares, each with the entry its default function is, named with its
-/// package, which a function input declares as its `default`. Its errors name the input, not its line, as a
-/// particle rule's do.
+/// The inputs `declared` declares, each with the entry its default function is, which a function
+/// input declares as its `default`, named with its package. Its errors name the input, not its
+/// line, as a particle rule's do.
 fn declared_inputs(
     declared: &[serde_json::Value],
-) -> Result<(Vec<DeclaredInput>, Vec<Option<String>>)> {
+) -> Result<(Vec<DeclaredInput>, Vec<Option<LibraryEntryId>>)> {
     let mut inputs = Vec::new();
     let mut default_functions = Vec::new();
     for (index, input) in declared.iter().enumerate() {
@@ -333,12 +329,11 @@ fn declared_inputs(
         let is_function = input.pointer("/type/parameters").is_some();
         let default_function = match input.as_object_mut() {
             Some(declaration) if is_function => match declaration.remove("default") {
-                Some(serde_json::Value::String(reference)) => {
-                    split_entry_reference(&reference)
+                Some(serde_json::Value::String(reference)) => Some(
+                    (reference.parse::<LibraryEntryId>())
                         .context("its default names no entry")
-                        .with_context(named)?;
-                    Some(reference)
-                }
+                        .with_context(named)?,
+                ),
                 Some(_) => {
                     return Err(user_error!("its default names no entry").fix(
                         r#"name the function it places with its package, `default: "coollab::Disk"`"#,
@@ -359,10 +354,10 @@ fn declared_inputs(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BrickDeclaration {
-    /// Its [`EntryMetadata::id`].
+    /// Its [`EntryDeclaration::id`].
     #[serde(default)]
     id: Option<String>,
-    /// Its [`EntryMetadata::name`].
+    /// Its [`EntryDeclaration::name`].
     #[serde(default)]
     name: Option<String>,
     /// Its [`EntryMetadata::categories`].
@@ -380,7 +375,7 @@ struct BrickDeclaration {
     outputs: Vec<DeclaredOutput>,
 }
 
-impl DeclaresMetadata for BrickDeclaration {
+impl DeclaresEntry for BrickDeclaration {
     fn id(&self) -> Option<&str> {
         self.id.as_deref()
     }
@@ -491,12 +486,19 @@ fn main() -> vec4f {
         let computed = brick.computed_type();
         assert!(computed.form.is_function_of(ValueType::Position2D));
         assert_eq!(computed.encoding.value_type(), ValueType::SignedDistance);
-        assert!(brick.metadata.keywords.contains("circle"));
+        assert!(brick.declaration.metadata.keywords.contains("circle"));
         assert_eq!(
-            brick.metadata.categories,
+            brick.declaration.metadata.categories,
             BTreeSet::from(["Shapes".to_owned()])
         );
-        assert!(brick.metadata.description.unwrap().contains("A disk"));
+        assert!(
+            brick
+                .declaration
+                .metadata
+                .description
+                .unwrap()
+                .contains("A disk")
+        );
     }
 
     #[test]
@@ -607,7 +609,7 @@ fn main() -> vec4f {
     }
 
     /// A function input reads a function, calling it at a point; its default names an entry with
-    /// its package, and one naming none is refused.
+    /// its package, and one naming none, or an unknown one, is refused.
     #[test]
     fn a_function_input_keeps_its_default_function() {
         let outline = DISK
@@ -619,7 +621,7 @@ fn main() -> vec4f {
             .replace("length(p) - radius()", "abs(shape(p)) - thickness()");
         let brick = read_brick(&outline, &SharedModuleResolver::none()).unwrap();
         assert_eq!(
-            brick.inputs[0].default_function.as_deref(),
+            default_of(&brick.inputs[0]).as_deref(),
             Some("coollab::Disk")
         );
         assert_eq!(brick.inputs[1].default_function, None);
@@ -627,13 +629,12 @@ fn main() -> vec4f {
         assert!(read_brick(&not_a_name, &SharedModuleResolver::none()).is_err());
         let unqualified = outline.replace(r#"default: "coollab::Disk""#, r#"default: "Disk""#);
         assert!(read_brick(&unqualified, &SharedModuleResolver::none()).is_err());
+        let unknown = outline.replace(r#"default: "coollab::Disk""#, r#"default: "nope::Disk""#);
+        assert!(read_brick(&unknown, &SharedModuleResolver::none()).is_err());
         let its_own = outline.replace(r#"default: "coollab::Disk""#, r#"default: "user::Star""#);
+        let its_own = read_brick(&its_own, &SharedModuleResolver::none()).unwrap();
         assert_eq!(
-            read_brick(&its_own, &SharedModuleResolver::none())
-                .unwrap()
-                .inputs[0]
-                .default_function
-                .as_deref(),
+            default_of(&its_own.inputs[0]).as_deref(),
             Some("user::Star")
         );
     }
@@ -652,7 +653,7 @@ fn main() -> vec4f {
             .replace("vec4f(1.0)", "image(p)");
         let brick = read_brick(&invert, &SharedModuleResolver::none()).unwrap();
         assert_eq!(
-            brick.inputs[0].default_function.as_deref(),
+            default_of(&brick.inputs[0]).as_deref(),
             Some("coollab::Checkerboard")
         );
         // Read from its declarations alone, as a user's file imported is, whose imports the
@@ -660,7 +661,13 @@ fn main() -> vec4f {
         let unresolved = invert.replace("image(p)", "missing_import(p)");
         assert!(read_brick(&unresolved, &SharedModuleResolver::none()).is_err());
         let text = BrickText { text: unresolved };
-        assert_eq!(text.default_functions().unwrap(), ["coollab::Checkerboard"]);
+        let defaults = text.default_functions().unwrap();
+        assert_eq!(defaults, ["coollab::Checkerboard".parse().unwrap()]);
+    }
+
+    /// The default function `input` places, as it is written.
+    fn default_of(input: &InputSlot) -> Option<String> {
+        input.default_function.as_ref().map(ToString::to_string)
     }
 
     /// Its graph compiles as the app compiles a scene's: its function baked at the root.

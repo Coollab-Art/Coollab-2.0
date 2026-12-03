@@ -8,7 +8,7 @@ use compiler::image::HirLoadImage;
 use compiler::ir::HirConstant;
 use runtime::operations::image_file_extensions;
 use runtime::operations::prelude::FilePixels;
-use scene_format::{EntryMetadata, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat};
+use scene_format::{EntryDeclaration, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{Interface, Produces};
@@ -60,8 +60,8 @@ impl FileFormat for ImageSource<FileOnDisk> {
     }
 
     /// Nothing: an image says nothing of itself, its sidecar may.
-    fn declared_metadata(&self) -> Result<EntryMetadata> {
-        Ok(EntryMetadata::default())
+    fn declaration(&self) -> Result<EntryDeclaration> {
+        Ok(EntryDeclaration::default())
     }
 }
 

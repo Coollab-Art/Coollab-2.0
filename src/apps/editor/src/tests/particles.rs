@@ -18,7 +18,7 @@ use crate::document::{NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id}
 use crate::errors::StatusKey;
 use crate::placeable;
 use crate::placeable::PlaceAt;
-use crate::scene_library::LibraryBatch;
+use crate::scene_library::LibraryReloadCause;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::SharedModuleResolver;
@@ -29,7 +29,7 @@ use coollab_formats::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs, built_in_scenes,
 };
 use coollab_scenes::LibraryFileChange;
-use coollab_scenes::{EntryLocation, Library, LibraryEntry, LibraryEntryId};
+use coollab_scenes::{EntryLocation, LibraryEntry};
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
@@ -37,6 +37,7 @@ use image::GenericImageView;
 use slots::Archetype;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{EditingSpec, ElementRole, SlotId, SlotType, ValueType};
+use slots::{LibraryEntryId, Package};
 use std::collections::BTreeSet;
 
 const SPRAY: &str = "spray.clbparticlerule";
@@ -240,7 +241,7 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryE
         {
             continue;
         }
-        let location = EntryLocation::from_path(file.path(), Library::Shipped, &root).unwrap();
+        let location = EntryLocation::from_path(file.path(), Package::Coollab, &root).unwrap();
         let (entry, warnings) =
             LibraryEntry::read(&root, &location, &SharedModuleResolver::none()).unwrap();
         ids.push((entry.display_name().to_owned(), entry.id().clone()));
@@ -249,7 +250,7 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryE
             warnings,
         });
     }
-    editor.apply_library_reload(changes, None, LibraryBatch::Change);
+    editor.apply_library_reload(changes, None, LibraryReloadCause::LiveEdit);
     ids
 }
 
@@ -288,7 +289,7 @@ fn an_edited_rule_file_updates_its_copy() {
             warnings,
         }],
         None,
-        LibraryBatch::Load,
+        LibraryReloadCause::InitialLoad,
     );
     editor.settle();
     assert_eq!(input_names(&editor, spray), ["speed", "drive_velocity"]);
@@ -377,7 +378,7 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();
     let sprites = editor.node(AddNode {
-        placing: LibraryEntryId::built_in(sprites_scene).into(),
+        placing: sprites_scene.entry_id().into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -436,7 +437,7 @@ fn a_wire_into_a_renderer_s_particles_input_is_accepted() {
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();
     let sprites = editor.node(AddNode {
-        placing: LibraryEntryId::built_in(sprites_scene).into(),
+        placing: sprites_scene.entry_id().into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -481,7 +482,7 @@ fn a_pool_exports_and_renders() {
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();
     let sprites = editor.node(AddNode {
-        placing: LibraryEntryId::built_in(sprites_scene).into(),
+        placing: sprites_scene.entry_id().into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -645,7 +646,7 @@ fn an_edited_rule_file_is_hot_reloaded() {
             warnings,
         }],
         None,
-        LibraryBatch::Change,
+        LibraryReloadCause::LiveEdit,
     );
     editor.settle();
     assert_eq!(
@@ -810,7 +811,7 @@ fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();
     editor.node(AddNode {
-        placing: LibraryEntryId::built_in(sprites_scene).into(),
+        placing: sprites_scene.entry_id().into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -1039,7 +1040,7 @@ fn place_sprites(editor: &mut TestEditor, scene: SceneId) -> NodeId {
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();
     editor.node(AddNode {
-        placing: LibraryEntryId::built_in(sprites).into(),
+        placing: sprites.entry_id().into(),
         place_at: PlaceAt::Free {
             scene,
             top_left: Pos2::ZERO,

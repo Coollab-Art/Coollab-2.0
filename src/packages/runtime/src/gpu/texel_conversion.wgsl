@@ -2,7 +2,7 @@
 // function of `encoding_conversion.wgsl`: `converted` and the flags'
 // constants (`UNPREMULTIPLY`, ...) are written before this file by
 // `texel_conversion_wgsl`, from the Rust that sets them
-// (`TexelStep::IN_ORDER`), as are `TexelValueConversion`'s (`READ_GREY`,
+// (`TexelStep::IN_ORDER`), as are `TexelValueConversion`'s (`VALUE_TYPE_GREY`,
 // ...), and `encoding_conversion.wgsl` itself.
 // `TexelConversion::flags` puts the steps done to each texel in the low
 // sixteen bits, those done after filtering in the next sixteen. Only the
@@ -12,12 +12,12 @@
 // linear light, and what a filtered texel's value is converted with.
 struct TexelParams {
     backdrop: vec4<f32>,
-    // `READ_VALUE_TYPE_AFFINE`'s scale and offset.
+    // `VALUE_TYPE_AFFINE`'s scale and offset.
     value_type_step: vec4<f32>,
-    // `FIT_CLAMP`'s bounds, `FIT_WRAP`'s start and period, or `FIT_AFFINE`'s
-    // scale and offset.
+    // `DOMAIN_FIT_CLAMP`'s bounds, `DOMAIN_FIT_WRAP`'s start and period, or
+    // `DOMAIN_FIT_AFFINE`'s scale and offset.
     domain_fit: vec4<f32>,
-    value_conversion: u32,
+    value_conversion_flags: u32,
 }
 
 // What a conversion with nothing to composite and no value to convert uses:
@@ -36,37 +36,37 @@ fn after_filtering(texel: vec4<f32>, conversion: u32, params: TexelParams) -> ve
 // then a domain fit. A number is the red channel, written to all three.
 fn apply_value_conversion(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
     var rgb = rgb_in;
-    let steps = params.value_conversion;
-    if ((steps & READ_GREY) != 0u) {
+    let steps = params.value_conversion_flags;
+    if ((steps & VALUE_TYPE_GREY) != 0u) {
         rgb = vec3<f32>(rgb.r);
     }
-    if ((steps & READ_LUMINANCE) != 0u) {
+    if ((steps & VALUE_TYPE_LUMINANCE) != 0u) {
         rgb = vec3<f32>(luminance(rgb));
     }
-    if ((steps & READ_AVERAGE) != 0u) {
+    if ((steps & VALUE_TYPE_AVERAGE) != 0u) {
         rgb = vec3<f32>((rgb.r + rgb.g + rgb.b) / 3.0);
     }
-    if ((steps & READ_VALUE_TYPE_AFFINE) != 0u) {
+    if ((steps & VALUE_TYPE_AFFINE) != 0u) {
         rgb = rgb * params.value_type_step.x + params.value_type_step.y;
     }
-    if ((steps & READ_ROUND) != 0u) {
+    if ((steps & VALUE_TYPE_ROUND) != 0u) {
         rgb = round(rgb);
     }
-    if ((steps & READ_FLOOR) != 0u) {
+    if ((steps & VALUE_TYPE_FLOOR) != 0u) {
         rgb = floor(rgb);
     }
-    if ((steps & READ_CEIL) != 0u) {
+    if ((steps & VALUE_TYPE_CEIL) != 0u) {
         rgb = ceil(rgb);
     }
-    if ((steps & FIT_CLAMP) != 0u) {
+    if ((steps & DOMAIN_FIT_CLAMP) != 0u) {
         rgb = clamp(rgb, vec3<f32>(params.domain_fit.x), vec3<f32>(params.domain_fit.y));
     }
-    if ((steps & FIT_WRAP) != 0u) {
+    if ((steps & DOMAIN_FIT_WRAP) != 0u) {
         let start = params.domain_fit.x;
         let period = params.domain_fit.y;
         rgb = start + (rgb - start) - period * floor((rgb - start) / period);
     }
-    if ((steps & FIT_AFFINE) != 0u) {
+    if ((steps & DOMAIN_FIT_AFFINE) != 0u) {
         rgb = rgb * params.domain_fit.x + params.domain_fit.y;
     }
     return rgb;

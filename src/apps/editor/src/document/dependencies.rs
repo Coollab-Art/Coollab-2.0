@@ -1,14 +1,15 @@
 //! What a copy depends on: the copies of the project its unwired function inputs place (its
 //! default functions) and its code imports (its modules), stored on the copy as the `SceneId`s
 //! they resolve to. The project resolves both through them, never through the library, so two
-//! copies of one entry may resolve one reference to two copies - which "Update only this one" makes, splitting
-//! the copy its UiNode places from the others. See `309-Default Functions.md` and
-//! `312-Project Copy Dependencies.md`.
+//! copies of one entry may resolve one reference to two copies - which "Update only this one"
+//! makes, splitting the copy its UiNode places from the others. See `309-Default Functions.md`
+//! and `312-Project Copy Dependencies.md`.
 
 use super::{Document, EntryInProject, NodeId, SceneId, input_id};
 use compiler::{ModulePath, ModuleResolver, ResolvedModule, SharedModuleResolver};
-use coollab_scenes::{CopySource, LibraryEntryId};
+use coollab_scenes::CopySource;
 use serde::{Deserialize, Serialize};
+use slots::LibraryEntryId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
@@ -158,14 +159,14 @@ impl Document {
         };
         let inputs = (placed.interface.iter()).flat_map(|interface| interface.inputs.iter());
         // Asked of every UiNode each frame: most have no function input to scan the wires for.
-        let unwired_defaults: Vec<LibraryEntryId> =
+        let unwired_defaults: Vec<&LibraryEntryId> =
             if inputs.clone().all(|input| input.default_function.is_none()) {
                 Vec::new()
             } else {
                 let wired = self.wired_inputs(node);
                 inputs
                     .filter(|input| !wired.contains(&input_id(input.contract.id.as_str())))
-                    .filter_map(|input| input.default_function.as_deref()?.parse().ok())
+                    .filter_map(|input| input.default_function.as_ref())
                     .collect()
             };
         let placed = placed.entries();
@@ -178,7 +179,7 @@ impl Document {
             runs.extend(dependencies.modules.values());
             runs.extend(
                 (unwired_defaults.iter())
-                    .filter_map(|entry| dependencies.default_functions.get(entry)),
+                    .filter_map(|entry| dependencies.default_functions.get(*entry)),
             );
         }
         let mut used = self.with_dependencies(runs);
@@ -237,8 +238,8 @@ mod tests {
     const SHAPES: &str = r"import coollab::base::base;
 fn ring(p: vec2f) -> f32 { return abs(length(p) - 0.5) - base(); }";
 
-    /// A Brick computing `function` of a ring of `coollab::shapes`, which imports `coollab::base` in
-    /// turn.
+    /// A Brick computing `function` of a ring of `coollab::shapes`, which imports
+    /// `coollab::base` in turn.
     fn ring_brick(function: &str) -> String {
         format!(
             r#"

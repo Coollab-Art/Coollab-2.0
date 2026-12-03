@@ -3,10 +3,11 @@
 
 use super::*;
 use compiler::SharedModuleResolver;
-use coollab_scenes::{EntryLocation, Library, LibraryEntry, LibraryEntryId, SceneLibrary};
+use coollab_scenes::{EntryLocation, LibraryEntry, SceneLibrary};
 use egui::Pos2;
 use egui_noodle::Wire;
 use scene_format::EntryMetadata;
+use slots::{LibraryEntryId, Package};
 use utils::Error;
 
 pub const POST_PROCESS: &str = r#"/*
@@ -129,7 +130,7 @@ void main() { gl_FragColor = not_declared_anywhere; }
 /// The file at `path` in the shipped library.
 pub fn location(path: &str) -> EntryLocation {
     EntryLocation::File {
-        library: Library::Shipped,
+        package: Package::Coollab,
         path: path.into(),
     }
 }
@@ -137,7 +138,7 @@ pub fn location(path: &str) -> EntryLocation {
 /// The id of the shipped file at `path`, declaring none: its name without the extension, in the
 /// package `coollab`.
 pub fn entry_id(path: &str) -> LibraryEntryId {
-    location(path).entry_id(&EntryMetadata::default())
+    location(path).entry_id(None).unwrap()
 }
 
 /// A spawner throwing particles up, `speed` fast: the library's

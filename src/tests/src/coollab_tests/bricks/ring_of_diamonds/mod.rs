@@ -16,9 +16,10 @@ use compiler::SharedModuleResolver;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
-use coollab_scenes::{EntryLocation, Library, LibraryEntry, LibraryModules, MODULES_FOLDER};
+use coollab_scenes::{EntryLocation, LibraryEntry, LibraryModules, MODULES_FOLDER};
 use runtime::NodeId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
+use slots::Package;
 use slots::{LeafType, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -78,7 +79,7 @@ fn library_modules(root: &Path) -> Result<LibraryModules> {
                 folders.push(path);
                 continue;
             }
-            let location = EntryLocation::from_path(&path, Library::Shipped, root)?;
+            let location = EntryLocation::from_path(&path, Package::Coollab, root)?;
             let text = std::fs::read_to_string(&path)?;
             modules.insert(&LibraryEntry::of_module(&location, &text)?);
         }

@@ -8,7 +8,9 @@ use crate::parse_isf;
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use runtime::operations::image_file_extensions;
-use scene_format::{EntryMetadata, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat};
+use scene_format::{
+    EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat,
+};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
@@ -144,15 +146,17 @@ impl FileFormat for IsfSource<FileOnDisk> {
     }
 
     /// Its header's `CATEGORIES` and `DESCRIPTION`.
-    fn declared_metadata(&self) -> Result<EntryMetadata> {
+    fn declaration(&self) -> Result<EntryDeclaration> {
         let header = parse_isf(&self.fragment)?.header;
-        Ok(EntryMetadata {
-            categories: header.CATEGORIES.into_iter().collect(),
-            keywords: BTreeSet::new(),
-            description: header
-                .DESCRIPTION
-                .filter(|description| !description.is_empty()),
-            ..EntryMetadata::default()
+        Ok(EntryDeclaration {
+            metadata: EntryMetadata {
+                categories: header.CATEGORIES.into_iter().collect(),
+                keywords: BTreeSet::new(),
+                description: header
+                    .DESCRIPTION
+                    .filter(|description| !description.is_empty()),
+            },
+            ..EntryDeclaration::default()
         })
     }
 }
@@ -223,7 +227,7 @@ void main() { gl_FragColor = vec4(1.0); }"#
             vertex: None,
             files: BTreeMap::new(),
         };
-        let metadata = isf.declared_metadata().unwrap();
+        let metadata = isf.declaration().unwrap().metadata;
         assert_eq!(
             metadata.categories,
             BTreeSet::from(["Blur".to_owned(), "Stylize".to_owned()])

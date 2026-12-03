@@ -1,10 +1,11 @@
 //! Keeping the library in step with its files once the editor runs: the
 //! reload `watching` runs whenever they change.
 
-use super::{LibraryBatch, read_library_file_changes, watch_library_folders};
+use super::{LibraryReloadCause, read_library_file_changes, watch_library_folders};
 use crate::editor_state::EditorState;
 use crate::watching::keep_watching;
-use coollab_scenes::{Library, LibraryFileChange};
+use coollab_scenes::LibraryFileChange;
+use slots::Package;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
@@ -22,7 +23,7 @@ use utils::{Result, foldwatch};
 pub fn keep_watching_library_files(
     tasks: &Tasks,
     watcher: &Arc<foldwatch::Watcher>,
-    roots: BTreeMap<Library, PathBuf>,
+    roots: BTreeMap<Package, PathBuf>,
 ) -> Result<()> {
     keep_watching(tasks, watcher, "the library files", move |watcher| {
         ReloadLibraryFiles {
@@ -36,11 +37,11 @@ pub fn keep_watching_library_files(
 /// is built on the Blocking lane - it walks every folder - its first batch,
 /// every file there, read there too, and both handed to the editor on the
 /// Main lane, which loads the batch as the library's load
-/// (`LibraryBatch::Load`) before keeping up with later changes. The editor
+/// (`LibraryReloadCause::InitialLoad`) before keeping up with later changes. The editor
 /// starts with an empty library, so its window is up before any file is read.
 #[derive(Debug)]
 pub struct StartWatchingLibraryFiles {
-    pub roots: BTreeMap<Library, PathBuf>,
+    pub roots: BTreeMap<Package, PathBuf>,
 }
 
 impl Task for StartWatchingLibraryFiles {
@@ -129,7 +130,7 @@ impl Task for StartWatchingLibraryFiles {
             })
             .await?;
         task.main(|editor: &mut EditorState| {
-            editor.apply_library_reload(changes, watch_failure, LibraryBatch::Load);
+            editor.apply_library_reload(changes, watch_failure, LibraryReloadCause::InitialLoad);
             editor.watch_library_files(watcher)
         })
         .await?
@@ -142,7 +143,7 @@ impl Task for StartWatchingLibraryFiles {
 /// are.
 struct ReloadLibraryFiles {
     watcher: Weak<foldwatch::Watcher>,
-    roots: BTreeMap<Library, PathBuf>,
+    roots: BTreeMap<Package, PathBuf>,
 }
 
 impl std::fmt::Debug for ReloadLibraryFiles {
@@ -214,7 +215,7 @@ impl Task for ReloadLibraryFiles {
             .blocking(move || read_library_file_changes(&watcher, &roots, &modules, &imports))
             .await?;
         task.main(|editor: &mut EditorState| {
-            editor.apply_library_reload(changes, watch_failure, LibraryBatch::Change);
+            editor.apply_library_reload(changes, watch_failure, LibraryReloadCause::LiveEdit);
         })
         .await
     }

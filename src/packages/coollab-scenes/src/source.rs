@@ -14,10 +14,10 @@ use coollab_formats::{
 use image_file::ImageSource;
 use isf::IsfSource;
 use scene_format::{
-    EntryMetadata, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat, has_one_of_extensions,
+    EntryDeclaration, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat, has_one_of_extensions,
 };
 use serde::{Deserialize, Serialize};
-use slots::Interface;
+use slots::{Interface, LibraryEntryId};
 use std::convert::Infallible;
 use std::path::Path;
 use strum::{EnumIter, IntoEnumIterator};
@@ -63,6 +63,13 @@ pub enum Format {
 }
 
 impl<Location> CopySource<Location> {
+    /// [`Self::try_map_files`], for a `locate` that cannot fail.
+    pub fn map_files<To>(&self, mut locate: impl FnMut(&str, &Location) -> To) -> CopySource<To> {
+        let Ok(mapped) =
+            self.try_map_files(|name, location| Ok::<_, Infallible>(locate(name, location)));
+        mapped
+    }
+
     /// The same source, each file located where `locate` says from its name
     /// and where it is located now.
     pub fn try_map_files<To, E>(
@@ -102,10 +109,10 @@ impl<Location> CopySource<Location> {
         }
     }
 
-    /// The entries its inputs place as their default functions, each named with its package
+    /// The entries its inputs place as their default functions
     /// (`slots::InputSlot::default_function`), without loading it: a Brick's; none for a format of
     /// no function input.
-    pub fn default_functions(&self) -> Result<Vec<String>> {
+    pub fn default_functions(&self) -> Result<Vec<LibraryEntryId>> {
         match self {
             CopySource::Scene(SceneCopySource::Brick(brick)) => brick.default_functions(),
             CopySource::Scene(
@@ -138,6 +145,16 @@ impl<Location> CopySource<Location> {
 }
 
 impl<Location> SceneCopySource<Location> {
+    /// As [`CopySource::map_files`].
+    pub fn map_files<To>(
+        &self,
+        mut locate: impl FnMut(&str, &Location) -> To,
+    ) -> SceneCopySource<To> {
+        let Ok(mapped) =
+            self.try_map_files(|name, location| Ok::<_, Infallible>(locate(name, location)));
+        mapped
+    }
+
     /// As [`CopySource::try_map_files`].
     pub fn try_map_files<To, E>(
         &self,
@@ -172,8 +189,7 @@ impl CopySource<FileOnDisk> {
     /// are entries of their own, whose versions its holder adds to it
     /// (`SceneLibrary`).
     pub fn version_hash(&self) -> u64 {
-        let Ok(hashes) = self.try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
-        hash_serialized(&hashes)
+        hash_serialized(&self.map_files(|_, file| file.content_hash))
     }
 
     /// The format of the file at `path`, told from its name; `None` for a
@@ -235,8 +251,7 @@ impl SceneCopySource<FileOnDisk> {
 
     /// [`CopySource::version_hash`], the same as its copy source's.
     pub fn version_hash(&self) -> u64 {
-        let Ok(hashes) = self.try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
-        hash_serialized(&hashes)
+        hash_serialized(&self.map_files(|_, file| file.content_hash))
     }
 }
 
@@ -327,11 +342,11 @@ impl FileFormat for CopySource<FileOnDisk> {
         }
     }
 
-    fn declared_metadata(&self) -> Result<EntryMetadata> {
+    fn declaration(&self) -> Result<EntryDeclaration> {
         match self {
-            CopySource::Scene(scene) => scene.declared_metadata(),
-            CopySource::ParticleRule(rule) => rule.declared_metadata(),
-            CopySource::Module(module) => module.declared_metadata(),
+            CopySource::Scene(scene) => scene.declaration(),
+            CopySource::ParticleRule(rule) => rule.declaration(),
+            CopySource::Module(module) => module.declaration(),
         }
     }
 }
@@ -355,13 +370,13 @@ impl FileFormat for SceneCopySource<FileOnDisk> {
     }
 
     /// A built-in scene's, which no file holds, is its definition's.
-    fn declared_metadata(&self) -> Result<EntryMetadata> {
+    fn declaration(&self) -> Result<EntryDeclaration> {
         match self {
-            SceneCopySource::Isf(isf) => isf.declared_metadata(),
-            SceneCopySource::Image(image) => image.declared_metadata(),
-            SceneCopySource::Table(table) => table.declared_metadata(),
-            SceneCopySource::Brick(brick) => brick.declared_metadata(),
-            SceneCopySource::BuiltIn(built_in) => Ok(built_in.scene()?.metadata()),
+            SceneCopySource::Isf(isf) => isf.declaration(),
+            SceneCopySource::Image(image) => image.declaration(),
+            SceneCopySource::Table(table) => table.declaration(),
+            SceneCopySource::Brick(brick) => brick.declaration(),
+            SceneCopySource::BuiltIn(built_in) => Ok(built_in.scene()?.declaration()),
         }
     }
 }

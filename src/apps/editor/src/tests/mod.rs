@@ -45,14 +45,14 @@ use crate::command::commands::preview::ShowNode;
 use crate::document::test_support::{entry_id, image_output, input, isf_entry, location};
 use crate::document::{NodeId, SceneId};
 use crate::placeable::{PlaceAt, WireToFit};
-use crate::scene_library::LibraryBatch;
+use crate::scene_library::LibraryReloadCause;
 use crate::test_harness::TestEditor;
 use coollab_scenes::LibraryEntry;
 use coollab_scenes::LibraryFileChange;
 use egui::{Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{Wire, testing};
-use scene_format::EntryMetadata;
+use scene_format::{EntryDeclaration, EntryMetadata};
 use std::collections::BTreeSet;
 
 /// Places a UiNode of the test library, top-left corner at `pos` in graph
@@ -110,16 +110,21 @@ fn redo(editor: &mut TestEditor) {
 /// `content` loaded as the library file `name`, as the watcher hands an edit on: the project's
 /// copies of its version just before take it at once (hot reload).
 fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
-    upsert_library_file(editor, name, content, LibraryBatch::Change);
+    upsert_library_file(editor, name, content, LibraryReloadCause::LiveEdit);
 }
 
 /// `content` loaded as the library file `name` by the library's first scan finishing after the
 /// project opened: the project's copies are offered it.
 fn load_library_file_after_opening(editor: &mut TestEditor, name: &str, content: &str) {
-    upsert_library_file(editor, name, content, LibraryBatch::Load);
+    upsert_library_file(editor, name, content, LibraryReloadCause::InitialLoad);
 }
 
-fn upsert_library_file(editor: &mut TestEditor, name: &str, content: &str, batch: LibraryBatch) {
+fn upsert_library_file(
+    editor: &mut TestEditor,
+    name: &str,
+    content: &str,
+    cause: LibraryReloadCause,
+) {
     let (entry, warnings) = isf_entry(name, content);
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
@@ -127,29 +132,29 @@ fn upsert_library_file(editor: &mut TestEditor, name: &str, content: &str, batch
             warnings,
         }],
         None,
-        batch,
+        cause,
     );
 }
 
 /// Upserts `entries` into the editor's library, as its watcher does: hot reloaded.
 fn reload_entries(editor: &mut TestEditor, entries: Vec<LibraryEntry>) {
-    upsert_entries(editor, entries, LibraryBatch::Change);
+    upsert_entries(editor, entries, LibraryReloadCause::LiveEdit);
 }
 
 /// Upserts `entries` into the editor's library, as its first scan does when it finishes after
 /// the project opened: offered.
 fn load_entries_after_opening(editor: &mut TestEditor, entries: Vec<LibraryEntry>) {
-    upsert_entries(editor, entries, LibraryBatch::Load);
+    upsert_entries(editor, entries, LibraryReloadCause::InitialLoad);
 }
 
-fn upsert_entries(editor: &mut TestEditor, entries: Vec<LibraryEntry>, batch: LibraryBatch) {
+fn upsert_entries(editor: &mut TestEditor, entries: Vec<LibraryEntry>, cause: LibraryReloadCause) {
     let changes = (entries.into_iter())
         .map(|entry| LibraryFileChange::Upsert {
             entry: Box::new(entry),
             warnings: Vec::new(),
         })
         .collect();
-    editor.apply_library_reload(changes, None, batch);
+    editor.apply_library_reload(changes, None, cause);
 }
 
 fn previewed_ui_node(editor: &TestEditor) -> Option<NodeId> {
@@ -251,15 +256,28 @@ fn open_nodes_menu(editor: &mut TestEditor, wire: Option<WireToFit>) {
     editor.settle();
 }
 
-/// Gives the library entry `name` the sidecar `metadata`, as the watcher
-/// does after a sidecar edit.
+/// Gives the library entry `name` the sidecar declaring `metadata`, as the watcher does after a
+/// sidecar edit.
 fn set_sidecar(editor: &mut TestEditor, name: &str, metadata: EntryMetadata) {
+    set_sidecar_declaring(
+        editor,
+        name,
+        EntryDeclaration {
+            metadata,
+            ..EntryDeclaration::default()
+        },
+    );
+}
+
+/// Gives the library entry `name` the sidecar `declaration`, as the watcher does after a sidecar
+/// edit.
+fn set_sidecar_declaring(editor: &mut TestEditor, name: &str, declaration: EntryDeclaration) {
     editor.apply_library_reload(
         vec![LibraryFileChange::Sidecar {
             location: location(name),
-            sidecar: Ok(Some(metadata)),
+            sidecar: Ok(Some(declaration)),
         }],
         None,
-        LibraryBatch::Change,
+        LibraryReloadCause::LiveEdit,
     );
 }

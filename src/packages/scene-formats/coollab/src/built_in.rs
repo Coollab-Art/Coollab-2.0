@@ -23,9 +23,8 @@ use compiler::hir_graph::{ErasedHirNode, HirGraph, HirNode};
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::particles::{HirParticleSprites, SpriteShape};
 use compiler::table::{HirAddColumns, HirFilterRows, HirKeepFirstRows, HirSortRows};
-use scene_format::{EntryMetadata, Loaded, SceneFormat};
+use scene_format::{EntryDeclaration, EntryMetadata, Loaded, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::EditingSpec;
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
     Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth, Form,
@@ -33,6 +32,7 @@ use slots::{
     NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, SlotId, Table,
     ValueType,
 };
+use slots::{EditingSpec, LibraryEntryId, Package};
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, user_error};
 
@@ -223,15 +223,26 @@ impl BuiltInScene {
         (self.hir_node)(bound)
     }
 
-    /// What it says of itself: its label its name, its id the library's to give.
-    pub fn metadata(&self) -> EntryMetadata {
+    /// What the library and a project identify it by: its id, in the package `coollab`.
+    pub fn entry_id(&self) -> LibraryEntryId {
+        LibraryEntryId {
+            package: Package::Coollab,
+            id: self.id.to_owned(),
+        }
+    }
+
+    /// What it declares of itself: its label is its name. It declares no id: the library
+    /// identifies it by [`Self::id`].
+    pub fn declaration(&self) -> EntryDeclaration {
         let strings = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect();
-        EntryMetadata {
+        EntryDeclaration {
             id: None,
             name: Some(self.label.to_owned()),
-            categories: strings(self.categories),
-            keywords: strings(self.keywords),
-            description: None,
+            metadata: EntryMetadata {
+                categories: strings(self.categories),
+                keywords: strings(self.keywords),
+                description: None,
+            },
         }
     }
 
@@ -447,8 +458,9 @@ fn image_pixels_interface() -> Result<Interface> {
 
 /// Any Table, the particles it draws, how crisp each shape is, the shape it
 /// draws them as - by default the one their Table carries, a particle Table
-/// its system's - and the size of its image; the image out: a Renderer. Inside a particle scene, while no wire feeds its particles,
-/// they are its system's.
+/// its system's - and the size of its image; the image out: a Renderer.
+/// Inside a particle scene, while no wire feeds its particles, they are its
+/// system's.
 fn particle_sprites_interface() -> Result<Interface> {
     let particles =
         any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::RendererInput));

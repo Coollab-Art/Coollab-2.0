@@ -40,11 +40,12 @@ use crate::document::{
     PortableNodes, PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
 use coollab_formats::{PlacedAs, intrinsic_ui_node_entry};
-use coollab_scenes::{LibraryEntryId, MainTab};
+use coollab_scenes::MainTab;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
 use schemars::JsonSchema;
 use slots::Interface;
+use slots::LibraryEntryId;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -187,10 +188,11 @@ impl From<LibraryEntryId> for Placing {
 }
 
 impl SceneToRun {
-    /// What a command's name calls it.
+    /// What a command's name calls it: a library entry by its package and its id
+    /// (`coollab::Disk`), which tell a user's entry from a shipped one of its id.
     fn name(&self) -> String {
         match self {
-            SceneToRun::Library(entry) => entry.id.clone(),
+            SceneToRun::Library(entry) => entry.to_string(),
             SceneToRun::Scene(scene) => format!("scene {scene}"),
         }
     }

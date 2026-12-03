@@ -5,7 +5,7 @@
 
 use super::{
     load_entries_after_opening, load_library_file_after_opening, place, reload_entries,
-    reload_library_file, set_sidecar, undo,
+    reload_library_file, set_sidecar_declaring, undo,
 };
 use crate::command::commands::{graph, project, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
@@ -14,13 +14,13 @@ use crate::document::test_support::{
 };
 use crate::document::{NodeId, Origin, SceneId};
 use crate::placeable::PlaceAt;
-use crate::scene_library::LibraryBatch;
+use crate::scene_library::LibraryReloadCause;
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
 use coollab_scenes::LibraryEntry;
 use coollab_scenes::LibraryFileChange;
 use egui::Pos2;
-use scene_format::EntryMetadata;
+use scene_format::{EntryDeclaration, EntryMetadata};
 use std::collections::BTreeSet;
 
 fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
@@ -118,13 +118,13 @@ fn library_entries_sharing_a_name_get_names_of_their_own() {
             warnings: Vec::new(),
         }],
         None,
-        LibraryBatch::Change,
+        LibraryReloadCause::LiveEdit,
     );
-    let named_generator = EntryMetadata {
+    let named_generator = EntryDeclaration {
         name: Some("generator".to_owned()),
-        ..EntryMetadata::default()
+        ..EntryDeclaration::default()
     };
-    set_sidecar(&mut editor, "red.png", named_generator);
+    set_sidecar_declaring(&mut editor, "red.png", named_generator);
 
     let isf = place(&mut editor, "generator.fs", Pos2::ZERO);
     let image = place(&mut editor, "red.png", Pos2::new(300.0, 0.0));
@@ -240,7 +240,7 @@ fn an_image_of_the_library_is_placed_as_a_node() {
             warnings: Vec::new(),
         }],
         None,
-        LibraryBatch::Change,
+        LibraryReloadCause::LiveEdit,
     );
 
     let node = place(&mut editor, "logo.png", Pos2::ZERO);
@@ -260,7 +260,7 @@ fn an_image_of_the_library_is_placed_as_a_node() {
 fn a_changed_image_of_the_library_is_updated_on_request() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
-    let load = |editor: &mut TestEditor, batch: LibraryBatch| {
+    let load = |editor: &mut TestEditor, cause: LibraryReloadCause| {
         let entry = LibraryEntry::read(
             library.path(),
             &location("logo.png"),
@@ -274,18 +274,18 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
                 warnings: Vec::new(),
             }],
             None,
-            batch,
+            cause,
         );
     };
     red_image(library.path(), "logo.png");
-    load(&mut editor, LibraryBatch::Change);
+    load(&mut editor, LibraryReloadCause::LiveEdit);
     let node = place(&mut editor, "logo.png", Pos2::ZERO);
     editor.settle();
 
     image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 255, 255]))
         .save(library.path().join("logo.png"))
         .unwrap();
-    load(&mut editor, LibraryBatch::Load);
+    load(&mut editor, LibraryReloadCause::InitialLoad);
     assert_eq!(
         render(&mut editor, node)[(2, 2)],
         image::Rgba([255, 0, 0, 255])
@@ -321,7 +321,7 @@ fn an_imported_image_is_copied_into_the_project() {
             warnings,
         }],
         None,
-        LibraryBatch::Change,
+        LibraryReloadCause::LiveEdit,
     );
 
     let node = place(&mut editor, "textured.fs", Pos2::ZERO);
@@ -401,7 +401,7 @@ fn a_hot_reloaded_brick_whose_new_version_places_a_default_copies_it() {
                 warnings: Vec::new(),
             }],
             None,
-            LibraryBatch::Change,
+            LibraryReloadCause::LiveEdit,
         );
     };
     reload(&mut editor, DISK_BRICK);
@@ -717,6 +717,29 @@ fn updating_all_nodes_is_one_step() {
     undo(&mut editor);
     editor.settle();
     assert_eq!(outdated(&editor), [outline, old_disk]);
+}
+
+/// A live edit of both an Outline and its default Disk, in one batch, hot reloads the Disk's copy
+/// before the Outline's, whose new version then shares it rather than copying the Disk again:
+/// one Disk copy, whichever of the two copies' ids sorts first.
+#[test]
+fn a_hot_reload_of_a_brick_and_its_default_keeps_one_copy_of_the_default() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
+    let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
+    let thicker = OUTLINE_BRICK.replace("default: 0.05", "default: 0.1");
+    reload_entries(
+        &mut editor,
+        vec![
+            brick_entry("Bricks/Outline.clbbrick", &thicker),
+            brick_entry("Bricks/Disk.clbbrick", &wider),
+        ],
+    );
+    editor.settle();
+    assert_eq!(copies_of(&editor, "Bricks/Disk.clbbrick"), 1);
+    assert_eq!(copies_of(&editor, "Bricks/Outline.clbbrick"), 1);
+    let updates = &editor.origins().updates;
+    assert!((editor.document().outdated_entries_used_by(node, updates)).is_empty());
 }
 
 /// A library edit while the project is open hot reloads the UiNodes running its version just

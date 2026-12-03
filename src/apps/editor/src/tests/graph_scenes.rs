@@ -16,11 +16,11 @@ use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, VALUE_INPUT, built_in_scenes};
-use coollab_scenes::LibraryEntryId;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use runtime::Data;
+use slots::LibraryEntryId;
 use slots::prelude::{NumberValue, TimePointValue, Value};
 use slots::{EditingSpec, SlotId, SlotType, ValueType};
 
@@ -30,7 +30,7 @@ fn built_in(id: &str) -> LibraryEntryId {
         .iter()
         .find(|scene| scene.id == id)
         .unwrap();
-    LibraryEntryId::built_in(scene)
+    scene.entry_id()
 }
 
 /// Pastes a UiNode of `kind` into `scene`.

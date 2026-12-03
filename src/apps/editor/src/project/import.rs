@@ -6,7 +6,7 @@
 
 use crate::document::{Asset, AssetFile, AssetId};
 use coollab_scenes::{CopySource, Format};
-use scene_format::{EntryMetadata, FileFormat, FileOnDisk, metadata_of_file, read_sidecar_of};
+use scene_format::{EntryMetadata, FileFormat, FileOnDisk, declaration_of_file, read_sidecar_of};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -137,8 +137,8 @@ pub fn import(
         };
         let result = file_stem(&candidate.path).and_then(|name| {
             let content = import_content(&candidate, folder, mode, machine_id)?;
-            let metadata = match &content {
-                ImportedContent::Copied { path, source } => metadata_of_file(source, path)?,
+            let declaration = match &content {
+                ImportedContent::Copied { path, source } => declaration_of_file(source, path)?,
                 // An image says nothing of itself: its sidecar may.
                 ImportedContent::Placed { .. } => {
                     read_sidecar_of(&candidate.path)?.unwrap_or_default()
@@ -147,7 +147,7 @@ pub fn import(
             Ok(Imported {
                 name,
                 folder: candidate.folder.clone(),
-                metadata,
+                metadata: declaration.metadata,
                 content,
             })
         });

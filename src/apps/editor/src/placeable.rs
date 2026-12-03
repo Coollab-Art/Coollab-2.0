@@ -21,8 +21,6 @@ use utils::{OptionExt, Result, user_error};
 /// The metadata of an entry no file describes: a scene's own Inputs,
 /// Outputs and Values.
 static NO_METADATA: EntryMetadata = EntryMetadata {
-    id: None,
-    name: None,
     categories: BTreeSet::new(),
     keywords: BTreeSet::new(),
     description: None,
@@ -296,7 +294,7 @@ pub fn entries<'a>(
     into: SceneId,
 ) -> Vec<PlaceableEntry<'a>> {
     // A module is imported, never placed.
-    let mut entries: Vec<PlaceableEntry> = (library.entries())
+    let mut entries: Vec<PlaceableEntry> = (library.listed_entries())
         .filter_map(|entry| {
             let kind = entry.source().entry_kind()?;
             Some(PlaceableEntry {
@@ -368,14 +366,10 @@ pub fn file_of(document: &Document, library: &SceneLibrary, placing: &Placing) -
     match placing {
         Placing::Scene(SceneToRun::Library(id)) => {
             let entry = library.find(id)?;
-            let EntryLocation::File {
-                library: folder,
-                path,
-            } = entry.location()
-            else {
+            let EntryLocation::File { package, path } = entry.location() else {
                 return None;
             };
-            Some(library.root(*folder)?.join(path))
+            Some(library.root(*package)?.join(path))
         }
         Placing::Scene(SceneToRun::Scene(id)) | Placing::Pack(id) => {
             Some(document.scene(*id)?.origin()?.file()?.to_owned())

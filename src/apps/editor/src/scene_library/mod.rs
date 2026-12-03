@@ -6,20 +6,20 @@ mod watch;
 pub use watch::{StartWatchingLibraryFiles, keep_watching_library_files};
 
 use coollab_scenes::{CopySource, ImportIndex, LibraryModules, MODULES_FOLDER};
-use coollab_scenes::{Library, LibraryFileChange, SceneLibrary, read_file_changes};
+use coollab_scenes::{LibraryFileChange, SceneLibrary, read_file_changes};
 use scene_format::{FileFormat, FileOnDisk, SIDECAR_EXTENSION};
+use slots::Package;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, foldwatch};
 use utils::{ResultExt, internal_error};
 
-/// Where the library we ship lives (`214-Scene Formats.md`: a folder of entries
-/// of every format, filed by format: `Bricks/`, `ISF/`, `Particles/`, `Images/`,
-/// `Modules/`). A debug build reads them from the
-/// sources, so editing one shows up live. A release build looks where the
-/// packages put them first, then in the sources, for a release build run from
-/// its `target/` folder. See `201-Cross-Platform Release Builds.md`.
+/// Where the library we ship lives (`214-Scene Formats.md`: a folder of entries of every format,
+/// filed by format: `Bricks/`, `ISF/`, `Particles/`, `Images/`, `Modules/`). A debug build reads
+/// them from the sources, so editing one shows up live. A release build looks where the packages
+/// put them first, then in the sources, for a release build run from its `target/` folder. See
+/// `201-Cross-Platform Release Builds.md`.
 pub fn shipped_library_folder() -> Result<PathBuf> {
     let in_sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Library");
     if cfg!(debug_assertions) {
@@ -61,8 +61,8 @@ fn packaged_resources_folder() -> Result<PathBuf> {
 /// missing, so they can find where to put theirs; never the shipped one, which we never write to.
 /// Its first batch of events is every file there, so taking it loads the
 /// whole library. Walks every folder: off the UI thread.
-pub fn watch_library_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldwatch::Watcher> {
-    if let Some(root) = roots.get(&Library::User) {
+pub fn watch_library_folders(roots: &BTreeMap<Package, PathBuf>) -> Result<foldwatch::Watcher> {
+    if let Some(root) = roots.get(&Package::User) {
         utils::create_folder(&root.join(MODULES_FOLDER))
             .context("could not create the library folder")
             .fix("check where it goes is writable")?;
@@ -85,7 +85,7 @@ pub fn watch_library_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldw
 #[cfg(test)]
 fn load_scene_library() -> SceneLibrary {
     let library_root = shipped_library_folder().unwrap();
-    let roots = BTreeMap::from([(Library::Shipped, library_root.clone())]);
+    let roots = BTreeMap::from([(Package::Coollab, library_root.clone())]);
     let watcher = watch_library_folders(&roots).unwrap();
     let mut scene_library = SceneLibrary::new(&library_root).unwrap();
     let (changes, watch_failure) = read_library_file_changes(
@@ -106,7 +106,7 @@ fn load_scene_library() -> SceneLibrary {
 /// kept the folder from being watched since the last drain, if anything did.
 pub fn read_library_file_changes(
     watcher: &foldwatch::Watcher,
-    roots: &BTreeMap<Library, PathBuf>,
+    roots: &BTreeMap<Package, PathBuf>,
     modules: &Arc<LibraryModules>,
     imports: &ImportIndex,
 ) -> (Vec<LibraryFileChange>, Option<Error>) {
@@ -123,15 +123,15 @@ pub fn read_library_file_changes(
     )
 }
 
-/// What a batch of library file changes is to the open project.
+/// Why a batch of library file changes was read, which says what it is to the open project.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LibraryBatch {
-    /// The library's first batch, every file there: where it differs from the project's copies,
+pub enum LibraryReloadCause {
+    /// The library's first scan, every file there: where it differs from the project's copies,
     /// the update is offered, as it is for a project opened since.
-    Load,
-    /// Files changed while the editor runs: the copies at the version just before take it at
+    InitialLoad,
+    /// Files edited while the editor runs: the copies at the version just before take it at
     /// once, off the undo history - hot reload (`314-Library Hot Reload.md`).
-    Change,
+    LiveEdit,
 }
 
 /// `true` if the library changed: a file whose content it already has (a
@@ -167,10 +167,9 @@ mod tests {
     use compiler::pin::IntoOutputPin;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
     use coollab_formats::{Audience, PlacedScene, UiNodeKind};
-    use coollab_scenes::{
-        CopySource, EntryLocation, LibraryEntry, LibraryEntryId, SceneCopySource,
-    };
+    use coollab_scenes::{CopySource, EntryLocation, LibraryEntry, SceneCopySource};
     use runtime::{NodeId, UiNodePath};
+    use slots::LibraryEntryId;
     use slots::prelude::ColorValue;
     use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
     use std::collections::HashSet;
@@ -191,7 +190,7 @@ void main() { gl_FragColor = vec4(1.0); }
         utils::create_folder(&folder).unwrap();
         std::fs::write(folder.join("soft.fs"), GENERATOR).unwrap();
         std::fs::write(folder.join("soft.fs.clbmeta"), "{ keywords: ['smooth'] }").unwrap();
-        let roots = BTreeMap::from([(Library::Shipped, shipped.path().to_owned())]);
+        let roots = BTreeMap::from([(Package::Coollab, shipped.path().to_owned())]);
         let watcher = watch_library_folders(&roots).unwrap();
         let mut scene_library = SceneLibrary::new(shipped.path()).unwrap();
         let (changes, failure) = read_library_file_changes(
@@ -204,7 +203,7 @@ void main() { gl_FragColor = vec4(1.0); }
         assert!((changes.iter()).any(|change| matches!(change, LibraryFileChange::Sidecar { .. })));
         apply_library_file_changes(&mut scene_library, changes);
         let location = EntryLocation::File {
-            library: Library::Shipped,
+            package: Package::Coollab,
             path: "Mine/Soft ones/soft.fs".to_owned(),
         };
         assert!(
@@ -224,8 +223,8 @@ void main() { gl_FragColor = vec4(1.0); }
         let shipped = parent.path().join("shipped");
         let user = parent.path().join("user");
         let roots = BTreeMap::from([
-            (Library::Shipped, shipped.clone()),
-            (Library::User, user.clone()),
+            (Package::Coollab, shipped.clone()),
+            (Package::User, user.clone()),
         ]);
         // Fails to watch the missing shipped folder: only what it made matters.
         let _ = watch_library_folders(&roots);
@@ -251,8 +250,8 @@ void main() { gl_FragColor = vec4(1.0); }
             std::fs::write(root.join(name), GENERATOR).unwrap();
         }
         let roots = BTreeMap::from([
-            (Library::Shipped, shipped.path().to_owned()),
-            (Library::User, user_root.clone()),
+            (Package::Coollab, shipped.path().to_owned()),
+            (Package::User, user_root.clone()),
         ]);
         let watcher = watch_library_folders(&roots).unwrap();
         let mut scene_library = SceneLibrary::new(shipped.path())
@@ -267,7 +266,7 @@ void main() { gl_FragColor = vec4(1.0); }
         assert!(failure.is_none(), "{failure:?}");
         apply_library_file_changes(&mut scene_library, changes);
 
-        let listed: Vec<String> = (scene_library.entries())
+        let listed: Vec<String> = (scene_library.listed_entries())
             .filter(|entry| matches!(entry.location(), EntryLocation::File { .. }))
             .map(|entry| entry.id().to_string())
             .collect();
@@ -291,7 +290,9 @@ void main() { gl_FragColor = vec4(1.0); }
         let mut document = Document::new();
         let mut placed = Vec::new();
         // A module is imported, never placed.
-        for entry in (library.entries()).filter(|entry| entry.source().entry_kind().is_some()) {
+        for entry in
+            (library.listed_entries()).filter(|entry| entry.source().entry_kind().is_some())
+        {
             let version = NewVersion::of_entry(entry);
             let (id, edits) = document
                 .add_edits(entry.display_name(), version, library)
@@ -315,7 +316,7 @@ void main() { gl_FragColor = vec4(1.0); }
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
-        let skipped: Vec<LibraryEntryId> = (scene_library.entries())
+        let skipped: Vec<LibraryEntryId> = (scene_library.listed_entries())
             .filter(|entry| match entry.source() {
                 CopySource::Scene(SceneCopySource::BuiltIn(source)) => {
                     source.scene().unwrap().audience == Audience::Tests
@@ -334,7 +335,7 @@ void main() { gl_FragColor = vec4(1.0); }
         assert!(
             !placed.is_empty(),
             "no nodes found under {}",
-            scene_library.root(Library::Shipped).unwrap().display()
+            scene_library.root(Package::Coollab).unwrap().display()
         );
 
         let scenes = document.compilable_scenes().clone();
@@ -400,13 +401,13 @@ void main() { gl_FragColor = vec4(1.0); }
     fn every_shipped_particle_rule_compiles_in_the_dimensions_it_works_in() {
         let scene_library = load_scene_library();
         // Beside the renderers, built in.
-        let rules: Vec<&LibraryEntry> = (scene_library.entries())
+        let rules: Vec<&LibraryEntry> = (scene_library.listed_entries())
             .filter(|entry| entry.rule().is_some())
             .collect();
         assert!(
             !rules.is_empty(),
             "no particle rules found under {}",
-            scene_library.root(Library::Shipped).unwrap().display()
+            scene_library.root(Package::Coollab).unwrap().display()
         );
         let reflected = |entry: &LibraryEntry| entry.rule().cloned().unwrap();
         for entry in &rules {

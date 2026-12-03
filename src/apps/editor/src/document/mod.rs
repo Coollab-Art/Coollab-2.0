@@ -792,7 +792,8 @@ impl Document {
 
     /// Applies `edits`, all or none, off the undo history: what the editor
     /// does by itself, which nobody asked for - recording who this session
-    /// is, following an origin, sharing which files are missing.
+    /// is, a hot reload, a project file's own edit, sharing which files are
+    /// missing.
     pub(crate) fn apply_unrecorded(&mut self, edits: Vec<Edit>) -> Result<()> {
         if edits.is_empty() {
             return Ok(());

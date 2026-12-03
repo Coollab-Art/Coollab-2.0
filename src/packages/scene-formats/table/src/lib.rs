@@ -22,7 +22,7 @@ use compiler::ir::{HirConstant, HirReadTable};
 use compiler::table::HirLoadCsv;
 use proposal::propose_columns;
 use runtime::{ColumnId, TableId};
-use scene_format::{EntryMetadata, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat};
+use scene_format::{EntryDeclaration, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
@@ -256,8 +256,8 @@ impl FileFormat for TableSource<FileOnDisk> {
     }
 
     /// Nothing: a CSV says nothing of itself, its sidecar may.
-    fn declared_metadata(&self) -> Result<EntryMetadata> {
-        Ok(EntryMetadata::default())
+    fn declaration(&self) -> Result<EntryDeclaration> {
+        Ok(EntryDeclaration::default())
     }
 }
 

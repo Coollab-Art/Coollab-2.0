@@ -25,8 +25,8 @@ use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::{Dimension, ReflectedRule};
 use coollab_formats::{AuthoredSceneKind, EntryKind, RuleId, intrinsic_ui_node_entry};
 use coollab_scenes::{
-    EntrySpot, Format, GroupBox, IntrinsicRow, Library, MainTab, ParticleBox, SceneLibrary,
-    SecondaryTab, SpotPlace, TypeColumn, scene_spots,
+    EntrySpot, Format, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab,
+    SpotPlace, TypeColumn, scene_spots,
 };
 use egui::{Color32, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
@@ -36,7 +36,7 @@ use image_file::image_interface;
 use masonry::masonry;
 use runtime::operations::prelude::FilePixels;
 use scene_format::EntryMetadata;
-use slots::{ElementRole, SlotId};
+use slots::{ElementRole, Package, SlotId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
@@ -302,7 +302,7 @@ fn menu_entries(
             .filter(|(_, entry)| counts.get(entry.name).is_some_and(|count| *count > 1))
             .filter(|(_, entry)| {
                 matches!(&entry.placing, Placing::Scene(SceneToRun::Library(id))
-                    if id.package == Library::User)
+                    if id.package == Package::User)
             })
             .map(|(index, _)| index)
             .collect()
@@ -350,7 +350,6 @@ fn import_image_files_entry(
         description: Some(
             "Pick image files to bring into the project, a node placed for each.".to_owned(),
         ),
-        ..EntryMetadata::default()
     };
     // A PNG's pins, to list the entry and fit the wire: an EXR's give
     // radiance instead, listed in the same spots and fitting wherever a
@@ -1021,7 +1020,8 @@ fn rule_placing_notes(
 mod tests {
     use super::*;
     use crate::document::test_support::{GENERATOR, entry_id, library, scene};
-    use coollab_scenes::{EntryLocation, LibraryEntryId};
+    use coollab_scenes::EntryLocation;
+    use slots::LibraryEntryId;
 
     /// An entry of the user's library is marked where another is named as it - a shipped one of
     /// its id - and only there.
@@ -1029,7 +1029,7 @@ mod tests {
     fn a_users_entry_named_as_another_is_marked_as_theirs() {
         let mut library = library().with_user_root("user");
         let user = |path: &str| EntryLocation::File {
-            library: Library::User,
+            package: Package::User,
             path: path.to_owned(),
         };
         for location in [user("generator.fs"), user("mine.fs")] {
@@ -1038,7 +1038,7 @@ mod tests {
                 .unwrap();
         }
         let user_id = |id: &str| LibraryEntryId {
-            package: Library::User,
+            package: Package::User,
             id: id.to_owned(),
         };
         let mut document = Document::new();

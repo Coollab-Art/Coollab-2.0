@@ -49,7 +49,9 @@ pub fn show_hidden_entries(ui: &mut egui::Ui, document: &Document) {
                             entry,
                             version_hash,
                         }) => format!("the library's {entry}, version {version_hash:016x}"),
-                        Some(Origin::File { path, version_hash }) => {
+                        Some(Origin::File {
+                            path, version_hash, ..
+                        }) => {
                             format!("{}, version {version_hash:016x}", path.display())
                         }
                         None => "-".to_owned(),

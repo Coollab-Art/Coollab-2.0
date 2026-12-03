@@ -11,9 +11,9 @@ use crate::placeable::{self, Fits};
 use crate::placeable::{DanglingWire, PlaceAt, WireToFit};
 use crate::test_harness::TestEditor;
 use coollab_formats::{GRAPH_UI_NODE_PIN, built_in_scenes};
-use coollab_scenes::LibraryEntryId;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
+use slots::LibraryEntryId;
 use slots::SlotId;
 use utils::Result;
 
@@ -44,7 +44,7 @@ fn built_in(id: &str) -> LibraryEntryId {
     let scene = (built_in_scenes().iter())
         .find(|scene| scene.id == id)
         .unwrap();
-    LibraryEntryId::built_in(scene)
+    scene.entry_id()
 }
 
 #[test]

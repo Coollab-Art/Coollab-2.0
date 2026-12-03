@@ -11,7 +11,7 @@
 use crate::document::{AssetFile, AssetId, Document, FileContent, NewVersion, SceneId};
 use crate::editor_state::EditorState;
 use coollab_scenes::{CopySource, SceneLibrary};
-use scene_format::{FileFormat, metadata_of_file};
+use scene_format::{FileFormat, declaration_of_file};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Weak;
@@ -374,8 +374,12 @@ fn read(watched: &Watched) -> Result<Option<FileContent>> {
             )));
         }
     };
-    let metadata = metadata_of_file(&source, path)?;
-    Ok(Some(FileContent::new(path.clone(), source, metadata)))
+    let declaration = declaration_of_file(&source, path)?;
+    Ok(Some(FileContent::new(
+        path.clone(),
+        source,
+        declaration.metadata,
+    )))
 }
 
 /// Builds the watcher of the project's files - on the Blocking lane, since

@@ -124,7 +124,7 @@ impl TexelConversion {
             backdrop: [red, green, blue, 1.],
             value_type_step: self.value_conversion.value_type_step_params(),
             domain_fit: self.value_conversion.domain_fit_params(),
-            value_conversion: self.value_conversion.flags(),
+            value_conversion_flags: self.value_conversion.flags(),
             _padding: [0; 3],
         }
     }
@@ -188,16 +188,16 @@ pub enum PixelValueTypeStep {
 /// The name the shaders know each flag of a [`TexelValueConversion`] by, the
 /// flag being the bit at its index: a ValueType step's, then a domain fit's.
 const VALUE_CONVERSION_FLAGS: [&str; 10] = [
-    "READ_GREY",
-    "READ_LUMINANCE",
-    "READ_AVERAGE",
-    "READ_VALUE_TYPE_AFFINE",
-    "READ_ROUND",
-    "READ_FLOOR",
-    "READ_CEIL",
-    "FIT_CLAMP",
-    "FIT_WRAP",
-    "FIT_AFFINE",
+    "VALUE_TYPE_GREY",
+    "VALUE_TYPE_LUMINANCE",
+    "VALUE_TYPE_AVERAGE",
+    "VALUE_TYPE_AFFINE",
+    "VALUE_TYPE_ROUND",
+    "VALUE_TYPE_FLOOR",
+    "VALUE_TYPE_CEIL",
+    "DOMAIN_FIT_CLAMP",
+    "DOMAIN_FIT_WRAP",
+    "DOMAIN_FIT_AFFINE",
 ];
 
 impl TexelValueConversion {
@@ -215,18 +215,18 @@ impl TexelValueConversion {
 
     fn flags(self) -> u32 {
         let value_type_step = self.value_type_step.map(|step| match step {
-            PixelValueTypeStep::Grey => "READ_GREY",
-            PixelValueTypeStep::Luminance => "READ_LUMINANCE",
-            PixelValueTypeStep::Average => "READ_AVERAGE",
-            PixelValueTypeStep::Remap(_) => "READ_VALUE_TYPE_AFFINE",
-            PixelValueTypeStep::Round(Rounding::Round) => "READ_ROUND",
-            PixelValueTypeStep::Round(Rounding::Floor) => "READ_FLOOR",
-            PixelValueTypeStep::Round(Rounding::Ceil) => "READ_CEIL",
+            PixelValueTypeStep::Grey => "VALUE_TYPE_GREY",
+            PixelValueTypeStep::Luminance => "VALUE_TYPE_LUMINANCE",
+            PixelValueTypeStep::Average => "VALUE_TYPE_AVERAGE",
+            PixelValueTypeStep::Remap(_) => "VALUE_TYPE_AFFINE",
+            PixelValueTypeStep::Round(Rounding::Round) => "VALUE_TYPE_ROUND",
+            PixelValueTypeStep::Round(Rounding::Floor) => "VALUE_TYPE_FLOOR",
+            PixelValueTypeStep::Round(Rounding::Ceil) => "VALUE_TYPE_CEIL",
         });
         let domain_fit = self.domain_fit.map(|domain_fit| match domain_fit {
-            ResolvedDomainFit::Clamp { .. } => "FIT_CLAMP",
-            ResolvedDomainFit::Wrap { .. } => "FIT_WRAP",
-            ResolvedDomainFit::Remap(_) => "FIT_AFFINE",
+            ResolvedDomainFit::Clamp { .. } => "DOMAIN_FIT_CLAMP",
+            ResolvedDomainFit::Wrap { .. } => "DOMAIN_FIT_WRAP",
+            ResolvedDomainFit::Remap(_) => "DOMAIN_FIT_AFFINE",
         });
         [value_type_step, domain_fit]
             .into_iter()
@@ -235,7 +235,7 @@ impl TexelValueConversion {
             .fold(0, |flags, bit| flags | 1 << bit)
     }
 
-    /// `READ_VALUE_TYPE_AFFINE`'s scale and offset.
+    /// `VALUE_TYPE_AFFINE`'s scale and offset.
     fn value_type_step_params(self) -> [f32; 4] {
         match self.value_type_step {
             Some(PixelValueTypeStep::Remap(affine)) => affine_params(affine),
@@ -249,8 +249,8 @@ impl TexelValueConversion {
         }
     }
 
-    /// `FIT_CLAMP`'s bounds, `FIT_WRAP`'s start and period, or
-    /// `FIT_AFFINE`'s scale and offset.
+    /// `DOMAIN_FIT_CLAMP`'s bounds, `DOMAIN_FIT_WRAP`'s start and period, or
+    /// `DOMAIN_FIT_AFFINE`'s scale and offset.
     fn domain_fit_params(self) -> [f32; 4] {
         match self.domain_fit {
             Some(ResolvedDomainFit::Clamp { min, max }) => [min.0 as f32, max.0 as f32, 0., 0.],
@@ -329,7 +329,7 @@ pub(crate) struct TexelParams {
     backdrop: [f32; 4],
     value_type_step: [f32; 4],
     domain_fit: [f32; 4],
-    value_conversion: u32,
+    value_conversion_flags: u32,
     _padding: [u32; 3],
 }
 
@@ -779,10 +779,10 @@ pub(crate) fn texel_conversion_shader(
     )
 }
 
-/// `texel_conversion.wgsl`, preceded by the constants naming each of
-/// `TexelSteps`' and `TexelValueConversion`'s flags, which it reads - written
-/// once, by [`TexelSteps::flags`] and `TexelValueConversion::flags` - and by the functions
-/// it calls, its `converted` among them, written from [`TexelStep::IN_ORDER`].
+/// `texel_conversion.wgsl`, preceded by the constants naming each of `TexelSteps`' and
+/// `TexelValueConversion`'s flags, which it reads - written once, by [`TexelSteps::flags`] and
+/// `TexelValueConversion::flags` - and by the functions it calls, its `converted` among them,
+/// written from [`TexelStep::IN_ORDER`].
 fn texel_conversion_wgsl() -> String {
     let constants = |names: &mut dyn Iterator<Item = &str>| -> String {
         names

@@ -21,7 +21,7 @@ use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
 use crate::placeable::DanglingWire;
 use crate::placeable::PlaceAt;
-use crate::scene_library::LibraryBatch;
+use crate::scene_library::LibraryReloadCause;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::particles::Dimension;
@@ -435,7 +435,7 @@ fn a_rule_file_update_introducing_a_conflict_resolves_it() {
             warnings,
         }],
         None,
-        LibraryBatch::Change,
+        LibraryReloadCause::LiveEdit,
     );
     editor.settle();
     assert!(drives_position(&editor, spray));
@@ -476,7 +476,7 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
             warnings,
         }],
         None,
-        LibraryBatch::Load,
+        LibraryReloadCause::InitialLoad,
     );
     editor.settle();
     let UiNodeKind::Rule(rule) = editor.document().node(sphere).unwrap().payload.kind() else {
@@ -929,7 +929,7 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
             warnings,
         }],
         None,
-        LibraryBatch::Change,
+        LibraryReloadCause::LiveEdit,
     );
     editor.settle();
     assert_ne!(runs_after(&mut editor, 2), running, "the Init rule edited");
