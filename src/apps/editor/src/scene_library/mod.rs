@@ -130,7 +130,7 @@ pub enum LibraryBatch {
     /// the update is offered, as it is for a project opened since.
     Load,
     /// Files changed while the editor runs: the copies at the version just before take it at
-    /// once, off the undo history - hot reload.
+    /// once, off the undo history - hot reload (`314-Library Hot Reload.md`).
     Change,
 }
 

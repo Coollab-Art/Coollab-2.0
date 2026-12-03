@@ -47,7 +47,12 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ⚡ Editing a module recompiles only the shaders that import it, and reloads only the nodes that import it; a node that failed for lack of a module loads as soon as you add it
 - 💥 Particle rule files name an input's type with `value_type` instead of `kind` (`type: {value_type: "Number"}`)
 - 💥 An entry of your library no longer hides the one Coollab ships under the same name: both are listed, yours marked "(yours)"
-- ✨ When something a node runs has a newer version, its Update menu updates all the nodes running it or only this one, and can update them automatically from now on
+- ✨ When something a node runs has a newer version, its Update menu updates all the nodes running it or only this one
+- ✨ Edit a file of the library while your project is open and the nodes using it update at once (not an undoable step: edit the file again); a change found when you open a project is offered on each node, never applied by itself. The Follow checkboxes and "Always auto update" are gone
+- ✨ A file of yours placed in a project (an image, an ISF, a node) takes your edits to it by itself
+- ✨ A library entry keeps working in your projects when you rename or move its file, once it declares an `id` (in its `.clbbrick`, or in a `.clbmeta` file beside it); a `name` sets the name the menus show
+- 💥 A node names another node it uses with its package: `default: "coollab::Disk"` for one Coollab ships, `user::...` for one of your library; a module is in your library's `Modules/` folder (`Modules/shapes.wgsl` is `user::shapes`)
+- 🤏 The library Coollab ships is sorted by format: `Bricks/`, `ISF/`, `Particles/`, `Images/` and `Modules/`
 - 🟦 Disk: a disk, as a shape you can pass on to other nodes, or see drawn white on transparent
 - 🟦 Outline: the outline of a shape, of the thickness you choose; with nothing wired in, it outlines a disk
 - 🟦 Invert Color: turns an image into its negative, keeping its transparency; with nothing wired in, it inverts a checkerboard

@@ -2,7 +2,7 @@
 //! package, and its modules are the `.wgsl` files under its `Modules/` folder, named by their
 //! path there (`Modules/noise/value.wgsl` of the shipped library is `coollab::noise::value`). An
 //! import names its package in full, so a user's Brick imports `coollab::...` as a shipped one
-//! does. See `311-Packages and Namesakes.md`.
+//! does. See `313-Entry Ids and Packages.md`.
 
 use crate::LibraryEntry;
 use compiler::{ModulePath, ModuleResolver, ResolvedModule};

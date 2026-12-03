@@ -1,6 +1,6 @@
 //! What identifies a library entry - its package and its id there, `coollab::Disk` - and where it
 //! was read from, a file of a library or the built-in scenes, which identifies nothing: a file
-//! renamed or moved keeps its entry's id when it declares one. See `311-Packages and Namesakes.md`.
+//! renamed or moved keeps its entry's id when it declares one. See `313-Entry Ids and Packages.md`.
 
 use crate::{Format, MODULES_FOLDER};
 use compiler::ModulePath;

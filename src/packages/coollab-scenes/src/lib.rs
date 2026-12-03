@@ -56,7 +56,8 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 /// The entries of the libraries' folders - the ones we ship, and the user's -
 /// and the built-in scenes, each found by its id ([`Self::find`]), the ids of
 /// one package each identifying one entry: two entries of one id are both
-/// refused, until one of them is given another ([`Self::verify_ids`]).
+/// refused, until one of them is given another ([`Self::verify_ids`],
+/// `313-Entry Ids and Packages.md`).
 /// Hot-reloaded by the editor as files change.
 ///
 /// Nothing shadows anything: a user's entry of the id of a shipped one is

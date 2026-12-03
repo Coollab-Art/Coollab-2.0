@@ -184,7 +184,7 @@ impl EditorState {
     /// Brings each copy of a project's own file whose text changed to the newer version on offer
     /// (`Document::is_own_source_changed`): a file's author changing it is the user acting. A
     /// difference coming only from a library module it imports stays offered, as the library's
-    /// own changes are (`312-Project Copy Dependencies.md`).
+    /// own changes are (`314-Library Hot Reload.md`).
     fn update_own_files(&mut self) {
         let updates: Vec<(SceneId, NewVersion)> = (self.origins.updates.iter())
             .filter(|(scene, version)| {

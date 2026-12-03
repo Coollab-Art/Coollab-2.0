@@ -427,7 +427,8 @@ impl Document {
     /// entry has another version now, and which ran nothing outdated just before the change -
     /// their own origin and every copy they depend on, transitively, at the version
     /// `versions_before` gives its entry. A copy kept on an older version of itself or of a
-    /// dependency ("Update only this one") is left to the update offered on it.
+    /// dependency ("Update only this one") is left to the update offered on it
+    /// (`314-Library Hot Reload.md`).
     pub fn hot_reloads(
         &self,
         library: &SceneLibrary,
