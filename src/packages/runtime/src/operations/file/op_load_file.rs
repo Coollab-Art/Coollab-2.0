@@ -59,6 +59,7 @@ impl OpTraits for OpLoadFile {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
+        makes_device_objects: false,
         warmable: true,
         reads_files: true,
         placeholder_while_pending: |_| None,

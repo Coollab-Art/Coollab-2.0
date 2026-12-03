@@ -78,6 +78,7 @@ impl OpTraits for OpReadTable {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
+        makes_device_objects: false,
         // An executable's warm-up has no tables store: only a frame has one.
         warmable: false,
         reads_files: false,

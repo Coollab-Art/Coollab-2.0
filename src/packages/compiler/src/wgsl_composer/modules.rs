@@ -19,13 +19,20 @@ pub trait ModuleResolver {
 }
 
 pub struct ResolvedModule<'a> {
-    pub wgsl: String,
+    /// Shared with its holder: never copied.
+    pub wgsl: Arc<str>,
     /// What the module's own imports resolve through: two copies of a module may resolve one
     /// path to two versions.
     pub imports: Box<dyn ModuleResolver + 'a>,
 }
 
 impl<T: ModuleResolver + ?Sized> ModuleResolver for &T {
+    fn resolve(&self, path: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
+        (**self).resolve(path)
+    }
+}
+
+impl<T: ModuleResolver + ?Sized> ModuleResolver for Arc<T> {
     fn resolve(&self, path: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
         (**self).resolve(path)
     }
@@ -84,7 +91,7 @@ pub(super) struct Modules {
 #[derive(PartialEq, Eq, Hash)]
 struct ModuleIdentity {
     path: ModulePath,
-    wgsl: String,
+    wgsl: Arc<str>,
     imported: Vec<(String, Item)>,
 }
 
@@ -103,7 +110,7 @@ impl WgslComposer {
         &mut self,
         imports: &[Import],
         resolver: &dyn ModuleResolver,
-        importers: &mut Vec<(ModulePath, String)>,
+        importers: &mut Vec<(ModulePath, Arc<str>)>,
     ) -> Result<Vec<(String, Item)>> {
         let mut paths: Vec<&ModulePath> = Vec::new();
         for import in imports {
@@ -153,7 +160,7 @@ impl WgslComposer {
         &mut self,
         path: &ModulePath,
         module: &ResolvedModule,
-        importers: &mut Vec<(ModulePath, String)>,
+        importers: &mut Vec<(ModulePath, Arc<str>)>,
     ) -> Result<usize> {
         let importing = (path.clone(), module.wgsl.clone());
         if let Some(start) = importers.iter().position(|importer| *importer == importing) {

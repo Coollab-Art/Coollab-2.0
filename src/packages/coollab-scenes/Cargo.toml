@@ -22,6 +22,10 @@ serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
 strum = {workspace = true, features = ["derive"]}
 
+# Native only: reading a batch of the watcher's file events (`file_changes`).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+walkdir = {workspace = true}
+
 [dev-dependencies]
 # Internal
 shader-utils = {path = "../shader-utils"}

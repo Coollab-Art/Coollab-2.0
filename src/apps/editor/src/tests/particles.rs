@@ -18,7 +18,6 @@ use crate::document::{NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id}
 use crate::errors::StatusKey;
 use crate::placeable;
 use crate::placeable::PlaceAt;
-use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::SharedModuleResolver;
@@ -28,6 +27,7 @@ use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
 use coollab_formats::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs, built_in_scenes,
 };
+use coollab_scenes::LibraryFileChange;
 use coollab_scenes::{Library, LibraryEntry, LibraryEntryId};
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;

@@ -50,9 +50,10 @@ pub(super) struct LoadedFunction {
     /// A call of it can run in an executable's warm-up: every op a step of it
     /// may run is warmable, and it reads nothing a frame provides.
     pub(super) runs_at_load: bool,
-    /// By op, how long the store keeps its outputs: `WhileBudgetAllows` for
-    /// one the warm-up could run, every call made (`warmable_ops`) - its
-    /// outputs never change. The store raises a device object to it anyway.
+    /// By op, how long the store keeps its outputs: `Compiled` for one making
+    /// device objects (`Operation::makes_device_objects`), `WhileBudgetAllows`
+    /// for one the warm-up could run, every call made (`warmable_ops`) - its
+    /// outputs never change.
     retentions: Vec<Retention>,
 }
 
@@ -351,8 +352,11 @@ impl LoadedFunction {
                 });
         let retentions = warmable_ops(&function, &analysis.calls_at_load, true)
             .into_iter()
-            .map(|is_constant| {
-                if is_constant {
+            .zip(&function.code.operations)
+            .map(|(is_constant, operation)| {
+                if operation.makes_device_objects() {
+                    Retention::Compiled
+                } else if is_constant {
                     Retention::WhileBudgetAllows
                 } else {
                     Retention::UntilIdle
@@ -789,11 +793,14 @@ impl FunctionAnalysis {
         for op in lending_chains.iter().flat_map(|chain| &chain.between) {
             between_lent_entry_and_write[op.0] = true;
         }
+        // TODO(Runtime) the device-object exemption stands for "costly to
+        // make, cheap to hold, its key stable across steps", which the op's
+        // measured `self_cpu_time` and `keys_moving_every_step` could decide
+        // for any op - a bake, an expensive CPU op - replacing this list of
+        // reasons.
         let publishes_when_made: Vec<bool> = (function.code.operations.iter().enumerate())
             .map(|(index, operation)| {
-                operation.is_job()
-                    || read_while_deciding[index]
-                    || function.code.makes_device_objects(OpIndex(index))
+                operation.is_job() || read_while_deciding[index] || operation.makes_device_objects()
             })
             .collect();
         let publishes = publishing_ops(

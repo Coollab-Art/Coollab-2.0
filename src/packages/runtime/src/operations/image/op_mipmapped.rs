@@ -48,6 +48,7 @@ impl OpTraits for OpMipmapped {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
+        makes_device_objects: false,
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,

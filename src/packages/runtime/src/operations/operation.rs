@@ -509,6 +509,11 @@ impl Operation {
         for_each_operation!(self, op => op.traits().callee_output)
     }
 
+    /// See `Traits::makes_device_objects`.
+    pub(crate) fn makes_device_objects(&self) -> bool {
+        for_each_operation!(self, op => op.traits().makes_device_objects)
+    }
+
     /// See `Traits::sink`.
     pub(crate) fn is_sink(&self) -> bool {
         for_each_operation!(self, op => op.traits().sink)

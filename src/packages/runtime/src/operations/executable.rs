@@ -135,7 +135,7 @@ impl ExecutableBuilder {
     /// once, with the origins it was first added with.
     pub fn add(&mut self, function: impl Into<DataFunction>) -> Result<DataFunctionId> {
         let function = function.into();
-        function.verify_parallel_to_ops()?;
+        function.verify_origins()?;
         function.code.verify_states_declared()?;
         for callee in function.code.callees()? {
             if !self.functions.contains_key(&callee) {

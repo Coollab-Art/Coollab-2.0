@@ -32,7 +32,7 @@ impl Lower for HirRenderPass {
             instance_start: codegen.lower_optional_pin(&self.instance_start)?,
             instance_end: codegen.lower_optional_pin(&self.instance_end)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::RenderPass(Box::new(operation)),
             OpOrigin {
                 label: self.label.clone(),
@@ -55,7 +55,7 @@ impl Lower for HirComputePass {
             invocation_count_z: codegen.lower_optional_pin(&self.invocation_count_z)?,
             workgroup_size: self.workgroup_size,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::ComputePass(Box::new(operation)),
             OpOrigin {
                 label: self.label.clone(),
@@ -86,7 +86,7 @@ impl Lower for HirRenderPipeline {
             bind_group_layouts: codegen.codegen_pipeline_layouts(&self.bind_group_layouts)?,
             vertex_buffer_layouts: self.vertex_buffer_layouts.clone(),
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::RenderPipeline(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -104,7 +104,7 @@ impl Lower for HirComputePipeline {
             compute_shader: codegen.lower_pin(&self.compute_shader)?,
             bind_group_layouts: codegen.codegen_pipeline_layouts(&self.bind_group_layouts)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::ComputePipeline(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -131,10 +131,7 @@ impl Lower for HirStateWriteDyn {
             seed_arguments,
         };
         // TODO(Feedback) maybe nice to show the state id in the label?
-        Ok(GeneratedNode::operation(
-            Operation::StateWrite(operation),
-            OpOrigin::default(),
-        ))
+        Ok(codegen.add_operation(Operation::StateWrite(operation), OpOrigin::default()))
     }
 }
 
@@ -150,10 +147,7 @@ impl Lower for HirStateReadDyn {
             seed_arguments,
             roles: codegen.forwarded_roles(&self.role_inputs, &[&self.state.seed])?,
         };
-        Ok(GeneratedNode::operation(
-            Operation::StateRead(operation),
-            OpOrigin::default(),
-        ))
+        Ok(codegen.add_operation(Operation::StateRead(operation), OpOrigin::default()))
     }
 }
 
@@ -189,7 +183,7 @@ impl Lower for HirUniformBuffer {
             size_in_bytes: self.layout.size,
             uniforms,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::UniformBuffer(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -209,7 +203,7 @@ impl Lower for HirUninitializedImage {
             extra_usage: wgpu::TextureUsages::empty(),
             size: codegen.lower_pin(&self.size)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::UninitializedImage(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -228,7 +222,7 @@ impl Lower for HirFlatImage {
             size: codegen.lower_pin(&self.size)?,
             encoding: self.encoding,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::FlatImage(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -246,7 +240,7 @@ impl Lower for HirMathExpression {
             segments: bake_template(&self.expression, &pin_names(&self.named_inputs))?,
             inputs: codegen.lower_pins(&self.named_inputs)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::MathExpression(operation),
             OpOrigin {
                 label: Some(
@@ -268,7 +262,7 @@ impl Lower for HirTextTemplate {
             segments: bake_template(&self.template, &pin_names(&self.named_inputs))?,
             inputs: codegen.lower_pins(&self.named_inputs)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::TextTemplate(operation),
             OpOrigin {
                 label: Some(self.label.clone().unwrap_or_else(|| self.template.clone())),
@@ -291,7 +285,7 @@ impl Lower for HirImageSize {
         let operation = OpImageSize {
             image: InputPin::new(codegen.resolve_pin(&self.image)?),
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::ImageSize(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -315,10 +309,7 @@ impl Lower for ConvertNode {
             to: self.to.clone(),
             conversion: self.conversion,
         };
-        Ok(GeneratedNode::operation(
-            Operation::Convert(operation),
-            OpOrigin::default(),
-        ))
+        Ok(codegen.add_operation(Operation::Convert(operation), OpOrigin::default()))
     }
 }
 
@@ -349,7 +340,7 @@ impl Lower for HirSwitcher {
             transition,
             roles: codegen.forwarded_roles(self.role_inputs(), &self.callees())?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::Switcher(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -364,13 +355,13 @@ impl Lower for HirAudioInput {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
-    fn lower(&self, _codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpAudioInput {
             channels: self.channels(),
             input_duration: self.input_duration,
             output_sample_count: self.output_sample_count,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::AudioInput(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -390,7 +381,7 @@ impl Lower for HirParseCsv {
             bytes: codegen.lower_pin(&self.bytes)?,
             schema: self.schema().to_vec(),
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::ParseCsv(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -405,12 +396,12 @@ impl Lower for HirReadTable {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
-    fn lower(&self, _codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpReadTable {
             table: self.table_id(),
             schema: self.schema().to_vec(),
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::ReadTable(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -428,7 +419,7 @@ impl Lower for HirKeepFirstElements {
             buffer: InputPin::new(codegen.lower_untyped_pin(&self.buffer)?.from),
             count: codegen.lower_pin(&self.count)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::KeepFirstElements(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -445,7 +436,7 @@ impl Lower for HirElementCount {
         let operation = OpElementCount {
             buffer: InputPin::new(codegen.lower_untyped_pin(&self.buffer)?.from),
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::ElementCount(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -463,7 +454,7 @@ impl Lower for HirGatherElements {
             buffer: InputPin::new(codegen.lower_untyped_pin(&self.buffer)?.from),
             indices: codegen.lower_pin(&self.indices)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::GatherElements(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -491,7 +482,7 @@ impl Lower for HirSortByKeys {
                 .collect::<Result<_>>()?,
             values: codegen.lower_pin(&self.values)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::SortByKeys(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -509,7 +500,7 @@ impl Lower for HirGrowBuffer {
             buffer: InputPin::new(codegen.lower_untyped_pin(&self.buffer)?.from),
             capacity: codegen.lower_pin(&self.capacity)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::GrowBuffer(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -527,7 +518,7 @@ impl Lower for HirUninitializedBuffer {
             element: self.element,
             length: self.length.lower(codegen)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::UninitializedBuffer(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -545,7 +536,7 @@ impl Lower for HirZeroedBuffer {
             element: self.element,
             length: self.length.lower(codegen)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::ZeroedBuffer(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -577,7 +568,7 @@ impl Lower for HirSortOrder {
             key: codegen.lower_pin(&self.key)?,
             descending: codegen.lower_pin(&self.descending)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::SortOrder(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -611,7 +602,7 @@ impl Lower for HirPairRows {
             });
         }
         let operation = OpPairRows { tables };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::PairRows(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -650,7 +641,7 @@ impl Lower for HirConvertImage {
             fitted,
             runtime_clamp_warning: self.runtime_clamp_warning.clone(),
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::ConvertImage(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -670,7 +661,7 @@ impl Lower for HirColumnsToImage {
             .map(|from| UntypedInputPin { from })
             .collect();
         let operation = OpColumnsToImage { columns };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::ColumnsToImage(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -702,7 +693,7 @@ impl Lower for HirCall {
             call_site: self.call_site.clone(),
             rate: self.rate_pins().lower(codegen)?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::Call(operation),
             OpOrigin {
                 label: Some(self.label.clone()),
@@ -898,7 +889,7 @@ impl Lower for HirForEachRow {
                 .collect(),
             call_site: call.call_site.clone(),
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::ForEachRow(operation),
             OpOrigin {
                 label: Some(call.label.clone()),
@@ -925,7 +916,7 @@ impl Lower for HirMatchOption {
             placeholder_while_pending: Placeholder::of_data_type(&self.data_type()),
             roles: codegen.forwarded_roles(&self.role_inputs, &[self.some(), self.none()])?,
         };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::MatchOption(operation),
             OpOrigin {
                 label: self.label.clone(),
@@ -1089,7 +1080,7 @@ impl Lower for HirReadBack {
             .map(|from| UntypedInputPin { from })
             .collect();
         let operation = OpReadBack { data };
-        Ok(GeneratedNode::operation(
+        Ok(codegen.add_operation(
             Operation::ReadBack(operation),
             OpOrigin {
                 label: self.label.clone(),

@@ -538,41 +538,6 @@ macro_rules! define_pin_data_types {
 }
 slots::for_each_value_variant!(define_pin_data_types);
 
-impl DataType {
-    /// Whether it is the type of a device object (`Plumbing::is_device_object`).
-    pub(crate) fn is_device_object(&self) -> bool {
-        match self {
-            DataType::Plumbing { kind, .. } => kind.is_device_object(),
-            DataType::Slot(_) | DataType::AnyImage { .. } => false,
-        }
-    }
-}
-
-impl Plumbing {
-    /// Whether it is a device object: what the device makes from code once -
-    /// a shader, a pipeline, a layout, a sampler - which a frame never makes
-    /// again.
-    pub(crate) fn is_device_object(self) -> bool {
-        match self {
-            Plumbing::Shader
-            | Plumbing::RenderPipeline
-            | Plumbing::ComputePipeline
-            | Plumbing::BindGroupLayout
-            | Plumbing::Sampler => true,
-            Plumbing::Bytes
-            | Plumbing::UniformBuffer
-            | Plumbing::IndexBuffer
-            | Plumbing::VertexBuffer
-            | Plumbing::ColorAttachment
-            | Plumbing::DepthStencilAttachment
-            | Plumbing::FontSystem
-            | Plumbing::TextLayout
-            | Plumbing::GlyphInfoMap
-            | Plumbing::Count => false,
-        }
-    }
-}
-
 /// What resolving an `InputPin<Self>` yields: the Rust payload of the one `Data`
 /// variant a pin of this type can carry. Lets `GpuContext::resolve` hand back
 /// a typed value, so the "pin fed by the wrong type" compiler-bug error is

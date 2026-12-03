@@ -16,12 +16,18 @@
 //! built-in one, scenes defined in Rust. Each format declares the extensions
 //! of its files and the files they read ([`Format::extensions`],
 //! [`Format::reads`]), which the editor watches, with the sidecars beside
-//! them.
+//! them; `read_file_changes` reads what a batch of their changes reaches.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod file_changes;
+mod import_index;
 mod modules;
 mod source;
 mod spots;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use file_changes::{LibraryFileChange, read_file_changes};
+pub use import_index::ImportIndex;
 pub use modules::{HeldModule, LibraryModules, MODULES_FOLDER, USER_PACKAGE};
 pub use source::{CopySource, Format, LoadableScene, SceneCopySource};
 pub use spots::{
@@ -57,10 +63,11 @@ pub struct SceneLibrary {
     /// module is added, replaced or removed, so code read off the thread owning the library takes
     /// a snapshot of it.
     modules: Arc<LibraryModules>,
-    /// The modules imported by the code of each invalid entry, whose file failed to load, which
-    /// is read again once one of them changes - a Brick lacking a module, until it is added. Kept
-    /// until the entry loads or is removed.
-    imports_of_invalid: BTreeMap<LibraryEntryId, Vec<ModulePath>>,
+    /// What each entry's code imports - an invalid one's too, whose file failed to load, read
+    /// again once one of them changes: a Brick lacking a module, until it is added. Kept as
+    /// entries change; shared like `modules`, with code finding the importers of a changed module
+    /// off the thread owning the library.
+    imports: Arc<ImportIndex>,
     /// Where each library's files live. Needed to read an entry, and held
     /// here so that nothing further down the chain has to be told about it.
     roots: BTreeMap<Library, PathBuf>,
@@ -442,6 +449,18 @@ impl LibraryEntryId {
         ModulePath::new(segments).with_context(|| format!("the module '{self}'"))
     }
 
+    /// Its path as a module ([`Self::module_path`]) for a module's file; `None` for another
+    /// entry, and for a module in no package.
+    pub fn as_module(&self) -> Option<ModulePath> {
+        let Self::File { path, .. } = self else {
+            return None;
+        };
+        if !Format::Module.recognizes(Path::new(path)) {
+            return None;
+        }
+        self.module_path().ok()
+    }
+
     /// Where it sits in the library's list, whichever library it is from: a
     /// user's file beside a shipped one of the same place, and a built-in
     /// scene never where a file does.
@@ -505,9 +524,9 @@ pub enum LibraryChange {
         sidecar: Option<EntryMetadata>,
     },
     /// The entry's file failed to load: the library keeps its last good version, if any, and the
-    /// modules its code imports ([`InvalidEntry::imports`]), whose changes read it again. `None`
-    /// when it failed before they were known: what the library kept of an earlier failure is
-    /// forgotten.
+    /// modules its code now imports ([`InvalidEntry::imports`]), whose changes read it again, in
+    /// place of what it imported before ([`ImportIndex`]). `None` when it failed before they were
+    /// known: what it imported before is forgotten.
     Invalid {
         id: LibraryEntryId,
         imports: Option<Vec<ModulePath>>,
@@ -547,7 +566,7 @@ impl SceneLibrary {
         let mut library = Self {
             entries: vec![],
             modules: Arc::default(),
-            imports_of_invalid: BTreeMap::new(),
+            imports: Arc::default(),
             roots: BTreeMap::from([(Library::Shipped, shipped_root.into())]),
             revision: 0,
         };
@@ -580,6 +599,12 @@ impl SceneLibrary {
     /// the library resolves its imports through ([`LibraryEntry::read`]).
     pub fn modules(&self) -> &Arc<LibraryModules> {
         &self.modules
+    }
+
+    /// Who imports which module: where code reading a batch of changes off the thread owning the
+    /// library finds the entries a changed module reaches.
+    pub fn import_index(&self) -> &Arc<ImportIndex> {
+        &self.imports
     }
 
     /// Parses `fragment` as an ISF and inserts or updates the entry at `id`:
@@ -640,12 +665,15 @@ impl SceneLibrary {
         for change in changes {
             match change {
                 LibraryChange::Upsert(entry) => {
-                    are_modules_or_versions_moved |=
-                        self.imports_of_invalid.remove(&entry.id).is_some();
+                    if self.imports.imports_of(&entry.id) != entry.imports() {
+                        Arc::make_mut(&mut self.imports).set(&entry.id, entry.imports().to_vec());
+                    }
                     are_modules_or_versions_moved |= self.upsert(*entry);
                 }
                 LibraryChange::Remove(id) => {
-                    are_modules_or_versions_moved |= self.imports_of_invalid.remove(&id).is_some();
+                    if !self.imports.imports_of(&id).is_empty() {
+                        Arc::make_mut(&mut self.imports).forget(&id);
+                    }
                     are_modules_or_versions_moved |= self.remove(&id);
                 }
                 LibraryChange::Sidecar { id, sidecar } => {
@@ -656,12 +684,13 @@ impl SceneLibrary {
                         self.revision += 1;
                     }
                 }
+                // What it imported before is forgotten when it failed before its imports were
+                // known.
                 LibraryChange::Invalid { id, imports } => {
-                    let previous = match imports.clone() {
-                        Some(imports) => self.imports_of_invalid.insert(id, imports),
-                        None => self.imports_of_invalid.remove(&id),
-                    };
-                    are_modules_or_versions_moved |= previous != imports;
+                    let imports = imports.unwrap_or_default();
+                    if self.imports.imports_of(&id) != imports.as_slice() {
+                        Arc::make_mut(&mut self.imports).set(&id, imports);
+                    }
                 }
             }
         }
@@ -708,7 +737,7 @@ impl SceneLibrary {
     /// ([`LibraryModules`]) - theirs included. Hashes only: cheap enough for each batch of
     /// changes.
     fn derive_modules_and_versions(&mut self) {
-        self.modules = Arc::new(LibraryModules::of(&self.entries, &self.imports_of_invalid));
+        self.modules = Arc::new(LibraryModules::of(&self.entries));
         let mut module_versions = HashMap::new();
         let versions: Vec<u64> = (self.entries.iter())
             .map(|entry| {
@@ -1276,29 +1305,48 @@ fn main(p: vec2f) -> vec4f { return base() * extra(); }",
         );
         let modules = SharedModuleResolver::new(lib.modules().as_ref().clone());
         let invalid = LibraryEntry::of_brick(&lacking, &lacking_text, &modules).unwrap_err();
-        lib.apply([LibraryChange::Invalid {
-            id: lacking.clone(),
-            imports: invalid.imports,
-        }]);
+        // A module that never loaded passes the walk on to what imports it.
+        let broken = entry_id("Modules/coollab/broken.wgsl");
+        let through_broken = entry_id("ThroughBroken.clbbrick");
+        lib.apply([
+            LibraryChange::Invalid {
+                id: lacking.clone(),
+                imports: invalid.imports,
+            },
+            LibraryChange::Invalid {
+                id: broken.clone(),
+                imports: Some(vec![module_path("coollab::base")]),
+            },
+            LibraryChange::Invalid {
+                id: through_broken.clone(),
+                imports: Some(vec![module_path("coollab::broken")]),
+            },
+        ]);
 
+        let index = lib.import_index();
         assert_eq!(
-            lib.modules().importers_of(&[module_path("coollab::base")]),
-            BTreeSet::from([brick.clone(), colors.clone(), lacking.clone()])
+            index.importers_of(&[module_path("coollab::base")]),
+            BTreeSet::from([
+                brick.clone(),
+                colors.clone(),
+                lacking.clone(),
+                broken,
+                through_broken
+            ])
         );
         assert_eq!(
-            lib.modules()
-                .importers_of(&[module_path("coollab::colors")]),
+            index.importers_of(&[module_path("coollab::colors")]),
             BTreeSet::from([brick])
         );
         let extra = module_path("coollab::extra");
         assert_eq!(
-            lib.modules().importers_of(std::slice::from_ref(&extra)),
+            index.importers_of(std::slice::from_ref(&extra)),
             BTreeSet::from([lacking.clone()])
         );
 
         // Fixed by importing it no more: what it imported while invalid is forgotten.
         add_brick(&mut lib, &lacking, &brick_of(TINTED)).unwrap();
-        assert!(lib.modules().importers_of(&[extra]).is_empty());
+        assert!(lib.import_index().importers_of(&[extra]).is_empty());
     }
 
     /// A batch of changes works out the versions once all of them are made: a Brick added before

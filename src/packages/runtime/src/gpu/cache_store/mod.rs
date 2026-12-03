@@ -105,16 +105,20 @@ struct Entry {
     cpu_bytes: u64,
 }
 
-/// How long an entry is worth keeping. See `241-Cache Eviction by Age.md`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// How long an entry is worth keeping, from the shortest. See
+/// `241-Cache Eviction by Age.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Retention {
     /// Dropped once unused for a while, whatever the budget: what changes
     /// with time or inputs may never be asked for again.
     UntilIdle,
     /// Kept while the budget allows: a costly constant - an op's output
-    /// made of constants only, or a device object - costly to make again,
-    /// and never different.
+    /// made of constants only - costly to make again, and never different.
     WhileBudgetAllows,
+    /// What the device compiled - a shader, a pipeline, a layout, a sampler
+    /// (`Traits::makes_device_objects`): kept while the budget allows, as a
+    /// costly constant, and through `CacheStore::keep_only_device_objects`.
+    Compiled,
 }
 
 /// Every texture and buffer the store made: how much they take, and the
@@ -192,23 +196,15 @@ impl CacheStore {
     /// simulation or another, unless outputs of that key are already kept:
     /// those may be read by a frame not submitted yet, and the same key
     /// means the same content. Call only once the commands that wrote them
-    /// are submitted. Device objects are kept `WhileBudgetAllows`, whatever
-    /// `retention` says, and so is a kept entry published again as one: the
-    /// same key from a function feeding it constants.
+    /// are submitted. A kept entry published again with a longer `retention`
+    /// takes it: the same key from a function feeding it constants.
     pub(crate) fn publish(&self, outputs: Arc<KeyedOutputs>, retention: Retention) {
         let mut keyed = lock(&self.keyed);
         if let Some(entry) = keyed.entries.get_mut(&outputs.key) {
-            if retention == Retention::WhileBudgetAllows {
-                entry.retention = retention;
-            }
+            entry.retention = entry.retention.max(retention);
             return;
         }
         let cpu_bytes = outputs.computed().map(Data::cpu_bytes).sum();
-        let retention = if outputs.computed().all(Data::is_device_object) {
-            Retention::WhileBudgetAllows
-        } else {
-            retention
-        };
         let entry = Entry {
             outputs,
             last_used: keyed.current_pull,
@@ -394,13 +390,13 @@ impl CacheStore {
         self.reset_pool();
     }
 
-    /// Drops every entry but the device objects (`Data::is_device_object`),
+    /// Drops every entry but the device objects (`Retention::Compiled`),
     /// keeping the memos and the free allocations, and forgets the keys asked
     /// for: a fresh simulation then runs every op that computes, and none
     /// that compiles, keeping what a first frame keeps - a benchmark's warm
     /// first frame.
     pub fn keep_only_device_objects(&self) {
-        self.retain_entries(|entry| entry.outputs.computed().all(Data::is_device_object));
+        self.retain_entries(|entry| entry.retention == Retention::Compiled);
         lock(&self.keyed).asked_for.clear();
     }
 

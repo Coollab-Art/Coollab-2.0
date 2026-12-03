@@ -272,7 +272,6 @@ fn chain_sources() -> (Pool, ChainPins) {
 
 fn function_of(operations: Vec<Operation>, pool: Pool, output_op: usize) -> DataFunctionCode {
     DataFunctionCode {
-        output_types: Vec::new(),
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,

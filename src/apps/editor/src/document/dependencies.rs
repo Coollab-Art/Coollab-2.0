@@ -107,7 +107,7 @@ impl ModuleResolver for CopyImports {
     fn resolve(&self, path: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
         let module = (self.imports.get(path)).and_then(|id| self.modules.0.get(id));
         Ok(module.map(|module| ResolvedModule {
-            wgsl: module.text.to_string(),
+            wgsl: module.text.clone(),
             imports: Box::new(CopyImports {
                 modules: self.modules.clone(),
                 imports: module.imports.clone(),

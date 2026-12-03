@@ -5,6 +5,7 @@ use crate::shader_interface::TextureReads;
 use crate::test_utils::codegen_blocking;
 use slots::prelude::IntegerValue;
 use slots::{Accepts, Encoding, FloatWidth};
+use std::sync::Arc;
 
 const PRELUDE: &str = r"
 struct Settings { gravity: f32 }
@@ -360,7 +361,7 @@ impl ModuleResolver for TestModules {
             .0
             .get(path.to_string().as_str())
             .map(|wgsl| ResolvedModule {
-                wgsl: (*wgsl).to_owned(),
+                wgsl: Arc::from(*wgsl),
                 imports: Box::new(self),
             }))
     }

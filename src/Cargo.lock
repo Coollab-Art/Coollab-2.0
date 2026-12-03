@@ -1371,6 +1371,7 @@ dependencies = [
  "tasks",
  "tempfile",
  "utils",
+ "walkdir",
 ]
 
 [[package]]

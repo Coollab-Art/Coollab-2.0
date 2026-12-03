@@ -181,7 +181,6 @@ fn an_entry_kept_until_idle_goes_once_unused_for_a_while() {
     let constant = publish_texture_with(&store, gpu, 2, Retention::WhileBudgetAllows);
     let held_key = publish_texture(&store, gpu, 3);
     let held = store.get(held_key).unwrap();
-    // A device object published `UntilIdle` is kept as one.
     let sampler = Key::of(&4u64);
     store.publish(
         Arc::new(KeyedOutputs::single(
@@ -191,7 +190,7 @@ fn an_entry_kept_until_idle_goes_once_unused_for_a_while() {
                     .create_sampler(&wgpu::SamplerDescriptor::default()),
             ),
         )),
-        Retention::UntilIdle,
+        Retention::Compiled,
     );
     begin_pull_at(&store, 2, IDLE_LIFETIME);
     store.trim(UNLIMITED);

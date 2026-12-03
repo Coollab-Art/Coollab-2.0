@@ -46,11 +46,6 @@ fn pipeline_returning(color: &str) -> DataFunctionCode {
                 vertex_buffer_layouts: vec![],
             }),
         ],
-        output_types: vec![
-            vec![DataType::SHADER],
-            vec![DataType::SHADER],
-            vec![DataType::RENDER_PIPELINE],
-        ],
         outputs: vec![DataFunctionOutput::untyped(output_of(2))],
         ..DataFunctionCode::default()
     }

@@ -14,14 +14,14 @@ use crate::document::{NodeId, SceneId, TranslatedParticleScene, table_id};
 use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::{GraphPng, PNG_ENCODING};
-use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
+use crate::scene_library::apply_library_file_changes;
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
     shows_only_with_its_particle_scene,
 };
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
-use coollab_scenes::LibraryModules;
+use coollab_scenes::{ImportIndex, LibraryFileChange, LibraryModules};
 use runtime::DeviceLost;
 use runtime::debug_options::FAULT_CALL;
 use runtime::{
@@ -721,9 +721,13 @@ impl EditorState {
     }
 
     /// What a reload reads the library's entries against: a snapshot of its
-    /// modules (`SceneLibrary::modules`).
-    pub fn library_modules(&self) -> Arc<LibraryModules> {
-        self.scene_library.modules().clone()
+    /// modules and of who imports them (`SceneLibrary::modules`,
+    /// `SceneLibrary::import_index`).
+    pub fn library_imports(&self) -> (Arc<LibraryModules>, Arc<ImportIndex>) {
+        (
+            self.scene_library.modules().clone(),
+            self.scene_library.import_index().clone(),
+        )
     }
 
     /// Everything the compiled executable depends on. Moving a UiNode is not in

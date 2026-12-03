@@ -106,23 +106,8 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
             instance_end: None,
         })), // 8
     ];
-    let output_types = [
-        DataType::SHADER,
-        DataType::SHADER,
-        DataType::COLOR_IMAGE,
-        image_encoding_type(),
-        DataType::RENDER_PIPELINE,
-        DataType::COLOR_IMAGE,
-        DataType::COLOR_ATTACHMENT,
-        DataType::COUNT,
-        DataType::COLOR_IMAGE,
-    ];
     DataFunctionCode {
         operations,
-        output_types: output_types
-            .into_iter()
-            .map(|data_type| vec![data_type])
-            .collect(),
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
@@ -195,7 +180,6 @@ fn clamping_conversion(converting: fn(Operand, Operand) -> Operation) -> DataFun
         Value::ImageEncoding(ImageEncodingValue(Encoding::SRGB_U8_STRAIGHT)),
     );
     DataFunctionCode {
-        output_types: Vec::new(),
         operations: vec![
             uninitialized_image(encoding),
             converting(output_of(0), target),

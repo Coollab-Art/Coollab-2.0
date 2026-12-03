@@ -143,6 +143,11 @@ pub fn has_one_of_extensions(path: &Path, extensions: &[&str]) -> bool {
 
 /// Which files of a format read a file of another extension
 /// ([`FileFormat::reads`]).
+// TODO(Library) an image change reads every ISF of its library again
+// (`AnyFileOfItsLibrary`), while a module change reaches only its importers,
+// through the library's import index. Recording, as each entry is read, the
+// files it reads - an ISF's IMPORTED paths, the `.vs` beside a `.fs`, its
+// modules - would let one exact `readers_of(paths)` replace `ReadBy`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadBy {
     /// The file of the same name beside it: an ISF's `.vs`.

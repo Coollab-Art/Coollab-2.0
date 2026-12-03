@@ -4,7 +4,7 @@ use crate::gpu::cache_store::PooledBuffer;
 use crate::graph::Key;
 use crate::image_data::ImageData;
 use crate::index_buffer_data::IndexBufferData;
-use crate::prelude::{OpIndex, Plumbing};
+use crate::prelude::OpIndex;
 use crate::text_data::{GlyphInfoMap, TextLayoutData};
 use crate::vertex_buffer_data::VertexBufferData;
 use slots::prelude::Value;
@@ -106,37 +106,6 @@ impl Data {
             | Data::BindGroupLayout(_)
             | Data::Sampler(_) => 0,
         }
-    }
-
-    /// Whether it is a device object (`Plumbing::is_device_object`).
-    pub(crate) fn is_device_object(&self) -> bool {
-        match self {
-            Data::Option(data) => data.as_ref().is_some_and(|data| data.is_device_object()),
-            data => data.plumbing().is_some_and(Plumbing::is_device_object),
-        }
-    }
-
-    /// The kind of plumbing it is, `None` for a slot's data (a value, an
-    /// image, a buffer) and for what may be missing.
-    fn plumbing(&self) -> Option<Plumbing> {
-        Some(match self {
-            Data::Bytes(_) => Plumbing::Bytes,
-            Data::UniformBuffer(_) => Plumbing::UniformBuffer,
-            Data::Shader(_) => Plumbing::Shader,
-            Data::RenderPipeline(_) => Plumbing::RenderPipeline,
-            Data::ComputePipeline(_) => Plumbing::ComputePipeline,
-            Data::BindGroupLayout(_) => Plumbing::BindGroupLayout,
-            Data::Sampler(_) => Plumbing::Sampler,
-            Data::VertexBuffer(_) => Plumbing::VertexBuffer,
-            Data::IndexBuffer(_) => Plumbing::IndexBuffer,
-            Data::ColorAttachment(_) => Plumbing::ColorAttachment,
-            Data::DepthStencilAttachment(_) => Plumbing::DepthStencilAttachment,
-            Data::FontSystem(_) => Plumbing::FontSystem,
-            Data::TextLayout(_) => Plumbing::TextLayout,
-            Data::GlyphInfoMap(_) => Plumbing::GlyphInfoMap,
-            Data::Count(_) => Plumbing::Count,
-            Data::Value(_) | Data::Image(_) | Data::Buffer(_) | Data::Option(_) => return None,
-        })
     }
 
     /// Whether it holds an object of the GPU device, which a device loss

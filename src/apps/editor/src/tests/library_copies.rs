@@ -10,10 +10,10 @@ use crate::document::test_support::{
 };
 use crate::document::{NodeId, Origin, SceneId};
 use crate::placeable::PlaceAt;
-use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
 use coollab_scenes::LibraryEntry;
+use coollab_scenes::LibraryFileChange;
 use egui::Pos2;
 use scene_format::EntryMetadata;
 use std::collections::BTreeSet;

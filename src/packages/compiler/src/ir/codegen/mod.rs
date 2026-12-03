@@ -196,11 +196,9 @@ pub(crate) struct Codegen<'a> {
 /// op, a Bundle output taking one per leaf part; anything else is a single
 /// operand used as is, or a Bundle's parts. See
 /// `125-Multi-Output Operations.md`.
+#[derive(Clone)]
 pub(crate) enum GeneratedNode {
-    /// An op, named by its origin, which codegen appends to the function's
-    /// execution list with its IrNode's output types
-    /// (`GeneratedNode::operation`).
-    Operation(Box<Operation>, OpOrigin),
+    Operation(OpIndex),
     Operand(Operand),
     /// A Bundle, which the runtime never sees: its leaf parts' operands,
     /// in the order of `SlotType::leaves`.
@@ -227,20 +225,24 @@ enum OpOutputs {
 }
 
 impl OpOutputs {
-    // TODO(Slots) verify, where the runtime keeps an op's outputs, that they
-    // are as many as the output types codegen recorded for it
-    // (`DataFunctionCode::output_types`): an IrNode and its op that disagree
-    // shift every output after the first mismatch.
-    /// Those of an IrNode whose outputs are of `data_types`.
-    fn of(data_types: &[DataType]) -> Self {
+    // TODO(Slots) verify that each op outputs as many parts as its IrNode's
+    // output specs hold, once an op can say how many it outputs (an
+    // `OpTraits` property): an IrNode and its op that disagree shift every
+    // output after the first mismatch.
+    fn of(node: &IrNode) -> Result<Self> {
+        let data_types = (node.output_pin_specs().into_iter())
+            .map(|spec| spec.pin_type.into_data_type())
+            .collect::<Result<Vec<_>>>()?;
         let has_a_bundle = (data_types.iter())
             .any(|data_type| matches!(data_type, DataType::Slot(SlotType::Bundle { .. })));
         if !has_a_bundle {
-            return OpOutputs::OnePartEach {
+            return Ok(OpOutputs::OnePartEach {
                 count: data_types.len(),
-            };
+            });
         }
-        OpOutputs::Parts(leaf_ranges(data_types.iter().map(DataType::part_count)).collect())
+        Ok(OpOutputs::Parts(
+            leaf_ranges(data_types.iter().map(DataType::part_count)).collect(),
+        ))
     }
 
     /// The parts of its output `output`.
@@ -305,14 +307,17 @@ pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
     }
 }
 
-impl GeneratedNode {
-    /// `operation`, named by `origin`.
-    pub(crate) fn operation(operation: Operation, origin: OpOrigin) -> Self {
-        GeneratedNode::Operation(Box::new(operation), origin)
-    }
-}
-
 impl Codegen<'_> {
+    /// Appends `operation` to the function's execution list, named by
+    /// `origin`.
+    pub(crate) fn add_operation(
+        &mut self,
+        operation: Operation,
+        origin: OpOrigin,
+    ) -> GeneratedNode {
+        GeneratedNode::Operation(self.out.add_operation(operation, origin))
+    }
+
     /// The function's parameter at `position`, one per part of `data_type`
     /// (`SlotType::leaves`), which the caller passes: a leaf one playing
     /// `role`, a Bundle's parts each playing its own member's role
@@ -524,14 +529,7 @@ impl Codegen<'_> {
             .get(index.0)
             .with_internal_context(|| format!("no node at {index:?}"))?;
         let lowered = match node.lower(self)? {
-            GeneratedNode::Operation(operation, origin) => {
-                let data_types = (node.output_pin_specs().into_iter())
-                    .map(|spec| spec.pin_type.into_data_type())
-                    .collect::<Result<Vec<_>>>()?;
-                let output_types = data_types.iter().flat_map(leaf_data_types).collect();
-                let op = self.out.add_operation(*operation, output_types, origin);
-                Lowered::Operation(op, OpOutputs::of(&data_types))
-            }
+            GeneratedNode::Operation(op) => Lowered::Operation(op, OpOutputs::of(node)?),
             GeneratedNode::Operand(operand) => Lowered::Operand(operand),
             GeneratedNode::Parts(parts) => Lowered::Parts(parts),
         };

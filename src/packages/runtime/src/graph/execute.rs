@@ -59,6 +59,11 @@ pub(crate) struct Traits<Op> {
     /// Its output is always a call's, which the callee keeps: publishing it
     /// too would keep one output twice.
     pub callee_output: bool,
+    /// Its outputs are all device objects - shaders, pipelines, layouts,
+    /// samplers - which the device makes from code once and no frame makes
+    /// again: published as soon as they are made, and kept as
+    /// `Retention::Compiled` (`219-Cache Store.md`).
+    pub makes_device_objects: bool,
     /// Instantiation may run it early, when all its inputs are constants
     /// and every function it calls can run then too (`LoadedExecutable::load`'s
     /// warm-up, on the instantiating thread): it reads nothing a frame

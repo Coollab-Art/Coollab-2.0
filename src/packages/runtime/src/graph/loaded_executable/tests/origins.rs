@@ -7,17 +7,17 @@ use crate::UiNodePath;
 /// A function reading the file at the path it is called with, its op
 /// labelled `label`.
 fn reading_a_file(label: &str) -> DataFunction {
-    DataFunction::named(
-        DataFunctionCode {
+    DataFunction {
+        code: DataFunctionCode {
             operations: vec![load_file(Operand::Parameter(0))],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::PATH))]),
             outputs: vec![DataFunctionOutput::untyped(output_of(0))],
             ..DataFunctionCode::default()
         },
-        vec![OpOrigin {
+        origins: vec![OpOrigin {
             label: Some(label.to_owned()),
         }],
-    )
+    }
 }
 
 /// A call `node` places of `function`, reading the file at `path`.

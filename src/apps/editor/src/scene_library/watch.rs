@@ -1,10 +1,10 @@
 //! Keeping the library in step with its files once the editor runs: the
 //! reload `watching` runs whenever they change.
 
-use super::{LibraryFileChange, read_library_file_changes, watch_library_folders};
+use super::{read_library_file_changes, watch_library_folders};
 use crate::editor_state::EditorState;
 use crate::watching::keep_watching;
-use coollab_scenes::Library;
+use coollab_scenes::{Library, LibraryFileChange};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
@@ -180,12 +180,12 @@ impl Task for ReloadLibraryFiles {
         let Some(watcher) = watcher.upgrade() else {
             return Ok(());
         };
-        // What the entries read import from: a snapshot, cheap to take.
-        let modules = task
-            .main(|editor: &mut EditorState| editor.library_modules())
+        // What the entries read import from, and who imports it: a snapshot, cheap to take.
+        let (modules, imports) = task
+            .main(|editor: &mut EditorState| editor.library_imports())
             .await?;
         let (changes, watch_failure): (Vec<LibraryFileChange>, _) = task
-            .blocking(move || read_library_file_changes(&watcher, &roots, &modules))
+            .blocking(move || read_library_file_changes(&watcher, &roots, &modules, &imports))
             .await?;
         task.main(|editor: &mut EditorState| editor.apply_library_reload(changes, watch_failure))
             .await
