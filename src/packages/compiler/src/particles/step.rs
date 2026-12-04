@@ -220,22 +220,25 @@ fn rebind_written(
     Ok(())
 }
 
-/// The call's argument for each rule's run-time input, by the rule and the input's slot.
-pub(super) type RuleArguments = HashMap<(UiNodePath, SlotId), OutputPin<TypedAtConstruction>>;
+/// What an argument of a system's callee feeds: the run-time input `slot` of the rule placed by
+/// `rule` - or, for a function wired into it, its leaf named so (`FunctionLeaf::name`).
+pub(super) type RuleArgumentOwner = (UiNodePath, SlotId, Option<String>);
 
-/// What feeds `input`: the call's argument for its rule's input.
+/// The call's argument for each rule's run-time input, or leaf of the function wired into one.
+pub(super) type RuleArguments = HashMap<RuleArgumentOwner, OutputPin<TypedAtConstruction>>;
+
+/// What feeds `input`: the call's argument for its rule's input, or for its leaf.
 pub(super) fn rule_argument(
     rule_arguments: &RuleArguments,
     input: &BoundInput,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    (rule_arguments.get(&(input.rule.clone(), input.slot.clone())))
-        .cloned()
-        .with_internal_context(|| {
-            format!(
-                "no argument for the input `{}` of the rule {}",
-                input.slot, input.rule
-            )
-        })
+    let owner = (input.rule.clone(), input.slot.clone(), input.leaf.clone());
+    (rule_arguments.get(&owner)).cloned().with_internal_context(|| {
+        format!(
+            "no argument for the input `{}` of the rule {}",
+            input.slot, input.rule
+        )
+    })
 }
 
 /// A duration as a number of seconds, what a kernel's `dt` holds.

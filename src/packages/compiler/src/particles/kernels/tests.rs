@@ -61,6 +61,7 @@ fn a_seeding_kernel_stores_one_attribute_from_the_columns_and_the_init_rules() {
         }],
         table_spawners: Vec::new(),
         external_reads: Vec::new(),
+        functions: Vec::new(),
     };
     let plan = plan_particle_system(&source).unwrap();
     let velocity = AttributeKey::Role(ElementRole::Velocity);
@@ -368,6 +369,7 @@ fn a_pools_kernels_validate() {
         populations: Vec::new(),
         table_spawners: Vec::new(),
         external_reads: Vec::new(),
+        functions: Vec::new(),
     };
     let plan = plan_particle_system(&source).unwrap();
     verify_valid(&emit_kernel(&source, &plan).unwrap());
@@ -431,6 +433,7 @@ fn a_pools_kernels_validate_with_a_table_spawner() {
             copied_columns: vec![(weight.clone(), number)],
         }],
         external_reads: Vec::new(),
+        functions: Vec::new(),
     };
     let plan = plan_particle_system(&source).unwrap();
     let emit = emit_kernel(&source, &plan).unwrap();
@@ -530,6 +533,7 @@ fn a_kernel_takes_the_step_index_when_it_draws_random_numbers_in_a_step() {
             }],
             table_spawners: Vec::new(),
             external_reads: Vec::new(),
+            functions: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
         let seed = seed_kernel(&source, &plan, &velocity).unwrap();
@@ -549,6 +553,7 @@ fn a_kernel_takes_the_step_index_when_it_draws_random_numbers_in_a_step() {
         populations: Vec::new(),
         table_spawners: Vec::new(),
         external_reads: Vec::new(),
+        functions: Vec::new(),
     };
     let plan = plan_particle_system(&source).unwrap();
     assert!(takes_step(&emit_kernel(&source, &plan).unwrap()));
@@ -612,6 +617,7 @@ fn spawn() -> Vector { return Vector(); }
             populations: Vec::new(),
             table_spawners: Vec::new(),
             external_reads: Vec::new(),
+            functions: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
         let spawn = spawn_kernel(&source, &plan, 0).unwrap();
@@ -654,6 +660,7 @@ fn evolve(normalized_age: f32) -> f32 { return amount() * normalized_age; }
         populations: Vec::new(),
         table_spawners: Vec::new(),
         external_reads: Vec::new(),
+        functions: Vec::new(),
     };
     let plan = plan_particle_system(&source).unwrap();
     let update = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();
@@ -698,6 +705,7 @@ fn the_update_traverses_the_grid_in_both_dimensions() {
             }],
             table_spawners: Vec::new(),
             external_reads: Vec::new(),
+            functions: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
         let kernel = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();
@@ -748,6 +756,7 @@ fn a_neighbor_constraint_cuts_the_update_into_valid_kernels() {
             populations,
             table_spawners: Vec::new(),
             external_reads: Vec::new(),
+            functions: Vec::new(),
         };
         let fixed = system(
             vec![gravity.instance(1), collide.instance(2)],
@@ -911,6 +920,7 @@ fn update_kernel_of(rules: Vec<RuleInstance>) -> Kernel {
         }],
         table_spawners: Vec::new(),
         external_reads: Vec::new(),
+        functions: Vec::new(),
     };
     let plan = plan_particle_system(&source).unwrap();
     let kernel = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();
@@ -1001,6 +1011,7 @@ fn a_filtered_stage_s_writes_count_only_for_the_particles_passing_it() {
         populations: Vec::new(),
         table_spawners: Vec::new(),
         external_reads: Vec::new(),
+        functions: Vec::new(),
     };
     let plan = plan_particle_system(&source).unwrap();
     let binds_its_source = |kernel: &Kernel| {
@@ -1046,6 +1057,7 @@ fn a_particle_s_source_is_written_whatever_the_other_sources() {
             populations: Vec::new(),
             table_spawners: Vec::new(),
             external_reads: Vec::new(),
+            functions: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
         let index = (spawner_births(&plan).iter())
@@ -1071,7 +1083,7 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
                 wgsl: r"
         struct EvolveOut { phase2: f32, color: vec4<f32> }
         fn evolve(position: Vector, phase2: f32) -> EvolveOut {
-        return EvolveOut(phase2 + scale2(), sample_texture2(position));
+        return EvolveOut(phase2 + scale2(), texture2(position));
         }
         ",
                 declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}, {"attribute": "phase2"}], "returns": {"members": [{"attribute": "phase2"}, {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}]}}}]}"#,
@@ -1083,6 +1095,7 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
         ),
         Dimension::Two,
     );
+    let texture = constant_function_into(&phased.instance(1), "texture2");
     let source = SystemSource {
         dimension: Dimension::Two,
         shape: ParticleShape::Disk,
@@ -1097,6 +1110,7 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
             )],
         }],
         external_reads: Vec::new(),
+        functions: vec![texture],
     };
     let plan = plan_particle_system(&source).unwrap();
     let update = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();
@@ -1111,6 +1125,29 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
         for name in names {
             assert!(pass.input_pin(name).is_ok(), "{name}:\n{}", kernel.wgsl);
         }
+    }
+}
+
+/// A constant function - transparent - wired into the function input `slot` of `rule`.
+fn constant_function_into(rule: &RuleInstance, slot: &str) -> RuleFunction {
+    use crate::gpu_helpers::{FunctionShader, ImageFilter};
+    use crate::ir::{HirConstant, IrGraph};
+    use crate::pin::InputPin;
+    use slots::prelude::ColorValue;
+    let input = (rule.reflected.inputs().iter())
+        .find(|input| input.contract.id.as_str() == slot)
+        .unwrap();
+    let read = crate::particles::generated::function_input_type(input).unwrap();
+    let mut graph = IrGraph::new();
+    let mut pin = InputPin::new_typed(slot, read.pin_type());
+    pin.connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)))
+        .unwrap();
+    RuleFunction {
+        rule: rule.id.clone(),
+        slot: input.contract.id.clone(),
+        shader: FunctionShader::of(&graph, &pin, &read, ImageFilter::DEFAULT).unwrap(),
+        read,
+        application: RuleFunctionApplication::Called,
     }
 }
 
@@ -1161,6 +1198,7 @@ fn evolve(age: f32, dt: f32, shape: u32) -> f32 { return age + dt * f32(shape) *
         }],
         table_spawners: Vec::new(),
         external_reads: Vec::new(),
+        functions: Vec::new(),
     };
     let plan = plan_particle_system(&source).unwrap();
     let kernel = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();

@@ -1007,6 +1007,7 @@ fn system<'a>(rules: Vec<RuleInstance<'a>>, populations: Vec<Population>) -> Sys
         populations,
         table_spawners: Vec::new(),
         external_reads: Vec::new(),
+        functions: Vec::new(),
     }
 }
 

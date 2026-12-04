@@ -430,5 +430,7 @@ pub(super) fn system_source<'a>(
         populations,
         table_spawners,
         external_reads,
+        // Resolved only once the system expands (`HirParticleSystem::expand_into`).
+        functions: Vec::new(),
     })
 }

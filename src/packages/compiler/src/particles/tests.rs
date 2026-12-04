@@ -572,12 +572,12 @@ fn init() -> Out { return Out(gain(), 1.0); }
 
 const IMAGE: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
 
-/// An image is read through `sample_image` and `uv_in_image`, a stage calling either reading it.
+/// A function input is called by its id, a stage calling it reading it.
 #[test]
-fn a_stage_sampling_an_image_reads_it() {
+fn a_stage_calling_a_function_input_reads_it() {
     let rule = reflect(
         TestRule {
-        wgsl: "fn init(position: Vector) -> vec4<f32> { return sample_image(uv_in_image(position.xy)); }",
+        wgsl: "fn init(position: Vector) -> vec4<f32> { return image(position.xy); }",
         declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "position"}], "returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
     },
         &[IMAGE],
@@ -589,14 +589,14 @@ fn a_stage_sampling_an_image_reads_it() {
     );
 }
 
-/// What a sample reaches depends on the image and on where it is sampled: a slot giving the uv
-/// reaches what the sample reaches.
+/// What a call reaches depends on the function and on where it is called: a slot giving the
+/// position reaches what the call reaches.
 #[test]
-fn a_slot_giving_where_an_image_is_sampled_reaches_what_the_sample_reaches() {
+fn a_slot_giving_where_a_function_is_called_reaches_what_the_call_reaches() {
     let rule = TestRule {
         wgsl: r"
 struct Out { color: vec4<f32>, opacity: f32 }
-fn evolve() -> Out { return Out(sample_image(vec2<f32>(gain())), 1.0); }
+fn evolve() -> Out { return Out(image(vec2<f32>(gain())), 1.0); }
 ",
         declaration: COLOR_AND_OPACITY,
     };
@@ -604,18 +604,11 @@ fn evolve() -> Out { return Out(sample_image(vec2<f32>(gain())), 1.0); }
     assert_eq!(used_when(rule, &[IMAGE, GAIN]), Some(toggle("drive_color")));
 }
 
-/// An image's generated functions may not clash with another input's.
+/// A function input's id names the function its code calls, so it may not be a built-in's.
 #[test]
-fn an_input_named_like_an_image_function_is_refused() {
-    let clashing = r#"{"id": "sample_image", "type": {"value_type": "Number"}, "default": 1.0}"#;
-    assert!(reflect(OPACITY_INIT, &[IMAGE, clashing]).is_err());
-}
-
-/// An image's id names no function, so it may be a built-in's.
-#[test]
-fn an_image_may_be_named_like_a_built_in() {
-    let named_like_a_built_in = r#"{"id": "dt", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
-    assert!(reflect(OPACITY_INIT, &[named_like_a_built_in]).is_ok());
+fn a_function_input_named_like_a_built_in_is_refused() {
+    let named_like_a_built_in = r#"{"id": "footprint", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
+    assert!(reflect(OPACITY_INIT, &[named_like_a_built_in]).is_err());
 }
 
 const OPACITY_INIT: TestRule = TestRule {

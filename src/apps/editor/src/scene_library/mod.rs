@@ -432,6 +432,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     .collect(),
                 table_spawners: Vec::new(),
                 external_reads: Vec::new(),
+                functions: Vec::new(),
             };
             // A population refuses a kill.
             if !rule.declaration.plays(SimulationRole::Kill) {
@@ -534,7 +535,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     RuleInputKind::Value => {
                         graph.add_node(HirConstantDyn::new(input.default.clone().unwrap()))
                     }
-                    RuleInputKind::Image => {
+                    RuleInputKind::Function => {
                         let size = graph.render_size();
                         flat_color_image(&mut graph, size, ColorValue::BLACK).into_output_pin()
                     }

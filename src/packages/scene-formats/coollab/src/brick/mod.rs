@@ -62,7 +62,7 @@ use compiler::{BoundSlots, ModulePath, SharedModuleResolver, imported_modules};
 use declaration::{AttributeShape, BrickDeclaration, DeclaredOutputKind, DeclaredRuleOutput};
 #[cfg(doc)]
 use graph::wired_as;
-use graph::{brick_outputs, graph_inputs, reads_an_image, wired_outputs};
+use graph::{brick_outputs, graph_inputs, wired_outputs};
 use scene_format::{
     EntryDeclaration, FileFormat, InlinedGraph, InlinedOutput, Linkage, Loaded, ReadBy,
     SceneFormat, SceneId,
@@ -231,7 +231,7 @@ impl ParsedBrick {
     pub fn brick(&self, modules: &SharedModuleResolver) -> Result<Brick> {
         let declared = &self.code.declaration.inputs;
         let inputs = graph_inputs(declared)?;
-        let outputs = wired_outputs(self, reads_an_image(&inputs))?;
+        let outputs = wired_outputs(self)?;
         let follows_dimension = (inputs.iter()).any(|input| input.contract.follows_dimension())
             || (outputs.iter()).any(|(_, slot)| slot.contract.follows_dimension());
         let outputs = brick_outputs(self, declared, outputs, follows_dimension, modules)?;

@@ -23,7 +23,7 @@ use super::kernels::{
 };
 use super::shape::{shape_member, shape_member_contract};
 use super::step::{
-    AttributeBuffers, RuleArguments, add_update, attribute_buffer, buffer_state,
+    AttributeBuffers, RuleArgumentOwner, RuleArguments, add_update, attribute_buffer, buffer_state,
     connect_random_seeds, rule_argument, seconds, takes_field,
 };
 use super::system_plan::sorted;
@@ -177,7 +177,7 @@ pub(super) struct PoolParts<'a> {
     /// The types each Table spawner's generic Table input is bound to.
     pub bound_types: &'a BoundTypes,
     /// Which rule each run-time input is of, in the interface's order.
-    pub rule_input_owners: &'a [(UiNodePath, SlotId)],
+    pub rule_input_owners: &'a [RuleArgumentOwner],
     /// In the interface's order.
     pub table_spawners: &'a [PoolTableSpawner],
     /// The filters of its renderers drawing some of its particles alone.
@@ -491,7 +491,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
     // Births.
     let emit = {
         let kernel = emit_kernel(parts.source, parts.plan)?;
-        let mut emit = kernel_inputs.pass(&kernel, "particle births")?;
+        let mut emit = kernel_inputs.pass(&mut graph, &kernel, "particle births")?;
         emit.invocation_count_x
             .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
         emit.input_pin(GROWN_BY)?.connect(grown_by)?;
@@ -525,7 +525,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
         let kernel = spawn_kernel(parts.source, parts.plan, index)?;
         let births = emit.output_pin_named(&births_binding(index))?;
         let spawn = {
-            let mut spawn = kernel_inputs.pass(&kernel, "particle spawn")?;
+            let mut spawn = kernel_inputs.pass(&mut graph, &kernel, "particle spawn")?;
             if let SpawnSource::TableSpawner(id) = &birth.source {
                 let (spawner, table) = table_of(id)?;
                 for (key, binding) in &kernel.column_bindings {
@@ -581,7 +581,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
             &rule_arguments,
             (&mut attributes, &grid_alive),
             |graph, kernel, part| {
-                let mut update = kernel_inputs.pass(kernel, part.label())?;
+                let mut update = kernel_inputs.pass(graph, kernel, part.label())?;
                 update
                     .invocation_count_x
                     .connect(alive_count.try_typed::<DtyCount>()?);
@@ -874,15 +874,20 @@ struct KernelInputs<'a> {
 impl KernelInputs<'_> {
     /// A pass dispatching `kernel`, its `dt` and what seeds its random streams - unless no stage
     /// it runs reads them, which leaves it none - and its rules' inputs wired.
-    fn pass(&self, kernel: &Kernel, label: &str) -> Result<HirAllInOneComputePass> {
+    fn pass(
+        &self,
+        graph: &mut HirGraph,
+        kernel: &Kernel,
+        label: &str,
+    ) -> Result<HirAllInOneComputePass> {
         let mut pass = kernel.unwired_pass(label)?;
         if takes_field(&pass, "dt") {
             pass.input_pin("dt")?.connect(self.dt)?;
         }
         connect_random_seeds(&mut pass, |role| self.roles.producer_of(role))?;
-        for input in &kernel.bound_inputs {
-            input.connect(&mut pass, rule_argument(self.rule_arguments, input)?)?;
-        }
+        kernel.connect_inputs(graph, &mut pass, |input| {
+            rule_argument(self.rule_arguments, input)
+        })?;
         Ok(pass)
     }
 }

@@ -7,6 +7,7 @@ mod order;
 mod tests;
 
 use super::ParticleShape;
+use super::rule_functions::RuleFunction;
 use super::is_filtered;
 use super::{
     CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, ReflectedRule,
@@ -34,6 +35,9 @@ pub struct SystemSource<'a> {
     /// Attributes read from outside the rules: a renderer's. The plan adds the output Table's
     /// reads itself (every written role and public custom attribute).
     pub external_reads: Vec<AttributeKey>,
+    /// The function wired into each rule input taking one, which the kernels compose: known only
+    /// once the system expands, none in what plans it.
+    pub functions: Vec<RuleFunction>,
 }
 
 /// A rule placed in a system, by the UiNode placing it.

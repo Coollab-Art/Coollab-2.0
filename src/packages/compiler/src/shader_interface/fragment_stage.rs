@@ -1,15 +1,13 @@
 use super::called_functions;
 use naga::{DerivativeAxis, DerivativeControl, Expression, Function, Handle, Module, SampleLevel};
 
-/// Why a function needs the fragment stage: one use, located.
+/// Why a function needs the fragment stage: one use, located by its function.
 #[derive(Clone, Debug)]
 pub(crate) struct FragmentStageUse {
     /// What the code wrote, as WGSL spells it: `dpdx`, `fwidth`, `textureSample`...
     pub(crate) what: &'static str,
     /// The function it is written in (its name in the module).
     pub(crate) function: String,
-    /// Where in the source naga parsed that function from.
-    pub(crate) span: naga::Span,
 }
 
 /// Every use making `function` need the fragment stage - a derivative, a sample choosing its
@@ -23,11 +21,10 @@ pub(crate) fn fragment_stage_uses(
     reached
         .flat_map(|handle| {
             let function = &module.functions[handle];
-            (function.expressions.iter()).filter_map(move |(expression, kind)| {
+            (function.expressions.iter()).filter_map(move |(_, kind)| {
                 Some(FragmentStageUse {
                     what: fragment_stage_spelling(kind)?,
                     function: function.name.clone().unwrap_or_default(),
-                    span: function.expressions.get_span(expression),
                 })
             })
         })
@@ -91,7 +88,6 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].what, "dpdx");
         assert!(found[0].function.contains("main"), "{found:?}");
-        assert!(found[0].span.is_defined());
     }
 
     #[test]

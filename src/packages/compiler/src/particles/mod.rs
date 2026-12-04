@@ -18,6 +18,7 @@ mod kernels;
 mod pool;
 mod reflect;
 mod roles;
+mod rule_functions;
 mod shape;
 mod sprites;
 mod step;
@@ -66,7 +67,7 @@ use runtime::operations::prelude::DtyCount;
 use slots::prelude::{FrequencyValue, IntegerValue};
 use slots::{
     DeclaredInput, DeclaredValueType, Encoding, Form, InputSlot, SimulationFunction,
-    SimulationRole, SlotId, SlotType, ValueType, declared_input_slots,
+    SimulationRole, SlotId, SlotType, declared_input_slots,
 };
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -90,17 +91,14 @@ pub struct ParticleRuleSource {
 }
 
 impl ParticleRuleSource {
-    /// Its inputs, in every dimension: a single value, or an image of colours, which its code
-    /// samples (`sample_<id>`, `uv_in_<id>`).
+    /// Its inputs, in every dimension: a single value, or a function, which its code calls
+    /// (`image(q)`).
     pub fn inputs(&self) -> Result<Vec<InputSlot>> {
         let inputs = declared_input_slots(&self.declared_inputs)?;
         for input in &inputs {
             let slot_type = input.contract.slot_type();
             let is_read = match &slot_type {
-                SlotType::Leaf(leaf) => {
-                    *leaf.form() == Form::Value
-                        || (leaf.is_image() && *leaf.value_type() == ValueType::Color)
-                }
+                SlotType::Leaf(leaf) => *leaf.form() != Form::List,
                 SlotType::Bundle { .. } => false,
             };
             if !is_read {
@@ -108,7 +106,7 @@ impl ParticleRuleSource {
                     "an input `{}` of type {slot_type} of a particle rule",
                     input.contract.id
                 )
-                .fix("declare it a single value, or an image of colours"));
+                .fix("declare it a single value, or a function"));
             }
         }
         Ok(inputs)

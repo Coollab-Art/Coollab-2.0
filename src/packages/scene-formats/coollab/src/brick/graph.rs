@@ -86,19 +86,10 @@ impl Brick {
     }
 }
 
-/// Whether one of `inputs` is an image, which a rule samples through functions a graph does not
-/// declare.
-pub(super) fn reads_an_image(inputs: &[InputSlot]) -> bool {
-    (inputs.iter()).any(|input| input.contract.slot_type().is_image())
-}
-
 /// The outputs of `parsed` a graph places, their slots and the WGSL types they are declared with,
 /// playing their simulation role if any: an output playing one only when it is a value function
 /// of what a graph knows ([`wired_as`]).
-pub(super) fn wired_outputs(
-    parsed: &ParsedBrick,
-    reads_an_image: bool,
-) -> Result<Vec<(DeclaredOutput, OutputSlot)>> {
+pub(super) fn wired_outputs(parsed: &ParsedBrick) -> Result<Vec<(DeclaredOutput, OutputSlot)>> {
     if parsed.outputs.is_empty() {
         return Err(user_error!("the Brick declares no output").fix(
             r#"declare the one its code computes, in the json5 block: `outputs: [{id: "main", type: "Number"}]`"#,
@@ -116,8 +107,9 @@ pub(super) fn wired_outputs(
     (parsed.outputs.iter())
         .filter_map(|output| match output {
             DeclaredOutputKind::Plain(declared) => Some((declared.clone(), None)),
-            DeclaredOutputKind::PlayingRole(output) => wired_as(output, reads_an_image)
-                .map(|declared| (declared, Some(output.output.role))),
+            DeclaredOutputKind::PlayingRole(output) => {
+                wired_as(output).map(|declared| (declared, Some(output.output.role)))
+            }
         })
         .map(|(declared, simulation)| {
             let slot = output_slot(&declared, simulation)
@@ -218,14 +210,11 @@ fn output_slot(
 /// The output a graph places for `output`: a value, or a function of the position, when it reads
 /// nothing else and returns one value a graph holds - a force a vector field, following the
 /// dimension. `None` - no pin - for a role whose answer means nothing on a wire (a count, a
-/// verdict, a birth's or a neighbour's share), for an output reading anything but its position
-/// (the velocity, the age, the rng, an attribute), for lack of a use case, and for a Brick reading
-/// an image, which a rule samples through functions a graph does not declare.
+/// verdict, a birth's or a neighbour's share), and for an output reading anything but its
+/// position (the velocity, the age, the rng, an attribute), for lack of a use case. A function
+/// input it reads (`image(q)`) is the graph's function input as any Brick's.
 // TODO(Particles) A pin for a bundle (an `init` writing several members).
-pub(super) fn wired_as(
-    output: &DeclaredRuleOutput,
-    reads_an_image: bool,
-) -> Option<DeclaredOutput> {
+pub(super) fn wired_as(output: &DeclaredRuleOutput) -> Option<DeclaredOutput> {
     let means_something_on_a_wire = match output.output.role {
         SimulationRole::Init
         | SimulationRole::Force
@@ -237,7 +226,7 @@ pub(super) fn wired_as(
         | SimulationRole::Spawn
         | SimulationRole::Interact => false,
     };
-    if !means_something_on_a_wire || reads_an_image {
+    if !means_something_on_a_wire {
         return None;
     }
     let (declared_type, encoding) = vector_field_declaration(&output.output)?;

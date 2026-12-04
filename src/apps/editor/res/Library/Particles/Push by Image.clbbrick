@@ -1,7 +1,7 @@
 ```md
 Pushes every particle toward the brighter parts of an image, the harder the faster the brightness rises there - or toward its darker parts, with a negative strength. Brightness is what the image shows over black.
 
-- **Image**: the image, its height spanning the particles' space from bottom to top, centred, as wide as its aspect ratio makes it - where Image pixels places its pixels.
+- **Image**: the image, its height spanning the particles' space from bottom to top, centred, as wide as its aspect ratio makes it - where Image pixels places its pixels. A shape or any function of a position works too.
 - **Strength**: how hard; negative, it pushes toward the dark.
 - **Reach**: how far on each side of a particle the image is compared: larger, the push feels broad shapes and ignores fine detail.
 
@@ -21,7 +21,7 @@ Tip: with Drag, particles gather on the bright lines and stay there instead of o
 
 ```wgsl
 fn brightness_at(position: vec2<f32>) -> f32 {
-    let color = sample_image(uv_in_image(position));
+    let color = image(position);
     return luminance(color.rgb) * color.a;
 }
 

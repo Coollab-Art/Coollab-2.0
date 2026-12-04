@@ -1,7 +1,7 @@
 //! Where an image sits in the 2D HirNodes' space: its height spanning y from -1 at its bottom to
 //! 1 at its top, centred, its width as its aspect ratio takes it - where `HirImagePixels` places
-//! its pixels, and where a particle rule's `uv_in_<id>` reads an image. Written once, as WGSL
-//! expressions each shader composes, so the two cannot drift
+//! its pixels, and where a function reading an image reads it (`FunctionShader`). Written once,
+//! as WGSL expressions each shader composes, so the two cannot drift
 //! (`284-Image Inputs and Image Pixels.md`).
 
 /// The WGSL expression of the position of `point` - in pixels of an image `size` pixels large,

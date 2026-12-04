@@ -1,16 +1,16 @@
 //! The WGSL appended after a rule's own text, so its lines stay the file's: one argumentless
-//! function per value input, two per image input (`slot_function_names`). What it calls besides
-//! them it imports (`coollab::random`, `coollab::dimension`), or the kernel declares
-//! (`rule_prelude_wgsl`).
+//! function per value input, named like it. A function input - and a value input a function is
+//! lifted into - is called like it too, its function composed by the kernel (`RuleFunction`), or
+//! a placeholder where nothing calls it. What it calls besides them it imports
+//! (`coollab::random`, `coollab::dimension`), or the kernel declares (`rule_prelude_wgsl`).
 
-use crate::image::uv_of_position_wgsl;
+use crate::gpu_helpers::conversions_wgsl;
+use crate::ir::ValueFunctionType;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
 use runtime::UiNodePath;
-use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::encoding_conversion::EncodingConversion;
-use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
-use slots::{BoolWidth, ChannelWidth, Encoding, FloatWidth, InputSlot, SlotType};
+use slots::{BoolWidth, ChannelWidth, Encoding, FloatWidth, Form, InputSlot, LeafType, SlotType};
 use std::sync::LazyLock;
 use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
@@ -39,12 +39,26 @@ pub(super) fn random_mix_wgsl() -> &'static str {
 }
 
 /// What a rule's text is reflected with, after its inputs' functions: what a kernel declares
-/// besides its bindings - `random_mix`, and `luminance(rgb)`, the luminance of a linear colour,
-/// Rec. 709's, as the runtime reads it (`luminance_wgsl`), which a ValueFunction's shader declares
-/// too - so a rule naming something of its own like one of them is refused where it wrote it.
+/// besides its bindings - `random_mix`, the footprint (`footprint()`: [`PARTICLE_FOOTPRINT`]),
+/// and what a ValueFunction composed into it calls, the conversions between encodings and
+/// `luminance(rgb)`, the luminance of a linear colour, Rec. 709's, as the runtime reads it - so a
+/// rule naming something of its own like one of them is refused where it wrote it.
 pub(super) fn rule_prelude_wgsl() -> String {
-    format!("{}{}", random_mix_wgsl(), luminance_wgsl())
+    format!(
+        "{}fn footprint() -> f32 {{ return {PARTICLE_FOOTPRINT}; }}\n{}",
+        random_mix_wgsl(),
+        conversions_wgsl()
+    )
 }
+
+/// The footprint a particle kernel evaluates its rules and the functions composed into them with,
+/// in scene units: one pixel of a reference frame 1024 pixels high, whatever the output's
+/// resolution, so a simulation behaves the same at every one - a drawn shape's edge about a pixel
+/// wide, a noise's detail the same at any export size. Constant, `footprint()` returns it rather
+/// than a variable each entry point sets (`gpu_helpers::footprint_wgsl`): every invocation of a
+/// kernel evaluates at the same scale.
+// TODO(Particles) a setting of the system, still in scene units.
+const PARTICLE_FOOTPRINT: &str = "2.0 / 1024.0";
 
 /// The names [`rule_prelude_wgsl`] declares - its functions, their helpers', its globals and its
 /// constants - read off it once: what no input of a rule may be named.
@@ -106,78 +120,89 @@ fn random_stream(rule: &UiNodePath, output: &str) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RuleInputKind {
     /// A value with a default, read through a function named like it, a field of the kernel's
-    /// `parameters` uniform.
+    /// `parameters` uniform - or, a function wired into it, that function lifted.
     Value,
-    /// An image with no default, which its code samples, bound as a texture.
-    Image,
+    /// A function - of a position, an image - with no default, which its code calls (`image(q)`):
+    /// composed into the kernel, or read from what it is baked into (`RuleFunction`).
+    Function,
 }
 
 impl RuleInputKind {
     pub fn of(input: &InputSlot) -> Self {
         match input.contract.slot_type() {
-            SlotType::Leaf(leaf) if leaf.is_image() => Self::Image,
+            SlotType::Leaf(leaf) if *leaf.form() != Form::Value => Self::Function,
             _ => Self::Value,
         }
     }
 }
 
-/// The functions rule code reads `input` through: a value's, named like it; an image's
-/// `sample_<id>` and `uv_in_<id>`.
+/// The function rule code reads `input` through, named like it.
 pub(super) fn slot_function_names(input: &InputSlot) -> Vec<String> {
+    vec![input.contract.id.to_string()]
+}
+
+/// The type `input`, a function input, is called as by its code: what it declares it returns, in
+/// the encoding it declares, of its parameters.
+pub(crate) fn function_input_type(input: &InputSlot) -> Result<ValueFunctionType> {
     let id = &input.contract.id;
-    match RuleInputKind::of(input) {
-        RuleInputKind::Image => vec![format!("sample_{id}"), format!("uv_in_{id}")],
-        RuleInputKind::Value => vec![id.to_string()],
+    let leaf = (input.contract.leaf())
+        .with_internal_context(|| format!("the function input `{id}` is a Bundle"))?;
+    Ok(ValueFunctionType {
+        encoding: called_encoding(input)?,
+        form: leaf.slot_type.form().clone(),
+    })
+}
+
+/// The type a function of `form` lifted into `input`, a value input, is called as: what its code
+/// reads the value as, of the function's parameters.
+pub(crate) fn lifted_input_type(input: &InputSlot, form: Form) -> Result<ValueFunctionType> {
+    Ok(ValueFunctionType {
+        encoding: called_encoding(input)?,
+        form,
+    })
+}
+
+/// The encoding `input`'s code reads it in: for a ValueType with an encoding choice, the one it
+/// declares (`read_encoding`), else the one a shader works on its ValueType in.
+fn called_encoding(input: &InputSlot) -> Result<Encoding> {
+    let id = &input.contract.id;
+    let leaf = (input.contract.leaf())
+        .with_internal_context(|| format!("the input `{id}` is a Bundle"))?;
+    let value_type = *leaf.slot_type.value_type();
+    if value_type.has_encoding_choice() {
+        return read_encoding(input);
     }
+    Ok(ValueFunctionType::in_working_encoding(&LeafType::single(value_type))?.encoding)
 }
 
-/// An image input's functions as reflection compiles them, and as a kernel calling no stage that
-/// samples the image declares them: never called.
-fn unbound_image_functions_wgsl(id: &str) -> String {
-    format!(
-        r"fn sample_{id}(uv: vec2<f32>) -> vec4<f32> {{ return vec4<f32>(uv, 0.0, 1.0); }}
-fn uv_in_{id}(position: vec2<f32>) -> vec2<f32> {{ return 0.5 * position + 0.5; }}
-"
-    )
+/// A function input's function as reflection compiles it, and as a kernel calling no stage that
+/// reads it declares it: never called.
+fn unbound_function_wgsl(input: &InputSlot) -> Result<String> {
+    let function = function_input_type(input)?;
+    let zero = format!("{}()", crate::uniform_field::wgsl_type_of(&function.encoding)?);
+    function.wgsl_function_returning(input.contract.id.as_str(), &zero)
 }
 
-/// An image input's functions reading the texture `texture`: `sample_<id>(uv: vec2<f32>) ->
-/// vec4<f32>`, its colour at `uv` - from (0, 0) at its bottom left to (1, 1) at its top right,
-/// as ISF's normalized coordinates, y going up as in the 2D space - bilinearly filtered in
-/// premultiplied light, clamped to its edges, and `uv_in_<id>(position: vec2<f32>) ->
-/// vec2<f32>`, the uv of a 2D position over the image placed as `HirImagePixels` places its
-/// pixels (`compiler::image::uv_of_position_wgsl`). Filtered by hand (`bilinear_filter_wgsl`)
-/// rather than by a sampler, whose filtering differs from one GPU to the next: a particle reads
-/// the same colour on every GPU (`284-Image Inputs and Image Pixels.md`).
-fn image_functions_wgsl(id: &str, texture: &str) -> String {
-    // Premultiplied, so a transparent texel's colour, which it does not show, bleeds into no
-    // neighbour (`guidelines/runtime.md`).
-    let filtered = bilinear_filter_wgsl(texture, "vec2<f32>(uv.x, 1.0 - uv.y)", "0", |texel| {
-        format!("vec4<f32>({texel}.rgb * {texel}.a, {texel}.a)")
-    });
-    let uv = uv_of_position_wgsl("position", "size");
-    format!(
-        r"fn sample_{id}(uv: vec2<f32>) -> vec4<f32> {{
-{filtered}    // Unpremultiplied: a fully transparent colour stays transparent black.
-    return vec4<f32>(filtered.rgb / max(filtered.a, 1e-20), filtered.a);
-}}
-fn uv_in_{id}(position: vec2<f32>) -> vec2<f32> {{
-    let size = vec2<f32>(textureDimensions({texture}));
-    return {uv};
-}}
-"
-    )
+/// How a kernel reads an input of a rule it composes.
+pub(super) enum SlotBinding {
+    /// Through a field of the `parameters` uniform, named so.
+    Uniform(String),
+    /// Through the function composed into the kernel, bound to its name (`RuleFunction`).
+    Composed,
+    /// Not at all: no stage the kernel calls reads it.
+    Unread,
 }
 
-/// The functions of each input: a value's returning its default; an image's return a
-/// placeholder and are never called: what reflection compiles a rule with. A kernel reads what
-/// it binds instead (`slot_bound_functions_wgsl`).
+/// The functions of each input: a value's returning its default; a function input's a
+/// placeholder never called: what reflection compiles a rule with. A kernel reads what it binds
+/// instead (`slot_bound_functions_wgsl`).
 pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
     let mut wgsl = String::new();
     for input in inputs {
         let id = &input.contract.id;
-        if RuleInputKind::of(input) == RuleInputKind::Image {
-            wgsl += &unbound_image_functions_wgsl(id.as_str());
+        if RuleInputKind::of(input) == RuleInputKind::Function {
+            wgsl += &unbound_function_wgsl(input)?;
+            wgsl += "\n";
             continue;
         }
         let (ty, literal) = default_literal(input)?;
@@ -186,31 +211,34 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
     Ok(wgsl)
 }
 
-/// The functions of each input, reading what the kernel binds of it, which `bound_name` names:
-/// a value's field of the `parameters` uniform, an image's texture - or as reflection compiles
-/// them, for an input no stage the kernel calls reads, which the kernel binds nothing of.
+/// The functions of each input, reading what the kernel binds of it as `binding` says: a value's
+/// field of the `parameters` uniform; nothing for a function composed, which the kernel binds to
+/// its name - or as reflection compiles them, for an input no stage the kernel calls reads, which
+/// the kernel binds nothing of.
 /// A Bool and an Event are stored as a `u32`, which a uniform can hold. An Event reads whether it
 /// fired in this step: in a frame cut into substeps, the first only, which its call gives an
 /// untriggered event in the others (`OpCall`).
 pub(super) fn slot_bound_functions_wgsl(
     inputs: &[&InputSlot],
-    bound_name: impl Fn(&InputSlot) -> Option<String>,
+    binding: impl Fn(&InputSlot) -> SlotBinding,
 ) -> Result<String> {
     let mut wgsl = String::new();
     for input in inputs {
         let id = &input.contract.id;
-        if RuleInputKind::of(input) == RuleInputKind::Image {
-            wgsl += &match bound_name(input) {
-                Some(texture) => image_functions_wgsl(id.as_str(), &texture),
-                None => unbound_image_functions_wgsl(id.as_str()),
-            };
+        let binding = binding(input);
+        if let SlotBinding::Composed = binding {
+            continue;
+        }
+        if RuleInputKind::of(input) == RuleInputKind::Function {
+            wgsl += &unbound_function_wgsl(input)?;
+            wgsl += "\n";
             continue;
         }
         let (ty, literal) = default_literal(input)?;
-        let read = match (bound_name(input), ty) {
-            (None, _) => literal,
-            (Some(field), "bool") => format!("parameters.{field} != 0u"),
-            (Some(field), _) => format!("parameters.{field}"),
+        let read = match (binding, ty) {
+            (SlotBinding::Unread | SlotBinding::Composed, _) => literal,
+            (SlotBinding::Uniform(field), "bool") => format!("parameters.{field} != 0u"),
+            (SlotBinding::Uniform(field), _) => format!("parameters.{field}"),
         };
         wgsl += &format!("fn {id}() -> {ty} {{ return {read}; }}\n");
     }

@@ -1,7 +1,7 @@
 ```md
 Colours every particle as the image is where it stands, at every step: a particle crossing the image changes colour as it goes.
 
-- **Image**: the image, its height spanning the particles' space from bottom to top, centred, as wide as its aspect ratio makes it - where Image pixels places its pixels.
+- **Image**: the image, its height spanning the particles' space from bottom to top, centred, as wide as its aspect ratio makes it - where Image pixels places its pixels. A shape or any function of a position works too.
 
 Tip: outside the image, a particle takes the colour of the image's nearest edge.
 ```
@@ -18,6 +18,6 @@ Tip: outside the image, a particle takes the colour of the image's nearest edge.
 
 ```wgsl
 fn evolve(position: Vector) -> vec4<f32> {
-    return sample_image(uv_in_image(position.xy));
+    return image(position.xy);
 }
 ```

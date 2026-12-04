@@ -6,25 +6,26 @@ use crate::AuthoredSceneKind;
 use crate::built_in::default_particle_renderer;
 use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of};
 use crate::ui_graph::wiring::{
-    NodeWires, Target, connect_and_plug, converted_producer, unwired_image,
+    NodeWires, Target, connect_and_plug, converted_producer,
 };
 use crate::ui_graph::{InputsFrom, UiNodeIndex};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirAddedImages;
-use compiler::ir::{HirConstant, argument_pin};
+use compiler::ir::{HirConstant, HirConstantDyn, argument_pin};
 use compiler::particles::HirParticleSystem;
 use compiler::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, OutputPin, OutputPins,
     TypedAtConstruction,
 };
 use compiler::plug_unwired_value_inputs_with_stored_reads;
-use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_constants};
-use runtime::operations::prelude::{DataType, DtyColorImage, DtyFrequency};
+use compiler::pin::PinType;
+use compiler::plug_unwired_value_inputs_with_constants;
+use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
 use runtime::{NodeId, UiNodePath, ValueKey};
-use slots::prelude::Value;
-use slots::{Interface, SlotId, SlotPath, refused_wire_into_value_only};
+use slots::prelude::{ColorValue, Value};
+use slots::{Interface, SlotId, SlotPath, ValueType, refused_wire_into_value_only};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
@@ -337,10 +338,10 @@ fn pack_parameters(
     Ok((parameters, warnings))
 }
 
-/// Plugs each input of `system`'s rules nothing is wired into: an image
-/// transparent at the render size, a value with the entry of the value store its
-/// UiNode's input is keyed by, as any UiNode's - a pack's rule's, in the scene the
-/// pack places.
+/// Plugs each input of `system`'s rules nothing is wired into: a function input with a constant
+/// function of nothing - transparent, zero - so a rule reading an image or a shape there finds
+/// none; a value with the entry of the value store its UiNode's input is keyed by, as any
+/// UiNode's - a pack's rule's, in the scene the pack places.
 fn plug_unwired_rule_inputs(
     system_nodes: &ParticleSystemUiNodes,
     graph: &mut HirGraph,
@@ -352,7 +353,21 @@ fn plug_unwired_rule_inputs(
             Some((pin.name().to_owned(), (rule.clone(), slot.clone())))
         })
         .collect();
-    plug_unwired_image_inputs_with(graph, system, |graph, _| unwired_image(graph))?;
+    for pin in system.input_pins_mut() {
+        let PinType::ValueFunction(function) = pin.pin_type() else {
+            continue;
+        };
+        if pin.from().is_some() {
+            continue;
+        }
+        let value_type = function.encoding.value_type();
+        let nothing = match value_type {
+            ValueType::Color => Some(Value::Color(ColorValue::TRANSPARENT)),
+            _ => Value::default_of_value_type(value_type),
+        }
+        .with_internal_context(|| format!("a function input of {value_type:?}, of no value"))?;
+        pin.connect(graph.add_node(HirConstantDyn::new(nothing)))?;
+    }
     plug_unwired_value_inputs_with_stored_reads(graph, system, |pin| {
         let (rule, slot) = owners.get(pin).with_internal_context(|| {
             format!("the particle system's input '{pin}' is no rule's")
@@ -392,8 +407,12 @@ fn connect_rule_inputs(
         if !input.contract.takes_a_wire() {
             return Err(refused_wire_into_value_only(&input.label()).fix("remove the wire"));
         }
+        // A function wired into a value input is lifted, read at each particle's position.
+        if let PinType::ValueFunction(wired) = wire.producer.pin_type() {
+            system.apply_wired(member.id(), &input.contract.id, &wired.leaf_type())?;
+        }
         let target = Target {
-            pin_type: DataType::Slot(input.contract.slot_type()).into(),
+            pin_type: system.rule_input(member.id(), &input.contract.id)?.pin_type(),
             contract: Some(&input.contract),
             accepts: None,
         };

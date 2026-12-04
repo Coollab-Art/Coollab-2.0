@@ -5,7 +5,7 @@
 //! the render's). Frame 30 shows the pattern stippled by a thousand and a half dots, the right
 //! way up: red in its top left corner, green in its top right, blue and yellow at the bottom, the
 //! white circle and the hue gradient through the middle, the grey grid. Unsampled, every dot would
-//! be white; a pattern upside down or squashed would show `sample_` or `uv_in_` reading it wrong.
+//! be white; a pattern upside down or squashed would show the image function placing it wrong.
 
 use crate::Result;
 use crate::graph_tests::particles::rule_instance;

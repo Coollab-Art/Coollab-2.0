@@ -9,7 +9,7 @@ use super::kernels::{
 };
 use super::shape::{is_shape_member, shape_member, shape_member_contract};
 use super::step::{
-    AttributeBuffers, RuleArguments, add_update, attribute_buffer, buffer_state,
+    AttributeBuffers, RuleArgumentOwner, RuleArguments, add_update, attribute_buffer, buffer_state,
     connect_random_seeds, rule_argument, seconds, takes_field,
 };
 use super::system_sources::NotCopied;
@@ -21,7 +21,6 @@ use crate::hir_graph::HirGraph;
 use crate::ir::*;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::table::HirRowCount;
-use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::{
     BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, InheritedRole, Interface,
@@ -189,7 +188,7 @@ pub(super) struct CalleeParts<'a> {
     pub interface: &'a Interface,
     pub bound_types: &'a BoundTypes,
     /// Which rule each run-time input is of, in the interface's order.
-    pub rule_input_owners: &'a [(UiNodePath, SlotId)],
+    pub rule_input_owners: &'a [RuleArgumentOwner],
     pub renderer_filters: &'a [ParticleFilter],
 }
 
@@ -327,15 +326,15 @@ pub(super) fn callee_graph(parts: CalleeParts) -> Result<HirGraph> {
             &kernels,
             &rule_arguments,
             (&mut attributes, &Alive::Rows(row_count)),
-            |_, kernel, part| {
+            |graph, kernel, part| {
                 let mut pass = kernel.population_pass(part.label(), row_count)?;
                 if takes_field(&pass, "dt") {
                     pass.input_pin("dt")?.connect(dt)?;
                 }
                 connect_random_seeds(&mut pass, |role| roles.producer_of(role))?;
-                for input in &kernel.bound_inputs {
-                    input.connect(&mut pass, rule_argument(&rule_arguments, input)?)?;
-                }
+                kernel.connect_inputs(graph, &mut pass, |input| {
+                    rule_argument(&rule_arguments, input)
+                })?;
                 Ok(pass)
             },
         )?;
@@ -426,9 +425,7 @@ fn seed_graph(
         for (_, name) in &kernel.column_bindings {
             kernel.connect_array(&mut pass, name, parameter(name)?)?;
         }
-        for input in &kernel.bound_inputs {
-            input.connect(&mut pass, parameter(&input.name)?)?;
-        }
+        kernel.connect_inputs(&mut graph, &mut pass, |input| parameter(&input.name))?;
         connect_random_seeds(&mut pass, |role| match role {
             InheritedRole::Placement => parameter(PLACEMENT).ok(),
             _ => None,

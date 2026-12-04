@@ -704,14 +704,14 @@ fn a_direction_declares_its_frame_for_3d() {
     assert!(rule_inputs(&declared(unframed), Dimension::Three).is_err());
 }
 
-/// A rule samples an image of colours, and reads no other function.
+/// A rule calls any function of its inputs, a shape as an image.
 #[test]
-fn a_shape_input_of_a_simulation_brick_is_refused() {
+fn a_shape_input_of_a_simulation_brick_is_read() {
     let shape = serde_json::json!({"id": "shape", "type": {
         "parameters": [{"id": "position", "type": "Position2D"}],
         "returns": "SignedDistance"
     }});
-    assert!(rule_inputs(&declared(shape), Dimension::Two).is_err());
+    assert!(rule_inputs(&declared(shape), Dimension::Two).is_ok());
 }
 
 #[test]
