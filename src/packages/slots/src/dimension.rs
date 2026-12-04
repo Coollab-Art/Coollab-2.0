@@ -190,7 +190,8 @@ impl SlotType {
 impl Value {
     /// The value of `value_type` a value held in its family's 3D form stands for: itself in 3D,
     /// its x and y in 2D - a direction's turned to a unit vector, its z's lost; a rotation's
-    /// twist about the z axis. A value already of `value_type` is itself.
+    /// twist about the z axis. A value already of `value_type` is itself. Held so, a dimension
+    /// flip loses nothing the user set (`317-Dimension Generic.md`).
     pub fn as_family_member(&self, value_type: ValueType) -> Result<Value> {
         if self.value_type() == value_type {
             return Ok(self.clone());

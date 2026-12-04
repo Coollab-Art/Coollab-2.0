@@ -1,0 +1,7 @@
+The library of entries the user places and the modules their code imports (`coollab-scenes`'s `SceneLibrary`). See [[Scene]].
+
+## Design friction, from step 4b of the functions plan (the dimension generic)
+
+- A module written once per dimension (`coollab::dimension`) is two library entries, `coollab::dimension::2d` and `::3d`, sharing one module path, so "one module, one entry, one copy" broke: a project's `Dependencies::modules` maps a path to a `Vec` of copies, `CopyImports::resolve` picks the copy of the importer's dimension, and a module's version combines both entries. One entry holding a text per dimension would keep one copy per module path?
+- A rule read from the library needs a module resolver (its code imports `coollab::random`), but test helpers that read `.clbbrick` files straight from a folder build no `LibraryModules`, so editor tests loading only the rule files failed on "no module `coollab::random`" until their helper (`load_shipped_particle_rules`) loaded the module files too. Reading an entry outside a `SceneLibrary` has no way to resolve the shipped modules by itself.
+- The shipped modules have two test resolvers: `coollab_formats::shipped_modules()` (`test-support`, `include_str!` of the editor's resources) and a copy in the compiler's tests, which cannot depend on `coollab-formats`. The shipped library lives in the editor's resources, so no crate below the editor owns it; a crate owning the shipped library's files (or its modules) would serve both?

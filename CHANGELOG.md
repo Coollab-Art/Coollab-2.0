@@ -264,3 +264,6 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🐛 A switcher can mix a 3D scene or an HDR image with ordinary images: the brighter-than-white ones are tonemapped as the preview shows them, instead of being refused
 - 🤏 An effect keeps the precision of the image it is given: a 16-bit image stays smooth through a blur instead of banding, and parts brighter than white stay bright through it instead of being cut
 - 🤏 A warning names the node where an image brighter than white gets cut to white when only its pixels could tell
+- 🟦 Translate: moves a shape or an image, in 2D or in 3D
+- ✨ Nodes written in WGSL, particle rules included, work in 2D and in 3D: a node follows the dimension of what is wired into it (of its particle system for a rule), and keeps the values you set when it switches back and forth
+- ✨ Node authors share random draws through the `coollab::random` module (random directions, points in a disk, box or cone, a count that averages to any rate), the same in 2D and 3D

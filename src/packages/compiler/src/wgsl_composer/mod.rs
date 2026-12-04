@@ -272,7 +272,8 @@ impl WgslComposer {
 
 /// The WGSL declaring each ValueType family (`slots::ValueTypeFamily`) an alias of the WGSL type
 /// its member in `dimension` is held as in a shader: `alias Position = vec2<f32>;` in 2D. Code
-/// written against the dimension names them; naga resolves them, so they declare no item.
+/// written against the dimension names them; naga resolves them, so they declare no item
+/// (`317-Dimension Generic.md`).
 pub fn family_aliases_wgsl(dimension: Dimension) -> String {
     (ValueTypeFamily::iter())
         .map(|family| {

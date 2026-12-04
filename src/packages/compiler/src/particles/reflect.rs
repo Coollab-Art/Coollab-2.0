@@ -311,7 +311,7 @@ pub(super) fn code_encoding(
 }
 
 /// A rule as its holder keeps it: its source, reflected in 2D - what a library and a UiNode
-/// placing it show - and in 3D once a 3D system places it.
+/// placing it show - and in 3D once a 3D system places it (`317-Dimension Generic.md`).
 #[derive(Debug)]
 pub struct ParticleRule {
     source: ParticleRuleSource,

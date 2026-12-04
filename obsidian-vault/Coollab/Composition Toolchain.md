@@ -12,5 +12,5 @@ Research for step 2 of the functions plan ([[ValueFunction]]), 2026-11-29: wheth
 ## Also from this research
 
 - [[Infinite Field Language]] for the authoring conventions and computed properties of steps 3 and 4.
-- `@if` (WESL's conditional code) waits for the dimension generic (step 3c): naga refuses unknown attributes, so it needs our naga fork to accept it.
+- `@if` (WESL's conditional code) waits for a user's Brick needing a different body per dimension - the dimension generic needed none (`317-Dimension Generic.md`): naga refuses unknown attributes, so it needs our naga fork to accept it.
 - Type parameters as `alias T = vec3f;` per instance work with naga today, no WESL needed.

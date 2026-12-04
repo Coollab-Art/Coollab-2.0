@@ -26,7 +26,7 @@ pub struct ModuleText {
 }
 
 /// The dimension a module's file is written for, by its name without the extension: `2d`, `3d`;
-/// `None` for a module of one file.
+/// `None` for a module of one file (`317-Dimension Generic.md`).
 pub fn module_variant(file_stem: &str) -> Option<Dimension> {
     match file_stem {
         "2d" => Some(Dimension::Two),

@@ -115,3 +115,8 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 - A host's interface takes the inherited roles of each pack from the pack's scene's interface (`inherited_roles` reading `scenes.interface`), which counts the pack's implicit renderer's too, though it never comes along: a role declared and never read. Exact, it would ask the pack's system what it reads, as the host does of its own.
 - A pack's rules are known by a `UiNodePath` per placement (the pack UiNodes leading to them, then their own), but their unwired inputs by their own id in their own scene, so two placements share those values, and a pack's errors and warnings carry the inner UiNode's id under the outermost pack's, which the editor resolves to the pack (the outermost id). Values set per placement - a pack's rule set one way here, another there - would need keys naming the placement too.
+
+## Design friction, from step 4b of the functions plan (the dimension generic)
+
+- A Brick's output following the dimension still declares the 2D encoding in its `Produces::Fixed` (`bound_leaf_produces`, its `TODO(Slots)`): a slot's type follows the bound dimension (`follows_dimension`), its encoding does not. Harmless while no reader takes a Brick's output in 3D; the 3D renderer will. An encoding resolved per dimension, beside the type, would finish it?
+- A family-typed default is held in its 3D form and projected to the bound dimension in three places - `Brick::graph`, the editor's `UiNode::in_bound_dimension` and the inspector - each calling `Value::as_family_member` on its own. One "an input's value in this placement" query, answered once from the interface and the bound dimension, would replace them?
