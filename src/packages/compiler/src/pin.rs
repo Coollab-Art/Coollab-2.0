@@ -73,7 +73,9 @@ impl PinType {
                 data_connection_into(produced, expected)
             }
             (PinType::Data(produced), PinType::ValueFunction(expected)) => {
-                data_connection_into(produced, &value_called_as(expected))
+                data_connection_into(produced, &value_called_as(expected)).or_else(|| {
+                    is_image_read_as_function(produced, expected).then_some(Connection::Converted)
+                })
             }
             (PinType::ValueFunction(produced), PinType::ValueFunction(expected)) => {
                 let (produced, expected) = (produced.leaf_type(), expected.leaf_type());
@@ -169,6 +171,23 @@ fn value_called_as(function: &ValueFunctionType) -> DataType {
         &function.encoding,
         Form::Value,
     )))
+}
+
+/// Whether `produced` is an image a function of `expected` reads at a position, through a texture
+/// its consumer binds (`gpu_helpers::function_shader`'s `Called::Sampled`): an image of its
+/// ValueType - or of any colour, for one of a colour - read by a function of one 2D position.
+fn is_image_read_as_function(produced: &DataType, expected: &ValueFunctionType) -> bool {
+    let expected = expected.leaf_type();
+    if !expected.is_image() {
+        return false;
+    }
+    match produced.as_slot().and_then(SlotType::as_leaf) {
+        Some(image) if image.is_image() => {
+            let (from, to) = (image.value_type(), expected.value_type());
+            from == to || (from.is_color() && to.is_color())
+        }
+        _ => *produced == DataType::ANY_IMAGE && expected.value_type().is_color(),
+    }
 }
 
 /// Whether `produced` reaches `expected` drawn: a shape read as a colour, the step `slots::plug`
@@ -1066,6 +1085,10 @@ mod tests {
         );
         assert_eq!(
             data(DataType::NUMBER_IMAGE).connection_into(&number_image),
+            converted
+        );
+        assert_eq!(
+            data(DataType::NUMBER_IMAGE).connection_into(&function(number, Form::Value)),
             None
         );
 

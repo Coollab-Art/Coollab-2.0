@@ -23,7 +23,11 @@ pub use color_target::*;
 pub(crate) use enum_position::{
     enum_position_constant, enum_position_constants_wgsl, enum_position_pin,
 };
-pub(crate) use function_shader::encoding_read_as;
+pub use function_shader::ImageFilter;
+pub(crate) use function_shader::{
+    FOOTPRINT_VARIABLE, FunctionLeaf, FunctionShader, LeafKind, LeafNames, conversions_wgsl,
+    encoding_read_as, footprint_wgsl, linear_sampler, needs_the_fragment_stage_error, sampler_name,
+};
 pub use hir_all_in_one_compute_pass::*;
 pub use hir_bake::*;
 pub use hir_constant_sampler::*;

@@ -1,128 +1,305 @@
-//! A ValueFunction and every one it calls, composed into the parts of one shader, its single
-//! values read from a uniform block.
+//! A ValueFunction and every one it calls, composed into the parts of a shader its caller
+//! composes: the single values it reads are uniform fields, and the images it reads textures,
+//! which the caller declares in its prelude where it binds the rest of its shader's resources
+//! (`FunctionLeaf`).
 
+use crate::image::uv_of_position_wgsl;
 use crate::ir::{
     HirValueFunction, IrGraph, IrNode, ValueFunctionInput, ValueFunctionType, argument_name,
     output_spec, parameter_wgsl_type,
 };
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction};
+use crate::shader_interface::{FragmentStageUse, fragment_stage_uses};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
     CodeEnvironment, ComposedShader, PartFunction, PartNames, WgslComposer, WrittenNames,
 };
+use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
-use slots::{AlphaEncoding, Application, Encoding, Form, ValueType, ValueTypeStep};
+use slots::{Accepts, AlphaEncoding, Application, Encoding, Form, ValueType, ValueTypeStep};
 use std::collections::HashMap;
-use utils::{OptionExt, Result, unsupported_error};
+use utils::{Error, OptionExt, Result, unsupported_error, user_error};
 
-/// The struct of the uniform block a composed shader reads its single values from.
+/// The struct of the uniform block a shader [`FunctionShader::compose`] composes reads its single
+/// values from.
 pub(crate) const UNIFORM_STRUCT: &str = "Inputs";
 /// The name of the uniform block's variable.
 pub(crate) const UNIFORM_VARIABLE: &str = "inputs";
+/// The private variable holding the footprint, which each entry point sets before it calls a
+/// ValueFunction ([`footprint_wgsl`]).
+pub(crate) const FOOTPRINT_VARIABLE: &str = "footprint_of_the_entry";
+
+/// The WGSL declaring the footprint: the size, in scene units, of the area one evaluation stands
+/// for, always greater than 0, which any ValueFunction reads through `footprint()` - to antialias
+/// an edge, pick a level of detail, size a filter. Each entry point sets it
+/// ([`FOOTPRINT_VARIABLE`]): a fragment one from `fwidth` of the point it evaluates, where
+/// control flow is uniform ([`fragment_footprint_wgsl`]), a compute one a fixed value independent
+/// of any output's resolution. Every composer composing a ValueFunction declares it in its
+/// prelude.
+pub(crate) fn footprint_wgsl() -> String {
+    format!(
+        "var<private> {FOOTPRINT_VARIABLE}: f32;\nfn footprint() -> f32 {{ return {FOOTPRINT_VARIABLE}; }}\n"
+    )
+}
+
+/// The statement a fragment entry point sets the footprint with, `point` the 2D point it
+/// evaluates, before anything reads it.
+pub(crate) fn fragment_footprint_wgsl(written: &WrittenNames, point: &str) -> Result<String> {
+    Ok(format!(
+        "{} = max(fwidth({point}).x, fwidth({point}).y);",
+        written.prelude_item(FOOTPRINT_VARIABLE)?
+    ))
+}
+
+/// What converting a value between encodings, or on a function's wire, calls, which the prelude
+/// of a shader composing a [`FunctionShader`] declares beside [`footprint_wgsl`]; compacted away
+/// when nothing calls it.
+pub(crate) fn conversions_wgsl() -> String {
+    encoding_conversion_wgsl() + value_conversion_wgsl()
+}
+
+/// How a function reading an image (`FunctionLeaf::Image`) filters it between its texels.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ImageFilter {
+    /// A hardware sampler: one fetch, but its bilinear fraction is quantized with vendor-specific
+    /// precision, so its values differ slightly from one GPU to the next.
+    Hardware,
+    /// Four `textureLoad`s mixed in the shader (`runtime::gpu::bilinear_filter`): the same values
+    /// on every GPU (`284-Image Inputs and Image Pixels.md`).
+    ByHand,
+}
+
+impl ImageFilter {
+    /// What a consumer reads an image with unless told otherwise.
+    pub const DEFAULT: ImageFilter = ImageFilter::ByHand;
+}
 
 /// A ValueFunction wired into a consumer's pin, and every one it calls, resolved in the graph
-/// they expanded into.
-pub(crate) struct FunctionShader<'a> {
+/// they expanded into. It owns what it read of the graph, so a consumer may compose it in a
+/// callee it builds, passing the producers of its leaves as arguments.
+#[derive(Clone, Debug)]
+pub(crate) struct FunctionShader {
     /// Each one called, after those it calls: once per producer and type it is read as, however
     /// many call it.
-    calls: Vec<Called<'a>>,
+    calls: Vec<Called>,
     /// The root's index in `calls`.
     root: usize,
-    uniform_values: Vec<UniformValue>,
+    leaves: Vec<FunctionLeaf>,
 }
 
-/// A single value wired where a function is called: a constant function of it, its value a field
-/// of the uniform block.
-pub(crate) struct UniformValue {
-    /// Its field, as the prelude declares it.
-    pub(crate) field: String,
+/// What a [`FunctionShader`] reads from its caller's resources, each named apart from the others
+/// (`value_<index>`, `image_<index>`): its caller declares it in its prelude, prefixed as
+/// [`LeafNames`] says, and connects its producer to the pin binding it.
+#[derive(Clone, Debug)]
+pub(crate) struct FunctionLeaf {
+    pub(crate) name: String,
     pub(crate) producer: OutputPin<TypedAtConstruction>,
-    /// The encoding its caller reads it in.
-    pub(crate) encoding: Encoding,
+    pub(crate) kind: LeafKind,
 }
 
-enum Called<'a> {
+#[derive(Clone, Debug)]
+pub(crate) enum LeafKind {
+    /// A single value called as a constant function: a field of the caller's uniform block, in
+    /// this encoding.
+    Value(Encoding),
+    /// An image read as a function of a position: a `texture_2d<f32>` accepting this, and for a
+    /// hardware filter a `sampler` named after it ([`sampler_name`]).
+    Image {
+        accepts: Accepts,
+        filter: ImageFilter,
+    },
+}
+
+/// The name of the sampler an image leaf `texture`, filtered by the hardware, is sampled with.
+pub(crate) fn sampler_name(texture: &str) -> String {
+    format!("{texture}_sampler")
+}
+
+/// The sampler an image leaf filtered by the hardware is bound with: linear, clamped to its
+/// edges, as the hand filter is.
+pub(crate) fn linear_sampler() -> super::HirConstantSampler {
+    use runtime::operations::prelude::{MipmapMode, SamplerAddressModes, SamplerFilter};
+    super::HirConstantSampler::new(
+        SamplerFilter::Linear,
+        MipmapMode::Nearest,
+        super::hir_constant_sampler::NO_ANISOTROPY,
+        SamplerAddressModes::default(),
+    )
+}
+
+/// How the parts of a [`FunctionShader`] read its leaves from its caller's prelude: a value as
+/// `<uniform_variable>.<prefix><name>`, an image's texture (and sampler) as `<prefix><name>`.
+pub(crate) struct LeafNames<'a> {
+    pub(crate) uniform_variable: &'a str,
+    pub(crate) prefix: &'a str,
+}
+
+#[derive(Clone, Debug)]
+enum Called {
     Code {
-        function: &'a HirValueFunction,
+        function: HirValueFunction,
         /// Each input's id, and the index of what is wired into it in `FunctionShader::calls`.
         bound_functions: Vec<(String, usize)>,
         /// The type its caller reads it as, which differs from what it computes only when a
         /// single value is called as a function, whose arguments it then ignores.
         read: ValueFunctionType,
     },
-    /// A single value called as a constant function of what its caller passes: a field of the
-    /// uniform block.
+    /// A single value called as a constant function of what its caller passes: the leaf at
+    /// this index.
     Constant {
-        field: String,
+        leaf: usize,
+        read: ValueFunctionType,
+    },
+    /// An image read at the position its caller passes, the leaf at this index.
+    Sampled {
+        leaf: usize,
         read: ValueFunctionType,
     },
 }
 
-impl<'a> FunctionShader<'a> {
+impl FunctionShader {
     /// What is wired into `pin`, called as `read`: a ValueFunction, converted to its ValueType
-    /// and its encoding where it computes others (`encoding_read_as`: a shape drawn), or a single
-    /// value, called as a constant function of it.
+    /// and its encoding where it computes others (`encoding_read_as`: a shape drawn), a single
+    /// value, called as a constant function of it, or an image, read at a position through a
+    /// function filtering it as `filter` says.
     pub(crate) fn of(
-        graph: &'a IrGraph,
+        graph: &IrGraph,
         pin: &InputPin<TypedAtConstruction>,
         read: &ValueFunctionType,
+        filter: ImageFilter,
     ) -> Result<Self> {
         let mut calls = Calls {
             graph,
+            filter,
             calls: Vec::new(),
             resolved: HashMap::new(),
-            uniform_values: Vec::new(),
+            leaves: Vec::new(),
         };
         let root = calls.call(pin, read)?;
         Ok(Self {
             calls: calls.calls,
             root,
-            uniform_values: calls.uniform_values,
+            leaves: calls.leaves,
         })
     }
 
-    /// The shader: each function a part of it, the uniform block holding `consumer_fields` (each
-    /// a name and a WGSL type) and the single values, and the entry point `entry` writes, given
-    /// the written name of the root function. Returns it with the single values its uniform block
-    /// holds, each by its prelude name.
+    pub(crate) fn leaves(&self) -> &[FunctionLeaf] {
+        &self.leaves
+    }
+
+    /// Its root's function, its parts added to `composer`, whose prelude declares its leaves as
+    /// `names` says, [`footprint_wgsl`] and [`conversions_wgsl`].
+    pub(crate) fn add_to(
+        &self,
+        composer: &mut WgslComposer,
+        names: &LeafNames,
+    ) -> Result<PartFunction> {
+        // Each one's callees come before it, so their parts are already added.
+        let mut parts = Vec::with_capacity(self.calls.len());
+        for called in &self.calls {
+            parts.push(add_part(composer, called, &parts, &self.leaves, names)?);
+        }
+        part_of(&parts, self.root)
+    }
+
+    /// Why it needs the fragment stage - a derivative, a sample choosing its own level - in its
+    /// own code or a function it calls; empty when it runs in any stage. A compute consumer bakes
+    /// a function needing it, which it can never compose.
+    pub(crate) fn fragment_stage_uses(&self) -> Result<Vec<FragmentStageUse>> {
+        let mut composer = WgslComposer::new(&self.prelude_wgsl(&[]))?;
+        let root = self.add_to(&mut composer, &Self::OWN_NAMES)?;
+        Ok(fragment_stage_uses(composer.module(), root.handle()))
+    }
+
+    /// How a shader of its own ([`Self::compose`]) reads its leaves.
+    const OWN_NAMES: LeafNames<'static> = LeafNames {
+        uniform_variable: UNIFORM_VARIABLE,
+        prefix: "",
+    };
+
+    /// The shader of its own: each function a part of it, the uniform block holding
+    /// `consumer_fields` (each a name and a WGSL type) and the single values, its images bound
+    /// after it, and the entry point `entry` writes, given the written name of the root
+    /// function - which sets the footprint ([`FOOTPRINT_VARIABLE`]). Returns it with its leaves,
+    /// each by its prelude name.
     pub(crate) fn compose(
         self,
         consumer_fields: &[(&str, &str)],
         entry: impl FnOnce(&WrittenNames, &str) -> Result<String>,
-    ) -> Result<(ComposedShader, Vec<UniformValue>)> {
+    ) -> Result<(ComposedShader, Vec<FunctionLeaf>)> {
+        let mut composer = WgslComposer::new(&self.prelude_wgsl(consumer_fields))?;
+        let root = self.add_to(&mut composer, &Self::OWN_NAMES)?;
+        let composed = composer.finish(|written| entry(written, written.function(root)?))?;
+        Ok((composed, self.leaves))
+    }
+
+    /// The prelude of a shader of its own: its uniform block, its textures and samplers, the
+    /// footprint and the conversions.
+    fn prelude_wgsl(&self, consumer_fields: &[(&str, &str)]) -> String {
         let mut members = (consumer_fields.iter())
             .map(|(name, ty)| format!("{name}: {ty}"))
             .collect::<Vec<_>>();
-        for value in &self.uniform_values {
-            members.push(format!(
-                "{}: {}",
-                value.field,
-                wgsl_type_of(&value.encoding)?
-            ));
+        let mut bindings = Vec::new();
+        for leaf in &self.leaves {
+            match &leaf.kind {
+                LeafKind::Value(encoding) => {
+                    // Of a type `of` already wrote a function returning.
+                    let ty = wgsl_type_of(encoding).unwrap_or("f32");
+                    members.push(format!("{}: {ty}", leaf.name));
+                }
+                LeafKind::Image { filter, .. } => {
+                    bindings.push(format!("var {}: texture_2d<f32>;", leaf.name));
+                    if *filter == ImageFilter::Hardware {
+                        bindings.push(format!("var {}: sampler;", sampler_name(&leaf.name)));
+                    }
+                }
+            }
         }
-        let mut prelude = if members.is_empty() {
-            String::new()
-        } else {
-            format!(
+        let mut prelude = String::new();
+        let mut binding = 0;
+        if !members.is_empty() {
+            prelude += &format!(
                 "struct {UNIFORM_STRUCT} {{ {} }}\n@group(0) @binding(0) var<uniform> {UNIFORM_VARIABLE}: {UNIFORM_STRUCT};\n",
                 members.join(", ")
-            )
-        };
-        // What converting a value between encodings, or on a function's wire, calls; compacted
-        // away when nothing does.
-        prelude += &encoding_conversion_wgsl();
-        prelude += value_conversion_wgsl();
-        let mut composer = WgslComposer::new(&prelude)?;
-        // Each one's callees come before it, so their parts are already added.
-        let mut parts = Vec::with_capacity(self.calls.len());
-        for called in &self.calls {
-            parts.push(add_part(&mut composer, called, &parts)?);
+            );
+            binding += 1;
         }
-        let root = part_of(&parts, self.root)?;
-        let composed = composer.finish(|written| entry(written, written.function(root)?))?;
-        Ok((composed, self.uniform_values))
+        for declaration in bindings {
+            prelude += &format!("@group(0) @binding({binding}) {declaration}\n");
+            binding += 1;
+        }
+        prelude + &footprint_wgsl() + &conversions_wgsl()
     }
+}
+
+/// The error a consumer that cannot bake a function gives for `uses`, why it needs the fragment
+/// stage, each located.
+pub(crate) fn needs_the_fragment_stage_error(uses: &[FragmentStageUse], consumer: &str) -> Error {
+    let reasons = (uses.iter())
+        .map(|found| {
+            format!(
+                "`{}` in `{}`",
+                found.what,
+                written_function_name(&found.function)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    user_error!("{consumer} reads a function needing the fragment stage, through {reasons}").fix(
+        "compute it without derivatives nor `textureSample` (`textureSampleLevel` runs anywhere), or read it as a function of a 2D position, which is baked",
+    )
+}
+
+/// `name` without the prefix the composer names a part's items with apart (`p3_`).
+fn written_function_name(name: &str) -> &str {
+    let unprefixed = name.strip_prefix('p').and_then(|rest| {
+        let digits = rest.find(|character: char| !character.is_ascii_digit())?;
+        (digits > 0)
+            .then(|| rest[digits..].strip_prefix('_'))
+            .flatten()
+    });
+    unprefixed.unwrap_or(name)
 }
 
 /// What a pin is wired to, as a ValueFunction calls it.
@@ -130,6 +307,8 @@ enum Wired<'a> {
     Code(&'a HirValueFunction),
     /// A single value, typed as it produces, not as the pin reads it.
     Value(OutputPin<TypedAtConstruction>),
+    /// An image, read as the function of a position.
+    Image(OutputPin<TypedAtConstruction>),
 }
 
 fn wired_into<'a>(graph: &'a IrGraph, pin: &InputPin<TypedAtConstruction>) -> Result<Wired<'a>> {
@@ -140,26 +319,34 @@ fn wired_into<'a>(graph: &'a IrGraph, pin: &InputPin<TypedAtConstruction>) -> Re
         return Ok(Wired::Code(function));
     }
     let pin_type = output_spec(&graph.nodes, address)?.pin_type;
-    if let PinType::ValueFunction(_) = pin_type {
-        return Err(unsupported_error!(
+    let is_image = (pin_type.as_data_slot())
+        .and_then(slots::SlotType::as_leaf)
+        .is_some_and(slots::LeafType::is_image);
+    let is_any_image = pin_type.as_data().is_some_and(|data| data.is_image());
+    match pin_type {
+        PinType::ValueFunction(_) => Err(unsupported_error!(
             "calling the {pin_type} wired into `{}`, which no ValueFunction computes",
             pin.name
-        ));
+        )),
+        PinType::Data(_) if is_image || is_any_image => {
+            Ok(Wired::Image(OutputPin::new_typed(address, pin_type)))
+        }
+        PinType::Data(_) => Ok(Wired::Value(OutputPin::new_typed(address, pin_type))),
     }
-    Ok(Wired::Value(OutputPin::new_typed(address, pin_type)))
 }
 
-/// The ValueFunctions and single values called, resolved as the wiring is walked.
+/// The ValueFunctions, single values and images called, resolved as the wiring is walked.
 struct Calls<'a> {
     graph: &'a IrGraph,
-    calls: Vec<Called<'a>>,
+    filter: ImageFilter,
+    calls: Vec<Called>,
     /// The index in `calls` of each producer, by the type it is read as: a ValueFunction read
     /// along several paths (a diamond) is resolved once.
     resolved: HashMap<(OutputPinAddress, ValueFunctionType), usize>,
-    uniform_values: Vec<UniformValue>,
+    leaves: Vec<FunctionLeaf>,
 }
 
-impl<'a> Calls<'a> {
+impl Calls<'_> {
     /// What is wired into `pin`, read as `read`: its index in `calls`, those it calls before it.
     fn call(
         &mut self,
@@ -186,15 +373,32 @@ impl<'a> Calls<'a> {
                     })
                     .collect::<Result<_>>()?;
                 Called::Code {
-                    function,
+                    function: function.clone(),
                     bound_functions,
                     read: read.clone(),
                 }
             }
             Wired::Value(producer) => Called::Constant {
-                field: self.uniform_field(producer, read.encoding),
+                leaf: self.leaf(producer, LeafKind::Value(read.encoding), "value"),
                 read: read.clone(),
             },
+            Wired::Image(producer) => {
+                if !read.leaf_type().is_image() {
+                    return Err(unsupported_error!(
+                        "reading the image wired into `{}` as a {}, a function of no single 2D position",
+                        pin.name,
+                        PinType::ValueFunction(read.clone())
+                    ));
+                }
+                let kind = LeafKind::Image {
+                    accepts: Accepts::only(premultiplied(read.encoding)),
+                    filter: self.filter,
+                };
+                Called::Sampled {
+                    leaf: self.leaf(producer, kind, "image"),
+                    read: read.clone(),
+                }
+            }
         };
         self.calls.push(called);
         let index = self.calls.len() - 1;
@@ -202,35 +406,81 @@ impl<'a> Calls<'a> {
         Ok(index)
     }
 
-    /// The field of the uniform block holding `producer` read in `encoding`: one producer wired
-    /// into several inputs is one field.
-    fn uniform_field(
+    /// The index of the leaf `producer` read as `kind`: one producer wired into several inputs,
+    /// read alike, is one leaf.
+    fn leaf(
         &mut self,
         producer: OutputPin<TypedAtConstruction>,
-        encoding: Encoding,
-    ) -> String {
-        let existing = (self.uniform_values.iter())
-            .find(|value| value.producer.address == producer.address && value.encoding == encoding);
-        if let Some(value) = existing {
-            return value.field.clone();
-        }
-        let field = format!("value_{}", self.uniform_values.len());
-        self.uniform_values.push(UniformValue {
-            field: field.clone(),
-            producer,
-            encoding,
+        kind: LeafKind,
+        name: &str,
+    ) -> usize {
+        let existing = (self.leaves.iter()).position(|leaf| {
+            leaf.producer.address == producer.address
+                && match (&leaf.kind, &kind) {
+                    (LeafKind::Value(one), LeafKind::Value(other)) => one == other,
+                    (
+                        LeafKind::Image { accepts, filter },
+                        LeafKind::Image {
+                            accepts: other_accepts,
+                            filter: other_filter,
+                        },
+                    ) => accepts == other_accepts && filter == other_filter,
+                    (LeafKind::Value(_), LeafKind::Image { .. })
+                    | (LeafKind::Image { .. }, LeafKind::Value(_)) => false,
+                }
         });
-        field
+        if let Some(index) = existing {
+            return index;
+        }
+        let index = self.leaves.len();
+        self.leaves.push(FunctionLeaf {
+            name: format!("{name}_{index}"),
+            producer,
+            kind,
+        });
+        index
+    }
+}
+
+/// `encoding`, its alpha premultiplied where it is straight: what an image is filtered in, so a
+/// transparent texel's colour, which it does not show, bleeds into no neighbour.
+fn premultiplied(encoding: Encoding) -> Encoding {
+    match encoding {
+        Encoding::Color {
+            storage,
+            space,
+            alpha: AlphaEncoding::Straight,
+        } => Encoding::Color {
+            storage,
+            space,
+            alpha: AlphaEncoding::Premultiplied,
+        },
+        Encoding::Radiance {
+            width,
+            unit,
+            alpha: AlphaEncoding::Straight,
+        } => Encoding::Radiance {
+            width,
+            unit,
+            alpha: AlphaEncoding::Premultiplied,
+        },
+        encoding => encoding,
     }
 }
 
 /// The part of `called` and its function, `parts` holding the function of each one before it in
-/// `FunctionShader::calls`.
+/// `FunctionShader::calls`, its leaves read as `names` says.
 fn add_part(
     composer: &mut WgslComposer,
     called: &Called,
     parts: &[PartFunction],
+    leaves: &[FunctionLeaf],
+    names: &LeafNames,
 ) -> Result<PartFunction> {
+    let leaf_name = |index: usize| -> Result<String> {
+        let leaf = (leaves.get(index)).with_internal_context(|| format!("no leaf {index}"))?;
+        Ok(format!("{}{}", names.prefix, leaf.name))
+    };
     match called {
         Called::Code {
             function,
@@ -272,14 +522,63 @@ fn add_part(
                 )?
                 .function("converted")
         }
-        Called::Constant { field, read } => {
-            let constant =
-                read.wgsl_function_returning("constant", &format!("{UNIFORM_VARIABLE}.{field}"))?;
+        Called::Constant { leaf, read } => {
+            let constant = read.wgsl_function_returning(
+                "constant",
+                &format!("{}.{}", names.uniform_variable, leaf_name(*leaf)?),
+            )?;
             composer
                 .add_part(&constant, &[], &CodeEnvironment::none())?
                 .function("constant")
         }
+        Called::Sampled { leaf, read } => {
+            let filter = match &leaves.get(*leaf).map(|leaf| &leaf.kind) {
+                Some(LeafKind::Image { filter, .. }) => *filter,
+                _ => return Err(utils::internal_error!("the leaf {leaf} is no image")),
+            };
+            let sampled = read.wgsl_function(
+                "sampled",
+                &sampled_body_wgsl(&leaf_name(*leaf)?, filter, &read.encoding)?,
+            )?;
+            composer
+                .add_part(&sampled, &[], &CodeEnvironment::none())?
+                .function("sampled")
+        }
     }
+}
+
+/// The body of a function of the position `argument_0` reading the texture `texture` there,
+/// placed as `HirImagePixels` places its pixels (`compiler::image::uv_of_position_wgsl`),
+/// filtered as `filter` says, clamped to its edges, in premultiplied light, and returning it in
+/// `encoding`.
+fn sampled_body_wgsl(texture: &str, filter: ImageFilter, encoding: &Encoding) -> Result<String> {
+    let position = argument_name(0);
+    let uv = uv_of_position_wgsl(&position, "size");
+    // The texture's rows go down, the 2D space's y up.
+    let texture_uv = "vec2<f32>(uv.x, 1.0 - uv.y)";
+    let filtered = match filter {
+        ImageFilter::Hardware => format!(
+            "    let filtered = textureSampleLevel({texture}, {}, {texture_uv}, 0.0);\n",
+            sampler_name(texture)
+        ),
+        ImageFilter::ByHand => bilinear_filter_wgsl(texture, texture_uv, "0", str::to_owned),
+    };
+    let result = match (wgsl_type_of(encoding)?, encoding.alpha()) {
+        // A fully transparent colour stays transparent black.
+        ("vec4<f32>", Some(AlphaEncoding::Straight)) => {
+            "vec4<f32>(filtered.rgb / max(filtered.a, 1e-20), filtered.a)"
+        }
+        ("vec4<f32>", _) => "filtered",
+        ("vec3<f32>", _) => "filtered.xyz",
+        ("vec2<f32>", _) => "filtered.xy",
+        ("f32", _) => "filtered.x",
+        (ty, _) => {
+            return Err(unsupported_error!("reading an image of `{ty}`s"));
+        }
+    };
+    Ok(format!(
+        "let size = vec2<f32>(textureDimensions({texture}));\n    let uv = {uv};\n{filtered}    return {result};"
+    ))
 }
 
 /// The part computing `function` where it is placed, each of its inputs bound to the function
@@ -530,11 +829,10 @@ fn read_as_value_type(
         encoding,
         form: read.form.clone(),
     };
-    // `fwidth`: how far the distance moves over one pixel, the width of its edge.
-    // TODO(Compiler) derivatives are undefined where the consumer calls its input in non-uniform
-    // control flow (inside an `if` reading the data), and naga does not refuse it: computed once
-    // at the entry point, or checked by step 4's "needs the fragment stage" property.
-    let coverage = "fn coverage(distance: f32) -> f32 { return clamp(0.5 - distance / max(fwidth(distance), 1e-6), 0.0, 1.0); }";
+    // The footprint, the width of its edge: a true distance moves by as much over it. Set by the
+    // entry point, so the fill composes anywhere - in non-uniform control flow, in a compute
+    // kernel - which a derivative here could not. The floor guards against a degenerate one.
+    let coverage = "fn coverage(distance: f32) -> f32 { return clamp(0.5 - distance / max(footprint(), 1e-6), 0.0, 1.0); }";
     let drawn = drawn_type.wgsl_function_returning(
         "drawn",
         &format!("vec4f(coverage(computed({})))", read.wgsl_argument_list()?),
@@ -616,10 +914,18 @@ mod tests {
         graph.add_node(sum)
     }
 
-    fn shader_of(graph: &IrGraph, root: OutputPin<TypedAtConstruction>) -> FunctionShader<'_> {
-        let mut pin = InputPin::new_typed("function", root.pin_type());
+    fn shader_of(graph: &IrGraph, root: OutputPin<TypedAtConstruction>) -> FunctionShader {
+        read_as(graph, root, &of_a_position())
+    }
+
+    fn read_as(
+        graph: &IrGraph,
+        root: OutputPin<TypedAtConstruction>,
+        read: &ValueFunctionType,
+    ) -> FunctionShader {
+        let mut pin = InputPin::new_typed("function", read.pin_type());
         pin.connect(root).unwrap();
-        FunctionShader::of(graph, &pin, &of_a_position()).unwrap()
+        FunctionShader::of(graph, &pin, read, ImageFilter::ByHand).unwrap()
     }
 
     #[test]
@@ -627,7 +933,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let value = graph.add_node(HirConstant::new(NumberValue(0.5)));
         let sum = sum_of_twice(&mut graph, value, single());
-        assert_eq!(shader_of(&graph, sum).uniform_values.len(), 1);
+        assert_eq!(shader_of(&graph, sum).leaves().len(), 1);
     }
 
     #[test]
@@ -652,5 +958,128 @@ mod tests {
             ))
         });
         assert!(composed.is_ok(), "{:?}", composed.err());
+    }
+
+    fn of_a_position_computing(encoding: Encoding) -> ValueFunctionType {
+        ValueFunctionType {
+            encoding,
+            form: Form::IMAGE,
+        }
+    }
+
+    fn function_of_a_position(
+        graph: &mut IrGraph,
+        wgsl: &str,
+        encoding: Encoding,
+    ) -> OutputPin<TypedAtConstruction> {
+        graph.add_node(
+            HirValueFunction::new(
+                wgsl,
+                "main",
+                of_a_position_computing(encoding),
+                vec![],
+                CodeEnvironment::none(),
+            )
+            .unwrap(),
+        )
+    }
+
+    const COLOR: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
+
+    /// Its fill reads the footprint, never a derivative, so it composes in a compute kernel.
+    #[test]
+    fn a_shape_drawn_needs_no_fragment_stage() {
+        let mut graph = IrGraph::new();
+        let disk = function_of_a_position(
+            &mut graph,
+            "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
+            Encoding::SignedDistance(FloatWidth::F32),
+        );
+        let drawn = read_as(&graph, disk, &of_a_position_computing(COLOR));
+        assert!(drawn.fragment_stage_uses().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_function_calling_a_derivative_needs_the_fragment_stage() {
+        let mut graph = IrGraph::new();
+        let edges = function_of_a_position(
+            &mut graph,
+            "fn main(position: vec2f) -> f32 { return dpdx(position.x); }",
+            NUMBER,
+        );
+        let uses = shader_of(&graph, edges).fragment_stage_uses().unwrap();
+        assert_eq!(uses.len(), 1);
+        assert_eq!(uses[0].what, "dpdx");
+    }
+
+    /// Read where its caller binds it: inside an `if` reading the data, in a compute kernel whose
+    /// uniform block and textures are its own.
+    #[test]
+    fn a_function_composes_into_a_compute_kernel_of_its_caller() {
+        let mut graph = IrGraph::new();
+        let disk = function_of_a_position(
+            &mut graph,
+            "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
+            Encoding::SignedDistance(FloatWidth::F32),
+        );
+        let shader = read_as(&graph, disk, &of_a_position_computing(COLOR));
+        let prelude = format!(
+            "struct Parameters {{ x: f32 }}\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n@group(0) @binding(1) var<storage, read_write> out: array<vec4<f32>>;\n{}{}",
+            footprint_wgsl(),
+            conversions_wgsl()
+        );
+        let mut composer = WgslComposer::new(&prelude).unwrap();
+        let names = LeafNames {
+            uniform_variable: "parameters",
+            prefix: "disk_",
+        };
+        let root = shader.add_to(&mut composer, &names).unwrap();
+        let composed = composer.finish(|written| {
+            Ok(format!(
+                "@compute @workgroup_size(1) fn main() {{ {} = 0.01; if parameters.x > 0.0 {{ out[0] = {}(vec2f(parameters.x)); }} }}",
+                written.prelude_item(FOOTPRINT_VARIABLE)?,
+                written.function(root)?
+            ))
+        });
+        assert!(composed.is_ok(), "{:?}", composed.err());
+    }
+
+    /// An image is a function of a position, read through a texture its caller binds.
+    #[test]
+    fn an_image_wired_is_read_through_a_texture() {
+        use crate::gpu_helpers::HirBake;
+        use slots::prelude::{ColorValue, ImageSizeValue};
+        use utils::ImageSize;
+        let mut graph = IrGraph::new();
+        let image = {
+            let mut bake = HirBake::new(of_a_position_computing(COLOR)).unwrap();
+            let size = ImageSizeValue(ImageSize::new(4, 4).unwrap());
+            bake.render_size
+                .connect(graph.add_node(HirConstant::new(size)));
+            (bake.function)
+                .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)))
+                .unwrap();
+            graph.add_node(bake).unwrap()
+        };
+        let read = of_a_position_computing(Encoding::linear_float_color(AlphaEncoding::Straight));
+        let mut pin = InputPin::new_typed("function", read.pin_type());
+        pin.connect(image.into_output_pin()).unwrap();
+        for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
+            let shader = FunctionShader::of(&graph, &pin, &read, filter).unwrap();
+            assert!(matches!(
+                shader.leaves(),
+                [FunctionLeaf {
+                    kind: LeafKind::Image { .. },
+                    ..
+                }]
+            ));
+            let composed = shader.compose(&[], |written, root| {
+                Ok(format!(
+                    "@fragment fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {{ {} = 1.0; return {root}(pixel.xy); }}",
+                    written.prelude_item(FOOTPRINT_VARIABLE)?
+                ))
+            });
+            assert!(composed.is_ok(), "{filter:?}: {:?}", composed.err());
+        }
     }
 }

@@ -1,5 +1,6 @@
 use super::function_shader::{
-    FunctionShader, UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformValue, encoding_read_as,
+    FunctionLeaf, FunctionShader, ImageFilter, LeafKind, UNIFORM_STRUCT, UNIFORM_VARIABLE,
+    encoding_read_as, fragment_footprint_wgsl, linear_sampler, sampler_name,
 };
 use super::{HirFullscreenPass, HirInitialColorAttachment, TextureReads, UniformFields};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
@@ -118,25 +119,42 @@ impl TypedHirNode for HirBake {
                 .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
-        let BakeShader {
-            composed,
-            uniform_values,
-        } = shader;
-        // The pass's pins are named after the fields as the shader writes them.
+        let BakeShader { composed, leaves } = shader;
+        // The pass's pins are named after the fields and bindings as the shader writes them.
         let field = |prelude_name: &str| composed.member(UNIFORM_STRUCT, prelude_name);
+        let reads = (leaves.iter())
+            .filter_map(|leaf| match &leaf.kind {
+                LeafKind::Image { accepts, .. } => Some((leaf.name.as_str(), accepts)),
+                LeafKind::Value(_) => None,
+            })
+            .map(|(name, accepts)| Ok((composed.binding(name)?.to_owned(), accepts.clone())))
+            .collect::<Result<Vec<_>>>()?;
         let mut pass = HirFullscreenPass::new(
             &composed.wgsl,
             texture_format_of(&encoding)?,
-            TextureReads::NONE,
+            TextureReads::ByName(reads),
         )?;
         pass.label = self.label.or(Some("Bake".to_owned()));
         pass.color_attachment.connect(color_attachment);
         pass.input_pin(field(WIDTH_FIELD)?)?.connect(size.width)?;
         pass.input_pin(field(HEIGHT_FIELD)?)?.connect(size.height)?;
-        for value in uniform_values {
-            let field = field(&value.field)?;
-            pass.declare_uniform_field(field, value.encoding, None)?;
-            pass.input_pin(field)?.connect(value.producer)?;
+        for leaf in leaves {
+            match leaf.kind {
+                LeafKind::Value(encoding) => {
+                    let field = field(&leaf.name)?;
+                    pass.declare_uniform_field(field, encoding, None)?;
+                    pass.input_pin(field)?.connect(leaf.producer)?;
+                }
+                LeafKind::Image { filter, .. } => {
+                    pass.input_pin(composed.binding(&leaf.name)?)?
+                        .connect(leaf.producer)?;
+                    if filter == ImageFilter::Hardware {
+                        let sampler = graph.add_node(linear_sampler());
+                        pass.input_pin(composed.binding(&sampler_name(&leaf.name))?)?
+                            .connect(sampler)?;
+                    }
+                }
+            }
         }
         graph.add_node(pass)
     }
@@ -146,8 +164,8 @@ impl TypedHirNode for HirBake {
 struct BakeShader {
     /// Writing each pixel in its ValueFunction type's encoding.
     composed: ComposedShader,
-    /// Each by its field's prelude name.
-    uniform_values: Vec<UniformValue>,
+    /// Each by its prelude name.
+    leaves: Vec<FunctionLeaf>,
 }
 
 impl BakeShader {
@@ -157,8 +175,8 @@ impl BakeShader {
         function: &InputPin<TypedAtConstruction>,
         function_type: &ValueFunctionType,
     ) -> Result<Self> {
-        let function = FunctionShader::of(graph, function, function_type)?;
-        let (composed, uniform_values) = function.compose(
+        let function = FunctionShader::of(graph, function, function_type, ImageFilter::DEFAULT)?;
+        let (composed, leaves) = function.compose(
             &[(WIDTH_FIELD, "f32"), (HEIGHT_FIELD, "f32")],
             |written, root| {
                 let inputs = written.prelude_item(UNIFORM_VARIABLE)?;
@@ -166,20 +184,24 @@ impl BakeShader {
                 let height = written.prelude_member(UNIFORM_STRUCT, HEIGHT_FIELD)?;
                 fragment_wgsl(
                     &format!("vec2f({inputs}.{width}, {inputs}.{height})"),
+                    &fragment_footprint_wgsl(written, "position")?,
                     root,
                     &function_type.encoding,
                 )
             },
         )?;
-        Ok(Self {
-            composed,
-            uniform_values,
-        })
+        Ok(Self { composed, leaves })
     }
 }
 
-/// The fragment stage: `root` evaluated at the pixel's position, the image `size` in pixels.
-fn fragment_wgsl(size: &str, root: &str, encoding: &Encoding) -> Result<String> {
+/// The fragment stage: `root` evaluated at the pixel's position, the image `size` in pixels, the
+/// footprint set by `set_footprint` from that position first.
+fn fragment_wgsl(
+    size: &str,
+    set_footprint: &str,
+    root: &str,
+    encoding: &Encoding,
+) -> Result<String> {
     let output = wgsl_type_of(encoding)?;
     Ok(format!(
         r"
@@ -187,6 +209,7 @@ fn fragment_wgsl(size: &str, root: &str, encoding: &Encoding) -> Result<String> 
 fn main(@builtin(position) pixel: vec4f) -> @location(0) {output} {{
     let size = {size};
     let position = vec2f(2.0 * pixel.x - size.x, size.y - 2.0 * pixel.y) / size.y;
+    {set_footprint}
     return {root}(position);
 }}
 "
