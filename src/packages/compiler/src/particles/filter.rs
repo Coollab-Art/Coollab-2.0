@@ -10,8 +10,8 @@ use naga::{Expression, Function, Handle, Module, Statement};
 use runtime::UiNodePath;
 use serde::{Deserialize, Serialize};
 use slots::{ElementRole, Encoding, SimulationRole, SlotId, ValueTypeFamily};
-use strum::IntoEnumIterator;
 use std::sync::{LazyLock, Mutex};
+use strum::IntoEnumIterator;
 use utils::{RecentCache, Result, ResultExt, internal_error, lock, user_error};
 
 /// Whether a filter on a rule decides which particles its output playing `role` runs for: every

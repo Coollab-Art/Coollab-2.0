@@ -114,7 +114,10 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         (GRAVITY, "gravity"),
     ] {
         let text = BrickText::read(&beside_the_test(&format!("{file}.clbbrick")))?;
-        rules.insert(id, Ok(Arc::new(text.reflect_rule(&shipped_modules())?).into()));
+        rules.insert(
+            id,
+            Ok(Arc::new(text.reflect_rule(&shipped_modules())?).into()),
+        );
     }
     let mut scenes = Scenes::new();
     let particles = ParticleScene::new(

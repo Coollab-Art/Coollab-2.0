@@ -43,9 +43,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tasks::{Budget, Lane, TaskEnd};
-use utils::{
-    Error, display_filename, internal_error, unsupported_error, user_error,
-};
+use utils::{Error, display_filename, internal_error, unsupported_error, user_error};
 use web_time::Instant;
 
 /// How much of a frame the Main lane may take. Arbitrary: enough to apply a

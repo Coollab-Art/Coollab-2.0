@@ -367,7 +367,10 @@ fn default_disk_of(editor: &TestEditor, node: NodeId) -> SceneId {
 fn a_hot_reloaded_brick_whose_new_version_places_a_default_copies_it() {
     let mut editor = TestEditor::new();
     let reload = |editor: &mut TestEditor, text: &str| {
-        reload_entry(editor, (brick_entry("Bricks/Ring.clbbrick", text), Vec::new()));
+        reload_entry(
+            editor,
+            (brick_entry("Bricks/Ring.clbbrick", text), Vec::new()),
+        );
     };
     reload(&mut editor, DISK_BRICK);
     let node = place(&mut editor, "Bricks/Ring.clbbrick", Pos2::ZERO);

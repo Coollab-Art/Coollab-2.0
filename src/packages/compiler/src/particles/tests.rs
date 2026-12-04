@@ -996,7 +996,8 @@ fn a_constraint_is_iterated_as_it_asks() {
     assert_eq!(
         ParticleRule::new(iterated.clone())
             .unwrap()
-            .declaration.constraint
+            .declaration
+            .constraint
             .iterations,
         NonZeroU32::new(4)
     );

@@ -550,8 +550,7 @@ impl UiNode {
     /// The function slots of its scene, each taking a scene picked for it;
     /// none while it is not ready.
     pub fn function_slots(&self) -> impl Iterator<Item = &FunctionSlot> {
-        (self.interface().into_iter())
-            .flat_map(|interface| interface.functions.iter())
+        (self.interface().into_iter()).flat_map(|interface| interface.functions.iter())
     }
 
     /// The types its scene's generic inputs are bound to: what a scene
@@ -595,8 +594,7 @@ impl UiNode {
     /// order, those no wire feeds included (a Value's value): not the ones
     /// playing an inherited role ([`Self::inherited_inputs`]).
     pub fn scene_inputs(&self) -> impl Iterator<Item = &InputSlot> {
-        (self.interface().into_iter())
-            .flat_map(|interface| interface.positional_inputs())
+        (self.interface().into_iter()).flat_map(|interface| interface.positional_inputs())
     }
 
     /// The inputs of its scene playing an inherited role (its time, its
@@ -610,8 +608,7 @@ impl UiNode {
 
     /// The outputs of its scene; none while it is not ready.
     pub fn scene_outputs(&self) -> impl Iterator<Item = &OutputSlot> {
-        (self.interface().into_iter())
-            .flat_map(|interface| interface.outputs.iter())
+        (self.interface().into_iter()).flat_map(|interface| interface.outputs.iter())
     }
 
     /// The input pins to draw and wire: [`Self::scene_inputs`] a wire may

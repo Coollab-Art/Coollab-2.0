@@ -1,8 +1,6 @@
 use crate::{CopySource, EntryLocation, EntrySpot, MODULES_FOLDER, SceneCopySource, entry_spots};
 use compiler::{ModulePath, SharedModuleResolver};
-use coollab_formats::{
-    BrickText, BuiltInScene, EntryToPlace, HeldRule, ModuleText,
-};
+use coollab_formats::{BrickText, BuiltInScene, EntryToPlace, HeldRule, ModuleText};
 use isf::IsfSource;
 use scene_format::{EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk, InterfaceState};
 use slots::{EntryId, Interface, LibraryEntryId};

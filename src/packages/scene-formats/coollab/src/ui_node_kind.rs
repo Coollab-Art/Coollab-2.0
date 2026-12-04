@@ -222,8 +222,8 @@ impl EntryToPlace<'_> {
         if !self.is_placed_as_rule_in(target.kind)? {
             return Ok(self.interface.cloned());
         }
-        let dimension = (target.dimension)
-            .internal_context("a rule placed in a scene of no dimension")?;
+        let dimension =
+            (target.dimension).internal_context("a rule placed in a scene of no dimension")?;
         Ok(match self.rule {
             Some(Ok(rule)) => rule.interface_in(dimension),
             Some(Err(error)) => InterfaceState::Failed(error.clone()),

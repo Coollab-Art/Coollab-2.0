@@ -6,8 +6,8 @@ use super::compilable::refresh_derived_entries;
 use super::events::Touched;
 use super::store::{StoredGraph, StoredNode};
 use super::{
-    AuthoredSceneSpec, Changes, DerivedEntries, Document, EntryInProject, EntrySource,
-    AuthoredUiNode, GraphSource, NodeId, SceneId, UiNode, UiNodeKind, own_value_input, store,
+    AuthoredSceneSpec, AuthoredUiNode, Changes, DerivedEntries, Document, EntryInProject,
+    EntrySource, GraphSource, NodeId, SceneId, UiNode, UiNodeKind, own_value_input, store,
 };
 use coollab_formats::PlacedAs;
 #[cfg(test)]
@@ -582,7 +582,9 @@ impl GraphSource {
                 existing.payload.enabled = node.enabled;
                 existing.payload.filter = node.filter;
                 if pins_changed {
-                    existing.payload.refresh_from_entries(entries, id, placed_in);
+                    existing
+                        .payload
+                        .refresh_from_entries(entries, id, placed_in);
                 }
                 if existing.pos != node.pos {
                     self.graph.set_pos(id, node.pos);

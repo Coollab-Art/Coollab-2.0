@@ -721,11 +721,12 @@ fn rule_member(
     // one, it waits for its own.
     let reflected = match &held.reflection {
         RuleReflection::Pending { .. } => Ok(None),
-        RuleReflection::Done(reflection) => (reflection.as_ref().map_err(Error::clone))
-            .and_then(|rule| {
+        RuleReflection::Done(reflection) => {
+            (reflection.as_ref().map_err(Error::clone)).and_then(|rule| {
                 let reflected = reflected_in_scene_of(rule, parts.settings.dimension)?;
                 Ok(Some((rule.clone(), reflected.clone())))
-            }),
+            })
+        }
     };
     let (reflected, reflection_error) = match reflected {
         Ok(reflected) => (reflected, None),

@@ -13,8 +13,7 @@
 use super::dependencies::{CopiedModules, resolver_of};
 use super::store::StoredScene;
 use super::{
-    Asset, AssetId, AuthoredSceneSpec, Dependencies, Document, EntrySource, NodeId,
-    SceneId,
+    Asset, AssetId, AuthoredSceneSpec, Dependencies, Document, EntrySource, NodeId, SceneId,
 };
 use compiler::SharedModuleResolver;
 use compiler::particles::{ParticleRule, RuleDeclaration};
@@ -24,15 +23,13 @@ use coollab_formats::{
     RuleReflection, UiNodeKind,
 };
 use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
+use derivative::Derivative;
 use runtime::TableId;
 use scene_format::{FileOnDisk, InterfaceState, Scene, SceneHashes, Scenes};
-use derivative::Derivative;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
-use utils::{
-    Error, OptionExt, RecentCache, Result, internal_error, session_hash_with, user_error,
-};
+use utils::{Error, OptionExt, RecentCache, Result, internal_error, session_hash_with, user_error};
 
 /// A hash of what an entry is derived from: its name, its source, and of
 /// each asset it reads what the derived entry reads - where its file is, its
@@ -696,7 +693,9 @@ impl Document {
         let scenes = self.entries.scenes.subset(runs.iter().copied());
         // A scene placing one pending is pending too: its interface waits for theirs.
         Ok(Some(match &entry.source {
-            EntrySource::Graph(_) if scenes.any_pending() => (Scene::pending(id, name, hashes), None),
+            EntrySource::Graph(_) if scenes.any_pending() => {
+                (Scene::pending(id, name, hashes), None)
+            }
             EntrySource::Graph(_) => {
                 let source = GraphScene::new(ui_graph, scenes);
                 (Scene::from_source(id, name, hashes, source), None)
@@ -845,10 +844,12 @@ mod tests {
     /// rule is dropped, the rule staying pending until the newer one lands.
     #[test]
     fn a_reflection_landing_after_a_newer_edit_is_dropped() {
-        use super::super::test_support::{SPRAY_POSITIONED, SPRAY_SIZED, copy, library, rule_entry};
+        use super::super::test_support::{
+            SPRAY_POSITIONED, SPRAY_SIZED, copy, library, rule_entry,
+        };
         use super::{ReflectionLanded, RuleReflection};
-        use coollab_formats::RuleId;
         use crate::document::NewVersion;
+        use coollab_formats::RuleId;
 
         let mut document = Document::new();
         let spray = copy(&mut document, "spray.clbbrick");
@@ -888,7 +889,10 @@ mod tests {
         let inputs: Vec<&str> = (rule.interface().inputs.iter())
             .map(|input| input.contract.id.as_str())
             .collect();
-        assert!(!inputs.contains(&"size"), "the first edit's input: {inputs:?}");
+        assert!(
+            !inputs.contains(&"size"),
+            "the first edit's input: {inputs:?}"
+        );
     }
 
     /// Graph scenes: placed in another graph by their Input and Output

@@ -9,8 +9,8 @@ mod tests;
 use super::ParticleShape;
 use super::is_filtered;
 use super::{
-    CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, RuleDeclaration,
-    ReflectedRule, SimulationRole, SizePart, Stage, StageMember, role_encoding,
+    CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, ReflectedRule,
+    RuleDeclaration, SimulationRole, SizePart, Stage, StageMember, role_encoding,
 };
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::UiNodePath;

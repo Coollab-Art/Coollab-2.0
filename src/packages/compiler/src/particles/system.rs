@@ -20,10 +20,10 @@ use super::system_plan::{
     SourcesTested, copied_columns_of, declared_births, filter_reads, sorted_by_id,
 };
 use super::{
-    AttributeKey, Composition, Conflict, DeclaredInstance, DeclaredSystem, Derived, Dimension, Mode,
-    ParticleFilter, ParticleRule,
-    ParticleSystemPlan, PerGrid, Population, ReflectedRule, RuleInstance, SpawnSource, Storage,
-    SystemSource, TableSpawner, Writer, find_conflicts, plan_particle_system,
+    AttributeKey, Composition, Conflict, DeclaredInstance, DeclaredSystem, Derived, Dimension,
+    Mode, ParticleFilter, ParticleRule, ParticleSystemPlan, PerGrid, Population, ReflectedRule,
+    RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner, Writer, find_conflicts,
+    plan_particle_system,
 };
 use super::{ParticleShape, RuleInputKind};
 use crate::Callee;
@@ -156,7 +156,11 @@ impl ParticleSources {
     /// It as its rules declare themselves.
     pub fn declared(&self) -> DeclaredSources<'_> {
         DeclaredSources {
-            rules: self.rules.iter().map(ParticleRuleInstance::declared).collect(),
+            rules: self
+                .rules
+                .iter()
+                .map(ParticleRuleInstance::declared)
+                .collect(),
             populations: self.populations.clone(),
             table_spawners: self.table_spawners.clone(),
         }
@@ -2387,11 +2391,12 @@ fn spawn() -> Vector { return Vector(); }
             }],
             ..ParticleSources::default()
         };
-        let copied: Vec<String> = (HirParticleSystem::copied_columns(Dimension::Two, &sources.table_spawners)
-            .unwrap()
-            .into_iter())
-        .map(|(id, _)| id.to_string())
-        .collect();
+        let copied: Vec<String> =
+            (HirParticleSystem::copied_columns(Dimension::Two, &sources.table_spawners)
+                .unwrap()
+                .into_iter())
+            .map(|(id, _)| id.to_string())
+            .collect();
         assert_eq!(copied, ["weight"]);
         let system = HirParticleSystem::new(Dimension::Two, sources, MinRateFrom::Rules).unwrap();
         assert_eq!(system.left_out_columns().len(), 1);
@@ -2507,7 +2512,8 @@ fn spawn() -> Vector { return Vector(); }
             renderer_filters: vec![weighted.clone()],
             ..ParticleSources::default()
         };
-        let columns = HirParticleSystem::copied_columns(Dimension::Two, &sources.table_spawners).unwrap();
+        let columns =
+            HirParticleSystem::copied_columns(Dimension::Two, &sources.table_spawners).unwrap();
         weighted.verify(&columns, Dimension::Two).unwrap();
 
         let mut graph = HirGraph::new();

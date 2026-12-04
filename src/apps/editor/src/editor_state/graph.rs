@@ -200,8 +200,8 @@ impl EditorState {
         if let Some(scene) = particle_scene {
             return self.start_particle_scene_compile(scene);
         }
-        let Some(previewed) = (previewed.ui_node)
-            .filter(|previewed| !self.document.is_unwired_output(*previewed))
+        let Some(previewed) =
+            (previewed.ui_node).filter(|previewed| !self.document.is_unwired_output(*previewed))
         else {
             // A scene with no Output UiNode, or nothing wired into it yet.
             return self.show_empty_preview();
@@ -325,8 +325,8 @@ impl EditorState {
     /// interface is pending or ready again, or that is gone, loses its own.
     pub(super) fn show_interface_failures(&mut self) {
         for id in self.document.take_interfaces_read() {
-            let failure = (self.document.node(id))
-                .and_then(|node| node.payload.interface_state().failure());
+            let failure =
+                (self.document.node(id)).and_then(|node| node.payload.interface_state().failure());
             match failure {
                 Some(error) => self.errors.set_status(
                     StatusKey::Interface(id),
@@ -401,8 +401,9 @@ impl EditorState {
                 let node = node_of(&error, &node_ids);
                 // Said once: a UiNode whose own pins fail says why in its `Interface` status, which
                 // a compile placing it only repeats.
-                let said_on_node = (node.and_then(|node| self.errors.status(&StatusKey::Interface(node))))
-                    .is_some_and(|status| error.grew_from(&status.error));
+                let said_on_node = (node
+                    .and_then(|node| self.errors.status(&StatusKey::Interface(node))))
+                .is_some_and(|status| error.grew_from(&status.error));
                 if said_on_node {
                     self.errors.clear_status(&StatusKey::Compile);
                 } else {
@@ -827,7 +828,8 @@ impl EditorState {
             (self.document.scene(*scene))
                 .is_some_and(|shown| shown.authored_kind() == Some(AuthoredSceneKind::Particles))
         });
-        let scene = (ui_node.and_then(|node| self.document.scene_of(node))).or(shown_particle_scene);
+        let scene =
+            (ui_node.and_then(|node| self.document.scene_of(node))).or(shown_particle_scene);
         Previewed { ui_node, scene }
     }
 }

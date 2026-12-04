@@ -33,9 +33,8 @@ pub use filter::{ParticleFilter, is_filtered};
 pub use generated::RuleInputKind;
 pub use reflect::{
     CustomAttribute, Field, NeighborReach, NeighborSum, Neighbors, ParticleRule, ReflectedRule,
-    RuleDeclaration,
-    Stage, StageMember, StageOutput, StageParameter, compile_time_toggle, drive_toggle,
-    drive_toggle_id, toggle_is_off,
+    RuleDeclaration, Stage, StageMember, StageOutput, StageParameter, compile_time_toggle,
+    drive_toggle, drive_toggle_id, toggle_is_off,
 };
 pub use roles::{
     AtBirth, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_at_birth,
@@ -46,14 +45,13 @@ pub use slots::Dimension;
 pub use sprites::{DtySpriteShape, HirParticleSprites, SpriteShape};
 pub use system::{
     ColumnOverride, DeclaredSources, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance,
-    ParticleSources, ParticleTableSpawner, highest_min_rate,
+    ParticleRuleInstance, ParticleSources, ParticleTableSpawner, highest_min_rate,
 };
 pub use system_plan::{
-    Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, GridKind, GridPlan, Mode,
-    DeclaredInstance, DeclaredSystem, ParticleSystemPlan, PerGrid, Population, RuleInstance,
-    SpawnSource, Storage, SystemSource,
-    TableSpawner, Writer, find_conflicts, plan_particle_system,
+    Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, DeclaredInstance,
+    DeclaredSystem, GridKind, GridPlan, Mode, ParticleSystemPlan, PerGrid, Population,
+    RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner, Writer, find_conflicts,
+    plan_particle_system,
 };
 
 use crate::hir_graph::HirGraph;

@@ -271,7 +271,10 @@ impl ParticleScene {
 
 impl SceneFormat for ParticleScene {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        Ok((Interface::clone(self.interface.ready_or_error()?), Vec::new()))
+        Ok((
+            Interface::clone(self.interface.ready_or_error()?),
+            Vec::new(),
+        ))
     }
 
     fn load(&self, _: &str) -> Result<Loaded> {

@@ -8,8 +8,7 @@ use crate::wgsl_composer::{PartNames, line_of};
 use naga::common::wgsl::TypeContext;
 use naga::{AddressSpace, Function, Handle, Module, Scalar, Statement, Type, TypeInner};
 use slots::{
-    ClockRole, DeclaredEncoding, Encoding, Returns, SimulationRole, SimulationValue,
-    ValueRole,
+    ClockRole, DeclaredEncoding, Encoding, Returns, SimulationRole, SimulationValue, ValueRole,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};

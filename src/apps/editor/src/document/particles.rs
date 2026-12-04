@@ -247,11 +247,7 @@ impl Document {
     /// What placing the rule `rule` declares in the particle scene `scene` would turn off,
     /// and which columns of the Tables of its population and its Table
     /// spawners it would write over.
-    pub fn placing_rule(
-        &self,
-        scene: SceneId,
-        rule: &Arc<RuleDeclaration>,
-    ) -> Result<PlacingRule> {
+    pub fn placing_rule(&self, scene: SceneId, rule: &Arc<RuleDeclaration>) -> Result<PlacingRule> {
         let Some(mut parts) = self.translated_particle_scene(scene)? else {
             return Ok(PlacingRule::default());
         };

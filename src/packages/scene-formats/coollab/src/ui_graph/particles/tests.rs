@@ -753,7 +753,8 @@ fn a_conflict_names_a_pack_once() {
         }),
     ]);
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
-    let conflicts = HirParticleSystem::conflicts(Dimension::Two, &system.declared_sources()).unwrap();
+    let conflicts =
+        HirParticleSystem::conflicts(Dimension::Two, &system.declared_sources()).unwrap();
     let between: Vec<Conflict<NodeId>> = (conflicts.iter())
         .filter_map(|conflict| system.conflict_as_ui_nodes(conflict))
         .collect();

@@ -216,7 +216,9 @@ impl Scene {
         interface: InterfaceState,
     ) -> Self {
         let compile_error = match interface.ready_or_error() {
-            Ok(_) => utils::internal_error!("the scene '{name}' has an interface, yet is not loaded"),
+            Ok(_) => {
+                utils::internal_error!("the scene '{name}' has an interface, yet is not loaded")
+            }
             Err(error) => error,
         };
         let scene_name = name.clone();

@@ -1,11 +1,11 @@
 use super::*;
 use crate::{EntryToPlace, HeldRule, shipped_modules};
-use scene_format::InterfaceState;
 use compiler::ir::ValueFunctionType;
 use compiler::particles::{
     ConstraintOptions, Field, NeighborReach, ParticleShape, ReflectedRule, RoleOptions,
 };
 use compiler::pin::{InputPinGroup, PinType};
+use scene_format::InterfaceState;
 use slots::{BoundTypes, DeclaredInput, Form, SimulationRole, SlotId, SlotType, ValueType};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;

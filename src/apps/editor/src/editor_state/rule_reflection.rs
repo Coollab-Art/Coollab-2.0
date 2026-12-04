@@ -9,8 +9,8 @@ use coollab_formats::RuleId;
 use std::sync::Arc;
 use std::time::Duration;
 use tasks::{
-    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel,
-    Visibility, WhenUnwanted,
+    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
+    WhenUnwanted,
 };
 use utils::Result;
 

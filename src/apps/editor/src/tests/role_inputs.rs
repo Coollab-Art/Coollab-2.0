@@ -303,7 +303,10 @@ fn main(p: vec2f) -> f32 {
 #[test]
 fn a_brick_is_typed_and_offered_as_its_role_defaults_place_it() {
     let mut editor = TestEditor::new();
-    reload_entry(&mut editor, (brick_entry("Bricks/Ring.clbbrick", RING_BRICK), Vec::new()));
+    reload_entry(
+        &mut editor,
+        (brick_entry("Bricks/Ring.clbbrick", RING_BRICK), Vec::new()),
+    );
     let outline = add(&mut editor, "Outline", 0.0);
     let payload = &editor.document().node(outline).unwrap().payload;
     let output = payload.output_pin(output_id("main")).unwrap().slot_type;

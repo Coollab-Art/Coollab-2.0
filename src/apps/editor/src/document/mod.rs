@@ -38,9 +38,7 @@ mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
 use compilable::Placements;
-pub use compilable::{
-    DerivedEntries, ReflectionLanded, RuleToReflect, derive_entries, table_id,
-};
+pub use compilable::{DerivedEntries, ReflectionLanded, RuleToReflect, derive_entries, table_id};
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
@@ -437,7 +435,8 @@ impl Document {
                 "placing the module {entry}, which nothing places"
             ));
         }
-        let rule = (self.entries.rules.get(&RuleId::of_entry(entry))).map(|rule| rule.rule.as_ref());
+        let rule =
+            (self.entries.rules.get(&RuleId::of_entry(entry))).map(|rule| rule.rule.as_ref());
         let interface = self.entries.scenes.get(entry)?.interface().as_ref();
         Ok(EntryToPlace { interface, rule })
     }

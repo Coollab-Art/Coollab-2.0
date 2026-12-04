@@ -1,8 +1,7 @@
 use crate::particles::{AttributeKey, Derived, Dimension, SizePart};
 use slots::{
     Compose, DeclaredEncoding, ElementRole, Encoding, InputSlot, RoleMember, SimulationRole,
-    SimulationValue,
-    SlotId, ValueRole, Whose,
+    SimulationValue, SlotId, ValueRole, Whose,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result};
