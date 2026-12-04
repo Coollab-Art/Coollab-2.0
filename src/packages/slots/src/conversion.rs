@@ -223,7 +223,7 @@ pub enum FrequencyUnit {
     Bpm,
 }
 
-/// How a value is brought into a [`FitTarget`].
+/// How a value is brought into a [`FitTarget`]. See `318-Percentages of a Range.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum Fit {
     /// Left out of it: 1.2 read as 120% of a percentage's range. Only into a soft range.
@@ -414,7 +414,8 @@ impl Offer {
 
     /// What a wire stores when plugged into an input whose control shows `shown_range`: a
     /// percentage read as a number remapped onto that range, copied there so that editing the
-    /// input's range later leaves the wire as it was. `None` where it stores its default.
+    /// input's range later leaves the wire as it was (`318-Percentages of a Range.md`). `None`
+    /// where it stores its default.
     pub fn choice_on_plugging(&self, shown_range: ValueRange) -> Option<Conversion> {
         let default = self.default_choice();
         let Some(WireReading::PercentageToNumber(_)) = default.wire_reading else {

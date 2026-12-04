@@ -65,6 +65,9 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Wire a shape, an image or a varying number into a node wanting a single value, and it is applied at every point: a noise into a Disk's radius gives a wobbly disk, a shape into Rotate turns it, two images into Screen blend them pixel by pixel
 - ✨ A modifier with nothing wired into it works on a default you can change from a dropdown: Outline outlines a disk, Invert Color and Rotate a checkerboard
 - ✨ A number plugs into a length: Sine drives a Disk's radius
+- 🤏 Percentages (an opacity, a mix, a fader) are shown in percent, and no longer stop at 100%: 120% is allowed, past the slider's end
+- ✨ A percentage plugged into a number input is rescaled onto that input's range, a range you can edit on the wire; a number plugged into a percentage is kept as it is, with clamp, wrap and remap on the wire to choose from
+- 🐛 Copy, paste and duplicate keep the conversion chosen on each wire
 - ✨ Write your own nodes as `.clbbrick` files in your library folder: a few lines of WGSL computing a shape, a pattern or a colour, with inputs that show as sliders or pins
 - 🤏 A pin's shape says what flows through it: a circle for a single value, a square for an image, a diamond for any other function, a stack for a list or a Table
 - 💥 A particle rule declares an image input as a function of a position (`parameters: [{id: "position", type: "Position2D"}]`), and a Table column feeds an input playing a role only when it plays that role too: a CSV column named like a role (`position`) is given it when imported

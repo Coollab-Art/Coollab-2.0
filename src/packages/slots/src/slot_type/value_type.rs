@@ -173,7 +173,7 @@ impl ValueType {
 
     /// The range a percentage of a range is stored in, which its value may leave: [0, 1] (0% to
     /// 100%) for a `Percentage`, [-1, 1] for a `SignedPercentage`; `None` for any other
-    /// ValueType.
+    /// ValueType. See `318-Percentages of a Range.md`.
     pub fn percentage_range(self) -> Option<ValueRange> {
         match self {
             ValueType::Percentage => Some(ValueRange::new(0.0, 1.0)),
