@@ -33,6 +33,8 @@ pub struct RuleDeclaration {
     inputs: Vec<InputSlot>,
     /// A `drive_<role>` toggle per role it writes, in the roles' order.
     drive_toggles: Vec<InputSlot>,
+    /// What each of its outputs writing members writes, by the role it plays.
+    written: Vec<(SimulationRole, Vec<StageMember>)>,
 }
 
 impl RuleDeclaration {
@@ -58,13 +60,25 @@ impl RuleDeclaration {
         );
         let inputs = source.inputs()?;
         verify_input_names(&inputs, &source.outputs)?;
-        let written: Vec<Field> = written_fields(&source).collect();
+        let written = (source.outputs.iter())
+            .filter(|output| output.role.writes_members())
+            .map(|output| {
+                let members = (output.function.returned_members(output.role).iter())
+                    .map(StageMember::declared)
+                    .collect::<Result<Vec<StageMember>>>()?;
+                Ok((output.role, members))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let written_fields: Vec<Field> = (written.iter())
+            .flat_map(|(_, members)| members.iter().map(|member| member.field.clone()))
+            .collect();
         Ok(Self {
-            drive_toggles: drive_toggles(&written),
+            drive_toggles: drive_toggles(&written_fields),
             source,
             constraint,
             min_rate,
             inputs,
+            written,
         })
     }
 
@@ -101,23 +115,17 @@ impl RuleDeclaration {
 
     /// The fields its outputs write, as they declare them: those of a stage's output
     /// (`Stage::written_fields`).
-    pub fn written_fields(&self) -> impl Iterator<Item = Field> {
-        written_fields(&self.source)
+    pub fn written_fields(&self) -> impl Iterator<Item = &Field> {
+        (self.written.iter()).flat_map(|(_, members)| members.iter().map(|member| &member.field))
     }
 
     /// What its output playing `role` writes, as it declares it - its reflected stage writes the
     /// same, or its code does not reflect: none for a role it does not play, or whose function
     /// answers with a value of its own (`SimulationRole::writes_members`).
-    pub fn written_members(&self, role: SimulationRole) -> Vec<StageMember> {
-        if !role.writes_members() {
-            return Vec::new();
-        }
-        let Some(output) = (self.source.outputs.iter()).find(|output| output.role == role) else {
-            return Vec::new();
-        };
-        (output.function.returned_members(role).iter())
-            .filter_map(|member| StageMember::declared(member).ok())
-            .collect()
+    pub fn written_members(&self, role: SimulationRole) -> &[StageMember] {
+        (self.written.iter())
+            .find(|(written_by, _)| *written_by == role)
+            .map_or(&[], |(_, members)| members)
     }
 }
 
@@ -204,14 +212,6 @@ impl ParticleRule {
     pub fn reflected_in(&self, dimension: Dimension) -> Result<&Arc<ReflectedRule>> {
         self.reflected[dimension].as_ref().map_err(Clone::clone)
     }
-}
-
-/// [`RuleDeclaration::written_fields`] of `source`.
-fn written_fields(source: &ParticleRuleSource) -> impl Iterator<Item = Field> {
-    (source.outputs.iter())
-        .filter(|output| output.role.writes_members())
-        .flat_map(|output| output.function.returned_members(output.role).into_owned())
-        .filter_map(|member| Field::of_role(&member.role))
 }
 
 /// `source`'s code reflected in `dimension`, its `inputs` read as `dimension` reads them and its

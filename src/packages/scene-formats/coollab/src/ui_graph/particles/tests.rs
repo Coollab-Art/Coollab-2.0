@@ -625,7 +625,7 @@ fn a_pack_s_toggles_reach_its_rules_and_renderers() {
     let mut ui_graph = graph(vec![UiNodeKind::pack(PACK)]);
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
     assert_eq!(system.renderers().count(), 1);
-    assert!(system.sources().rules[0].undriven.is_empty());
+    assert!(system.sources().unwrap().rules[0].undriven.is_empty());
 
     let off = Value::Bool(BoolValue(false));
     let values = &mut ui_graph.nodes[0].compile_time_values;
@@ -634,7 +634,7 @@ fn a_pack_s_toggles_reach_its_rules_and_renderers() {
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
     assert_eq!(system.renderers().count(), 0);
     assert!(
-        system.sources().rules[0]
+        system.sources().unwrap().rules[0]
             .undriven
             .contains(&ElementRole::Velocity)
     );
@@ -753,7 +753,7 @@ fn a_conflict_names_a_pack_once() {
         }),
     ]);
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
-    let conflicts = HirParticleSystem::conflicts(Dimension::Two, &system.sources()).unwrap();
+    let conflicts = HirParticleSystem::conflicts(Dimension::Two, &system.declared_sources()).unwrap();
     let between: Vec<Conflict<NodeId>> = (conflicts.iter())
         .filter_map(|conflict| system.conflict_as_ui_nodes(conflict))
         .collect();
@@ -786,7 +786,7 @@ fn an_init_rule_in_a_pack_joins_only_its_pack_s_spawner() {
         UiNodeKind::Rule(RuleCall { entry: SPRAY }),
     ]);
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
-    let plan = HirParticleSystem::plan_of(Dimension::Two, &system.sources()).unwrap();
+    let plan = HirParticleSystem::plan_of(Dimension::Two, &system.sources().unwrap()).unwrap();
     let joined_by = |spawner: UiNodePath| {
         (plan.births.iter())
             .find(|birth| *birth.source.id() == spawner)

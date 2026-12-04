@@ -22,9 +22,9 @@ use crate::ui_graph::{
 };
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use compiler::particles::{Dimension, ParticleRule, ParticleShape, RuleDeclaration};
+use compiler::particles::{Dimension, ParticleRule, ParticleShape, ReflectedRule, RuleDeclaration};
 use runtime::NodeId;
-use scene_format::{Loaded, SceneFormat, SceneId, Scenes};
+use scene_format::{InterfaceState, Loaded, SceneFormat, SceneId, Scenes};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
 use slots::{ElementRole, Interface};
@@ -43,26 +43,78 @@ pub type ParticleRules = BTreeMap<RuleId, Result<HeldRule>>;
 #[derive(Clone, Debug)]
 pub struct HeldRule {
     pub declaration: Arc<RuleDeclaration>,
-    /// Its code reflected - its last reflection while a newer one is on its way - or why it does
-    /// not reflect; `None` before its first: a particle scene placing it then has no interface
-    /// yet ([`RulesNotReflected`]).
-    pub reflection: Option<Result<Arc<ParticleRule>>>,
+    pub reflection: RuleReflection,
+}
+
+/// Where the reflection of a rule's code stands.
+#[derive(Clone, Debug)]
+pub enum RuleReflection {
+    /// Being reflected, on a task: its last reflection meanwhile - none before its first - which
+    /// its Rule UiNodes draw their pins from, so they do not flicker while its file is edited. A
+    /// particle scene placing it waits for it, its interface pending.
+    Pending {
+        last: Option<Result<Arc<ParticleRule>>>,
+    },
+    /// Reflected from what its holder declares, or why its code does not reflect.
+    Done(Result<Arc<ParticleRule>>),
+}
+
+impl RuleReflection {
+    pub fn is_pending(&self) -> bool {
+        matches!(self, RuleReflection::Pending { .. })
+    }
+
+    /// The latest reflection: its last one while pending; `None` for a rule never reflected yet.
+    pub fn latest(&self) -> Option<&Result<Arc<ParticleRule>>> {
+        match self {
+            RuleReflection::Pending { last } => last.as_ref(),
+            RuleReflection::Done(rule) => Some(rule),
+        }
+    }
+}
+
+impl HeldRule {
+    /// The pins of a UiNode placing it in a particle scene of `dimension`, from its latest
+    /// reflection: pending before its first; failing where its code does not reflect, or not in
+    /// `dimension`.
+    pub fn interface_in(&self, dimension: Dimension) -> InterfaceState {
+        match self.reflection.latest() {
+            None => InterfaceState::Pending,
+            Some(Err(error)) => InterfaceState::Failed(error.clone()),
+            Some(Ok(rule)) => (reflected_in_scene_of(rule, dimension))
+                .map(|_| rule.interface().clone())
+                .into(),
+        }
+    }
 }
 
 impl From<Arc<ParticleRule>> for HeldRule {
     fn from(rule: Arc<ParticleRule>) -> Self {
         Self {
             declaration: rule.declaration.clone(),
-            reflection: Some(Ok(rule)),
+            reflection: RuleReflection::Done(Ok(rule)),
         }
     }
 }
 
-/// Attached to the error of a particle scene's interface while a rule it places, directly or
-/// through its packs, is not reflected yet: the UiNodes placing it wait for the reflection rather
-/// than fail.
-#[derive(Clone, Copy, Debug)]
-pub struct RulesNotReflected;
+/// `rule`'s code in a particle scene of `dimension`, or the error its Rule UiNodes show when it
+/// does not compile there.
+pub(crate) fn reflected_in_scene_of(
+    rule: &ParticleRule,
+    dimension: Dimension,
+) -> Result<&Arc<ReflectedRule>> {
+    rule.reflected_in(dimension).map_err(|error| {
+        error
+            .context(format!(
+                "its rule does not compile in a {} particle scene",
+                dimension.label()
+            ))
+            .fix(format!(
+                "make the rule's code compile in {}, or place it in a particle scene of another dimension",
+                dimension.label()
+            ))
+    })
+}
 
 /// The particle scenes a particle scene's UiNodes place, each a pack inlined into its system, by
 /// the id of their scene. A scene placed there that does not load is none of them, and its
@@ -88,8 +140,9 @@ pub struct ParticleScene {
     scenes: Scenes,
     rules: ParticleRules,
     packs: ParticleScenes,
-    /// Read once: what its graph is built against.
-    interface: Result<Interface>,
+    /// Read once: what its graph is built against; pending while a rule it places, directly or
+    /// through its packs, or a scene it runs is.
+    interface: InterfaceState,
     /// Read once: the pins of a pack placing it in another particle scene.
     pack_pins: Result<Arc<Interface>>,
     /// Read once: [`Self::driven_roles`].
@@ -122,7 +175,15 @@ impl ParticleScene {
             settings,
         };
         let system = ParticleSystemUiNodes::of(parts);
-        let interface = particle_scene_interface(&system);
+        let is_pending = (rules.values())
+            .any(|rule| (rule.as_ref()).is_ok_and(|rule| rule.reflection.is_pending()))
+            || (packs.values()).any(|pack| pack.interface.is_pending())
+            || scenes.any_pending();
+        let interface = if is_pending {
+            InterfaceState::Pending
+        } else {
+            particle_scene_interface(&system).map(Arc::new).into()
+        };
         let driven_roles = driven_roles(&system);
         let pack_pins = pack_pins(&system, &driven_roles).map(Arc::new);
         let holds_sources = system.holds_sources();
@@ -145,6 +206,12 @@ impl ParticleScene {
             overridden_columns,
             sources,
         }
+    }
+
+    /// What its graph is built against ([`SceneFormat::interface`]), why it has none, or that a
+    /// rule it places is still being reflected.
+    pub fn interface_state(&self) -> &InterfaceState {
+        &self.interface
     }
 
     /// The highest minimum rate its rules ask for, which its system steps
@@ -204,7 +271,7 @@ impl ParticleScene {
 
 impl SceneFormat for ParticleScene {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        Ok((self.interface.clone()?, Vec::new()))
+        Ok((Interface::clone(self.interface.ready_or_error()?), Vec::new()))
     }
 
     fn load(&self, _: &str) -> Result<Loaded> {
@@ -217,7 +284,7 @@ impl SceneFormat for ParticleScene {
         bound: &BoundSlots,
         _: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
-        let interface = self.interface.as_ref().map_err(Error::clone)?;
+        let interface = self.interface.ready_or_error()?;
         build_particle_scene_graph(self.parts(), interface, bound)
     }
 }

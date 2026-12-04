@@ -1,11 +1,10 @@
 use crate::{CopySource, EntryLocation, EntrySpot, MODULES_FOLDER, SceneCopySource, entry_spots};
-use compiler::particles::ParticleRule;
 use compiler::{ModulePath, SharedModuleResolver};
 use coollab_formats::{
-    BrickText, BuiltInScene, EntryToPlace, ModuleText, RuleReflectionToPlace, UiNodeInterface,
+    BrickText, BuiltInScene, EntryToPlace, HeldRule, ModuleText,
 };
 use isf::IsfSource;
-use scene_format::{EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk};
+use scene_format::{EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk, InterfaceState};
 use slots::{EntryId, Interface, LibraryEntryId};
 use std::path::Path;
 use std::sync::Arc;
@@ -26,7 +25,7 @@ pub struct LibraryEntry {
     source: CopySource<FileOnDisk>,
     /// A rule: what it declares, and its code reflected in each dimension, made once as it is
     /// read, beside its interface - what the nodes menu tells of placing it in a particle scene.
-    rule: Option<Arc<ParticleRule>>,
+    rule: Option<HeldRule>,
     /// `source`'s, hashed once as it is read, off the thread that owns the
     /// library. The metadata is not in it: editing a sidecar makes no new
     /// version.
@@ -140,11 +139,11 @@ impl LibraryEntry {
             imports: Some(imports.clone()),
         };
         let (interface, warnings, rule) = parsed.interface_and_rule(modules).map_err(invalid)?;
-        let rule = rule.map(Arc::new);
+        let rule = rule.map(|rule| HeldRule::from(Arc::new(rule)));
         let declared = parsed.declaration().map_err(invalid)?;
         let id = Self::derive_id(location, declared.id.as_ref()).map_err(invalid)?;
         let spots = entry_spots(
-            rule.as_deref().map(|rule| rule.declaration.as_ref()),
+            rule.as_ref().map(|rule| rule.declaration.as_ref()),
             &interface,
             &declared.metadata,
         );
@@ -226,8 +225,8 @@ impl LibraryEntry {
             .unwrap_or_default()
     }
 
-    /// The rule it is, reflected; `None` for a scene playing no simulation role.
-    pub fn rule(&self) -> Option<&Arc<ParticleRule>> {
+    /// The rule it is, reflected as it is read; `None` for a scene playing no simulation role.
+    pub fn rule(&self) -> Option<&HeldRule> {
         self.rule.as_ref()
     }
 
@@ -241,8 +240,8 @@ impl LibraryEntry {
             ));
         }
         Ok(EntryToPlace {
-            interface: UiNodeInterface::Ready(self.interface.clone()),
-            rule: (self.rule.as_ref()).map(|rule| RuleReflectionToPlace::Reflected(Ok(rule))),
+            interface: InterfaceState::Ready(&self.interface),
+            rule: self.rule.as_ref().map(Ok),
         })
     }
 
@@ -284,7 +283,7 @@ impl LibraryEntry {
         let declaration = self.declared.merged_with(sidecar.as_ref());
         self.id = Self::derive_id(&self.location, declaration.id.as_ref())?;
         self.spots = entry_spots(
-            self.rule.as_deref().map(|rule| rule.declaration.as_ref()),
+            self.rule.as_ref().map(|rule| rule.declaration.as_ref()),
             &self.interface,
             &declaration.metadata,
         );

@@ -996,10 +996,12 @@ impl Entry<'_> {
         let mut force_outputs = Vec::new();
         for id in &self.plan.forces {
             let output = self.call(id, SimulationRole::Force, &mut body)?;
-            let written = self.stage_output(id, SimulationRole::Force)?;
-            let member = (written.member(&Field::Force))
+            let member = (self.rule(id)?.declaration)
+                .written_members(SimulationRole::Force)
+                .iter()
+                .find(|member| member.field == Field::Force)
                 .with_internal_context(|| format!("{id}'s force returns no force"))?;
-            let force = self.written_value(id, written, member, &output)?;
+            let force = self.written_value(id, SimulationRole::Force, member, &output)?;
             body += &output.when_passed(format!("force += {force};"));
             force_outputs.push((id.clone(), output));
         }
@@ -1412,12 +1414,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 .find(|(writer, _)| writer == id)
                 .map(|(_, output)| output)
                 .with_internal_context(|| format!("no output of {id} to compose {key:?}"))?;
-            let rule = self.rule(id)?;
-            let written = self.stage_output(id, kind)?;
-            let member = (written.members.iter())
-                .find(|member| attribute_key(&rule.id, &member.field).as_ref() == Some(key))
+            let (_, member) = (stage_written_members(self.rule(id)?.declared(), kind).into_iter())
+                .find(|(written, _)| written == key)
                 .with_internal_context(|| format!("{id}'s {kind} writes no {key:?}"))?;
-            let value = self.written_value(id, written, member, output)?;
+            let value = self.written_value(id, kind, &member, output)?;
             Ok(output.when_passed(self.write_statement(key, &member.encoding, mode, &value)?))
         };
         let mut body = String::new();
@@ -1508,14 +1508,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         output: &Called,
     ) -> Result<(String, Vec<AttributeKey>)> {
         let rule = self.rule(id)?;
-        let stage_output = self.stage_output(id, kind)?;
         let mut body = String::new();
         let mut written = Vec::new();
         for (key, member) in stage_written_members(rule.declared(), kind) {
             if self.plan.attribute(&key).is_err() {
                 continue;
             }
-            let value = self.written_value(id, stage_output, &member, output)?;
+            let value = self.written_value(id, kind, &member, output)?;
             body += &output.when_passed(self.write_statement(
                 &key,
                 &member.encoding,
@@ -1662,17 +1661,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             .with_internal_context(|| format!("{id}'s {kind} returns nothing"))
     }
 
-    /// What `id`'s stage, called as `output` and writing `written`, wrote of its `member`, as a
-    /// WGSL expression: its result, or a member of the struct it returned.
+    /// What `id`'s stage `kind`, called as `output`, wrote of its `member`, as a WGSL expression:
+    /// its result, or a member of the struct it returned. What it writes is its declaration's
+    /// (`RuleDeclaration::written_members`); only the struct its code returns is its reflection's.
     fn written_value(
         &self,
         id: &UiNodePath,
-        written: &StageOutput,
+        kind: SimulationRole,
         member: &StageMember,
         output: &Called,
     ) -> Result<String> {
         let (_, part) = self.part(id)?;
-        Ok(match &written.struct_name {
+        Ok(match &self.stage_output(id, kind)?.struct_name {
             None => output.result.clone(),
             Some(struct_name) => format!(
                 "{}.{}",

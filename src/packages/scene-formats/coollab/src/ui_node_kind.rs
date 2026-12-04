@@ -5,11 +5,11 @@
 //! population, or a spawner of a particle per row.
 //! What the document stores of it, and what the lowering matches on.
 
-use crate::{RuleId, RulesNotReflected};
-use compiler::particles::{Dimension, ParticleRule};
+use crate::{HeldRule, RuleId};
+use compiler::particles::Dimension;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, ValueKey};
-use scene_format::SceneId;
+use scene_format::{InterfaceState, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, LazyLock};
 use strum::IntoEnumIterator;
-use utils::{Error, Result, internal_error, unsupported_error, user_error};
+use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
 /// What a UiNode is. Each variant's fields are what the user authored on it:
 /// changing one recompiles the graph holding it, except an editing spec,
@@ -148,65 +148,12 @@ pub struct RuleCall {
 /// a scene, run by a [`PlacedScene`], or a Brick playing simulation roles - a rule, which a
 /// particle scene places by a [`RuleCall`], and a node graph as a scene when it wires one of its
 /// outputs.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct EntryToPlace<'a> {
     /// Its interface as a scene.
-    pub interface: UiNodeInterface,
-    /// What is known of the reflection of the rule it is; `None` for a scene.
-    pub rule: Option<RuleReflectionToPlace<'a>>,
-}
-
-/// What placing an entry knows of the reflection of the rule it is.
-#[derive(Clone, Copy, Debug)]
-pub enum RuleReflectionToPlace<'a> {
-    /// Its code is being reflected for the first time: nothing is known of its pins yet.
-    Pending,
-    /// Reflected, or why it does not reflect.
-    Reflected(std::result::Result<&'a Arc<ParticleRule>, &'a Error>),
-}
-
-/// Where a UiNode's interface, its pins, stands.
-#[derive(Clone, Debug)]
-pub enum UiNodeInterface {
-    /// A task will land it: its rule's code, or that of a rule its particle scene places, is
-    /// being reflected for the first time.
-    Pending,
-    Ready(Arc<Interface>),
-    /// Why it has none: its scene or its rule does not load, its rule does not compile in its
-    /// particle scene's dimension, a pack's Inputs collide.
-    Failed(Error),
-}
-
-impl UiNodeInterface {
-    pub fn as_ready(&self) -> Option<&Arc<Interface>> {
-        match self {
-            UiNodeInterface::Ready(interface) => Some(interface),
-            UiNodeInterface::Pending | UiNodeInterface::Failed(_) => None,
-        }
-    }
-
-    pub fn is_pending(&self) -> bool {
-        matches!(self, UiNodeInterface::Pending)
-    }
-
-    pub fn failure(&self) -> Option<&Error> {
-        match self {
-            UiNodeInterface::Failed(error) => Some(error),
-            UiNodeInterface::Pending | UiNodeInterface::Ready(_) => None,
-        }
-    }
-}
-
-/// Pending for an error carrying [`RulesNotReflected`]: a particle scene's interface waits for its
-/// rules.
-impl From<Result<Arc<Interface>>> for UiNodeInterface {
-    fn from(interface: Result<Arc<Interface>>) -> Self {
-        match interface {
-            Ok(interface) => UiNodeInterface::Ready(interface),
-            Err(error) if error.find::<RulesNotReflected>().is_some() => UiNodeInterface::Pending,
-            Err(error) => UiNodeInterface::Failed(error),
-        }
-    }
+    pub interface: InterfaceState<&'a Arc<Interface>, &'a Error>,
+    /// The rule it is, or why what it declares does not load; `None` for a scene.
+    pub rule: Option<std::result::Result<&'a HeldRule, &'a Error>>,
 }
 
 /// Where an entry is placed: the authored scene's kind, and a particle scene's dimension.
@@ -227,7 +174,7 @@ impl EntryToPlace<'_> {
     /// to say why.
     pub fn can_be_placed_as_scene(&self) -> bool {
         !self.is_rule()
-            || (self.interface.as_ready()).is_none_or(|interface| !interface.outputs.is_empty())
+            || (self.interface.ready()).is_none_or(|interface| !interface.outputs.is_empty())
     }
 
     /// The UiNode placing the project's entry `entry` in a scene of `scene_kind`
@@ -271,22 +218,16 @@ impl EntryToPlace<'_> {
     /// following the dimension, which its placement binds to the particle scene's, failing where
     /// its rule does not compile in that dimension; else its interface as a scene. Errs as
     /// `is_placed_as_rule_in` does.
-    pub fn interface_in(&self, target: PlacementTarget) -> Result<UiNodeInterface> {
+    pub fn interface_in(&self, target: PlacementTarget) -> Result<InterfaceState> {
         if !self.is_placed_as_rule_in(target.kind)? {
-            return Ok(self.interface.clone());
+            return Ok(self.interface.cloned());
         }
-        let Some(dimension) = target.dimension else {
-            return Err(internal_error!("a rule placed in a scene of no dimension"));
-        };
+        let dimension = (target.dimension)
+            .internal_context("a rule placed in a scene of no dimension")?;
         Ok(match self.rule {
-            Some(RuleReflectionToPlace::Pending) => UiNodeInterface::Pending,
-            Some(RuleReflectionToPlace::Reflected(Ok(rule))) => (rule.reflected_in(dimension))
-                .map(|_| rule.interface().clone())
-                .into(),
-            Some(RuleReflectionToPlace::Reflected(Err(error))) => {
-                UiNodeInterface::Failed(error.clone())
-            }
-            None => UiNodeInterface::Failed(internal_error!("a rule placed of no rule")),
+            Some(Ok(rule)) => rule.interface_in(dimension),
+            Some(Err(error)) => InterfaceState::Failed(error.clone()),
+            None => return Err(internal_error!("a rule placed of no rule")),
         })
     }
 }

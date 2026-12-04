@@ -50,7 +50,7 @@ pub(super) fn stopping_spray(
         graph.add_node(after_frame_0)
     };
     let mut spray = rule_instance(1, include_str!("../rules/stubborn_spray.clbbrick"))?;
-    Arc::make_mut(&mut spray.declaration).min_rate = min_rate;
+    Arc::make_mut(&mut Arc::make_mut(&mut spray.rule).declaration).min_rate = min_rate;
     let mut rules = vec![spray];
     match death {
         Death::KillRule => rules.push(rule_instance(

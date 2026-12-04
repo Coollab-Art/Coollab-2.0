@@ -6,7 +6,7 @@
 //! and `enabled` recompiling it, what keeps its particles and what seeds
 //! them again, and its hints.
 
-use super::{forget_library_files, open_nodes_menu};
+use super::{forget_library_files, open_nodes_menu, reload_entry, reload_rule_file};
 use crate::command::commands::graph::{
     AddNode, Connect, Delete, MoveNodes, Paste, SetEnabled, SetFilter, SetLabel, SetPinValue,
 };
@@ -26,7 +26,6 @@ use crate::type_look::Family;
 use compiler::particles::Dimension;
 use coollab_formats::ui_graph::ParticleHint;
 use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene};
-use coollab_scenes::LibraryFileChange;
 use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -427,14 +426,7 @@ fn a_rule_file_update_introducing_a_conflict_resolves_it() {
     let changes_before = editor.document().own_change_count();
     let notices = editor.notices().len();
 
-    let (entry, warnings) = rule_entry("spray.clbbrick", SPRAY_POSITIONED);
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings,
-        }],
-        None,
-    );
+    reload_rule_file(&mut editor, "spray.clbbrick", SPRAY_POSITIONED);
     editor.settle();
     assert!(drives_position(&editor, spray));
     assert!(!drives_position(&editor, sphere));
@@ -455,13 +447,7 @@ fn an_undo_after_a_user_file_rule_update_restores_the_toggles_it_changed() {
     // Found when the project opens, the entry new to the library: offered, not taken.
     let (entry, warnings) = rule_entry("spray.clbbrick", SPRAY_POSITIONED);
     forget_library_files(&mut editor, [entry.location().clone()]);
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings,
-        }],
-        None,
-    );
+    reload_entry(&mut editor, (entry, warnings));
     editor.settle();
     assert!(drives_position(&editor, sphere));
     let UiNodeKind::Rule(rule) = editor.document().node(spray).unwrap().payload.kind() else {
@@ -489,14 +475,7 @@ fn a_toggle_made_between_the_edit_and_the_landing_survives_the_landing() {
     let particles = add_particle_scene(&mut editor);
     let spray = place(&mut editor, particles, "spray.clbbrick");
     let sphere = place(&mut editor, particles, "sphere.clbbrick");
-    let (entry, warnings) = rule_entry("spray.clbbrick", SPRAY_POSITIONED);
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings,
-        }],
-        None,
-    );
+    reload_rule_file(&mut editor, "spray.clbbrick", SPRAY_POSITIONED);
     assert!(!drives_position(&editor, sphere), "settled by the edit");
 
     // Run in the frame starting the rule's reflection, which lands on a later one.
@@ -538,13 +517,7 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
     // Found when the project opens, the entry new to the library: offered, not taken.
     let (entry, warnings) = rule_entry("sphere.clbbrick", SPRAY);
     forget_library_files(&mut editor, [entry.location().clone()]);
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings,
-        }],
-        None,
-    );
+    reload_entry(&mut editor, (entry, warnings));
     editor.settle();
     let UiNodeKind::Rule(rule) = editor.document().node(sphere).unwrap().payload.kind() else {
         panic!("a rule");
@@ -989,14 +962,7 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
     editor.settle();
     assert_eq!(runs_after(&mut editor, 2), running, "moved");
 
-    let (entry, warnings) = rule_entry("sphere.clbbrick", SPHERE_FARTHER);
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings,
-        }],
-        None,
-    );
+    reload_rule_file(&mut editor, "sphere.clbbrick", SPHERE_FARTHER);
     editor.settle();
     assert_ne!(runs_after(&mut editor, 2), running, "the Init rule edited");
     drain_errors(&mut editor);

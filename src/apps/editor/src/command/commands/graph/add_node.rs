@@ -5,7 +5,8 @@ use crate::command::{
     CommandQueue, Risk, StaticRisk,
 };
 use crate::document::{
-    Edit, EntryInProject, NodeId, SceneId, UiNode, UiNodeKind, input_id, output_id,
+    AuthoredUiNode, Edit, EntryInProject, NodeId, SceneId, UiNode, UiNodeKind, input_id,
+    output_id,
 };
 use crate::node_graph::GraphContent;
 use crate::placeable::{DanglingWire, PlaceAt, WireToFit, fit};
@@ -157,7 +158,12 @@ fn make_room(
     let placed_in = (ctx.document.scene(scene))
         .and_then(EntryInProject::authored_spec)
         .internal_context("inserting into a wire of a scene that holds no graph")?;
-    let payload = UiNode::new(ctx.document.entries(), kind.clone(), id, placed_in);
+    let payload = UiNode::new(
+        ctx.document.entries(),
+        AuthoredUiNode::placing(kind.clone()),
+        id,
+        placed_in,
+    );
     // Measured, not guessed: the slide-apart and the centring are only
     // right if the size is the one the UiNode is then drawn at.
     let size = {

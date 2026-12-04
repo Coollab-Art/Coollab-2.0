@@ -2,20 +2,22 @@ use super::interface::particle_table;
 use super::role::{ParticleRole, draws_particles};
 use super::{ParticleSceneParts, include_renderers_id};
 use crate::graph_scene::wired_type;
-use crate::particle_scene::ParticleScene;
+use crate::particle_scene::{ParticleScene, RuleReflection, reflected_in_scene_of};
 use crate::ui_graph::{UiGraph, UiNode, UiNodeIndex, at_node};
 use crate::{RuleId, TableUse};
 use compiler::particles::{
-    Conflict, HirParticleSystem, ParticleFilter, ParticlePopulation, ParticleRuleInstance,
-    ParticleSources, ParticleTableSpawner, drive_toggle_id, highest_min_rate, toggle_is_off,
+    Conflict, DeclaredInstance, DeclaredSources, HirParticleSystem, ParticleFilter,
+    ParticlePopulation, ParticleRule, ParticleRuleInstance, ParticleSources, ParticleTableSpawner,
+    ReflectedRule, RuleDeclaration, drive_toggle_id, highest_min_rate, toggle_is_off,
 };
 use runtime::{NodeId, UiNodePath};
 use scene_format::SceneId;
 use slots::prelude::FrequencyValue;
 use slots::{ElementRole, InputSlot, Interface, SlotId, Table, ValueType};
 use std::collections::HashSet;
+use std::sync::Arc;
 use strum::IntoEnumIterator;
-use utils::{Error, Result, first_per_key, internal_error, user_error};
+use utils::{Error, OptionExt, Result, first_per_key, internal_error, user_error};
 
 /// The one answer to which UiNodes form a particle scene's system, the enabled ones - its own
 /// and, flattened, those of each pack inlining a particle scene placed in it - and what keeps a
@@ -46,7 +48,7 @@ pub(crate) struct Member<'a> {
 }
 
 pub(crate) enum MemberKind {
-    Rule(ParticleRuleInstance),
+    Rule(RuleMember),
     /// At most one plans: two are a conflict (`Conflict::TwoPopulations`). A Table of no column
     /// when what is wired into one is not a Table (its error is in `errors`).
     Population(ParticlePopulation),
@@ -54,6 +56,49 @@ pub(crate) enum MemberKind {
     /// `errors`).
     TableSpawner(ParticleTableSpawner),
     Renderer(Renderer),
+}
+
+/// A rule placed in its system: what it declares now - its conflicts are read from it, before
+/// its code is reflected - and its code reflected in the system's dimension.
+pub(crate) struct RuleMember {
+    pub id: UiNodePath,
+    pub declaration: Arc<RuleDeclaration>,
+    /// Its code reflected in the system's dimension, from `declaration`; `None` while it is pending
+    /// - the scene's interface then is too - or where it fails, its error kept.
+    pub reflected: Option<(Arc<ParticleRule>, Arc<ReflectedRule>)>,
+    pub undriven: HashSet<ElementRole>,
+    pub filter: ParticleFilter,
+}
+
+impl RuleMember {
+    /// It as its declaration says.
+    pub fn declared(&self) -> DeclaredInstance<'_> {
+        DeclaredInstance {
+            id: &self.id,
+            declaration: &self.declaration,
+            undriven: &self.undriven,
+            filter: &self.filter,
+        }
+    }
+
+    /// Its code reflected in the system's dimension: an internal error before - nothing builds
+    /// a scene waiting for its rules - or where it fails, which its scene reports first.
+    pub fn reflected(&self) -> Result<&(Arc<ParticleRule>, Arc<ReflectedRule>)> {
+        (self.reflected.as_ref())
+            .with_internal_context(|| format!("the rule {} is built unreflected", self.id))
+    }
+
+    /// Its instance in the system, as [`Self::reflected`].
+    fn instance(&self) -> Result<ParticleRuleInstance> {
+        let (rule, reflected) = self.reflected()?;
+        Ok(ParticleRuleInstance {
+            id: self.id.clone(),
+            rule: rule.clone(),
+            reflected: reflected.clone(),
+            undriven: self.undriven.clone(),
+            filter: self.filter.clone(),
+        })
+    }
 }
 
 /// A renderer drawing its system's particles.
@@ -89,25 +134,25 @@ pub(crate) struct Pack<'a> {
 impl Member<'_> {
     pub fn id(&self) -> &UiNodePath {
         match &self.kind {
-            MemberKind::Rule(instance) => &instance.id,
+            MemberKind::Rule(rule) => &rule.id,
             MemberKind::Population(population) => &population.id,
             MemberKind::TableSpawner(spawner) => &spawner.id,
             MemberKind::Renderer(renderer) => &renderer.id,
         }
     }
 
-    pub fn rule(&self) -> Option<&ParticleRuleInstance> {
+    pub fn rule(&self) -> Option<&RuleMember> {
         match &self.kind {
-            MemberKind::Rule(instance) => Some(instance),
+            MemberKind::Rule(rule) => Some(rule),
             MemberKind::Population(_) | MemberKind::TableSpawner(_) | MemberKind::Renderer(_) => {
                 None
             }
         }
     }
 
-    fn rule_mut(&mut self) -> Option<&mut ParticleRuleInstance> {
+    fn rule_mut(&mut self) -> Option<&mut RuleMember> {
         match &mut self.kind {
-            MemberKind::Rule(instance) => Some(instance),
+            MemberKind::Rule(rule) => Some(rule),
             MemberKind::Population(_) | MemberKind::TableSpawner(_) | MemberKind::Renderer(_) => {
                 None
             }
@@ -120,7 +165,7 @@ impl Member<'_> {
             return None;
         }
         match &self.kind {
-            MemberKind::Rule(instance) => Some(&instance.filter),
+            MemberKind::Rule(rule) => Some(&rule.filter),
             MemberKind::Renderer(renderer) => Some(&renderer.filter),
             MemberKind::Population(_) | MemberKind::TableSpawner(_) => None,
         }
@@ -132,7 +177,7 @@ impl Member<'_> {
             return None;
         }
         match &mut self.kind {
-            MemberKind::Rule(instance) => Some(&mut instance.filter),
+            MemberKind::Rule(rule) => Some(&mut rule.filter),
             MemberKind::Renderer(renderer) => Some(&mut renderer.filter),
             MemberKind::Population(_) | MemberKind::TableSpawner(_) => None,
         }
@@ -199,10 +244,10 @@ impl<'a> ParticleSystemUiNodes<'a> {
             let kind = match role {
                 // A rule whose code fails stays a member: its conflicts are its declaration's,
                 // whatever its code.
-                ParticleRole::Rule { entry, .. } => match rule_instance(parts, node, entry, id) {
-                    Ok((instance, reflection_error)) => {
+                ParticleRole::Rule { entry, .. } => match rule_member(parts, node, entry, id) {
+                    Ok((rule, reflection_error)) => {
                         self.errors.extend(reflection_error);
-                        MemberKind::Rule(instance)
+                        MemberKind::Rule(rule)
                     }
                     Err(error) => {
                         self.errors.push(error);
@@ -350,8 +395,8 @@ impl<'a> ParticleSystemUiNodes<'a> {
         let undriven = undriven_roles(&pins.inputs, node);
         let include_renderers = !has_toggle_off(&pins.inputs, node, &include_renderers_id());
         let inlined = &mut self.members[first_member..];
-        for instance in inlined.iter_mut().filter_map(Member::rule_mut) {
-            instance.undriven.extend(undriven.iter().copied());
+        for rule in inlined.iter_mut().filter_map(Member::rule_mut) {
+            rule.undriven.extend(undriven.iter().copied());
         }
         let sources: Vec<UiNodePath> = (inlined.iter())
             .filter(|member| member.is_source())
@@ -436,7 +481,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
         // A Table whose column does not hold its role copies none: the system refuses it, with
         // the Table's own error, which a filter naming one of its columns would only hide.
         let Ok(columns) =
-            HirParticleSystem::copied_columns(parts.settings.dimension, &self.sources())
+            HirParticleSystem::copied_columns(parts.settings.dimension, &self.table_spawners())
         else {
             return;
         };
@@ -489,19 +534,20 @@ impl<'a> ParticleSystemUiNodes<'a> {
     pub fn rules_min_rate(&self) -> Option<FrequencyValue> {
         highest_min_rate(
             self.rules()
-                .filter_map(|instance| instance.declaration.min_rate.as_ref()),
+                .filter_map(|rule| rule.declaration.min_rate.as_ref()),
         )
     }
 
-    /// What makes its system's particles, and steps them.
-    pub fn sources(&self) -> ParticleSources {
+    /// What makes its system's particles, and steps them: an internal error while one of its rules
+    /// is not reflected ([`RuleMember::reflected`]).
+    pub fn sources(&self) -> Result<ParticleSources> {
         let mut sources = ParticleSources {
             shape: self.parts.settings.shape,
             ..ParticleSources::default()
         };
         for member in &self.members {
             match &member.kind {
-                MemberKind::Rule(instance) => sources.rules.push(instance.clone()),
+                MemberKind::Rule(rule) => sources.rules.push(rule.instance()?),
                 MemberKind::Population(population) => sources.populations.push(population.clone()),
                 MemberKind::TableSpawner(spawner) => sources.table_spawners.push(spawner.clone()),
                 // In the order of their drawn Tables (`number_drawn_tables`).
@@ -512,10 +558,34 @@ impl<'a> ParticleSystemUiNodes<'a> {
                 }
             }
         }
+        Ok(sources)
+    }
+
+    /// What makes its system's particles, its rules as they declare themselves: what its
+    /// conflicts are found from, before its rules are reflected.
+    pub fn declared_sources(&self) -> DeclaredSources<'_> {
+        let mut sources = DeclaredSources::default();
+        for member in &self.members {
+            match &member.kind {
+                MemberKind::Rule(rule) => sources.rules.push(rule.declared()),
+                MemberKind::Population(population) => sources.populations.push(population.clone()),
+                MemberKind::TableSpawner(spawner) => sources.table_spawners.push(spawner.clone()),
+                MemberKind::Renderer(_) => {}
+            }
+        }
         sources
     }
 
-    pub fn rules(&self) -> impl Iterator<Item = &ParticleRuleInstance> {
+    fn table_spawners(&self) -> Vec<ParticleTableSpawner> {
+        (self.members.iter())
+            .filter_map(|member| match &member.kind {
+                MemberKind::TableSpawner(spawner) => Some(spawner.clone()),
+                MemberKind::Rule(_) | MemberKind::Population(_) | MemberKind::Renderer(_) => None,
+            })
+            .collect()
+    }
+
+    pub fn rules(&self) -> impl Iterator<Item = &RuleMember> {
         self.members.iter().filter_map(Member::rule)
     }
 
@@ -631,45 +701,44 @@ fn at_ui_node_in<'n>(
     }
 }
 
-/// The instance of the rule `entry` that `node` places, its system knowing it by `id`, with its
-/// toggles - unreflected while its code is - and the user error naming the UiNode when its code
-/// does not compile in the scene's dimension. A user error naming the UiNode when the rule does
-/// not load. Its filter is read apart, once its scene's packs are known (`read_authored_filters`),
-/// and verified once the columns its condition may read are (`leave_out_uncompilable_filters`).
-fn rule_instance(
+/// The rule `entry` that `node` places, its system knowing it by `id`, with its toggles - its
+/// code reflected unless pending - and the user error naming the UiNode when its code does not
+/// compile in the scene's dimension. A user error naming the UiNode when the rule does not load.
+/// Its filter is read apart, once its scene's packs are known (`read_authored_filters`), and
+/// verified once the columns its condition may read are (`leave_out_uncompilable_filters`).
+fn rule_member(
     parts: ParticleSceneParts,
     node: &UiNode,
     entry: RuleId,
     id: UiNodePath,
-) -> Result<(ParticleRuleInstance, Option<Error>)> {
+) -> Result<(RuleMember, Option<Error>)> {
     let held = match parts.rules.get(&entry) {
         Some(held) => held.as_ref().map_err(Error::clone),
         None => Err(user_error!("its rule is gone").fix("delete the node")),
     }
     .map_err(at_node(node))?;
-    let dimension = parts.settings.dimension;
-    let mut instance = ParticleRuleInstance::declared(id, held.declaration.clone());
-    instance.undriven = undriven_roles(held.declaration.drive_toggles(), node);
-    let reflected = (held.reflection.as_ref()).map(|reflection| {
-        let rule = reflection.as_ref().map_err(Error::clone)?;
-        rule.reflected_in(dimension).map_err(|error| {
-            error
-                .context(format!(
-                    "its rule does not compile in a {} particle scene",
-                    dimension.label()
-                ))
-                .fix("delete the node, or edit its rule to compile in it")
-        })
-    });
-    let reflection_error = match reflected {
-        Some(Ok(reflected)) => {
-            instance.reflected = Some(reflected.clone());
-            None
-        }
-        Some(Err(error)) => Some(at_node(node)(error)),
-        None => None,
+    // A pending rule's last reflection was made from another declaration: never mixed with this
+    // one, it waits for its own.
+    let reflected = match &held.reflection {
+        RuleReflection::Pending { .. } => Ok(None),
+        RuleReflection::Done(reflection) => (reflection.as_ref().map_err(Error::clone))
+            .and_then(|rule| {
+                let reflected = reflected_in_scene_of(rule, parts.settings.dimension)?;
+                Ok(Some((rule.clone(), reflected.clone())))
+            }),
     };
-    Ok((instance, reflection_error))
+    let (reflected, reflection_error) = match reflected {
+        Ok(reflected) => (reflected, None),
+        Err(error) => (None, Some(at_node(node)(error))),
+    };
+    let rule = RuleMember {
+        id,
+        undriven: undriven_roles(held.declaration.drive_toggles(), node),
+        declaration: held.declaration.clone(),
+        reflected,
+        filter: ParticleFilter::default(),
+    };
+    Ok((rule, reflection_error))
 }
 
 /// The roles whose `drive_<role>` toggle, among `inputs`, `node` has off: a rule's or a pack's.

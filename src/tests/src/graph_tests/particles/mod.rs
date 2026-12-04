@@ -9,6 +9,7 @@ use crate::graph_tests;
 use compiler::particles::{Dimension, ParticleRule, ParticleRuleInstance};
 use coollab_formats::{read_rule_source, shipped_modules};
 use runtime::{NodeId, UiNodePath};
+use std::sync::Arc;
 
 /// The rule file `text`, its imports resolved through the shipped modules, placed by the UiNode
 /// `counter` in a 2D system, driving every role and filtering nothing.
@@ -16,7 +17,7 @@ pub(crate) fn rule_instance(counter: u64, text: &str) -> crate::Result<ParticleR
     let rule = ParticleRule::new(read_rule_source(text, &shipped_modules())?)?;
     ParticleRuleInstance::new(
         UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        &rule,
+        Arc::new(rule),
         Dimension::Two,
     )
 }

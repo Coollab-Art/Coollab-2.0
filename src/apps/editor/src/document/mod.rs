@@ -41,8 +41,6 @@ use compilable::Placements;
 pub use compilable::{
     DerivedEntries, ReflectionLanded, RuleToReflect, derive_entries, table_id,
 };
-#[cfg(test)]
-pub use compilable::RuleReflection;
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
@@ -58,7 +56,7 @@ pub use scene_file::*;
 
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
-    AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, RuleId, RuleReflectionToPlace,
+    AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, RuleId,
     rule_wired_by_no_graph_error,
 };
 #[cfg(test)]
@@ -67,7 +65,7 @@ use egui_noodle::{Graph, InputId, Node};
 use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
 use runtime::ValueKey;
-use scene_format::Scenes;
+use scene_format::{InterfaceState, Scenes};
 use slots::prelude::Value;
 use slots::{InputSlot, Interface, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
@@ -107,6 +105,9 @@ pub struct Document {
     /// Bumped by every projection: what tells a cache of something derived
     /// from the document to derive it again.
     revision: u64,
+    /// The UiNodes whose interface was read again, or that are gone, since the last
+    /// [`Self::take_interfaces_read`]: whose interface status is to show again.
+    interfaces_read: BTreeSet<NodeId>,
     /// Run right before the next edit's commit, once: what opens the undo
     /// entry of the command being executed, only if it changes something
     /// (`History::begin_entry`).
@@ -190,6 +191,7 @@ impl Document {
             sessions: BTreeMap::new(),
             missing: BTreeMap::new(),
             revision: 0,
+            interfaces_read: BTreeSet::new(),
             before_first_commit: None,
             edit_origin: None,
             #[cfg(any(test, feature = "test-support"))]
@@ -206,6 +208,12 @@ impl Document {
     /// Moves whenever the document might have changed.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// The UiNodes whose interface was read again since the last call, or that are gone: what
+    /// shows each one's failure, once a frame, reads only those.
+    pub fn take_interfaces_read(&mut self) -> BTreeSet<NodeId> {
+        std::mem::take(&mut self.interfaces_read)
     }
 
     /// What the UiNodes call: their pins are read from it, and their graphs
@@ -386,6 +394,27 @@ impl Document {
             .collect()
     }
 
+    /// The authored scenes placing the entry `entry` - a scene, or a rule - directly or through
+    /// the scenes they place.
+    pub fn scenes_placing(&self, entry: SceneId) -> BTreeSet<SceneId> {
+        let placements = self.placements();
+        let mut placing: BTreeSet<SceneId> = (self.nodes_placing(&[entry]).into_iter())
+            .filter_map(|node| self.scene_of(node))
+            .collect();
+        loop {
+            let placing_those: Vec<SceneId> = (placements.iter())
+                .filter(|(id, placed)| {
+                    !placing.contains(*id) && placed.iter().any(|scene| placing.contains(scene))
+                })
+                .map(|(id, _)| *id)
+                .collect();
+            if placing_those.is_empty() {
+                return placing;
+            }
+            placing.extend(placing_those);
+        }
+    }
+
     /// The scenes the user brought into the project and that load, not those
     /// placed from a library: what the Project lists, sorted by name.
     pub fn imported_scenes(&self) -> Vec<(SceneId, &EntryInProject)> {
@@ -408,16 +437,8 @@ impl Document {
                 "placing the module {entry}, which nothing places"
             ));
         }
-        let rule = (self.entries.rules.get(&RuleId::of_entry(entry))).map(|rule| {
-            match rule.reflection.known() {
-                Some(known) => RuleReflectionToPlace::Reflected(known.as_ref()),
-                None => RuleReflectionToPlace::Pending,
-            }
-        });
-        let interface = (self.entries.scenes.get(entry))
-            .and_then(|scene| scene.interface())
-            .cloned()
-            .into();
+        let rule = (self.entries.rules.get(&RuleId::of_entry(entry))).map(|rule| rule.rule.as_ref());
+        let interface = self.entries.scenes.get(entry)?.interface().as_ref();
         Ok(EntryToPlace { interface, rule })
     }
 
@@ -431,7 +452,7 @@ impl Document {
     /// The pins of a UiNode placing the project's entry `entry` in the authored scene `into`, as
     /// [`Self::kind_placing`] places it (`EntryToPlace::interface_in`). Errs as `kind_placing`
     /// does.
-    pub fn interface_placing(&self, entry: SceneId, into: SceneId) -> Result<UiNodeInterface> {
+    pub fn interface_placing(&self, entry: SceneId, into: SceneId) -> Result<InterfaceState> {
         (self.entry_to_place(entry)?).interface_in(self.placement_target(into)?)
     }
 

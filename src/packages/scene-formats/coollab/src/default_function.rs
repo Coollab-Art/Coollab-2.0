@@ -101,7 +101,7 @@ impl DefaultFunctions for Scenes {
     type Id = SceneId;
 
     fn interface_of(&self, id: &SceneId) -> Result<&Interface> {
-        Ok(self.get(*id)?.interface()?)
+        Ok(self.get(*id)?.interface().ready_or_error()?)
     }
 
     fn default_of(&self, holder: &SceneId, input: &InputSlot) -> Option<SceneId> {

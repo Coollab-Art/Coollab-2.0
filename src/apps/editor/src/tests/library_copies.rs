@@ -5,7 +5,7 @@
 
 use super::{
     forget_library_files, load_entries_after_opening, load_library_file_after_opening, place,
-    reload_entries, reload_library_file, set_sidecar_declaring, undo,
+    reload_entries, reload_entry, reload_library_file, set_sidecar_declaring, undo,
 };
 use crate::command::commands::{graph, project, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
@@ -17,7 +17,6 @@ use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
 use coollab_scenes::LibraryEntry;
-use coollab_scenes::LibraryFileChange;
 use egui::Pos2;
 use scene_format::{EntryDeclaration, EntryMetadata};
 use std::collections::BTreeSet;
@@ -111,13 +110,7 @@ fn library_entries_sharing_a_name_get_names_of_their_own() {
     )
     .unwrap()
     .0;
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings: Vec::new(),
-        }],
-        None,
-    );
+    reload_entry(&mut editor, (entry, Vec::new()));
     let named_generator = EntryDeclaration {
         name: Some("generator".to_owned()),
         ..EntryDeclaration::default()
@@ -232,13 +225,7 @@ fn an_image_of_the_library_is_placed_as_a_node() {
     )
     .unwrap()
     .0;
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings: Vec::new(),
-        }],
-        None,
-    );
+    reload_entry(&mut editor, (entry, Vec::new()));
 
     let node = place(&mut editor, "logo.png", Pos2::ZERO);
     place(&mut editor, "logo.png", Pos2::new(300.0, 0.0));
@@ -265,13 +252,7 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
         )
         .unwrap()
         .0;
-        editor.apply_library_reload(
-            vec![LibraryFileChange::Upsert {
-                entry: Box::new(entry),
-                warnings: Vec::new(),
-            }],
-            None,
-        );
+        reload_entry(editor, (entry, Vec::new()));
     };
     red_image(library.path(), "logo.png");
     load(&mut editor);
@@ -313,13 +294,7 @@ fn an_imported_image_is_copied_into_the_project() {
     let at = location("textured.fs");
     red_image(library.path(), "noise.png");
     let (entry, warnings) = LibraryEntry::read_isf_beside(library.path(), &at, TEXTURED).unwrap();
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings,
-        }],
-        None,
-    );
+    reload_entry(&mut editor, (entry, warnings));
 
     let node = place(&mut editor, "textured.fs", Pos2::ZERO);
     editor.settle();
@@ -392,13 +367,7 @@ fn default_disk_of(editor: &TestEditor, node: NodeId) -> SceneId {
 fn a_hot_reloaded_brick_whose_new_version_places_a_default_copies_it() {
     let mut editor = TestEditor::new();
     let reload = |editor: &mut TestEditor, text: &str| {
-        editor.apply_library_reload(
-            vec![LibraryFileChange::Upsert {
-                entry: Box::new(brick_entry("Bricks/Ring.clbbrick", text)),
-                warnings: Vec::new(),
-            }],
-            None,
-        );
+        reload_entry(editor, (brick_entry("Bricks/Ring.clbbrick", text), Vec::new()));
     };
     reload(&mut editor, DISK_BRICK);
     let node = place(&mut editor, "Bricks/Ring.clbbrick", Pos2::ZERO);

@@ -44,7 +44,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tasks::{Budget, Lane, TaskEnd};
 use utils::{
-    Error, UiThreadScope, display_filename, internal_error, unsupported_error, user_error,
+    Error, display_filename, internal_error, unsupported_error, user_error,
 };
 use web_time::Instant;
 
@@ -66,7 +66,6 @@ impl EditorState {
     /// from the OS throttling an app in the background.
     #[tracing::instrument(skip_all)]
     pub fn before_frame(&mut self, window: WindowPresence) {
-        let _ui_thread = UiThreadScope::enter();
         let began = Instant::now();
         // Unknown when the OS does not say: a freeze is then judged on its
         // wall time alone.
@@ -171,9 +170,6 @@ impl EditorState {
         let main_lane = tasks.poll(Lane::Main, self, Budget::Time(MAIN_LANE_BUDGET));
         self.frame_times.enter(Phase::BeforeFrame);
         let mut in_task_slices = self.frame_times.add_task_slices(main_lane.ran);
-        // Start reflecting the rules this frame's hot reloads and merges edited, before the
-        // compile check below waits on them.
-        self.reflect_wanted_rules();
         self.surface_failed_ui_answers();
         self.surface_unread_task_failures();
         #[cfg(not(target_arch = "wasm32"))]
@@ -207,12 +203,13 @@ impl EditorState {
         self.refresh_origins();
         self.bring_in_asset_files();
         self.show_interface_failures();
-        let compile_key = self.compile_key();
+        let previewed = self.previewed();
+        let compile_key = self.compile_key(previewed);
         self.bringing_in_assets
             .retain(|bring_in| !bring_in.is_finished());
         if self.last_compiled != Some(compile_key)
             && self.bringing_in_assets.is_empty()
-            && !self.compile_waits_for_rules()
+            && !self.compile_waits(previewed)
         {
             if LOG_RECOMPILES.is_on() {
                 tracing::info!(
@@ -223,7 +220,7 @@ impl EditorState {
             // Recorded before compiling, so a failing graph is not retried
             // every frame: the last good frame stays up with the error over it.
             self.last_compiled = Some(compile_key);
-            self.start_compile();
+            self.start_compile(previewed);
         }
         self.apply_finished_compile();
         let rendered = debug_options::or_pretend(&FAULT_RENDER, self.render_preview(), || {
@@ -294,7 +291,6 @@ impl EditorState {
     /// asked for.
     #[tracing::instrument(skip_all)]
     pub fn ui(&mut self, ui: &mut Ui) {
-        let _ui_thread = UiThreadScope::enter();
         self.frame_times.enter(Phase::Ui);
         let began = Instant::now();
         self.ui_untimed(ui);
@@ -636,12 +632,14 @@ impl EditorState {
     /// Once the frame has run.
     #[tracing::instrument(skip_all)]
     pub fn after_frame(&mut self) {
-        let _ui_thread = UiThreadScope::enter();
         self.frame_times.enter(Phase::AfterFrame);
         let began = Instant::now();
         self.apply_debug_option_changes();
         self.answer_ui_tree_requests();
-        // Start reflecting the rules this frame's commands edited.
+        // Start reflecting the rules this frame edited: its commands, and the hot reloads and
+        // merges its Main slices applied. Once a frame, as for saving: the document has no
+        // tasks to start them itself, and the preview's compile waits for them anyway, through
+        // the scene's pending interface.
         self.reflect_wanted_rules();
         if let Err(error) = self.projects.save_soon(&self.document) {
             self.errors.report(error, None);

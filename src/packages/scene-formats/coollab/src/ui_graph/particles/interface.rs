@@ -2,7 +2,7 @@ use super::system_ui_nodes::{Member, ParticleSystemUiNodes};
 use super::{
     IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts, include_renderers_id,
 };
-use crate::{RulesNotReflected, TableUse};
+use crate::TableUse;
 use crate::built_in::default_particle_renderer;
 use crate::graph_scene::{inherited_roles, input_slots};
 use crate::ui_graph::place::is_wired;
@@ -57,9 +57,9 @@ pub(crate) fn pack_pins(
 pub(crate) fn driven_roles(system_nodes: &ParticleSystemUiNodes) -> Vec<ElementRole> {
     let drives = |role: ElementRole| {
         let toggle = drive_toggle_id(role);
-        system_nodes.rules().any(|instance| {
-            !instance.undriven.contains(&role)
-                && (instance.declaration.drive_toggles().iter())
+        system_nodes.rules().any(|rule| {
+            !rule.undriven.contains(&role)
+                && (rule.declaration.drive_toggles().iter())
                     .any(|input| input.contract.id == toggle)
         })
     };
@@ -73,16 +73,17 @@ pub(super) fn particle_system(
     parts: ParticleSceneParts,
     system_nodes: &ParticleSystemUiNodes,
 ) -> Result<HirParticleSystem> {
-    let sources = system_nodes.sources();
     let located = |error| system_nodes.located(error);
     let conflicts =
-        HirParticleSystem::conflicts(parts.settings.dimension, &sources).map_err(located)?;
+        HirParticleSystem::conflicts(parts.settings.dimension, &system_nodes.declared_sources())
+            .map_err(located)?;
     if let Some(conflict) = conflicts.first() {
         return Err(match system_nodes.conflict_as_ui_nodes(conflict) {
             Some(between) => conflict_error(parts.ui_graph, &between),
             None => conflict_within_a_pack(parts.ui_graph, conflict),
         });
     }
+    let sources = system_nodes.sources()?;
     let mut system = HirParticleSystem::new(parts.settings.dimension, sources, MinRateFrom::Input)
         .map_err(located)?;
     system.label = Some(PARTICLES_OUTPUT.to_owned());
@@ -178,18 +179,12 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
 /// renderers' images out, added - an Image Generator's output - then its
 /// particle Table (and for a pool, its deaths Table and the event of its
 /// finishing). A user error on a scene whose system does not plan (rules in
-/// conflict, a pool with no spawner); an error carrying [`RulesNotReflected`] while one of its
-/// rules is not reflected yet.
+/// conflict, a pool with no spawner). Its rules reflected: a scene waiting for one has none yet
+/// (`ParticleScene::interface_state`).
 pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> Result<Interface> {
     let parts = system_nodes.parts;
     let mut inputs = input_slots(parts.ui_graph)?;
     system_nodes.verify()?;
-    if system_nodes.rules().any(|instance| instance.reflected.is_none()) {
-        return Err(
-            internal_error!("the particle scene's rules are not reflected yet")
-                .attach(RulesNotReflected),
-        );
-    }
     let system = particle_system(parts, system_nodes)?;
     inputs.push(min_rate_slot()?);
     let mut outputs = system.readable_outputs();
@@ -261,10 +256,10 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
 // TODO(Particles) covered by no test until a rule declares an image input.
 fn rules_roles(system_nodes: &ParticleSystemUiNodes) -> Result<Vec<InheritedRole>> {
     for member in &system_nodes.members {
-        let (Some(instance), parts, index) = (member.rule(), member.parts, member.index) else {
+        let (Some(rule), parts, index) = (member.rule(), member.parts, member.index) else {
             continue;
         };
-        let unwired_image = (instance.declaration.inputs().iter()).any(|input| {
+        let unwired_image = (rule.declaration.inputs().iter()).any(|input| {
             input.contract.slot_type().is_image()
                 && !is_wired(parts.ui_graph, index, &input.contract.id)
         });
@@ -323,7 +318,7 @@ fn renderer_image(parts: ParticleSceneParts, index: UiNodeIndex) -> Result<Outpu
         .kind
         .scene()
         .internal_context("a renderer places no scene")?;
-    let interface = parts.scenes.get(scene)?.interface()?;
+    let interface = parts.scenes.get(scene)?.interface().ready_or_error()?;
     let (_, image) = image_output(interface)
         .context("it outputs no image")
         .fix("draw the particles with a renderer outputting an image")

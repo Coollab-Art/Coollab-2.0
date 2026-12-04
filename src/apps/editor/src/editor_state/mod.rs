@@ -184,9 +184,6 @@ pub struct EditorState {
     brought_in_assets: BTreeMap<AssetId, u64>,
     /// The document's revision the assets to bring in were last looked for at.
     bring_ins_looked_for_at: Option<u64>,
-    /// The document's revision the UiNodes with no pins were last shown at
-    /// (`EditorState::show_interface_failures`).
-    interface_failures_shown_at: Option<u64>,
     /// The assets' files being brought in: the preview compiles once they
     /// landed, rather than report as missing a file still on its way.
     // TODO(Assets) show a UiNode whose file is on its way as loading, and
@@ -458,7 +455,6 @@ impl EditorState {
             last_compiled: None,
             brought_in_assets: BTreeMap::new(),
             bring_ins_looked_for_at: None,
-            interface_failures_shown_at: None,
             bringing_in_assets: Vec::new(),
             large_import: None,
             cleanup: None,

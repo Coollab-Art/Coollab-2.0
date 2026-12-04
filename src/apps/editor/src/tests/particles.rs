@@ -5,7 +5,7 @@
 //! drawing them by default; an Event of a rule triggered from the Inspector.
 
 use super::preview::export;
-use super::{forget_library_files, is_shown, open_nodes_menu};
+use super::{forget_library_files, is_shown, open_nodes_menu, reload_entry, reload_rule_file};
 use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::runtime::ReadCounters;
@@ -294,13 +294,7 @@ fn an_edited_rule_file_updates_its_copy() {
     let (entry, warnings) = rule_entry(SPRAY, SPRAY_SIZED);
     // Found when the project opens: the entry new to the library.
     forget_library_files(&mut editor, [entry.location().clone()]);
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings,
-        }],
-        None,
-    );
+    reload_entry(&mut editor, (entry, warnings));
     editor.settle();
     assert_eq!(input_names(&editor, spray), ["speed", "drive_velocity"]);
 
@@ -648,14 +642,7 @@ fn an_edited_rule_file_is_hot_reloaded() {
     let particles = add_particle_scene(&mut editor);
     let spray = place_spray(&mut editor, particles);
 
-    let (entry, warnings) = rule_entry(SPRAY, SPRAY_SIZED);
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings,
-        }],
-        None,
-    );
+    reload_rule_file(&mut editor, SPRAY, SPRAY_SIZED);
     editor.settle();
     assert_eq!(
         input_names(&editor, spray),
@@ -1297,14 +1284,7 @@ fn spawn() -> Vector { return offset(); }
 #[test]
 fn a_rule_s_value_set_in_2d_keeps_its_z_in_3d() {
     let mut editor = TestEditor::new();
-    let (entry, warnings) = rule_entry("push.clbbrick", PUSH);
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings,
-        }],
-        None,
-    );
+    reload_rule_file(&mut editor, "push.clbbrick", PUSH);
     let flat = add_particle_scene(&mut editor);
     let push = editor.node(AddNode {
         placing: entry_id("push.clbbrick").into(),

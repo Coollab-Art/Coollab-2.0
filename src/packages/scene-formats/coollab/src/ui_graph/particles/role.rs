@@ -4,7 +4,7 @@ use crate::ui_graph::place::is_wired;
 use crate::ui_graph::{UiGraph, UiNodeIndex, upstream_of};
 use crate::{PlacedAs, RuleId, TableUse, UiNodeKind};
 use runtime::NodeId;
-use scene_format::Scenes;
+use scene_format::{InterfaceState, Scenes};
 use slots::{Archetype, ArchetypePart, InputSlot, Interface, SlotId, SlotType};
 use utils::{Error, user_error};
 
@@ -154,21 +154,29 @@ pub fn particle_role<'a>(
         // A pack as the user placed it, never because of its host
         // (`301-Particle Scene Placements.md`).
         UiNodeKind::Scene(call) => {
-            let interface = scenes.get(call.scene).and_then(|scene| scene.interface());
+            let scene = scenes.get(call.scene);
+            let interface = match &scene {
+                Ok(scene) => scene.interface().as_ref(),
+                Err(error) => InterfaceState::Failed(error),
+            };
             match (call.placed_as, packs.get(&call.scene), interface) {
                 (PlacedAs::Pack, Some(scene), _) => ParticleRole::Pack(scene),
                 // Its scene gone or not loading says so.
-                (_, _, Err(error)) => ParticleRole::Unloaded(error),
-                (PlacedAs::Pack, None, Ok(_)) => ParticleRole::Unloaded(
+                (_, _, InterfaceState::Failed(error)) => ParticleRole::Unloaded(error.clone()),
+                // Its host is pending too, and told apart once its scene lands.
+                (_, _, InterfaceState::Pending) => ParticleRole::Ordinary,
+                (PlacedAs::Pack, None, InterfaceState::Ready(_)) => ParticleRole::Unloaded(
                     user_error!("the scene {} packed here is no particle scene", call.scene)
                         .fix("place it as a scene, from the nodes menu's Images tab"),
                 ),
-                (PlacedAs::Scene, _, Ok(interface)) => match renderer_table_input(interface) {
-                    Some(input) => ParticleRole::Renderer {
-                        particles: input.contract.id.clone(),
-                    },
-                    None => ParticleRole::Ordinary,
-                },
+                (PlacedAs::Scene, _, InterfaceState::Ready(interface)) => {
+                    match renderer_table_input(interface) {
+                        Some(input) => ParticleRole::Renderer {
+                            particles: input.contract.id.clone(),
+                        },
+                        None => ParticleRole::Ordinary,
+                    }
+                }
             }
         }
         UiNodeKind::Input(_)

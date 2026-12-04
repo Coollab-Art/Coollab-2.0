@@ -86,13 +86,12 @@ pub struct DeclaredSystem<'a> {
 impl<'a> DeclaredSystem<'a> {
     /// `rules`, sorted by id, with `populations` and `table_spawners`.
     pub fn new(
-        mut rules: Vec<DeclaredInstance<'a>>,
+        rules: Vec<DeclaredInstance<'a>>,
         populations: &'a [Population],
         table_spawners: &'a [TableSpawner],
     ) -> Self {
-        rules.sort_by(|a, b| a.id.cmp(b.id));
         Self {
-            rules,
+            rules: sorted_by_id(rules, |rule| rule.id),
             populations,
             table_spawners,
         }
@@ -1089,10 +1088,19 @@ fn add_stage_writers(
     }
 }
 
-/// `rules` by instance id: what decides an order wherever nothing else does.
+/// `rules` by instance id ([`sorted_by_id`]).
 pub(super) fn sorted<'a, 'b>(rules: &'b [RuleInstance<'a>]) -> Vec<&'b RuleInstance<'a>> {
-    let mut sorted: Vec<_> = rules.iter().collect();
-    sorted.sort_by(|a, b| a.id.cmp(&b.id));
+    sorted_by_id(rules.iter(), |rule| &rule.id)
+}
+
+/// `items` by the instance id `id_of` reads: what decides the order of a system's rules wherever
+/// nothing else does.
+pub(crate) fn sorted_by_id<T>(
+    items: impl IntoIterator<Item = T>,
+    id_of: impl Fn(&T) -> &UiNodePath,
+) -> Vec<T> {
+    let mut sorted: Vec<T> = items.into_iter().collect();
+    sorted.sort_by(|a, b| id_of(a).cmp(id_of(b)));
     sorted
 }
 
@@ -1101,7 +1109,7 @@ fn rules_defining<'a, 'b>(
     kind: SimulationRole,
 ) -> Vec<&'b RuleInstance<'a>> {
     (sorted(&source.rules).into_iter())
-        .filter(|rule| defines(rule, kind))
+        .filter(|rule| rule.declaration.plays(kind))
         .collect()
 }
 
@@ -1125,10 +1133,6 @@ fn accesses(
             })
         })
         .collect()
-}
-
-fn defines(rule: &RuleInstance, kind: SimulationRole) -> bool {
-    rule.reflected.stage(kind).is_some()
 }
 
 fn reaches(rule: DeclaredInstance, source: &SpawnSource) -> bool {
@@ -1155,8 +1159,8 @@ pub(super) fn stage_written_members(
     rule: DeclaredInstance,
     kind: SimulationRole,
 ) -> Vec<(AttributeKey, StageMember)> {
-    (rule.declaration.written_members(kind).into_iter())
-        .filter_map(|member| Some((attribute_key(rule.id, &member.field)?, member)))
+    (rule.declaration.written_members(kind).iter())
+        .filter_map(|member| Some((attribute_key(rule.id, &member.field)?, member.clone())))
         .filter(|(key, _)| {
             key.driven_by()
                 .is_none_or(|role| !rule.undriven.contains(&role))

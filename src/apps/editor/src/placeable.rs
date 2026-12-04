@@ -316,7 +316,7 @@ pub fn entries<'a>(
                 placing: Placing::from(entry.id().clone()),
                 name: entry.display_name(),
                 interface: (placed.as_ref().ok()).and_then(|(to_place, target)| {
-                    to_place.interface_in(*target).ok()?.as_ready().cloned()
+                    to_place.interface_in(*target).ok()?.ready().cloned()
                 }),
                 placed_in_dimension: (placed.as_ref().ok()).and_then(|(to_place, target)| {
                     to_place.placed_in_dimension(*target).ok().flatten()
@@ -368,7 +368,7 @@ fn project_entries<'a>(
             placing: Placing::Scene(SceneToRun::Scene(id)),
             name: scene.name(),
             interface: (placed.as_ref().ok()).and_then(|(to_place, target)| {
-                to_place.interface_in(*target).ok()?.as_ready().cloned()
+                to_place.interface_in(*target).ok()?.ready().cloned()
             }),
             placed_in_dimension: (placed.as_ref().ok()).and_then(|(to_place, target)| {
                 to_place.placed_in_dimension(*target).ok().flatten()

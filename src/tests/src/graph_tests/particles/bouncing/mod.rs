@@ -95,7 +95,7 @@ fn feed_inputs(
     values: &[(u64, &str, Value)],
 ) -> Result<()> {
     for rule in rules {
-        let inputs = rule.reflected.as_ref().unwrap().inputs();
+        let inputs = rule.reflected.inputs();
         for input in inputs.iter().filter(|input| !input.contract.compile_time) {
             let slot = &input.contract.id;
             let value = (values.iter())

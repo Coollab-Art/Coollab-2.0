@@ -257,11 +257,11 @@ impl Placing {
             Placing::Scene(SceneToRun::Library(entry)) => {
                 let target = ctx.document.placement_target(into).ok()?;
                 let to_place = ctx.library.find(entry)?.to_place().ok()?;
-                to_place.interface_in(target).ok()?.as_ready().cloned()
+                to_place.interface_in(target).ok()?.ready().cloned()
             }
             Placing::Scene(SceneToRun::Scene(scene)) => {
                 let interface = ctx.document.interface_placing(*scene, into).ok()?;
-                interface.as_ready().cloned()
+                interface.ready().cloned()
             }
             Placing::Pack(scene) => ctx.document.pack_pins(*scene).cloned(),
             Placing::Intrinsic(id) => intrinsic_interface(id),

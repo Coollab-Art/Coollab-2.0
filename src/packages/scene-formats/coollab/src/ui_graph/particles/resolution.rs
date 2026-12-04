@@ -89,7 +89,7 @@ pub fn overridden_columns(parts: ParticleSceneParts) -> Vec<ColumnOverride<NodeI
 impl ParticleSystemUiNodes<'_> {
     /// [`overridden_columns`], of its scene.
     pub(crate) fn overridden_columns(&self) -> Vec<ColumnOverride<NodeId>> {
-        let sources = self.sources();
+        let sources = self.declared_sources();
         (HirParticleSystem::overridden_columns(self.parts.settings.dimension, &sources)
             .unwrap_or_default())
         .into_iter()
@@ -101,7 +101,10 @@ impl ParticleSystemUiNodes<'_> {
     /// The hints about its system as it plans; none while it does not plan, which its compile
     /// reports.
     pub(crate) fn hints(&self) -> Vec<ParticleHint> {
-        particle_hints(self.parts.settings.dimension, self.sources())
+        match self.sources() {
+            Ok(sources) => particle_hints(self.parts.settings.dimension, sources),
+            Err(_) => Vec::new(),
+        }
     }
 }
 
@@ -154,7 +157,7 @@ fn particle_hints(dimension: Dimension, sources: ParticleSources) -> Vec<Particl
         let endless = match &birth.source {
             SpawnSource::SpawnerRule(spawner) => (instances.iter())
                 .find(|instance| instance.id == *spawner)
-                .is_some_and(|instance| !instance.declaration.plays(SimulationRole::Ended)),
+                .is_some_and(|instance| !instance.rule.declaration.plays(SimulationRole::Ended)),
             SpawnSource::TableSpawner(_) => true,
             SpawnSource::Population(_) => false,
         };
@@ -181,7 +184,7 @@ fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
     };
     let constant = (instances.iter())
         .find(|instance| instance.id == *id)
-        .and_then(|instance| instance.reflected.as_ref()?.stage(*kind))
+        .and_then(|instance| instance.reflected.stage(*kind))
         .and_then(|stage| {
             (stage.constant_writes.iter())
                 .find(|(field, _)| *field == Field::Role(ElementRole::Lifetime))
@@ -196,7 +199,7 @@ fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
 /// read as the pack: one within a pack is its own scene's to resolve.
 fn conflicts_of(parts: ParticleSceneParts) -> Vec<Conflict<NodeId>> {
     let system_nodes = ParticleSystemUiNodes::of(parts);
-    (HirParticleSystem::conflicts(parts.settings.dimension, &system_nodes.sources())
+    (HirParticleSystem::conflicts(parts.settings.dimension, &system_nodes.declared_sources())
         .unwrap_or_default())
     .iter()
     .filter_map(|conflict| system_nodes.conflict_as_ui_nodes(conflict))

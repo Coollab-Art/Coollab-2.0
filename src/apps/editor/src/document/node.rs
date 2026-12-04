@@ -13,9 +13,10 @@ use coollab_formats::{
     AuthoredSceneKind, PinsFrom, RuleCall, inherited_input_name, places_a_function,
     role_default_types,
 };
-pub use coollab_formats::{PlacedScene, UiNodeInterface, UiNodeKind};
+pub use coollab_formats::{PlacedScene, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
+use scene_format::InterfaceState;
 use slots::prelude::{BoolValue, Value};
 use slots::{
     BoundTypes, Dimension, ElementRole, FunctionSlot, InputKind, InputSlot, Interface, OutputSlot,
@@ -67,7 +68,7 @@ pub struct UiNode {
     /// reflects its rule, or when it fails, which callers must read as
     /// "nothing known" rather than "this UiNode takes nothing". See
     /// `181-Pins Belong to the Node.md`.
-    pub(super) interface: UiNodeInterface,
+    pub(super) interface: InterfaceState,
     /// The dimension a Rule UiNode's placement binds its pins following the dimension to: its
     /// particle scene's. `None` for any other, bound to what is wired into it. Set with
     /// `interface`.
@@ -178,6 +179,28 @@ pub enum PinKind {
     Inherited,
 }
 
+/// What the user authored on a UiNode, as the document stores it: what [`UiNode::new`] takes.
+pub struct AuthoredUiNode {
+    pub kind: UiNodeKind,
+    pub pin_values: BTreeMap<InputId, Value>,
+    pub split_pins: BTreeSet<PinAddress>,
+    pub enabled: bool,
+    pub filter: ParticleFilter<NodeId>,
+}
+
+impl AuthoredUiNode {
+    /// A UiNode of `kind` as it is placed: nothing set on it, enabled, running on every particle.
+    pub fn placing(kind: UiNodeKind) -> Self {
+        Self {
+            kind,
+            pin_values: BTreeMap::new(),
+            split_pins: BTreeSet::new(),
+            enabled: true,
+            filter: ParticleFilter::default(),
+        }
+    }
+}
+
 impl UiNode {
     /// `id` is what separates two placements of one scene: it keys the
     /// values of its unwired inputs.
@@ -185,18 +208,25 @@ impl UiNode {
     /// for a particle scene, its dimension.
     pub fn new(
         entries: &DerivedEntries,
-        kind: UiNodeKind,
+        authored: AuthoredUiNode,
         id: NodeId,
         placed_in: AuthoredSceneSpec,
     ) -> Self {
+        let AuthoredUiNode {
+            kind,
+            pin_values,
+            split_pins,
+            enabled,
+            filter,
+        } = authored;
         let mut node = Self {
             kind,
-            pin_values: BTreeMap::new(),
-            split_pins: BTreeSet::new(),
-            enabled: true,
-            filter: ParticleFilter::default(),
+            pin_values,
+            split_pins,
+            enabled,
+            filter,
             // Read just below.
-            interface: UiNodeInterface::Pending,
+            interface: InterfaceState::Pending,
             placed_in_dimension: None,
             placement: Placement::default(),
             role_defaults: BTreeMap::new(),
@@ -235,9 +265,9 @@ impl UiNode {
             // with them.
             (ParticleRole::Pack(scene), _) => scene.pack_pins().cloned().into(),
             (_, PinsFrom::Scene(call)) => match entries.scenes.get(call.scene) {
-                Ok(scene) => scene.interface().cloned().into(),
+                Ok(scene) => scene.interface().clone(),
                 // Two sessions merged: one removed the scene the other placed.
-                Err(_) => UiNodeInterface::Failed(
+                Err(_) => InterfaceState::Failed(
                     user_error!("the scene it places is no longer in the project")
                         .fix("delete the node"),
                 ),
@@ -248,7 +278,7 @@ impl UiNode {
         self.placed_in_dimension = placed_in_dimension;
         self.particle_role = role.without_scene();
         self.refresh_role_defaults(entries);
-        self.placement = match self.interface.as_ready() {
+        self.placement = match self.interface.ready() {
             // Unbound but for its dimension until the projection binds it.
             Some(interface) => interface
                 .placement(placed_in_dimension, |_| None)
@@ -301,10 +331,10 @@ impl UiNode {
     /// The interface of the scene it places, or its own; `None` while it is
     /// not ready.
     pub fn interface(&self) -> Option<&Interface> {
-        self.interface.as_ready().map(Arc::as_ref)
+        self.interface.ready().map(Arc::as_ref)
     }
 
-    pub fn interface_state(&self) -> &UiNodeInterface {
+    pub fn interface_state(&self) -> &InterfaceState {
         &self.interface
     }
 
@@ -731,48 +761,35 @@ impl UiNode {
 }
 
 /// The pins of a UiNode placing the rule `call` in a particle scene of `dimension`, as `entries`
-/// reflects the rule: pending while it is never reflected yet; failing where it does not load, or
-/// does not compile in that dimension.
+/// holds the rule (`HeldRule::interface_in`).
 fn rule_interface(
     entries: &DerivedEntries,
     call: &RuleCall,
     dimension: Option<Dimension>,
-) -> UiNodeInterface {
-    let Some(rule) = entries.rules.get(&call.entry) else {
-        return UiNodeInterface::Failed(no_rule_error(entries, call.entry.entry()));
+) -> InterfaceState {
+    let Some(derived) = entries.rules.get(&call.entry) else {
+        return InterfaceState::Failed(no_rule_error(entries, call.entry.entry()));
     };
-    let name = &rule.name;
     let Some(dimension) = dimension else {
-        return UiNodeInterface::Failed(internal_error!(
-            "the rule '{name}' is placed outside a particle scene"
+        return InterfaceState::Failed(internal_error!(
+            "the rule '{}' is placed outside a particle scene",
+            derived.name
         ));
     };
-    let reflection = match rule.reflection.known() {
-        None => return UiNodeInterface::Pending,
-        Some(Err(error)) => return UiNodeInterface::Failed(error.clone()),
-        Some(Ok(reflection)) => reflection,
-    };
-    match reflection.reflected_in(dimension) {
-        Ok(_) => UiNodeInterface::Ready(reflection.interface().clone()),
-        Err(error) => UiNodeInterface::Failed(
-            error
-                .context(format!(
-                    "the rule '{name}' does not compile in a {} particle scene",
-                    dimension.label()
-                ))
-                .fix(format!(
-                    "make its code compile in {}, or place it in a particle scene of another dimension",
-                    dimension.label()
-                )),
-        ),
+    match &derived.rule {
+        Ok(rule) => rule.interface_in(dimension),
+        Err(error) => InterfaceState::Failed(error.clone()),
     }
 }
 
 /// Why a Rule UiNode placing the entry `entry` finds no rule there: its scene does not load - gone
 /// among it - or plays no simulation role.
 fn no_rule_error(entries: &DerivedEntries, entry: SceneId) -> Error {
-    let scene_loads = (entries.scenes.get(entry)).and_then(|scene| scene.interface().map(|_| ()));
-    if let Err(error) = scene_loads {
+    let scene_failure = match entries.scenes.get(entry) {
+        Ok(scene) => scene.interface().failure().cloned(),
+        Err(error) => Some(error),
+    };
+    if let Some(error) = scene_failure {
         return error;
     }
     let plays_no_role = match entries.name(entry) {

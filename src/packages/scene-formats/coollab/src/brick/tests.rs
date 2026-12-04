@@ -1,5 +1,6 @@
 use super::*;
-use crate::{EntryToPlace, RuleReflectionToPlace, UiNodeInterface, shipped_modules};
+use crate::{EntryToPlace, HeldRule, shipped_modules};
+use scene_format::InterfaceState;
 use compiler::ir::ValueFunctionType;
 use compiler::particles::{
     ConstraintOptions, Field, NeighborReach, ParticleShape, ReflectedRule, RoleOptions,
@@ -604,10 +605,11 @@ fn a_rule_is_placeable_as_a_scene_when_a_graph_wires_an_output() {
     let placed = |text: &str| {
         let parsed = BrickText::new(text.to_owned()).parse().unwrap();
         let (interface, rule) = parsed.interface_and_rule_with(&shipped_modules()).unwrap();
-        let (interface, rule) = (Arc::new(interface), rule.map(Arc::new));
+        let interface = Arc::new(interface);
+        let rule = rule.map(|rule| HeldRule::from(Arc::new(rule)));
         let to_place = EntryToPlace {
-            interface: UiNodeInterface::Ready(interface),
-            rule: rule.as_ref().map(|rule| RuleReflectionToPlace::Reflected(Ok(rule))),
+            interface: InterfaceState::Ready(&interface),
+            rule: rule.as_ref().map(Ok),
         };
         (to_place.is_rule(), to_place.can_be_placed_as_scene())
     };

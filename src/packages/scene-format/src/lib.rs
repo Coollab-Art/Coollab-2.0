@@ -18,9 +18,11 @@
 //! [`EntryMetadata`], which a project keeps (`288-Entry Metadata.md`).
 
 mod compilable;
+mod interface_state;
 mod metadata;
 
 pub use compilable::{Scene, SceneHashes, Scenes};
+pub use interface_state::InterfaceState;
 pub use metadata::{
     EntryDeclaration, EntryMetadata, SIDECAR_EXTENSION, declaration_of_file, entry_of_sidecar,
     read_sidecar_of, sidecar_path_of,

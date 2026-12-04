@@ -21,15 +21,18 @@ use compiler::particles::{ParticleRule, RuleDeclaration};
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
     GraphScene, HeldRule, ParsedBrick, ParticleRules, ParticleScene, ParticleScenes, RuleId,
-    UiNodeKind,
+    RuleReflection, UiNodeKind,
 };
 use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
 use runtime::TableId;
-use scene_format::{FileOnDisk, Scene, SceneHashes, Scenes};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use scene_format::{FileOnDisk, InterfaceState, Scene, SceneHashes, Scenes};
+use derivative::Derivative;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
-use utils::{Error, OptionExt, Result, internal_error, session_hash_with, user_error};
+use utils::{
+    Error, OptionExt, RecentCache, Result, internal_error, session_hash_with, user_error,
+};
 
 /// A hash of what an entry is derived from: its name, its source, and of
 /// each asset it reads what the derived entry reads - where its file is, its
@@ -71,7 +74,7 @@ fn derive_scene(
         let on_disk = on_disk.with_modules(resolver_of(modules, &dependencies.modules));
         let scene =
             Scene::from_source(id, name, SceneHashes::of_whole_source(source_hash), on_disk);
-        let default_functions = (scene.interface()?.inputs.iter())
+        let default_functions = (scene.interface().ready_or_error()?.inputs.iter())
             .filter_map(|input| {
                 let copy = dependencies
                     .default_functions
@@ -108,7 +111,8 @@ fn locate_on_disk(
 
 /// What is derived of a project's copies and tables: the `Scene` of each scene, and each particle
 /// rule declared, its reflection pending while a task reflects it again.
-#[derive(Clone, Default)]
+#[derive(Clone, Derivative)]
+#[derivative(Default)]
 pub struct DerivedEntries {
     pub scenes: Scenes,
     /// Each authored particle scene that loads, as `scenes` holds it too: what a particle scene
@@ -124,7 +128,9 @@ pub struct DerivedEntries {
     to_reflect: BTreeMap<RuleId, RuleToReflect>,
     /// The latest reflections, by what each is reflected from ([`DerivedRule::source_hash`]): a
     /// rule back to a version reflected recently - an undo, a redo - lands at once, with no task.
-    reflections: RecentReflections,
+    /// As many as the versions of the rules an undo or a redo of the last edits goes back to.
+    #[derivative(Default(value = "RecentCache::new(64)"))]
+    reflections: RecentCache<u64, Result<Arc<ParticleRule>>>,
 }
 
 /// A particle rule of the project: what a particle scene compiles, and the pins of the Rule
@@ -134,102 +140,34 @@ pub struct DerivedEntries {
 pub struct DerivedRule {
     pub name: String,
     /// What it declares, read at once - the conflicts of the particle scenes placing it are
-    /// settled from it, in the command changing it - or why it does not load.
-    pub declaration: Result<Arc<RuleDeclaration>>,
-    pub reflection: RuleReflection,
+    /// settled from it, in the command changing it - and its reflection; or why it does not load.
+    pub rule: Result<HeldRule>,
     /// The hash of what it is reflected from: a reflection of anything else is stale.
     source_hash: u64,
 }
 
 impl DerivedRule {
-    /// It, as the particle scenes placing it read it; why it does not load.
-    pub fn held(&self) -> Result<HeldRule> {
-        Ok(HeldRule {
-            declaration: self.declaration.clone()?,
-            reflection: self.reflection.known().cloned(),
-        })
+    /// The hash of what it is declared and reflected from: changing whenever it does.
+    pub fn source_hash(&self) -> u64 {
+        self.source_hash
     }
-}
 
-/// Where a rule's reflection stands.
-#[derive(Clone)]
-pub enum RuleReflection {
-    /// Being reflected on a task, its UiNodes and its particle scenes reading its last reflection
-    /// meanwhile - none for a rule never reflected yet - so its pins do not flicker while its file
-    /// is edited. A particle scene placing it compiles once it lands.
-    Pending {
-        last: Option<Result<Arc<ParticleRule>>>,
-    },
-    /// Reflected, or why it does not load.
-    Done(Result<Arc<ParticleRule>>),
-}
-
-impl RuleReflection {
+    /// Whether its reflection is pending, on a task.
     pub fn is_pending(&self) -> bool {
-        matches!(self, RuleReflection::Pending { .. })
-    }
-
-    /// The reflection its UiNodes read: its last one while pending; `None` for a rule never
-    /// reflected yet.
-    pub fn known(&self) -> Option<&Result<Arc<ParticleRule>>> {
-        match self {
-            RuleReflection::Pending { last } => last.as_ref(),
-            RuleReflection::Done(rule) => Some(rule),
-        }
-    }
-
-    fn into_known(self) -> Option<Result<Arc<ParticleRule>>> {
-        match self {
-            RuleReflection::Pending { last } => last,
-            RuleReflection::Done(rule) => Some(rule),
-        }
-    }
-}
-
-/// The reflections landed last, a bounded number, by what each is reflected from.
-#[derive(Clone, Default)]
-struct RecentReflections(VecDeque<(u64, Result<Arc<ParticleRule>>)>);
-
-/// How many reflections [`RecentReflections`] keeps: the versions of the rules an undo or a redo
-/// of the last edits goes back to.
-const RECENT_REFLECTIONS: usize = 64;
-
-impl RecentReflections {
-    fn get(&self, source_hash: u64) -> Option<&Result<Arc<ParticleRule>>> {
-        (self.0.iter())
-            .find(|(hash, _)| *hash == source_hash)
-            .map(|(_, reflection)| reflection)
-    }
-
-    /// Keeps `reflection`, of what `source_hash` hashes, forgetting the oldest beyond
-    /// [`RECENT_REFLECTIONS`].
-    fn insert(&mut self, source_hash: u64, reflection: Result<Arc<ParticleRule>>) {
-        self.0.retain(|(hash, _)| *hash != source_hash);
-        self.0.push_back((source_hash, reflection));
-        if self.0.len() > RECENT_REFLECTIONS {
-            self.0.pop_front();
-        }
+        (self.rule.as_ref()).is_ok_and(|rule| rule.reflection.is_pending())
     }
 }
 
 /// A rule whose reflection is wanted: what the task reflecting it takes.
-#[derive(Clone)]
+#[derive(Clone, Derivative)]
+#[derivative(Debug)]
 pub struct RuleToReflect {
     pub id: RuleId,
     name: String,
     /// [`DerivedRule::source_hash`].
     pub source_hash: u64,
+    #[derivative(Debug = "ignore")]
     declaration: Arc<RuleDeclaration>,
-}
-
-impl std::fmt::Debug for RuleToReflect {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("RuleToReflect")
-            .field("name", &self.name)
-            .field("id", &self.id)
-            .finish()
-    }
 }
 
 impl RuleToReflect {
@@ -270,7 +208,7 @@ impl Document {
                 continue;
             };
             let rule = (self.entries.rules.get(&RuleId::of_entry(id)))
-                .and_then(|rule| rule.declaration.as_deref().ok());
+                .and_then(|rule| Some(rule.rule.as_ref().ok()?.declaration.as_ref()));
             // A rule's scene interface, as a library entry's: a particle scene's tabs come from
             // what it declares.
             let spots = (self.entries.scenes.interface(id))
@@ -323,38 +261,6 @@ impl Document {
         Ok(())
     }
 
-    /// Whether compiling the authored scene `scene` waits for a rule to be reflected: one it
-    /// places is pending, directly or through the scenes it places.
-    pub fn waits_for_rules(&self, scene: SceneId) -> bool {
-        let is_pending = |rule: RuleId| {
-            (self.entries.rules.get(&rule)).is_some_and(|rule| rule.reflection.is_pending())
-        };
-        // Cheap exit: usually no rule is pending.
-        if !self.entries.rules.keys().any(|rule| is_pending(*rule)) {
-            return false;
-        }
-        self.places_rule(scene, is_pending)
-    }
-
-    /// Whether the authored scene `scene` places a rule `is_wanted` says, directly or through the
-    /// scenes it places.
-    pub fn places_rule(&self, scene: SceneId, is_wanted: impl Fn(RuleId) -> bool) -> bool {
-        let mut visited = BTreeSet::new();
-        let mut to_visit = vec![scene];
-        while let Some(scene) = to_visit.pop() {
-            if !visited.insert(scene) {
-                continue;
-            }
-            for (_, node) in self.scene_graph(scene).into_iter().flat_map(|graph| graph.nodes()) {
-                if node.payload.kind().rule().is_some_and(&is_wanted) {
-                    return true;
-                }
-                to_visit.extend(node.payload.scenes());
-            }
-        }
-        false
-    }
-
     /// Reflects every rule whose reflection is wanted on this thread, landing each as its task
     /// would: for a test of the document, which has no tasks.
     #[cfg(any(test, feature = "test-support"))]
@@ -384,11 +290,11 @@ impl DerivedEntries {
         })
     }
 
-    /// The rules `ids`, as a particle scene places them: a pending one with its last reflection,
-    /// which no compile reads (`Document::waits_for_rules`).
+    /// The rules `ids`, as a particle scene places them: a scene placing a pending one is pending
+    /// too ([`ParticleScene::interface_state`]).
     pub fn particle_rules(&self, ids: impl IntoIterator<Item = RuleId>) -> ParticleRules {
         (ids.into_iter())
-            .filter_map(|id| Some((id, self.rules.get(&id)?.held())))
+            .filter_map(|id| Some((id, self.rules.get(&id)?.rule.clone())))
             .collect()
     }
 
@@ -402,10 +308,13 @@ impl DerivedEntries {
         reflection: Result<Arc<ParticleRule>>,
     ) -> bool {
         self.reflections.insert(source_hash, reflection.clone());
-        let Some(rule) = self.rules.get_mut(&id) else {
+        let Some(derived) = self.rules.get_mut(&id) else {
             return false;
         };
-        if rule.source_hash != source_hash || !rule.reflection.is_pending() {
+        let Ok(rule) = &mut derived.rule else {
+            return false;
+        };
+        if derived.source_hash != source_hash || !rule.reflection.is_pending() {
             return false;
         }
         rule.reflection = RuleReflection::Done(reflection);
@@ -499,31 +408,36 @@ fn want_rule_reflected<Location>(
         | SceneCopySource::BuiltIn(_) => None,
     };
     derived.to_reflect.remove(&id);
-    let last = (derived.rules.remove(&id)).and_then(|rule| rule.reflection.into_known());
+    let last = (derived.rules.remove(&id))
+        .and_then(|derived| derived.rule.ok()?.reflection.latest().cloned());
     let Some(parsed) = parsed else {
         return;
     };
-    let declaration = (parsed.declare_rule(&modules()))
+    let rule = (parsed.declare_rule(&modules()))
         .map(Arc::new)
-        .map_err(|error| does_not_load(name, error));
-    let reflection = match (&declaration, derived.reflections.get(source_hash)) {
-        (Err(error), _) => RuleReflection::Done(Err(error.clone())),
-        (Ok(_), Some(reflection)) => RuleReflection::Done(reflection.clone()),
-        (Ok(declaration), None) => {
-            let to_reflect = RuleToReflect {
-                id,
-                name: name.to_owned(),
-                source_hash,
-                declaration: declaration.clone(),
+        .map_err(|error| does_not_load(name, error))
+        .map(|declaration| {
+            let reflection = match derived.reflections.get(&source_hash) {
+                Some(reflection) => RuleReflection::Done(reflection.clone()),
+                None => {
+                    let to_reflect = RuleToReflect {
+                        id,
+                        name: name.to_owned(),
+                        source_hash,
+                        declaration: declaration.clone(),
+                    };
+                    derived.to_reflect.insert(id, to_reflect);
+                    RuleReflection::Pending { last }
+                }
             };
-            derived.to_reflect.insert(id, to_reflect);
-            RuleReflection::Pending { last }
-        }
-    };
+            HeldRule {
+                declaration,
+                reflection,
+            }
+        });
     let derived_rule = DerivedRule {
         name: name.to_owned(),
-        declaration,
-        reflection,
+        rule,
         source_hash,
     };
     derived.rules.insert(id, derived_rule);
@@ -685,6 +599,7 @@ impl Document {
             if shaped.contains(&node_id) {
                 node.payload
                     .refresh_from_entries(entries, node_id, placed_in);
+                self.interfaces_read.insert(node_id);
                 refreshed = true;
             }
         }
@@ -757,7 +672,7 @@ impl Document {
                 for rule in &places {
                     // Reflected again with the scene of its entry, landing later.
                     let reflected = (self.entries.rules.get(rule))
-                        .map(|derived| (derived.source_hash, derived.reflection.is_pending()));
+                        .map(|derived| (derived.source_hash, derived.is_pending()));
                     (rule, reflected).hash(hasher);
                 }
             })
@@ -779,7 +694,9 @@ impl Document {
             compile: compile_hash,
         };
         let scenes = self.entries.scenes.subset(runs.iter().copied());
+        // A scene placing one pending is pending too: its interface waits for theirs.
         Ok(Some(match &entry.source {
+            EntrySource::Graph(_) if scenes.any_pending() => (Scene::pending(id, name, hashes), None),
             EntrySource::Graph(_) => {
                 let source = GraphScene::new(ui_graph, scenes);
                 (Scene::from_source(id, name, hashes, source), None)
@@ -790,7 +707,13 @@ impl Document {
                 let source = Arc::new(ParticleScene::new(
                     ui_graph, *settings, scenes, rules, packs,
                 ));
-                let scene = Scene::from_shared_source(id, name, hashes, source.clone());
+                // Still held while pending: the scenes packing it read its pack pins.
+                let scene = match source.interface_state() {
+                    InterfaceState::Pending => Scene::pending(id, name, hashes),
+                    InterfaceState::Ready(_) | InterfaceState::Failed(_) => {
+                        Scene::from_shared_source(id, name, hashes, source.clone())
+                    }
+                };
                 (scene, Some(source))
             }
             EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => {
@@ -914,7 +837,7 @@ mod tests {
         };
         Edit::AddCopy { id, scene }.apply(&mut document).unwrap();
         let scene = document.compilable_scenes().get(id).unwrap();
-        assert!(scene.interface().is_err());
+        assert!(scene.interface().failure().is_some());
         assert!(document.interface(id).is_none());
     }
 
@@ -945,7 +868,8 @@ mod tests {
         let first = edit_to(&mut document, SPRAY_SIZED);
         let second = edit_to(&mut document, SPRAY_POSITIONED);
         fn reflection(document: &Document, spray: SceneId) -> &RuleReflection {
-            &document.entries().rules[&RuleId::of_entry(spray)].reflection
+            let derived = &document.entries().rules[&RuleId::of_entry(spray)];
+            &derived.rule.as_ref().unwrap().reflection
         }
 
         let landed = document
@@ -1236,7 +1160,9 @@ mod tests {
                     .get(id)
                     .unwrap()
                     .interface()
-                    .unwrap_err();
+                    .failure()
+                    .unwrap()
+                    .clone();
                 assert_eq!(error.kind(), utils::ErrorKind::User);
                 assert!(document.interface(id).is_none());
             }

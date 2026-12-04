@@ -376,13 +376,12 @@ fn connect_rule_inputs(
     graph: &mut HirGraph,
     system: &mut HirParticleSystem,
 ) -> Result<Vec<Error>> {
-    let reflected = ((member.rule())
+    let (_, reflected) = (member.rule())
         .internal_context("connecting the inputs of a member placing no rule")?
-        .reflected
-        .as_ref())
-    .internal_context("connecting the inputs of a rule not reflected yet")?;
+        .reflected()?;
     let mut warnings = Vec::new();
     for (path, wire) in scene.wires_into(graph, member.index, None)? {
+        // The reflection's, not the declaration's: their types in the system's dimension.
         let input = (reflected.inputs().iter())
             .find(|input| input.contract.id == path.slot && path.member.is_root())
             .ok_or_else(|| {
@@ -417,7 +416,7 @@ fn place_renderer(
 ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
     let ui_node = scene.ui_node(index)?;
     let call = (ui_node.kind.as_placed_scene()).internal_context("a renderer places no scene")?;
-    let interface = scene.scenes.get(call.scene)?.interface()?;
+    let interface = scene.scenes.get(call.scene)?.interface().ready_or_error()?;
     let particles_id = &renderer_table_input(interface)
         .internal_context("a renderer draws no particles")?
         .contract

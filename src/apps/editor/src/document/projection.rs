@@ -7,7 +7,7 @@ use super::events::Touched;
 use super::store::{StoredGraph, StoredNode};
 use super::{
     AuthoredSceneSpec, Changes, DerivedEntries, Document, EntryInProject, EntrySource,
-    GraphSource, NodeId, SceneId, UiNode, UiNodeKind, own_value_input, store,
+    AuthoredUiNode, GraphSource, NodeId, SceneId, UiNode, UiNodeKind, own_value_input, store,
 };
 use coollab_formats::PlacedAs;
 #[cfg(test)]
@@ -168,6 +168,7 @@ impl Document {
             return Err(internal_error!("node {id} is in {scene}, not a graph"));
         };
         let change = graph.set_node(id, node, (entries, placed_in))?;
+        self.interfaces_read.insert(id);
         Ok(if previous == Some(scene) {
             change
         } else {
@@ -336,6 +337,7 @@ impl Document {
             scene.graph.remove_node(node);
             self.projected.remove(&node);
             self.scene_of.remove(&node);
+            self.interfaces_read.insert(node);
             changes.note_node(id, node);
         }
         for (node_id, raw) in stored.nodes {
@@ -347,6 +349,7 @@ impl Document {
             self.projected.insert(node_id, raw);
             self.scene_of.insert(node_id, id);
             scene.set_node(node_id, node, (&self.entries, spec))?;
+            self.interfaces_read.insert(node_id);
         }
         // Pins read from the project's scenes: a UiNode the document brought or
         // changed, and a UiNode whose scene, or a scene its role inputs place,
@@ -355,8 +358,9 @@ impl Document {
         for (node_id, node) in scene.graph.nodes_mut() {
             let scene_changed = (self.entries_shaping_pins_of(&node.payload).iter())
                 .any(|entry| changed_scenes.contains(entry));
-            if node.payload.interface().is_none() || scene_changed {
+            if scene_changed {
                 node.payload.refresh_from_entries(entries, node_id, spec);
+                self.interfaces_read.insert(node_id);
             }
         }
         if scene.stored_wires != stored.wires || scene.conversions != stored.conversions {
@@ -378,6 +382,7 @@ impl Document {
     }
 
     fn forget_node(&mut self, node: NodeId, scene: SceneId) {
+        self.interfaces_read.insert(node);
         self.projected.remove(&node);
         if self.scene_of.get(&node) == Some(&scene) {
             self.scene_of.remove(&node);
@@ -585,11 +590,14 @@ impl GraphSource {
                 change
             }
             None => {
-                let mut payload = UiNode::new(entries, node.kind, id, placed_in);
-                payload.pin_values = node.pin_values;
-                payload.split_pins = split_pins;
-                payload.enabled = node.enabled;
-                payload.filter = node.filter;
+                let authored = AuthoredUiNode {
+                    kind: node.kind,
+                    pin_values: node.pin_values,
+                    split_pins,
+                    enabled: node.enabled,
+                    filter: node.filter,
+                };
+                let payload = UiNode::new(entries, authored, id, placed_in);
                 self.graph
                     .add_node(id, payload, node.pos)
                     .map_err(|_| internal_error!("node {id} was projected twice"))?;

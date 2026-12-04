@@ -1,4 +1,4 @@
-use crate::{InlinedGraph, InlinedOutput, Linkage, Loaded, SceneFormat, SceneId};
+use crate::{InlinedGraph, InlinedOutput, InterfaceState, Linkage, Loaded, SceneFormat, SceneId};
 use compiler::hir_graph::{ErasedHirNode, HirGraph};
 use compiler::ir::HirCall;
 use compiler::ir::UpdateRate;
@@ -28,8 +28,8 @@ use utils::{Error, OptionExt, Result, session_hash, unsupported_error};
 pub struct Scene {
     id: SceneId,
     name: String,
-    /// An error when the scene does not load: shown on the UiNodes placing it.
-    interface: Result<Arc<Interface>>,
+    /// Failed when the scene does not load: shown on the UiNodes placing it.
+    interface: InterfaceState,
     /// What its interface loaded differently from what its source asked for
     /// (an ISF of an unsupported version read as V2).
     interface_warnings: Vec<Error>,
@@ -135,7 +135,7 @@ impl Scene {
         };
         // A default or an identity outside its input's domain is refused
         // here, whatever the format: the scene does not load.
-        let interface = interface.verify_values().map(|()| Arc::new(interface));
+        let interface = (interface.verify_values().map(|()| Arc::new(interface))).into();
         let linkage = match linkage {
             Linkage::Called(()) => Self::called(id, &name, hashes, source),
             Linkage::Inlined(graph) => Linkage::Inlined(graph),
@@ -193,14 +193,38 @@ impl Scene {
         source_hash: u64,
         error: Error,
     ) -> Self {
-        let name = name.into();
-        let compile_error = error.clone();
+        Self::not_loaded(
+            id,
+            name.into(),
+            SceneHashes::of_whole_source(source_hash),
+            InterfaceState::Failed(error),
+        )
+    }
+
+    /// A scene whose holder is still working out what it is derived from (a particle rule it
+    /// places, reflected on a task): no UiNode placing it knows its pins yet, and nothing compiles
+    /// it - its holder derives it again once that lands.
+    pub fn pending(id: SceneId, name: impl Into<String>, hashes: SceneHashes) -> Self {
+        Self::not_loaded(id, name.into(), hashes, InterfaceState::Pending)
+    }
+
+    /// A scene of no interface, failed or pending, whose compile fails as `interface` says.
+    fn not_loaded(
+        id: SceneId,
+        name: String,
+        hashes: SceneHashes,
+        interface: InterfaceState,
+    ) -> Self {
+        let compile_error = match interface.ready_or_error() {
+            Ok(_) => utils::internal_error!("the scene '{name}' has an interface, yet is not loaded"),
+            Err(error) => error,
+        };
         let scene_name = name.clone();
         let new_callee = move |bound: &BoundSlots| {
             let compile_error = compile_error.clone();
             Callee::new(
                 format!("the scene '{scene_name}'"),
-                Some(compile_key(id, source_hash, bound)),
+                Some(compile_key(id, hashes.compile, bound)),
                 move |_| {
                     let compile_error = compile_error.clone();
                     Box::pin(async move { Err(compile_error) })
@@ -210,9 +234,9 @@ impl Scene {
         Self {
             id,
             name,
-            interface: Err(error),
+            interface,
             interface_warnings: Vec::new(),
-            hashes: SceneHashes::of_whole_source(source_hash),
+            hashes,
             linkage: Linkage::Called(Callees {
                 compiled: Arc::default(),
                 new_callee: Arc::new(new_callee),
@@ -260,9 +284,9 @@ impl Scene {
         self.hashes.compile
     }
 
-    /// Its interface, or why it does not load.
-    pub fn interface(&self) -> Result<&Arc<Interface>> {
-        self.interface.as_ref().map_err(Error::clone)
+    /// Its interface, why it does not load, or that its holder is still working it out.
+    pub fn interface(&self) -> &InterfaceState {
+        &self.interface
     }
 
     /// Its compile for `bound`, which every UiNode placing it so shares.
@@ -307,7 +331,7 @@ impl Scene {
         bound: &BoundSlots,
         update_rate: UpdateRate,
     ) -> Result<(Linkage<HirCall>, Vec<Error>)> {
-        let interface = self.interface()?;
+        let interface = self.interface.ready_or_error()?;
         let placed = match &self.linkage {
             Linkage::Called(_) => Linkage::Called(HirCall::new(
                 label,
@@ -420,10 +444,15 @@ impl Scenes {
         self.scenes.get(&id).map(|scene| scene.name.as_str())
     }
 
-    /// The interface of the scene `id`; `None` when the project lacks it, or it
-    /// does not load.
+    /// The interface of the scene `id`; `None` when the project lacks it, it
+    /// does not load, or it is pending.
     pub fn interface(&self, id: SceneId) -> Option<&Arc<Interface>> {
-        self.scenes.get(&id)?.interface.as_ref().ok()
+        self.scenes.get(&id)?.interface.ready()
+    }
+
+    /// Whether one of its scenes is pending (`Scene::pending`): a scene placing it then is too.
+    pub fn any_pending(&self) -> bool {
+        (self.scenes.values()).any(|scene| scene.interface.is_pending())
     }
 }
 
@@ -620,7 +649,7 @@ mod tests {
             SceneHashes::of_whole_source(7),
             source.clone(),
         );
-        let interface = scene.interface().unwrap().clone();
+        let interface = scene.interface().ready().unwrap().clone();
         let mut graph = HirGraph::new();
         let tables = [
             numbers_table(&mut graph, &["x"]),
@@ -688,7 +717,7 @@ mod tests {
             ..Counted::default()
         };
         let scene = Scene::from_source(ID, "first rows", SceneHashes::of_whole_source(7), source);
-        let interface = scene.interface().unwrap().clone();
+        let interface = scene.interface().ready().unwrap().clone();
         let bound: Vec<BoundSlots> = (0..=KEPT_CALLEES)
             .map(|index| {
                 let column = Member {

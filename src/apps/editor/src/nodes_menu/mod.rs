@@ -15,7 +15,8 @@ use crate::command::commands::scene::NewScene;
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    AuthoredSceneSpec, Document, EntryInProject, PlacingRule, SceneId, UiNode, imagined_node,
+    AuthoredSceneSpec, AuthoredUiNode, Document, EntryInProject, PlacingRule, SceneId, UiNode,
+    imagined_node,
 };
 use crate::node_graph::{GraphContent, NodesMenuRequest, canvas_style};
 use crate::placeable::{self, DanglingWire, Fits, PlaceAt, WireToFit};
@@ -393,7 +394,7 @@ fn intrinsic_as_placed(
     let kind = intrinsic_ui_node_entry(id)?.kind.clone();
     Some(Arc::new(UiNode::new(
         document.entries(),
-        kind,
+        AuthoredUiNode::placing(kind),
         imagined_node(),
         placed_in?,
     )))
@@ -974,10 +975,9 @@ fn rule_of(
             Some((entry.rule()?.declaration.clone(), entry.version_hash()))
         }
         Placing::Scene(SceneToRun::Scene(id)) => {
-            let rule = document.entries().rules.get(&RuleId::of_entry(*id))?;
-            let rule = rule.declaration.as_ref().ok()?.clone();
-            // Changes with the document: worked out again only then.
-            Some((rule, egui::Id::new((id, document.revision())).value()))
+            let derived = document.entries().rules.get(&RuleId::of_entry(*id))?;
+            let rule = derived.rule.as_ref().ok()?;
+            Some((rule.declaration.clone(), derived.source_hash()))
         }
         Placing::Pack(_) | Placing::Intrinsic(_) => None,
     }

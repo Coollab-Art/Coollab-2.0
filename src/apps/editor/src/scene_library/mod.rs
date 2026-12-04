@@ -155,7 +155,7 @@ mod tests {
     };
     use compiler::pin::IntoOutputPin;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
-    use coollab_formats::{Audience, PlacedScene, UiNodeKind};
+    use coollab_formats::{Audience, PlacedScene, RuleReflection, UiNodeKind};
     use coollab_scenes::{CopySource, EntryLocation, LibraryEntry, SceneCopySource};
     use runtime::{NodeId, UiNodePath};
     use slots::LibraryEntryId;
@@ -403,10 +403,13 @@ void main() { gl_FragColor = vec4(1.0); }
             "no particle rules found under {}",
             scene_library.root(Package::Coollab).unwrap().display()
         );
-        let rule_of = |entry: &LibraryEntry| entry.rule().unwrap().clone();
+        let rule_of = |entry: &LibraryEntry| match &entry.rule().unwrap().reflection {
+            RuleReflection::Done(Ok(rule)) => rule.clone(),
+            other => panic!("a library's rule is reflected as it is read: {other:?}"),
+        };
         for entry in &rules {
             let name = entry.display_name();
-            let rule = entry.rule().unwrap();
+            let rule = rule_of(entry);
             let reflected = (rule.reflected_in(Dimension::Three))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let source = SystemSource {
@@ -495,7 +498,7 @@ void main() { gl_FragColor = vec4(1.0); }
         let instances: Vec<ParticleRuleInstance> = (rules.into_iter().zip(1..))
             .map(|(rule, counter)| {
                 let id = UiNodePath::of_ui_node(NodeId::new(0, counter));
-                ParticleRuleInstance::new(id, &rule, Dimension::Two)
+                ParticleRuleInstance::new(id, rule, Dimension::Two)
             })
             .collect::<utils::Result<_>>()?;
         let table = Table::new(
@@ -525,7 +528,7 @@ void main() { gl_FragColor = vec4(1.0); }
             system.population()?.connect(graph.add_node(parse))?;
         }
         for instance in &instances {
-            let inputs = instance.reflected.as_ref().unwrap().inputs();
+            let inputs = instance.reflected.inputs();
             for input in inputs.iter().filter(|input| !input.contract.compile_time) {
                 let value = match RuleInputKind::of(input) {
                     RuleInputKind::Value => {

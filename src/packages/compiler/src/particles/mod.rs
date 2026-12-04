@@ -45,7 +45,8 @@ pub use shape::{DtyParticleShape, ParticleShape};
 pub use slots::Dimension;
 pub use sprites::{DtySpriteShape, HirParticleSprites, SpriteShape};
 pub use system::{
-    ColumnOverride, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    ColumnOverride, DeclaredSources, HirParticleSystem, MinRateFrom, ParticlePopulation,
+    ParticleRuleInstance,
     ParticleSources, ParticleTableSpawner, highest_min_rate,
 };
 pub use system_plan::{

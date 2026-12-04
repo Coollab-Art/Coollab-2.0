@@ -40,7 +40,7 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
     UserCancel, Visibility, WhenUnwanted,
 };
-use utils::{Error, ImageSize, OptionExt, Result, UiThreadScope, internal_error, user_error};
+use utils::{Error, ImageSize, OptionExt, Result, internal_error, user_error};
 use web_time::Instant;
 
 /// The UiNode of `node_ids` an error or a warning points at, by the
@@ -194,15 +194,14 @@ impl EditorState {
     /// Start compiling what the user authored, superseding a compile still
     /// running. The preview keeps the simulation it has until the new one
     /// lands, so it goes on showing the last good frame meanwhile.
-    pub(super) fn start_compile(&mut self) {
+    pub(super) fn start_compile(&mut self, previewed: Previewed) {
         let particle_scene = self.shown_particle_scene();
         self.show_particle_hints(particle_scene);
         if let Some(scene) = particle_scene {
             return self.start_particle_scene_compile(scene);
         }
-        let previewed = self.node_graph.previewed_ui_node(&self.document);
-        let Some(previewed) =
-            previewed.filter(|previewed| !self.document.is_unwired_output(*previewed))
+        let Some(previewed) = (previewed.ui_node)
+            .filter(|previewed| !self.document.is_unwired_output(*previewed))
         else {
             // A scene with no Output UiNode, or nothing wired into it yet.
             return self.show_empty_preview();
@@ -322,14 +321,27 @@ impl EditorState {
             .replace_statuses(|key| matches!(key, StatusKey::ParticleHint(_)), statuses);
     }
 
-    /// Why each UiNode with no pins has none, as a status on it, once the document changed:
-    /// a UiNode whose interface is pending or ready again loses its own.
+    /// Why each UiNode whose interface was read again has no pins, as a status on it: one whose
+    /// interface is pending or ready again, or that is gone, loses its own.
     pub(super) fn show_interface_failures(&mut self) {
-        let revision = self.document.revision();
-        if self.interface_failures_shown_at == Some(revision) {
-            return;
+        for id in self.document.take_interfaces_read() {
+            let failure = (self.document.node(id))
+                .and_then(|node| node.payload.interface_state().failure());
+            match failure {
+                Some(error) => self.errors.set_status(
+                    StatusKey::Interface(id),
+                    error.clone(),
+                    Some(Location::node(id)),
+                ),
+                None => self.errors.clear_status(&StatusKey::Interface(id)),
+            }
         }
-        self.interface_failures_shown_at = Some(revision);
+    }
+
+    /// [`Self::show_interface_failures`] for every UiNode of the document, the statuses of
+    /// another's gone: for a document opened in place of another.
+    pub(super) fn show_every_interface_failure(&mut self) {
+        self.document.take_interfaces_read();
         let failures: Vec<_> = (self.document.nodes())
             .filter_map(|(id, node)| {
                 let error = node.payload.interface_state().failure()?.clone();
@@ -386,8 +398,17 @@ impl EditorState {
             // error's route - but an error lowering the root graph itself
             // points at no UiNode.
             TaskEnd::Failed(error) => {
-                let location = node_of(&error, &node_ids).map(Location::node);
-                self.errors.set_status(StatusKey::Compile, error, location);
+                let node = node_of(&error, &node_ids);
+                // Said once: a UiNode whose own pins fail says why in its `Interface` status, which
+                // a compile placing it only repeats.
+                let said_on_node = (node.and_then(|node| self.errors.status(&StatusKey::Interface(node))))
+                    .is_some_and(|status| error.grew_from(&status.error));
+                if said_on_node {
+                    self.errors.clear_status(&StatusKey::Compile);
+                } else {
+                    self.errors
+                        .set_status(StatusKey::Compile, error, node.map(Location::node));
+                }
             }
         }
     }
@@ -701,8 +722,6 @@ impl EditorState {
         changes: Vec<LibraryFileChange>,
         watch_failure: Option<Error>,
     ) {
-        // Run by a Main slice, on the UI thread - by a test, directly.
-        let _ui_thread = UiThreadScope::enter();
         self.errors
             .set_status_from(StatusKey::LibraryFolder, watch_failure.map_or(Ok(()), Err));
         if changes.is_empty() {
@@ -772,12 +791,14 @@ impl EditorState {
 
     /// Everything the compiled executable depends on. Moving a UiNode is not in
     /// it, so a drag does not recompile.
-    pub(super) fn compile_key(&self) -> CompileKey {
-        let previewed_ui_node = self.node_graph.previewed_ui_node(&self.document);
+    pub(super) fn compile_key(&self, previewed: Previewed) -> CompileKey {
+        let Previewed {
+            ui_node: previewed_ui_node,
+            scene,
+        } = previewed;
         // A scene not derived keys nothing: the compile it starts reports
         // why.
-        let scene_key = (self.previewed_scene(previewed_ui_node))
-            .and_then(|scene| self.document.compiled_scene_key(scene).ok());
+        let scene_key = scene.and_then(|scene| self.document.compiled_scene_key(scene).ok());
         CompileKey {
             scene_key,
             previewed_ui_node,
@@ -786,25 +807,36 @@ impl EditorState {
         }
     }
 
-    /// Whether the preview's compile waits for a rule its scene places, directly or not, to be
-    /// reflected: compiled against its last reflection, it would be stale on arrival.
-    pub(super) fn compile_waits_for_rules(&self) -> bool {
-        let previewed_ui_node = self.node_graph.previewed_ui_node(&self.document);
-        (self.previewed_scene(previewed_ui_node))
-            .is_some_and(|scene| self.document.waits_for_rules(scene))
+    /// Whether the preview's compile waits for the interface of the scene it compiles: pending
+    /// while a rule it places, directly or not, is reflected - compiled against its last
+    /// reflection, it would be stale on arrival.
+    pub(super) fn compile_waits(&self, previewed: Previewed) -> bool {
+        (previewed.scene).is_some_and(|scene| {
+            (self.document.compilable_scenes().get(scene))
+                .is_ok_and(|scene| scene.interface().is_pending())
+        })
     }
 
-    /// The scene the preview compiles: that of `previewed_ui_node`, else the particle scene
-    /// shown, whole.
-    pub(super) fn previewed_scene(&self, previewed_ui_node: Option<NodeId>) -> Option<SceneId> {
+    /// What the preview shows: the UiNode inspected, and the scene it compiles - that of the
+    /// UiNode, else the particle scene shown, whole.
+    pub(super) fn previewed(&self) -> Previewed {
+        let ui_node = self.node_graph.previewed_ui_node(&self.document);
         // A particle scene with no UiNode inspected is shown whole: its own
         // edits recompile it.
         let shown_particle_scene = (self.node_graph.shown_scene(&self.document)).filter(|scene| {
             (self.document.scene(*scene))
                 .is_some_and(|shown| shown.authored_kind() == Some(AuthoredSceneKind::Particles))
         });
-        (previewed_ui_node.and_then(|node| self.document.scene_of(node))).or(shown_particle_scene)
+        let scene = (ui_node.and_then(|node| self.document.scene_of(node))).or(shown_particle_scene);
+        Previewed { ui_node, scene }
     }
+}
+
+/// What the preview shows ([`EditorState::previewed`]), worked out once a frame.
+#[derive(Clone, Copy)]
+pub(super) struct Previewed {
+    pub ui_node: Option<NodeId>,
+    pub scene: Option<SceneId>,
 }
 
 impl GpuLane {

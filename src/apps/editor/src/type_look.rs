@@ -159,7 +159,7 @@ fn pin_dots(slot_type: &SlotType) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::{AuthoredSceneSpec, Document, UiNodeKind, imagined_node};
+    use crate::document::{AuthoredSceneSpec, AuthoredUiNode, Document, UiNodeKind, imagined_node};
     use coollab_formats::PlacedScene;
     use egui::ecolor;
     use runtime::SceneId;
@@ -273,7 +273,7 @@ mod tests {
         let kind = UiNodeKind::Scene(PlacedScene::new(SceneId::from_raw(1)));
         let node = UiNode::new(
             document.entries(),
-            kind,
+            AuthoredUiNode::placing(kind),
             imagined_node(),
             AuthoredSceneSpec::Graph,
         );

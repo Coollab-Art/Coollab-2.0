@@ -310,7 +310,7 @@ impl<'a> SceneLowering<'a> {
         let ui_node = self.ui_node(index)?;
         let placed_scene = (ui_node.kind.as_placed_scene()).internal_context("placing no scene")?;
         let scene = self.scenes.get(placed_scene.scene)?;
-        let interface = scene.interface()?;
+        let interface = scene.interface().ready_or_error()?;
         let mut wired = self.wires_into(graph, index, Some(interface))?;
         // Decided on what the user wired alone: a role input's default is only for what reads its
         // value, which a wire passing the Brick as a function does not.
@@ -413,7 +413,7 @@ impl<'a> SceneLowering<'a> {
         wired: &BTreeMap<SlotPath, Wire>,
         bound: &BoundTypes,
     ) -> Result<OutputPin<TypedAtConstruction>> {
-        let interface = scene.interface()?;
+        let interface = scene.interface().ready_or_error()?;
         let mut function =
             scene.place_as_function_of_role_inputs(&ui_node.instance_label, bound)?;
         // Its role inputs are its arguments: what is wired into them is their default, never read.
@@ -444,7 +444,7 @@ impl<'a> SceneLowering<'a> {
         wired: &BTreeMap<SlotPath, Wire>,
         placing: &mut Vec<SceneId>,
     ) -> Result<Vec<(SlotPath, Wire)>> {
-        let interface = scene.interface()?;
+        let interface = scene.interface().ready_or_error()?;
         let mut defaults = Vec::new();
         for slot in (interface.inputs.iter()).filter(|slot| places_a_function(slot)) {
             let id = &slot.contract.id;
@@ -517,7 +517,7 @@ impl<'a> SceneLowering<'a> {
         .into_iter()
         .collect();
         placing.pop();
-        let interface = scene.interface()?;
+        let interface = scene.interface().ready_or_error()?;
         let bound = BoundSlots {
             types: placement_of(interface, &wired, None)?.bound_types,
             functions: BTreeMap::new(),
@@ -611,7 +611,7 @@ fn picked_functions(
         };
         let picked_as = || format!("'{name}', picked for '{}'", slot.label());
         let scene = scenes.get(picked)?;
-        let picked_interface = scene.interface().with_context(picked_as)?;
+        let picked_interface = scene.interface().ready_or_error().with_context(picked_as)?;
         slot.constraint
             .fit(picked_interface, bound_types)
             .with_context(|| format!("{} does not fit it", picked_as()))

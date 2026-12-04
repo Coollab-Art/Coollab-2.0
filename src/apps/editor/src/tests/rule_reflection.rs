@@ -4,36 +4,25 @@
 //! why on its UiNode at once.
 
 use super::particles::{SPRAY, add_particle_scene, input_names, place_spray};
+use super::reload_rule_file;
 use crate::command::commands::graph::AddNode;
-use crate::command::commands::scene;
-use crate::document::test_support::{SPRAY_SIZED, entry_id, rule_entry};
-use crate::document::{NodeId, RuleReflection, UiNodeKind};
+use crate::command::commands::{Placing, SceneToRun, scene};
+use crate::document::test_support::{SPRAY_POSITIONED, SPRAY_SIZED, entry_id};
+use crate::document::{NodeId, UiNodeKind};
+use coollab_formats::RuleReflection;
 use crate::errors::StatusKey;
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
-use coollab_scenes::LibraryFileChange;
 use egui::Pos2;
 use utils::ErrorKind;
-
-/// The library file `name` edited to hold the rule `text`, as its watcher hands it on: the
-/// project's copies current with it take it at once (hot reload).
-pub(super) fn reload_rule_file(editor: &mut TestEditor, name: &str, text: &str) {
-    let (entry, warnings) = rule_entry(name, text);
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings,
-        }],
-        None,
-    );
-}
 
 /// The reflection of the rule the Rule UiNode `node` places.
 pub(super) fn reflection_of(editor: &TestEditor, node: NodeId) -> &RuleReflection {
     let UiNodeKind::Rule(call) = editor.document().node(node).unwrap().payload.kind() else {
         panic!("a Rule UiNode");
     };
-    &editor.document().entries().rules[&call.entry].reflection
+    let derived = &editor.document().entries().rules[&call.entry];
+    &derived.rule.as_ref().unwrap().reflection
 }
 
 /// The edit returns with the rule pending; the reflection lands once a task ran it.
@@ -131,4 +120,43 @@ fn a_rule_failing_in_2d_says_why_on_its_ui_node_without_a_compile() {
     assert_eq!(status.nodes(), [lifted]);
     assert_eq!(editor.take_error().unwrap().kind(), ErrorKind::User);
     assert_eq!(editor.compiles_ended(), compiles);
+}
+
+/// A rule edited again while pending is never read half-new - its new declaration beside its last
+/// reflection, which disagree on what it writes: the particle scene placing it, and the graph
+/// placing that scene, are pending until it lands, then take it whole, with no error.
+#[test]
+fn a_rule_edited_while_pending_is_never_read_half_new() {
+    let mut editor = TestEditor::new();
+    let graph = editor.shown_scene();
+    let particles = add_particle_scene(&mut editor);
+    let spray = place_spray(&mut editor, particles);
+    editor.run_command(scene::Show { scene: graph }).unwrap();
+    editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(particles)),
+        place_at: PlaceAt::Free {
+            scene: graph,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
+    });
+    editor.settle();
+
+    reload_rule_file(&mut editor, SPRAY, SPRAY_SIZED);
+    editor.step();
+    reload_rule_file(&mut editor, SPRAY, SPRAY_POSITIONED);
+    assert!(reflection_of(&editor, spray).is_pending());
+    for scene in [particles, graph] {
+        let derived = editor.document().compilable_scenes().get(scene).unwrap();
+        assert!(derived.interface().is_pending());
+    }
+    editor.step();
+
+    editor.settle();
+    assert!(!reflection_of(&editor, spray).is_pending());
+    for scene in [particles, graph] {
+        let derived = editor.document().compilable_scenes().get(scene).unwrap();
+        assert!(derived.interface().ready().is_some());
+    }
+    assert!(editor.take_error().is_none());
 }

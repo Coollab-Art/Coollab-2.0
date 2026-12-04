@@ -12,7 +12,7 @@ use coollab_formats::ui_graph::{
     overridden_columns, resolve_particle_conflicts,
 };
 use coollab_formats::{
-    HeldRule, ParticleRules, ParticleSceneSettings, RuleCall, RuleId, UiNodeKind,
+    HeldRule, ParticleRules, ParticleSceneSettings, RuleCall, RuleId, RuleReflection, UiNodeKind,
 };
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use std::collections::BTreeSet;
@@ -264,7 +264,7 @@ impl Document {
         ));
         let imagined = HeldRule {
             declaration: rule.clone(),
-            reflection: None,
+            reflection: RuleReflection::Pending { last: None },
         };
         parts.rules.insert(IMAGINED_RULE, Ok(imagined));
         let turned_off = parts.resolve(self, &BTreeSet::from([imagined_node()]));

@@ -3,7 +3,7 @@
 //! when the rule changed again meanwhile.
 
 use super::EditorState;
-use crate::document::{ReflectionLanded, RuleToReflect};
+use crate::document::{ReflectionLanded, RuleToReflect, SceneId};
 use compiler::particles::ParticleRule;
 use coollab_formats::RuleId;
 use std::sync::Arc;
@@ -31,7 +31,8 @@ impl Task for ReflectRule {
     }
 
     /// Awaited when the preview's compile waits for it, Visible when the scene shown places its
-    /// rule, Background otherwise: picked when it starts (`EditorState::reflect_wanted_rules`),
+    /// rule, directly or not, Background otherwise: picked when it starts
+    /// (`EditorState::reflect_wanted_rules`),
     /// and kept, as no handle re-declares its family - it lasts a fraction of a second.
     fn family(&self) -> Family {
         self.family
@@ -98,9 +99,9 @@ impl EditorState {
 
     /// The family of the task reflecting the rule `rule` ([`ReflectRule::family`]).
     fn reflection_family(&self, rule: RuleId) -> Family {
-        let places_it = |scene| self.document.places_rule(scene, |placed| placed == rule);
-        let previewed_ui_node = self.node_graph.previewed_ui_node(&self.document);
-        if self.previewed_scene(previewed_ui_node).is_some_and(places_it) {
+        let placing = self.document.scenes_placing(rule.entry());
+        let places_it = |scene: SceneId| placing.contains(&scene);
+        if self.previewed().scene.is_some_and(places_it) {
             Family::Awaited
         } else if (self.node_graph.shown_scene(&self.document)).is_some_and(places_it) {
             Family::Visible

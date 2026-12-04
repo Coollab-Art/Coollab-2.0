@@ -3,7 +3,7 @@
 
 use egui_winit::accesskit_winit;
 use std::sync::Arc;
-use utils::{ImageSize, Result, ResultExt, internal_error};
+use utils::{ImageSize, Result, ResultExt, UiThreadScope, internal_error};
 use winit::window::Window;
 
 use crate::command::commands;
@@ -44,6 +44,10 @@ pub struct EditorWindow {
     /// A screen reader or another assistive technology is reading the UI, so
     /// egui describes it every frame.
     assistive_technology_attached: bool,
+    /// The thread running the window is the UI thread for the window's life, once the editor is
+    /// made - its frames, its events, the Main and Gpu slices polled in them: slow work there fails
+    /// a debug build (`utils::debug_assert_off_ui_thread`).
+    _ui_thread: UiThreadScope,
 }
 
 impl EditorWindow {
@@ -118,6 +122,7 @@ impl EditorWindow {
             egui_winit_state,
             viewport_info: egui::ViewportInfo::default(),
             assistive_technology_attached: false,
+            _ui_thread: UiThreadScope::enter(),
         })
     }
 

@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 use tasks::{Family, TaskEnd};
 use tempfile::TempDir;
 use utils::lock;
-use utils::{Error, Result, user_error};
+use utils::{Error, Result, UiThreadScope, user_error};
 
 /// Debug options are process-wide (`185-Debug Options.md`), so two editors
 /// running at once would switch each other's. One test editor at a time.
@@ -102,6 +102,8 @@ impl TestEditor {
             .build_ui_state(
                 |ui, editor: &mut Option<EditorState>| {
                     if let Some(editor) = editor {
+                        // The test thread stands for the window's, while a frame runs.
+                        let _ui_thread = UiThreadScope::enter();
                         // A test stands for a user watching its every frame.
                         editor.before_frame(WindowPresence::Frontmost);
                         editor.ui(ui);
@@ -472,6 +474,17 @@ impl TestEditor {
             CommandCompletion::Done(CommandOutput::Node(id)) => id,
             other => panic!("expected a node, got {other:?}"),
         }
+    }
+
+    /// [`EditorState::apply_library_reload`], on the UI thread as the Main slice running it is:
+    /// the test thread stands for the window's for the call.
+    pub fn apply_library_reload(
+        &mut self,
+        changes: Vec<coollab_scenes::LibraryFileChange>,
+        watch_failure: Option<Error>,
+    ) {
+        let _ui_thread = UiThreadScope::enter();
+        (**self).apply_library_reload(changes, watch_failure);
     }
 
     /// The oldest error the editor surfaced that no test took yet. Taking

@@ -817,7 +817,7 @@ mod tests {
             SceneHashes::of_whole_source(0),
             source,
         );
-        let interface = scene.interface().unwrap().clone();
+        let interface = scene.interface().ready().unwrap().clone();
         let mut graph = HirGraph::new();
         let table = {
             let table_type = Table::new(

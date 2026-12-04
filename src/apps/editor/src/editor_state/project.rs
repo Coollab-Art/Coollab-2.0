@@ -112,7 +112,7 @@ impl EditorState {
         self.drop_simulation();
         self.brought_in_assets.clear();
         self.bring_ins_looked_for_at = None;
-        self.interface_failures_shown_at = None;
+        self.show_every_interface_failure();
         self.project_watch = None;
         self.watch_looked_for_at = None;
         self.origins = Origins::default();

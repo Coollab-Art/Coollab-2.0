@@ -7,7 +7,7 @@
 //! test needing it adds to the library.
 
 use super::library_copies::render;
-use super::{undo, wires};
+use super::{reload_entry, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::{AddNode, Connect, Delete, PickScene, scenes_fitting_input};
 use crate::command::commands::history::Batch;
@@ -16,7 +16,6 @@ use crate::document::test_support::{brick_entry, entry_id, input};
 use crate::document::{NodeId, WirePlug, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
-use coollab_scenes::LibraryFileChange;
 use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
@@ -304,13 +303,7 @@ fn main(p: vec2f) -> f32 {
 #[test]
 fn a_brick_is_typed_and_offered_as_its_role_defaults_place_it() {
     let mut editor = TestEditor::new();
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Upsert {
-            entry: Box::new(brick_entry("Bricks/Ring.clbbrick", RING_BRICK)),
-            warnings: Vec::new(),
-        }],
-        None,
-    );
+    reload_entry(&mut editor, (brick_entry("Bricks/Ring.clbbrick", RING_BRICK), Vec::new()));
     let outline = add(&mut editor, "Outline", 0.0);
     let payload = &editor.document().node(outline).unwrap().payload;
     let output = payload.output_pin(output_id("main")).unwrap().slot_type;

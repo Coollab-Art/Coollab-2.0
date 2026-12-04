@@ -3,7 +3,8 @@
 //! shows a change (`guidelines/profiling.md`).
 
 use super::particles::{SPRAY, add_particle_scene, place_spray};
-use super::rule_reflection::{reflection_of, reload_rule_file};
+use super::reload_rule_file;
+use super::rule_reflection::reflection_of;
 use super::{node_pos, place, preview, reload_entries, reload_library_file};
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph;

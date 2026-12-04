@@ -44,7 +44,9 @@ mod wires;
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{AddNode, Connect};
 use crate::command::commands::preview::ShowNode;
-use crate::document::test_support::{entry_id, image_output, input, isf_entry, location};
+use crate::document::test_support::{
+    entry_id, image_output, input, isf_entry, location, rule_entry,
+};
 use crate::document::{NodeId, SceneId};
 use crate::placeable::{PlaceAt, WireToFit};
 use crate::test_harness::TestEditor;
@@ -55,6 +57,7 @@ use egui_kittest::kittest::Queryable;
 use egui_noodle::{Wire, testing};
 use scene_format::{EntryDeclaration, EntryMetadata};
 use std::collections::BTreeSet;
+use utils::Error;
 
 /// Places a UiNode of the test library, top-left corner at `pos` in graph
 /// space, and previews it: the tests' scenes have no Output UiNode.
@@ -108,10 +111,9 @@ fn redo(editor: &mut TestEditor) {
         .unwrap();
 }
 
-/// `content` loaded as the library file `name`, as the watcher hands an edit on: the project's
+/// `entry` read anew, with its warnings, as the watcher hands an edit of its file on: the project's
 /// copies of its version just before take it at once (hot reload).
-fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
-    let (entry, warnings) = isf_entry(name, content);
+fn reload_entry(editor: &mut TestEditor, (entry, warnings): (LibraryEntry, Vec<Error>)) {
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
             entry: Box::new(entry),
@@ -119,6 +121,16 @@ fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
         }],
         None,
     );
+}
+
+/// The ISF `content` loaded as the library file `name`, hot reloaded ([`reload_entry`]).
+fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
+    reload_entry(editor, isf_entry(name, content));
+}
+
+/// The library file `name` edited to hold the rule `text`, hot reloaded ([`reload_entry`]).
+fn reload_rule_file(editor: &mut TestEditor, name: &str, text: &str) {
+    reload_entry(editor, rule_entry(name, text));
 }
 
 /// `content` loaded as the library file `name` by the library's first scan finishing after the

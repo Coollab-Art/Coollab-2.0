@@ -428,7 +428,7 @@ pub(crate) fn interface_of<'a>(
     scenes: &'a Scenes,
 ) -> Result<Cow<'a, Interface>> {
     match kind.scene() {
-        Some(scene) => Ok(Cow::Borrowed(scenes.get(scene)?.interface()?.as_ref())),
+        Some(scene) => Ok(Cow::Borrowed(scenes.get(scene)?.interface().ready_or_error()?.as_ref())),
         None => Ok(Cow::Owned(kind.own_interface().internal_context(
             "a node placing no scene has pins of its own",
         )??)),
