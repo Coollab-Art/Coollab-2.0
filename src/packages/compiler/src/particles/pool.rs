@@ -22,11 +22,12 @@ use super::kernels::{
     spawner_births, stored_roles, update_kernels,
 };
 use super::shape::{shape_member, shape_member_contract};
-use super::system::{
-    AttributeBuffers, PoolTableSpawner, RuleArguments, add_update, attribute_buffer, buffer_state,
+use super::step::{
+    AttributeBuffers, RuleArguments, add_update, attribute_buffer, buffer_state,
     connect_random_seeds, rule_argument, seconds, takes_field,
 };
 use super::system_plan::sorted;
+use super::system_sources::PoolTableSpawner;
 use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, SpawnSource, Storage,
     SystemSource, constant_count,

@@ -11,6 +11,7 @@ mod bindings;
 mod derived;
 mod drawn;
 mod filter;
+mod fixed_population;
 mod generated;
 mod grid;
 mod kernels;
@@ -19,8 +20,10 @@ mod reflect;
 mod roles;
 mod shape;
 mod sprites;
+mod step;
 mod system;
 mod system_plan;
+mod system_sources;
 mod taint;
 #[cfg(test)]
 mod tests;
@@ -43,15 +46,16 @@ pub use roles::{
 pub use shape::{DtyParticleShape, ParticleShape};
 pub use slots::Dimension;
 pub use sprites::{DtySpriteShape, HirParticleSprites, SpriteShape};
-pub use system::{
-    ColumnOverride, DeclaredSources, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, ParticleSources, ParticleTableSpawner, highest_min_rate,
-};
+pub use system::{ColumnOverride, HirParticleSystem};
 pub use system_plan::{
     Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, DeclaredInstance,
     DeclaredSystem, GridKind, GridPlan, Mode, ParticleSystemPlan, PerGrid, Population,
     RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner, Writer, find_conflicts,
     plan_particle_system,
+};
+pub use system_sources::{
+    DeclaredSources, MinRateFrom, ParticlePopulation, ParticleRuleInstance, ParticleSources,
+    ParticleTableSpawner, highest_min_rate,
 };
 
 use crate::hir_graph::HirGraph;

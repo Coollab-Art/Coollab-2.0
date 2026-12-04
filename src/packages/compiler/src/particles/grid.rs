@@ -16,7 +16,7 @@ use super::bindings::{Access, Bindings, declare_elements};
 use super::kernels::{
     ALIVE, BoundInput, Kernel, parameters_wgsl, role_binding, run_time_inputs, uniform_input,
 };
-use super::system::{RuleArguments, rule_argument};
+use super::step::{RuleArguments, rule_argument};
 use super::system_plan::sorted;
 use super::{
     AttributeKey, Derived, Dimension, GridPlan, NeighborReach, RuleInstance, SystemSource,
