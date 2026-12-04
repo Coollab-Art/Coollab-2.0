@@ -41,7 +41,7 @@ impl EnumValue {
 
     /// A label with no int - the deliberate choice for a rust-native enum
     /// (label-canonical) or a bare `Value` with no option list at hand. To select
-    /// a label *against* a known dropdown (resolving its int), use [`from_label`].
+    /// a label *against* a known dropdown (resolving its int), use [`from_label`](Self::from_label).
     pub fn label_only(label: impl Into<String>) -> Self {
         Self {
             as_int: None,

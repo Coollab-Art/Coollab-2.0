@@ -241,7 +241,7 @@ impl ValueType {
     }
 
     /// `self` is `other`, or reaches it through the direct subtype relations
-    /// ([`supertypes`]).
+    /// (`supertypes`).
     pub fn is_subtype_of(&self, other: &ValueType) -> bool {
         self == other
             || supertypes(*self)

@@ -134,7 +134,7 @@ impl EditingSpec {
     }
 
     /// How fast a drag goes: the declared speed, else the display range
-    /// crossed in [`CM_TO_CROSS_A_RANGE`] cm when it has both ends (on a
+    /// crossed in `CM_TO_CROSS_A_RANGE` cm when it has both ends (on a
     /// logarithmic scale, both of one sign and non-zero), else one suiting a
     /// value of `value_type`. Never from the step.
     // A step snaps to whole multiples or caps the precision: neither says how

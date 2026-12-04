@@ -29,7 +29,7 @@ pub struct InputSlotContract {
     /// accept what they list; the others take what arrives. A leaf input
     /// is generic only as "any colour", declared `Radiance` and bound to
     /// the colour ValueType wired into it: a blur of a `Color` gives one, of
-    /// `Radiance` `Radiance`. See [`BoundTypes`].
+    /// `Radiance` `Radiance`. See [`BoundTypes`](crate::BoundTypes).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub generic: bool,
     #[serde(default, skip_serializing_if = "Feeding::takes_a_wire")]
