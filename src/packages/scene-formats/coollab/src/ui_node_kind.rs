@@ -198,9 +198,10 @@ impl EntryToPlace<'_> {
     /// a particle scene's, for a rule ([`Self::is_placed_as_rule_in`]); `None` for a scene, bound
     /// to what is wired into it.
     pub fn placed_in_dimension(&self, target: PlacementTarget) -> Result<Option<Dimension>> {
-        Ok(match self.is_placed_as_rule_in(target.kind)? {
-            true => target.dimension,
-            false => None,
+        Ok(if self.is_placed_as_rule_in(target.kind)? {
+            target.dimension
+        } else {
+            None
         })
     }
 

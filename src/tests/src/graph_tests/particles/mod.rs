@@ -15,11 +15,11 @@ use std::sync::Arc;
 /// `counter` in a 2D system, driving every role and filtering nothing.
 pub(crate) fn rule_instance(counter: u64, text: &str) -> crate::Result<ParticleRuleInstance> {
     let rule = ParticleRule::new(read_rule_source(text, &shipped_modules())?)?;
-    Ok(ParticleRuleInstance::new(
+    ParticleRuleInstance::new(
         UiNodePath::of_ui_node(NodeId::new(0, counter)),
         Arc::new(rule),
         Dimension::Two,
-    )?)
+    )
 }
 
 /// A Table of type `table` with no row: each column an empty buffer of the encoding a particle

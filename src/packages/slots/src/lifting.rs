@@ -248,7 +248,8 @@ impl PassedAsFunction {
     ) -> std::result::Result<Option<&SlotType>, Refusal> {
         // A reader following the dimension takes the function of either dimension: the wire
         // binds it to that of the function.
-        let reads: Vec<&LeafType> = (reader.leaves().into_iter())
+        let reads: Vec<&LeafType> = reader
+            .leaves()
             .filter(|leaf| leaf.carrier == Carrier::Code)
             .map(|leaf| &leaf.slot_type)
             .filter(|reads| matches!(reads.form(), Form::Function { .. }))
