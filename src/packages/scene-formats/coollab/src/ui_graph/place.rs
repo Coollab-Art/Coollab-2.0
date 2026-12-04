@@ -272,7 +272,6 @@ impl<'a> SceneLowering<'a> {
         let target = Target {
             pin_type: DataType::Slot(output.slot_type.clone()).into(),
             contract: interface.input_contract_at(&path),
-            shown_range: interface.input_shown_range_at(&path),
             accepts,
         };
         let (mut producer, warning) = converted_producer(graph, wire, &target, &path)?;

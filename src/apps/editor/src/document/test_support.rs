@@ -381,6 +381,24 @@ fn main(p: vec2f) -> f32 {
 ```
 "#;
 
+/// Concentric rings, as many as its `count`, which is never negative: an input declaring a
+/// domain.
+pub const RINGS_BRICK: &str = r#"
+```json5
+{
+    inputs: [{id: "count", type: "Integer", default: 3, domain: {min: {Inclusive: 0}, max: "Unbounded"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    let spacing = 1.0 / f32(count() + 1);
+    return abs(fract(length(p) / spacing) - 0.5) * spacing;
+}
+```
+"#;
+
 /// A constant number, computed by code: a value to wire into a Sine's `x`.
 pub const HALF_BRICK: &str = r#"
 ```json5
@@ -453,6 +471,7 @@ pub fn library() -> SceneLibrary {
         ("Bricks/Sine.clbbrick", SINE_BRICK),
         ("Bricks/Plot.clbbrick", PLOT_BRICK),
         ("Bricks/Half.clbbrick", HALF_BRICK),
+        ("Bricks/Rings.clbbrick", RINGS_BRICK),
     ] {
         library.add_or_replace_entry(brick_entry(path, text));
     }

@@ -21,8 +21,11 @@ use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use runtime::Data;
 use slots::LibraryEntryId;
-use slots::prelude::{NumberValue, TimePointValue, Value};
-use slots::{EditingSpec, SlotId, SlotType, ValueType};
+use slots::prelude::{NumberValue, PercentageValue, TimePointValue, Value};
+use slots::{
+    Conversion, EditingSpec, PercentageToNumber, SlotId, SlotType, ValueRange, ValueType,
+    WireReading,
+};
 
 /// Where the library lists the built-in scene `id`.
 fn built_in(id: &str) -> LibraryEntryId {
@@ -386,6 +389,76 @@ fn editing_a_soft_range_does_not_recompile() {
         .editing_spec
         .clone();
     assert_eq!(placed_input, EditingSpec::of_soft_range(0.0, 10.0));
+}
+
+/// A percentage wired into a number is remapped onto the range the input shows when connected,
+/// copied onto the wire: another range set on the input later leaves the wire, and what the
+/// preview shows, as they were.
+#[test]
+fn a_percentage_is_remapped_onto_the_range_the_input_showed_when_connected() {
+    let mut editor = TestEditor::new();
+    let parent = editor.shown_scene();
+    let doubling = doubling_scene(&mut editor);
+    let input = editor
+        .document()
+        .scene_graph(doubling)
+        .unwrap()
+        .nodes()
+        .find(|(_, node)| matches!(node.payload.kind(), UiNodeKind::Input(_)))
+        .map(|(id, _)| id)
+        .unwrap();
+    let show_range = |editor: &mut TestEditor, min, max| {
+        editor
+            .run_command(SetEditingSpec {
+                node: input,
+                editing_spec: EditingSpec::of_soft_range(min, max),
+            })
+            .unwrap();
+    };
+    show_range(&mut editor, 2.0, 10.0);
+    editor.run_command(scene::Show { scene: parent }).unwrap();
+    let placed = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(doubling)),
+        place_at: PlaceAt::Free {
+            scene: parent,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
+    });
+    let level = add_intrinsic(&mut editor, parent, "value.percentage", Pos2::new(0.0, 200.0));
+    editor
+        .run_command(SetPinValue {
+            node: level,
+            pin: SlotId::new(VALUE_INPUT).unwrap(),
+            value: Some(Value::Percentage(PercentageValue(0.5))),
+        })
+        .unwrap();
+    wire_from_own(&mut editor, level, placed, "number");
+    editor
+        .run_command(preview::ShowNode { node: Some(placed) })
+        .unwrap();
+    let into_number = InPin {
+        node: placed,
+        input: input_id("number"),
+    };
+    let onto_two_to_ten = Some(Conversion {
+        wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::Remap(
+            ValueRange::new(2.0, 10.0),
+        ))),
+        ..Conversion::default()
+    });
+    assert_eq!(
+        editor.document().wire_conversion(into_number).copied(),
+        onto_two_to_ten
+    );
+    assert_eq!(previewed_number(&mut editor), 12.0, "6, doubled");
+
+    show_range(&mut editor, 0.0, 1.0);
+    assert_eq!(
+        editor.document().wire_conversion(into_number).copied(),
+        onto_two_to_ten
+    );
+    assert_eq!(previewed_number(&mut editor), 12.0);
 }
 
 /// Placing a graph scene copies the default of its Input onto the UiNode

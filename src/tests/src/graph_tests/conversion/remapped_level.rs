@@ -9,17 +9,24 @@ use compiler::ir::*;
 use compiler::pin::IntoOutputPin;
 use runtime::operations::prelude::*;
 use slots::prelude::*;
-use slots::{PercentageToNumber, ResolvedConversion, ValueRange, WireReading};
+use slots::{Plug, PlugEnd, PlugTo, SlotType, ValueRange, ValueType, plug};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
 
     let level = graph.add_node(HirConstant::new(PercentageValue(0.25)));
     let remapped = {
+        let (percentage, number) = (
+            SlotType::single(ValueType::Percentage),
+            SlotType::single(ValueType::Number),
+        );
+        let Plug::Allowed(offer) = plug(PlugEnd::new(&percentage), PlugTo::new(&number)) else {
+            panic!("a Percentage plugs into a number");
+        };
+        let onto = (offer.choice_on_plugging(Some(ValueRange::new(0.2, 1.))))
+            .expect("a Percentage read as a number is remapped onto a range with both ends");
         let mut remapped = HirConvertTo::<DtyNumber>::new_from(DataType::PERCENTAGE);
-        remapped.conversion = ResolvedConversion::of_reading(WireReading::PercentageToNumber(
-            PercentageToNumber::Remap(ValueRange::new(0.2, 1.)),
-        ));
+        remapped.conversion = offer.resolved(&onto)?;
         remapped.input.connect(level)?;
         graph.add_node(remapped)
     };

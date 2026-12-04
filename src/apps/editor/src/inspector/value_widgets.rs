@@ -1,4 +1,4 @@
-use crate::number_widget::{NumberWidget, gesture_ended};
+use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use egui::{Response, RichText, Ui};
 use slots::prelude::*;
 use slots::{ColorSpace, DragSpeed, InputSlot, SoftRange, ValueRange, ValueType};
@@ -81,7 +81,7 @@ fn component_widgets<T: egui::emath::Numeric>(
                 .identity(identity.get(index).copied())
                 .step(spec.step)
                 .precision(spec.precision)
-                .in_percent(value_type.percentage_range().is_some())
+                .shown(Shown::of(value_type))
                 .width(width);
             let response = ui.add(widget);
             all = Some(match all {
@@ -226,30 +226,25 @@ fn enum_dropdown(
     picked
 }
 
-/// A number widget per end of `range`, `in_percent` for a range of percentages.
-pub(super) fn range_drags(
-    ui: &mut Ui,
-    range: &mut ValueRange,
-    in_percent: bool,
-    released: &mut bool,
-) {
+/// A number widget per end of `range`, its ends shown as `shown` says.
+pub(super) fn range_drags(ui: &mut Ui, range: &mut ValueRange, shown: Shown, released: &mut bool) {
     let speed = DragSpeed::across(*range);
     for end in [&mut range.min.0, &mut range.max.0] {
-        let widget = NumberWidget::new(end).speed(speed).in_percent(in_percent);
+        let widget = NumberWidget::new(end).speed(speed).shown(shown);
         let response = ui.add(widget.width(72.0));
         *released |= gesture_ended(&response);
     }
 }
 
-/// A number widget per end of `range`, dragged at `speed`, `in_percent` for a
-/// percentage's, each with a toggle making it infinite; an end made finite
+/// A number widget per end of `range`, dragged at `speed` and shown as `shown` says, each with
+/// a toggle making it infinite; an end made finite
 /// starts at `value_now`. Setting one end past the other takes the other along
 /// ([`SoftRange::set_min`]), so the range is never empty.
 pub(super) fn soft_range_ends(
     ui: &mut Ui,
     range: &mut SoftRange,
     speed: DragSpeed,
-    in_percent: bool,
+    shown: Shown,
     value_now: f64,
     released: &mut bool,
 ) {
@@ -266,9 +261,7 @@ pub(super) fn soft_range_ends(
             continue;
         }
         if let Some(mut end) = end {
-            let widget = NumberWidget::new(&mut end)
-                .speed(speed)
-                .in_percent(in_percent);
+            let widget = NumberWidget::new(&mut end).speed(speed).shown(shown);
             let response = ui.add(widget.width(72.0));
             if response.changed() {
                 set(range, Some(end));

@@ -57,9 +57,17 @@ impl OpConvert {
             None => value.clone(),
         };
         let value_conversion = self.conversion.value;
-        let converted = match &value_conversion.value_type_step {
+        let stepped = match &value_conversion.value_type_step {
             Some(step) => converted_by_step(&without_alpha, step, to_value_type)?,
             None => without_alpha,
+        };
+        let converted = match value_conversion.remap {
+            Some(remap) => (stepped.scalar())
+                .and_then(|number| value_of_type(to_value_type, remap.applied(number)))
+                .with_internal_context(|| {
+                    format!("remapping a {:?} value", stepped.value_type())
+                })?,
+            None => stepped,
         };
         let fitted = match value_conversion.domain_fit {
             Some(domain_fit) => converted.fitted(domain_fit).with_internal_context(|| {
@@ -220,18 +228,15 @@ fn read_as(
                 Value::Integer(IntegerValue(rounded(number, *rounding) as i64))
             })
         }
-        WireReading::PercentageToNumber(reading) => match value {
-            Value::Percentage(_) | Value::SignedPercentage(_) => {
-                let remap = reading.remap_from(value.value_type())?;
-                value.scalar().and_then(|percentage| {
-                    value_of_type(
-                        to_value_type,
-                        remap.map_or(percentage, |remap| remap.applied(percentage)),
-                    )
-                })
+        // The same number, its remap the conversion's own (`ResolvedValueConversion::remap`).
+        WireReading::PercentageToNumber(_) | WireReading::PercentageToPercentage(_) => {
+            match value {
+                Value::Percentage(_) | Value::SignedPercentage(_) => value
+                    .scalar()
+                    .and_then(|percentage| value_of_type(to_value_type, percentage)),
+                _ => None,
             }
-            _ => None,
-        },
+        }
         WireReading::RadianceToColor(reading) => {
             let Value::Radiance(light) = widened_to(value, ValueType::Radiance)? else {
                 return Err(internal_error!(
@@ -541,8 +546,8 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 mod tests {
     use super::*;
     use slots::{
-        Backdrop, Domain, DomainFit, PercentageToNumber, ResolvedDomainFit,
-        ResolvedValueConversion, Tempo, TruthThreshold, ValueRange,
+        Affine, Backdrop, Domain, DomainFit, PercentageToNumber, PercentageToPercentage,
+        ResolvedDomainFit, ResolvedValueConversion, Tempo, TruthThreshold, ValueRange,
     };
     use strum::IntoEnumIterator;
 
@@ -556,6 +561,7 @@ mod tests {
                 alpha: None,
                 value: ResolvedValueConversion {
                     value_type_step,
+                    remap: None,
                     domain_fit: None,
                 },
             },
@@ -826,37 +832,33 @@ mod tests {
         );
     }
 
-    /// A percentage of a range remaps its own range onto the wire's: [0, 1] for a Percentage,
-    /// [-1, 1] for a SignedPercentage.
+    /// A percentage read as a number, or as the other percentage, is remapped after its reading,
+    /// into a value of the target's ValueType.
     #[test]
-    fn a_percentage_remaps_onto_its_wire_s_range() {
-        let remap = reading_op(
+    fn a_percentage_is_remapped_once_read() {
+        let mut onto_two_to_five = reading_op(
             DataType::NUMBER,
             WireReading::PercentageToNumber(PercentageToNumber::Remap(ValueRange::new(2., 5.))),
         );
-        assert_eq!(
-            remap
-                .converted(&Value::Percentage(PercentageValue(0.)))
-                .unwrap(),
-            Value::Number(NumberValue(2.))
+        onto_two_to_five.conversion.value.remap = Some(Affine::new(3., 2.));
+        for (percentage, number) in [(0., 2.), (1., 5.)] {
+            assert_eq!(
+                onto_two_to_five
+                    .converted(&Value::Percentage(PercentageValue(percentage)))
+                    .unwrap(),
+                Value::Number(NumberValue(number))
+            );
+        }
+        let mut into_percentage = reading_op(
+            DataType::PERCENTAGE,
+            WireReading::PercentageToPercentage(PercentageToPercentage::Remap),
         );
+        into_percentage.conversion.value.remap = Some(Affine::new(0.5, 0.5));
         assert_eq!(
-            remap
-                .converted(&Value::Percentage(PercentageValue(1.)))
-                .unwrap(),
-            Value::Number(NumberValue(5.))
-        );
-        assert_eq!(
-            remap
-                .converted(&Value::SignedPercentage(SignedPercentageValue(-1.)))
-                .unwrap(),
-            Value::Number(NumberValue(2.))
-        );
-        assert_eq!(
-            remap
+            into_percentage
                 .converted(&Value::SignedPercentage(SignedPercentageValue(0.)))
                 .unwrap(),
-            Value::Number(NumberValue(3.5))
+            Value::Percentage(PercentageValue(0.5))
         );
     }
 

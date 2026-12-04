@@ -208,11 +208,21 @@ impl TexelValueConversion {
     /// What an image encoded as `from` is converted by, per pixel. Errs on a
     /// ValueType step no image is converted by.
     pub fn new(value_conversion: &ResolvedValueConversion, from: &Encoding) -> Result<Self> {
+        let stepped = match &value_conversion.value_type_step {
+            Some(step) => pixel_value_type_step(step, from)?,
+            None => None,
+        };
+        // A remap follows a reading that leaves each pixel as it is, so it takes the step's place.
+        let value_type_step = match (stepped, value_conversion.remap) {
+            (Some(_), Some(_)) => {
+                return Err(internal_error!(
+                    "an image's pixels remapped after a ValueType step converting them"
+                ));
+            }
+            (stepped, remap) => stepped.or(remap.map(PixelValueTypeStep::Remap)),
+        };
         Ok(Self {
-            value_type_step: match &value_conversion.value_type_step {
-                Some(step) => pixel_value_type_step(step, from)?,
-                None => None,
-            },
+            value_type_step,
             domain_fit: value_conversion.domain_fit,
         })
     }
@@ -300,9 +310,8 @@ fn pixel_value_type_step(
         }
         ValueTypeStep::Reading(reading) => match reading {
             WireReading::NumberToInteger(rounding) => Some(PixelValueTypeStep::Round(*rounding)),
-            WireReading::PercentageToNumber(reading) => {
-                reading.remap_from(from.value_type())?.map(PixelValueTypeStep::Remap)
-            }
+            // The same number, its remap the conversion's own (`ResolvedValueConversion::remap`).
+            WireReading::PercentageToNumber(_) | WireReading::PercentageToPercentage(_) => None,
             WireReading::RadianceToColor(_) => {
                 return Err(internal_error!(
                     "`Radiance` shown as a `Color` by an image's value conversion, not its `ColorLosses`"
@@ -1146,6 +1155,7 @@ mod tests {
             value_type_step: Some(ValueTypeStep::Reading(WireReading::RadianceToColor(
                 RadianceToColor::Tonemap,
             ))),
+            remap: None,
             domain_fit: None,
         };
         let radiance = light(RadianceUnit::Relative, AlphaEncoding::Straight);

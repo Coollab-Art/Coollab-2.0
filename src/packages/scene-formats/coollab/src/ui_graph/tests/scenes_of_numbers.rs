@@ -12,7 +12,7 @@ use slots::prelude::{IntegerValue, NumberValue, PathValue};
 use slots::{
     Accepts, BundleContract, DomainFit, EditingSpec, Encoding, FloatWidth, InputSlot,
     InputSlotContract, IntWidth, Interface, LeafType, OutputSlot, OutputSlotContract,
-    PercentageToNumber, PercentageWidth, Produces, ResolvedDomainFit, SlotId, ValueRange,
+    PercentageFit, PercentageToNumber, PercentageWidth, Produces, ResolvedDomainFit, SlotId, ValueRange,
     ValueType, ValueTypeStep, WireReading,
 };
 use tasks::TaskContext;
@@ -383,7 +383,14 @@ type CallsByLabel = BTreeMap<String, (OpIndex, OpCall)>;
 /// `graph` compiled: its entry function, and each call in it, by
 /// the label of the UiNode placing it.
 fn calls(previewed: &Previewed) -> Result<(Arc<DataFunction>, CallsByLabel)> {
-    let executable = compile_against(previewed, &number_scenes())?;
+    calls_against(previewed, &number_scenes())
+}
+
+fn calls_against(
+    previewed: &Previewed,
+    scenes: &Scenes,
+) -> Result<(Arc<DataFunction>, CallsByLabel)> {
+    let executable = compile_against(previewed, scenes)?;
     let function = executable.entry_function().clone();
     let calls = function
         .code
@@ -641,7 +648,11 @@ fn a_wire_from_an_output_member_reads_that_member_alone() {
 
 /// The conversion op feeding the argument of the call `label`.
 fn conversion_into(previewed: &Previewed, label: &str) -> OpConvert {
-    let (function, calls) = calls(previewed).unwrap();
+    conversion_into_against(previewed, label, &number_scenes())
+}
+
+fn conversion_into_against(previewed: &Previewed, label: &str, scenes: &Scenes) -> OpConvert {
+    let (function, calls) = calls_against(previewed, scenes).unwrap();
     let Operand::Op { op, .. } = arguments(&calls[label].1)[0] else {
         panic!("the argument is an op's output");
     };
@@ -701,7 +712,7 @@ fn a_wire_s_choice_is_the_conversion_inserted() {
     );
     assert_eq!(as_is.conversion.value.domain_fit, None);
     let wrap = Conversion {
-        domain_fit: Some(DomainFit::Wrap),
+        percentage_fit: Some(PercentageFit::Wrap),
         ..Conversion::default()
     };
     let wrapped = conversion_into(&number_into_level(Some(wrap)), "takes level");
@@ -730,39 +741,45 @@ fn a_stale_choice_falls_back_to_the_default_with_a_warning() {
     );
 }
 
-/// A percentage of a range wired into a number is remapped onto the range the input's control
-/// shows by default; into an input showing none, it is kept as is.
+/// A percentage of a range wired into a number is remapped onto the range stored on its wire,
+/// which connecting it copied there, never onto the range the input's control shows: kept as is
+/// where the wire stores nothing.
 #[test]
-fn a_percentage_into_a_number_is_remapped_onto_the_input_s_range() {
-    let level_into = |consumer, label| Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
-                ui_node(TAKES_LEVEL_ID, "takes level"),
-                ui_node(consumer, label),
-            ],
-            connections: vec![connection(0, "out", 1, "x")],
-        },
-        shown: UiNodeIndex(1),
-    };
-    let read_as = |consumer, label| {
-        conversion_into(&level_into(consumer, label), label)
+fn a_percentage_into_a_number_is_remapped_onto_the_range_its_wire_stores() {
+    let level_into_ranged_number = |conversion| {
+        let mut wire = connection(0, "out", 1, "x");
+        wire.conversion = conversion;
+        let previewed = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![
+                    ui_node(TAKES_LEVEL_ID, "takes level"),
+                    ui_node(TAKES_RANGED_NUMBER_ID, "takes ranged number"),
+                ],
+                connections: vec![wire],
+            },
+            shown: UiNodeIndex(1),
+        };
+        conversion_into(&previewed, "takes ranged number")
             .conversion
             .value
-            .value_type_step
     };
+    let as_is = level_into_ranged_number(None);
     assert_eq!(
-        read_as(TAKES_RANGED_NUMBER_ID, "takes ranged number"),
-        Some(ValueTypeStep::Reading(WireReading::PercentageToNumber(
-            PercentageToNumber::Remap(ValueRange::new(2.0, 10.0))
-        )))
-    );
-    assert_eq!(
-        read_as(TAKES_NUMBER_ID, "takes number"),
+        as_is.value_type_step,
         Some(ValueTypeStep::Reading(WireReading::PercentageToNumber(
             PercentageToNumber::AsIs
         )))
     );
+    assert_eq!(as_is.remap, None, "the input's soft range is not followed");
+    let onto_one_to_three = Conversion {
+        wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::Remap(
+            ValueRange::new(1.0, 3.0),
+        ))),
+        ..Conversion::default()
+    };
+    let remapped = level_into_ranged_number(Some(onto_one_to_three));
+    assert_eq!(remapped.remap.unwrap().applied(0.5), 2.0);
 }
 
 /// An image into a number is no conversion but an operation: refused,
@@ -1078,6 +1095,39 @@ mod graph_scenes {
 
         let relabelled = edited(&|_, input| input.label = "renamed".to_owned());
         assert_ne!(relabelled.compile_hash(), graph.compile_hash());
+    }
+
+    /// The soft range an Input UiNode shows is presentation only, which no compile hash covers:
+    /// a caller wiring a percentage into it converts it the same whatever that range.
+    #[test]
+    fn an_input_s_soft_range_leaves_its_callers_conversion_unchanged() {
+        let child_showing = |min, max| {
+            let mut graph = child_graph();
+            let UiNodeKind::Input(input) = &mut graph.nodes[0].kind else {
+                panic!("the first UiNode of the child graph is its Input");
+            };
+            input.editing_spec = EditingSpec::of_soft_range(min, max);
+            graph
+        };
+        let parent = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![
+                    ui_node(TAKES_LEVEL_ID, "takes level"),
+                    ui_node(CHILD_ID, "child"),
+                ],
+                connections: vec![connection(0, "out", 1, "x")],
+            },
+            shown: UiNodeIndex(1),
+        };
+        let conversion_with = |child| {
+            let scenes = with_scene(number_scenes(), CHILD_ID, child);
+            conversion_into_against(&parent, "child", &scenes).conversion
+        };
+        assert_eq!(
+            conversion_with(child_showing(2.0, 10.0)),
+            conversion_with(child_showing(0.0, 1.0))
+        );
     }
 
     /// Its inputs and outputs, each sorted by label, keep their ids

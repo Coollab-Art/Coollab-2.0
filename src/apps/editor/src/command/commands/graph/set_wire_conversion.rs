@@ -12,7 +12,7 @@ use slots::Conversion;
 use utils::{OptionExt, Result};
 
 /// Choose how a wire converts what it carries into what its input takes:
-/// how a number is rounded into an integer, the range a 0-1 value is
+/// how a number is rounded into an integer, the range a percentage is
 /// remapped onto, how `Radiance` is shown as a `Color`, how alpha is
 /// removed... Each part offered for the wire's two types, as
 /// `graph.connect` would convert it by default. Consecutive choices on the

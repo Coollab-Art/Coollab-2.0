@@ -2,7 +2,7 @@ use super::value_widgets::soft_range_ends;
 use crate::command::commands::{graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::document::{NodeId, UiNode, own_value_input};
-use crate::number_widget::{NumberWidget, gesture_ended};
+use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use egui::{RichText, Ui};
 use slots::{Domain, DragSpeed, EditingSpec, InputSlot, Scale, Step};
 use utils::FloatBits;
@@ -26,7 +26,7 @@ pub(super) fn editing_spec_editor(
         return;
     };
     let domain = (node.scene_input(own_value_input())).and_then(InputSlot::domain);
-    let in_percent = value.value_type().percentage_range().is_some();
+    let shown = Shown::of(value.value_type());
     let mut released = false;
     let mut edited = spec.clone();
     egui::Grid::new(("inspector_editing_spec", id))
@@ -46,7 +46,7 @@ pub(super) fn editing_spec_editor(
                     ui,
                     &mut edited.soft_range,
                     speed,
-                    in_percent,
+                    shown,
                     value_now,
                     &mut released,
                 );
@@ -58,7 +58,7 @@ pub(super) fn editing_spec_editor(
             ui.end_row();
 
             ui.label("Step");
-            ui.horizontal(|ui| step_row(ui, &mut edited.step, in_percent, &mut released));
+            ui.horizontal(|ui| step_row(ui, &mut edited.step, shown, &mut released));
             ui.end_row();
 
             ui.label("Decimals");
@@ -127,9 +127,8 @@ fn drag_speed_row(ui: &mut Ui, scale: &mut Scale, decided: DragSpeed, released: 
     }
 }
 
-/// Whether a drag snaps to a grid, and the grid's size and origin, `in_percent` for a
-/// percentage's.
-fn step_row(ui: &mut Ui, step: &mut Option<Step>, in_percent: bool, released: &mut bool) {
+/// Whether a drag snaps to a grid, and the grid's size and origin, shown as the value is.
+fn step_row(ui: &mut Ui, step: &mut Option<Step>, shown: Shown, released: &mut bool) {
     let mut stepped = step.is_some();
     if ui.checkbox(&mut stepped, "").changed() {
         *step = stepped.then(|| Step::new(1.0, 0.0)).and_then(Result::ok);
@@ -143,14 +142,12 @@ fn step_row(ui: &mut Ui, step: &mut Option<Step>, in_percent: bool, released: &m
         NumberWidget::new(&mut size)
             .speed(DragSpeed::DEFAULT_LOGARITHMIC)
             .domain(Some(Domain::POSITIVE))
-            .in_percent(in_percent)
+            .shown(shown)
             .width(72.0),
     );
     ui.label("from");
     let origin_response = ui.add(
-        NumberWidget::new(&mut origin)
-            .in_percent(in_percent)
-            .width(72.0),
+        NumberWidget::new(&mut origin).shown(shown).width(72.0),
     );
     if let Ok(changed) = Step::new(size, origin) {
         *current = changed;

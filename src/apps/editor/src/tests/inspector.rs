@@ -5,6 +5,7 @@
 use super::place;
 use crate::command::commands::graph::{AddNode, SetEditingSpec, SetPinValue};
 use crate::command::commands::{Placing, canvas, preview};
+use crate::document::test_support::entry_id;
 use crate::document::{NodeId, input_id};
 use crate::number_widget::POINTS_PER_CM;
 use crate::placeable::PlaceAt;
@@ -13,7 +14,9 @@ use coollab_formats::VALUE_INPUT;
 use egui::accesskit::{Action, ActionData, ActionRequest, Role};
 use egui::{Pos2, Vec2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
-use slots::prelude::{ColorValue, EnumValue, NumberValue, PercentageValue, Value, Vector3Value};
+use slots::prelude::{
+    ColorValue, EnumValue, IntegerValue, NumberValue, PercentageValue, Value, Vector3Value,
+};
 use slots::{EditingSpec, SlotId};
 
 /// A Value UiNode of the type `id` names in the nodes menu (`value.color`),
@@ -327,10 +330,47 @@ fn the_cursor_comes_back_when_the_dragged_number_goes_away() {
     assert!(released.contains(&egui::ViewportCommand::CursorVisible(true)));
 }
 
+/// A value outside the input's domain is brought into it, from the widget or from
+/// `graph.set_pin_value`, whose answer says so: the Rings' count is never negative.
+#[test]
+fn a_value_past_the_domain_is_brought_into_it() {
+    let mut editor = TestEditor::new();
+    let scene = editor.shown_scene();
+    let rings = editor.node(AddNode {
+        placing: entry_id("Bricks/Rings.clbbrick").into(),
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
+    });
+    editor
+        .run_command(preview::ShowNode { node: Some(rings) })
+        .unwrap();
+    editor.settle();
+    set_spin_button(&mut editor, 0, -3.0);
+    assert_eq!(
+        set_on(&editor, rings, "count"),
+        Some(Value::Integer(IntegerValue(0)))
+    );
+
+    let answer = editor.run_command_json(SetPinValue {
+        node: rings,
+        pin: SlotId::new("count").unwrap(),
+        value: Some(Value::Integer(IntegerValue(-2))),
+    });
+    assert_eq!(
+        set_on(&editor, rings, "count"),
+        Some(Value::Integer(IntegerValue(0)))
+    );
+    assert_eq!(
+        answer["set"],
+        serde_json::to_value(Value::Integer(IntegerValue(0))).unwrap()
+    );
+}
+
 /// A percentage of a range is not bounded - 3 is 300% of its range - so a value past its range
 /// is kept as it is, from the widget or from `graph.set_pin_value`.
-// TODO(Slots) a test of a value brought into an input's domain, from the widget and the
-// command, once a Value UiNode's type has a domain (no intrinsic one's has since step 4b2).
 #[test]
 fn a_percentage_past_its_range_is_kept_as_it_is() {
     let mut editor = TestEditor::new();

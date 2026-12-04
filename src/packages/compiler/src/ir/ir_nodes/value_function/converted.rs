@@ -13,7 +13,7 @@ use runtime::gpu::texel_conversion::{
 };
 use slots::{
     AlphaEncoding, ColorLosses, ColorToNumber, Encoding, InputKind, ResolvedConversion,
-    ResolvedDomainFit, Rounding, SlotId, ValueTypeStep, WireReading,
+    Rounding, SlotId, ValueTypeStep, WireReading,
 };
 use utils::{Result, internal_error, unsupported_error};
 
@@ -54,9 +54,20 @@ impl HirValueFunction {
             to_type,
             "computed",
         )?;
-        let fitted = domain_fit_wgsl_of(conversion.value.domain_fit, to_type, "stepped")?;
+        let remapped = match conversion.value.remap {
+            Some(remap) => scalar_wgsl(to_type, "remapping", "stepped", |value| {
+                affine_wgsl(remap, value)
+            })?,
+            None => "stepped".to_owned(),
+        };
+        let fitted = match conversion.value.domain_fit {
+            Some(fit) => scalar_wgsl(to_type, "fitting into a domain", "remapped", |value| {
+                domain_fit_wgsl(fit, value)
+            })?,
+            None => "remapped".to_owned(),
+        };
         let wgsl = format!(
-            "fn main({}) -> {} {{ let computed = {CONVERTED_INPUT}({}); let stepped = {stepped}; return {fitted}; }}",
+            "fn main({}) -> {} {{ let computed = {CONVERTED_INPUT}({}); let stepped = {stepped}; let remapped = {remapped}; return {fitted}; }}",
             arguments.join(", "),
             to_type.wgsl(),
             ids.join(", ")
@@ -109,14 +120,9 @@ fn value_type_step_wgsl(
         }
     };
     match reading {
-        WireReading::PercentageToNumber(reading) => {
-            match reading.remap_from(from_encoding.value_type())? {
-                None => the_same_number(),
-                Some(remap) => Ok(format!(
-                    "{to}({})",
-                    affine_wgsl(remap, &format!("f32({value})"))?
-                )),
-            }
+        // Its remap is the conversion's own (`ResolvedValueConversion::remap`).
+        WireReading::PercentageToNumber(_) | WireReading::PercentageToPercentage(_) => {
+            the_same_number()
         }
         WireReading::NumberToInteger(rounding) => {
             let rounded = match rounding {
@@ -155,23 +161,19 @@ fn value_type_step_wgsl(
     }
 }
 
-/// `value`, of the shader type `ty`, brought into its domain as `fit` says.
-fn domain_fit_wgsl_of(
-    fit: Option<ResolvedDomainFit>,
+/// `value`, of the shader type `ty`, a single number, as `apply` computes it from its `f32`.
+/// An unsupported error on a vector, `doing` saying what was being done to it.
+fn scalar_wgsl(
     ty: ShaderType,
+    doing: &str,
     value: &str,
+    apply: impl FnOnce(&str) -> Result<String>,
 ) -> Result<String> {
-    let Some(fit) = fit else {
-        return Ok(value.to_owned());
-    };
     let ty_wgsl = ty.wgsl();
     if ty.component_count() != 1 {
         return Err(unsupported_error!(
-            "fitting a `{ty_wgsl}` a function computes into a domain"
+            "{doing} a `{ty_wgsl}` a function computes"
         ));
     }
-    Ok(format!(
-        "{ty_wgsl}({})",
-        domain_fit_wgsl(fit, &format!("f32({value})"))?
-    ))
+    Ok(format!("{ty_wgsl}({})", apply(&format!("f32({value})"))?))
 }

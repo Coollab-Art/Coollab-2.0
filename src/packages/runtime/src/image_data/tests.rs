@@ -618,6 +618,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::NUMBER,
             ResolvedValueConversion {
                 value_type_step: None,
+                remap: None,
                 domain_fit: domain_fit(DomainFit::Clamp, middle, ValueType::Number),
             },
         ),
@@ -627,6 +628,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::NUMBER,
             ResolvedValueConversion {
                 value_type_step: None,
+                remap: None,
                 domain_fit: domain_fit(DomainFit::Clamp, half_open, ValueType::Number),
             },
         ),
@@ -636,6 +638,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::NUMBER,
             ResolvedValueConversion {
                 value_type_step: None,
+                remap: None,
                 domain_fit: domain_fit(DomainFit::Wrap, half_open, ValueType::Number),
             },
         ),
@@ -645,6 +648,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::NUMBER,
             ResolvedValueConversion {
                 value_type_step: None,
+                remap: None,
                 domain_fit: domain_fit(DomainFit::Wrap, half_open, ValueType::Number),
             },
         ),
@@ -654,6 +658,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::NUMBER,
             ResolvedValueConversion {
                 value_type_step: None,
+                remap: None,
                 domain_fit: domain_fit(
                     DomainFit::Remap(ValueRange::new(0., 2.)),
                     half_open,
@@ -667,6 +672,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::INTEGER,
             ResolvedValueConversion {
                 value_type_step: None,
+                remap: None,
                 domain_fit: domain_fit(
                     DomainFit::Wrap,
                     Domain::inclusive(0., 1.).unwrap(),
@@ -680,6 +686,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::INTEGER,
             ResolvedValueConversion {
                 value_type_step: reading(WireReading::NumberToInteger(Rounding::Floor)),
+                remap: None,
                 domain_fit: None,
             },
         ),
@@ -689,6 +696,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::INTEGER,
             ResolvedValueConversion {
                 value_type_step: reading(WireReading::NumberToInteger(Rounding::Ceil)),
+                remap: None,
                 domain_fit: None,
             },
         ),
@@ -700,6 +708,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
                 value_type_step: reading(WireReading::PercentageToNumber(
                     PercentageToNumber::Remap(ValueRange::new(0.2, 0.8)),
                 )),
+                remap: Some(ValueRange::new(0.0, 1.0).onto(0.2, 0.8)),
                 domain_fit: None,
             },
         ),
@@ -709,6 +718,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::NUMBER,
             ResolvedValueConversion {
                 value_type_step: reading(WireReading::ColorToNumber(ColorToNumber::Luminance)),
+                remap: None,
                 domain_fit: None,
             },
         ),
@@ -718,6 +728,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::NUMBER,
             ResolvedValueConversion {
                 value_type_step: reading(WireReading::ColorToNumber(ColorToNumber::Average)),
+                remap: None,
                 domain_fit: None,
             },
         ),
@@ -727,6 +738,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::COLOR,
             ResolvedValueConversion {
                 value_type_step: reading(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
+                remap: None,
                 domain_fit: None,
             },
         ),
@@ -736,6 +748,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::COLOR,
             ResolvedValueConversion {
                 value_type_step: reading(WireReading::RadianceToColor(RadianceToColor::Clamp)),
+                remap: None,
                 domain_fit: None,
             },
         ),
@@ -745,6 +758,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::NUMBER,
             ResolvedValueConversion {
                 value_type_step: reading(WireReading::ColorToNumber(ColorToNumber::Luminance)),
+                remap: None,
                 domain_fit: None,
             },
         ),
@@ -778,6 +792,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             );
             let subtype = ResolvedValueConversion {
                 value_type_step: Some(ValueTypeStep::Subtype),
+                remap: None,
                 domain_fit: None,
             };
             (image, value, to, subtype)
@@ -790,6 +805,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             let image = float_pixel([encoded.r, encoded.g, encoded.b, 1.], ColorValue::ENCODING);
             let subtype = ResolvedValueConversion {
                 value_type_step: Some(ValueTypeStep::Subtype),
+                remap: None,
                 domain_fit: None,
             };
             (image, Value::Color(encoded), DataType::RADIANCE, subtype)

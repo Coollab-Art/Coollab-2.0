@@ -8,7 +8,7 @@ use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::{
     Carrier, Conversion, Dimension, InputSlot, InputSlotContract, Interface, Offer,
     OutputSlotContract, PassedAsFunction, PlugEnd, PlugInto, QuickFix, SlotId, SlotPath, SlotType,
-    UnplugSourceInput, refusal_error,
+    UnplugSourceInput, ValueRange, refusal_error,
 };
 use std::collections::BTreeSet;
 use utils::{Error, Result, user_error};
@@ -142,6 +142,24 @@ impl Document {
     /// part is at its default.
     pub fn wire_conversion(&self, to: InPin<NodeId>) -> Option<&Conversion> {
         self.graph_source_of(to.node)?.conversion(to)
+    }
+
+    /// The span the control of the input `to` shows, when it has both ends: what a percentage
+    /// wired into it is remapped onto, copied onto the wire when connected. `None` for a member of
+    /// a split pin, which no control edits on its own.
+    pub fn input_shown_range(&self, to: InPin<NodeId>) -> Option<ValueRange> {
+        (self.node(to.node)?.payload.scene_input(to.input)?)
+            .display_range()
+            .both_ends()
+    }
+
+    /// What `wire` stores once connected, the range the input shows now copied onto it
+    /// ([`Offer::choice_on_plugging`]); `None` where it stores nothing.
+    pub fn conversion_on_plugging(&self, wire: Wire<NodeId>) -> Option<Conversion> {
+        let WirePlug::Allowed(offer) = self.compute_plug(wire.from, wire.to) else {
+            return None;
+        };
+        offer.choice_on_plugging(self.input_shown_range(wire.to))
     }
 
     /// Whether the document holds a wire into `to`, shown or not.

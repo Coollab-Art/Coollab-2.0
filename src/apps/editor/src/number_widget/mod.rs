@@ -36,7 +36,7 @@ pub struct NumberWidget<'a, T: Numeric> {
     step: Option<Step>,
     precision: Option<u8>,
     suffix: &'a str,
-    in_percent: bool,
+    shown: Shown,
     width_in_points: Option<f32>,
 }
 
@@ -61,7 +61,7 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
             step: None,
             precision: None,
             suffix: "",
-            in_percent: false,
+            shown: Shown::AsIs,
             width_in_points: None,
         }
     }
@@ -98,10 +98,10 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
         Self { suffix, ..self }
     }
 
-    /// Shown and typed in percent - 0.9 as 90%, the precision counting the decimals shown -
-    /// where a screen reader's or an agent's numeric value stays the value itself.
-    pub fn in_percent(self, in_percent: bool) -> Self {
-        Self { in_percent, ..self }
+    /// Shown and typed as `shown` says - in percent, 0.9 as 90%, the precision counting the
+    /// decimals shown; a screen reader's or an agent's numeric value stays the stored fraction.
+    pub fn shown(self, shown: Shown) -> Self {
+        Self { shown, ..self }
     }
 
     /// Twice an interaction's width when none is given.
@@ -109,6 +109,24 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
         Self {
             width_in_points: Some(width_in_points),
             ..self
+        }
+    }
+}
+
+/// How a number is shown and typed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Shown {
+    AsIs,
+    /// In percent, 0.9 as 90%: a percentage of a range, which is stored as a fraction.
+    InPercent,
+}
+
+impl Shown {
+    /// As a number of `value_type` is: in percent for a percentage of a range.
+    pub fn of(value_type: ValueType) -> Self {
+        match value_type.percentage_range() {
+            Some(_) => Shown::InPercent,
+            None => Shown::AsIs,
         }
     }
 }
@@ -148,7 +166,7 @@ impl<T: Numeric> NumberWidget<'_, T> {
     /// `value` as the field shows it, suffixed.
     fn formatted_with_suffix(&self, value: f64) -> String {
         let mut text = self.formatted_number(value);
-        if self.in_percent {
+        if self.shown == Shown::InPercent {
             text.push('%');
         }
         text.push_str(self.suffix);
@@ -156,12 +174,11 @@ impl<T: Numeric> NumberWidget<'_, T> {
     }
 
     /// `value` with the input's precision, as shown and as typing starts: in percent where it
-    /// is shown so, without the sign.
+    /// is shown so, without the `%`.
     fn formatted_number(&self, value: f64) -> String {
-        let value = if self.in_percent {
-            value * 100.0
-        } else {
-            value
+        let value = match self.shown {
+            Shown::InPercent => value * 100.0,
+            Shown::AsIs => value,
         };
         match self.precision {
             Some(decimals) => format!("{value:.0$}", usize::from(decimals)),

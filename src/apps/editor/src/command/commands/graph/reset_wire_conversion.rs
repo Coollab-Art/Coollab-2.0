@@ -10,8 +10,9 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{OptionExt, Result};
 
-/// Put a wire's conversion back to its default: each part as `graph.connect`
-/// converts the wire's two types.
+/// Put a wire's conversion back to its default: each part as the wire's two types convert
+/// when it stores no choice - a percentage read as a number as is, where `graph.connect`
+/// remaps it onto the range the input shows.
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResetWireConversion {

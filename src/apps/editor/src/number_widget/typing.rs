@@ -1,4 +1,4 @@
-use super::Field;
+use super::{Field, Shown};
 use egui::emath::Numeric;
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
@@ -72,7 +72,7 @@ impl<T: Numeric> Field<'_, '_, T> {
         if escaped {
             return (None, response);
         }
-        match evaluated(&typing.text, self.widget.in_percent) {
+        match evaluated(&typing.text, self.widget.shown) {
             Ok(_) if typing.text == typing.initial_text => (None, response),
             Ok(typed) => {
                 let typed = self.typed_written(typed);
@@ -102,13 +102,13 @@ fn select_all(ctx: &Context, edit_id: Id, text: &str) {
 }
 
 /// `text` as a math expression (`1e3`, `46/3`, `pi*2`, `sqrt(2)`): the
-/// syntax of the Math expression node, read by the same evaluator. `in_percent`, a
-/// percentage, its `%` optional: 90 is 0.9.
-fn evaluated(text: &str, in_percent: bool) -> Result<f64> {
+/// syntax of the Math expression node, read by the same evaluator. Shown in percent, the text is
+/// in percent, a trailing `%` optional: `90` and `90%` both give 0.9.
+fn evaluated(text: &str, shown: Shown) -> Result<f64> {
     let text = text.trim();
-    let expression = match in_percent {
-        true => text.strip_suffix('%').unwrap_or(text),
-        false => text,
+    let expression = match shown {
+        Shown::InPercent => text.strip_suffix('%').unwrap_or(text),
+        Shown::AsIs => text,
     };
     let value = meval::eval_str(expression)
         .with_context(|| format!("\"{text}\" is no number nor math expression"))?;
@@ -116,26 +116,30 @@ fn evaluated(text: &str, in_percent: bool) -> Result<f64> {
         return Err(user_error!("\"{text}\" is not a finite number")
             .fix("type a finite number, or an expression giving one"));
     }
-    Ok(if in_percent { value / 100.0 } else { value })
+    Ok(match shown {
+        Shown::InPercent => value / 100.0,
+        Shown::AsIs => value,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::evaluated;
+    use super::{Shown, evaluated};
 
     #[test]
     fn a_typed_expression_is_evaluated() {
-        assert_eq!(evaluated("1e3", false).unwrap(), 1000.0);
-        assert!((evaluated("46/3", false).unwrap() - 46.0 / 3.0).abs() < 1e-12);
-        assert!((evaluated(" pi*2 ", false).unwrap() - std::f64::consts::TAU).abs() < 1e-12);
-        assert!(evaluated("1/0", false).is_err());
-        assert!(evaluated("two", false).is_err());
+        let as_is = |text| evaluated(text, Shown::AsIs);
+        assert_eq!(as_is("1e3").unwrap(), 1000.0);
+        assert!((as_is("46/3").unwrap() - 46.0 / 3.0).abs() < 1e-12);
+        assert!((as_is(" pi*2 ").unwrap() - std::f64::consts::TAU).abs() < 1e-12);
+        assert!(as_is("1/0").is_err());
+        assert!(as_is("two").is_err());
     }
 
     #[test]
-    fn a_percentage_is_typed_in_percent_its_sign_optional() {
-        assert!((evaluated("90", true).unwrap() - 0.9).abs() < 1e-12);
-        assert!((evaluated(" 45*2% ", true).unwrap() - 0.9).abs() < 1e-12);
-        assert!(evaluated("90%", false).is_err());
+    fn a_percentage_is_typed_in_percent_its_percent_sign_optional() {
+        assert!((evaluated("90", Shown::InPercent).unwrap() - 0.9).abs() < 1e-12);
+        assert!((evaluated(" 45*2% ", Shown::InPercent).unwrap() - 0.9).abs() < 1e-12);
+        assert!(evaluated("90%", Shown::AsIs).is_err());
     }
 }

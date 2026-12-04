@@ -83,8 +83,8 @@ pub(in crate::command) fn require_place_at(
 /// The edits that put `wire` in place. Every input holds one wire, so an
 /// input already wired is rewired in place - that is the command's job, not
 /// the graph's (`egui-noodle` allows several) nor `AddWire`'s (which
-/// refuses) - and the conversion chosen for its old source goes. Empty when
-/// the wire is already there.
+/// refuses) - and the conversion chosen for its old source goes, for what connecting the new one
+/// stores (`Document::conversion_on_plugging`). Empty when the wire is already there.
 fn connect_edits(document: &Document, wire: Wire<NodeId>) -> Vec<Edit> {
     let Some(graph) = document.graph_of(wire.to.node) else {
         // `AddWire` reports the missing UiNode.
@@ -98,10 +98,11 @@ fn connect_edits(document: &Document, wire: Wire<NodeId>) -> Vec<Edit> {
         return vec![Edit::AddWire(wire)];
     }
     let mut edits = vec![Edit::Rewire(wire)];
-    if document.wire_conversion(wire.to).is_some() {
+    let copied = document.conversion_on_plugging(wire);
+    if document.wire_conversion(wire.to) != copied.as_ref() {
         edits.push(Edit::SetWireConversion {
             to: wire.to,
-            conversion: None,
+            conversion: copied,
         });
     }
     edits

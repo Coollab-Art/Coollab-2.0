@@ -240,8 +240,8 @@ fn two_inputs_called_by_the_domain_rule_are_refused() {
 }
 
 /// Every conversion a wire from a ValueFunction applies to a number writes WGSL the shader
-/// reading it compiles: a ValueType step into each WGSL type a number is read as, then each
-/// domain fit.
+/// reading it compiles: a ValueType step into each WGSL type a number is read as, then a remap
+/// and each domain fit.
 #[test]
 fn a_function_converted_on_its_wire_compiles_into_its_reader() {
     let clamp =
@@ -254,30 +254,35 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
             ValueType::Number,
             ValueType::Length,
             ValueTypeStep::NumberAsLength,
+            None,
             Some(clamp),
         ),
         (
             ValueType::Number,
             ValueType::Percentage,
             ValueTypeStep::AsPercentage,
+            None,
             Some(wrap),
         ),
         (
             ValueType::Number,
             ValueType::Percentage,
             ValueTypeStep::AsPercentage,
+            None,
             Some(remap),
         ),
         (
             ValueType::Number,
             ValueType::Integer,
             ValueTypeStep::Reading(WireReading::NumberToInteger(Rounding::Floor)),
+            None,
             Some(clamp),
         ),
         (
             ValueType::Number,
             ValueType::Bool,
             ValueTypeStep::Reading(WireReading::NumberToBool(TruthThreshold::DEFAULT)),
+            None,
             None,
         ),
         (
@@ -286,10 +291,11 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
             ValueTypeStep::Reading(WireReading::PercentageToNumber(PercentageToNumber::Remap(
                 ValueRange::new(-2., 2.),
             ))),
+            Some(Affine::new(4., -2.)),
             None,
         ),
     ];
-    for (from, to, step, domain_fit) in conversions {
+    for (from, to, step, remap, domain_fit) in conversions {
         let mut graph = HirGraph::new();
         let computed = graph.add_node(function(
             "fn main(position: vec2f) -> f32 { return position.x * 3.0 - 1.0; }",
@@ -300,6 +306,7 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
             alpha: None,
             value: ResolvedValueConversion {
                 value_type_step: Some(step),
+                remap,
                 domain_fit,
             },
         };
