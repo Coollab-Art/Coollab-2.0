@@ -11,7 +11,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
-    ParticleSources, reflect_rule,
+    ParticleSources, ParticleRule,
 };
 use coollab_formats::read_rule_source;
 use coollab_formats::shipped_modules;
@@ -108,10 +108,10 @@ fn scene() -> Result<(HirGraph, Interface, Table)> {
         ParticleSources {
             rules: vec![ParticleRuleInstance {
                 id: UiNodePath::of_ui_node(NodeId::new(0, 3)),
-                rule: Arc::new(reflect_rule(
-                    &read_rule_source(DRAWS, &shipped_modules())?,
-                    Dimension::Two,
-                )?),
+                rule: Arc::new(ParticleRule::new(read_rule_source(
+                    DRAWS,
+                    &shipped_modules(),
+                )?)?),
                 undriven: HashSet::new(),
                 filter: Default::default(),
             }],

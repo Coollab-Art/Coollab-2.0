@@ -9,7 +9,8 @@ mod tests;
 use super::ParticleShape;
 use super::is_filtered;
 use super::{
-    CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, ReflectedRule,
+    CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, ParticleRule,
+    ReflectedRule,
     SimulationRole, SizePart, Stage, StageMember, role_encoding,
 };
 use order::{RuleAccess, order_by_reads_and_writes};
@@ -39,7 +40,9 @@ pub struct SystemSource<'a> {
 /// A rule placed in a system, by the UiNode placing it.
 pub struct RuleInstance<'a> {
     pub id: UiNodePath,
-    pub rule: &'a ReflectedRule,
+    pub rule: &'a ParticleRule,
+    /// `rule` reflected in the system's dimension.
+    pub reflected: &'a ReflectedRule,
     /// The roles whose `drive_<role>` toggle is off: their writes are dropped before anything
     /// else.
     pub undriven: HashSet<ElementRole>,
@@ -589,16 +592,6 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
                 .fix("add a spawner, or a Table of particles"),
         );
     }
-    for rule in &source.rules {
-        if rule.rule.dimension != source.dimension {
-            return Err(internal_error!(
-                "a rule reflected in {:?} placed in a system of {:?}",
-                rule.rule.dimension,
-                source.dimension
-            )
-            .attach(rule.id.clone()));
-        }
-    }
     let conflicts = find_conflicts(source);
     if !conflicts.is_empty() {
         return Err(internal_error!(
@@ -615,7 +608,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         let mut rules = Vec::new();
         let mut touching = false;
         for rule in rules_defining(source, SimulationRole::Interact) {
-            let Some(neighbors) = &rule.rule.neighbors else {
+            let Some(neighbors) = &rule.reflected.neighbors else {
                 continue;
             };
             if GridKind::of_sum_taker(neighbors.sum_taker)? == kind {
@@ -671,7 +664,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
             .into_iter()
             .partition(|rule| rule.rule.constraint.hard);
         let (on_neighbors, boundaries): (Vec<_>, Vec<_>) = hard.into_iter().partition(|rule| {
-            (rule.rule.neighbors.as_ref())
+            (rule.reflected.neighbors.as_ref())
                 .is_some_and(|neighbors| neighbors.sum_taker == SimulationRole::Constraint)
         });
         let mut constraints = Vec::new();
@@ -752,8 +745,8 @@ fn attributes(
     // neighbours their size, which reaches that far.
     let mut read_from_neighbors: PerGrid<HashSet<AttributeKey>> = PerGrid::default();
     for rule in &source.rules {
-        for stage in &rule.rule.stages {
-            if let (SimulationRole::Interact, Some(neighbors)) = (stage.kind, &rule.rule.neighbors)
+        for stage in &rule.reflected.stages {
+            if let (SimulationRole::Interact, Some(neighbors)) = (stage.kind, &rule.reflected.neighbors)
             {
                 let grid =
                     read_from_neighbors.get_mut(GridKind::of_sum_taker(neighbors.sum_taker)?);
@@ -912,7 +905,7 @@ fn custom_attribute<'a>(
     attribute: &SlotId,
 ) -> Option<&'a CustomAttribute> {
     let rule = source.rules.iter().find(|rule| rule.id == *id)?;
-    (rule.rule.attributes.iter()).find(|candidate| candidate.id == *attribute)
+    (rule.reflected.attributes.iter()).find(|candidate| candidate.id == *attribute)
 }
 
 /// One attribute's writers in one stage, before conflicts are known.
@@ -1059,7 +1052,7 @@ fn accesses(
 }
 
 fn defines(rule: &RuleInstance, kind: SimulationRole) -> bool {
-    rule.rule.stage(kind).is_some()
+    rule.reflected.stage(kind).is_some()
 }
 
 fn reaches(rule: &RuleInstance, source: &SpawnSource) -> bool {
@@ -1068,7 +1061,7 @@ fn reaches(rule: &RuleInstance, source: &SpawnSource) -> bool {
 
 /// Every attribute `rule` writes in any stage.
 fn writes(rule: &RuleInstance) -> HashSet<AttributeKey> {
-    (rule.rule.stages.iter())
+    (rule.reflected.stages.iter())
         .flat_map(|stage| stage_writes(rule, stage.kind))
         .collect()
 }
@@ -1086,9 +1079,7 @@ pub(super) fn stage_written_members(
     rule: &RuleInstance,
     kind: SimulationRole,
 ) -> Vec<(AttributeKey, StageMember)> {
-    let Some(output) = rule
-        .rule
-        .stage(kind)
+    let Some(output) = rule.reflected.stage(kind)
         .and_then(|stage| stage.output.as_ref())
     else {
         return Vec::new();
@@ -1111,7 +1102,7 @@ fn stage_reads(
     rule: &RuleInstance,
     kind: SimulationRole,
 ) -> Result<Vec<AttributeKey>> {
-    let Some(stage) = rule.rule.stage(kind) else {
+    let Some(stage) = rule.reflected.stage(kind) else {
         return Ok(Vec::new());
     };
     let mut reads = if is_filtered(kind) {

@@ -13,7 +13,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
-    ParticleSources, ParticleTableSpawner, reflect_rule,
+    ParticleSources, ParticleTableSpawner, ParticleRule,
 };
 use coollab_formats::read_rule_source;
 use coollab_formats::shipped_modules;
@@ -54,10 +54,7 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedHirNode>> {
     };
     let counter = ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-        rule: Arc::new(reflect_rule(
-            &read_rule_source(COUNTER, &shipped_modules())?,
-            Dimension::Two,
-        )?),
+        rule: Arc::new(ParticleRule::new(read_rule_source(COUNTER, &shipped_modules())?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     };

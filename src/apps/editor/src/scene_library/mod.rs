@@ -150,7 +150,7 @@ mod tests {
     use compiler::particles::ParticleShape;
     use compiler::particles::{
         AttributeKey, Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation,
-        ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInputKind,
+        ParticleRuleInstance, ParticleRule, ParticleSources, Population, RuleInputKind,
         RuleInstance, SystemSource, plan_particle_system,
     };
     use compiler::pin::IntoOutputPin;
@@ -403,18 +403,19 @@ void main() { gl_FragColor = vec4(1.0); }
             "no particle rules found under {}",
             scene_library.root(Package::Coollab).unwrap().display()
         );
-        let reflected = |entry: &LibraryEntry| entry.rule().unwrap().in_two_dimensions().clone();
+        let rule_of = |entry: &LibraryEntry| entry.rule().unwrap().clone();
         for entry in &rules {
             let name = entry.display_name();
-            let rule = (entry.rule().unwrap().in_dimension(Dimension::Three))
-                .unwrap_or_else(|error| panic!("{name}: {error}"))
-                .clone();
+            let rule = entry.rule().unwrap();
+            let reflected = (rule.reflected_in(Dimension::Three))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
             let source = SystemSource {
                 dimension: Dimension::Three,
                 shape: ParticleShape::Disk,
                 rules: vec![RuleInstance {
                     id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                    rule: &rule,
+                    rule,
+                    reflected,
                     undriven: HashSet::new(),
                     filter: Default::default(),
                 }],
@@ -430,10 +431,10 @@ void main() { gl_FragColor = vec4(1.0); }
                 external_reads: Vec::new(),
             };
             // A population refuses a kill.
-            if rule.stage(SimulationRole::Kill).is_none() {
+            if !rule.plays(SimulationRole::Kill) {
                 plan_particle_system(&source).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
-            for input in rule.inputs() {
+            for input in reflected.inputs() {
                 let is_extent = input.contract.id.as_str().ends_with("size");
                 if let (true, Some(default)) = (is_extent, &input.default)
                     && let Some(components) = default.float_components()
@@ -448,13 +449,13 @@ void main() { gl_FragColor = vec4(1.0); }
         }
         let spawn_at_rate = (rules.iter())
             .find(|entry| entry.display_name() == "Spawn at Rate")
-            .map(|entry| reflected(entry))
+            .map(|entry| rule_of(entry))
             .unwrap();
-        let systems: Vec<(String, Vec<Arc<ReflectedRule>>)> = (rules.iter())
+        let systems: Vec<(String, Vec<Arc<ParticleRule>>)> = (rules.iter())
             .map(|entry| {
-                let rule = reflected(entry);
+                let rule = rule_of(entry);
                 let mut system_rules = vec![rule.clone()];
-                if rule.stage(SimulationRole::Kill).is_some() {
+                if rule.plays(SimulationRole::Kill) {
                     system_rules.push(spawn_at_rate.clone());
                 }
                 (entry.id().to_string(), system_rules)
@@ -488,7 +489,7 @@ void main() { gl_FragColor = vec4(1.0); }
 
     /// A 2D system of `rules`, each value input at its default, each image black, its particle
     /// Table out: a pool when one of them spawns, a population of two particles otherwise.
-    fn system_alone(rules: Vec<Arc<ReflectedRule>>) -> utils::Result<HirGraph> {
+    fn system_alone(rules: Vec<Arc<ParticleRule>>) -> utils::Result<HirGraph> {
         let mut graph = HirGraph::new();
         let spawns = (rules.iter()).any(|rule| rule.is_spawner());
         let instances: Vec<ParticleRuleInstance> = (rules.into_iter().zip(1..))
@@ -526,7 +527,7 @@ void main() { gl_FragColor = vec4(1.0); }
             system.population()?.connect(graph.add_node(parse))?;
         }
         for instance in &instances {
-            let inputs = instance.rule.inputs();
+            let inputs = instance.rule.reflected_in(Dimension::Two)?.inputs();
             for input in inputs.iter().filter(|input| !input.contract.compile_time) {
                 let value = match RuleInputKind::of(input) {
                     RuleInputKind::Value => {

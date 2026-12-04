@@ -113,15 +113,15 @@ Its function's signature is its type: one argument per parameter, **named after 
 
 The WGSL type of each ValueType (for inputs and outputs alike):
 
-| ValueType                                            | WGSL                                    |
-| ---------------------------------------------------- | --------------------------------------- |
-| `Number`, `Length`, `SignedDistance`, `Normalized`, `Angle` | `f32`                            |
-| `Integer`                                            | `i32`                                   |
-| `Bool`                                               | `u32`                                   |
-| `Position2D`, `Displacement2D`, `Size2D`, `Vector2`  | `vec2f`                                 |
-| `Position3D`, `Vector3`                              | `vec3f`                                 |
-| `Color` with alpha, `Vector4`, `Rotation3D` (a unit quaternion) | `vec4f`                      |
-| `Color` without alpha (opaque)                       | `vec4f`, its alpha ignored              |
+| ValueType                                                                  | WGSL                       |
+| -------------------------------------------------------------------------- | -------------------------- |
+| `Number`, `Length`, `SignedDistance`, `Normalized`, `Angle`, `Rotation2D`  | `f32`                      |
+| `Integer`                                                                  | `i32`                      |
+| `Bool`                                                                     | `u32`                      |
+| `Position2D`, `Displacement2D`, `Direction2D`, `Size2D`, `Vector2`         | `vec2f`                    |
+| `Position3D`, `Displacement3D`, `Direction3D`, `Vector3`                   | `vec3f`                    |
+| `Color` with alpha, `Vector4`, `Rotation3D` (a unit quaternion)            | `vec4f`                    |
+| `Color` without alpha (opaque)                                             | `vec4f`, its alpha ignored |
 
 ## 2D and 3D: one Brick for both
 
@@ -175,7 +175,7 @@ An output may instead play a role of a simulation, `role: "force"`: a particle s
 | `spawn`       | What a spawner gives each particle it creates.                                     | the members it writes                    |
 | `init`        | What every particle gets at its birth.                                             | the members it writes                    |
 | `interact`    | What a particle takes of one of its neighbours, summed over them all.             | a struct of numbers of its own           |
-| `force`       | A push, summed over every force, then integrated.                                  | the force, `Vector`                      |
+| `force`       | A push, summed over every force, then integrated.                                  | the force, `Displacement`                |
 | `constraint`  | A correction of the integrated state.                                              | the members it writes                    |
 | `evolve`      | A change once the step moved the particles.                                        | the members it writes                    |
 | `kill`        | Whether a particle dies.                                                           | `bool`                                   |
@@ -187,7 +187,7 @@ Its `type` declares, by role, what its function reads and writes - the role impl
 
 A colour or an angle declares its encoding beside its role (`{role: "color", space: "LinearSrgb", alpha: "Straight"}`), converted from and into how the particle stores it around each call. Each role's options sit in an object named after it: `force: {min_rate_hz: 60}`, `constraint: {hard: true, iterations: 4, min_rate_hz: 60}`, `interact: {needs: {neighbors: {reach: {radius: "reach"}}}}` (or `{reach: "touching"}`). A particle's vectors are named without their dimension (see *2D and 3D*), `Vector` in the code, so one rule works in a 2D and a 3D particle scene alike.
 
-Random numbers come from the random state the output takes, passed on to each draw of `coollab::random`: `random(rng)`, `random_round(x, rng)` (`x` rounded up or down so that it averages to `x`: `random_round(rate() * dt, rng)` emits `rate` particles a second), `random_direction(rng)`, `random_in_ball(rng)`, `random_in_box(rng)`, `random_in_cone(rng, direction, spread)`, and without a state, `hash(a, b, c, d)`, `hashed_unit(a, b, draw)` and `hashed_direction(a, b)`. Each output of each placed Brick draws from a stream of its own, per particle and per step; a helper of the file drawing through the state it is passed continues the output's sequence.
+Random numbers come from the random state the output takes, passed on to each draw of `coollab::random`: `random(rng)`, `random_round(rng, x)` (`x` rounded up or down so that it averages to `x`: `random_round(rng, rate() * dt)` emits `rate` particles a second), `random_direction(rng)`, `random_in_ball(rng)`, `random_in_box(rng)`, `random_in_cone(rng, direction, spread)`, and without a state, `hash(a, b, c, d)`, `hashed_unit(a, b, draw)` and `hashed_direction(a, b)`. Each output of each placed Brick draws from a stream of its own, per particle and per step; a helper of the file drawing through the state it is passed continues the output's sequence.
 
 Gravity, the whole file:
 

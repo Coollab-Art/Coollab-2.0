@@ -56,11 +56,15 @@ pub(crate) fn pack_pins(
 /// The roles the system of `system_nodes` drives: those its enabled rules drive, its packs'
 /// included, each left on by its `drive_<role>` toggle.
 pub(crate) fn driven_roles(system_nodes: &ParticleSystemUiNodes) -> Vec<ElementRole> {
+    let dimension = system_nodes.parts.settings.dimension;
     let drives = |role: ElementRole| {
         let toggle = drive_toggle_id(role);
         system_nodes.rules().any(|instance| {
+            // A rule not compiling in the system's dimension is no member of it, but an error.
             !instance.undriven.contains(&role)
-                && (instance.rule.inputs().iter()).any(|input| input.contract.id == toggle)
+                && (instance.rule.reflected_in(dimension)).is_ok_and(|reflected| {
+                    (reflected.inputs().iter()).any(|input| input.contract.id == toggle)
+                })
         })
     };
     ElementRole::iter().filter(|role| drives(*role)).collect()
@@ -258,7 +262,7 @@ fn rules_roles(system_nodes: &ParticleSystemUiNodes) -> Result<Vec<InheritedRole
         let (Some(instance), parts, index) = (member.rule(), member.parts, member.index) else {
             continue;
         };
-        let inputs = instance.rule.inputs();
+        let inputs = instance.rule.reflected_in(parts.settings.dimension)?.inputs();
         let unwired_image = inputs.iter().any(|input| {
             input.contract.slot_type().is_image()
                 && !is_wired(parts.ui_graph, index, &input.contract.id)
@@ -277,7 +281,7 @@ pub(super) fn rule_in_dimension<'a>(
     node: &UiNode,
     dimension: Dimension,
 ) -> Result<&'a Arc<ReflectedRule>> {
-    (rule.in_dimension(dimension))
+    (rule.reflected_in(dimension))
         .map_err(|error| {
             error
                 .context(format!(

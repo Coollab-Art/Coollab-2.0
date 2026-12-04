@@ -57,7 +57,7 @@ When what a module does differs from 2D to 3D more than its types say, write it 
 
 ## The modules Coollab ships
 
-- `coollab::random`: the random draws of a particle rule, each from the random state it is passed (`random(rng)`, `random_round(x, rng)`, `random_direction(rng)`, `random_in_ball(rng)`, `random_in_box(rng)`, `random_in_cone(rng, direction, spread)`), and the hashes drawing from none (`hash(a, b, c, d)`, `hashed_unit(a, b, draw)`, `hashed_direction(a, b)`).
+- `coollab::random`: the random draws of a particle rule, each from the random state it is passed (`random(rng)`, `random_round(rng, x)`, `random_direction(rng)`, `random_in_ball(rng)`, `random_in_box(rng)`, `random_in_cone(rng, direction, spread)`), and the hashes drawing from none (`hash(a, b, c, d)`, `hashed_unit(a, b, draw)`, `hashed_direction(a, b)`).
 - `coollab::dimension`, written once per dimension: `DIMENSION` (2 or 3), `from_xyz(v)`, `perpendicular(v)`, `largest_side(v)`, `smallest_side(v)`.
 - `coollab::particle_shape`: `DISK` and `BOX`, what a parameter playing `particle_shape` is compared with.
 

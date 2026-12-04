@@ -241,17 +241,16 @@ impl UiNode {
             (ParticleRole::Pack(scene), _, _) => scene.pack_pins().ok().cloned(),
             (_, UiNodeKind::Scene(call), _) => entries.scenes.interface(call.scene).cloned(),
             (_, UiNodeKind::Rule(call), _) => match placed_in {
-                // A rule's pins depend on the dimension it is placed in.
-                AuthoredSceneSpec::Particles(settings) => (entries.rules.get(&call.entry))
-                    .and_then(|rule| rule.reflected.as_ref().ok())
-                    .and_then(|rule| {
-                        Some(
-                            rule.in_dimension(settings.dimension)
-                                .ok()?
-                                .interface
-                                .clone(),
-                        )
-                    }),
+                // A rule's pins depend on the dimension it is placed in. None where it does not
+                // load or compile there: the compile of the scene reports why on this UiNode.
+                AuthoredSceneSpec::Particles(settings) => {
+                    match (entries.rules.get(&call.entry)).map(|rule| rule.rule.as_ref()) {
+                        Some(Ok(rule)) => (rule.reflected_in(settings.dimension))
+                            .map(|reflected| reflected.interface.clone())
+                            .ok(),
+                        Some(Err(_)) | None => None,
+                    }
+                }
                 AuthoredSceneSpec::Graph => None,
             },
             (_, _, own) => own.and_then(Result::ok).map(Arc::new),

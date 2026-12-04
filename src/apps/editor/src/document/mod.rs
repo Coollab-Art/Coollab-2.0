@@ -407,7 +407,7 @@ impl Document {
         Ok(EntryToPlace {
             interface: self.entries.scenes.interface(entry),
             rule: (self.entries.rules.get(&RuleId::of_entry(entry)))
-                .map(|rule| rule.reflected.as_ref()),
+                .map(|rule| rule.rule.as_ref()),
         })
     }
 

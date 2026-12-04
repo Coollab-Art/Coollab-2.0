@@ -340,6 +340,12 @@ impl Value {
     /// A value of `value_type` from its serialized payload without the ValueType around it: `9.81`
     /// for a Number, `[0, 1]` for a Vector2.
     pub fn from_payload(value_type: ValueType, payload: &serde_json::Value) -> Result<Value> {
+        // Read apart to keep the fix of a quaternion of no direction, which serde's error loses.
+        if value_type == ValueType::Rotation3D {
+            let components: [f64; 4] = serde_json::from_value(payload.clone())
+                .with_context(|| format!("reading {payload} as a {value_type:?}"))?;
+            return Ok(Value::Rotation3D(Rotation3DValue::try_from(components)?));
+        }
         // A `Value` is serialized tagged with its variant, named as its ValueType is.
         let value_type_name = serde_json::to_value(value_type).internal_context("naming a kind")?;
         let value_type_name = value_type_name

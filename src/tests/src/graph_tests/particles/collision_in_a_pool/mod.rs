@@ -11,7 +11,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRuleInstance,
-    ParticleShape, ParticleSources, reflect_rule,
+    ParticleShape, ParticleSources, ParticleRule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_rule_source;
@@ -98,10 +98,7 @@ fn ui_node_path(counter: u64) -> UiNodePath {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: ui_node_path(counter),
-        rule: Arc::new(reflect_rule(
-            &read_rule_source(text, &shipped_modules())?,
-            Dimension::Two,
-        )?),
+        rule: Arc::new(ParticleRule::new(read_rule_source(text, &shipped_modules())?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })
@@ -116,7 +113,7 @@ fn feed_inputs(
     values: &[(u64, &str, Value)],
 ) -> Result<()> {
     for rule in rules {
-        let inputs = rule.rule.inputs();
+        let inputs = rule.rule.reflected_in(Dimension::Two)?.inputs();
         for input in inputs.iter().filter(|input| !input.contract.compile_time) {
             let slot = &input.contract.id;
             let value = (values.iter())

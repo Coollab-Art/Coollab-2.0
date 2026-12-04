@@ -12,7 +12,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRuleInstance,
-    ParticleSources, reflect_rule,
+    ParticleSources, ParticleRule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_rule_source;
@@ -119,10 +119,7 @@ fn color_from_image() -> Result<Box<dyn ErasedHirNode>> {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(
-            &read_rule_source(text, &shipped_modules())?,
-            Dimension::Two,
-        )?),
+        rule: Arc::new(ParticleRule::new(read_rule_source(text, &shipped_modules())?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

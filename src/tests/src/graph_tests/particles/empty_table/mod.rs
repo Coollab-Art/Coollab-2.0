@@ -9,7 +9,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, ParticleSources, ParticleTableSpawner, reflect_rule,
+    ParticleRuleInstance, ParticleSources, ParticleTableSpawner, ParticleRule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -89,10 +89,7 @@ fn draw(mut graph: HirGraph, mut system: HirParticleSystem) -> Result<Box<dyn Er
 fn lifetime() -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-        rule: Arc::new(reflect_rule(
-            &read_rule_source(shipped!("Init Lifetime"), &shipped_modules())?,
-            Dimension::Two,
-        )?),
+        rule: Arc::new(ParticleRule::new(read_rule_source(shipped!("Init Lifetime"), &shipped_modules())?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

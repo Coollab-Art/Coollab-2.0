@@ -3,8 +3,8 @@ use crate::particles::ParticleShape;
 use crate::particles::system::binding_of;
 use crate::particles::{Derived, ui_node_path};
 use crate::particles::{
-    ParticleFilter, ParticleRuleSource, Population, ReflectedRule, TableSpawner, TestRule,
-    plan_particle_system, reflect_rule, test_rule_source,
+    ParticleFilter, ParticleRuleSource, PlacedRule, Population, TableSpawner,
+    TestRule, plan_particle_system, test_rule_source,
 };
 use slots::{ColorSpace, Compose};
 use std::collections::HashSet;
@@ -571,21 +571,18 @@ fn a_kernel_takes_only_what_the_stages_it_calls_need() {
         .map(|pin| pin.name().to_owned())
         .collect()
     };
-    let born_moving = reflect_rule(&test_rule_source(
-        TestRule {
-        wgsl: r"
-    import coollab::random::random_direction;
-    fn init(rng: ptr<function, u32>) -> Vector { return speed() * random_direction(rng); }
-    fn evolve() -> f32 { return fade(); }
-    ",
-        declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "rng"}], "returns": {"role": "velocity"}}}, {"role": "evolve", "type": {"returns": {"role": "opacity"}}}]}"#,
-    },
-        &[
-            r#"{"id": "speed", "type": {"value_type": "Number"}, "default": 1.0}"#,
-            r#"{"id": "fade", "type": {"value_type": "Number"}, "default": 0.5}"#,
-        ],
-    ), Dimension::Two)
-    .unwrap();
+    let born_moving = PlacedRule::new(test_rule_source(TestRule {
+    wgsl: r"
+        import coollab::random::random_direction;
+        fn init(rng: ptr<function, u32>) -> Vector { return speed() * random_direction(rng); }
+        fn evolve() -> f32 { return fade(); }
+        ",
+    declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "rng"}], "returns": {"role": "velocity"}}}, {"role": "evolve", "type": {"returns": {"role": "opacity"}}}]}"#,
+        },
+    &[
+        r#"{"id": "speed", "type": {"value_type": "Number"}, "default": 1.0}"#,
+        r#"{"id": "fade", "type": {"value_type": "Number"}, "default": 0.5}"#,
+    ],), Dimension::Two);
     let update = update_kernel_of(vec![instance(1, &born_moving)]);
     let taken = names(&update);
     assert!(!taken.iter().any(|name| name == STEP || name == PLACEMENT));
@@ -816,7 +813,7 @@ fn a_rule_reads_and_writes_a_colour_in_the_space_it_declares() {
             |source| source.compose("color", compose),
         )
     };
-    let calls = |rule: &ReflectedRule| -> (bool, bool) {
+    let calls = |rule: &PlacedRule| -> (bool, bool) {
         let kernel = update_kernel_of(vec![instance(1, rule)]);
         let (module, _) =
             crate::parse_wgsl::parse_validated_wgsl(&kernel.wgsl, "the kernel").unwrap();
@@ -962,7 +959,7 @@ fn verify_valid_wgsl(wgsl: &str) {
         .unwrap_or_else(|error| panic!("{error}\n{wgsl}"));
 }
 
-fn rule(rule: TestRule, input: &str) -> ReflectedRule {
+fn rule(rule: TestRule, input: &str) -> PlacedRule {
     rule_with(rule, input, |_| {})
 }
 
@@ -1065,22 +1062,19 @@ fn a_particle_s_source_is_written_whatever_the_other_sources() {
 /// kernel's WGSL gives it.
 #[test]
 fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
-    let phased = reflect_rule(&test_rule_source(
-        TestRule {
-        wgsl: r"
-    struct EvolveOut { phase2: f32, color: vec4<f32> }
-    fn evolve(position: Vector, phase2: f32) -> EvolveOut {
-    return EvolveOut(phase2 + scale2(), sample_texture2(position));
-    }
-    ",
-        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}, {"attribute": "phase2"}], "returns": {"members": [{"attribute": "phase2"}, {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}]}}}]}"#,
-    },
-        &[
-            r#"{"id": "scale2", "type": {"value_type": "Number"}, "default": 1.0}"#,
-            r#"{"id": "texture2", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#,
-        ],
-    ), Dimension::Two)
-    .unwrap();
+    let phased = PlacedRule::new(test_rule_source(TestRule {
+    wgsl: r"
+        struct EvolveOut { phase2: f32, color: vec4<f32> }
+        fn evolve(position: Vector, phase2: f32) -> EvolveOut {
+        return EvolveOut(phase2 + scale2(), sample_texture2(position));
+        }
+        ",
+    declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}, {"attribute": "phase2"}], "returns": {"members": [{"attribute": "phase2"}, {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}]}}}]}"#,
+        },
+    &[
+        r#"{"id": "scale2", "type": {"value_type": "Number"}, "default": 1.0}"#,
+        r#"{"id": "texture2", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#,
+    ],), Dimension::Two);
     let source = SystemSource {
         dimension: Dimension::Two,
         shape: ParticleShape::Disk,
@@ -1117,7 +1111,7 @@ fn rule_with(
     rule: TestRule,
     input: &str,
     edit: impl FnOnce(&mut ParticleRuleSource),
-) -> ReflectedRule {
+) -> PlacedRule {
     rule_in(rule, input, Dimension::Two, edit)
 }
 
@@ -1127,21 +1121,16 @@ fn rule_in(
     input: &str,
     dimension: Dimension,
     edit: impl FnOnce(&mut ParticleRuleSource),
-) -> ReflectedRule {
+) -> PlacedRule {
     let declared =
         format!(r#"{{"id": "{input}", "type": {{"value_type": "Number"}}, "default": 1.0}}"#);
     let mut source = test_rule_source(rule, &[&declared]);
     edit(&mut source);
-    reflect_rule(&source, dimension).unwrap()
+    PlacedRule::new(source, dimension)
 }
 
-fn instance(counter: u64, rule: &ReflectedRule) -> RuleInstance<'_> {
-    RuleInstance {
-        id: ui_node_path(0, counter),
-        rule,
-        undriven: HashSet::new(),
-        filter: ParticleFilter::default(),
-    }
+fn instance(counter: u64, rule: &PlacedRule) -> RuleInstance<'_> {
+    rule.instance(counter)
 }
 
 /// A stage's parameter playing `frame_delta` is passed the `dt` the system writes for each step it

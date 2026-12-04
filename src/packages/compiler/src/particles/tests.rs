@@ -121,17 +121,16 @@ fn a_rule_reflects_in_the_dimension_asked() {
     };
     let source = test_rule_source(both, &[]);
     let rule = ParticleRule::new(source).unwrap();
-    assert_eq!(
-        rule.in_dimension(Dimension::Three).unwrap().dimension,
-        Dimension::Three
-    );
+    assert!(rule.reflected_in(Dimension::Two).is_ok());
+    assert!(rule.reflected_in(Dimension::Three).is_ok());
     let only_3d = TestRule {
         wgsl: "fn evolve() -> Vector { return cross(Vector(), Vector()); }",
         declaration,
     };
-    let source = test_rule_source(only_3d, &[]);
-    assert!(reflect_rule(&source, Dimension::Three).is_ok());
-    assert!(ParticleRule::new(source).is_err());
+    // Kept, though no 2D system can place it.
+    let only_3d = ParticleRule::new(test_rule_source(only_3d, &[])).unwrap();
+    assert!(only_3d.reflected_in(Dimension::Three).is_ok());
+    assert!(only_3d.reflected_in(Dimension::Two).is_err());
 }
 
 /// An attribute no declaration names is refused, the error naming it.
@@ -322,7 +321,7 @@ fn a_rule_reads_the_step_duration_through_a_parameter() {
     };
     let rule = reflect(aging, &[]).unwrap();
     let evolve = rule.stage(SimulationRole::Evolve).unwrap();
-    assert!(evolve.parameters.contains(&StageParameter::FrameDelta));
+    assert!(evolve.parameters.contains(&StageParameter::StepDuration));
     let not_a_duration = TestRule {
         wgsl: "fn evolve(age: f32, dt: u32) -> f32 { return age + f32(dt); }",
         ..aging
@@ -351,7 +350,7 @@ fn evolve(age: f32) -> f32 { return age + 0.5; }
     };
     let rule = ParticleRule::new(test_rule_source(drawing, &[])).unwrap();
     for dimension in [Dimension::Two, Dimension::Three] {
-        let rule = rule.in_dimension(dimension).unwrap();
+        let rule = rule.reflected_in(dimension).unwrap();
         let draws = |kind| rule.stage(kind).unwrap().takes_rng();
         assert!(draws(SimulationRole::Init) && draws(SimulationRole::Force));
         assert!(!draws(SimulationRole::Evolve));
@@ -433,7 +432,7 @@ fn a_rule_importing_a_dimension_free_module_compiles() {
         wgsl: "fn half(value: f32) -> f32 { return 0.5 * value; }",
     });
     let rule = ParticleRule::new(source).unwrap();
-    assert!(rule.in_dimension(Dimension::Three).is_ok());
+    assert!(rule.reflected_in(Dimension::Three).is_ok());
 }
 
 /// Resolves `path` alone, to `wgsl`.
@@ -835,7 +834,7 @@ fn hard_is_a_constraint_s_option() {
         &[],
     );
     wrap.constraint_options_mut().hard = true;
-    assert!(reflect_rule(&wrap, Dimension::Two).unwrap().constraint.hard);
+    assert!(ParticleRule::new(wrap).unwrap().constraint.hard);
 }
 
 #[test]
@@ -849,7 +848,7 @@ fn a_minimum_rate_is_a_positive_frequency() {
     );
     let mut with_rate = |rate| {
         rule.set_min_rate(SimulationRole::Force, FrequencyValue(rate));
-        reflect_rule(&rule, Dimension::Two)
+        ParticleRule::new(rule.clone())
     };
     for refused in [0.0, -60.0, f64::INFINITY, f64::NAN] {
         assert!(with_rate(refused).is_err(), "{refused}");
@@ -1015,7 +1014,7 @@ fn a_constraint_is_iterated_as_it_asks() {
     let mut iterated = test_rule_source(PUSHED_APART, &[]);
     iterated.constraint_options_mut().iterations = NonZeroU32::new(4);
     assert_eq!(
-        reflect_rule(&iterated, Dimension::Two)
+        ParticleRule::new(iterated.clone())
             .unwrap()
             .constraint
             .iterations,

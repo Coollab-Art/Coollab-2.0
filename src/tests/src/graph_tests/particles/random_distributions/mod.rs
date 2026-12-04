@@ -11,7 +11,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
-    ParticleSources, reflect_rule,
+    ParticleSources, ParticleRule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_rule_source;
@@ -31,10 +31,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             ParticleSources {
                 rules: vec![ParticleRuleInstance {
                     id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                    rule: Arc::new(reflect_rule(
-                        &read_rule_source(CHECKS, &shipped_modules())?,
-                        Dimension::Two,
-                    )?),
+                    rule: Arc::new(ParticleRule::new(read_rule_source(
+                        CHECKS,
+                        &shipped_modules(),
+                    )?)?),
                     undriven: HashSet::new(),
                     filter: Default::default(),
                 }],

@@ -111,7 +111,9 @@ pub enum InheritedRole {
 pub enum ClockRole {
     CurrentTime,
     /// How far time moved since the last frame: 0 on the first, while
-    /// paused, and on a jump.
+    /// paused, and on a jump. A simulation passes its stages the duration of
+    /// the step calling them instead: a substep's when it substeps, 0 while
+    /// seeding.
     FrameDelta,
     FrameIndex,
     /// How many steps the scene took before this one, on its call's clock:

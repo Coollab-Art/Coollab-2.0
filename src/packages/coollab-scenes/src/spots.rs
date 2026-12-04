@@ -3,7 +3,7 @@
 //! never from where its file sits. Pure, so it runs once as an entry is
 //! read, never per frame.
 
-use compiler::particles::{Field, ReflectedRule};
+use compiler::particles::{Field, ParticleRule};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
 use slots::{
@@ -253,7 +253,7 @@ impl SpotPlace {
 /// scene placed as a scene among the Image Generators - and a rule (`rule`) also by what it does
 /// in a particle scene.
 pub fn entry_spots(
-    rule: Option<&ReflectedRule>,
+    rule: Option<&ParticleRule>,
     interface: &Interface,
     metadata: &EntryMetadata,
 ) -> Vec<EntrySpot> {
@@ -277,7 +277,7 @@ pub fn pack_spot() -> EntrySpot {
 }
 
 /// Every place the menu lists a particle rule at: the boxes of what it does.
-pub fn rule_spots(rule: &ReflectedRule) -> Vec<EntrySpot> {
+pub fn rule_spots(rule: &ParticleRule) -> Vec<EntrySpot> {
     let boxes = particle_boxes(rule);
     // A rule touching nothing a box is for still shows in its tab.
     if boxes.is_empty() {
@@ -433,15 +433,13 @@ fn output_type_playing(interface: &Interface, part: ArchetypePart) -> Option<Slo
 
 /// The boxes of what `rule` does: a spawner's only Spawn, as initialising
 /// what it spawns is part of spawning; any other rule every box it touches.
-fn particle_boxes(rule: &ReflectedRule) -> Vec<ParticleBox> {
-    let has_stage = |kind| rule.stage(kind).is_some();
+fn particle_boxes(rule: &ParticleRule) -> Vec<ParticleBox> {
+    let has_stage = |kind| rule.plays(kind);
     if has_stage(SimulationRole::EmitCount) || has_stage(SimulationRole::Spawn) {
         return vec![ParticleBox::Spawn];
     }
-    let mut boxes: Vec<ParticleBox> = (rule.stages.iter())
-        .filter_map(|stage| stage.output.as_ref())
-        .flat_map(|output| output.members.iter())
-        .filter_map(|member| box_of_field(&member.field))
+    let mut boxes: Vec<ParticleBox> = (rule.written_fields().iter())
+        .filter_map(box_of_field)
         .collect();
     if has_stage(SimulationRole::Force) || has_stage(SimulationRole::Constraint) {
         boxes.push(ParticleBox::Motion);
@@ -490,7 +488,7 @@ mod tests {
         let rule = BrickText::new(text.to_owned())
             .reflect_rule(&SharedModuleResolver::none())
             .unwrap();
-        (rule_spots(rule.in_two_dimensions()).into_iter())
+        (rule_spots(&rule).into_iter())
             .map(|spot| match spot.place {
                 SpotPlace::GroupBox(GroupBox::Particles(particle_box)) => particle_box,
                 other => panic!("a rule in {other:?}"),

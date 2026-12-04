@@ -248,10 +248,10 @@ fn output_slot(
 /// The output a graph places for `output`: a value, or a function of the position, when it reads
 /// nothing else and returns one value a graph holds - a force a vector field, following the
 /// dimension. `None` - no pin - for a role whose answer means nothing on a wire (a count, a
-/// verdict, a birth's or a neighbour's share), for another function, and for a Brick reading an
-/// image, which a rule samples through functions a graph does not declare.
-// TODO(Particles) A pin for a bundle (an `init` writing several members), an output reading the
-// age, an attribute or the rng, once a graph can give them.
+/// verdict, a birth's or a neighbour's share), for an output reading anything but its position
+/// (the velocity, the age, the rng, an attribute), for lack of a use case, and for a Brick reading
+/// an image, which a rule samples through functions a graph does not declare.
+// TODO(Particles) A pin for a bundle (an `init` writing several members).
 pub(super) fn wired_as(
     output: &DeclaredRuleOutput,
     reads_an_image: bool,

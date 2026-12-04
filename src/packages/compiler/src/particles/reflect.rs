@@ -2,7 +2,8 @@
 //! (`slots::SimulationRole`), each a WGSL function of its id whose parameters read the particle,
 //! and whose returned members write it, by role (`slots::ValueRole`) - checked against the code in
 //! the dimension of the system placing it, through `WgslComposer`, its imports resolved through its
-//! holder's modules. A holder keeps a [`ParticleRule`], reflected in each dimension once asked.
+//! holder's modules. A holder keeps a [`ParticleRule`]: what it declares, and its code reflected
+//! in each dimension.
 
 use super::generated::{
     built_in_names, rule_prelude_wgsl, slot_function_names, slot_functions_wgsl,
@@ -24,11 +25,11 @@ use runtime::operations::verify_rate;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
     Accepts, BoolWidth, ClockRole, Compose, Condition, DeclaredEncoding, EditingSpec, ElementRole,
-    Encoding, InputSlot, InputSlotContract, Interface, LeafType, Returns, RoleMember,
+    Encoding, InputSlot, InputSlotContract, Interface, LeafType, PerDimension, Returns, RoleMember,
     SimulationRole, SimulationValue, SlotId, ValueRole, ValueType, Whose,
 };
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::{
     OptionExt, Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error,
@@ -113,7 +114,7 @@ pub enum StageParameter {
     /// What its rule's `interact` returned, summed over the neighbours.
     NeighborSum,
     /// The duration of the step calling it, in seconds, an `f32`: a substep's when it substeps.
-    FrameDelta,
+    StepDuration,
     /// The shape of its system's particles, a `u32` (`ParticleShape::index`).
     ParticleShape,
 }
@@ -209,7 +210,7 @@ impl Stage {
             StageParameter::Field { .. }
             | StageParameter::Rng
             | StageParameter::NeighborSum
-            | StageParameter::FrameDelta
+            | StageParameter::StepDuration
             | StageParameter::ParticleShape => None,
         })
     }
@@ -233,25 +234,17 @@ pub struct CustomAttribute {
     pub encoding: Encoding,
 }
 
-/// A rule reflected in one dimension, the system's placing it ([`ParticleRule::in_dimension`]).
+/// What a rule's code holds in one dimension ([`ParticleRule::reflected_in`]): read from its code
+/// composed in that dimension.
 #[derive(Clone, Debug)]
 pub struct ReflectedRule {
-    pub dimension: Dimension,
     pub stages: Vec<Stage>,
     /// The pins of a UiNode placing it: its authored inputs, then a `drive_<role>` toggle per
     /// role it writes, in order.
     pub interface: Arc<Interface>,
     pub attributes: Vec<CustomAttribute>,
-    /// Its `constraint`'s, the default for a rule of none; at most [`MAX_ITERATIONS`].
-    pub constraint: ConstraintOptions,
-    /// Positive and finite.
-    pub min_rate: Option<FrequencyValue>,
     /// What it reads of its neighbours, for a rule that needs them.
     pub neighbors: Option<Neighbors>,
-    /// Its output functions and helpers as written, which a kernel composes.
-    pub wgsl: Arc<str>,
-    /// What its code's imports resolve through, which a kernel composing it resolves them with.
-    pub modules: SharedModuleResolver,
 }
 
 impl ReflectedRule {
@@ -262,11 +255,6 @@ impl ReflectedRule {
 
     pub fn stage(&self, kind: SimulationRole) -> Option<&Stage> {
         self.stages.iter().find(|stage| stage.kind == kind)
-    }
-
-    /// Whether it spawns particles: it declares how many to emit (`emit_count`).
-    pub fn is_spawner(&self) -> bool {
-        self.stage(SimulationRole::EmitCount).is_some()
     }
 
     /// Whether one of its stages draws random numbers: a kernel calling it then reads the step
@@ -310,51 +298,113 @@ pub(super) fn code_encoding(
     }
 }
 
-/// A rule as its holder keeps it: its source, reflected in 2D - what a library and a UiNode
-/// placing it show - and in 3D once a 3D system places it (`317-Dimension Generic.md`).
-#[derive(Debug)]
+/// A rule as its holder keeps it: what it declares, the same in every dimension, and its code
+/// reflected in each, eagerly (`317-Dimension Generic.md`). A rule whose code reflects in one
+/// dimension only (one naming a `Vector2`) is kept: a system of the other refuses it.
+#[derive(Clone, Debug)]
 pub struct ParticleRule {
     source: ParticleRuleSource,
-    in_two_dimensions: Arc<ReflectedRule>,
-    in_three_dimensions: OnceLock<Result<Arc<ReflectedRule>>>,
+    /// Its `constraint`'s, the default for a rule of none; at most [`MAX_ITERATIONS`].
+    pub constraint: ConstraintOptions,
+    /// Positive and finite.
+    pub min_rate: Option<FrequencyValue>,
+    reflected: PerDimension<Result<Arc<ReflectedRule>>>,
 }
 
 impl ParticleRule {
-    /// `source`, reflected in 2D: errs where it does not reflect there.
+    /// `source`, its declarations verified and its code reflected in each dimension: errs where
+    /// what it declares is refused, or where its code reflects in neither dimension - the 2D
+    /// error.
     pub fn new(source: ParticleRuleSource) -> Result<Self> {
-        let in_two_dimensions = Arc::new(reflect_rule(&source, Dimension::Two)?);
+        verify_declarations(&source)?;
+        let constraint = (source.outputs.iter())
+            .find_map(|output| match &output.options {
+                RoleOptions::Constraint { options, .. } => Some(options.clone()),
+                RoleOptions::Force { .. } | RoleOptions::Interact(_) | RoleOptions::None => None,
+            })
+            .unwrap_or_default();
+        if let Some(iterations) = constraint.iterations
+            && iterations.get() > MAX_ITERATIONS
+        {
+            return Err(user_error!(
+                "the constraint asks for {iterations} iterations, above the {MAX_ITERATIONS} a step may run"
+            )
+            .fix("ask for fewer, or raise the system's minimum rate: smaller steps converge too"));
+        }
+        let min_rate = highest_min_rate(
+            (source.outputs.iter()).filter_map(|output| output.options.min_rate()),
+        );
+        let reflected = PerDimension::from_fn(|dimension| reflect(&source, dimension).map(Arc::new));
+        if let (Err(error), Err(_)) = (&reflected.two, &reflected.three) {
+            return Err(error.clone());
+        }
         Ok(Self {
             source,
-            in_two_dimensions,
-            in_three_dimensions: OnceLock::new(),
+            constraint,
+            min_rate,
+            reflected,
         })
     }
 
-    /// It reflected in `dimension`, in 3D the first time it is asked: an error where its code does
-    /// not compile there (one naming a `Vector2`).
-    pub fn in_dimension(&self, dimension: Dimension) -> Result<&Arc<ReflectedRule>> {
-        match dimension {
-            Dimension::Two => Ok(&self.in_two_dimensions),
-            Dimension::Three => (self.in_three_dimensions)
-                .get_or_init(|| reflect_rule(&self.source, Dimension::Three).map(Arc::new))
-                .as_ref()
-                .map_err(Clone::clone)
-                .context("in 3D"),
-        }
+    /// Its code reflected in `dimension`: an error where it does not compile there.
+    pub fn reflected_in(&self, dimension: Dimension) -> Result<&Arc<ReflectedRule>> {
+        (self.reflected[dimension].as_ref())
+            .map_err(Clone::clone)
+            .with_context(|| format!("in {}", dimension.label()))
     }
 
-    /// It reflected in 2D, as a library lists it and a UiNode placing it shows its pins.
-    pub fn in_two_dimensions(&self) -> &Arc<ReflectedRule> {
-        &self.in_two_dimensions
+    /// Its output functions and helpers as written, which a kernel composes.
+    pub fn wgsl(&self) -> &Arc<str> {
+        &self.source.wgsl
+    }
+
+    /// What its code's imports resolve through, which a kernel composing it resolves them with.
+    pub fn modules(&self) -> &SharedModuleResolver {
+        &self.source.modules
+    }
+
+    /// Whether one of its outputs plays `role`.
+    pub fn plays(&self, role: SimulationRole) -> bool {
+        (self.source.outputs.iter()).any(|output| output.role == role)
+    }
+
+    /// Whether it spawns particles: it declares how many to emit (`emit_count`).
+    pub fn is_spawner(&self) -> bool {
+        self.plays(SimulationRole::EmitCount)
+    }
+
+    /// The fields its outputs write, as they declare them: those of a stage's output
+    /// (`Stage::written_fields`).
+    pub fn written_fields(&self) -> Vec<Field> {
+        let writes_fields = |role: SimulationRole| match role {
+            SimulationRole::Spawn
+            | SimulationRole::Init
+            | SimulationRole::Force
+            | SimulationRole::Constraint
+            | SimulationRole::Evolve => true,
+            // A count, a verdict, a neighbour's share.
+            SimulationRole::EmitCount
+            | SimulationRole::Ended
+            | SimulationRole::Interact
+            | SimulationRole::Kill => false,
+        };
+        (self.source.outputs.iter())
+            .filter(|output| writes_fields(output.role))
+            .flat_map(|output| {
+                (output.function.returned_members(output.role).iter())
+                    .filter_map(|member| Field::of_role(&member.role))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
     }
 }
 
-/// `source` reflected in `dimension`, its inputs read as `dimension` reads them and its code
-/// composed in it. Errs naming the lines of `source.wgsl`.
-pub fn reflect_rule(source: &ParticleRuleSource, dimension: Dimension) -> Result<ReflectedRule> {
-    verify_declarations(source)?;
+/// `source`'s code reflected in `dimension`, its inputs read as `dimension` reads them and its
+/// code composed in it, its declarations verified first ([`ParticleRule::new`]). Errs naming the
+/// lines of `source.wgsl`.
+fn reflect(source: &ParticleRuleSource, dimension: Dimension) -> Result<ReflectedRule> {
     let inputs = source.inputs(dimension)?;
-    let reflection = reflect_in_dimension(source, &inputs, dimension)?;
+    let reflection = reflect_code(source, &inputs, dimension)?;
     let stages = reflection.stages;
     let attributes = (source.attributes.iter())
         .map(|declaration| {
@@ -374,36 +424,11 @@ pub fn reflect_rule(source: &ParticleRuleSource, dimension: Dimension) -> Result
     };
     interface.verify()?;
     verify_stage_set(&stages)?;
-    let constraint = (source.outputs.iter())
-        .find_map(|output| match &output.options {
-            RoleOptions::Constraint { options, .. } => Some(options.clone()),
-            RoleOptions::Force { .. } | RoleOptions::Interact(_) | RoleOptions::None => None,
-        })
-        .unwrap_or_default();
-    if let Some(iterations) = constraint.iterations
-        && iterations.get() > MAX_ITERATIONS
-    {
-        return Err(user_error!(
-            "the constraint asks for {iterations} iterations, above the {MAX_ITERATIONS} a step may run"
-        )
-        .fix("ask for fewer, or raise the system's minimum rate: smaller steps converge too"));
-    }
-    let min_rate = highest_min_rate(
-        source
-            .outputs
-            .iter()
-            .filter_map(|output| output.options.min_rate()),
-    );
     Ok(ReflectedRule {
-        dimension,
         stages,
         interface: Arc::new(interface),
         attributes,
-        constraint,
-        min_rate,
         neighbors: reflection.neighbors,
-        wgsl: source.wgsl.clone(),
-        modules: source.modules.clone(),
     })
 }
 
@@ -583,8 +608,8 @@ fn conditioned<'a>(
     })
 }
 
-/// What reflecting the code found.
-struct DimensionReflection {
+/// What reflecting the code in one dimension found.
+struct CodeReflection {
     stages: Vec<Stage>,
     /// Per authored input, in order.
     slot_uses: Vec<SlotUse>,
@@ -603,11 +628,11 @@ fn composed_rule(
     Ok((composer, part))
 }
 
-fn reflect_in_dimension(
+fn reflect_code(
     source: &ParticleRuleSource,
     inputs: &[InputSlot],
     dimension: Dimension,
-) -> Result<DimensionReflection> {
+) -> Result<CodeReflection> {
     verify_input_names(inputs, &source.outputs)?;
     // The inputs' functions after the code, so its lines stay the file's.
     let part_wgsl = format!("{}\n{}", source.wgsl, slot_functions_wgsl(inputs)?);
@@ -671,7 +696,7 @@ fn reflect_in_dimension(
         }),
         (None, _) | (_, None) => None,
     };
-    Ok(DimensionReflection {
+    Ok(CodeReflection {
         stages,
         slot_uses,
         neighbors,
@@ -1120,7 +1145,7 @@ impl<'a> OutputReader<'a> {
                 (ValueRole::Clock(ClockRole::FrameDelta), _) => {
                     self.verify_scalar(argument.ty, Scalar::F32, "an `f32`, in seconds")
                         .with_context(in_parameter)?;
-                    StageParameter::FrameDelta
+                    StageParameter::StepDuration
                 }
                 (ValueRole::Simulation(SimulationValue::ParticleShape), _) => {
                     self.verify_scalar(argument.ty, Scalar::U32, "a `u32`")

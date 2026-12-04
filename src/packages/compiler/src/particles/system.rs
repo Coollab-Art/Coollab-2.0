@@ -19,7 +19,7 @@ use super::shape::{is_shape_member, shape_member, shape_member_contract};
 use super::system_plan::{SourcesTested, copied_columns_of, filter_reads};
 use super::{
     AttributeKey, Composition, Conflict, Derived, Dimension, Mode, ParticleFilter,
-    ParticleSystemPlan, PerGrid, Population, ReflectedRule, RuleInstance, SpawnSource, Storage,
+    ParticleRule, ParticleSystemPlan, PerGrid, Population, RuleInstance, SpawnSource, Storage,
     SystemSource, TableSpawner, Writer, find_conflicts, plan_particle_system,
 };
 use super::{ParticleShape, RuleInputKind};
@@ -52,8 +52,8 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 #[derive(Clone, Debug)]
 pub struct ParticleRuleInstance {
     pub id: UiNodePath,
-    /// Shared with its reflection, which the editor keeps.
-    pub rule: Arc<ReflectedRule>,
+    /// Shared with its holder's, which the editor keeps.
+    pub rule: Arc<ParticleRule>,
     pub undriven: HashSet<ElementRole>,
     pub filter: ParticleFilter,
 }
@@ -329,7 +329,7 @@ impl HirParticleSystem {
         }
         let plan = plan_particle_system(&source)?;
         let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
-            rule_slots(&rules, dimension)?.into_iter().unzip();
+            rule_slots(&source.rules)?.into_iter().unzip();
         let rule_inputs = rule_slots.iter().map(argument_pin).collect();
         let min_rate =
             highest_min_rate(rules.iter().filter_map(|rule| rule.rule.min_rate.as_ref()));
@@ -349,7 +349,7 @@ impl HirParticleSystem {
         if !inherited_roles.contains(&frame_delta) {
             inherited_roles.push(frame_delta);
         }
-        let random_roles = random_seed_roles(&rules);
+        let random_roles = random_seed_roles(&source.rules);
         inherited_roles.extend(random_roles.iter().cloned());
         // A fixed population's Table comes first, a pool's Tables after its rules' inputs.
         let (mode, output_table, population_input, pool_tables, outputs, bound_types, callee_roles) =
@@ -1035,13 +1035,19 @@ fn system_source<'a>(
         dimension,
         shape,
         rules: (rules.iter())
-            .map(|rule| RuleInstance {
-                id: rule.id.clone(),
-                rule: &rule.rule,
-                undriven: rule.undriven.clone(),
-                filter: rule.filter.clone(),
+            .map(|rule| {
+                // The one place a rule meets its system's dimension.
+                let reflected = (rule.rule.reflected_in(dimension))
+                    .map_err(|error| error.attach(rule.id.clone()))?;
+                Ok(RuleInstance {
+                    id: rule.id.clone(),
+                    rule: &rule.rule,
+                    reflected,
+                    undriven: rule.undriven.clone(),
+                    filter: rule.filter.clone(),
+                })
             })
-            .collect(),
+            .collect::<Result<_>>()?,
         populations,
         table_spawners,
         external_reads,
@@ -1056,8 +1062,8 @@ pub(super) fn takes_field(pass: &HirAllInOneComputePass, name: &str) -> bool {
 
 /// What the kernels of a system of `rules` seed their random streams with, when one of them draws
 /// random numbers: the step index and the placement.
-pub(super) fn random_seed_roles(rules: &[ParticleRuleInstance]) -> Vec<InheritedRole> {
-    if rules.iter().any(|rule| rule.rule.draws_random()) {
+pub(super) fn random_seed_roles(rules: &[RuleInstance]) -> Vec<InheritedRole> {
+    if rules.iter().any(|rule| rule.reflected.draws_random()) {
         vec![
             InheritedRole::Clock(ClockRole::StepIndex),
             InheritedRole::Placement,
@@ -1247,19 +1253,10 @@ fn output_contract(
 
 /// One input slot per run-time input of each rule in `dimension`, renamed `rule<index>_<slot>` apart
 /// from the other rules', with which rule and slot each is.
-fn rule_slots(
-    rules: &[ParticleRuleInstance],
-    dimension: Dimension,
-) -> Result<Vec<(InputSlot, (UiNodePath, SlotId))>> {
+fn rule_slots(rules: &[RuleInstance]) -> Result<Vec<(InputSlot, (UiNodePath, SlotId))>> {
     let mut slots = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
-        if rule.rule.dimension != dimension {
-            return Err(internal_error!(
-                "a rule reflected in {:?} placed in a system of {dimension:?}",
-                rule.rule.dimension
-            ));
-        }
-        for input in rule.rule.inputs() {
+        for input in rule.reflected.inputs() {
             if input.contract.compile_time {
                 continue;
             }
@@ -1758,7 +1755,7 @@ type LeftOutOfTable<'a> = (&'a UiNodePath, &'a [(SlotId, NotCopied)]);
 mod tests {
     use super::*;
     use crate::particles::ui_node_path;
-    use crate::particles::{RADIUS_INPUT, TestRule, reflect_rule, test_rule, test_rule_source};
+    use crate::particles::{RADIUS_INPUT, TestRule, test_rule, test_rule_source};
     use crate::test_utils::compile_blocking;
     use runtime::{NodeId, UiNodePath};
     use slots::SimulationRole;
@@ -2655,7 +2652,7 @@ fn force(position: Vector, neighbors: Neighborhood) -> Vector {
     fn neighbor_rule(counter: u64) -> ParticleRuleInstance {
         let mut source = test_rule_source(COHESION, &[RADIUS_INPUT]);
         source.read_neighbors_within_radius();
-        let rule = reflect_rule(&source, Dimension::Two).unwrap();
+        let rule = ParticleRule::new(source).unwrap();
         ParticleRuleInstance {
             id: ui_node_path(0, counter),
             rule: Arc::new(rule),
@@ -2756,7 +2753,7 @@ fn constraint(position: Vector, neighbors: Push) -> Vector {
         source.read_touching_neighbors();
         source.constraint_options_mut().hard = true;
         source.constraint_options_mut().iterations = NonZeroU32::new(3);
-        let rule = reflect_rule(&source, Dimension::Two).unwrap();
+        let rule = ParticleRule::new(source).unwrap();
         ParticleRuleInstance {
             id: ui_node_path(0, counter),
             rule: Arc::new(rule),
@@ -2863,7 +2860,7 @@ fn constraint(position: Vector, neighbors: Push) -> Vector {
         if let Some(min_rate) = min_rate {
             source.set_min_rate(SimulationRole::Force, min_rate);
         }
-        let rule = reflect_rule(&source, Dimension::Two).unwrap();
+        let rule = ParticleRule::new(source).unwrap();
         ParticleRuleInstance {
             id: ui_node_path(0, counter),
             rule: Arc::new(rule),

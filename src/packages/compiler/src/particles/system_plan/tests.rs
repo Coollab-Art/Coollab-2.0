@@ -1,6 +1,6 @@
 use super::*;
 use crate::particles::{
-    Derived, ParticleFilter, ParticleRuleSource, SizePart, TestRule, radius_inputs, reflect_rule,
+    Derived, ParticleFilter, ParticleRuleSource, PlacedRule, SizePart, TestRule, radius_inputs,
     test_rule_source, ui_node_path,
 };
 use slots::{Compose, FloatWidth};
@@ -825,14 +825,6 @@ fn particles_die_of_age_in_a_pool_only() {
     assert!(!fixed.dies_of_age);
 }
 
-/// A rule reflected in 3D placed in a 2D system is refused: its code reads 3D vectors.
-#[test]
-fn a_rule_reflected_in_another_dimension_than_the_system_s_is_refused() {
-    let source = test_rule_source(GRAVITY, &[]);
-    let in_3d = reflect_rule(&source, Dimension::Three).unwrap();
-    assert!(plan_particle_system(&system(vec![instance(1, &in_3d)], vec![unseeded()])).is_err());
-}
-
 /// Separation: each particle pushed from its neighbours, reading their `opacity` too.
 const SEPARATION: TestRule = TestRule {
     wgsl: r"
@@ -965,22 +957,20 @@ fn a_system_iterates_its_constraints_as_much_as_its_rules_ask() {
     );
 }
 
-fn rule(rule: TestRule) -> ReflectedRule {
+fn rule(rule: TestRule) -> PlacedRule {
     rule_with(rule, |_| {})
 }
 
-fn rule_with(rule: TestRule, edit: impl FnOnce(&mut ParticleRuleSource)) -> ReflectedRule {
+fn rule_with(rule: TestRule, edit: impl FnOnce(&mut ParticleRuleSource)) -> PlacedRule {
     let mut source = test_rule_source(rule, &[]);
     edit(&mut source);
-    reflect_rule(&source, Dimension::Two).unwrap()
+    PlacedRule::new(source, Dimension::Two)
 }
 
-fn instance(counter: u64, rule: &ReflectedRule) -> RuleInstance<'_> {
+fn instance(counter: u64, rule: &PlacedRule) -> RuleInstance<'_> {
     RuleInstance {
         id: id(counter),
-        rule,
-        undriven: HashSet::new(),
-        filter: ParticleFilter::default(),
+        ..rule.instance(counter)
     }
 }
 

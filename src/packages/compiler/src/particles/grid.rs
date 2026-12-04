@@ -422,7 +422,7 @@ fn radius_inputs<'a>(
         let index = (sorted_rules.iter().position(|rule| rule.id == *id))
             .with_internal_context(|| format!("no rule {id} in the system"))?;
         let rule = sorted_rules[index];
-        let reach = (rule.rule.neighbors.as_ref())
+        let reach = (rule.reflected.neighbors.as_ref())
             .map(|neighbors| &neighbors.reach)
             .with_internal_context(|| format!("{id} reads no neighbours"))?;
         let NeighborReach::Radius(radius) = reach else {

@@ -975,9 +975,9 @@ fn rule_of(
         }
         Placing::Scene(SceneToRun::Scene(id)) => {
             let rule = document.entries().rules.get(&RuleId::of_entry(*id))?;
-            let reflected = rule.reflected.as_ref().ok()?.clone();
+            let rule = rule.rule.as_ref().ok()?.clone();
             // Changes with the document: worked out again only then.
-            Some((reflected, egui::Id::new((id, document.revision())).value()))
+            Some((rule, egui::Id::new((id, document.revision())).value()))
         }
         Placing::Pack(_) | Placing::Intrinsic(_) => None,
     }

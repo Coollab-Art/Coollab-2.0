@@ -132,7 +132,7 @@ fn computed(brick: &Brick, id: &str) -> ValueFunctionType {
 
 /// The rule of the Brick `text`, reflected in 2D.
 fn rule(text: &str) -> Result<Arc<ReflectedRule>> {
-    Ok(particle_rule(text)?.in_two_dimensions().clone())
+    Ok(particle_rule(text)?.reflected_in(Dimension::Two)?.clone())
 }
 
 fn particle_rule(text: &str) -> Result<ParticleRule> {
@@ -576,7 +576,7 @@ fn a_dimension_free_value_type_follows_the_dimension() {
         {id: "toward", type: "Direction", default: [0, -1], space: "World"},"#,
     );
     let rule = particle_rule(&text).unwrap();
-    let toward = |dimension| rule.in_dimension(dimension).unwrap().inputs()[1].clone();
+    let toward = |dimension| rule.reflected_in(dimension).unwrap().inputs()[1].clone();
     let (flat, deep) = (toward(Dimension::Two), toward(Dimension::Three));
     assert_eq!(
         flat.contract.slot_type().single_value_type(),

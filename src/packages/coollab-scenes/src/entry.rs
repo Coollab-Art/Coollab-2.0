@@ -22,8 +22,8 @@ pub struct LibraryEntry {
     interface: Arc<Interface>,
     /// What the library read it from: what a project copies.
     source: CopySource<FileOnDisk>,
-    /// A rule's reflection, made once as it is read, beside its interface: what the nodes menu
-    /// tells of placing it in a particle scene.
+    /// A rule: what it declares, and its code reflected in each dimension, made once as it is
+    /// read, beside its interface - what the nodes menu tells of placing it in a particle scene.
     rule: Option<Arc<ParticleRule>>,
     /// `source`'s, hashed once as it is read, off the thread that owns the
     /// library. The metadata is not in it: editing a sidecar makes no new
@@ -142,7 +142,7 @@ impl LibraryEntry {
         let declared = parsed.declaration().map_err(invalid)?;
         let id = Self::derive_id(location, declared.id.as_ref()).map_err(invalid)?;
         let spots = entry_spots(
-            rule.as_deref().map(|rule| &**rule.in_two_dimensions()),
+            rule.as_deref(),
             &interface,
             &declared.metadata,
         );
@@ -282,7 +282,7 @@ impl LibraryEntry {
         let declaration = self.declared.merged_with(sidecar.as_ref());
         self.id = Self::derive_id(&self.location, declaration.id.as_ref())?;
         self.spots = entry_spots(
-            self.rule.as_deref().map(|rule| &**rule.in_two_dimensions()),
+            self.rule.as_deref(),
             &self.interface,
             &declaration.metadata,
         );

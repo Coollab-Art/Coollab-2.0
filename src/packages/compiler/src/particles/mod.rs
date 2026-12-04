@@ -37,7 +37,7 @@ pub use generated::RuleInputKind;
 pub use reflect::{
     CustomAttribute, Field, NeighborReach, NeighborSum, Neighbors, ParticleRule, ReflectedRule,
     Stage, StageMember, StageOutput, StageParameter, compile_time_toggle, drive_toggle,
-    drive_toggle_id, reflect_rule, toggle_is_off,
+    drive_toggle_id, toggle_is_off,
 };
 pub use roles::{
     AtBirth, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_at_birth,
@@ -363,10 +363,55 @@ pub(crate) fn test_rule_source(rule: TestRule, inputs: &[&str]) -> ParticleRuleS
     }
 }
 
-/// [`test_rule_source`] reflected in 2D.
+/// The rule of [`test_rule_source`].
 #[cfg(test)]
-pub(crate) fn test_rule(rule: TestRule, inputs: &[&str]) -> ReflectedRule {
-    reflect_rule(&test_rule_source(rule, inputs), Dimension::Two).unwrap()
+pub(crate) fn test_rule(rule: TestRule, inputs: &[&str]) -> ParticleRule {
+    ParticleRule::new(test_rule_source(rule, inputs)).unwrap()
+}
+
+/// `source`'s declarations verified and its code reflected in `dimension`, as a system of
+/// `dimension` reads it ([`ParticleRule::reflected_in`]).
+#[cfg(test)]
+pub(crate) fn reflect_rule(
+    source: &ParticleRuleSource,
+    dimension: Dimension,
+) -> Result<ReflectedRule> {
+    let rule = ParticleRule::new(source.clone())?;
+    Ok((**rule.reflected_in(dimension)?).clone())
+}
+
+/// A test rule, as a system of `dimension` places it.
+#[cfg(test)]
+pub(crate) struct PlacedRule {
+    pub rule: ParticleRule,
+    pub dimension: Dimension,
+}
+
+#[cfg(test)]
+impl PlacedRule {
+    /// `source`'s rule, placed in `dimension`.
+    pub(crate) fn new(source: ParticleRuleSource, dimension: Dimension) -> Self {
+        Self {
+            rule: ParticleRule::new(source).unwrap(),
+            dimension,
+        }
+    }
+
+    pub(crate) fn reflected(&self) -> &ReflectedRule {
+        self.rule.reflected_in(self.dimension).unwrap()
+    }
+
+    /// Its instance placed by the UiNode `ui_node_path(0, counter)`, driving every role and
+    /// filtering nothing.
+    pub(crate) fn instance(&self, counter: u64) -> RuleInstance<'_> {
+        RuleInstance {
+            id: ui_node_path(0, counter),
+            rule: &self.rule,
+            reflected: self.reflected(),
+            undriven: std::collections::HashSet::new(),
+            filter: ParticleFilter::default(),
+        }
+    }
 }
 
 /// The modules of the shipped library a rule imports, `coollab::random`, `coollab::dimension` -

@@ -397,7 +397,7 @@ impl Entry<'_> {
             let emitted = self.call(id, SimulationRole::EmitCount, &mut running)?;
             running += &format!("    emitted{index} = {};\n", emitted.result);
             // Without the stage, it never ends.
-            if self.rule(id)?.rule.stage(SimulationRole::Ended).is_some() {
+            if self.rule(id)?.reflected.stage(SimulationRole::Ended).is_some() {
                 let ended = self.call(id, SimulationRole::Ended, &mut running)?;
                 running += &format!(
                     "    if {} {{ {COUNTERS}[{}] = 1u; }}\n",
@@ -492,9 +492,7 @@ impl Entry<'_> {
         }
         if let SpawnSource::SpawnerRule(_) = birth.source
             && self
-                .rule(spawner)?
-                .rule
-                .stage(SimulationRole::Spawn)
+                .rule(spawner)?.reflected.stage(SimulationRole::Spawn)
                 .is_some()
         {
             let output = self.call(spawner, SimulationRole::Spawn, &mut body)?;

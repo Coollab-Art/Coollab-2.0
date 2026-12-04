@@ -118,15 +118,14 @@ pub struct DerivedEntries {
     pub spots: BTreeMap<SceneId, Vec<EntrySpot>>,
 }
 
-/// A particle rule of the project, reflected: what a particle scene compiles,
-/// and the pins of the Rule UiNodes placing it (`ReflectedRule::interface`), in
-/// the dimension of the scene placing it. Reflected again whenever the scene of
-/// its entry is derived again.
+/// A particle rule of the project, reflected in each dimension: what a particle scene compiles,
+/// and the pins of the Rule UiNodes placing it, those of its reflection in the dimension of the
+/// scene placing it. Reflected again whenever the scene of its entry is derived again.
 #[derive(Clone)]
 pub struct DerivedRule {
     pub name: String,
     /// Why it does not load, when it does not.
-    pub reflected: Result<Arc<ParticleRule>>,
+    pub rule: Result<Arc<ParticleRule>>,
 }
 
 impl Document {
@@ -146,8 +145,7 @@ impl Document {
                 continue;
             };
             let rule = (self.entries.rules.get(&RuleId::of_entry(id)))
-                .and_then(|rule| rule.reflected.as_deref().ok())
-                .map(|rule| &**rule.in_two_dimensions());
+                .and_then(|rule| rule.rule.as_deref().ok());
             // A rule's scene interface, as a library entry's: a particle scene's tabs come from
             // its reflection.
             let spots = (self.entries.scenes.interface(id))
@@ -171,7 +169,7 @@ impl DerivedEntries {
     /// The rules `ids` reflected, as a particle scene compiles them.
     pub fn particle_rules(&self, ids: impl IntoIterator<Item = RuleId>) -> ParticleRules {
         (ids.into_iter())
-            .filter_map(|id| Some((id, self.rules.get(&id)?.reflected.clone())))
+            .filter_map(|id| Some((id, self.rules.get(&id)?.rule.clone())))
             .collect()
     }
 
@@ -260,7 +258,7 @@ fn refresh_rule<Location>(
         derived.rules.remove(&id);
         return;
     };
-    let reflected = parsed
+    let rule = parsed
         .reflect_rule(&modules())
         .map(Arc::new)
         .map_err(|error| {
@@ -270,7 +268,7 @@ fn refresh_rule<Location>(
         });
     let derived_rule = DerivedRule {
         name: name.to_owned(),
-        reflected,
+        rule,
     };
     derived.rules.insert(id, derived_rule);
 }

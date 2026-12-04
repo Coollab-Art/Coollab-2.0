@@ -154,11 +154,11 @@ fn particle_hints(dimension: Dimension, sources: ParticleSources) -> Vec<Particl
         let endless = match &birth.source {
             SpawnSource::SpawnerRule(spawner) => (instances.iter())
                 .find(|instance| instance.id == *spawner)
-                .is_some_and(|instance| instance.rule.stage(SimulationRole::Ended).is_none()),
+                .is_some_and(|instance| !instance.rule.plays(SimulationRole::Ended)),
             SpawnSource::TableSpawner(_) => true,
             SpawnSource::Population(_) => false,
         };
-        endless && lives_forever(birth, &instances)
+        endless && lives_forever(birth, &instances, dimension)
     });
     if plan.mode == Mode::Pool && plan.kills.is_empty() && immortal_births_without_end {
         hints.push(ParticleHint::ParticlesNeverDie);
@@ -169,7 +169,7 @@ fn particle_hints(dimension: Dimension, sources: ParticleSources) -> Vec<Particl
 /// Whether `birth`'s particles live forever: their lifetime set, with nothing multiplying or
 /// adding to it, to a number known at compile time no age reaches (Never Die's). A lifetime an
 /// input gives is not known: it may be anything.
-fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
+fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance], dimension: Dimension) -> bool {
     let lifetime = AttributeKey::Role(ElementRole::Lifetime);
     let Some(Composition {
         set: Some(Writer::Rule(id, kind)),
@@ -181,7 +181,8 @@ fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
     };
     let constant = (instances.iter())
         .find(|instance| instance.id == *id)
-        .and_then(|instance| instance.rule.stage(*kind))
+        .and_then(|instance| instance.rule.reflected_in(dimension).ok())
+        .and_then(|reflected| reflected.stage(*kind))
         .and_then(|stage| {
             (stage.constant_writes.iter())
                 .find(|(field, _)| *field == Field::Role(ElementRole::Lifetime))

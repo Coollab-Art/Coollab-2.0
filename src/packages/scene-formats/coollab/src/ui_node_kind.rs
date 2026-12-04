@@ -196,15 +196,15 @@ impl EntryToPlace<'_> {
 
     /// The pins of a UiNode placing it at `target` ([`Self::is_placed_as_rule_in`]): its rule's in
     /// the particle scene's dimension, else its interface as a scene; `None` where it does not
-    /// load or compile.
+    /// load. Errs where its rule does not compile in that dimension.
     pub fn interface_in(&self, target: PlacementTarget) -> Result<Option<Arc<Interface>>> {
         if !self.is_placed_as_rule_in(target.kind)? {
             return Ok(self.interface.cloned());
         }
-        let rule = self.rule.and_then(std::result::Result::ok);
-        Ok((rule.zip(target.dimension)).and_then(|(rule, dimension)| {
-            Some(rule.in_dimension(dimension).ok()?.interface.clone())
-        }))
+        let (Some(Ok(rule)), Some(dimension)) = (self.rule, target.dimension) else {
+            return Ok(None);
+        };
+        Ok(Some(rule.reflected_in(dimension)?.interface.clone()))
     }
 }
 

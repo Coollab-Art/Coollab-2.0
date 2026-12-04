@@ -642,8 +642,8 @@ fn rule_instance(
         None => Err(user_error!("its rule is gone").fix("delete the node")),
     }
     .map_err(at_node(node))?;
-    let rule = rule_in_dimension(&rule, node, parts.settings.dimension)?.clone();
-    let undriven = undriven_roles(rule.inputs(), node);
+    let reflected = rule_in_dimension(&rule, node, parts.settings.dimension)?;
+    let undriven = undriven_roles(reflected.inputs(), node);
     Ok(ParticleRuleInstance {
         id,
         undriven,

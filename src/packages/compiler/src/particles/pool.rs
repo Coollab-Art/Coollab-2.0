@@ -355,7 +355,7 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
             ])
             .chain(
                 (parts.source.rules.iter())
-                    .any(|rule| rule.rule.draws_random())
+                    .any(|rule| rule.reflected.draws_random())
                     .then(|| {
                         [
                             InheritedRole::Clock(ClockRole::StepIndex),

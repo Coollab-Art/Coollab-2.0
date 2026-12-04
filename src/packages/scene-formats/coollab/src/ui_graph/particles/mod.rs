@@ -64,8 +64,8 @@ pub struct ParticleSceneParts<'a> {
     pub rules: &'a ParticleRules,
     /// The particle scenes its UiNodes place, each a pack.
     pub packs: &'a ParticleScenes,
-    /// A pack's shape is its host's: its rules read it through their `particle_shape` parameters, and the particle
-    /// Table carries it for its renderers to draw.
+    /// A pack's shape is its host's: its rules read it through their `particle_shape`
+    /// parameters, and the particle Table carries it for its renderers to draw.
     pub settings: ParticleSceneSettings,
 }
 

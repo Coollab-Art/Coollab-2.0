@@ -411,7 +411,7 @@ fn called_stages<'a>(
 ) -> impl Iterator<Item = &'a Stage> + 'a {
     (called.iter())
         .filter(move |(id, _)| *id == rule.id)
-        .filter_map(move |(_, kind)| rule.rule.stage(*kind))
+        .filter_map(move |(_, kind)| rule.reflected.stage(*kind))
 }
 
 fn is_called(rule: &RuleInstance, called: &CalledStages) -> bool {
@@ -481,9 +481,9 @@ fn compose_kernel(
                 .then(|| rule_input_name(index, slot))
         })?;
         let part = composer.add_part(
-            &format!("{}\n{slot_functions}", rule.rule.wgsl),
+            &format!("{}\n{slot_functions}", rule.rule.wgsl()),
             &[],
-            &rule.rule.modules,
+            rule.rule.modules(),
             Some(source.dimension),
         )?;
         parts.insert(rule.id.clone(), (index, part));
@@ -518,7 +518,7 @@ fn compose_kernel(
     let composed = composer.finish(|written| {
         entry_wgsl(&Entry {
             dimension: source.dimension,
-            frame_delta: &interface.frame_delta,
+            frame_delta_wgsl: interface.frame_delta_wgsl,
             shape: source.shape,
             random_seed: &random_seed,
             plan,
@@ -577,10 +577,9 @@ fn compose_kernel(
 /// The struct of the `parameters` uniform.
 const PARAMETERS_STRUCT: &str = "Parameters";
 
-/// The inputs a rule reads at run time in `dimension`: its compile-time toggles shape the code
-/// instead.
+/// The inputs a rule reads at run time: its compile-time toggles shape the code instead.
 pub(super) fn run_time_inputs<'a>(rule: &'a RuleInstance) -> Vec<&'a InputSlot> {
-    (rule.rule.inputs().iter())
+    (rule.reflected.inputs().iter())
         .filter(|input| !input.contract.compile_time)
         .collect()
 }
@@ -596,7 +595,7 @@ fn kernel_interface(
     let mut wgsl = String::new();
     let mut bound_inputs = Vec::new();
     // A seeding kernel runs once, outside any step: no time passes.
-    let (mut fields, frame_delta) = match purpose {
+    let (mut fields, frame_delta_wgsl) = match purpose {
         Purpose::Update(_) | Purpose::PoolUpdate(_) | Purpose::Spawn { .. } => {
             (String::from("    dt: f32,\n"), "parameters.dt")
         }
@@ -738,7 +737,7 @@ fn kernel_interface(
     wgsl += bindings.wgsl();
     Ok(KernelInterface {
         prelude: wgsl,
-        frame_delta: frame_delta.to_owned(),
+        frame_delta_wgsl,
         bound_inputs,
         attribute_bindings,
         neighbor_bindings,
@@ -820,7 +819,7 @@ impl Purpose<'_> {
 struct KernelInterface {
     prelude: String,
     /// The duration of the step, as a stage's parameter playing `frame_delta` is passed it.
-    frame_delta: String,
+    frame_delta_wgsl: &'static str,
     bound_inputs: Vec<BoundInput>,
     attribute_bindings: Vec<(AttributeKey, String)>,
     neighbor_bindings: Vec<(AttributeKey, String)>,
@@ -879,7 +878,7 @@ fn column_binding(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String>
 struct Entry<'a> {
     dimension: Dimension,
     /// What a stage's parameter playing `frame_delta` is passed.
-    frame_delta: &'a str,
+    frame_delta_wgsl: &'static str,
     /// What a stage's parameter playing `particle_shape` is passed, as its index.
     shape: ParticleShape,
     random_seed: &'a RandomSeed,
@@ -1206,8 +1205,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     ) -> Result<(String, String)> {
         let rule = self.rule(id)?;
         let (index, part) = self.part(id)?;
-        let (neighbor_rule, reflected) = (rule.rule.neighbors.as_ref())
-            .zip(rule.rule.stage(stage))
+        let (neighbor_rule, reflected) = (rule.reflected.neighbors.as_ref())
+            .zip(rule.reflected.stage(stage))
             .with_internal_context(|| format!("{id} reads no neighbours"))?;
         let reach = match &neighbor_rule.reach {
             NeighborReach::Radius(radius) => {
@@ -1554,7 +1553,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                     self.neighbor_field_wgsl(rule, field, encoding, neighbors)
                 }
                 StageParameter::Rng => Ok(format!("&{rng}")),
-                StageParameter::FrameDelta => Ok(self.frame_delta.to_owned()),
+                StageParameter::StepDuration => Ok(self.frame_delta_wgsl.to_owned()),
                 StageParameter::ParticleShape => Ok(format!("{}u", self.shape.index())),
                 // Summed by the traversal.
                 StageParameter::NeighborSum => Ok(format!("neighbors{index}")),
@@ -1567,9 +1566,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     fn call(&self, id: &UiNodePath, kind: SimulationRole, body: &mut String) -> Result<Called> {
         let rule = self.rule(id)?;
         let (index, part) = self.part(id)?;
-        let stage = rule
-            .rule
-            .stage(kind)
+        let stage = rule.reflected.stage(kind)
             .with_internal_context(|| format!("{id} has no stage {}", kind))?;
         let function = &stage.function_name;
         let (rng, seed) = self.random_state(id, stage, *index);
@@ -1656,7 +1653,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 
     /// What `id`'s stage `kind` writes.
     fn stage_output(&self, id: &UiNodePath, kind: SimulationRole) -> Result<&StageOutput> {
-        (self.rule(id)?.rule.stage(kind))
+        (self.rule(id)?.reflected.stage(kind))
             .and_then(|stage| stage.output.as_ref())
             .with_internal_context(|| format!("{id}'s {kind} returns nothing"))
     }
