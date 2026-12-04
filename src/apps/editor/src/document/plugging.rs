@@ -369,9 +369,10 @@ impl GraphSource {
         let mut read_as_function = BTreeSet::new();
         let mut read_as_value = BTreeSet::new();
         for projected in self.plugs.values() {
-            let reads = match projected.reads_function {
-                true => &mut read_as_function,
-                false => &mut read_as_value,
+            let reads = if projected.reads_function {
+                &mut read_as_function
+            } else {
+                &mut read_as_value
             };
             reads.insert(projected.from.node);
         }

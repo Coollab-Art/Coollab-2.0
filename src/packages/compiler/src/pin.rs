@@ -1143,8 +1143,7 @@ mod tests {
         }
         for form in [Form::Value, Form::IMAGE] {
             assert_eq!(
-                function(number.clone(), form.clone())
-                    .connection_into(&function(length.clone(), form.clone())),
+                function(number, form.clone()).connection_into(&function(length, form.clone())),
                 None
             );
         }
