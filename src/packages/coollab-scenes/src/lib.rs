@@ -395,7 +395,7 @@ impl SceneLibrary {
 
     /// The module entries at `path`: the one an import of `path` resolves to, or the two files of
     /// one written once per dimension, whether or not another entry shares their id
-    /// ([`Self::modules`]). None when no library holds it.
+    /// ([`Self::modules`]). Empty when no library holds it.
     pub fn module_entries(&self, path: &ModulePath) -> impl Iterator<Item = &LibraryEntry> {
         (self.module_locations.get(path).into_iter().flatten())
             .filter_map(|location| self.entries.get(location))

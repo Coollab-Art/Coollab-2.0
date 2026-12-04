@@ -1,11 +1,14 @@
 use super::*;
 use crate::{EntryToPlace, shipped_modules};
 use compiler::ir::ValueFunctionType;
-use compiler::particles::{ConstraintOptions, Field, NeighborReach, ReflectedRule, RoleOptions};
+use compiler::particles::{
+    ConstraintOptions, Field, NeighborReach, ParticleShape, ReflectedRule, RoleOptions,
+};
 use compiler::pin::{InputPinGroup, PinType};
 use slots::{BoundTypes, DeclaredInput, Form, SimulationRole, SlotId, SlotType, ValueType};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
+use strum::IntoEnumIterator;
 use tasks::{Config, Tasks};
 
 const DISK: &str = r#"
@@ -492,6 +495,51 @@ fn a_force_is_a_displacement_or_a_function_of_the_position() {
     let in_3d = brick.outputs[0].functions.get(Dimension::Three).declared_type();
     assert!(in_3d.form.is_function_of(ValueType::Position3D));
     assert_eq!(in_3d.encoding.value_type(), ValueType::Displacement3D);
+}
+
+/// Every draw of the shipped `coollab::random`, and `coollab::dimension`, compose into a rule of
+/// either dimension.
+#[test]
+fn the_shipped_draws_compose_in_both_dimensions() {
+    let drawing = r#"
+```json5
+{
+    outputs: [
+        {role: "init", type: {parameters: [{role: "rng"}], returns: {members: [{role: "position"}, {role: "velocity"}]}}},
+        {role: "force", type: {parameters: [{role: "rng"}]}},
+    ],
+}
+```
+
+```wgsl
+import coollab::random::{random, random_direction, random_in_ball, random_in_box, random_in_cone, random_round, hashed_direction};
+import coollab::dimension::perpendicular;
+struct InitOut { position: Position, velocity: Displacement }
+fn init(rng: ptr<function, u32>) -> InitOut {
+    return InitOut(random_in_ball(rng) + perpendicular(random_in_box(rng)), random_in_cone(rng, random_direction(rng), 0.5));
+}
+fn force(rng: ptr<function, u32>) -> Vector {
+    return Vector(random(rng) * f32(random_round(rng, 0.5))) + hashed_direction(1u, 2u);
+}
+```
+"#;
+    let rule = particle_rule(drawing).unwrap();
+    for dimension in [Dimension::Two, Dimension::Three] {
+        let reflected = rule.reflected_in(dimension).unwrap();
+        assert!(reflected.stage(SimulationRole::Init).unwrap().takes_rng());
+    }
+}
+
+/// The shipped `coollab::particle_shape` names each shape by the index a rule's parameter playing
+/// `particle_shape` holds of it.
+#[test]
+fn the_shipped_particle_shapes_are_the_compiler_s_indices() {
+    let module = include_str!("../../../../../apps/editor/res/Library/Modules/particle_shape.wgsl");
+    for shape in ParticleShape::iter() {
+        let name = format!("{shape:?}").to_uppercase();
+        let declared = format!("const {name}: u32 = {}u;", shape.index());
+        assert!(module.contains(&declared), "{declared}");
+    }
 }
 
 /// An output meaning nothing on a wire has no pin.

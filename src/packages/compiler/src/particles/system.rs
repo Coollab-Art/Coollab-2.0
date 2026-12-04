@@ -1936,7 +1936,7 @@ fn evolve(position: Vector) -> vec4<f32> { return sample_image(uv_in_image(posit
 
     const RANDOM_SPRAY: TestRule = TestRule {
         wgsl: r"
-import coollab::random::random_direction;
+import test::random::random_direction;
 fn emit_count() -> u32 { return u32(speed()); }
 fn spawn(rng: ptr<function, u32>) -> Vector { return random_direction(rng); }
 ",
@@ -2734,7 +2734,7 @@ fn force(position: Vector, neighbors: Neighborhood) -> Vector {
     /// over three passes.
     const COLLIDE: TestRule = TestRule {
         wgsl: r"
-import coollab::dimension::largest_side;
+import test::dimension::largest_side;
 struct Push { away: Vector, count: f32 }
 fn interact(position: Vector, size: Vector, other_position: Vector, other_size: Vector) -> Push {
     let offset = position - other_position;

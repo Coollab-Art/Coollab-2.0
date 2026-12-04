@@ -17,8 +17,9 @@ use utils::{
 
 /// The WGSL a kernel seeds each stage's random state with (`random_seed_wgsl`): `random_mix`,
 /// pcg4d (Jarzynski and Olano, Hash Functions for GPU Rendering, 2020), so every input moves
-/// every bit of the stream's first state. A rule draws from the state through `coollab::random`,
-/// which hashes alike (`hash`). See `280-Particle Random Draws.md`.
+/// every bit of the stream's first state. A rule draws from the state through the modules it
+/// imports (`coollab::random`), which only need a state to start from: nothing needs their hashes
+/// to agree with it. See `280-Particle Random Draws.md`.
 pub(super) fn random_mix_wgsl() -> &'static str {
     r"fn random_mix(element_id: u32, stream: u32, step: u32, placement: u32) -> u32 {
     var mixed = vec4<u32>(element_id, stream, step, placement) * 1664525u + 1013904223u;
@@ -47,7 +48,7 @@ pub(super) fn rule_prelude_wgsl() -> String {
 /// The names [`rule_prelude_wgsl`] declares - its functions, their helpers', its globals and its
 /// constants - read off it: what no input of a rule may be named.
 pub(super) fn built_in_names() -> Result<Vec<String>> {
-    let module = parse_wgsl_we_wrote(&rule_prelude_wgsl(), "the built-in functions")?;
+    let module = parse_wgsl_we_wrote(&rule_prelude_wgsl(), "the rule prelude")?;
     let functions = (module.functions.iter()).filter_map(|(_, function)| function.name.clone());
     let globals = (module.global_variables.iter()).filter_map(|(_, global)| global.name.clone());
     let constants = (module.constants.iter()).filter_map(|(_, constant)| constant.name.clone());

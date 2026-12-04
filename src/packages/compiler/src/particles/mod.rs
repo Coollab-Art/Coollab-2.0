@@ -67,7 +67,7 @@ use slots::{
 };
 use std::num::NonZeroU32;
 use std::sync::Arc;
-use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
+use utils::{Result, internal_error, unsupported_error, user_error};
 
 /// A particle rule as its format read it: a Brick whose outputs play simulation roles.
 #[derive(Clone, Debug)]
@@ -90,8 +90,6 @@ pub struct ParticleRuleSource {
 impl ParticleRuleSource {
     /// Its inputs, as `dimension` reads them: a single value, or an image of colours, which its
     /// code samples (`sample_<id>`, `uv_in_<id>`).
-    // TODO(Particles) Each input's span (a json5 parser reporting positions), to attach its file
-    // line to its errors again, as the rest of a Brick's diagnostics do.
     pub fn inputs(&self, dimension: Dimension) -> Result<Vec<InputSlot>> {
         let inputs = declared_input_slots(&self.declared_inputs, dimension)?;
         for input in &inputs {
@@ -105,11 +103,10 @@ impl ParticleRuleSource {
             };
             if !is_read {
                 return Err(unsupported_error!(
-                    "an input `{}` of type {slot_type} of a Brick playing simulation roles",
+                    "an input `{}` of type {slot_type} of a particle rule",
                     input.contract.id
                 )
-                .fix("declare it a single value, or an image of colours"))
-                .context("in the json5 block");
+                .fix("declare it a single value, or an image of colours"));
             }
         }
         Ok(inputs)
@@ -326,7 +323,7 @@ struct TestOutput {
 }
 
 /// The source of the test rule `rule`, its `inputs` declared as a Brick's are, its imports
-/// resolved through the shipped library's modules (`test_modules`).
+/// resolved through the tests' modules (`test_modules`).
 #[cfg(test)]
 pub(crate) fn test_rule_source(rule: TestRule, inputs: &[&str]) -> ParticleRuleSource {
     let declaration: TestDeclaration = serde_json::from_str(rule.declaration).unwrap();
@@ -414,39 +411,45 @@ impl PlacedRule {
     }
 }
 
-/// The modules of the shipped library a rule imports, `coollab::random`, `coollab::dimension` -
-/// its two files - and `coollab::particle_shape`, as the library reads them.
+/// The modules the tests' rules import: `test::random`, drawing from a rule's random state, and
+/// `test::dimension`, written once per dimension. Small stand-ins for the shipped library's, which
+/// the compiler never reads: the shipped modules are tested where a format reads them.
 #[cfg(test)]
 pub(crate) fn test_modules() -> SharedModuleResolver {
-    SharedModuleResolver::new(ShippedModules)
+    SharedModuleResolver::new(TestModules)
 }
 
 #[cfg(test)]
-struct ShippedModules;
+struct TestModules;
 
 #[cfg(test)]
-impl crate::ModuleResolver for ShippedModules {
+impl crate::ModuleResolver for TestModules {
     fn resolve(
         &self,
         path: &crate::ModulePath,
         dimension: Option<Dimension>,
     ) -> Result<Option<crate::ResolvedModule<'_>>> {
         let wgsl = match (path.to_string().as_str(), dimension) {
-            ("coollab::random", _) => {
-                include_str!("../../../../apps/editor/res/Library/Modules/random.wgsl")
+            ("test::random", _) => {
+                r"fn random(rng: ptr<function, u32>) -> f32 {
+    *rng = *rng * 747796405u + 2891336453u;
+    return f32(*rng >> 8u) * (1.0 / 16777216.0);
+}
+fn random_direction(rng: ptr<function, u32>) -> Direction {
+    return normalize(Direction(random(rng) + 0.5));
+}
+fn random_in_ball(rng: ptr<function, u32>) -> Vector { return Vector(random(rng) - 0.5); }
+"
             }
-            ("coollab::particle_shape", _) => {
-                include_str!("../../../../apps/editor/res/Library/Modules/particle_shape.wgsl")
+            ("test::dimension", Some(Dimension::Two)) => {
+                "fn largest_side(size: vec2<f32>) -> f32 { return max(size.x, size.y); }\n"
             }
-            ("coollab::dimension", Some(Dimension::Two)) => {
-                include_str!("../../../../apps/editor/res/Library/Modules/dimension/2d.wgsl")
+            ("test::dimension", Some(Dimension::Three)) => {
+                "fn largest_side(size: vec3<f32>) -> f32 { return max(max(size.x, size.y), size.z); }\n"
             }
-            ("coollab::dimension", Some(Dimension::Three)) => {
-                include_str!("../../../../apps/editor/res/Library/Modules/dimension/3d.wgsl")
-            }
-            ("coollab::dimension", None) => {
+            ("test::dimension", None) => {
                 return Err(user_error!(
-                    "`coollab::dimension` imported by code of no dimension"
+                    "`test::dimension` imported by code of no dimension"
                 ));
             }
             _ => return Ok(None),

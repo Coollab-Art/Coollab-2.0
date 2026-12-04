@@ -106,7 +106,7 @@ impl Interface {
         if !self.follows_dimension() {
             return Ok(None);
         }
-        let mut found: Option<(Dimension, &SlotId)> = None;
+        let mut wired_dimension: Option<(Dimension, &SlotId)> = None;
         for input in &self.inputs {
             let contract = &input.contract;
             // Either dimension's type names the same parts by their family.
@@ -120,7 +120,7 @@ impl Interface {
             else {
                 continue;
             };
-            match found {
+            match wired_dimension {
                 Some((other, other_input)) if other != dimension => {
                     return Err(user_error!(
                         "'{other_input}' is wired a {} value and '{}' a {} one",
@@ -131,10 +131,10 @@ impl Interface {
                     .fix("wire values of one dimension into it"));
                 }
                 Some(_) => {}
-                None => found = Some((dimension, &contract.id)),
+                None => wired_dimension = Some((dimension, &contract.id)),
             }
         }
-        Ok(Some(found.map_or_else(Dimension::default, |(dimension, _)| {
+        Ok(Some(wired_dimension.map_or_else(Dimension::default, |(dimension, _)| {
             dimension
         })))
     }

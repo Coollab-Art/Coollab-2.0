@@ -201,12 +201,12 @@ fn init() -> Out { return Out(Vector(0.1), Vector(2.0)); }
     assert!(reflect(writing_its_parts, &[]).is_ok());
 }
 
-/// Rules branch on the system's shape through a parameter playing `particle_shape`, a `u32` the
-/// shipped module `coollab::particle_shape` names the values of.
+/// Rules branch on the system's shape through a parameter playing `particle_shape`, a `u32`
+/// (`ParticleShape::index`).
 #[test]
 fn a_rule_reads_the_particles_shape() {
     let reading = TestRule {
-        wgsl: "import coollab::particle_shape::BOX;\nfn init(shape: u32) -> f32 { return select(1.0, 0.5, shape == BOX); }",
+        wgsl: "fn init(shape: u32) -> f32 { return select(1.0, 0.5, shape == 1u); }",
         declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"id": "shape", "role": "particle_shape"}], "returns": {"role": "opacity"}}}]}"#,
     };
     let rule = reflect(reading, &[]).unwrap();
@@ -329,16 +329,15 @@ fn a_rule_reads_the_step_duration_through_a_parameter() {
     assert!(reflect(not_a_duration, &[]).is_err());
 }
 
-/// The draws of `coollab::random` work in both dimensions, an output drawing through a helper it
-/// passes its random state to; an output taking none draws nothing.
+/// An output draws in both dimensions, through a helper it passes its random state to; an output
+/// taking none draws nothing.
 #[test]
 fn an_output_draws_through_the_random_state_it_takes() {
     let drawing = TestRule {
-        wgsl: r"import coollab::random::{random, random_direction, random_in_ball, random_in_box, random_in_cone};
-import coollab::dimension::perpendicular;
+        wgsl: r"import test::random::{random, random_direction, random_in_ball};
 struct InitOut { position: Position, velocity: Displacement }
 fn init(rng: ptr<function, u32>) -> InitOut {
-    return InitOut(random_in_ball(rng) + perpendicular(random_in_box(rng)), random_in_cone(rng, random_direction(rng), 0.5));
+    return InitOut(random_in_ball(rng), random_direction(rng));
 }
 
 fn jitter(rng: ptr<function, u32>) -> Vector { return Vector(random(rng)); }
@@ -362,7 +361,7 @@ fn evolve(age: f32) -> f32 { return age + 0.5; }
 #[test]
 fn an_output_drawing_without_an_rng_parameter_is_refused_with_its_fix() {
     let undeclared = TestRule {
-        wgsl: "import coollab::random::random;
+        wgsl: "import test::random::random;
 fn init(rng: ptr<function, u32>) -> f32 { return random(rng); }",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "opacity"}}}]}"#,
     };
@@ -378,8 +377,8 @@ fn init(rng: ptr<function, u32>) -> f32 { return random(rng); }",
     assert!(reflect(not_a_state, &[]).is_err());
 }
 
-/// A rule is compiled with the built-ins a kernel declares, helpers included: one naming a
-/// function or a global of its own like one of them is refused when read, where it wrote it, not
+/// A rule is compiled with the prelude a kernel declares, helpers included (`rule_prelude_wgsl`):
+/// one naming a function or a global of its own like one of them is refused when read, where it wrote it, not
 /// once a kernel composes it - and so is an input named like a helper.
 #[test]
 fn a_rule_naming_something_like_a_built_in_helper_is_refused() {

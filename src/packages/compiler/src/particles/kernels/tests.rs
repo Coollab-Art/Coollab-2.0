@@ -242,8 +242,7 @@ fn evolve() -> Vector { return Vector(amount()); }
     let boxed = rule(
         TestRule {
             wgsl: r"
-import coollab::particle_shape::BOX;
-fn evolve(shape: u32) -> f32 { return select(amount(), 1.0, shape == BOX); }
+fn evolve(shape: u32) -> f32 { return select(amount(), 1.0, shape == 1u); }
 ",
             declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"id": "shape", "role": "particle_shape"}], "returns": {"role": "opacity"}}}]}"#,
         },
@@ -478,21 +477,21 @@ fn a_pools_kernels_validate_with_a_table_spawner() {
 
 const JITTER: TestRule = TestRule {
     wgsl: r"
-import coollab::random::random_direction;
+import test::random::random_direction;
 fn force(rng: ptr<function, u32>) -> Vector { return amount() * random_direction(rng); }
 ",
     declaration: r#"{"outputs": [{"role": "force", "type": {"parameters": [{"role": "rng"}]}}]}"#,
 };
 const INIT_RANDOM_VELOCITY: TestRule = TestRule {
     wgsl: r"
-import coollab::random::random_in_ball;
+import test::random::random_in_ball;
 fn init(rng: ptr<function, u32>) -> Vector { return speed() * random_in_ball(rng); }
 ",
     declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "rng"}], "returns": {"role": "velocity"}}}]}"#,
 };
 const RANDOM_SPRAY: TestRule = TestRule {
     wgsl: r"
-import coollab::random::{random, random_direction};
+import test::random::{random, random_direction};
 fn emit_count(rng: ptr<function, u32>) -> u32 { return u32(speed() * random(rng)); }
 fn spawn(rng: ptr<function, u32>) -> Vector { return random_direction(rng); }
 ",
@@ -573,7 +572,7 @@ fn a_kernel_takes_only_what_the_stages_it_calls_need() {
     };
     let born_moving = PlacedRule::new(test_rule_source(TestRule {
     wgsl: r"
-        import coollab::random::random_direction;
+        import test::random::random_direction;
         fn init(rng: ptr<function, u32>) -> Vector { return speed() * random_direction(rng); }
         fn evolve() -> f32 { return fade(); }
         ",
@@ -669,7 +668,7 @@ fn evolve(normalized_age: f32) -> f32 { return amount() * normalized_age; }
 /// A neighbour rule drawing random numbers as it meets its neighbours.
 const JOSTLE: TestRule = TestRule {
     wgsl: r"
-import coollab::random::random_direction;
+import test::random::random_direction;
 struct Jostle { push: Vector, count: f32 }
 fn interact(rng: ptr<function, u32>, position: Vector, opacity: f32, other_position: Vector, other_opacity: f32) -> Jostle {
     return Jostle((position - other_position) * other_opacity + random_direction(rng), 1.0);
@@ -713,7 +712,7 @@ fn the_update_traverses_the_grid_in_both_dimensions() {
 /// Collision: each particle pushed out of the neighbours it touches.
 const COLLIDE: TestRule = TestRule {
     wgsl: r"
-import coollab::dimension::largest_side;
+import test::dimension::largest_side;
 struct Push { away: Vector, count: f32 }
 fn interact(position: Vector, size: Vector, other_position: Vector, other_size: Vector) -> Push {
     let offset = position - other_position;
@@ -878,7 +877,7 @@ fn a_helper_drawing_through_the_rng_it_is_passed_continues_the_output_s_sequence
     let jitter = rule(
         TestRule {
             wgsl: r"
-import coollab::random::{random, random_direction};
+import test::random::{random, random_direction};
 fn jitter(rng: ptr<function, u32>) -> f32 { return random(rng) * amount(); }
 fn evolve(rng: ptr<function, u32>) -> f32 { return random(rng) + jitter(rng); }
 fn force(rng: ptr<function, u32>) -> Vector { return random_direction(rng); }

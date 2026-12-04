@@ -1,4 +1,4 @@
-//! The random built-ins draw what their names say: each of four particles draws 2000 points of
+//! `coollab::random`'s draws give what their names say: each of four particles draws 2000 points of
 //! each at its birth and checks how they spread - `random_in_ball(rng)` uniform in the unit disk, its
 //! mean squared distance 1/2; `random_in_box(rng)` uniform over [-1, 1], its mean 0 and its mean square
 //! 1/3 on each axis, never outside; `random_direction(rng)` of length 1 - writing 1 into a column where

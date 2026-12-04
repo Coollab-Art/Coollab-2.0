@@ -572,7 +572,7 @@ fn verify_input_names(inputs: &[InputSlot], outputs: &[RuleOutput]) -> Result<()
                 return Err(user_error!(
                     "the input `{id}` is read through `{name}`, a built-in function's name"
                 )
-                .fix("rename it: a Brick calls the built-in through that name"));
+                .fix("rename it: the rule's code calls the built-in through that name"));
             }
             if RESERVED_SET.contains(name) || BUILTIN_IDENTIFIER_SET.contains(name) {
                 return Err(user_error!(

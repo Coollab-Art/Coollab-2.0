@@ -127,9 +127,9 @@ pub enum SimulationValue {
     Rng,
     /// What an `interact` output returned, summed over the neighbours.
     Interact,
-    /// The shape every element of its simulation is drawn and collides as, a `u32`: 0 a disk, 1
-    /// a box (`ParticleShape::index`). The same for every element of a simulation, which its
-    /// compiler folds.
+    /// The shape every element of its simulation is drawn and collides as, a `u32`
+    /// (`ParticleShape::index`). The same for every element of a simulation, which its compiler
+    /// folds.
     ParticleShape,
 }
 
