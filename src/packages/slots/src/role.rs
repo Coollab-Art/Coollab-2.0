@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fmt;
 use strum::IntoEnumIterator;
+use utils::{Error, Result, user_error};
 
 /// What part a slot plays: it decides who fills it and which archetype its
 /// scene has. A type never implies a role: a deadline and the current time
@@ -507,41 +508,88 @@ impl ArchetypePart {
 
 /// Read from the name a file writes it by, its [`fmt::Display`]: `modifier.input`.
 impl std::str::FromStr for ArchetypePart {
-    type Err = utils::Error;
-    fn from_str(name: &str) -> utils::Result<Self> {
+    type Err = Error;
+    fn from_str(name: &str) -> Result<Self> {
         ArchetypePart::iter()
             .find(|part| part.to_string() == name)
             .ok_or_else(|| {
                 let names: Vec<String> =
                     ArchetypePart::iter().map(|part| part.to_string()).collect();
-                utils::user_error!("`{name}` is no archetype part")
+                user_error!("`{name}` is no archetype part")
                     .fix(format!("write one of {}", names.join(", ")))
             })
     }
 }
 
-/// An [`ArchetypePart`] written by its name, `modifier.input`, as a file declares it: for
-/// `#[serde(with = ..)]` on an optional one.
-pub mod archetype_part_by_name {
-    use super::ArchetypePart;
-    use serde::{Deserialize, Deserializer, Serializer};
+/// An [`ArchetypePart`] an input plays, written by its name, `modifier.input`, as a file declares
+/// it: never an output's part.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct InputPart(ArchetypePart);
 
-    pub fn serialize<S: Serializer>(
-        part: &Option<ArchetypePart>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match part {
-            Some(part) => serializer.serialize_str(&part.to_string()),
-            None => serializer.serialize_none(),
+/// An [`ArchetypePart`] an output plays, written by its name, `modifier.output`, as a file
+/// declares it: never an input's part.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct OutputPart(ArchetypePart);
+
+impl InputPart {
+    pub fn part(self) -> ArchetypePart {
+        self.0
+    }
+}
+
+impl OutputPart {
+    pub fn part(self) -> ArchetypePart {
+        self.0
+    }
+}
+
+impl TryFrom<ArchetypePart> for InputPart {
+    type Error = Error;
+    fn try_from(part: ArchetypePart) -> Result<Self> {
+        match part.side() {
+            Side::Input => Ok(Self(part)),
+            Side::Output => Err(user_error!("an input plays `{part}`, an output's part")
+                .fix("give it the part of an input, or none")),
         }
     }
+}
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<ArchetypePart>, D::Error> {
-        let name = Option::<String>::deserialize(deserializer)?;
-        name.map(|name| name.parse().map_err(serde::de::Error::custom))
-            .transpose()
+impl TryFrom<ArchetypePart> for OutputPart {
+    type Error = Error;
+    fn try_from(part: ArchetypePart) -> Result<Self> {
+        match part.side() {
+            Side::Output => Ok(Self(part)),
+            Side::Input => Err(user_error!("an output plays `{part}`, an input's part")
+                .fix("give it the part of an output, or none")),
+        }
+    }
+}
+
+impl TryFrom<String> for InputPart {
+    type Error = Error;
+    fn try_from(name: String) -> Result<Self> {
+        name.parse::<ArchetypePart>()?.try_into()
+    }
+}
+
+impl TryFrom<String> for OutputPart {
+    type Error = Error;
+    fn try_from(name: String) -> Result<Self> {
+        name.parse::<ArchetypePart>()?.try_into()
+    }
+}
+
+impl From<InputPart> for String {
+    fn from(part: InputPart) -> Self {
+        part.0.to_string()
+    }
+}
+
+impl From<OutputPart> for String {
+    fn from(part: OutputPart) -> Self {
+        part.0.to_string()
     }
 }
 

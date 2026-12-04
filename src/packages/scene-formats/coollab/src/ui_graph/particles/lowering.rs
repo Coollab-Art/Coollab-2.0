@@ -397,7 +397,7 @@ fn connect_rule_inputs(
             slot_type: &slot_type,
             contract: Some(&input.contract),
             accepts: None,
-            function: None,
+            reads_function_type: None,
         };
         let (producer, warning) = converted_producer(graph, &wire, &target, &path)?;
         warnings.extend(warning);

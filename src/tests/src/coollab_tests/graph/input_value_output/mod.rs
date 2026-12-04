@@ -10,7 +10,6 @@ use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
-use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene, UiNodeKind,
@@ -20,8 +19,7 @@ use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{ColorValue, NumberValue, Value};
-use slots::{EditingSpec, LeafType, SlotId, SlotPath, SlotType, ValueType};
-use std::collections::BTreeSet;
+use slots::{EditingSpec, LeafType, SlotId, SlotType, ValueType};
 use std::path::Path;
 
 const ROOT: SceneId = SceneId::from_raw(0);
@@ -106,27 +104,11 @@ fn image_output() -> Result<OutputDeclaration> {
 }
 
 fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode {
-        input_default: None,
-        instance_label: label.to_owned(),
-        id: NodeId::new(0, utils::stable_hash(label)),
-        kind,
-        update_rate: UpdateRate::EveryFrame,
-        split_inputs: BTreeSet::new(),
-        enabled: true,
-        compile_time_values: Default::default(),
-        filter: Default::default(),
-    }
+    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
 }
 
 /// From the output `output` of the UiNode at `from` into the input `input`
 /// of the one at `to`.
 fn wire(from: usize, output: &str, to: usize, input: &str) -> Result<UiConnection> {
-    Ok(UiConnection {
-        from: UiNodeIndex(from),
-        from_output: SlotPath::parse(output)?,
-        to: UiNodeIndex(to),
-        to_input: SlotPath::parse(input)?,
-        conversion: None,
-    })
+    UiConnection::new(UiNodeIndex(from), output, UiNodeIndex(to), input)
 }

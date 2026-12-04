@@ -5,7 +5,7 @@ use super::wiring::{
 use super::{
     InputsFrom, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at, renderer_table_input,
 };
-use crate::default_function::{places_a_role_default, role_default_types};
+use crate::default_function::{places_a_function, role_default_types};
 use crate::ui_node_kind::{graph_ui_node_pin_id, image_working_encoding};
 use crate::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene,
@@ -24,9 +24,7 @@ use compiler::{
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Linkage, Scene, SceneId, Scenes};
-use slots::{
-    Accepts, BoundTypes, Form, InputSlot, Interface, Placement, SlotId, SlotPath, SlotType,
-};
+use slots::{Accepts, BoundTypes, InputSlot, Interface, Placement, SlotId, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
 
@@ -244,7 +242,7 @@ impl<'a> SceneLowering<'a> {
             slot_type: &output.slot_type,
             contract: interface.input_contract_at(&path),
             accepts,
-            function: None,
+            reads_function_type: None,
         };
         let (mut producer, warning) = converted_producer(graph, wire, &target, &path)?;
         // A graph's output crosses into its caller, which no ValueFunction does: one wired into
@@ -366,13 +364,12 @@ impl<'a> SceneLowering<'a> {
         Ok((outputs, warnings))
     }
 
-    /// Plugs each function input of `inlined`, of `scene`, nothing is wired into, and each role
-    /// input of a single value naming one, with the default function it names
-    /// ([`slots::InputSlot::default_function`]), the scene its holder resolved it to inlined
-    /// there ([`Scene::default_function`]); a user error naming one that names none, a function
-    /// of a type no function stands in for - or with the scene `picks` names for it, picked by
-    /// the UiNode placing `scene` in its place. `placing` are the defaults being placed, the
-    /// outermost first, to refuse one placing itself.
+    /// Plugs each input of `inlined`, of `scene`, that places a function while nothing is wired
+    /// into it ([`places_a_function`]). With the scene `picks` names for it, picked by the UiNode
+    /// placing `scene`. Else with its default function ([`slots::InputSlot::default_function`]),
+    /// the scene its holder resolved it to ([`Scene::default_function`]), inlined there. Else a
+    /// user error: no function stands in for its type. `placing` are the defaults being placed,
+    /// the outermost first, to refuse one placing itself.
     fn plug_default_functions(
         &self,
         graph: &mut HirGraph,
@@ -386,10 +383,7 @@ impl<'a> SceneLowering<'a> {
             .filter(|pin| pin.from().is_none())
             .filter_map(|pin| Some((interface.input(pin.name())?, pin.name().to_owned())))
             // Any other single value is plugged with its value.
-            .filter(|(slot, _)| {
-                (slot.contract.leaf()).is_some_and(|leaf| *leaf.slot_type.form() != Form::Value)
-                    || places_a_role_default(slot)
-            })
+            .filter(|(slot, _)| places_a_function(slot))
             .collect();
         for (slot, input) in unwired {
             if let Some(&picked) = picks.get(&slot.contract.id) {

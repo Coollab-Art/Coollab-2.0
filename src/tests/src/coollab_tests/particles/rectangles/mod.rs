@@ -8,7 +8,6 @@ use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
-use compiler::ir::UpdateRate;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
@@ -19,8 +18,7 @@ use coollab_formats::{
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
-use slots::{SlotId, SlotPath, SlotType};
-use std::collections::BTreeSet;
+use slots::{SlotId, SlotType};
 use std::path::Path;
 
 const ROOT: SceneId = SceneId::from_raw(0);
@@ -101,25 +99,9 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode {
-        instance_label: label.to_owned(),
-        id: NodeId::new(0, counter),
-        kind,
-        update_rate: UpdateRate::EveryFrame,
-        split_inputs: BTreeSet::new(),
-        input_default: None,
-        enabled: true,
-        compile_time_values: Default::default(),
-        filter: Default::default(),
-    }
+    UiNode::new(NodeId::new(0, counter), label, kind)
 }
 
 fn wire(from: usize, from_output: &str, to: usize, to_input: &str) -> Result<UiConnection> {
-    Ok(UiConnection {
-        from: UiNodeIndex(from),
-        from_output: SlotPath::of_slot(SlotId::new(from_output)?),
-        to: UiNodeIndex(to),
-        to_input: SlotPath::of_slot(SlotId::new(to_input)?),
-        conversion: None,
-    })
+    UiConnection::new(UiNodeIndex(from), from_output, UiNodeIndex(to), to_input)
 }

@@ -6,7 +6,6 @@
 //! hints about what their rules leave to defaults.
 
 use super::{Document, Edit, EntryInProject, NodeId, SceneId, input_id};
-use compiler::ir::UpdateRate;
 use compiler::particles::{ParticleFilter, ReflectedRule, drive_toggle_id};
 use coollab_formats::ui_graph::{
     self, ColumnOverride, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff, UiGraph,
@@ -246,19 +245,13 @@ impl Document {
         let Some(mut parts) = self.translated_particle_scene(scene)? else {
             return Ok(PlacingRule::default());
         };
-        parts.ui_graph.nodes.push(ui_graph::UiNode {
-            instance_label: String::new(),
-            id: imagined_node(),
-            kind: UiNodeKind::Rule(RuleCall {
+        parts.ui_graph.nodes.push(ui_graph::UiNode::new(
+            imagined_node(),
+            "",
+            UiNodeKind::Rule(RuleCall {
                 entry: IMAGINED_RULE,
             }),
-            update_rate: UpdateRate::EveryFrame,
-            split_inputs: BTreeSet::new(),
-            input_default: None,
-            enabled: true,
-            compile_time_values: Default::default(),
-            filter: Default::default(),
-        });
+        ));
         parts.rules.insert(IMAGINED_RULE, Ok(rule.clone()));
         let turned_off = parts.resolve(self, &BTreeSet::from([imagined_node()]));
         for turn_off in &turned_off {

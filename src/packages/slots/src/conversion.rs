@@ -1,4 +1,4 @@
-use crate::{AlphaRemoval, Application, Bound, Domain, EnumValueBridge, Form, LeafType, ValueType};
+use crate::{AlphaRemoval, Application, Bound, Domain, EnumValueBridge, Form, SlotType, ValueType};
 use serde::{Deserialize, Serialize};
 use std::mem::discriminant;
 use utils::{FloatBits, Result, internal_error, user_error};
@@ -386,6 +386,12 @@ impl Offer {
         self.fit_into.as_ref()
     }
 
+    /// Whether it converts nothing at all, whatever is chosen: no ValueType step, no alpha
+    /// removed, no domain fitted.
+    pub fn converts_nothing(&self) -> bool {
+        self.value_type_step.is_none() && self.alpha_removal.is_none() && self.fit_into.is_none()
+    }
+
     /// Whether there is anything to choose.
     pub fn has_choice(&self) -> bool {
         matches!(self.value_type_step, Some(ValueTypeStep::Reading(reading)) if reading.has_choice())
@@ -450,11 +456,11 @@ impl Offer {
         })
     }
 
-    /// Whether `choice` converts nothing the compiler does not insert by
-    /// itself: a subtype's, a shape's drawing, a number read as a length but into an image, and
-    /// into an image the input's own alpha removal
-    /// and its own way of showing `Radiance` as a `Color` (the default
-    /// reading), which its encoding conversion applies.
+    /// Whether `choice` converts nothing the compiler does not insert by itself: a subtype's
+    /// ([`ValueTypeStep::implicit_between`]), a shape's drawing, and into an image the input's own
+    /// alpha removal and its own way of showing `Radiance` as a `Color` (the default reading),
+    /// which its encoding conversion applies. Never a number read as a length: the compiler does
+    /// not know whether a number may be negative, which a length's domain fits.
     pub fn is_implicit(&self, choice: &Conversion) -> bool {
         let into_image = matches!(self.target, Some((_, ConvertedInto::Image)));
         let alpha_is_implicit = if into_image {
@@ -464,8 +470,6 @@ impl Offer {
         };
         let value_type_step_is_implicit = match self.value_type_step {
             None | Some(ValueTypeStep::Subtype | ValueTypeStep::Drawn) => true,
-            // Into an image, the image's conversion relabels each pixel.
-            Some(ValueTypeStep::NumberAsLength) => !into_image,
             Some(ValueTypeStep::Reading(reading @ WireReading::RadianceToColor(_))) => {
                 into_image && choice.wire_reading == Some(reading)
             }
@@ -586,14 +590,16 @@ impl ValueTypeStep {
         Some(ValueTypeStep::Reading(reading))
     }
 
-    /// Whether a value of `from` reaches one of `to` as a number read as a length
-    /// ([`ValueTypeStep::NumberAsLength`]), which a compiler converts by itself: in the form and
-    /// with the wrappers of a subtype's.
-    pub fn is_number_read_as_length(from: &LeafType, to: &LeafType) -> bool {
-        ValueTypeStep::between(from.value_type(), to.value_type())
-            == Some(ValueTypeStep::NumberAsLength)
-            && LeafType::new(*to.value_type(), from.form().clone(), from.wrappers())
-                .is_ok_and(|as_length| as_length.is_subtype_of(to))
+    /// The step a single value of `from` takes into `to` that no one is asked about, which a
+    /// compiler inserts by itself: a subtype's, both optional or neither. `None` for any other
+    /// pair - a number read as a length too, which a number that may be negative reaches through a
+    /// fit into the length's domain, chosen on its wire ([`Offer::is_implicit`]).
+    pub fn implicit_between(from: &SlotType, to: &SlotType) -> Option<ValueTypeStep> {
+        (from.single_value_type().is_some()
+            && to.single_value_type().is_some()
+            && from.is_optional() == to.is_optional()
+            && from.is_subtype_of(to))
+        .then_some(ValueTypeStep::Subtype)
     }
 
     /// Whether it is the same step as `other`, whatever each one chooses.
@@ -1061,38 +1067,43 @@ mod tests {
         );
     }
 
-    /// Whether the compiler reads a number as a length by itself: of a single value or a function,
-    /// never losing an optional's absence.
+    /// Only a subtype of single values is implicit, never losing an optional's absence: a number
+    /// read as a length is not, the compiler not knowing whether it may be negative.
     #[test]
-    fn a_number_read_as_a_length_keeps_its_form_and_wrappers() {
-        let number = LeafType::single(ValueType::Number);
-        let length = LeafType::single(ValueType::Length);
-        assert!(ValueTypeStep::is_number_read_as_length(&number, &length));
-        assert!(!ValueTypeStep::is_number_read_as_length(&length, &number));
-        assert!(!ValueTypeStep::is_number_read_as_length(
-            &number.clone().optional(),
-            &length
-        ));
-        let of_a_position = |value_type| {
-            let p = crate::Parameter {
-                id: "p".into(),
-                value_type: ValueType::Position2D,
-            };
-            LeafType::of(
-                value_type,
-                Form::Function {
-                    parameters: crate::Parameters::new(vec![p]).unwrap(),
-                },
-            )
-        };
-        assert!(ValueTypeStep::is_number_read_as_length(
-            &of_a_position(ValueType::Number),
-            &of_a_position(ValueType::Length)
-        ));
-        assert!(!ValueTypeStep::is_number_read_as_length(
-            &of_a_position(ValueType::Number),
-            &length
-        ));
+    fn only_a_subtype_of_single_values_is_implicit() {
+        use crate::LeafType;
+        let single = SlotType::single;
+        assert_eq!(
+            ValueTypeStep::implicit_between(
+                &single(ValueType::Integer),
+                &single(ValueType::Number)
+            ),
+            Some(ValueTypeStep::Subtype)
+        );
+        assert_eq!(
+            ValueTypeStep::implicit_between(&single(ValueType::Number), &single(ValueType::Length)),
+            None
+        );
+        assert_eq!(
+            ValueTypeStep::implicit_between(
+                &single(ValueType::Integer).optional(),
+                &single(ValueType::Number)
+            ),
+            None
+        );
+        assert_eq!(
+            ValueTypeStep::implicit_between(
+                &single(ValueType::Integer),
+                &single(ValueType::Number).optional()
+            ),
+            None
+        );
+        let image = |value_type| SlotType::Leaf(LeafType::of(value_type, Form::IMAGE));
+        assert_eq!(
+            ValueTypeStep::implicit_between(&image(ValueType::Integer), &image(ValueType::Number)),
+            None,
+            "an image's is its conversion's"
+        );
     }
 
     /// `Number < Color < Radiance`; `Radiance` reaches a `Color` only

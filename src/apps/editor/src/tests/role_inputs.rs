@@ -13,7 +13,7 @@ use crate::command::commands::graph::{AddNode, Connect, Delete, PickScene, scene
 use crate::command::commands::history::Batch;
 use crate::command::commands::{SceneToRun, canvas};
 use crate::document::test_support::{brick_entry, entry_id, input};
-use crate::document::{NodeId, WirePlug, output_id};
+use crate::document::{NodeId, WirePlug, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use coollab_scenes::LibraryFileChange;
@@ -23,7 +23,6 @@ use egui_kittest::kittest::Queryable;
 use egui_noodle::{OutPin, Wire};
 use slots::{SlotId, ValueType};
 use std::collections::BTreeSet;
-use utils::ErrorKind;
 
 /// Places the test library's Brick `name`, unpreviewed: a single number of code shown alone
 /// does not compile.
@@ -54,7 +53,7 @@ fn id(text: &str) -> SlotId {
 /// What the dropdown of the input `slot` of `node` lists, by name.
 fn listed(editor: &TestEditor, node: NodeId, slot: &str) -> Vec<String> {
     let payload = &editor.document().node(node).unwrap().payload;
-    let input = (payload.function_inputs())
+    let input = (payload.inputs_placing_a_function())
         .find(|input| input.contract.id.as_str() == slot)
         .unwrap();
     scenes_fitting_input(editor.document(), editor.scene_library(), node, input)
@@ -82,7 +81,7 @@ fn pick(editor: &mut TestEditor, node: NodeId, slot: &str, name: &str) -> Comman
 fn placed_into(editor: &TestEditor, node: NodeId, slot: &str) -> Option<String> {
     let document = editor.document();
     let payload = &document.node(node)?.payload;
-    let input = payload.scene_input(crate::document::input_id(slot))?;
+    let input = payload.scene_input(input_id(slot))?;
     let scene = (payload.picks().get(&id(slot)).copied())
         .or_else(|| document.default_function_of(node, input))?;
     Some(document.scene(scene)?.name().to_owned())
@@ -95,10 +94,12 @@ fn an_unwired_role_input_places_its_default_until_another_is_picked() {
     let mut editor = TestEditor::new();
     let outline = add(&mut editor, "Outline", 0.0);
     let payload = &editor.document().node(outline).unwrap().payload;
-    let shape = payload
-        .scene_input(crate::document::input_id("shape"))
-        .unwrap();
-    assert!(payload.function_inputs().any(|input| input == shape));
+    let shape = payload.scene_input(input_id("shape")).unwrap();
+    assert!(
+        payload
+            .inputs_placing_a_function()
+            .any(|input| input == shape)
+    );
     assert_eq!(
         placed_into(&editor, outline, "shape").as_deref(),
         Some("Disk")
@@ -179,13 +180,8 @@ fn a_brick_passed_as_a_function_has_its_role_inputs_as_arguments() {
         projected.badge
     );
     let payload = &editor.document().node(sine).unwrap().payload;
-    let argument = |slot: &str| {
-        payload.is_argument(
-            payload
-                .scene_input(crate::document::input_id(slot))
-                .unwrap(),
-        )
-    };
+    let argument =
+        |slot: &str| payload.is_function_argument(payload.scene_input(input_id(slot)).unwrap());
     assert!(argument("x"));
     assert!(!argument("amplitude"));
     render(&mut editor, plot);
@@ -216,7 +212,7 @@ fn a_value_wired_into_an_argument_offers_to_unplug_it() {
     editor.settle();
     let plug = &editor.document().projected_plug(passed).unwrap().plug;
     assert!(matches!(plug, WirePlug::Refused { .. }));
-    assert_eq!(plug.unplug_fix(), Some(&id("x")));
+    assert_eq!(plug.input_to_unplug(), Some(&id("x")));
 
     editor
         .run_command(canvas::Select {
@@ -239,7 +235,6 @@ fn a_value_wired_into_an_argument_offers_to_unplug_it() {
 
     undo(&mut editor);
     assert!(editor.document().holds_wire_into(input(sine, "x")));
-    drain_user_errors(&mut editor);
 }
 
 /// Dropping the wire of a Sine whose `x` is wired onto Plot's curve offers to unplug `x` and
@@ -263,7 +258,7 @@ fn a_dropped_wire_refused_on_an_argument_unplugs_it_and_connects() {
         plug.may_connect(),
         "the drop is let through, to offer the fix"
     );
-    assert_eq!(plug.unplug_fix(), Some(&id("x")));
+    assert_eq!(plug.input_to_unplug(), Some(&id("x")));
 
     let wires_before = wires(&editor);
     editor
@@ -285,7 +280,6 @@ fn a_dropped_wire_refused_on_an_argument_unplugs_it_and_connects() {
 
     undo(&mut editor);
     assert_eq!(wires(&editor), wires_before);
-    drain_user_errors(&mut editor);
 }
 
 /// A ring of copies of a shape: reads a function of a position.
@@ -354,15 +348,6 @@ fn a_brick_also_read_as_a_value_has_no_argument() {
     let projected = editor.document().projected_plug(passed).unwrap();
     assert!(projected.plug.passes_a_function());
     let payload = &editor.document().node(sine).unwrap().payload;
-    let x = payload.scene_input(crate::document::input_id("x")).unwrap();
-    assert!(!payload.is_argument(x));
-    drain_user_errors(&mut editor);
-}
-
-/// Takes the user errors the graph's compiles surfaced: the previewed output reads nothing
-/// these tests wire.
-fn drain_user_errors(editor: &mut TestEditor) {
-    while let Some(error) = editor.take_error() {
-        assert_eq!(error.kind(), ErrorKind::User, "{error:?}");
-    }
+    let x = payload.scene_input(input_id("x")).unwrap();
+    assert!(!payload.is_function_argument(x));
 }

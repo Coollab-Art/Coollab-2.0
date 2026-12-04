@@ -22,7 +22,7 @@
 //! role input places a function, as a function input does: the entry its `default` names
 //! (`default: "coollab::Disk"`), else its type's (`default_function`). A Brick computing a single
 //! value is also the function of its role inputs, which a reader of such a function takes while
-//! nothing is wired into them ([`as_function_output`]).
+//! nothing is wired into them ([`function_output_name`]).
 
 use crate::declared_code::{DeclaredCode, DeclaresEntry, EntryKeys, read_declared_code};
 use crate::default_function::{role_default_function, type_default_function};
@@ -35,9 +35,9 @@ use scene_format::{
 };
 use serde::{Deserialize, Serialize};
 use slots::{
-    AlphaEncoding, AngleUnit, ArchetypePart, BoundTypes, Carrier, DeclaredEncoding, DeclaredInput,
-    DeclaredSpace, DeclaredType, EntryId, InputSlot, Interface, LibraryEntryId, OutputSlot,
-    OutputSlotContract, Produces, Role, Side, SlotId, SlotType, declared_input_slots,
+    AlphaEncoding, AngleUnit, BoundTypes, Carrier, DeclaredEncoding, DeclaredInput, DeclaredSpace,
+    DeclaredType, EntryId, InputSlot, Interface, LibraryEntryId, OutputPart, OutputSlot,
+    OutputSlotContract, Produces, Role, SlotId, SlotType, declared_input_slots,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -67,14 +67,15 @@ pub struct Brick {
 /// The output of a Brick's graph computing its output `output` as the function of its role
 /// inputs: what a wire from `output` carries into a reader of such a function
 /// (`slots::Application::AsFunction`).
-pub fn as_function_output(output: &str) -> String {
+pub fn function_output_name(output: &str) -> String {
     format!("{output} as a function")
 }
 
 impl Brick {
-    /// What its output computes as declared: `Position2D -> SignedDistance` for a shape.
-    pub fn computed_type(&self) -> &ValueFunctionType {
-        self.function.computed_type()
+    /// What its output computes as declared, nothing wired: `Position2D -> SignedDistance` for a
+    /// shape.
+    pub fn declared_type(&self) -> &ValueFunctionType {
+        self.function.declared_type()
     }
 
     pub fn interface(&self) -> Interface {
@@ -228,22 +229,21 @@ impl SceneFormat for BrickSource {
 impl Brick {
     /// Its function labelled `scene_name`, each of its inputs a parameter of the graph - edited
     /// from the default it declares - its output the graph's. Each input `bound` binds is applied
-    /// to the function of that type wired into it (`HirValueFunction::apply`). While none is, a
-    /// Brick computing a single value of its role inputs is also that function, the output
-    /// [`as_function_output`] names.
+    /// to the function of that type wired into it (`HirValueFunction::apply_wired`). While none
+    /// is, a Brick computing a single value of its role inputs is also that function, the output
+    /// [`function_output_name`] names, which a wire passing it as a function reads
+    /// (`slots::Interface::passed_as_function`).
     pub fn graph(&self, scene_name: &str, bound: &BoundTypes) -> Result<HirGraph> {
         let mut function = self.function.clone();
         function.label = Some(scene_name.to_owned());
         for slot in &self.inputs {
             let id = &slot.contract.id;
             if let Some(SlotType::Leaf(wired)) = bound.type_of(id) {
-                (function.apply(id.as_str(), wired))
+                (function.apply_wired(id.as_str(), wired))
                     .with_context(|| format!("applying what is wired into `{id}`"))?;
             }
         }
-        // Refused where a function is wired into a role input, or it is none of a single value:
-        // nothing reads it then.
-        let mut as_function = function.passed_as_function().ok();
+        let mut as_function = function.as_function_of_role_inputs();
         let mut graph = HirGraph::new();
         for slot in &self.inputs {
             let id = slot.contract.id.as_str();
@@ -269,7 +269,7 @@ impl Brick {
         graph.add_output(output, computed);
         if let Some(as_function) = as_function {
             let passed = graph.add_node(as_function);
-            graph.add_output(as_function_output(output), passed);
+            graph.add_output(function_output_name(output), passed);
         }
         Ok(graph)
     }
@@ -347,12 +347,7 @@ fn brick_of(
         Produces::Fixed(computed_type.encoding),
     );
     if let Some(part) = output.role {
-        if part.side() != Side::Output {
-            return Err(user_error!("its output plays `{part}`, an input's part")
-                .fix("give it the part of an output, or none"))
-            .context("in the json5 block");
-        }
-        contract = contract.with_role(Role::Archetype(part));
+        contract = contract.with_role(Role::Archetype(part.part()));
     }
     let mut output_slot = OutputSlot::new(contract);
     if let Some(leaf) = output_slot.contract.leaf_mut() {
@@ -484,8 +479,8 @@ struct DeclaredOutput {
     label: Option<String>,
     #[serde(rename = "type")]
     declared_type: DeclaredType,
-    #[serde(default, with = "slots::archetype_part_by_name")]
-    role: Option<ArchetypePart>,
+    #[serde(default)]
+    role: Option<OutputPart>,
     #[serde(default)]
     space: Option<DeclaredSpace>,
     #[serde(default)]
@@ -582,7 +577,7 @@ fn main() -> vec4f {
     #[test]
     fn a_brick_computing_a_function_takes_its_parameters() {
         let brick = read(DISK).unwrap();
-        let computed = brick.computed_type();
+        let computed = brick.declared_type();
         assert!(computed.form.is_function_of(ValueType::Position2D));
         assert_eq!(computed.encoding.value_type(), ValueType::SignedDistance);
         assert!(brick.declaration.metadata.keywords.contains("circle"));
@@ -603,7 +598,7 @@ fn main() -> vec4f {
     /// `fn main()`: it takes no argument.
     #[test]
     fn a_brick_computing_a_single_value_takes_no_argument() {
-        let computed = read(WHITE).unwrap().computed_type().clone();
+        let computed = read(WHITE).unwrap().declared_type().clone();
         assert_eq!(computed.form, Form::Value);
         assert_eq!(computed.encoding.value_type(), ValueType::Color);
         assert!(read(&WHITE.replace("fn main()", "fn main(p: vec2f)")).is_err());
@@ -659,11 +654,11 @@ fn main() -> vec4f {
     /// A colour declaring the alpha its code returns has one; one declaring none is opaque.
     #[test]
     fn a_colour_output_declaring_its_alpha_has_one() {
-        let computed = read(WHITE).unwrap().computed_type().clone();
+        let computed = read(WHITE).unwrap().declared_type().clone();
         assert!(computed.leaf_type().wrappers().with_alpha);
         let opaque = read(&WHITE.replace(r#", alpha: "Premultiplied""#, ""))
             .unwrap()
-            .computed_type()
+            .declared_type()
             .clone();
         assert!(!opaque.leaf_type().wrappers().with_alpha);
     }

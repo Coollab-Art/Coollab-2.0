@@ -410,11 +410,7 @@ impl Document {
         };
         let mut refreshed = false;
         for (node_id, node) in source.graph.nodes_mut() {
-            if node
-                .payload
-                .entries()
-                .iter()
-                .any(|entry| placing.contains(entry))
+            if (node.payload.entries_shaping_its_pins().iter()).any(|entry| placing.contains(entry))
             {
                 node.payload
                     .refresh_from_entries(entries, node_id, placed_in);

@@ -102,15 +102,16 @@ impl NodeContent for GraphContent<'_> {
             .into_iter()
             .map(|pin| {
                 let look = pin_look(&pin.slot_type, self.theme);
-                let is_argument = (pin.path.member.is_root())
-                    && (node.scene_input(pin.id)).is_some_and(|slot| node.is_argument(slot));
+                let is_function_argument = (pin.path.member.is_root())
+                    && (node.scene_input(pin.id))
+                        .is_some_and(|slot| node.is_function_argument(slot));
                 InputSpec {
                     id: pin.id,
                     label: match pin.kind {
                         PinKind::Split => format!("{} (rest)", pin.label),
                         PinKind::Plain | PinKind::Inherited => pin.label.clone(),
                     },
-                    note: is_argument.then(|| ARGUMENT_NOTE.to_owned()),
+                    note: is_function_argument.then(|| ARGUMENT_NOTE.to_owned()),
                     look: match pin.kind {
                         PinKind::Inherited => PinLook {
                             color: look.color.gamma_multiply(INHERITED_PIN_OPACITY),

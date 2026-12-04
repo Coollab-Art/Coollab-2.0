@@ -153,7 +153,7 @@ impl<Key: Hash + Eq> SharedConversions<Key> {
 type ValueConversionKey = (OutputPinAddress, DataType);
 
 /// Feeds each input wired a single value it reads without a wire choosing how, which `connect`
-/// accepts (`is_implicit_value_conversion`: an integer into a number, a number into a length),
+/// accepts (`is_implicit_value_conversion`: an integer into a number),
 /// through the `OpConvert` of that step, shared by every input
 /// converting one producer's output to one type, and each count wired an
 /// integer through a `HirCountFromInteger` of its own, which names the pin

@@ -8,7 +8,7 @@ use slots::{
 };
 use strum::IntoEnumIterator;
 use utils::Clamped;
-use utils::{Result, internal_error, unsupported_error};
+use utils::{Result, internal_error, unsupported_error, user_error};
 
 /// What a blit, or a mip level's generation, does to texels: `per_texel`
 /// to each texel it reads, then `after_filtering` to the value it filters
@@ -795,7 +795,7 @@ fn texel_conversion_wgsl() -> String {
     constants(&mut TexelStep::IN_ORDER.iter().map(|step| step.flag_name()))
         + &constants(&mut ValueConversionFlag::iter().map(<&str>::from))
         + &encoding_conversion_wgsl()
-        + &luminance_wgsl()
+        + &value_conversion_wgsl()
         + &converted_wgsl()
         + include_str!("texel_conversion.wgsl")
 }
@@ -843,6 +843,61 @@ pub fn encoding_conversion_wgsl() -> String {
         + include_str!("encoding_conversion.wgsl")
 }
 
+/// The WGSL functions converting one number as a wire's value conversion says
+/// (`value_conversion.wgsl`, with [`luminance_wgsl`]'s), which an image's conversion applies to
+/// each channel and a ValueFunction's conversion to what it computes: [`domain_fit_wgsl`] and
+/// [`affine_wgsl`] write calls of them.
+pub fn value_conversion_wgsl() -> String {
+    include_str!("value_conversion.wgsl").to_owned() + &luminance_wgsl()
+}
+
+/// The `f32` WGSL expression `value`, an `f32` expression, fitted as `fit` says, by the function
+/// of [`value_conversion_wgsl`] an image's conversion calls. An infinite bound of a clamp is
+/// written as the largest `f32`, which no WGSL literal goes beyond. A user error on a bound
+/// beyond an `f32`'s range.
+pub fn domain_fit_wgsl(fit: ResolvedDomainFit, value: &str) -> Result<String> {
+    Ok(match fit {
+        ResolvedDomainFit::Clamp { min, max } => {
+            let bound =
+                |bound: f64| wgsl_float_literal(bound.clamp(f32::MIN.into(), f32::MAX.into()));
+            format!("clamp({value}, {}, {})", bound(min.0)?, bound(max.0)?)
+        }
+        ResolvedDomainFit::Wrap { start, period } => format!(
+            "wrapped_into({value}, {}, {})",
+            wgsl_float_literal(start.0)?,
+            wgsl_float_literal(period.0)?
+        ),
+        ResolvedDomainFit::Remap(affine) => affine_wgsl(affine, value)?,
+    })
+}
+
+/// The `f32` WGSL expression `value`, an `f32` expression, mapped by `affine`, by the function of
+/// [`value_conversion_wgsl`] an image's conversion calls. A user error as [`domain_fit_wgsl`].
+pub fn affine_wgsl(affine: Affine, value: &str) -> Result<String> {
+    Ok(format!(
+        "affine_mapped({value}, {}, {})",
+        wgsl_float_literal(affine.scale.0)?,
+        wgsl_float_literal(affine.offset.0)?
+    ))
+}
+
+/// `value` as a WGSL `f32` literal, parenthesized when negative. A user error beyond an `f32`'s
+/// range.
+pub fn wgsl_float_literal(value: f64) -> Result<String> {
+    let single = value as f32;
+    if !single.is_finite() {
+        return Err(
+            user_error!("{value} is beyond what a shader's 32-bit numbers hold")
+                .fix("choose a number between -3.4e38 and 3.4e38"),
+        );
+    }
+    Ok(if single < 0. {
+        format!("({single:?})")
+    } else {
+        format!("{single:?}")
+    })
+}
+
 /// The WGSL function `luminance(rgb: vec3<f32>) -> f32`, the luminance of a linear colour
 /// ([`REC_709_LUMINANCE_WEIGHTS`]).
 pub fn luminance_wgsl() -> String {
@@ -856,6 +911,49 @@ pub fn luminance_wgsl() -> String {
 mod tests {
     use super::*;
     use slots::{CoordinateSpace, NormalizedWidth};
+    use utils::FloatBits;
+
+    /// Each domain fit a ValueFunction's conversion writes fits a number on the GPU as
+    /// `ResolvedDomainFit::fitted` does on the CPU: below, inside and past the domain, a
+    /// negative one wrapped included.
+    #[test]
+    fn every_domain_fit_is_applied_on_the_gpu_as_on_the_cpu() {
+        let samples = [-2.75, -0.5, 0.0, 0.25, 1.0, 3.5];
+        let fits = [
+            ResolvedDomainFit::Clamp {
+                min: FloatBits(0.),
+                max: FloatBits(1.),
+            },
+            ResolvedDomainFit::Clamp {
+                min: FloatBits(0.),
+                max: FloatBits(f64::INFINITY),
+            },
+            ResolvedDomainFit::Wrap {
+                start: FloatBits(-1.),
+                period: FloatBits(2.),
+            },
+            ResolvedDomainFit::Remap(Affine::new(-0.5, 1.)),
+        ];
+        let elements: Vec<[f32; 4]> = samples.iter().map(|&value| [value; 4]).collect();
+        let runtime = crate::Runtime::new_headless().unwrap();
+        for fit in fits {
+            let fitted = domain_fit_wgsl(fit, "source[index].x").unwrap();
+            let on_the_gpu = crate::buffer_data::mapped_on_gpu(
+                &runtime,
+                &value_conversion_wgsl(),
+                &format!("vec4<f32>({fitted})"),
+                &elements,
+            );
+            for (gpu, sample) in on_the_gpu.iter().zip(samples) {
+                let cpu = fit.fitted(sample.into()) as f32;
+                assert!(
+                    (gpu[0] - cpu).abs() <= 1e-5,
+                    "{fit:?} of {sample}: {} on the GPU, {cpu} on the CPU",
+                    gpu[0]
+                );
+            }
+        }
+    }
 
     /// Every step converts a texel on the GPU as on the CPU, by the
     /// function a value's conversion calls and through the flag an image's

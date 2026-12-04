@@ -197,6 +197,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) {output} {{
 mod tests {
     use super::*;
     use crate::hir_graph::HirGraph;
+    use crate::rendered_output_type;
     use crate::test_utils::{compile_blocking, compile_root_blocking};
     use crate::wgsl_composer::SharedModuleResolver;
     use slots::prelude::NumberValue;
@@ -388,7 +389,7 @@ mod tests {
         let disk = graph.add_node(disk());
         graph.set_output(disk);
         let spec = &graph.output_pin_specs()[0];
-        let rendered = crate::rendered_output_type(spec).unwrap();
+        let rendered = rendered_output_type(spec).unwrap();
         assert_eq!(
             rendered
                 .as_slot()
@@ -438,7 +439,7 @@ mod tests {
             .unwrap(),
         );
         graph.set_output(half);
-        assert!(crate::rendered_output_type(&graph.output_pin_specs()[0]).is_err());
+        assert!(rendered_output_type(&graph.output_pin_specs()[0]).is_err());
     }
 
     /// A function of `wgsl`, computing a number of a position, read by nothing.

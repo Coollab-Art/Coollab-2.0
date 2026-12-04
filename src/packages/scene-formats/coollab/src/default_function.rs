@@ -71,15 +71,15 @@ pub fn places_a_function(slot: &InputSlot) -> bool {
         return false;
     }
     match leaf.slot_type.form() {
-        Form::Value => slot.default_function.is_some() && slot.contract.plays_an_input_part(),
+        Form::Value => is_role_input_with_default_function(slot),
         Form::Function { .. } => true,
         Form::List => false,
     }
 }
 
-/// Whether `slot` is a role input of a single value placing a default function while nothing is
-/// wired into it: what its code then lifts, or reads by the domain rule.
-pub(crate) fn places_a_role_default(slot: &InputSlot) -> bool {
+/// Whether `slot` is a role input of a single value declaring a default function: what its code
+/// lifts, or reads by the domain rule, while nothing is wired into it.
+pub(crate) fn is_role_input_with_default_function(slot: &InputSlot) -> bool {
     slot.default_function.is_some()
         && slot.contract.plays_an_input_part()
         && (slot.contract.leaf()).is_some_and(|leaf| *leaf.slot_type.form() == Form::Value)
@@ -111,13 +111,12 @@ impl DefaultFunctions for Scenes {
     }
 }
 
-/// The type of the default function each role input of a single value of `holder` places, by
-/// input, where `is_wired` says nothing is wired into it: what its placement lifts, or reads by
-/// the domain rule - the function `picks` names for it, else its default, itself placed with its
-/// own defaults ([`placed_output_type`]). What the compile places a UiNode with, and what the
-/// editor shows its pins as. `placing` are the defaults being placed, the outermost first: one
-/// placing itself is left out, for the compile to refuse. An error on a default missing or not
-/// loading.
+/// The type of the function each role input of a single value of `holder` places, by input:
+/// what its placement lifts, or reads by the domain rule - the function `picks` names for it,
+/// else its default, itself placed with its own defaults ([`placed_output_type`]). None for an
+/// input `is_wired` says a wire feeds. `placing` are the defaults being placed, the outermost
+/// first: one placing itself is left out, for the compile to refuse. An error where `holder` or a
+/// default is missing or does not load.
 pub fn role_default_types<D: DefaultFunctions>(
     defaults: &D,
     holder: &D::Id,
@@ -125,11 +124,9 @@ pub fn role_default_types<D: DefaultFunctions>(
     is_wired: &dyn Fn(&SlotId) -> bool,
     placing: &mut Vec<D::Id>,
 ) -> Result<BTreeMap<SlotId, SlotType>> {
-    let Ok(interface) = defaults.interface_of(holder) else {
-        return Ok(BTreeMap::new());
-    };
+    let interface = defaults.interface_of(holder)?;
     let mut types = BTreeMap::new();
-    for slot in (interface.inputs.iter()).filter(|slot| places_a_role_default(slot)) {
+    for slot in (interface.inputs.iter()).filter(|slot| is_role_input_with_default_function(slot)) {
         let id = &slot.contract.id;
         let Some(default) = (picks.get(id).cloned()).or_else(|| defaults.default_of(holder, slot))
         else {
@@ -188,11 +185,7 @@ pub fn fits_in_place_of_default<D: DefaultFunctions>(
     let from = PlugEnd::of_output(&output_type, Some(&output.contract));
     let path = SlotPath::of_slot(input.contract.id.clone());
     match holder.plug_into(&path, &input.label(), from, |_| None) {
-        PlugInto::Allowed(offer) => {
-            offer.value_type_step().is_none()
-                && offer.alpha_removal().is_none()
-                && offer.fit_domain().is_none()
-        }
+        PlugInto::Allowed(offer) => offer.converts_nothing(),
         PlugInto::RowsRead | PlugInto::Refused { .. } => false,
     }
 }
@@ -205,6 +198,8 @@ fn coollab_entry(id: &str) -> Result<LibraryEntryId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::read_brick;
+    use compiler::SharedModuleResolver;
     use slots::{Parameter, Parameters};
     use utils::OptionExt;
 
@@ -248,7 +243,7 @@ mod tests {
     /// The interface of the Brick whose json5 block is `declaration` and WGSL `main` is `code`.
     fn brick(declaration: &str, code: &str) -> Interface {
         let text = format!("```json5\n{declaration}\n```\n\n```wgsl\n{code}\n```\n");
-        crate::read_brick(&text, &compiler::SharedModuleResolver::none())
+        read_brick(&text, &SharedModuleResolver::none())
             .unwrap()
             .interface()
     }

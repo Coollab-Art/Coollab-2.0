@@ -3,11 +3,12 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
-    FunctionSignature, NoModules, PartFunction, PartNames, SharedModuleResolver, WgslComposer,
+    FunctionSignature, NoModules, PartFunction, PartNames, SharedModuleResolver, SignatureArgument,
+    WgslComposer,
 };
 use slots::{
-    Application, Encoding, Form, LeafType, Parameter, Parameters, SlotId, ValueType,
-    application_of_types, placed_output,
+    Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter, Parameters, SlotId,
+    ValueType, application_of_types, placed_output,
 };
 use utils::{
     Error, OptionExt, Result, ResultExt, first_duplicate, internal_error, unsupported_error,
@@ -18,10 +19,10 @@ use utils::{
 /// it declares it computes - one argument per parameter - and that returns what it computes. Its
 /// code reads each input by calling it by its id - `radius()` for a single value, `shape(p)` for a
 /// function of `p` - and a single value wired into an input is called as a constant function of
-/// it. A function wired where it reads one value is applied by type ([`Self::apply`]): lifted,
-/// read at the point it is evaluated at, or called at the value of a role input by the domain
-/// rule. Passed as a function of its role inputs ([`Self::passed_as_function`]), it reads them
-/// from its arguments. See `307-ValueFunctions in the Compiler.md`.
+/// it. A function wired where it reads one value is applied by type ([`Self::apply_wired`]):
+/// lifted, read at the point it is evaluated at, or called at the value of a role input by the
+/// domain rule. Passed as a function of its role inputs ([`Self::as_function_of_role_inputs`]),
+/// it reads them from its arguments. See `307-ValueFunctions in the Compiler.md`.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirValueFunction {
@@ -32,7 +33,8 @@ pub struct HirValueFunction {
     /// What its function's signature declares it computes.
     declared_type: ValueFunctionType,
     /// What it computes where it is placed: what it declares, over the parameters of what is
-    /// lifted into its inputs, or the function its domain input is called as.
+    /// lifted into its inputs, or the function its domain input is called as. Placed again by
+    /// each call changing how an input reads what is wired into it.
     computed_type: ValueFunctionType,
     /// What its code's imports resolve through: its holder's modules.
     modules: SharedModuleResolver,
@@ -40,25 +42,26 @@ pub struct HirValueFunction {
     pub(crate) inputs: Vec<ValueFunctionInput>,
     /// The role inputs its code reads from its own arguments, in order: those of a ValueFunction
     /// passed as a function of them, none otherwise.
-    pub(crate) arguments: Vec<FunctionArgument>,
+    pub(crate) role_arguments: Vec<RoleArgument>,
 }
 
 /// An input of a ValueFunction: its pin, named after its id and of the type of what is wired into
 /// it, the type its code calls it as, and how its code reads what is wired.
 #[derive(Debug, Clone)]
 pub(crate) struct ValueFunctionInput {
+    pub(crate) id: SlotId,
     pub(crate) pin: InputPin<TypedAtConstruction>,
     pub(crate) reads: ValueFunctionType,
-    /// Whether it plays an archetype's input part: what the domain rule applies to, and what a
-    /// ValueFunction passed as a function takes as its arguments.
-    pub(crate) plays_an_input_part: bool,
+    /// A role input is what the domain rule applies to, and what a ValueFunction passed as a
+    /// function takes as its arguments.
+    pub(crate) kind: InputKind,
     pub(crate) application: Application,
 }
 
 /// A role input a ValueFunction passed as a function reads from its argument.
 #[derive(Debug, Clone)]
-pub(crate) struct FunctionArgument {
-    pub(crate) id: String,
+pub(crate) struct RoleArgument {
+    pub(crate) id: SlotId,
     pub(crate) reads: ValueFunctionType,
 }
 
@@ -83,13 +86,14 @@ impl ValueFunctionType {
     /// A function of `leaf` held as a shader works on its ValueType: a colour in linear light, its
     /// alpha premultiplied - what a function called by the domain rule is read as, whatever
     /// computes it.
-    pub fn working(leaf: &LeafType) -> Result<Self> {
+    pub fn in_working_encoding(leaf: &LeafType) -> Result<Self> {
         let value_type = *leaf.value_type();
         let encoding = if value_type == ValueType::Color {
             Encoding::linear_float_color(leaf.working_alpha())
         } else {
-            Encoding::of_shader_value(value_type)
-                .ok_or_else(|| unsupported_error!("a function computing a {value_type:?}"))?
+            Encoding::of_shader_value(value_type).ok_or_else(|| {
+                unsupported_error!("a function computing a {}", value_type.label())
+            })?
         };
         Ok(Self {
             encoding,
@@ -102,21 +106,21 @@ impl ValueFunctionType {
         self.wgsl_function(name, &format!("return {value};"))
     }
 
-    /// A WGSL function `name` of this type, its arguments named as [`Self::arguments`] names them,
+    /// A WGSL function `name` of this type, its arguments named as [`argument_name`] names them,
     /// whose body is `body`.
     pub(crate) fn wgsl_function(&self, name: &str, body: &str) -> Result<String> {
         let arguments = (self.parameter_wgsl_types()?.iter().enumerate())
-            .map(|(index, ty)| format!("argument_{index}: {ty}"))
+            .map(|(index, ty)| format!("{}: {ty}", argument_name(index)))
             .collect::<Vec<_>>()
             .join(", ");
         let result = wgsl_type_of(&self.encoding)?;
         Ok(format!("fn {name}({arguments}) -> {result} {{ {body} }}"))
     }
 
-    /// Its arguments, as a function of `wgsl_function_returning` names them, passed on.
-    pub(crate) fn arguments(&self) -> Result<String> {
+    /// Its arguments, as a function of [`Self::wgsl_function`] names them, passed on.
+    pub(crate) fn wgsl_argument_list(&self) -> Result<String> {
         Ok((0..self.parameter_wgsl_types()?.len())
-            .map(|index| format!("argument_{index}"))
+            .map(argument_name)
             .collect::<Vec<_>>()
             .join(", "))
     }
@@ -150,6 +154,12 @@ impl ValueFunctionType {
     }
 }
 
+/// The name of the `index`-th argument of a WGSL function [`ValueFunctionType::wgsl_function`]
+/// writes.
+pub(crate) fn argument_name(index: usize) -> String {
+    format!("argument_{index}")
+}
+
 impl HirValueFunction {
     /// `wgsl` defines `fn <function>`, computing `declared_type`, calls each of `inputs` by its id,
     /// and imports from the modules `modules` resolves. Errs on two inputs of one id; its code is
@@ -170,8 +180,9 @@ impl HirValueFunction {
         let inputs = (inputs.into_iter())
             .map(|(id, reads)| ValueFunctionInput {
                 pin: InputPin::new_typed(id.as_str(), reads.pin_type()),
+                id,
                 reads,
-                plays_an_input_part: false,
+                kind: InputKind::Ordinary,
                 application: Application::Direct,
             })
             .collect::<Vec<_>>();
@@ -183,36 +194,42 @@ impl HirValueFunction {
             declared_type,
             modules,
             inputs,
-            arguments: Vec::new(),
+            role_arguments: Vec::new(),
         })
     }
 
     /// It, its inputs `role_inputs` playing an archetype's input part: those the domain rule
     /// applies to, and its arguments once passed as a function. An internal error naming one it
-    /// has not.
+    /// has not, or once a function wired into an input is applied, which reading it as a role
+    /// input could have applied otherwise.
     pub fn with_role_inputs(mut self, role_inputs: &[&str]) -> Result<Self> {
+        if let Some(applied) =
+            (self.inputs.iter()).find(|input| input.application != Application::Direct)
+        {
+            return Err(internal_error!(
+                "role inputs given to a ValueFunction applying what is wired into `{}` already",
+                applied.id
+            ));
+        }
         for id in role_inputs {
-            self.input_mut(id)?.plays_an_input_part = true;
+            self.input_mut(id)?.kind = InputKind::Role;
         }
         Ok(self)
     }
 
     /// Reads what is wired into its input `input`, of `wired`, as [`application_of_types`] applies
-    /// it: as it is, lifted - its pin then a function of the lifted one's parameters, which become
-    /// its own - or by the domain rule, its pin then the function called, which it becomes. What
-    /// it computes is placed again ([`placed_output`]). A user error where the parameters do not
-    /// merge, or two inputs are read by the domain rule.
-    pub fn apply(&mut self, input: &str, wired: &LeafType) -> Result<()> {
+    /// it, and places what it computes again ([`placed_output`]). A user error where the
+    /// parameters do not merge, or two inputs are read by the domain rule.
+    pub fn apply_wired(&mut self, input: &str, wired: &LeafType) -> Result<()> {
         let slot = self.input_mut(input)?;
-        let application =
-            application_of_types(&slot.reads.leaf_type(), slot.plays_an_input_part, wired);
+        let application = application_of_types(&slot.reads.leaf_type(), slot.kind, wired);
         let pin_type = match application {
             Application::Direct => return Ok(()),
             Application::Lifted => ValueFunctionType {
                 encoding: slot.reads.encoding,
                 form: wired.form().clone(),
             },
-            Application::Domain => ValueFunctionType::working(wired)?,
+            Application::ByDomainRule => ValueFunctionType::in_working_encoding(wired)?,
             Application::AsFunction => {
                 return Err(internal_error!(
                     "a ValueFunction passed as a function is wired into `{input}`, which takes one value"
@@ -227,26 +244,20 @@ impl HirValueFunction {
 
     /// What it computes once its inputs are applied as they are.
     fn placed_type(&self) -> Result<ValueFunctionType> {
-        let applied: Vec<(SlotId, Application, LeafType)> = (self.inputs.iter())
+        let applied: Vec<(&ValueFunctionInput, LeafType)> = (self.inputs.iter())
             .filter(|input| input.application != Application::Direct)
-            .map(|input| {
-                let pin_type = input.pin.pin_type();
-                let PinType::ValueFunction(function) = &pin_type else {
-                    return Err(internal_error!("the input `{}` reads data", input.pin.name));
-                };
-                Ok((
-                    SlotId::new(&input.pin.name)?,
-                    input.application,
-                    function.leaf_type(),
-                ))
-            })
+            .map(|input| Ok((input, input.wired_type()?.leaf_type())))
             .collect::<Result<_>>()?;
-        let applied_refs: Vec<(&SlotId, Application, &LeafType)> = (applied.iter())
-            .map(|(id, application, leaf)| (id, *application, leaf))
+        let applied: Vec<AppliedInput> = (applied.iter())
+            .map(|(input, wired)| AppliedInput {
+                id: &input.id,
+                application: input.application,
+                wired,
+            })
             .collect();
-        let placed = placed_output(&self.declared_type.leaf_type(), &applied_refs)?;
+        let placed = placed_output(&self.declared_type.leaf_type(), &applied)?;
         let encoding = match self.domain_input() {
-            Some(input) => input.reads_wired()?.encoding,
+            Some(input) => input.wired_type()?.encoding,
             None => self.declared_type.encoding,
         };
         Ok(ValueFunctionType {
@@ -256,56 +267,41 @@ impl HirValueFunction {
     }
 
     /// It passed as the function of its role inputs it computes: their types, in order, to what
-    /// it declares, read from its arguments. A user error where it is no single value, has no role
-    /// input, or one is a function or applies a function wired into it.
-    pub fn passed_as_function(&self) -> Result<Self> {
-        if self.declared_type.form != Form::Value {
-            return Err(user_error!(
-                "it is a function of its own parameters, so it is passed as it is"
-            ));
+    /// it declares, read from its arguments. `None` where it is no single value, has no role
+    /// input, or one is a function or applies a function wired into it, as
+    /// `slots::Interface::passed_as_function` decides.
+    pub fn as_function_of_role_inputs(&self) -> Option<Self> {
+        if self.declared_type.form != Form::Value
+            || (self.inputs.iter()).any(|input| input.application != Application::Direct)
+        {
+            return None;
         }
         let mut passed = self.clone();
         let (roles, inputs): (Vec<_>, Vec<_>) =
-            (passed.inputs.into_iter()).partition(|input| input.plays_an_input_part);
+            (passed.inputs.into_iter()).partition(|input| input.kind == InputKind::Role);
         passed.inputs = inputs;
-        if roles.is_empty() {
-            return Err(user_error!("it has no role input to be a function of"));
-        }
-        if let Some(applied) =
-            (passed.inputs.iter()).find(|input| input.application != Application::Direct)
-        {
-            return Err(user_error!(
-                "its input `{}` applies a function wired into it",
-                applied.pin.name
-            ));
-        }
-        for role in &roles {
-            if role.reads.form != Form::Value || role.application != Application::Direct {
-                return Err(user_error!(
-                    "its role input `{}` is a function, or applies one wired into it",
-                    role.pin.name
-                ));
-            }
+        if roles.is_empty() || roles.iter().any(|role| role.reads.form != Form::Value) {
+            return None;
         }
         let parameters = (roles.iter())
             .map(|role| Parameter {
-                id: role.pin.name.clone().into(),
+                id: role.id.to_string().into(),
                 value_type: role.reads.encoding.value_type(),
-            })
-            .collect();
-        passed.arguments = (roles.into_iter())
-            .map(|role| FunctionArgument {
-                id: role.pin.name,
-                reads: role.reads,
             })
             .collect();
         passed.computed_type = ValueFunctionType {
             encoding: self.declared_type.encoding,
             form: Form::Function {
-                parameters: Parameters::new(parameters)?,
+                parameters: Parameters::new(parameters).ok()?,
             },
         };
-        Ok(passed)
+        passed.role_arguments = (roles.into_iter())
+            .map(|role| RoleArgument {
+                id: role.id,
+                reads: role.reads,
+            })
+            .collect();
+        Some(passed)
     }
 
     /// Errs on code that does not compile, each input bound to a stub of its type, or declares no
@@ -313,8 +309,11 @@ impl HirValueFunction {
     pub fn verify(&self) -> Result<()> {
         let mut composer = WgslComposer::new("")?;
         let reads = (self.inputs.iter())
-            .map(|input| (input.pin.name.as_str(), &input.reads))
-            .chain((self.arguments.iter()).map(|argument| (argument.id.as_str(), &argument.reads)));
+            .map(|input| (input.id.as_str(), &input.reads))
+            .chain(
+                (self.role_arguments.iter())
+                    .map(|argument| (argument.id.as_str(), &argument.reads)),
+            );
         let stubs = reads
             .map(|(id, reads)| {
                 let zero = format!("{}()", wgsl_type_of(&reads.encoding)?);
@@ -347,7 +346,7 @@ impl HirValueFunction {
             ))
         })?;
         verify_signature(
-            composer.signature(found, &self.wgsl),
+            composer.signature(found, &self.wgsl)?,
             function,
             &self.declared_type,
         )?;
@@ -380,12 +379,12 @@ impl HirValueFunction {
 
     /// Its input read by the domain rule, if any.
     pub(crate) fn domain_input(&self) -> Option<&ValueFunctionInput> {
-        (self.inputs.iter()).find(|input| input.application == Application::Domain)
+        (self.inputs.iter()).find(|input| input.application == Application::ByDomainRule)
     }
 
     fn input_mut(&mut self, id: &str) -> Result<&mut ValueFunctionInput> {
         (self.inputs.iter_mut())
-            .find(|input| input.pin.name == id)
+            .find(|input| input.id.as_str() == id)
             .with_internal_context(|| format!("the ValueFunction has no input `{id}`"))
     }
 
@@ -397,10 +396,10 @@ impl HirValueFunction {
 
 impl ValueFunctionInput {
     /// The type of what is wired into it, as its pin reads it.
-    pub(crate) fn reads_wired(&self) -> Result<ValueFunctionType> {
+    pub(crate) fn wired_type(&self) -> Result<ValueFunctionType> {
         match self.pin.pin_type() {
             PinType::ValueFunction(function) => Ok(function),
-            PinType::Data(_) => Err(internal_error!("the input `{}` reads data", self.pin.name)),
+            PinType::Data(_) => Err(internal_error!("the input `{}` reads data", self.id)),
         }
     }
 }
@@ -434,8 +433,9 @@ fn verify_signature(
             .fix("take one argument per parameter its output's type declares, in order"),
         ));
     }
-    let arguments = signature.arguments.iter().zip(&signature.argument_names);
-    for ((argument, name), (id, value_type)) in arguments.zip(&parameters) {
+    for (SignatureArgument { name, wgsl_type }, (id, value_type)) in
+        signature.arguments.iter().zip(&parameters)
+    {
         if name != id {
             return Err(on_its_line(
                 user_error!(
@@ -445,10 +445,10 @@ fn verify_signature(
             ));
         }
         let expected = parameter_wgsl_type(*value_type)?;
-        if argument != expected {
+        if wgsl_type != expected {
             return Err(on_its_line(
                 user_error!(
-                    "it takes a `{argument}` for its parameter `{id}`, a {}",
+                    "it takes a `{wgsl_type}` for its parameter `{id}`, a {}",
                     value_type.label()
                 )
                 .fix(format!("take it as a `{expected}`")),
@@ -489,7 +489,8 @@ pub(crate) fn parameter_wgsl_type(value_type: ValueType) -> Result<&'static str>
         | ValueType::Vector2 => Ok("vec2<f32>"),
         ValueType::Position3D | ValueType::Vector3 => Ok("vec3<f32>"),
         value_type => Err(unsupported_error!(
-            "a function's parameter of a {value_type:?}"
+            "a function's parameter of a {}",
+            value_type.label()
         )),
     }
 }

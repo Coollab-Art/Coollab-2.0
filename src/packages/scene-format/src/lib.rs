@@ -30,6 +30,7 @@ pub use runtime::SceneId;
 
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
+use derivative::Derivative;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use slots::{BoundTypes, Interface};
@@ -115,8 +116,9 @@ pub enum Linkage<Call = (), Graph = HirGraph> {
 /// inputs (`slots::Placement::bound_types`): a function lifted into a ValueFunction's input
 /// changes what it computes. Cheap: its source is read when the scene is loaded. See
 /// `315-Lifting and the Domain Rule.md`.
-#[derive(Clone)]
-pub struct InlinedGraph(Arc<BuildGraph>);
+#[derive(Clone, Derivative)]
+#[derivative(Debug)]
+pub struct InlinedGraph(#[derivative(Debug = "ignore")] Arc<BuildGraph>);
 
 type BuildGraph = dyn Fn(&BoundTypes) -> Result<HirGraph> + Send + Sync;
 
@@ -127,12 +129,6 @@ impl InlinedGraph {
 
     pub fn build(&self, bound: &BoundTypes) -> Result<HirGraph> {
         (self.0)(bound)
-    }
-}
-
-impl std::fmt::Debug for InlinedGraph {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("InlinedGraph")
     }
 }
 

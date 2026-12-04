@@ -2,10 +2,10 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    Accepts, AlphaEncoding, AngleUnit, ArchetypePart, ColorRange, ColorSpace, ColorStorage,
-    Condition, CoordinateSpace, DeclaredType, DirectionStorage, Domain, EditingSpec, Encoding,
-    FloatWidth, Form, InputSlot, InputSlotContract, Interface, LeafType, OptionId, Role, Side,
-    SlotId, SlotType, TimeEncoding, ValueType,
+    Accepts, AlphaEncoding, AngleUnit, ColorRange, ColorSpace, ColorStorage, Condition,
+    CoordinateSpace, DeclaredType, DirectionStorage, Domain, EditingSpec, Encoding, FloatWidth,
+    Form, InputPart, InputSlot, InputSlotContract, Interface, LeafType, OptionId, Role, SlotId,
+    SlotType, TimeEncoding, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
@@ -20,13 +20,9 @@ pub struct DeclaredInput {
     pub description: Option<String>,
     #[serde(rename = "type")]
     pub declared_type: DeclaredType,
-    /// The archetype part it plays, written by its name (`modifier.input`).
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        with = "crate::archetype_part_by_name"
-    )]
-    pub role: Option<ArchetypePart>,
+    /// The archetype part it plays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<InputPart>,
     /// The value as its ValueType holds it, without the ValueType around it (`9.81` for a Number,
     /// `[0, 1]` for a Vector2, an option's id for an Enum); its ValueType's default when absent, an
     /// Enum's first option.
@@ -227,17 +223,18 @@ pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>
 impl DeclaredInput {
     /// The 32-bit encoding its code reads it in ([`DeclaredEncoding::shader_encoding`]).
     pub fn shader_encoding(&self) -> Result<Encoding> {
-        self.encoding()?.shader_encoding(&self.slot_type()?)
+        self.declared_encoding()?
+            .shader_encoding(&self.slot_type()?)
     }
 
     /// Its type, a colour declaring an alpha having one.
     pub fn slot_type(&self) -> Result<LeafType> {
-        self.declared_type.leaf_type(&self.encoding()?)
+        self.declared_type.leaf_type(&self.declared_encoding()?)
     }
 
     /// What it declares of its encoding: beside its type for a single value, inside what a
     /// function returns for a function.
-    fn encoding(&self) -> Result<DeclaredEncoding> {
+    fn declared_encoding(&self) -> Result<DeclaredEncoding> {
         self.declared_type.encoding(DeclaredEncoding {
             space: self.space,
             alpha: self.alpha,
@@ -246,18 +243,14 @@ impl DeclaredInput {
     }
 
     fn slot(&self) -> Result<InputSlot> {
-        let mut slot = self.unplayed_slot()?;
+        let mut slot = self.slot_without_role()?;
         if let Some(part) = self.role {
-            if part.side() != Side::Input {
-                return Err(user_error!("an input plays `{part}`, an output's part")
-                    .fix("give it the part of an input, or none"));
-            }
-            slot.contract = slot.contract.with_role(Role::Archetype(part));
+            slot.contract = slot.contract.with_role(Role::Archetype(part.part()));
         }
         Ok(slot)
     }
 
-    fn unplayed_slot(&self) -> Result<InputSlot> {
+    fn slot_without_role(&self) -> Result<InputSlot> {
         let slot_type = self.slot_type()?;
         match slot_type.form() {
             Form::Value => {}
@@ -271,7 +264,10 @@ impl DeclaredInput {
         }
         // What its code reads it as, where its ValueType has a choice, which the uniform write
         // converts a value into (`write_ubo_bytes`); else what a value holds.
-        let accepted = match self.encoding()?.chosen_shader_encoding(&slot_type)? {
+        let accepted = match self
+            .declared_encoding()?
+            .chosen_shader_encoding(&slot_type)?
+        {
             Some(declared) => declared,
             None => {
                 let value_type = *slot_type.value_type();
@@ -342,7 +338,7 @@ impl DeclaredInput {
         }
         // TODO(Particles) an image accepted in every storage a sampled texture holds in its
         // declared space and alpha, rather than converted into 32-bit floats.
-        let accepted = self.encoding()?.shader_encoding(&slot_type)?;
+        let accepted = self.declared_encoding()?.shader_encoding(&slot_type)?;
         let mut contract =
             InputSlotContract::new(self.id.clone(), slot_type, Accepts::only(accepted));
         contract.used_when = self.used_when.clone();
@@ -726,10 +722,12 @@ mod tests {
         let declared = read(r#"[{"id": "x", "type": "Number", "role": "modifier.input"}]"#);
         let slots = declared_input_slots(&declared).unwrap();
         assert!(slots[0].contract.plays_an_input_part());
-        let output_part = read(r#"[{"id": "x", "type": "Number", "role": "modifier.output"}]"#);
-        assert!(declared_input_slots(&output_part).is_err());
-        let unknown = r#"[{"id": "x", "type": "Number", "role": "modifier"}]"#;
-        assert!(serde_json::from_str::<Vec<DeclaredInput>>(unknown).is_err());
+        for refused in [
+            r#"[{"id": "x", "type": "Number", "role": "modifier.output"}]"#,
+            r#"[{"id": "x", "type": "Number", "role": "modifier"}]"#,
+        ] {
+            assert!(serde_json::from_str::<Vec<DeclaredInput>>(refused).is_err());
+        }
     }
 
     #[test]

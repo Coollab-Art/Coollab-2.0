@@ -157,7 +157,7 @@ pub struct InputSpec {
     pub id: InputId,
     pub label: String,
     /// A short text after the label, drawn weaker: what the pin stands for
-    /// beside its name. `None` for none.
+    /// beside its name.
     pub note: Option<String>,
     pub look: PinLook,
     pub policy: ConnectionPolicy,

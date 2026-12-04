@@ -136,7 +136,7 @@ fn a_function_whose_values_fit_a_single_value_is_lifted() {
 fn the_domain_rule_applies_to_role_inputs_only() {
     assert_eq!(
         application(&rotate(), "point", shape()),
-        Application::Domain
+        Application::ByDomainRule
     );
     let center = brick(
         vec![code_input(

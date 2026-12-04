@@ -102,24 +102,19 @@ pub fn is_convertible(from: &DataType, to: &DataType) -> bool {
     else {
         return false;
     };
-    from.is_subtype_of(to) || shader_storage(*from_value_type, *to_value_type).is_some()
+    ValueTypeStep::implicit_between(from, to).is_some()
+        || shader_storage(*from_value_type, *to_value_type).is_some()
 }
 
 /// The ValueType step the compiler inserts by itself from `from` to `to`: a
-/// subtype's when there is one, a number read as a length, else into the ValueType a shader
-/// stores it as.
+/// subtype's when there is one (`ValueTypeStep::implicit_between`), else into the ValueType a
+/// shader stores it as.
 pub fn implicit_value_type_step(from: &DataType, to: &DataType) -> ValueTypeStep {
-    let (from, to) = (from.as_slot(), to.as_slot());
-    if matches!((from, to), (Some(from), Some(to)) if from.is_subtype_of(to)) {
-        ValueTypeStep::Subtype
-    } else if matches!(
-        (from.and_then(SlotType::as_leaf), to.and_then(SlotType::as_leaf)),
-        (Some(from), Some(to)) if ValueTypeStep::is_number_read_as_length(from, to)
-    ) {
-        ValueTypeStep::NumberAsLength
-    } else {
-        ValueTypeStep::ShaderStorage
+    match (from.as_slot(), to.as_slot()) {
+        (Some(from), Some(to)) => ValueTypeStep::implicit_between(from, to),
+        _ => None,
     }
+    .unwrap_or(ValueTypeStep::ShaderStorage)
 }
 
 /// Errs unless `step` converts a value of `from` into one of `to`: what
@@ -735,8 +730,7 @@ mod tests {
         );
     }
 
-    /// What reaches a number is read as a length of the same value, the step the compiler takes
-    /// by itself; a bool through its number.
+    /// What reaches a number is read as a length of the same value; a bool through its number.
     #[test]
     fn a_number_is_read_as_a_length_of_its_value() {
         for (value, length) in [
@@ -745,7 +739,9 @@ mod tests {
             (Value::Bool(BoolValue(true)), 1.),
         ] {
             assert_eq!(
-                implicit(value, DataType::LENGTH).unwrap(),
+                op(DataType::LENGTH, Some(ValueTypeStep::NumberAsLength))
+                    .converted(&value)
+                    .unwrap(),
                 Value::Length(LengthValue(length))
             );
         }

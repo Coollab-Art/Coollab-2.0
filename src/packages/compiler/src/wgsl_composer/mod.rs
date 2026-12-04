@@ -42,7 +42,7 @@ pub struct WgslComposer {
     /// bindings is added once.
     added: HashMap<(String, Vec<(String, Item)>), PartNames>,
     modules: Modules,
-    /// Each function of a part's arguments, as its part names them: copied, they are renamed.
+    /// The argument names of each copied function, as its part wrote them (copying renames them).
     argument_names: HashMap<Handle<Function>, Vec<String>>,
 }
 
@@ -154,30 +154,38 @@ impl WgslComposer {
         Ok(names)
     }
 
-    /// The WGSL types of `function`'s arguments and of its result, as a part would write them,
-    /// and the 1-based line it is declared on in its part's WGSL, `part_wgsl`, when known.
+    /// The names and WGSL types of `function`'s arguments and the WGSL type of its result, as a
+    /// part would write them, and the 1-based line it is declared on in its part's WGSL,
+    /// `part_wgsl`, when known. An internal error where the names its part wrote were not kept.
     pub fn signature(
         &self,
         PartFunction(function): PartFunction,
         part_wgsl: &str,
-    ) -> FunctionSignature {
+    ) -> Result<FunctionSignature> {
         let types = &self.composed.types;
         let declared = &self.composed.functions[function];
         let line = (self.composed.functions.get_span(function).to_range())
             .and_then(|range| part_wgsl.get(..range.start))
             .map(|before| before.matches('\n').count() + 1);
-        FunctionSignature {
-            arguments: (declared.arguments.iter())
-                .map(|argument| types.type_to_string(argument.ty))
+        let names = (self.argument_names.get(&function))
+            .internal_context("the names of a copied function's arguments were not kept")?;
+        if names.len() != declared.arguments.len() {
+            return Err(internal_error!(
+                "{} argument names kept for a function of {} arguments",
+                names.len(),
+                declared.arguments.len()
+            ));
+        }
+        Ok(FunctionSignature {
+            arguments: (declared.arguments.iter().zip(names))
+                .map(|(argument, name)| SignatureArgument {
+                    name: name.clone(),
+                    wgsl_type: types.type_to_string(argument.ty),
+                })
                 .collect(),
-            argument_names: self
-                .argument_names
-                .get(&function)
-                .cloned()
-                .unwrap_or_default(),
             result: (declared.result.as_ref()).map(|result| types.type_to_string(result.ty)),
             line,
-        }
+        })
     }
 
     /// The composed shader: the parts and the prelude, then the entry point `entry` writes against
@@ -301,12 +309,17 @@ pub struct PartNames {
 
 /// What [`WgslComposer::signature`] reads of a function.
 pub struct FunctionSignature {
-    /// `vec2<f32>`, as naga writes it.
-    pub arguments: Vec<String>,
-    /// Each argument's name as its part wrote it, in order.
-    pub argument_names: Vec<String>,
+    pub arguments: Vec<SignatureArgument>,
     pub result: Option<String>,
     pub line: Option<usize>,
+}
+
+/// An argument of a function, as [`WgslComposer::signature`] reads it.
+pub struct SignatureArgument {
+    /// As its part wrote it.
+    pub name: String,
+    /// `vec2<f32>`, as naga writes it.
+    pub wgsl_type: String,
 }
 
 /// A function of a part already added, which a later part may call

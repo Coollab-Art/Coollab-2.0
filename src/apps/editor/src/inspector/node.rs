@@ -103,7 +103,7 @@ pub(super) fn show_node(
     let shown = value_grid(ui, document, id, node, commands);
     if shown == 0
         && node.function_slots().next().is_none()
-        && node.function_inputs().next().is_none()
+        && node.inputs_placing_a_function().next().is_none()
     {
         hint(
             ui,
@@ -209,8 +209,10 @@ fn value_grid(
                     continue;
                 }
                 let widget_id = egui::Id::new(("inspector_value", id, pin));
-                let enabled = if node.is_argument(slot) {
-                    Enabled::when(false, ARGUMENT_HINT)
+                let enabled = if node.is_function_argument(slot) {
+                    Enabled::No {
+                        why: ARGUMENT_HINT.to_owned(),
+                    }
                 } else {
                     Enabled::when(
                         document.is_input_used(id, slot),
@@ -413,7 +415,7 @@ fn show_picks(
         });
     }
     let wired = document.wired_inputs(id);
-    for input in (node.function_inputs())
+    for input in (node.inputs_placing_a_function())
         .filter(|input| !wired.contains(&input_id(input.contract.id.as_str())))
     {
         let slot = &input.contract.id;
@@ -423,7 +425,7 @@ fn show_picks(
             slot,
             label: &input.label(),
             picked,
-            enabled: Enabled::when(!node.is_argument(input), ARGUMENT_HINT),
+            enabled: Enabled::when(!node.is_function_argument(input), ARGUMENT_HINT),
         };
         pick_dropdown(ui, document, library, id, pick, commands, || {
             scenes_fitting_input(document, library, id, input)

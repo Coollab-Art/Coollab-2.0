@@ -132,6 +132,22 @@ pub struct UiNode {
 }
 
 impl UiNode {
+    /// The UiNode `id` of `kind`, labelled `instance_label`, as placed: stepped every frame,
+    /// enabled, nothing split nor set on it.
+    pub fn new(id: NodeId, instance_label: impl Into<String>, kind: UiNodeKind) -> Self {
+        UiNode {
+            instance_label: instance_label.into(),
+            id,
+            kind,
+            update_rate: UpdateRate::EveryFrame,
+            split_inputs: BTreeSet::new(),
+            input_default: None,
+            enabled: true,
+            compile_time_values: BTreeMap::new(),
+            filter: ParticleFilter::default(),
+        }
+    }
+
     /// As [`UiNodeKind::hash_split`], its default only read by its graph's
     /// interface.
     fn hash_split(&self, compiled: &mut impl Hasher, interface_only: &mut impl Hasher) {
@@ -176,6 +192,21 @@ pub struct UiConnection {
     pub conversion: Option<Conversion>,
 }
 
+impl UiConnection {
+    /// The wire from the output `output` of the UiNode at `from` into the input `input` of the
+    /// one at `to`, each part of its conversion at its default; an error where a path does not
+    /// parse.
+    pub fn new(from: UiNodeIndex, output: &str, to: UiNodeIndex, input: &str) -> Result<Self> {
+        Ok(UiConnection {
+            from,
+            from_output: SlotPath::parse(output)?,
+            to,
+            to_input: SlotPath::parse(input)?,
+            conversion: None,
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct UiGraph {
     /// The authored scene it is: what keys the values of its UiNodes' inputs
@@ -193,16 +224,8 @@ impl UiGraph {
         UiGraph {
             scene,
             nodes: (kinds.into_iter().zip(1..))
-                .map(|(kind, counter)| UiNode {
-                    instance_label: format!("node {counter}"),
-                    id: NodeId::new(0, counter),
-                    kind,
-                    update_rate: UpdateRate::EveryFrame,
-                    split_inputs: BTreeSet::new(),
-                    input_default: None,
-                    enabled: true,
-                    compile_time_values: Default::default(),
-                    filter: Default::default(),
+                .map(|(kind, counter)| {
+                    UiNode::new(NodeId::new(0, counter), format!("node {counter}"), kind)
                 })
                 .collect(),
             connections: Vec::new(),

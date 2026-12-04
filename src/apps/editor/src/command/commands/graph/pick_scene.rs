@@ -57,11 +57,11 @@ impl Command for PickScene {
         };
         let node = &node.payload;
         let function_slot = (node.function_slots()).find(|slot| slot.id.as_str() == self.slot);
-        let function_input =
-            (node.function_inputs()).find(|input| input.contract.id.as_str() == self.slot);
+        let function_input = (node.inputs_placing_a_function())
+            .find(|input| input.contract.id.as_str() == self.slot);
         if function_slot.is_none() && function_input.is_none() {
             return Availability::unavailable(format!(
-                "node {} has no function slot nor input placing a function \"{}\" to pick a scene for",
+                "node {} has neither a function slot nor an input placing a function \"{}\" to pick a scene for",
                 self.node, self.slot
             ));
         }
@@ -129,10 +129,9 @@ pub fn scenes_fitting(
     })
 }
 
-/// The scenes `input`, an input of the UiNode `id` placing a function while
-/// nothing is wired into it, may be given in place of its default, each by
-/// its name, by name: those that fit it ([`fits_in_place_of`]),
-/// among the entries [`scenes_fitting`] lists.
+/// The scenes that fit `input`, an input of the UiNode `id` placing a function while nothing is
+/// wired into it, in place of its default ([`fits_in_place_of`]), each with its name, sorted by
+/// name.
 pub fn scenes_fitting_input(
     document: &Document,
     library: &SceneLibrary,
@@ -177,7 +176,7 @@ impl DefaultFunctions for LibraryDefaults<'_> {
 
     fn interface_of(&self, id: &LibraryEntryId) -> Result<&Interface> {
         let entry =
-            (self.0.find(id)).ok_or_else(|| user_error!("the library holds no entry '{id}'"))?;
+            (self.0.find(id)).with_context(|| format!("the library holds no entry '{id}'"))?;
         Ok(entry.interface())
     }
 

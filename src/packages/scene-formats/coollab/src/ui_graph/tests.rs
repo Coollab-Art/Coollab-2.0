@@ -2412,7 +2412,7 @@ fn main() -> f32 {
     const WHITE_ID: SceneId = SceneId::from_raw(34);
     const CHILD_ID: SceneId = SceneId::from_raw(35);
 
-    /// A constant Brick: a single number, which no pixel spreads.
+    /// A Brick computing a single value: a number, which no pixel spreads.
     const HALF: &str = r#"
 ```json5
 {
@@ -2427,7 +2427,7 @@ fn main() -> f32 {
 ```
 "#;
 
-    /// A constant Brick of a colour.
+    /// A Brick computing a single value: a colour.
     const WHITE: &str = r#"
 ```json5
 {
@@ -2471,9 +2471,9 @@ fn main(p: vec2f) -> f32 {
         scenes
     }
 
-    /// A constant Brick previewed alone fills the image.
+    /// A Brick computing a single value previewed alone fills the image.
     #[test]
-    fn a_constant_brick_shown_alone_fills_the_image() {
+    fn a_brick_computing_a_single_value_shown_alone_fills_the_image() {
         let previewed = Previewed {
             graph: UiGraph {
                 scene: GRAPH_ID,
@@ -2485,10 +2485,10 @@ fn main(p: vec2f) -> f32 {
         compile_against(&previewed, &more_brick_scenes()).unwrap();
     }
 
-    /// No shader computes a constant Brick where an ISF's number is read: the wire is the
-    /// user's to remove, as the canvas refuses it (`slots::plug`).
+    /// No shader computes a Brick computing a single value where an ISF's number is read: the
+    /// wire is the user's to remove, as the canvas refuses it (`slots::plug`).
     #[test]
-    fn a_constant_brick_into_an_input_of_data_is_refused() {
+    fn a_brick_computing_a_single_value_into_an_input_of_data_is_refused() {
         let previewed = Previewed {
             graph: UiGraph {
                 scene: GRAPH_ID,

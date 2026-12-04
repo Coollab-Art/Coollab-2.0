@@ -10,18 +10,20 @@ use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::ParticleRole;
 use coollab_formats::{
-    AuthoredSceneKind, RuleCall, inherited_input_name, places_a_function, role_default_types,
-    rule_pins,
+    AuthoredSceneKind, DefaultFunctions, RuleCall, inherited_input_name, places_a_function,
+    role_default_types, rule_pins,
 };
 pub use coollab_formats::{PlacedScene, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
+use scene_format::Scenes;
 use slots::prelude::{BoolValue, Value};
 use slots::{
     BoundTypes, ElementRole, FunctionSlot, InputSlot, Interface, OutputSlot, Placement, Role, Side,
     SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use strum::IntoEnumIterator;
@@ -80,6 +82,10 @@ pub struct UiNode {
     /// nothing is wired into it (`coollab_formats::role_default_types`, which the compile places
     /// it with): what its placement binds such an input to, unwired. Set with `interface`.
     pub(super) role_defaults: BTreeMap<SlotId, SlotType>,
+    /// The scenes `role_defaults` was read from: what its role inputs place, and what those
+    /// place in turn. Its pins change with them ([`Self::entries_shaping_its_pins`]). Set with
+    /// `role_defaults`.
+    role_default_entries: BTreeSet<SceneId>,
     /// What errors and profiles call it: its name and its id. Display only;
     /// what keys its unwired pins' values is its id. Set with `interface`.
     pub(super) instance_label: String,
@@ -90,9 +96,9 @@ pub struct UiNode {
     /// `interface`.
     pub(super) particle_role: ParticleRole,
     /// Whether every wire out of it passes its Brick as the function of its role inputs, which
-    /// are then the function's arguments ([`Self::is_argument`]): one reading its value reads
-    /// them as they are. Derived by the projection, with what each wire takes.
-    pub(super) passed_as_function: bool,
+    /// are then the function's arguments ([`Self::is_function_argument`]): one reading its value
+    /// reads them as they are. Derived by the projection, with what each wire takes.
+    pub(super) is_passed_as_function: bool,
 }
 
 /// Which pin of a UiNode: its side and its path. In `UiNode::split_pins`,
@@ -209,9 +215,10 @@ impl UiNode {
             interface: None,
             placement: Placement::default(),
             role_defaults: BTreeMap::new(),
+            role_default_entries: BTreeSet::new(),
             instance_label: String::new(),
             particle_role: ParticleRole::Ordinary,
-            passed_as_function: false,
+            is_passed_as_function: false,
         }
     }
 
@@ -255,23 +262,29 @@ impl UiNode {
     }
 
     /// Reads again what its role inputs place while nothing is wired into them, as `entries`
-    /// now derives the scenes: the scene picked, else its default. One whose default is missing
-    /// or does not load places none: the compile says why.
-    pub(super) fn refresh_role_defaults(&mut self, entries: &DerivedEntries) {
+    /// now derives the scenes: the scene picked, else its default.
+    fn refresh_role_defaults(&mut self, entries: &DerivedEntries) {
+        let recording = RecordingScenes {
+            scenes: &entries.scenes,
+            visited: RefCell::default(),
+        };
         self.role_defaults = match &self.kind {
             UiNodeKind::Scene(call) if self.interface.is_some() => {
                 let no_wire = |_: &SlotId| false;
                 role_default_types(
-                    &entries.scenes,
+                    &recording,
                     &call.scene,
                     &call.picks,
                     &no_wire,
                     &mut Vec::new(),
                 )
-                .unwrap_or_default()
+                // A default missing or not loading places none: its pins show the types its
+                // scene declares, and the compile of this UiNode reports the same error.
+                .unwrap_or_else(|_| BTreeMap::new())
             }
             _ => BTreeMap::new(),
         };
+        self.role_default_entries = recording.visited.into_inner();
     }
 
     /// Whether its input `slot` is fed by the scene it is placed in while no
@@ -477,6 +490,14 @@ impl UiNode {
         self.kind.entries()
     }
 
+    /// The project's entries its pins are read from: those it places, and what its role inputs
+    /// place while nothing is wired into them, which type them.
+    pub fn entries_shaping_its_pins(&self) -> BTreeSet<SceneId> {
+        let mut entries: BTreeSet<SceneId> = self.entries().into_iter().collect();
+        entries.extend(self.role_default_entries.iter().copied());
+        entries
+    }
+
     /// The scene it places; `None` for a UiNode intrinsic to the scene.
     pub fn scene(&self) -> Option<SceneId> {
         self.kind.scene()
@@ -494,14 +515,14 @@ impl UiNode {
     /// Whether its scene's input `slot` is an argument of the function every wire out of it
     /// passes it as: one of its role inputs, which that function takes in place of its value or
     /// default.
-    pub fn is_argument(&self, slot: &InputSlot) -> bool {
-        self.passed_as_function && slot.contract.plays_an_input_part()
+    pub fn is_function_argument(&self, slot: &InputSlot) -> bool {
+        self.is_passed_as_function && slot.contract.plays_an_input_part()
     }
 
     /// Its scene's inputs placing a function while nothing is wired into them
     /// (`coollab_formats::places_a_function`), each taking a scene picked in place of its
     /// default; none while its interface is unknown.
-    pub fn function_inputs(&self) -> impl Iterator<Item = &InputSlot> {
+    pub fn inputs_placing_a_function(&self) -> impl Iterator<Item = &InputSlot> {
         self.scene_inputs().filter(|slot| places_a_function(slot))
     }
 
@@ -712,6 +733,26 @@ fn find_pin_type<Id>(pins: Vec<Pin<Id>>, path: &SlotPath) -> Option<SlotType> {
 /// better with. See `176-ISF Pin Identity.md`.
 pub fn input_id(name: &str) -> InputId {
     InputId(utils::stable_hash(name))
+}
+
+/// The project's scenes, noting each one asked for, found or not: what a UiNode's role defaults
+/// are read from (`UiNode::role_default_entries`).
+struct RecordingScenes<'a> {
+    scenes: &'a Scenes,
+    visited: RefCell<BTreeSet<SceneId>>,
+}
+
+impl DefaultFunctions for RecordingScenes<'_> {
+    type Id = SceneId;
+
+    fn interface_of(&self, id: &SceneId) -> Result<&Interface> {
+        self.visited.borrow_mut().insert(*id);
+        self.scenes.interface_of(id)
+    }
+
+    fn default_of(&self, holder: &SceneId, input: &InputSlot) -> Option<SceneId> {
+        self.scenes.default_of(holder, input)
+    }
 }
 
 /// The input holding a Value's value or an Input's default

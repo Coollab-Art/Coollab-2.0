@@ -6,7 +6,6 @@ use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
-use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
@@ -14,7 +13,6 @@ use runtime::{NodeId, ValueKey};
 use scene_format::{Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{DurationValue, Value};
 use slots::{SlotId, SlotPath};
-use std::collections::BTreeSet;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const EVERY: SceneId = SceneId::from_raw(1);
@@ -74,15 +72,5 @@ fn scenes() -> Result<Scenes> {
 }
 
 fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode {
-        input_default: None,
-        instance_label: label.to_owned(),
-        id: NodeId::new(0, utils::stable_hash(label)),
-        kind,
-        update_rate: UpdateRate::EveryFrame,
-        split_inputs: BTreeSet::new(),
-        enabled: true,
-        compile_time_values: Default::default(),
-        filter: Default::default(),
-    }
+    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
 }

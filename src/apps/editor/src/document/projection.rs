@@ -14,7 +14,7 @@ use coollab_formats::PlacedAs;
 use egui_noodle::{InPin, Wire};
 #[cfg(test)]
 use scene_format::EntryMetadata;
-use slots::{Interface, Placement};
+use slots::{Interface, Placement, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
 use utils::{OptionExt, Result, internal_error};
@@ -356,21 +356,14 @@ impl Document {
             scene.set_node(node_id, node)?;
         }
         // Pins read from the project's scenes: a UiNode the document brought or
-        // changed, and a UiNode whose scene changed - an update, a file
-        // relinked.
+        // changed, and a UiNode whose scene, or a scene its role inputs place,
+        // changed - an update, a file relinked, a hot reload.
         let entries = &self.entries;
         for (node_id, node) in scene.graph.nodes_mut() {
-            let scene_changed = node
-                .payload
-                .entries()
-                .iter()
+            let scene_changed = (node.payload.entries_shaping_its_pins().iter())
                 .any(|entry| changed_scenes.contains(entry));
             if node.payload.interface.is_none() || scene_changed {
                 node.payload.refresh_from_entries(entries, node_id, spec);
-            } else {
-                // What its role inputs place are copies of their own, which its scene's change
-                // does not count: a hot reload's new default copied after it.
-                node.payload.refresh_role_defaults(entries);
             }
         }
         if scene.stored_wires != stored.wires || scene.conversions != stored.conversions {
@@ -527,18 +520,17 @@ enum NodeChange {
     Nothing,
 }
 
-/// What the pins of a UiNode of `kind` come from: the scene it places, what
-/// it places it as (a pack's pins are a rule's) and the scenes picked for its
-/// inputs (an unwired role input's types those of what it places,
-/// `UiNode::role_defaults`), or its own (`UiNodeKind::own_interface`), which
-/// a kind whose pins cannot be drawn lacks.
+/// What the pins of a UiNode of `kind` come from. For one placing a scene: that scene, what it
+/// places it as (a pack's pins are a rule's) and the scenes picked for its inputs, which type
+/// its unwired role inputs (`UiNode::role_defaults`). Else its own interface
+/// (`UiNodeKind::own_interface`), `None` for a kind whose pins cannot be drawn.
 fn pins_of(kind: &UiNodeKind) -> (Option<PinsFrom<'_>>, Option<Interface>) {
     let placed = (kind.as_placed_scene()).map(|call| (call.scene, call.placed_as, &call.picks));
     (placed, kind.own_interface().and_then(Result::ok))
 }
 
 /// What the pins of a UiNode placing a scene come from ([`pins_of`]).
-type PinsFrom<'a> = (SceneId, PlacedAs, &'a BTreeMap<slots::SlotId, SceneId>);
+type PinsFrom<'a> = (SceneId, PlacedAs, &'a BTreeMap<SlotId, SceneId>);
 
 impl GraphSource {
     /// Adds the UiNode `id` as the document stores it, or changes it to that:
@@ -647,13 +639,17 @@ impl GraphSource {
             let placement = match node.payload.interface.as_deref() {
                 Some(interface) => interface
                     .placement(|slot| {
-                        let input = input_id(slot.as_str());
-                        let Some(source) = self.graph.sources_of(InPin { node: id, input }).next()
-                        else {
-                            return node.payload.role_defaults.get(slot).cloned();
-                        };
-                        let producer = &self.graph.node(source.node)?.payload;
-                        Some(producer.output_pin(source.output)?.slot_type)
+                        let is_wired = (self.graph.sources_of(InPin {
+                            node: id,
+                            input: input_id(slot.as_str()),
+                        }))
+                        .next()
+                        .is_some();
+                        if is_wired {
+                            self.wired_type(id, slot)
+                        } else {
+                            node.payload.role_defaults.get(slot).cloned()
+                        }
                     })
                     .unwrap_or_else(|_| interface.unbound_placement()),
                 None => Placement::default(),

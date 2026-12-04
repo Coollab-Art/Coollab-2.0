@@ -28,9 +28,7 @@ pub struct Delete {
 }
 
 impl Delete {
-    /// Removing the wire into the input `input` of the UiNode `node`: a refused wire's quick fix
-    /// unplugging an input of its source (`WirePlug::unplug_fix`). Nothing to do when there is
-    /// none.
+    /// Removes the wire into `input` of `node`; nothing when there is none.
     pub fn unplugging(document: &Document, node: NodeId, input: &SlotId) -> Self {
         let to = InPin {
             node,

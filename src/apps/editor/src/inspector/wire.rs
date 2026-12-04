@@ -16,6 +16,7 @@ use slots::{
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
+use utils::capitalized;
 
 pub(super) fn show_wire(
     ui: &mut Ui,
@@ -38,10 +39,10 @@ pub(super) fn show_wire(
         WirePlug::Refused { error, .. } => {
             ui.label(RichText::new(error.headline()).color(ui.visuals().error_fg_color));
             // A Brick passed as a function, a value wired into one of its role inputs.
-            if let Some(input) = projected.plug.unplug_fix() {
+            if let Some(input) = projected.plug.input_to_unplug() {
                 let button = ui.button(format!("Unplug `{input}`"));
                 let button = match error.fixes().first() {
-                    Some(fix) => button.on_hover_text(utils::capitalized(fix)),
+                    Some(fix) => button.on_hover_text(capitalized(fix)),
                     None => button,
                 };
                 if button.clicked() {

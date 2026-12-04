@@ -2,6 +2,7 @@
 //! the ValueFunction passed as a function of its role inputs.
 
 use super::*;
+use crate::convert_function_with;
 use crate::hir_graph::HirGraph;
 use crate::ir::HirConstant;
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
@@ -9,9 +10,10 @@ use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::SharedModuleResolver;
 use slots::prelude::NumberValue;
 use slots::{
-    Affine, Domain, DomainFit, Encoding, Form, LeafType, NormalizedToNumber, Parameter, Parameters,
-    ResolvedConversion, ResolvedDomainFit, ResolvedValueConversion, Rounding, SlotId,
-    TruthThreshold, ValueRange, ValueType, ValueTypeStep, WireReading,
+    Affine, AlphaEncoding, ColorToNumber, Domain, DomainFit, Encoding, Form, LeafType,
+    NormalizedToNumber, Parameter, Parameters, ResolvedConversion, ResolvedDomainFit,
+    ResolvedValueConversion, Rounding, SlotId, TruthThreshold, ValueRange, ValueType,
+    ValueTypeStep, WireReading,
 };
 
 fn typed(value_type: ValueType, form: Form) -> ValueFunctionType {
@@ -42,7 +44,9 @@ fn wired(
     let PinType::ValueFunction(wired_type) = wired.pin_type() else {
         panic!("data wired");
     };
-    function.apply(input, &wired_type.leaf_type()).unwrap();
+    function
+        .apply_wired(input, &wired_type.leaf_type())
+        .unwrap();
     function.input_pin(input).unwrap().connect(wired).unwrap();
     graph.add_node(function)
 }
@@ -167,7 +171,7 @@ fn a_function_passed_reads_its_argument_through_its_role_input() {
     )
     .with_role_inputs(&["x"])
     .unwrap()
-    .passed_as_function()
+    .as_function_of_role_inputs()
     .unwrap();
     let curve_form = Form::Function {
         parameters: Parameters::new(vec![Parameter {
@@ -190,7 +194,7 @@ fn a_function_passed_reads_its_argument_through_its_role_input() {
 #[test]
 fn a_function_with_no_role_input_is_not_passed_as_a_function() {
     let radius_only = disk();
-    assert!(radius_only.passed_as_function().is_err());
+    assert!(radius_only.as_function_of_role_inputs().is_none());
 }
 
 /// What a disk declares it computes: a function of `position`, never of another name.
@@ -217,8 +221,8 @@ fn two_inputs_called_by_the_domain_rule_are_refused() {
     )
     .with_role_inputs(&["a", "b"])
     .unwrap();
-    two_points.apply("a", &shape).unwrap();
-    assert!(two_points.apply("b", &shape).is_err());
+    two_points.apply_wired("a", &shape).unwrap();
+    assert!(two_points.apply_wired("b", &shape).is_err());
 }
 
 /// Every conversion a wire from a ValueFunction applies to a number writes WGSL the shader
@@ -286,12 +290,49 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
             },
         };
         let converted =
-            crate::convert_function_with(&mut graph, computed, typed(to, Form::IMAGE), &conversion)
+            convert_function_with(&mut graph, computed, typed(to, Form::IMAGE), &conversion)
                 .unwrap();
         let mut reader = function(
             "fn main(position: vec2f) -> f32 { return f32(value(position)); }",
             typed(ValueType::SignedDistance, Form::IMAGE),
             &[("value", typed(to, Form::IMAGE))],
+        );
+        reader
+            .input_pin("value")
+            .unwrap()
+            .connect(converted)
+            .unwrap();
+        let reader = graph.add_node(reader);
+        compiles(graph, reader);
+    }
+}
+
+/// A colour read as a number on its wire, by its luminance or its average, as an image's pixels
+/// are.
+#[test]
+fn a_function_computing_a_colour_is_read_as_a_number() {
+    for reading in [ColorToNumber::Luminance, ColorToNumber::Average] {
+        let mut graph = HirGraph::new();
+        let computed = graph.add_node(function(
+            "fn main(position: vec2f) -> vec4f { return vec4f(position, 0.5, 1.0); }",
+            ValueFunctionType {
+                encoding: Encoding::linear_float_color(AlphaEncoding::Premultiplied),
+                form: Form::IMAGE,
+            },
+            &[],
+        ));
+        let conversion = ResolvedConversion::of_reading(WireReading::ColorToNumber(reading));
+        let converted = convert_function_with(
+            &mut graph,
+            computed,
+            typed(ValueType::Number, Form::IMAGE),
+            &conversion,
+        )
+        .unwrap();
+        let mut reader = function(
+            "fn main(position: vec2f) -> f32 { return value(position) - 0.5; }",
+            typed(ValueType::SignedDistance, Form::IMAGE),
+            &[("value", typed(ValueType::Number, Form::IMAGE))],
         );
         reader
             .input_pin("value")

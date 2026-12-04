@@ -58,15 +58,15 @@ impl PinType {
     /// The connection rule: how a producer of `self` may be wired into a pin of `expected`, if
     /// it may. Data into data as it is (`DataType::connects_as_is`), or as the compiler converts
     /// it on the wire, the compiler's half of `slots::plug` (an `Offer::is_implicit` choice): a
-    /// single value of a subtype or a number read as a length (`is_implicit_value_conversion`),
-    /// an image of `Radiance` into one reading a `Color` (`is_radiance_image_into_color_image`),
-    /// an integer into a count (`is_integer_into_count`). A single value into a ValueFunction
-    /// likewise, as a single value of its ValueType, which its consumer calls as a constant
-    /// function. A ValueFunction into one of a supertype as it is, into one it reaches drawn
-    /// (`is_drawn`: a shape as a colour) or as a length (a number) converted in the shader
-    /// composing them; and into an image, which the
-    /// graph holding the reader bakes it into (`HirGraph::add_node`, [`baked_value_type`]),
-    /// never into other data.
+    /// single value of a subtype (`is_implicit_value_conversion`), an image of `Radiance` into
+    /// one reading a `Color` (`is_radiance_image_into_color_image`), an integer into a count
+    /// (`is_integer_into_count`). A single value into a ValueFunction likewise, as a single value
+    /// of its ValueType, which its consumer calls as a constant function. A ValueFunction into
+    /// one of a supertype as it is, into one it reaches drawn (`is_drawn`: a shape as a colour)
+    /// converted in the shader composing them; and into an image, which the graph holding the
+    /// reader bakes it into (`HirGraph::add_node`, [`baked_value_type`]), never into other data.
+    /// A number into a length is no connection: it takes a conversion its wire chooses
+    /// (`convert_with`, `convert_function_with`).
     pub fn connection_into(&self, expected: &PinType) -> Option<Connection> {
         match (self, expected) {
             (PinType::Data(produced), PinType::Data(expected)) => {
@@ -80,9 +80,7 @@ impl PinType {
                 if produced.is_subtype_of(&expected) {
                     Some(Connection::AsIs)
                 } else {
-                    (is_drawn(&produced, &expected)
-                        || ValueTypeStep::is_number_read_as_length(&produced, &expected))
-                    .then_some(Connection::Converted)
+                    is_drawn(&produced, &expected).then_some(Connection::Converted)
                 }
             }
             (PinType::ValueFunction(produced), PinType::Data(expected)) => {
@@ -553,24 +551,14 @@ pub(crate) fn image_leaf_type(data_type: &DataType) -> Option<&LeafType> {
     }
 }
 
-/// Whether a single value of `produced` reaches a pin of `expected` through
-/// a conversion the runtime performs without a wire choosing it
-/// (`implicit_value_type_step`): a subtype's (its every supertype a step a value takes,
-/// `subtype_step`), or a number read as a length. What `insert_conversions` inserts an
-/// `OpConvert` for. Never between an optional and a non-optional value.
+/// Whether a single value of `produced` reaches a pin of `expected` through a conversion the
+/// runtime performs without a wire choosing it: the one `slots::ValueTypeStep::implicit_between`
+/// gives, a subtype's. What `insert_conversions` inserts an `OpConvert` for.
 pub(crate) fn is_implicit_value_conversion(produced: &DataType, expected: &DataType) -> bool {
     let (Some(from), Some(to)) = (produced.as_slot(), expected.as_slot()) else {
         return false;
     };
-    let is_number_read_as_length = matches!(
-        (from.as_leaf(), to.as_leaf()),
-        (Some(from), Some(to)) if ValueTypeStep::is_number_read_as_length(from, to)
-    );
-    produced != expected
-        && from.single_value_type().is_some()
-        && to.single_value_type().is_some()
-        && from.is_optional() == to.is_optional()
-        && (from.is_subtype_of(to) || is_number_read_as_length)
+    produced != expected && ValueTypeStep::implicit_between(from, to).is_some()
 }
 
 /// An editable input pin. `from` is `None` while unplugged mid-edit; `codegen`
@@ -982,6 +970,34 @@ mod tests {
     use crate::hir_graph::HirNode;
     use runtime::operations::prelude::DtyNumber;
 
+    /// The compiler converts a single value by itself only where `slots::plug` asks the user
+    /// nothing: every pair of ValueTypes it connects converted is one whose wire's default
+    /// choice is implicit (`Offer::is_implicit`), so a hand-built graph or an importer gets no
+    /// conversion a wire would not.
+    #[test]
+    fn the_compiler_converts_no_single_value_a_wire_would_not() {
+        use slots::{Plug, PlugEnd, PlugTo, plug};
+        use strum::IntoEnumIterator;
+        for from in ValueType::iter() {
+            for to in ValueType::iter() {
+                let (from_slot, to_slot) = (SlotType::single(from), SlotType::single(to));
+                let produced = PinType::Data(DataType::Slot(from_slot.clone()));
+                let expected = PinType::Data(DataType::Slot(to_slot.clone()));
+                if produced.connection_into(&expected) != Some(Connection::Converted) {
+                    continue;
+                }
+                let Plug::Allowed(offer) = plug(PlugEnd::new(&from_slot), PlugTo::new(&to_slot))
+                else {
+                    panic!("{from:?} into {to:?}: converted by the compiler, refused on a wire");
+                };
+                assert!(
+                    offer.is_implicit(&offer.default_choice()),
+                    "{from:?} into {to:?}: converted by the compiler, chosen on a wire"
+                );
+            }
+        }
+    }
+
     /// `connect` accepts a matching producer and rejects a `DataType` mismatch.
     #[test]
     fn connect_checks_the_data_type() {
@@ -1102,10 +1118,11 @@ mod tests {
         );
     }
 
-    /// A number reaches a length converted, as data by an `OpConvert` and as a function in the
-    /// shader composing it; a length reaches no number.
+    /// A number reaches a length through no conversion the compiler inserts by itself, as data or
+    /// as a function: it may be negative, which only an explicit conversion fits into the length's
+    /// domain. A length reaches no number either.
     #[test]
-    fn a_number_is_converted_into_a_length() {
+    fn a_number_reaches_a_length_only_converted_explicitly() {
         use slots::{Encoding, FloatWidth, LengthUnit};
         let function =
             |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });
@@ -1114,28 +1131,23 @@ mod tests {
             width: FloatWidth::F32,
             unit: LengthUnit::SceneUnits,
         };
-        let converted = Some(Connection::Converted);
-
-        assert_eq!(
-            PinType::Data(DataType::NUMBER).connection_into(&PinType::Data(DataType::LENGTH)),
-            converted
-        );
-        assert_eq!(
-            PinType::Data(DataType::INTEGER).connection_into(&PinType::Data(DataType::LENGTH)),
-            converted
-        );
-        assert_eq!(
-            function(number, Form::Value).connection_into(&function(length, Form::Value)),
-            converted
-        );
-        assert_eq!(
-            function(number, Form::IMAGE).connection_into(&function(length, Form::IMAGE)),
-            converted
-        );
-        assert_eq!(
-            PinType::Data(DataType::LENGTH).connection_into(&PinType::Data(DataType::NUMBER)),
-            None
-        );
+        for (from, to) in [
+            (DataType::NUMBER, DataType::LENGTH),
+            (DataType::INTEGER, DataType::LENGTH),
+            (DataType::LENGTH, DataType::NUMBER),
+        ] {
+            assert_eq!(
+                PinType::Data(from).connection_into(&PinType::Data(to)),
+                None
+            );
+        }
+        for form in [Form::Value, Form::IMAGE] {
+            assert_eq!(
+                function(number.clone(), form.clone())
+                    .connection_into(&function(length.clone(), form.clone())),
+                None
+            );
+        }
         assert_eq!(
             function(length, Form::Value).connection_into(&function(number, Form::Value)),
             None

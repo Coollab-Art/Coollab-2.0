@@ -30,7 +30,7 @@ mod particle_scene;
 pub mod ui_graph;
 mod ui_node_kind;
 
-pub use brick::{Brick, BrickSource, BrickText, ParsedBrick, as_function_output, read_brick};
+pub use brick::{Brick, BrickSource, BrickText, ParsedBrick, function_output_name, read_brick};
 pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
 pub use default_function::{
     DefaultFunctions, fits_in_place_of_default, placed_output_type, places_a_function,

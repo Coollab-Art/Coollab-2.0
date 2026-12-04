@@ -4,8 +4,8 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    Application, BoundTypes, Carrier, Interface, LeafType, Offer, Plug, PlugEnd, PlugTo, QuickFix,
-    RowSource, SlotId, SlotPath, SlotType, placed_output, plug, refusal_error,
+    Application, AppliedInput, BoundTypes, Carrier, Interface, Offer, Plug, PlugEnd, PlugTo,
+    QuickFix, RowSource, SlotId, SlotPath, SlotType, placed_output, plug, refusal_error,
 };
 use std::collections::BTreeMap;
 use utils::{Error, Result, ResultExt, internal_error, user_error};
@@ -140,7 +140,7 @@ impl Interface {
                 return Err(refused_wire_into_value_only(&input.label()));
             }
             let application = contract.application_of(&wired);
-            if let (Application::Lifted | Application::Domain, SlotType::Leaf(leaf)) =
+            if let (Application::Lifted | Application::ByDomainRule, SlotType::Leaf(leaf)) =
                 (application, &wired)
             {
                 applied.push((&contract.id, application, leaf.clone()));
@@ -155,8 +155,12 @@ impl Interface {
                 rows_read.insert(contract.id.clone(), RowRead { wired, source });
             }
         }
-        let applied: Vec<(&SlotId, Application, &LeafType)> = (applied.iter())
-            .map(|(id, application, leaf)| (*id, *application, leaf))
+        let applied: Vec<AppliedInput> = (applied.iter())
+            .map(|(id, application, wired)| AppliedInput {
+                id,
+                application: *application,
+                wired,
+            })
             .collect();
         let output_types = self
             .outputs

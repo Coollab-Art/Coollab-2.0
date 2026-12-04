@@ -33,16 +33,17 @@ pub struct DeclaredFunction {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "serde_json::Value", into = "DeclaredValueParts")]
 pub struct DeclaredValue {
-    pub value_type: LeafType,
+    pub declared_leaf: LeafType,
     pub encoding: DeclaredEncoding,
 }
 
 impl DeclaredType {
-    /// The type it declares, a colour declaring an alpha having one: `encoding` is what the slot
-    /// declaring it declares beside it, which a function's returned value declares inside.
+    /// The type it declares, a colour declaring an alpha having one. `encoding`, what the slot
+    /// declaring it declares beside it, is read for a single value only: a function's returned
+    /// value declares its own, inside.
     pub fn leaf_type(&self, encoding: &DeclaredEncoding) -> Result<LeafType> {
         match self {
-            DeclaredType::Value(leaf) => Ok(encoding.implied_alpha(leaf.clone())),
+            DeclaredType::Value(leaf) => Ok(encoding.with_implied_alpha(leaf.clone())),
             DeclaredType::Function(function) => {
                 let returned = &function.returns;
                 let parameters =
@@ -74,7 +75,7 @@ impl DeclaredType {
 impl DeclaredValue {
     /// Its type, a colour declaring an alpha having one.
     pub fn leaf_type(&self) -> LeafType {
-        self.encoding.implied_alpha(self.value_type.clone())
+        self.encoding.with_implied_alpha(self.declared_leaf.clone())
     }
 }
 
@@ -87,7 +88,7 @@ impl From<LeafType> for DeclaredType {
 impl DeclaredEncoding {
     /// `leaf`, with alpha if it is a colour declaring one: `alpha: "Straight"` says its code reads
     /// one.
-    pub fn implied_alpha(&self, leaf: LeafType) -> LeafType {
+    pub fn with_implied_alpha(&self, leaf: LeafType) -> LeafType {
         let declares_alpha = matches!(
             self.alpha,
             Some(AlphaEncoding::Straight | AlphaEncoding::Premultiplied)
@@ -123,19 +124,19 @@ impl TryFrom<serde_json::Value> for DeclaredValue {
     fn try_from(declared: serde_json::Value) -> Result<Self> {
         if !declared.is_object() {
             return Ok(Self {
-                value_type: leaf_of(declared)?,
+                declared_leaf: leaf_of(declared)?,
                 encoding: DeclaredEncoding::default(),
             });
         }
         let parts: DeclaredValueObject = serde_json::from_value(declared)?;
-        let value_type = leaf_of(parts.value_type)?;
-        if *value_type.form() != Form::Value {
+        let declared_leaf = leaf_of(parts.value_type)?;
+        if *declared_leaf.form() != Form::Value {
             return Err(
                 user_error!("a function returns a function or a list").fix("return one value")
             );
         }
         Ok(Self {
-            value_type,
+            declared_leaf,
             encoding: DeclaredEncoding {
                 space: parts.space,
                 alpha: parts.alpha,
@@ -205,7 +206,7 @@ struct DeclaredValueParts {
 impl From<DeclaredValue> for DeclaredValueParts {
     fn from(declared: DeclaredValue) -> Self {
         Self {
-            value_type: declared.value_type,
+            value_type: declared.declared_leaf,
             space: declared.encoding.space,
             alpha: declared.encoding.alpha,
             unit: declared.encoding.unit,

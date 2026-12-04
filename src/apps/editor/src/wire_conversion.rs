@@ -13,14 +13,14 @@ pub trait ChoiceLabel {
     fn label(&self) -> &'static str;
 }
 
-/// What the badge of a wire plugging as `offer` offers, `stored` chosen on it, reads: "function"
-/// where it passes its source, a Brick, as the function of its role inputs, then the
-/// conversion's [`short_label`]; `None` for neither.
+/// The badge text of a wire plugging as `offer` offers, `stored` chosen on it: "function" where
+/// the wire passes a Brick as a function, then the conversion's [`short_label`]; `None` when
+/// empty.
 pub fn wire_badge(offer: &Offer, stored: Option<&Conversion>) -> Option<String> {
-    let passes_a_function =
+    let function_part =
         (offer.application() == Application::AsFunction).then(|| "function".to_owned());
     let conversion = short_label(offer.applied(stored).conversion(), offer.fit_domain());
-    let parts: Vec<String> = passes_a_function.into_iter().chain(conversion).collect();
+    let parts: Vec<String> = function_part.into_iter().chain(conversion).collect();
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 

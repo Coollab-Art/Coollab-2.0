@@ -7,9 +7,8 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
-use compiler::ir::UpdateRate;
+use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
-use compiler::particles::{Dimension, ParticleFilter};
 use coollab_formats::ParticleSceneSettings;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
@@ -21,7 +20,6 @@ use runtime::{NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{ColorValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -171,15 +169,5 @@ fn rule(entry: RuleId) -> UiNodeKind {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode {
-        instance_label: label.to_owned(),
-        id: NodeId::new(0, counter),
-        kind,
-        update_rate: UpdateRate::EveryFrame,
-        split_inputs: BTreeSet::new(),
-        input_default: None,
-        enabled: true,
-        compile_time_values: Default::default(),
-        filter: ParticleFilter::default(),
-    }
+    UiNode::new(NodeId::new(0, counter), label, kind)
 }

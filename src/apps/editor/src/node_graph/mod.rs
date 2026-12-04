@@ -94,7 +94,7 @@ struct QuickFixMenu {
     to: InPin<NodeId>,
     fixes: Vec<QuickFix>,
     /// The input of the wire's source whose wire, once removed, lets it plug
-    /// (`WirePlug::unplug_fix`).
+    /// (`WirePlug::input_to_unplug`).
     unplug: Option<SlotId>,
     /// Opened this frame: the popup is told to open, at the pointer.
     opening: bool,
@@ -370,7 +370,7 @@ impl NodeGraphState {
                 // what bridges it (`GraphContent::may_connect`).
                 CanvasEvent::ConnectRequested { from, to, .. } => {
                     let plug = document.compute_plug(from, to);
-                    let unplug = plug.unplug_fix().cloned();
+                    let unplug = plug.input_to_unplug().cloned();
                     match plug {
                         WirePlug::Refused { fixes, .. }
                             if !fixes.is_empty() || unplug.is_some() =>

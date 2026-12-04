@@ -33,7 +33,9 @@ fn after_filtering(texel: vec4<f32>, conversion: u32, params: TexelParams) -> ve
 }
 
 // `TexelValueConversion`'s steps, in linear straight light: a ValueType step,
-// then a domain fit. A number is the red channel, written to all three.
+// then a domain fit, each channel by the function of `value_conversion.wgsl` a
+// ValueFunction's conversion calls. A number is the red channel, written to all
+// three.
 fn apply_value_conversion(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
     var rgb = rgb_in;
     let steps = params.value_conversion_flags;
@@ -44,10 +46,16 @@ fn apply_value_conversion(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
         rgb = vec3<f32>(luminance(rgb));
     }
     if ((steps & VALUE_TYPE_AVERAGE) != 0u) {
-        rgb = vec3<f32>((rgb.r + rgb.g + rgb.b) / 3.0);
+        rgb = vec3<f32>(average_of(rgb));
     }
     if ((steps & VALUE_TYPE_AFFINE) != 0u) {
-        rgb = rgb * params.value_type_step.x + params.value_type_step.y;
+        let scale = params.value_type_step.x;
+        let offset = params.value_type_step.y;
+        rgb = vec3<f32>(
+            affine_mapped(rgb.r, scale, offset),
+            affine_mapped(rgb.g, scale, offset),
+            affine_mapped(rgb.b, scale, offset),
+        );
     }
     if ((steps & VALUE_TYPE_ROUND) != 0u) {
         rgb = round(rgb);
@@ -64,10 +72,20 @@ fn apply_value_conversion(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
     if ((steps & DOMAIN_FIT_WRAP) != 0u) {
         let start = params.domain_fit.x;
         let period = params.domain_fit.y;
-        rgb = start + (rgb - start) - period * floor((rgb - start) / period);
+        rgb = vec3<f32>(
+            wrapped_into(rgb.r, start, period),
+            wrapped_into(rgb.g, start, period),
+            wrapped_into(rgb.b, start, period),
+        );
     }
     if ((steps & DOMAIN_FIT_AFFINE) != 0u) {
-        rgb = rgb * params.domain_fit.x + params.domain_fit.y;
+        let scale = params.domain_fit.x;
+        let offset = params.domain_fit.y;
+        rgb = vec3<f32>(
+            affine_mapped(rgb.r, scale, offset),
+            affine_mapped(rgb.g, scale, offset),
+            affine_mapped(rgb.b, scale, offset),
+        );
     }
     return rgb;
 }

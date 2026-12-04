@@ -1,6 +1,6 @@
 use super::place::SceneLowering;
 use super::{UiNode, UiNodeIndex, interface_of};
-use crate::as_function_output;
+use crate::function_output_name;
 use crate::ui_node_kind::image_working_encoding;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
@@ -26,9 +26,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Connects the inputs of `node` as `wiring` wires them, then plugs those
-/// left unwired, but the roles it reads: `HirGraph::add_node` forwards
-/// those. Also the warnings of its wires (a chosen conversion no longer
-/// offered).
+/// left unwired - all but those playing a role, which `HirGraph::add_node` forwards. Also the
+/// warnings of its wires (a chosen conversion no longer offered).
 pub(super) fn connect_and_plug(
     graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
@@ -66,9 +65,12 @@ pub(super) struct Wire {
     pub(super) producer: OutputPin<TypedAtConstruction>,
     from_contract: Option<OutputSlotContract>,
     conversion: Option<Conversion>,
-    /// The Brick it comes from as the function of its role inputs, and what computes that
-    /// function: what a reader of such a function takes in place of the producer.
-    passed_as_function: Option<(PassedAsFunction, OutputPin<TypedAtConstruction>)>,
+    /// The Brick it comes from as the function of its role inputs, which a reader of such a
+    /// function takes in place of its single value.
+    passed_as_function: Option<PassedAsFunction>,
+    /// The output of the Brick's graph computing that function, where it can be passed as one
+    /// ([`function_output_name`]).
+    function_output: Option<OutputPin<TypedAtConstruction>>,
 }
 
 impl SceneLowering<'_> {
@@ -89,15 +91,17 @@ impl SceneLowering<'_> {
             let from_interface = interface_of(&from_node.kind, self.scenes)?;
             let passed_as_function = (connection.from_output.member.is_root())
                 .then(|| {
-                    let name = as_function_output(connection.from_output.slot.as_str());
-                    let (_, function) = outputs.iter().find(|(output, _)| **output == name)?;
-                    let passed = from_interface
-                        .passed_as_function(&from_node.instance_label, |input| {
-                            self.wired_type(connection.from, input)
-                        })?;
-                    Some((passed, function.clone()))
+                    from_interface.passed_as_function(&from_node.instance_label, |input| {
+                        self.wired_type(connection.from, input)
+                    })
                 })
                 .flatten();
+            let function_output = {
+                let name = function_output_name(connection.from_output.slot.as_str());
+                (outputs.iter())
+                    .find(|(output, _)| **output == name)
+                    .map(|(_, function)| function.clone())
+            };
             wired.insert(
                 connection.to_input.clone(),
                 Wire {
@@ -107,6 +111,7 @@ impl SceneLowering<'_> {
                         .cloned(),
                     conversion: connection.conversion,
                     passed_as_function,
+                    function_output,
                 },
             );
         }
@@ -179,7 +184,7 @@ pub(super) fn connect_inputs(
                             .into_iter()
                             .find(|pin| pin.name() == input.slot.as_str())
                             .and_then(|pin| pin.root_accepts().cloned()),
-                        function: match &pin_type {
+                        reads_function_type: match &pin_type {
                             Some(PinType::ValueFunction(function)) => Some(function),
                             Some(PinType::Data(_)) | None => None,
                         },
@@ -259,7 +264,7 @@ pub(super) struct Target<'a> {
     pub(super) accepts: Option<Accepts>,
     /// The function its code calls what is wired into it as, for an input of code: what a
     /// ValueFunction wired into it is converted to.
-    pub(super) function: Option<&'a ValueFunctionType>,
+    pub(super) reads_function_type: Option<&'a ValueFunctionType>,
 }
 
 /// `wire`'s producer as `target`, at `path`, reads it: through the
@@ -277,49 +282,32 @@ pub(super) fn converted_producer(
     path: &SlotPath,
 ) -> Result<(OutputPin<TypedAtConstruction>, Option<Error>)> {
     let unchanged = Ok((wire.producer.clone(), None));
-    let (Some(from_type), SlotType::Leaf(pin_leaf)) =
-        (wire.producer.pin_type().slot_type(), target.slot_type)
-    else {
+    let Some(plugged) = plugged_types(wire, target) else {
         return unchanged;
     };
-    let declared_by_code = (target.contract)
-        .and_then(InputSlotContract::leaf)
-        .filter(|leaf| leaf.carrier == Carrier::Code)
-        .map(|leaf| SlotType::Leaf(leaf.slot_type.clone()));
-    let plugged_into = declared_by_code.as_ref().unwrap_or(target.slot_type);
-    let Some(to_leaf) = plugged_into.as_leaf() else {
-        return unchanged;
-    };
-    // A column read row by row; or one plugged as it is, which is all
-    // `plug` allows of a column. A Brick passed as a function plugs as `plug` passes it.
-    let is_passed_as_function =
-        wire.passed_as_function.is_some() && matches!(to_leaf.form(), Form::Function { .. });
-    if ConvertedInto::of(to_leaf.form()).is_none() && !is_passed_as_function {
-        return unchanged;
-    }
     let from = PlugEnd {
-        passed_as_function: (wire.passed_as_function.as_ref()).map(|(passed, _)| passed),
-        ..PlugEnd::of_output(&from_type, wire.from_contract.as_ref())
+        passed_as_function: wire.passed_as_function.as_ref(),
+        ..PlugEnd::of_output(&plugged.from, wire.from_contract.as_ref())
     };
-    let to = PlugTo::of_input(plugged_into, target.contract);
+    let to = PlugTo::of_input(&plugged.into, target.contract);
     let offer = match plug(from, to) {
         Plug::Allowed(offer) => offer,
         Plug::Refused(refusal) => {
             return Err(refusal_error(
-                &from_type,
-                plugged_into,
+                &plugged.from,
+                &plugged.into,
                 &path.to_string(),
                 &refusal,
             ));
         }
     };
     if offer.application() == Application::AsFunction {
-        let (_, function) = (wire.passed_as_function.as_ref())
-            .internal_context("a Brick passed as a function computes none")?;
-        return Ok((function.clone(), None));
+        let function = (wire.function_output.clone())
+            .internal_context("the Brick passed as a function has no output computing it")?;
+        return Ok((function, None));
     }
-    if ConvertedInto::of(to_leaf.form()).is_none() {
-        return Ok((wire.producer.clone(), None));
+    if !plugged.is_converted {
+        return unchanged;
     }
     let applied = offer.applied(wire.conversion.as_ref());
     let warning = applied.fell_back().then(|| {
@@ -331,11 +319,13 @@ pub(super) fn converted_producer(
         return Ok((wire.producer.clone(), warning));
     }
     let conversion = offer.resolved(choice)?;
-    let converted = match (wire.producer.pin_type(), target.function) {
+    let converted = match (wire.producer.pin_type(), target.reads_function_type) {
         (PinType::ValueFunction(_), Some(function)) => {
             convert_function_with(graph, wire.producer.clone(), function.clone(), &conversion)?
         }
-        _ if pin_leaf.is_image() => converted_image(graph, wire, conversion, pin_leaf, target)?,
+        _ if plugged.pin_leaf.is_image() => {
+            converted_image(graph, wire, conversion, plugged.pin_leaf, target)?
+        }
         _ => convert_with(
             graph,
             wire.producer.clone(),
@@ -344,6 +334,45 @@ pub(super) fn converted_producer(
         )?,
     };
     Ok((converted, warning))
+}
+
+/// The types a wire is plugged between, as [`plugged_types`] finds them.
+struct PluggedTypes<'a> {
+    /// What the wire's producer gives.
+    from: SlotType,
+    /// What the target declares it takes: one value of it for an input of code, whatever function
+    /// its placement applies to it.
+    into: SlotType,
+    /// The type of the target's pin.
+    pin_leaf: &'a LeafType,
+    /// Whether what it takes is converted value by value: no column, which plugs only as it is.
+    is_converted: bool,
+}
+
+/// The types `wire` is plugged between into `target`; `None` where `slots::plug` has nothing to
+/// say of them: a Bundle, a column read row by row or plugged as it is - but for a Brick passed
+/// as a function, which plugs as `plug` passes it.
+fn plugged_types<'a>(wire: &Wire, target: &'a Target) -> Option<PluggedTypes<'a>> {
+    let (Some(from), SlotType::Leaf(pin_leaf)) =
+        (wire.producer.pin_type().slot_type(), target.slot_type)
+    else {
+        return None;
+    };
+    let declared_by_code = (target.contract)
+        .and_then(InputSlotContract::leaf)
+        .filter(|leaf| leaf.carrier == Carrier::Code)
+        .map(|leaf| SlotType::Leaf(leaf.slot_type.clone()));
+    let into = declared_by_code.unwrap_or_else(|| target.slot_type.clone());
+    let into_form = into.as_leaf()?.form();
+    let is_converted = ConvertedInto::of(into_form).is_some();
+    let is_passed_as_function =
+        wire.passed_as_function.is_some() && matches!(into_form, Form::Function { .. });
+    (is_converted || is_passed_as_function).then_some(PluggedTypes {
+        from,
+        into,
+        pin_leaf,
+        is_converted,
+    })
 }
 
 /// `wire`'s image converted per pixel as `conversion` says, into the
@@ -428,7 +457,7 @@ fn compose(
                         slot_type: &member.slot_type,
                         contract: wiring.interface.input_contract_at(&member_path),
                         accepts: None,
-                        function: None,
+                        reads_function_type: None,
                     };
                     let (converted, warning) =
                         converted_producer(graph, &wire, &target, &member_path)?;
