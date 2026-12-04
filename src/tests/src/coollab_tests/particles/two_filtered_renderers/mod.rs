@@ -19,7 +19,7 @@ use coollab_scenes::SceneCopySource;
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
-use slots::prelude::{NormalizedValue, NumberValue, Value, Vector2Value};
+use slots::prelude::{NumberValue, PercentageValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -54,11 +54,11 @@ pub fn test() -> Result<Project> {
         (pin_key(1, "spread")?, Value::Number(NumberValue(1.0))),
         (
             pin_key(2, "hardness")?,
-            Value::Normalized(NormalizedValue(0.0)),
+            Value::Percentage(PercentageValue(0.0)),
         ),
         (
             pin_key(3, "hardness")?,
-            Value::Normalized(NormalizedValue(1.0)),
+            Value::Percentage(PercentageValue(1.0)),
         ),
     ];
     Ok(Project {

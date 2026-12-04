@@ -208,7 +208,7 @@ macro_rules! declaration_of {
     (SignedDistance) => {
         WidthOnly
     };
-    (Normalized) => {
+    (Percentage) => {
         WidthOnly
     };
     (Position2D) => {
@@ -217,7 +217,7 @@ macro_rules! declaration_of {
     (RelativeDepth) => {
         WidthOnly
     };
-    (SignedNormalized) => {
+    (SignedPercentage) => {
         WidthOnly
     };
     (Size2D) => {

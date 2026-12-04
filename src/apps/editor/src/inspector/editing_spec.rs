@@ -26,6 +26,7 @@ pub(super) fn editing_spec_editor(
         return;
     };
     let domain = (node.scene_input(own_value_input())).and_then(InputSlot::domain);
+    let in_percent = value.value_type().percentage_range().is_some();
     let mut released = false;
     let mut edited = spec.clone();
     egui::Grid::new(("inspector_editing_spec", id))
@@ -41,7 +42,14 @@ pub(super) fn editing_spec_editor(
             ui.horizontal(|ui| {
                 // An end made finite starts at the value.
                 let value_now = components.first().copied().unwrap_or(0.0);
-                soft_range_ends(ui, &mut edited.soft_range, speed, value_now, &mut released);
+                soft_range_ends(
+                    ui,
+                    &mut edited.soft_range,
+                    speed,
+                    in_percent,
+                    value_now,
+                    &mut released,
+                );
             });
             ui.end_row();
 
@@ -50,7 +58,7 @@ pub(super) fn editing_spec_editor(
             ui.end_row();
 
             ui.label("Step");
-            ui.horizontal(|ui| step_row(ui, &mut edited.step, &mut released));
+            ui.horizontal(|ui| step_row(ui, &mut edited.step, in_percent, &mut released));
             ui.end_row();
 
             ui.label("Decimals");
@@ -119,8 +127,9 @@ fn drag_speed_row(ui: &mut Ui, scale: &mut Scale, decided: DragSpeed, released: 
     }
 }
 
-/// Whether a drag snaps to a grid, and the grid's size and origin.
-fn step_row(ui: &mut Ui, step: &mut Option<Step>, released: &mut bool) {
+/// Whether a drag snaps to a grid, and the grid's size and origin, `in_percent` for a
+/// percentage's.
+fn step_row(ui: &mut Ui, step: &mut Option<Step>, in_percent: bool, released: &mut bool) {
     let mut stepped = step.is_some();
     if ui.checkbox(&mut stepped, "").changed() {
         *step = stepped.then(|| Step::new(1.0, 0.0)).and_then(Result::ok);
@@ -134,10 +143,15 @@ fn step_row(ui: &mut Ui, step: &mut Option<Step>, released: &mut bool) {
         NumberWidget::new(&mut size)
             .speed(DragSpeed::DEFAULT_LOGARITHMIC)
             .domain(Some(Domain::POSITIVE))
+            .in_percent(in_percent)
             .width(72.0),
     );
     ui.label("from");
-    let origin_response = ui.add(NumberWidget::new(&mut origin).width(72.0));
+    let origin_response = ui.add(
+        NumberWidget::new(&mut origin)
+            .in_percent(in_percent)
+            .width(72.0),
+    );
     if let Ok(changed) = Step::new(size, origin) {
         *current = changed;
     }

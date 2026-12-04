@@ -8,14 +8,14 @@ use crate::prelude::*;
 /// Errs for an encoding no texture stores: a width no format has, a ValueType no
 /// image holds.
 pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
-    use slots::{DepthWidth, DirectionStorage, FloatWidth, NormalizedWidth};
+    use slots::{DepthWidth, DirectionStorage, FloatWidth, PercentageWidth};
     use wgpu::TextureFormat;
-    let four_channels = |width: NormalizedWidth| match width {
-        NormalizedWidth::U8 => Some(TextureFormat::Rgba8Unorm),
-        NormalizedWidth::U16 => Some(TextureFormat::Rgba16Unorm),
-        NormalizedWidth::F16 => Some(TextureFormat::Rgba16Float),
-        NormalizedWidth::F32 => Some(TextureFormat::Rgba32Float),
-        NormalizedWidth::F64 => None,
+    let four_channels = |width: PercentageWidth| match width {
+        PercentageWidth::U8 => Some(TextureFormat::Rgba8Unorm),
+        PercentageWidth::U16 => Some(TextureFormat::Rgba16Unorm),
+        PercentageWidth::F16 => Some(TextureFormat::Rgba16Float),
+        PercentageWidth::F32 => Some(TextureFormat::Rgba32Float),
+        PercentageWidth::F64 => None,
     };
     let four_floats = |width: FloatWidth| match width {
         FloatWidth::F16 => Some(TextureFormat::Rgba16Float),
@@ -36,12 +36,12 @@ pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
             DirectionStorage::Float(width) => four_floats(*width),
         },
         Encoding::Position3D { width, .. } => four_floats(*width),
-        Encoding::Normalized(NormalizedWidth::U8) => Some(TextureFormat::R8Unorm),
-        Encoding::Normalized(NormalizedWidth::U16) => Some(TextureFormat::R16Unorm),
-        Encoding::Normalized(NormalizedWidth::F16) | Encoding::Number(FloatWidth::F16) => {
+        Encoding::Percentage(PercentageWidth::U8) => Some(TextureFormat::R8Unorm),
+        Encoding::Percentage(PercentageWidth::U16) => Some(TextureFormat::R16Unorm),
+        Encoding::Percentage(PercentageWidth::F16) | Encoding::Number(FloatWidth::F16) => {
             Some(TextureFormat::R16Float)
         }
-        Encoding::Normalized(NormalizedWidth::F32) | Encoding::Number(FloatWidth::F32) => {
+        Encoding::Percentage(PercentageWidth::F32) | Encoding::Number(FloatWidth::F32) => {
             Some(TextureFormat::R32Float)
         }
         Encoding::Depth(DepthWidth::U16) => Some(TextureFormat::Depth16Unorm),
@@ -68,7 +68,7 @@ pub fn encoding_of_format(format: wgpu::TextureFormat) -> Result<Encoding> {
         TextureFormat::Rgba8Unorm => Encoding::SRGB_U8_STRAIGHT,
         TextureFormat::Rgba16Float => srgb(FloatWidth::F16),
         TextureFormat::Rgba32Float => srgb(FloatWidth::F32),
-        TextureFormat::R8Unorm => Encoding::Normalized(NormalizedWidth::U8),
+        TextureFormat::R8Unorm => Encoding::Percentage(PercentageWidth::U8),
         TextureFormat::R16Float => Encoding::Number(FloatWidth::F16),
         TextureFormat::R32Float => Encoding::Number(FloatWidth::F32),
         TextureFormat::Depth16Unorm => Encoding::Depth(DepthWidth::U16),

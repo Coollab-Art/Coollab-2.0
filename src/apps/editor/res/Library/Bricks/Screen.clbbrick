@@ -11,7 +11,7 @@ Blends a colour over another by screening them: as two slides projected on one w
     inputs: [
         {id: "over", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.over"},
         {id: "under", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.under"},
-        {id: "opacity", type: "Normalized", default: 1},
+        {id: "opacity", type: "Percentage", default: 1},
     ],
     outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.output"}],
     categories: ["Blend"],

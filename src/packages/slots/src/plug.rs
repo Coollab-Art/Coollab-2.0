@@ -1,7 +1,7 @@
 use crate::{
-    AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, FitInto, Form,
-    FractionToNumber, InputKind, InputSlotContract, LeafType, NotPassable, Offer, OptionId,
-    OutputSlotContract, RadianceToColor, SlotId, SlotType, ValueRange, ValueType, ValueTypeStep,
+    AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, FitInto, Form, InputKind,
+    InputSlotContract, LeafType, NotPassable, Offer, OptionId, OutputSlotContract,
+    PercentageToNumber, RadianceToColor, SlotId, SlotType, ValueRange, ValueType, ValueTypeStep,
     WireReading, fits_the_domain_of, lifted_type, refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
@@ -103,7 +103,7 @@ pub struct PlugTo<'a> {
     /// A role input's code reads a function by the domain rule ([`Application::ByDomainRule`]).
     pub input_kind: InputKind,
     /// The span its control shows, when it has both ends ([`crate::InputSlot::display_range`]):
-    /// a fraction of a range wired into it is remapped onto it by default.
+    /// a percentage of a range wired into it is remapped onto it by default.
     pub shown_range: Option<ValueRange>,
 }
 
@@ -350,8 +350,8 @@ fn connect_as_is(from: &SlotType, to: &SlotType) -> Plug {
 /// What a value of `from_type` from a source declaring `from_domain` is fitted into, in an
 /// input of `to_type` declaring `to_domain`: the one place a range is enforced, whatever the
 /// ValueTypes. Its domain, declared or its ValueType's (an `Index` never negative), where the
-/// source may leave it; else the range of the fraction it takes, from a number that may leave it
-/// or from the other fraction.
+/// source may leave it; else the range of the percentage it takes, from a number that may
+/// leave it or from the other percentage.
 fn fit_into(
     from_type: &LeafType,
     to_type: &LeafType,
@@ -366,14 +366,14 @@ fn fit_into(
     if let Some(domain) = domain {
         return Some(FitInto::Domain(domain));
     }
-    let range = to_type.value_type().fraction_range()?;
+    let range = to_type.value_type().percentage_range()?;
     if from_type.value_type() == to_type.value_type() {
         return None;
     }
-    let from = from_type.value_type().fraction_range();
+    let from = from_type.value_type().percentage_range();
     let may_leave =
         || Domain::inclusive(range.min.0, range.max.0).is_ok_and(|range| !range.contains(&source));
-    (from.is_some() || may_leave()).then_some(FitInto::FractionRange { range, from })
+    (from.is_some() || may_leave()).then_some(FitInto::PercentageRange { range, from })
 }
 
 /// The values a source can send: the domain it declares, or its ValueType's. A
@@ -414,12 +414,14 @@ fn type_conversion(
                 ValueTypeStep::Reading(WireReading::RadianceToColor(_)) => {
                     ValueTypeStep::Reading(WireReading::RadianceToColor(reader.radiance_to_color))
                 }
-                ValueTypeStep::Reading(WireReading::FractionToNumber(_)) => ValueTypeStep::Reading(
-                    WireReading::FractionToNumber(match reader.shown_range {
-                        Some(range) => FractionToNumber::Remap(range),
-                        None => FractionToNumber::AsIs,
-                    }),
-                ),
+                ValueTypeStep::Reading(WireReading::PercentageToNumber(_)) => {
+                    ValueTypeStep::Reading(WireReading::PercentageToNumber(
+                        match reader.shown_range {
+                            Some(range) => PercentageToNumber::Remap(range),
+                            None => PercentageToNumber::AsIs,
+                        },
+                    ))
+                }
                 // A pixel gives its antialiasing a width: a single distance has none.
                 ValueTypeStep::Drawn if !from.form().is_image() => return None,
                 step => step,
@@ -437,7 +439,7 @@ fn alpha_step(from: &LeafType, to: &LeafType, alpha_removal: AlphaRemoval) -> Op
     }
     let is_composited = matches!(
         to.value_type(),
-        ValueType::Color | ValueType::Radiance | ValueType::Number | ValueType::Normalized
+        ValueType::Color | ValueType::Radiance | ValueType::Number | ValueType::Percentage
     );
     Some(if is_composited {
         alpha_removal
@@ -450,7 +452,7 @@ fn alpha_step(from: &LeafType, to: &LeafType, alpha_removal: AlphaRemoval) -> Op
 mod tests {
     use super::*;
     use crate::{
-        Backdrop, ColorToNumber, Conversion, DomainFit, FractionToNumber, FrequencyUnit,
+        Backdrop, ColorToNumber, Conversion, DomainFit, FrequencyUnit, PercentageToNumber,
         RadianceToColor, Rounding, TimeUnit, TruthThreshold, WireReading,
     };
     use utils::FloatBits;
@@ -516,8 +518,8 @@ mod tests {
         allowed(plug).fit_into().copied()
     }
 
-    /// A fit into a `Normalized`'s range, from no other fraction.
-    const INTO_UNIT: Option<FitInto> = Some(FitInto::FractionRange {
+    /// A fit into a `Percentage`'s range, from no other percentage.
+    const INTO_UNIT: Option<FitInto> = Some(FitInto::PercentageRange {
         range: ValueRange {
             min: FloatBits(0.),
             max: FloatBits(1.),
@@ -536,7 +538,7 @@ mod tests {
     fn a_subtype_plugs_without_asking() {
         for (from, to) in [
             (ValueType::Integer, ValueType::Number),
-            (ValueType::Normalized, ValueType::Color),
+            (ValueType::Percentage, ValueType::Color),
             (ValueType::Number, ValueType::Radiance),
             (ValueType::Color, ValueType::Radiance),
         ] {
@@ -585,16 +587,16 @@ mod tests {
     #[test]
     fn a_plug_with_several_readings_asks_with_a_default() {
         assert_eq!(
-            kind_of(plugged(ValueType::Normalized, ValueType::Number)),
-            reading(WireReading::FractionToNumber(FractionToNumber::AsIs)),
+            kind_of(plugged(ValueType::Percentage, ValueType::Number)),
+            reading(WireReading::PercentageToNumber(PercentageToNumber::AsIs)),
             "into an input showing no range"
         );
-        let as_fraction = plugged(ValueType::Number, ValueType::Normalized);
+        let as_percentage = plugged(ValueType::Number, ValueType::Percentage);
         assert_eq!(
-            kind_of(as_fraction.clone()),
-            Some(ValueTypeStep::AsFraction)
+            kind_of(as_percentage.clone()),
+            Some(ValueTypeStep::AsPercentage)
         );
-        assert_eq!(fit_of(as_fraction), INTO_UNIT);
+        assert_eq!(fit_of(as_percentage), INTO_UNIT);
         assert_eq!(
             kind_of(plugged(ValueType::Number, ValueType::Integer)),
             reading(WireReading::NumberToInteger(Rounding::Round))
@@ -603,19 +605,19 @@ mod tests {
             kind_of(plugged(ValueType::Radiance, ValueType::Color)),
             reading(WireReading::RadianceToColor(RadianceToColor::Tonemap))
         );
-        let luminance = plugged(ValueType::Color, ValueType::Normalized);
+        let luminance = plugged(ValueType::Color, ValueType::Percentage);
         assert_eq!(
             kind_of(luminance.clone()),
             reading(WireReading::ColorToNumber(ColorToNumber::Luminance))
         );
         assert_eq!(fit_of(luminance), INTO_UNIT, "a Color can overshoot");
         assert_eq!(
-            fit_of(plugged(ValueType::Radiance, ValueType::Normalized)),
+            fit_of(plugged(ValueType::Radiance, ValueType::Percentage)),
             INTO_UNIT,
             "Radiance's luminance can exceed 1"
         );
-        let integer = plugged(ValueType::Integer, ValueType::Normalized);
-        assert_eq!(kind_of(integer.clone()), Some(ValueTypeStep::AsFraction));
+        let integer = plugged(ValueType::Integer, ValueType::Percentage);
+        assert_eq!(kind_of(integer.clone()), Some(ValueTypeStep::AsPercentage));
         assert_eq!(fit_of(integer), INTO_UNIT);
     }
 
@@ -652,14 +654,14 @@ mod tests {
                 "into {into:?}: black or white once a colour"
             );
         }
-        for into in [ValueType::Integer, ValueType::Normalized] {
+        for into in [ValueType::Integer, ValueType::Percentage] {
             assert_eq!(
                 kind_of(plugged(ValueType::Bool, into)),
                 reading(WireReading::BoolToNumber),
                 "into {into:?}"
             );
         }
-        for from in [ValueType::Number, ValueType::Integer, ValueType::Normalized] {
+        for from in [ValueType::Number, ValueType::Integer, ValueType::Percentage] {
             assert_eq!(
                 kind_of(plugged(from, ValueType::Bool)),
                 reading(WireReading::NumberToBool(TruthThreshold::DEFAULT)),
@@ -667,7 +669,7 @@ mod tests {
             );
         }
         assert_eq!(
-            kind_of(plugged(ValueType::SignedNormalized, ValueType::Bool)),
+            kind_of(plugged(ValueType::SignedPercentage, ValueType::Bool)),
             reading(WireReading::NumberToBool(TruthThreshold::SIGNED)),
             "true when positive"
         );
@@ -706,59 +708,59 @@ mod tests {
         ))
     }
 
-    /// A fraction of a range into a number is remapped by default onto the range the input
+    /// A percentage of a range into a number is remapped by default onto the range the input
     /// shows, where it has both ends, as is offered; kept as is into one showing a range open
-    /// at one end (a `Length`'s, from 0). A `SignedNormalized` too, from [-1, 1].
+    /// at one end (a `Length`'s, from 0). A `SignedPercentage` too, from [-1, 1].
     #[test]
-    fn a_fraction_into_a_number_is_remapped_onto_the_input_s_range() {
+    fn a_percentage_into_a_number_is_remapped_onto_the_input_s_range() {
         let two_to_ten = ValueRange::new(2., 10.);
-        let offer = into_showing(ValueType::Normalized, ValueType::Number, Some(two_to_ten));
+        let offer = into_showing(ValueType::Percentage, ValueType::Number, Some(two_to_ten));
         let default = offer.default_choice();
-        let Some(WireReading::FractionToNumber(reading)) = default.wire_reading else {
-            panic!("a fraction read as a number");
+        let Some(WireReading::PercentageToNumber(reading)) = default.wire_reading else {
+            panic!("a percentage read as a number");
         };
-        assert_eq!(reading, FractionToNumber::Remap(two_to_ten));
-        let remap = reading.remap_from(ValueType::Normalized).unwrap().unwrap();
+        assert_eq!(reading, PercentageToNumber::Remap(two_to_ten));
+        let remap = reading.remap_from(ValueType::Percentage).unwrap().unwrap();
         assert_eq!(remap.applied(0.5), 6.);
         let as_is = Conversion {
-            wire_reading: Some(WireReading::FractionToNumber(FractionToNumber::AsIs)),
+            wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::AsIs)),
             ..default
         };
         assert!(offer.admits(&as_is));
-        let open = into_showing(ValueType::Normalized, ValueType::Number, None);
+        let open = into_showing(ValueType::Percentage, ValueType::Number, None);
         assert_eq!(open.default_choice(), as_is);
         let signed = into_showing(
-            ValueType::SignedNormalized,
+            ValueType::SignedPercentage,
             ValueType::Number,
             Some(ValueRange::new(0., 10.)),
         );
-        let Some(WireReading::FractionToNumber(reading)) = signed.default_choice().wire_reading
+        let Some(WireReading::PercentageToNumber(reading)) = signed.default_choice().wire_reading
         else {
-            panic!("a signed fraction read as a number");
+            panic!("a signed percentage read as a number");
         };
         let remap = reading
-            .remap_from(ValueType::SignedNormalized)
+            .remap_from(ValueType::SignedPercentage)
             .unwrap()
             .unwrap();
         assert_eq!((remap.applied(-1.), remap.applied(1.)), (0., 10.));
     }
 
-    /// A fraction of a range is unbounded: 1.2, 120% of the range, reaches an input of its own
+    /// A percentage of a range is unbounded: 1.2, 120% of the range, reaches an input of its own
     /// type unclamped.
     #[test]
-    fn a_fraction_reaches_an_input_of_its_type_unclamped() {
-        for fraction in [ValueType::Normalized, ValueType::SignedNormalized] {
-            assert!(allowed(plugged(fraction, fraction)).converts_nothing());
+    fn a_percentage_reaches_an_input_of_its_type_unclamped() {
+        for percentage in [ValueType::Percentage, ValueType::SignedPercentage] {
+            assert!(allowed(plugged(percentage, percentage)).converts_nothing());
         }
     }
 
-    /// A number into a fraction of a range is kept as is by default, its clamp, wrap and remap
-    /// into the fraction's range offered.
+    /// A number into a percentage of a range is kept as is by default, its clamp, wrap and
+    /// remap into the percentage's range offered.
     #[test]
-    fn a_number_into_a_fraction_is_kept_as_is_by_default() {
-        for to in [ValueType::Normalized, ValueType::SignedNormalized] {
+    fn a_number_into_a_percentage_is_kept_as_is_by_default() {
+        for to in [ValueType::Percentage, ValueType::SignedPercentage] {
             let offer = allowed(plugged(ValueType::Number, to));
-            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::AsFraction));
+            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::AsPercentage));
             let default = offer.default_choice();
             assert_eq!(default.domain_fit, Some(DomainFit::AsIs), "into {to:?}");
             assert_eq!(offer.resolved(&default).unwrap().value.domain_fit, None);
@@ -774,7 +776,7 @@ mod tests {
                 assert!(offer.admits(&chosen), "{fit:?} into {to:?}");
             }
         }
-        let offer = allowed(plugged(ValueType::Number, ValueType::Normalized));
+        let offer = allowed(plugged(ValueType::Number, ValueType::Percentage));
         let clamp = Conversion {
             domain_fit: Some(DomainFit::Clamp),
             ..Conversion::default()
@@ -783,13 +785,13 @@ mod tests {
         assert_eq!((clamped.fitted(1.2), clamped.fitted(-0.2)), (1., 0.));
     }
 
-    /// One fraction of a range into the other is remapped between their ranges by default, as
+    /// One percentage of a range into the other is remapped between their ranges by default, as
     /// is offered.
     #[test]
-    fn a_fraction_into_the_other_is_remapped_between_their_ranges() {
+    fn a_percentage_into_the_other_is_remapped_between_their_ranges() {
         let fitted = |from, to| {
             let offer = allowed(plugged(from, to));
-            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::AsFraction));
+            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::AsPercentage));
             let as_is = Conversion {
                 domain_fit: Some(DomainFit::AsIs),
                 ..offer.default_choice()
@@ -798,12 +800,12 @@ mod tests {
             let remap = offer.resolved(&offer.default_choice()).unwrap();
             remap.value.domain_fit.unwrap()
         };
-        let into_unit = fitted(ValueType::SignedNormalized, ValueType::Normalized);
+        let into_unit = fitted(ValueType::SignedPercentage, ValueType::Percentage);
         assert_eq!(
             [-1., 0., 1.].map(|value| into_unit.fitted(value)),
             [0., 0.5, 1.]
         );
-        let into_signed = fitted(ValueType::Normalized, ValueType::SignedNormalized);
+        let into_signed = fitted(ValueType::Percentage, ValueType::SignedPercentage);
         assert_eq!(
             [0., 0.5, 1.].map(|value| into_signed.fitted(value)),
             [-1., 0., 1.]
@@ -816,8 +818,8 @@ mod tests {
     fn a_declared_domain_still_clamps_by_default() {
         for (from, to) in [
             (ValueType::Number, ValueType::Number),
-            (ValueType::Number, ValueType::Normalized),
-            (ValueType::Normalized, ValueType::Normalized),
+            (ValueType::Number, ValueType::Percentage),
+            (ValueType::Percentage, ValueType::Percentage),
         ] {
             let (from, to) = (single(from), single(to));
             let offer = allowed(plug(
@@ -994,18 +996,18 @@ mod tests {
             fit(plug(from(&number, None), to(&number, Some(&up_to_ten)))),
             bounds(up_to_ten)
         );
-        let normalized = single(ValueType::Normalized);
+        let percentage = single(ValueType::Percentage);
         assert_eq!(
             fit(plug(
-                from(&normalized, None),
-                to(&normalized, Some(&up_to_ten))
+                from(&percentage, None),
+                to(&percentage, Some(&up_to_ten))
             )),
             bounds(up_to_ten),
-            "a Normalized may leave [0, 1]"
+            "a Percentage may leave [0, 1]"
         );
         let half = Domain::inclusive(0.0, 0.5).unwrap();
         assert_eq!(
-            fit(plug(from(&number, None), to(&normalized, Some(&half)))),
+            fit(plug(from(&number, None), to(&percentage, Some(&half)))),
             bounds(half)
         );
         let clamp = Conversion {

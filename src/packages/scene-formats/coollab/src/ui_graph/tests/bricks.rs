@@ -580,12 +580,12 @@ fn an_unwired_role_input_of_a_number_is_a_value() {
 const SPOT_ID: SceneId = SceneId::from_raw(40);
 const ROUND_ID: SceneId = SceneId::from_raw(41);
 
-/// A disk whose radius is a `Normalized`: a number wired into it is read as a fraction of a
-/// range, a step of its own.
+/// A disk whose radius is a `Percentage`: a number wired into it is read as a percentage of
+/// a range, a step of its own.
 const SPOT: &str = r#"
 ```json5
 {
-    inputs: [{id: "size", type: "Normalized", default: 0.5}],
+    inputs: [{id: "size", type: "Percentage", default: 0.5}],
     outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
 }
 ```
@@ -623,7 +623,7 @@ fn disk_scenes() -> Scenes {
 }
 
 /// A number a function computes - a constant, a noise lifted, a Sine of the time - read as a
-/// fraction of a range or as a length is converted in the shader reading it, never as data,
+/// percentage of a range or as a length is converted in the shader reading it, never as data,
 /// which holds no ValueFunction.
 #[test]
 fn a_number_function_read_as_another_type_is_converted_in_its_shader() {

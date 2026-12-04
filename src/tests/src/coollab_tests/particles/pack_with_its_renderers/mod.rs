@@ -22,7 +22,7 @@ use coollab_scenes::SceneCopySource;
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
-use slots::prelude::{BoolValue, NormalizedValue, NumberValue, Value, Vector2Value};
+use slots::prelude::{BoolValue, NumberValue, PercentageValue, Value, Vector2Value};
 use slots::{EditingSpec, SlotId, SlotPath, SlotType, ValueType};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -73,7 +73,7 @@ pub fn project(bring_renderers: bool) -> Result<Project> {
     if bring_renderers {
         values.push((
             pin_key(FOUNTAIN, NodeId::new(0, 4), "hardness")?,
-            Value::Normalized(NormalizedValue(0.0)),
+            Value::Percentage(PercentageValue(0.0)),
         ));
     }
     Ok(Project {

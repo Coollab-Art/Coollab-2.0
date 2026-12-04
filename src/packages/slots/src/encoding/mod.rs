@@ -18,8 +18,8 @@ pub use narrowing::*;
 pub enum Encoding {
     Number(FloatWidth),
     Integer(IntWidth),
-    Normalized(NormalizedWidth),
-    SignedNormalized(SignedNormalizedWidth),
+    Percentage(PercentageWidth),
+    SignedPercentage(SignedPercentageWidth),
     Bool(BoolWidth),
     Text,
     RichText,
@@ -107,9 +107,9 @@ pub enum FloatWidth {
     F64,
 }
 
-/// The widths of a `Normalized`: the unorm ones hold only [0, 1], a float one also what leaves it.
+/// The widths of a `Percentage`: the unorm ones hold only [0, 1], a float one also what leaves it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum NormalizedWidth {
+pub enum PercentageWidth {
     U8,
     U16,
     F16,
@@ -117,10 +117,10 @@ pub enum NormalizedWidth {
     F64,
 }
 
-/// The widths of a `SignedNormalized`: the snorm ones hold only [-1, 1], a float one also what
+/// The widths of a `SignedPercentage`: the snorm ones hold only [-1, 1], a float one also what
 /// leaves it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum SignedNormalizedWidth {
+pub enum SignedPercentageWidth {
     I8,
     I16,
     F16,
@@ -215,7 +215,7 @@ pub enum DirectionStorage {
     Float(FloatWidth),
     /// Mapped into [0, 1], `v * 0.5 + 0.5`, so a unorm width holds them: an
     /// 8-bit normal map.
-    Mapped(NormalizedWidth),
+    Mapped(PercentageWidth),
 }
 
 /// The frame a position or a direction is expressed in.
@@ -242,8 +242,8 @@ impl Encoding {
         match *self {
             Encoding::Number(_)
             | Encoding::Integer(_)
-            | Encoding::Normalized(_)
-            | Encoding::SignedNormalized(_)
+            | Encoding::Percentage(_)
+            | Encoding::SignedPercentage(_)
             | Encoding::Bool(_)
             | Encoding::Text
             | Encoding::RichText
@@ -322,7 +322,7 @@ impl Encoding {
     pub fn holds_plain_numbers(&self) -> bool {
         matches!(
             self,
-            Encoding::Normalized(_)
+            Encoding::Percentage(_)
                 | Encoding::Duration(TimeEncoding::Seconds(_))
                 | Encoding::Rotation2D {
                     unit: AngleUnit::Radians,
@@ -339,8 +339,8 @@ impl Encoding {
             | Encoding::IntVector3(width)
             | Encoding::IntVector4(width) => Some(*width),
             Encoding::Number(_)
-            | Encoding::Normalized(_)
-            | Encoding::SignedNormalized(_)
+            | Encoding::Percentage(_)
+            | Encoding::SignedPercentage(_)
             | Encoding::Bool(_)
             | Encoding::Text
             | Encoding::RichText
@@ -393,8 +393,8 @@ impl Encoding {
         match self {
             Encoding::Number(_) => ValueType::Number,
             Encoding::Integer(_) => ValueType::Integer,
-            Encoding::Normalized(_) => ValueType::Normalized,
-            Encoding::SignedNormalized(_) => ValueType::SignedNormalized,
+            Encoding::Percentage(_) => ValueType::Percentage,
+            Encoding::SignedPercentage(_) => ValueType::SignedPercentage,
             Encoding::Bool(_) => ValueType::Bool,
             Encoding::Text => ValueType::Text,
             Encoding::RichText => ValueType::RichText,
@@ -445,8 +445,8 @@ impl Encoding {
         Some(match value_type {
             ValueType::Number => Encoding::Number(FloatWidth::F64),
             ValueType::Integer | ValueType::Index => Encoding::Integer(IntWidth::I64),
-            ValueType::Normalized => Encoding::Normalized(NormalizedWidth::F64),
-            ValueType::SignedNormalized => Encoding::SignedNormalized(SignedNormalizedWidth::F64),
+            ValueType::Percentage => Encoding::Percentage(PercentageWidth::F64),
+            ValueType::SignedPercentage => Encoding::SignedPercentage(SignedPercentageWidth::F64),
             ValueType::Bool => Encoding::Bool(BoolWidth::Native),
             ValueType::Text => Encoding::Text,
             ValueType::RichText => Encoding::RichText,
@@ -526,8 +526,8 @@ impl Encoding {
         Some(match value_type {
             ValueType::Number => Encoding::Number(F32),
             ValueType::Integer | ValueType::Index => Encoding::Integer(IntWidth::I32),
-            ValueType::Normalized => Encoding::Normalized(NormalizedWidth::F32),
-            ValueType::SignedNormalized => Encoding::SignedNormalized(SignedNormalizedWidth::F32),
+            ValueType::Percentage => Encoding::Percentage(PercentageWidth::F32),
+            ValueType::SignedPercentage => Encoding::SignedPercentage(SignedPercentageWidth::F32),
             // A uniform block forbids `bool`.
             ValueType::Bool => Encoding::Bool(BoolWidth::U32),
             ValueType::Event => Encoding::Event(BoolWidth::U32),
@@ -591,12 +591,12 @@ impl Encoding {
 }
 
 impl FloatWidth {
-    /// The same width, as a value in [0, 1] would be stored.
-    pub fn as_normalized(self) -> NormalizedWidth {
+    /// The same width, as a percentage would be stored.
+    pub fn as_percentage(self) -> PercentageWidth {
         match self {
-            FloatWidth::F16 => NormalizedWidth::F16,
-            FloatWidth::F32 => NormalizedWidth::F32,
-            FloatWidth::F64 => NormalizedWidth::F64,
+            FloatWidth::F16 => PercentageWidth::F16,
+            FloatWidth::F32 => PercentageWidth::F32,
+            FloatWidth::F64 => PercentageWidth::F64,
         }
     }
 }
@@ -668,7 +668,7 @@ mod tests {
     fn only_storage_differs_between_two_directions_of_one_space() {
         let direction = |storage, space| Encoding::Direction3D { storage, space };
         let mapped = direction(
-            DirectionStorage::Mapped(NormalizedWidth::U8),
+            DirectionStorage::Mapped(PercentageWidth::U8),
             CoordinateSpace::Tangent,
         );
         assert!(mapped.differs_only_in_storage(&direction(
@@ -676,7 +676,7 @@ mod tests {
             CoordinateSpace::Tangent
         )));
         assert!(!mapped.differs_only_in_storage(&direction(
-            DirectionStorage::Mapped(NormalizedWidth::U8),
+            DirectionStorage::Mapped(PercentageWidth::U8),
             CoordinateSpace::World
         )));
         assert!(!mapped.differs_only_in_storage(&Encoding::Vector3(FloatWidth::F16)));

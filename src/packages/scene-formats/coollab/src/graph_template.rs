@@ -56,7 +56,7 @@ impl GraphTemplate {
                 let label = template_label(part);
                 // Every template is of images, but for a transition's progress.
                 let slot_type = match part {
-                    ArchetypePart::TransitionProgress => SlotType::single(ValueType::Normalized),
+                    ArchetypePart::TransitionProgress => SlotType::single(ValueType::Percentage),
                     _ => SlotType::RADIANCE_IMAGE,
                 };
                 match part.side() {

@@ -83,7 +83,7 @@ fn pile() -> Result<Box<dyn ErasedHirNode>> {
             &[
                 (1, "strength", number(3.0)),
                 (2, "size", vector(2.4, 1.8)),
-                (2, "bounciness", Value::Normalized(NormalizedValue(0.0))),
+                (2, "bounciness", Value::Percentage(PercentageValue(0.0))),
             ],
         )?;
         system

@@ -12,7 +12,7 @@ use runtime::operations::prelude::{
 };
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
-    ColorParts, ColorSpace, Encoding, InheritedRole, LeafType, NormalizedWidth, Part,
+    ColorParts, ColorSpace, Encoding, InheritedRole, LeafType, Part, PercentageWidth,
     RadianceToColor, SlotType, ValueType,
 };
 use tasks::TaskContext;
@@ -284,7 +284,7 @@ fn display_sink() -> Accepts {
                 AlphaEncoding::Straight,
                 AlphaEncoding::Opaque,
             ]),
-            widths: Part::List(vec![NormalizedWidth::U8, NormalizedWidth::F16]),
+            widths: Part::List(vec![PercentageWidth::U8, PercentageWidth::F16]),
             range: AcceptedRange::InRange(ClampReason::Display),
         }),
         radiance: None,

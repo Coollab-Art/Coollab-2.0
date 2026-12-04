@@ -70,7 +70,7 @@ fn wrapping() -> Result<Box<dyn ErasedHirNode>> {
                 (
                     1,
                     "speed_variation",
-                    Value::Normalized(NormalizedValue(0.0)),
+                    Value::Percentage(PercentageValue(0.0)),
                 ),
                 (2, "size", vector(1.4, 1.4)),
             ],

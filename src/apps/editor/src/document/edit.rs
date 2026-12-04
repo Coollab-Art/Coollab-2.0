@@ -1146,25 +1146,25 @@ mod tests {
         assert_ne!(key(&document), before);
     }
 
-    /// A fraction of a range set past its range - by a peer, by hand - is read as it is, with no
+    /// A percentage of a range set past its range - by a peer, by hand - is read as it is, with no
     /// warning: 3 is 300% of its range, which no domain bounds.
     // TODO(Slots) a test of a value read brought into its pin's domain, with a warning, once a
     // Value UiNode's type has a domain (no intrinsic Value UiNode's has one since step 4b2).
     #[test]
-    fn a_fraction_set_past_its_range_is_read_as_it_is() {
-        use slots::prelude::NormalizedValue;
+    fn a_percentage_set_past_its_range_is_read_as_it_is() {
+        use slots::prelude::PercentageValue;
         let mut minter = NodeIdMinter::new().unwrap();
         let mut document = Document::new();
         let id = minter.mint();
-        let normalized = (coollab_formats::intrinsic_ui_node_entries().iter())
-            .find(|entry| entry.id == "value.normalized")
+        let percentage = (coollab_formats::intrinsic_ui_node_entries().iter())
+            .find(|entry| entry.id == "value.percentage")
             .unwrap()
             .kind
             .clone();
         Edit::AddNode {
             id,
             scene: scene(&mut document),
-            kind: normalized,
+            kind: percentage,
             pos: Pos2::ZERO,
         }
         .apply(&mut document)
@@ -1172,13 +1172,13 @@ mod tests {
         Edit::SetPinValue {
             id,
             input: own_value_input(),
-            value: Some(Value::Normalized(NormalizedValue(3.0))),
+            value: Some(Value::Percentage(PercentageValue(3.0))),
         }
         .apply(&mut document)
         .unwrap();
 
         let (read, outside) = document.node(id).unwrap().payload.own_value().unwrap();
-        assert_eq!(*read, Value::Normalized(NormalizedValue(3.0)));
+        assert_eq!(*read, Value::Percentage(PercentageValue(3.0)));
         assert!(outside.is_none());
     }
 }

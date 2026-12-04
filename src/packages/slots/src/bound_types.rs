@@ -388,8 +388,8 @@ mod tests {
     use super::*;
     use crate::{
         AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ColorAccepts, ColorParts,
-        ColorSpace, ElementRole, Encoding, FloatWidth, InputSlot, LeafType, NormalizedWidth,
-        OutputSlot, Part, RadianceParts, RadianceToColor, Role, Signature, ValueType,
+        ColorSpace, ElementRole, Encoding, FloatWidth, InputSlot, LeafType, OutputSlot, Part,
+        PercentageWidth, RadianceParts, RadianceToColor, Role, Signature, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -577,9 +577,9 @@ mod tests {
                 spaces: Part::List(vec![ColorSpace::Srgb]),
                 alphas: Part::List(vec![AlphaEncoding::Straight]),
                 widths: Part::List(vec![
-                    NormalizedWidth::U8,
-                    NormalizedWidth::F16,
-                    NormalizedWidth::F32,
+                    PercentageWidth::U8,
+                    PercentageWidth::F16,
+                    PercentageWidth::F32,
                 ]),
                 range: AcceptedRange::Overshoot,
             }),

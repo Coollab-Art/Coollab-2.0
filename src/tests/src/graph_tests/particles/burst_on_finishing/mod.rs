@@ -71,7 +71,7 @@ fn burst() -> Result<Box<dyn ErasedHirNode>> {
             (
                 4,
                 "speed_variation",
-                Value::Normalized(NormalizedValue(0.0)),
+                Value::Percentage(PercentageValue(0.0)),
             ),
         ] {
             system

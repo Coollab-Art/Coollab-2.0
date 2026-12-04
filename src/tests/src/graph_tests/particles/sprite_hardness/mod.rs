@@ -15,9 +15,9 @@ use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
-    let hardness = graph.add_parameter_with_default::<DtyNormalized>(
+    let hardness = graph.add_parameter_with_default::<DtyPercentage>(
         "hardness",
-        Value::Normalized(HirParticleSprites::DEFAULT_HARDNESS),
+        Value::Percentage(HirParticleSprites::DEFAULT_HARDNESS),
         EditingSpec::default(),
     );
     let (points, table) = points(&mut graph)?;

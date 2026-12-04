@@ -1,6 +1,6 @@
 use slots::ClockRole;
 use slots::prelude::{
-    DurationValue, EventValue, FrequencyValue, IntegerValue, NormalizedValue, TimePointValue, Value,
+    DurationValue, EventValue, FrequencyValue, IntegerValue, PercentageValue, TimePointValue, Value,
 };
 use std::time::Duration;
 
@@ -27,7 +27,7 @@ impl Clock {
     /// What a driver gives a scene reading `tick_progress`: a frame of its
     /// clock is no tick of a fixed rate, so it is fully advanced
     /// (`FixedRate`).
-    pub const FULLY_ADVANCED_TICK_PROGRESS: NormalizedValue = NormalizedValue(1.0);
+    pub const FULLY_ADVANCED_TICK_PROGRESS: PercentageValue = PercentageValue(1.0);
 
     /// Frame 0, at `current_time_in_nanoseconds`: no time has passed yet.
     pub fn starting_at(current_time_in_nanoseconds: i64, frame_rate_in_hertz: f64) -> Self {

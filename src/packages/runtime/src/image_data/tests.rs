@@ -323,7 +323,7 @@ fn a_normal_map_is_converted_from_its_mapped_storage() {
     let image = ImageData::from_cpu(
         Key::of(&1u8),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
-        tangent_directions(DirectionStorage::Mapped(NormalizedWidth::U8)),
+        tangent_directions(DirectionStorage::Mapped(PercentageWidth::U8)),
     );
     in_frame(&runtime, &store, 1, |ctx| {
         let converted = image
@@ -351,7 +351,7 @@ fn a_normal_map_is_converted_from_its_mapped_storage() {
 fn a_mip_level_of_directions_is_renormalised() {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
-    let mapped = tangent_directions(DirectionStorage::Mapped(NormalizedWidth::U8));
+    let mapped = tangent_directions(DirectionStorage::Mapped(PercentageWidth::U8));
     let pixels =
         image::RgbaImage::from_vec(2, 1, vec![255, 128, 128, 255, 128, 255, 128, 255]).unwrap();
     let image = ImageData::from_cpu(
@@ -592,10 +592,10 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
     use crate::operations::OpConvert;
     use crate::operations::input_pin::UntypedInputPin;
     use slots::prelude::{
-        ColorValue, IntegerValue, NormalizedValue, NumberValue, RadianceValue, Value,
+        ColorValue, IntegerValue, NumberValue, PercentageValue, RadianceValue, Value,
     };
     use slots::{
-        Bound, ColorToNumber, Domain, DomainFit, FractionToNumber, RadianceToColor,
+        Bound, ColorToNumber, Domain, DomainFit, PercentageToNumber, RadianceToColor,
         ResolvedConversion, ResolvedDomainFit, ResolvedValueConversion, Rounding, ValueRange,
         ValueType, ValueTypeStep, WireReading,
     };
@@ -694,12 +694,12 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
         ),
         (
             [0.25; 3],
-            Value::Normalized(NormalizedValue(0.25)),
+            Value::Percentage(PercentageValue(0.25)),
             DataType::NUMBER,
             ResolvedValueConversion {
-                value_type_step: reading(WireReading::FractionToNumber(FractionToNumber::Remap(
-                    ValueRange::new(0.2, 0.8),
-                ))),
+                value_type_step: reading(WireReading::PercentageToNumber(
+                    PercentageToNumber::Remap(ValueRange::new(0.2, 0.8)),
+                )),
                 domain_fit: None,
             },
         ),
@@ -763,8 +763,8 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             ),
             (
                 0.25,
-                Encoding::Normalized(NormalizedWidth::F32),
-                Value::Normalized(NormalizedValue(0.25)),
+                Encoding::Percentage(PercentageWidth::F32),
+                Value::Percentage(PercentageValue(0.25)),
                 DataType::COLOR,
             ),
         ])
@@ -808,7 +808,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             },
         };
         let on_value = match op.converted(&value).unwrap() {
-            Value::Number(NumberValue(number)) | Value::Normalized(NormalizedValue(number)) => {
+            Value::Number(NumberValue(number)) | Value::Percentage(PercentageValue(number)) => {
                 [number as f32; 3]
             }
             Value::Integer(IntegerValue(integer)) => [integer as f32; 3],

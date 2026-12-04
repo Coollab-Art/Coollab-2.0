@@ -10,7 +10,7 @@ use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
-use slots::{BoolWidth, Encoding, FloatWidth, InputSlot, NormalizedWidth, SlotType};
+use slots::{BoolWidth, Encoding, FloatWidth, InputSlot, PercentageWidth, SlotType};
 use std::sync::LazyLock;
 use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
@@ -227,7 +227,7 @@ pub(super) fn parameter_wgsl_type(input: &InputSlot) -> Result<&'static str> {
 }
 
 /// What a uniform field holding `input` stores, when its WGSL type alone does not say it: a
-/// Bool's and an Event's `u32`, a Normalized's or a Frequency's `f32`; for a ValueType with an
+/// Bool's and an Event's `u32`, a Percentage's or a Frequency's `f32`; for a ValueType with an
 /// encoding choice, the encoding the rule declares its code reads it in (a colour's space and
 /// alpha, an angle's unit), which the uniform write converts a value into (`write_ubo_bytes`) -
 /// each value's ValueType, which a pin typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s
@@ -241,7 +241,7 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>>
     Ok(match default {
         Value::Bool(_) => Some(Encoding::Bool(BoolWidth::U32)),
         Value::Event(_) => Some(Encoding::Event(BoolWidth::U32)),
-        Value::Normalized(_) => Some(Encoding::Normalized(NormalizedWidth::F32)),
+        Value::Percentage(_) => Some(Encoding::Percentage(PercentageWidth::F32)),
         Value::Frequency(_) => Some(Encoding::Frequency(FloatWidth::F32)),
         _ if default.value_type().has_encoding_choice() => Some(read_encoding(input)?),
         _ => None,
@@ -311,7 +311,7 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
     };
     Ok(match value {
         Value::Number(number) => ("f32", float(number.0)?),
-        Value::Normalized(number) => ("f32", float(number.0)?),
+        Value::Percentage(number) => ("f32", float(number.0)?),
         Value::Integer(integer) => {
             let narrowed = i32::try_from(integer.0)
                 .with_context(|| format!("its default {} does not fit in 32 bits", integer.0))?;

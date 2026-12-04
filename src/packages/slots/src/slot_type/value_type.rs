@@ -9,13 +9,14 @@ pub enum ValueType {
     Integer,
     /// An index into a `List`: a whole number, never negative.
     Index,
-    /// A fraction of a range ([`ValueType::fraction_range`]): 0 its start, 1 its end, rescaled
-    /// into whatever range it drives (a fader's position, an opacity, a mix factor). Not
-    /// bounded: 1.2 is 120% of the range.
-    Normalized,
-    /// A fraction of a range centred on 0: -1 its start, 1 its end (a joystick's axis, a
-    /// bipolar LFO). Not bounded either.
-    SignedNormalized,
+    /// A percentage of a range ([`ValueType::percentage_range`]): 0% its start, 100% its end,
+    /// rescaled into whatever range it drives (a fader's position, an opacity, a mix factor).
+    /// Stored, read by code and written in a file as a fraction (0.9), shown in percent (90%).
+    /// Not bounded: 120% is past the range's end.
+    Percentage,
+    /// A percentage of a range centred on 0: -100% its start, 100% its end (a joystick's axis,
+    /// a bipolar LFO). Stored as a fraction too; not bounded either.
+    SignedPercentage,
     Bool,
     Text,
     RichText,
@@ -76,8 +77,8 @@ impl ValueType {
             ValueType::Number => "Number",
             ValueType::Integer => "Integer",
             ValueType::Index => "Index",
-            ValueType::Normalized => "Normalized",
-            ValueType::SignedNormalized => "Signed Normalized",
+            ValueType::Percentage => "Percentage",
+            ValueType::SignedPercentage => "Signed Percentage",
             ValueType::Bool => "Bool",
             ValueType::Text => "Text",
             ValueType::RichText => "Rich Text",
@@ -124,8 +125,8 @@ impl ValueType {
             ValueType::Number => "number",
             ValueType::Integer => "integer",
             ValueType::Index => "index",
-            ValueType::Normalized => "normalized",
-            ValueType::SignedNormalized => "signed_normalized",
+            ValueType::Percentage => "percentage",
+            ValueType::SignedPercentage => "signed_percentage",
             ValueType::Bool => "bool",
             ValueType::Text => "text",
             ValueType::RichText => "rich_text",
@@ -170,12 +171,13 @@ impl ValueType {
         crate::Domain::of_value_type(self).is_some()
     }
 
-    /// The range a fraction of a range is a fraction of, which its value may leave: [0, 1] for
-    /// a `Normalized`, [-1, 1] for a `SignedNormalized`; `None` for any other ValueType.
-    pub fn fraction_range(self) -> Option<ValueRange> {
+    /// The range a percentage of a range is stored in, which its value may leave: [0, 1] (0% to
+    /// 100%) for a `Percentage`, [-1, 1] for a `SignedPercentage`; `None` for any other
+    /// ValueType.
+    pub fn percentage_range(self) -> Option<ValueRange> {
         match self {
-            ValueType::Normalized => Some(ValueRange::new(0.0, 1.0)),
-            ValueType::SignedNormalized => Some(ValueRange::new(-1.0, 1.0)),
+            ValueType::Percentage => Some(ValueRange::new(0.0, 1.0)),
+            ValueType::SignedPercentage => Some(ValueRange::new(-1.0, 1.0)),
             _ => None,
         }
     }
@@ -211,8 +213,8 @@ impl ValueType {
             ValueType::Number
             | ValueType::Integer
             | ValueType::Index
-            | ValueType::Normalized
-            | ValueType::SignedNormalized
+            | ValueType::Percentage
+            | ValueType::SignedPercentage
             | ValueType::Bool
             | ValueType::Text
             | ValueType::RichText
@@ -277,8 +279,8 @@ impl ValueType {
             ValueType::Number
             | ValueType::Integer
             | ValueType::Index
-            | ValueType::Normalized
-            | ValueType::SignedNormalized
+            | ValueType::Percentage
+            | ValueType::SignedPercentage
             | ValueType::Bool
             | ValueType::Angle
             | ValueType::Length
@@ -334,10 +336,10 @@ fn supertypes(value_type: ValueType) -> &'static [ValueType] {
         ValueType::Index => &[ValueType::Integer],
         // False 0, true 1: black or white once a colour (`292-Bool Wires.md`).
         ValueType::Integer | ValueType::Bool => &[ValueType::Number],
-        // `Normalized` is no subtype of `Number` (two readings: as is,
+        // `Percentage` is no subtype of `Number` (two readings: as is,
         // remapped), so it lists `Color` itself rather than reaching it
         // through `Number`.
-        ValueType::Normalized | ValueType::Number => &[ValueType::Color],
+        ValueType::Percentage | ValueType::Number => &[ValueType::Color],
         ValueType::Color => &[ValueType::Radiance],
         ValueType::Text => &[ValueType::RichText],
         ValueType::ImageSize => &[ValueType::Size2D, ValueType::IntVector2],
@@ -351,7 +353,7 @@ fn supertypes(value_type: ValueType) -> &'static [ValueType] {
         | ValueType::Direction3D
         | ValueType::IntVector3 => &[ValueType::Vector3],
         ValueType::IntVector4 => &[ValueType::Vector4],
-        ValueType::SignedNormalized
+        ValueType::SignedPercentage
         | ValueType::RichText
         | ValueType::Path
         | ValueType::Enum

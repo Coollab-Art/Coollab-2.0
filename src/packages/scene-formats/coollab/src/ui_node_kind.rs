@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
     Accepts, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec, Encoding,
-    FloatWidth, Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
-    NormalizedWidth, OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, SlotId,
-    SlotPath, SlotType, ValueType,
+    FloatWidth, Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
+    OutputSlotContract, Part, PercentageWidth, Produces, RadianceParts, Role, SlotId, SlotPath,
+    SlotType, ValueType,
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -1053,7 +1053,7 @@ pub(crate) fn image_working_encoding(leaf: &LeafType) -> Result<Encoding> {
     match leaf.value_type() {
         ValueType::Color => Ok(Encoding::working_color(leaf.working_alpha())),
         ValueType::Radiance => Ok(Encoding::working_radiance(leaf.working_alpha())),
-        ValueType::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F16)),
+        ValueType::Percentage => Ok(Encoding::Percentage(PercentageWidth::F16)),
         ValueType::Number => Ok(Encoding::Number(FloatWidth::F16)),
         value_type => Err(unsupported_error!(
             "an image of {value_type:?} in a float encoding"

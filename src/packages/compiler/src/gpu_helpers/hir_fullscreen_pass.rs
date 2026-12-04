@@ -291,7 +291,7 @@ mod tests {
     use slots::{
         AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts, ColorParts,
         ColorRange, ColorSpace, ColorStorage, CoordinateSpace, DirectionStorage, Encoding,
-        FloatWidth, NormalizedWidth, Part, RadianceToColor,
+        FloatWidth, Part, PercentageWidth, RadianceToColor,
     };
     use utils::Result;
 
@@ -636,7 +636,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 color: Some(ColorParts {
                     spaces: Part::List(vec![ColorSpace::LinearSrgb]),
                     alphas: Part::List(vec![AlphaEncoding::Opaque]),
-                    widths: Part::List(vec![NormalizedWidth::F16]),
+                    widths: Part::List(vec![PercentageWidth::F16]),
                     range: AcceptedRange::Overshoot,
                 }),
                 radiance: None,
@@ -728,7 +728,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         size: OutputPin<DtyImageSize>,
     ) -> OutputPin<TypedAtConstruction> {
         let mut image = HirFlatImage::new(Encoding::Direction3D {
-            storage: DirectionStorage::Mapped(NormalizedWidth::U8),
+            storage: DirectionStorage::Mapped(PercentageWidth::U8),
             space: CoordinateSpace::Tangent,
         })
         .unwrap();

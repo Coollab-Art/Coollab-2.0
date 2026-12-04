@@ -14,7 +14,7 @@ Tip: with Gravity, balls bouncing on a floor.
         // TODO(Particles) as big as the image whatever its aspect, once a default can read the
         // render size.
         {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2]},
-        {id: "bounciness", label: "Bounciness", type: {value_type: "Normalized"}, default: 0.8},
+        {id: "bounciness", label: "Bounciness", type: {value_type: "Percentage"}, default: 0.8},
     ],
     outputs: [{role: "constraint", type: {parameters: [{role: "position"}, {role: "velocity"}], returns: {members: [{role: "position"}, {role: "velocity"}]}}, constraint: {hard: true}}],
 }

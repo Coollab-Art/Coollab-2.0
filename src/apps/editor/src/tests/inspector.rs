@@ -13,7 +13,7 @@ use coollab_formats::VALUE_INPUT;
 use egui::accesskit::{Action, ActionData, ActionRequest, Role};
 use egui::{Pos2, Vec2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
-use slots::prelude::{ColorValue, EnumValue, NormalizedValue, NumberValue, Value, Vector3Value};
+use slots::prelude::{ColorValue, EnumValue, NumberValue, PercentageValue, Value, Vector3Value};
 use slots::{EditingSpec, SlotId};
 
 /// A Value UiNode of the type `id` names in the nodes menu (`value.color`),
@@ -327,30 +327,30 @@ fn the_cursor_comes_back_when_the_dragged_number_goes_away() {
     assert!(released.contains(&egui::ViewportCommand::CursorVisible(true)));
 }
 
-/// A fraction of a range is not bounded - 3 is 300% of its range - so a value past its range
+/// A percentage of a range is not bounded - 3 is 300% of its range - so a value past its range
 /// is kept as it is, from the widget or from `graph.set_pin_value`.
 // TODO(Slots) a test of a value brought into an input's domain, from the widget and the
 // command, once a Value UiNode's type has a domain (no intrinsic one's has since step 4b2).
 #[test]
-fn a_fraction_past_its_range_is_kept_as_it_is() {
+fn a_percentage_past_its_range_is_kept_as_it_is() {
     let mut editor = TestEditor::new();
-    let value = place_value(&mut editor, "value.normalized");
+    let value = place_value(&mut editor, "value.percentage");
     set_spin_button(&mut editor, 0, 3.0);
     assert_eq!(
         set_on(&editor, value, VALUE_INPUT),
-        Some(Value::Normalized(NormalizedValue(3.0)))
+        Some(Value::Percentage(PercentageValue(3.0)))
     );
 
     editor
         .run_command(SetPinValue {
             node: value,
             pin: SlotId::new(VALUE_INPUT).unwrap(),
-            value: Some(Value::Normalized(NormalizedValue(-2.0))),
+            value: Some(Value::Percentage(PercentageValue(-2.0))),
         })
         .unwrap();
     assert_eq!(
         set_on(&editor, value, VALUE_INPUT),
-        Some(Value::Normalized(NormalizedValue(-2.0)))
+        Some(Value::Percentage(PercentageValue(-2.0)))
     );
 }
 

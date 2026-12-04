@@ -79,11 +79,11 @@ fn fireworks() -> Result<Box<dyn ErasedHirNode>> {
                 (
                     11,
                     "speed_variation",
-                    Value::Normalized(NormalizedValue(0.6)),
+                    Value::Percentage(PercentageValue(0.6)),
                 ),
                 (13, "strength", number(0.6)),
                 (14, "lifetime", number(0.5)),
-                (14, "variation", Value::Normalized(NormalizedValue(0.0))),
+                (14, "variation", Value::Percentage(PercentageValue(0.0))),
             ],
         )?;
         system
@@ -130,11 +130,11 @@ fn rockets_deaths(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction
             (
                 1,
                 "speed_variation",
-                Value::Normalized(NormalizedValue(0.1)),
+                Value::Percentage(PercentageValue(0.1)),
             ),
             (2, "strength", number(1.5)),
             (3, "lifetime", number(0.7)),
-            (3, "variation", Value::Normalized(NormalizedValue(0.0))),
+            (3, "variation", Value::Percentage(PercentageValue(0.0))),
         ],
     )?;
     let deaths_table = (system.readable_outputs().iter())

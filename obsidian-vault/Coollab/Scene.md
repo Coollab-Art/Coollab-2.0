@@ -89,7 +89,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 ## Design friction, from step 10b items 4-7 (Values, Inputs, the preview)
 
 
-- The graph format's inputs, outputs and values take only the kinds whose CPU form it knows (`LeafType::value_encoding` in `slots`: a column's, then Color, Normalized, Time Point, Duration, Date): the kinds with a unit or a space (Angle, Length, Position...) have no form their values are held in, so the nodes menu offers no Value, Input or Output of them. [[Pin Semantic]]
+- The graph format's inputs, outputs and values take only the kinds whose CPU form it knows (`LeafType::value_encoding` in `slots`: a column's, then Color, Percentage, Time Point, Duration, Date): the kinds with a unit or a space (Angle, Length, Position...) have no form their values are held in, so the nodes menu offers no Value, Input or Output of them. [[Pin Semantic]]
 - Preview a scene's output by compiling its `Scene` inside a root of one call, instead of the second lowering path the preview has today (`InputsFrom::Defaults` in `ui_graph`): one way to build a scene, the preview exercising exactly what a parent places. Not a priority.
 
 ## Design friction, from step 7 items 11-14 (Values and Input defaults as inputs no wire feeds)

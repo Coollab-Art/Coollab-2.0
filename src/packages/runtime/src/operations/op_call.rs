@@ -4,7 +4,7 @@ use crate::debug_options::FAULT_CALL;
 use crate::jobs::ModeKind;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
-use slots::prelude::{EventValue, FrequencyValue, NormalizedValue, TimePointValue, Value};
+use slots::prelude::{EventValue, FrequencyValue, PercentageValue, TimePointValue, Value};
 use slots::{ClockRole, InheritedRole, NANOSECONDS_PER_SECOND};
 use std::num::NonZeroU32;
 use std::time::Duration;
@@ -509,7 +509,7 @@ impl OpCall {
             }
             PullKind::Render => (Vec::new(), ctx.tick_schedule()?),
         };
-        let progress = Value::Normalized(NormalizedValue(
+        let progress = Value::Percentage(PercentageValue(
             rate.tick_progress(schedule, now_in_nanoseconds),
         ));
         let tick_progress_parameters = ctx

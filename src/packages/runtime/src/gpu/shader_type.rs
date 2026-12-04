@@ -3,8 +3,8 @@
 //! the compiler's reflection read.
 
 use slots::{
-    BoolWidth, ColorStorage, DirectionStorage, Encoding, FloatWidth, IntWidth, NormalizedWidth,
-    SignedNormalizedWidth, TimeEncoding,
+    BoolWidth, ColorStorage, DirectionStorage, Encoding, FloatWidth, IntWidth, PercentageWidth,
+    SignedPercentageWidth, TimeEncoding,
 };
 
 /// A shader's type for one value, the meaning of its numbers aside (a
@@ -60,19 +60,19 @@ impl ShaderType {
             | Encoding::Rotation2D { width, .. }
             | Encoding::Length { width, .. }
             | Encoding::SignedDistance(width) => float(width, ShaderType::F32),
-            Encoding::Normalized(width) => match width {
-                NormalizedWidth::F32 => Some(ShaderType::F32),
-                NormalizedWidth::U8
-                | NormalizedWidth::U16
-                | NormalizedWidth::F16
-                | NormalizedWidth::F64 => None,
+            Encoding::Percentage(width) => match width {
+                PercentageWidth::F32 => Some(ShaderType::F32),
+                PercentageWidth::U8
+                | PercentageWidth::U16
+                | PercentageWidth::F16
+                | PercentageWidth::F64 => None,
             },
-            Encoding::SignedNormalized(width) => match width {
-                SignedNormalizedWidth::F32 => Some(ShaderType::F32),
-                SignedNormalizedWidth::I8
-                | SignedNormalizedWidth::I16
-                | SignedNormalizedWidth::F16
-                | SignedNormalizedWidth::F64 => None,
+            Encoding::SignedPercentage(width) => match width {
+                SignedPercentageWidth::F32 => Some(ShaderType::F32),
+                SignedPercentageWidth::I8
+                | SignedPercentageWidth::I16
+                | SignedPercentageWidth::F16
+                | SignedPercentageWidth::F64 => None,
             },
             Encoding::TimePoint(time) | Encoding::Duration(time) => seconds(time),
             Encoding::Integer(width) => int(width, ShaderType::I32, ShaderType::U32),

@@ -987,8 +987,8 @@ fn copied_encoding(value_type: ValueType) -> std::result::Result<Encoding, NotCo
         | ValueType::IntVector2
         | ValueType::IntVector4
         | ValueType::ImageSize => Err(NotCopied::Integers),
-        ValueType::Normalized
-        | ValueType::SignedNormalized
+        ValueType::Percentage
+        | ValueType::SignedPercentage
         | ValueType::Color
         | ValueType::Radiance
         | ValueType::Angle

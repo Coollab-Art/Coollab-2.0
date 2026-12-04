@@ -202,7 +202,7 @@ impl TestArguments {
                 ))))
             }
             InheritedRole::TickProgress => {
-                Ok(Value::Normalized(Clock::FULLY_ADVANCED_TICK_PROGRESS))
+                Ok(Value::Percentage(Clock::FULLY_ADVANCED_TICK_PROGRESS))
             }
             InheritedRole::Placement => Ok(Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT))),
             // What a reference PNG holds.
@@ -256,8 +256,8 @@ fn apply_json_to_value(
         // Read above.
         Value::Number(_)
         | Value::Integer(_)
-        | Value::Normalized(_)
-        | Value::SignedNormalized(_)
+        | Value::Percentage(_)
+        | Value::SignedPercentage(_)
         | Value::Angle(_)
         | Value::Length(_)
         | Value::SignedDistance(_)

@@ -16,9 +16,9 @@ use crate::table::HirRowCount;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
-use slots::prelude::{ColorValue, IntegerValue, NormalizedValue, Value};
+use slots::prelude::{ColorValue, IntegerValue, PercentageValue, Value};
 use slots::{
-    Bundle, ElementRole, Encoding, EnumValueBridge, InheritedRole, IntWidth, NormalizedWidth, Role,
+    Bundle, ElementRole, Encoding, EnumValueBridge, InheritedRole, IntWidth, PercentageWidth, Role,
     Table,
 };
 use utils::{Result, user_error};
@@ -65,7 +65,7 @@ pub struct HirParticleSprites {
     pub render_size: InputPin<DtyImageSize>,
     /// 0 fades each shape from its centre to its edge, 1 draws it solid, its edge anti-aliased
     /// over about a pixel.
-    pub hardness: InputPin<DtyNormalized>,
+    pub hardness: InputPin<DtyPercentage>,
     /// What it draws each row as: by default the shape its Table carries - a particle Table its
     /// system's - else a disk.
     pub shape: InputPin<DtySpriteShape>,
@@ -75,7 +75,7 @@ pub struct HirParticleSprites {
 impl HirParticleSprites {
     /// Crisp enough that small particles no longer look blurry, yet short of 1 on purpose, to keep
     /// a thin soft rim.
-    pub const DEFAULT_HARDNESS: NormalizedValue = NormalizedValue(0.9);
+    pub const DEFAULT_HARDNESS: PercentageValue = PercentageValue(0.9);
 
     /// The encoding of the image it draws, which a scene placing it declares its output in.
     pub const IMAGE_ENCODING: Encoding = ADDED_LIGHT_ENCODING;
@@ -97,7 +97,7 @@ impl HirParticleSprites {
             render_size: InputPin::new("render_size")
                 .with_role(Role::Inherited(InheritedRole::render_size())),
             hardness: InputPin::new("hardness")
-                .with_default(Value::Normalized(Self::DEFAULT_HARDNESS)),
+                .with_default(Value::Percentage(Self::DEFAULT_HARDNESS)),
             shape: InputPin::new("shape"),
             table,
         })
@@ -172,7 +172,7 @@ impl TypedHirNode for HirParticleSprites {
             pass.input_pin("height_in_pixels")?.connect(size.height)?;
             pass.declare_uniform_field(
                 "hardness",
-                Encoding::Normalized(NormalizedWidth::F32),
+                Encoding::Percentage(PercentageWidth::F32),
                 None,
             )?;
             pass.input_pin("hardness")?.connect(hardness)?;

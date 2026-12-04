@@ -291,7 +291,7 @@ fn pixel_value_type_step(
         ValueTypeStep::EnumPosition(_) => {
             return Err(internal_error!("no image holds enums"));
         }
-        ValueTypeStep::AsFraction | ValueTypeStep::NumberAsLength => None,
+        ValueTypeStep::AsPercentage | ValueTypeStep::NumberAsLength => None,
         // TODO(Functions) a stored shape drawn per texel, its antialiasing as wide as a texel.
         ValueTypeStep::Drawn => {
             return Err(unsupported_error!("drawing a shape stored in an image").fix(
@@ -300,7 +300,7 @@ fn pixel_value_type_step(
         }
         ValueTypeStep::Reading(reading) => match reading {
             WireReading::NumberToInteger(rounding) => Some(PixelValueTypeStep::Round(*rounding)),
-            WireReading::FractionToNumber(reading) => {
+            WireReading::PercentageToNumber(reading) => {
                 reading.remap_from(from.value_type())?.map(PixelValueTypeStep::Remap)
             }
             WireReading::RadianceToColor(_) => {
@@ -912,7 +912,7 @@ pub fn luminance_wgsl() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{CoordinateSpace, NormalizedWidth};
+    use slots::{CoordinateSpace, PercentageWidth};
     use utils::FloatBits;
 
     /// Each domain fit a ValueFunction's conversion writes fits a number on the GPU as
@@ -1019,7 +1019,7 @@ mod tests {
     #[test]
     fn a_mapped_direction_is_filtered_unmapped() {
         let mapped = directions(
-            DirectionStorage::Mapped(NormalizedWidth::U8),
+            DirectionStorage::Mapped(PercentageWidth::U8),
             CoordinateSpace::Tangent,
         );
         let conversion =
@@ -1301,8 +1301,8 @@ mod tests {
         assert!(between(&tangent, &Encoding::SRGB_U8_STRAIGHT).is_err());
         assert_eq!(
             between(
-                &Encoding::Normalized(NormalizedWidth::U8),
-                &Encoding::Normalized(NormalizedWidth::F16)
+                &Encoding::Percentage(PercentageWidth::U8),
+                &Encoding::Percentage(PercentageWidth::F16)
             )
             .unwrap(),
             TexelSteps::default()

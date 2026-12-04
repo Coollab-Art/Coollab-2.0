@@ -1,4 +1,4 @@
-use super::{Encoding, FloatWidth, NormalizedWidth};
+use super::{Encoding, FloatWidth, PercentageWidth};
 use crate::RadianceToColor;
 use serde::{Deserialize, Serialize};
 use utils::{FloatBits, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -443,8 +443,8 @@ impl Encoding {
             }
             Encoding::Number(_)
             | Encoding::Integer(_)
-            | Encoding::Normalized(_)
-            | Encoding::SignedNormalized(_)
+            | Encoding::Percentage(_)
+            | Encoding::SignedPercentage(_)
             | Encoding::Bool(_)
             | Encoding::Text
             | Encoding::RichText
@@ -509,23 +509,23 @@ impl ColorStorage {
 
     /// A float `width` holding `range`; a unorm one holds [0, 1] whatever
     /// is asked.
-    pub fn new(width: NormalizedWidth, range: ColorRange) -> Self {
+    pub fn new(width: PercentageWidth, range: ColorRange) -> Self {
         let width = match width {
-            NormalizedWidth::U8 => return ColorStorage::U8,
-            NormalizedWidth::U16 => return ColorStorage::U16,
-            NormalizedWidth::F16 => FloatWidth::F16,
-            NormalizedWidth::F32 => FloatWidth::F32,
-            NormalizedWidth::F64 => FloatWidth::F64,
+            PercentageWidth::U8 => return ColorStorage::U8,
+            PercentageWidth::U16 => return ColorStorage::U16,
+            PercentageWidth::F16 => FloatWidth::F16,
+            PercentageWidth::F32 => FloatWidth::F32,
+            PercentageWidth::F64 => FloatWidth::F64,
         };
         ColorStorage::Float { width, range }
     }
 
     /// How each channel is stored, its range aside.
-    pub fn width(self) -> NormalizedWidth {
+    pub fn width(self) -> PercentageWidth {
         match self {
-            ColorStorage::U8 => NormalizedWidth::U8,
-            ColorStorage::U16 => NormalizedWidth::U16,
-            ColorStorage::Float { width, .. } => width.as_normalized(),
+            ColorStorage::U8 => PercentageWidth::U8,
+            ColorStorage::U16 => PercentageWidth::U16,
+            ColorStorage::Float { width, .. } => width.as_percentage(),
         }
     }
 
@@ -579,7 +579,7 @@ mod tests {
         );
     }
 
-    fn color(space: ColorSpace, width: NormalizedWidth, range: ColorRange) -> Result<Encoding> {
+    fn color(space: ColorSpace, width: PercentageWidth, range: ColorRange) -> Result<Encoding> {
         Encoding::color(
             space,
             AlphaEncoding::Straight,
@@ -602,7 +602,7 @@ mod tests {
     fn a_join_is_the_widest_storage_and_a_float_one_overshoots() {
         use ColorRange::{InRange, Overshoot};
         use ColorSpace::Srgb;
-        use NormalizedWidth::{F16, F32, U8, U16};
+        use PercentageWidth::{F16, F32, U8, U16};
         let srgb = |width, range| color(Srgb, width, range).unwrap();
         let joined = |encodings: &[Encoding]| Encoding::join(encodings.iter().copied()).unwrap();
         assert_eq!(
@@ -646,7 +646,7 @@ mod tests {
     fn a_colour_encoding_refuses_what_cannot_hold_it() {
         use ColorRange::Overshoot;
         use ColorSpace::{LinearSrgb, Srgb};
-        use NormalizedWidth::{U8, U16};
+        use PercentageWidth::{U8, U16};
         assert!(color(LinearSrgb, U8, Overshoot).is_err());
         assert!(color(LinearSrgb, U16, Overshoot).is_ok());
         assert!(color(Srgb, U8, Overshoot).is_ok());
@@ -658,9 +658,9 @@ mod tests {
     fn a_colour_is_in_range_as_its_storage_says_and_radiance_never_is() {
         use ColorSpace::Srgb;
         let u8_asked_to_overshoot =
-            color(Srgb, NormalizedWidth::U8, ColorRange::Overshoot).unwrap();
+            color(Srgb, PercentageWidth::U8, ColorRange::Overshoot).unwrap();
         assert!(u8_asked_to_overshoot.is_in_range());
-        let float = |range| color(Srgb, NormalizedWidth::F16, range).unwrap();
+        let float = |range| color(Srgb, PercentageWidth::F16, range).unwrap();
         assert!(float(ColorRange::InRange).is_in_range());
         assert!(!float(ColorRange::Overshoot).is_in_range());
         assert!(!radiance_f16().is_in_range());
@@ -672,7 +672,7 @@ mod tests {
     #[test]
     fn a_colour_in_range_holds_as_its_wider_twins() {
         use ColorSpace::{LinearSrgb, Srgb};
-        let linear = |range| color(LinearSrgb, NormalizedWidth::F16, range);
+        let linear = |range| color(LinearSrgb, PercentageWidth::F16, range);
         let (in_range, overshoot) = (
             linear(ColorRange::InRange).unwrap(),
             linear(ColorRange::Overshoot).unwrap(),
@@ -683,7 +683,7 @@ mod tests {
         assert!(overshoot.holds_as(&light));
         assert!(!overshoot.holds_as(&in_range));
         assert!(!light.holds_as(&overshoot));
-        let srgb = color(Srgb, NormalizedWidth::F16, ColorRange::Overshoot);
+        let srgb = color(Srgb, PercentageWidth::F16, ColorRange::Overshoot);
         assert!(!srgb.unwrap().holds_as(&light));
         assert!(overshoot.differs_only_in_storage(&light));
         assert!(!overshoot.differs_only_in_storage(&in_range), "a clamp");

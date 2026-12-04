@@ -5,7 +5,7 @@
 use super::{BoolByte, BufferData, BufferElement, OpaqueSrgbF64, StraightSrgbF64, TextColumn};
 use crate::prelude::*;
 use slots::prelude::{
-    AngleValue, BoolValue, ColorValue, DurationValue, IntegerValue, NormalizedValue, NumberValue,
+    AngleValue, BoolValue, ColorValue, DurationValue, IntegerValue, NumberValue, PercentageValue,
     Rotation2DValue, TextValue, Value, Vector2Value, Vector3Value, Vector4Value,
 };
 use slots::{BoolWidth, IntWidth, TimeEncoding};
@@ -64,8 +64,8 @@ impl BufferData {
                 srgb(rgba)
             }
             // Each read back as the value of its ValueType holds it.
-            Encoding::Normalized(NormalizedWidth::F32) => {
-                Value::Normalized(NormalizedValue(self.at::<f32>(index)?.into()))
+            Encoding::Percentage(PercentageWidth::F32) => {
+                Value::Percentage(PercentageValue(self.at::<f32>(index)?.into()))
             }
             Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)) => Value::Duration(
                 DurationValue::from_seconds_f64(self.at::<f32>(index)?.into()),

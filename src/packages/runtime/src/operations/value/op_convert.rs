@@ -182,7 +182,7 @@ fn converted_by_step(
         ValueTypeStep::ShaderStorage => {
             shader_storage(value.value_type(), to_value_type).and_then(|convert| convert(value))
         }
-        ValueTypeStep::AsFraction => {
+        ValueTypeStep::AsPercentage => {
             number_of(value).and_then(|number| value_of_type(to_value_type, number))
         }
         ValueTypeStep::NumberAsLength => number_of(&widened_to(value, ValueType::Number)?)
@@ -220,13 +220,13 @@ fn read_as(
                 Value::Integer(IntegerValue(rounded(number, *rounding) as i64))
             })
         }
-        WireReading::FractionToNumber(reading) => match value {
-            Value::Normalized(_) | Value::SignedNormalized(_) => {
+        WireReading::PercentageToNumber(reading) => match value {
+            Value::Percentage(_) | Value::SignedPercentage(_) => {
                 let remap = reading.remap_from(value.value_type())?;
-                value.scalar().and_then(|fraction| {
+                value.scalar().and_then(|percentage| {
                     value_of_type(
                         to_value_type,
-                        remap.map_or(fraction, |remap| remap.applied(fraction)),
+                        remap.map_or(percentage, |remap| remap.applied(percentage)),
                     )
                 })
             }
@@ -349,7 +349,7 @@ fn subtype_step(value: &Value, supertype: ValueType) -> Option<Value> {
         (Value::Bool(BoolValue(value)), ValueType::Number) => {
             Value::Number(NumberValue(bool_as_number(*value)))
         }
-        (Value::Normalized(NormalizedValue(level)), ValueType::Color)
+        (Value::Percentage(PercentageValue(level)), ValueType::Color)
         | (Value::Number(NumberValue(level)), ValueType::Color) => {
             Value::Color(grey(*level as f32))
         }
@@ -541,8 +541,8 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 mod tests {
     use super::*;
     use slots::{
-        Backdrop, Domain, DomainFit, FractionToNumber, ResolvedDomainFit, ResolvedValueConversion,
-        Tempo, TruthThreshold, ValueRange,
+        Backdrop, Domain, DomainFit, PercentageToNumber, ResolvedDomainFit,
+        ResolvedValueConversion, Tempo, TruthThreshold, ValueRange,
     };
     use strum::IntoEnumIterator;
 
@@ -614,7 +614,7 @@ mod tests {
             Value::Bool(BoolValue(true))
         );
         assert_eq!(
-            to_bool(Value::Normalized(NormalizedValue(0.4))),
+            to_bool(Value::Percentage(PercentageValue(0.4))),
             Value::Bool(BoolValue(false))
         );
         assert_eq!(
@@ -713,32 +713,32 @@ mod tests {
         }
     }
 
-    /// A number read as a Normalized is a Normalized - not a number labelled as one - kept as
+    /// A number read as a Percentage is a Percentage - not a number labelled as one - kept as
     /// it is, or fitted into [0, 1] as its wire chooses.
     #[test]
-    fn a_number_read_as_a_normalized_is_one() {
-        let mut as_fraction = op(DataType::NORMALIZED, Some(ValueTypeStep::AsFraction));
+    fn a_number_read_as_a_percentage_is_one() {
+        let mut as_percentage = op(DataType::PERCENTAGE, Some(ValueTypeStep::AsPercentage));
         assert_eq!(
-            as_fraction
+            as_percentage
                 .converted(&Value::Number(NumberValue(1.2)))
                 .unwrap(),
-            Value::Normalized(NormalizedValue(1.2)),
+            Value::Percentage(PercentageValue(1.2)),
             "120% of its range"
         );
-        as_fraction.conversion.value.domain_fit = Some(
-            ResolvedDomainFit::new(DomainFit::Clamp, &Domain::UNIT, ValueType::Normalized).unwrap(),
+        as_percentage.conversion.value.domain_fit = Some(
+            ResolvedDomainFit::new(DomainFit::Clamp, &Domain::UNIT, ValueType::Percentage).unwrap(),
         );
         assert_eq!(
-            as_fraction
+            as_percentage
                 .converted(&Value::Number(NumberValue(3.)))
                 .unwrap(),
-            Value::Normalized(NormalizedValue(1.))
+            Value::Percentage(PercentageValue(1.))
         );
         assert_eq!(
-            as_fraction
+            as_percentage
                 .converted(&Value::Integer(IntegerValue(0)))
                 .unwrap(),
-            Value::Normalized(NormalizedValue(0.))
+            Value::Percentage(PercentageValue(0.))
         );
     }
 
@@ -763,7 +763,7 @@ mod tests {
     /// the graph's, refused rather than passed on mislabelled.
     #[test]
     fn a_result_of_another_kind_is_refused() {
-        let unconverted = op(DataType::NORMALIZED, None);
+        let unconverted = op(DataType::PERCENTAGE, None);
         assert!(
             unconverted
                 .converted(&Value::Number(NumberValue(0.5)))
@@ -779,12 +779,12 @@ mod tests {
         assert!(
             verify(
                 DataType::NUMBER,
-                DataType::NORMALIZED,
-                Some(ValueTypeStep::AsFraction)
+                DataType::PERCENTAGE,
+                Some(ValueTypeStep::AsPercentage)
             )
             .is_ok()
         );
-        assert!(verify(DataType::NUMBER, DataType::NORMALIZED, None).is_err());
+        assert!(verify(DataType::NUMBER, DataType::PERCENTAGE, None).is_err());
         let rounding = Some(ValueTypeStep::Reading(WireReading::NumberToInteger(
             Rounding::Floor,
         )));
@@ -826,35 +826,35 @@ mod tests {
         );
     }
 
-    /// A fraction of a range remaps its own range onto the wire's: [0, 1] for a Normalized,
-    /// [-1, 1] for a SignedNormalized.
+    /// A percentage of a range remaps its own range onto the wire's: [0, 1] for a Percentage,
+    /// [-1, 1] for a SignedPercentage.
     #[test]
-    fn a_fraction_remaps_onto_its_wire_s_range() {
+    fn a_percentage_remaps_onto_its_wire_s_range() {
         let remap = reading_op(
             DataType::NUMBER,
-            WireReading::FractionToNumber(FractionToNumber::Remap(ValueRange::new(2., 5.))),
+            WireReading::PercentageToNumber(PercentageToNumber::Remap(ValueRange::new(2., 5.))),
         );
         assert_eq!(
             remap
-                .converted(&Value::Normalized(NormalizedValue(0.)))
+                .converted(&Value::Percentage(PercentageValue(0.)))
                 .unwrap(),
             Value::Number(NumberValue(2.))
         );
         assert_eq!(
             remap
-                .converted(&Value::Normalized(NormalizedValue(1.)))
+                .converted(&Value::Percentage(PercentageValue(1.)))
                 .unwrap(),
             Value::Number(NumberValue(5.))
         );
         assert_eq!(
             remap
-                .converted(&Value::SignedNormalized(SignedNormalizedValue(-1.)))
+                .converted(&Value::SignedPercentage(SignedPercentageValue(-1.)))
                 .unwrap(),
             Value::Number(NumberValue(2.))
         );
         assert_eq!(
             remap
-                .converted(&Value::SignedNormalized(SignedNormalizedValue(0.)))
+                .converted(&Value::SignedPercentage(SignedPercentageValue(0.)))
                 .unwrap(),
             Value::Number(NumberValue(3.5))
         );
@@ -959,7 +959,7 @@ mod tests {
     #[test]
     fn a_colour_with_alpha_is_composited_read_and_clamped() {
         let mut luminance = reading_op(
-            DataType::NORMALIZED,
+            DataType::PERCENTAGE,
             WireReading::ColorToNumber(ColorToNumber::Luminance),
         );
         luminance.conversion.alpha = Some(AlphaRemoval::CompositeOver(Backdrop::BLACK));
@@ -970,13 +970,13 @@ mod tests {
         let transparent_white = Value::Color(ColorValue::new(5., 5., 5., 0.));
         assert_eq!(
             luminance.converted(&transparent_white).unwrap(),
-            Value::Normalized(NormalizedValue(0.)),
+            Value::Percentage(PercentageValue(0.)),
             "over black"
         );
         let opaque_bright = Value::Color(ColorValue::new(5., 5., 5., 1.));
         assert_eq!(
             luminance.converted(&opaque_bright).unwrap(),
-            Value::Normalized(NormalizedValue(1.)),
+            Value::Percentage(PercentageValue(1.)),
             "clamped"
         );
     }

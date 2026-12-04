@@ -1,5 +1,5 @@
 use crate::{
-    BoolWidth, Encoding, FloatWidth, Form, IntWidth, LeafType, NormalizedWidth, SimulationRole,
+    BoolWidth, Encoding, FloatWidth, Form, IntWidth, LeafType, PercentageWidth, SimulationRole,
     SlotId, SlotType, TimeEncoding, ValueType, parse_one_of,
 };
 use serde::{Deserialize, Serialize};
@@ -270,10 +270,10 @@ impl Role {
                 .is_some_and(|expected| single(*expected.value_type())),
             Role::Seed => single(ValueType::Integer),
             Role::RequestExit | Role::Finished => single(ValueType::Event),
-            Role::Intensity => single(ValueType::Normalized),
+            Role::Intensity => single(ValueType::Percentage),
             Role::Mask => {
                 leaf.is_image()
-                    && *leaf.value_type() == ValueType::Normalized
+                    && *leaf.value_type() == ValueType::Percentage
                     && leaf.wrappers().optional
             }
             Role::SurfaceNormal => *leaf.value_type() == ValueType::Direction3D,
@@ -329,7 +329,7 @@ impl InheritedRole {
             InheritedRole::Clock(role) => role.value_type(),
             InheritedRole::CurrentDate => ValueType::Date,
             InheritedRole::RenderSize { .. } => ValueType::ImageSize,
-            InheritedRole::TickProgress => ValueType::Normalized,
+            InheritedRole::TickProgress => ValueType::Percentage,
             InheritedRole::OutputEncoding => ValueType::ImageEncoding,
             InheritedRole::Placement => ValueType::Integer,
         })
@@ -341,7 +341,7 @@ impl InheritedRole {
             InheritedRole::Clock(role) => role.driver_encoding(),
             InheritedRole::CurrentDate => Encoding::Date,
             InheritedRole::RenderSize { .. } => Encoding::ImageSize(IntWidth::I64),
-            InheritedRole::TickProgress => Encoding::Normalized(NormalizedWidth::F64),
+            InheritedRole::TickProgress => Encoding::Percentage(PercentageWidth::F64),
             InheritedRole::OutputEncoding => Encoding::ImageEncoding,
             InheritedRole::Placement => Encoding::Integer(IntWidth::I64),
         }
@@ -750,7 +750,7 @@ mod tests {
         assert!(!Role::Inherited(InheritedRole::Clock(ClockRole::FrameDelta)).accepts(&time));
         let text = SlotType::single(ValueType::Text);
         assert!(Role::Archetype(ArchetypePart::TransitionFrom).accepts(&text));
-        let mask = SlotType::image(ValueType::Normalized);
+        let mask = SlotType::image(ValueType::Percentage);
         assert!(
             !Role::Mask.accepts(&mask),
             "a mask must be optional: absent means everywhere"

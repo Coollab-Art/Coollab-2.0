@@ -30,7 +30,7 @@ pub enum FilePixels {
     /// table.
     // TODO(Slots) a Bundle of named members once its packing is designed
     // (`255-Bundles Erased at Codegen.md`): the metallic-roughness map is
-    // `{roughness, metalness}`, each an `Image<Normalized>`.
+    // `{roughness, metalness}`, each an `Image<Percentage>`.
     Vector4,
 }
 
@@ -38,11 +38,11 @@ impl FilePixels {
     /// The encoding of these pixels in a file of `depth`.
     pub fn encoding(self, depth: FileDepth) -> Encoding {
         let normalized_width = match depth {
-            FileDepth::Bits8 => NormalizedWidth::U8,
+            FileDepth::Bits8 => PercentageWidth::U8,
             // TODO(Image) U16 where the device has `TEXTURE_FORMAT_16BIT_NORM`:
             // F16 keeps 11 bits near 1, and works everywhere, the browser included.
-            FileDepth::Bits16 => NormalizedWidth::F16,
-            FileDepth::Float => NormalizedWidth::F32,
+            FileDepth::Bits16 => PercentageWidth::F16,
+            FileDepth::Float => PercentageWidth::F32,
         };
         let float_width = match depth {
             FileDepth::Bits8 | FileDepth::Bits16 => FloatWidth::F16,
@@ -70,7 +70,7 @@ impl FilePixels {
                 storage: DirectionStorage::Mapped(normalized_width),
                 space,
             },
-            FilePixels::Normalized => Encoding::Normalized(normalized_width),
+            FilePixels::Normalized => Encoding::Percentage(normalized_width),
             FilePixels::Vector4 => Encoding::Vector4(float_width),
         }
     }

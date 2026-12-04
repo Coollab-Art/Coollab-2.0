@@ -10,8 +10,8 @@ use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
 use slots::prelude::NumberValue;
 use slots::{
-    Affine, AlphaEncoding, ColorToNumber, Domain, DomainFit, Encoding, Form, FractionToNumber,
-    InputKind, LeafType, Parameter, Parameters, ResolvedConversion, ResolvedDomainFit,
+    Affine, AlphaEncoding, ColorToNumber, Domain, DomainFit, Encoding, Form, InputKind, LeafType,
+    Parameter, Parameters, PercentageToNumber, ResolvedConversion, ResolvedDomainFit,
     ResolvedValueConversion, Rounding, SlotId, TruthThreshold, ValueRange, ValueType,
     ValueTypeStep, WireReading,
 };
@@ -247,7 +247,7 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
     let clamp =
         ResolvedDomainFit::new(DomainFit::Clamp, &Domain::NON_NEGATIVE, ValueType::Length).unwrap();
     let wrap =
-        ResolvedDomainFit::new(DomainFit::Wrap, &Domain::UNIT, ValueType::Normalized).unwrap();
+        ResolvedDomainFit::new(DomainFit::Wrap, &Domain::UNIT, ValueType::Percentage).unwrap();
     let remap = ResolvedDomainFit::Remap(Affine::new(-0.5, 1.));
     let conversions = [
         (
@@ -258,14 +258,14 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
         ),
         (
             ValueType::Number,
-            ValueType::Normalized,
-            ValueTypeStep::AsFraction,
+            ValueType::Percentage,
+            ValueTypeStep::AsPercentage,
             Some(wrap),
         ),
         (
             ValueType::Number,
-            ValueType::Normalized,
-            ValueTypeStep::AsFraction,
+            ValueType::Percentage,
+            ValueTypeStep::AsPercentage,
             Some(remap),
         ),
         (
@@ -281,9 +281,9 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
             None,
         ),
         (
-            ValueType::Normalized,
+            ValueType::Percentage,
             ValueType::Number,
-            ValueTypeStep::Reading(WireReading::FractionToNumber(FractionToNumber::Remap(
+            ValueTypeStep::Reading(WireReading::PercentageToNumber(PercentageToNumber::Remap(
                 ValueRange::new(-2., 2.),
             ))),
             None,

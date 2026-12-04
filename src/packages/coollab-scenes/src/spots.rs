@@ -125,8 +125,8 @@ impl MainTab {
             | ValueType::Number
             | ValueType::Integer
             | ValueType::Index
-            | ValueType::Normalized
-            | ValueType::SignedNormalized
+            | ValueType::Percentage
+            | ValueType::SignedPercentage
             | ValueType::Angle
             | ValueType::Length
             | ValueType::SignedDistance

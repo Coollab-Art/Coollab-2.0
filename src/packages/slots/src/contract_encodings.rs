@@ -1,6 +1,6 @@
 use crate::{
     AlphaEncoding, AlphaRemoval, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
-    NormalizedWidth, RadianceToColor, RadianceUnit, SlotId, ValueType,
+    PercentageWidth, RadianceToColor, RadianceUnit, SlotId, ValueType,
 };
 use serde::{Deserialize, Serialize};
 
@@ -42,7 +42,7 @@ pub struct ColorAccepts {
 pub struct ColorParts {
     pub spaces: Part<ColorSpace>,
     pub alphas: Part<AlphaEncoding>,
-    pub widths: Part<NormalizedWidth>,
+    pub widths: Part<PercentageWidth>,
     /// Which `Color`s its float widths hold.
     pub range: AcceptedRange,
 }
@@ -74,9 +74,9 @@ impl ColorAccepts {
                 alphas: Part::List(alphas),
                 widths: Part::List(vec![
                     Encoding::WORKING_COLOR_STORAGE.width(),
-                    NormalizedWidth::F32,
-                    NormalizedWidth::U16,
-                    NormalizedWidth::U8,
+                    PercentageWidth::F32,
+                    PercentageWidth::U16,
+                    PercentageWidth::U8,
                 ]),
                 range: AcceptedRange::Overshoot,
             }),
@@ -420,7 +420,7 @@ mod tests {
     fn color_accepts(
         spaces: Vec<ColorSpace>,
         alphas: Vec<AlphaEncoding>,
-        widths: Vec<NormalizedWidth>,
+        widths: Vec<PercentageWidth>,
         range: AcceptedRange,
     ) -> Accepts {
         Accepts::Color(ColorAccepts {
@@ -451,7 +451,7 @@ mod tests {
         let accepts = color_accepts(
             vec![ColorSpace::LinearSrgb, ColorSpace::Srgb],
             vec![AlphaEncoding::Premultiplied],
-            vec![NormalizedWidth::U8, NormalizedWidth::F16],
+            vec![PercentageWidth::U8, PercentageWidth::F16],
             AcceptedRange::Overshoot,
         );
         let linear_f16 = color(
@@ -478,7 +478,7 @@ mod tests {
         let isf_image = color_accepts(
             vec![ColorSpace::Srgb],
             vec![AlphaEncoding::Straight],
-            vec![NormalizedWidth::U8, NormalizedWidth::F16],
+            vec![PercentageWidth::U8, PercentageWidth::F16],
             AcceptedRange::Overshoot,
         );
         let srgb = |storage| color(ColorSpace::Srgb, AlphaEncoding::Straight, storage);
@@ -514,7 +514,7 @@ mod tests {
             let Accepts::Color(colors) = color_accepts(
                 vec![ColorSpace::LinearSrgb],
                 vec![AlphaEncoding::Premultiplied],
-                vec![NormalizedWidth::F16],
+                vec![PercentageWidth::F16],
                 range,
             ) else {
                 unreachable!()
@@ -567,7 +567,7 @@ mod tests {
         let Accepts::Color(srgb) = color_accepts(
             vec![ColorSpace::Srgb],
             vec![AlphaEncoding::Straight],
-            vec![NormalizedWidth::U8, NormalizedWidth::F16],
+            vec![PercentageWidth::U8, PercentageWidth::F16],
             AcceptedRange::Overshoot,
         ) else {
             unreachable!()
@@ -605,20 +605,20 @@ mod tests {
             )
         };
         let sink = srgb(
-            vec![NormalizedWidth::F16],
+            vec![PercentageWidth::F16],
             AcceptedRange::InRange(ClampReason::Display),
         );
         assert_eq!(
             sink.clamp_reason(&ValueType::Color),
             Some(ClampReason::Display)
         );
-        let eight_bits = srgb(vec![NormalizedWidth::U8], AcceptedRange::Overshoot);
+        let eight_bits = srgb(vec![PercentageWidth::U8], AcceptedRange::Overshoot);
         assert_eq!(
             eight_bits.clamp_reason(&ValueType::Color),
             Some(ClampReason::Storage)
         );
         let floats = srgb(
-            vec![NormalizedWidth::U8, NormalizedWidth::F16],
+            vec![PercentageWidth::U8, PercentageWidth::F16],
             AcceptedRange::Overshoot,
         );
         assert_eq!(floats.clamp_reason(&ValueType::Color), None);
@@ -652,7 +652,7 @@ mod tests {
             color: Some(ColorParts {
                 spaces: Part::NamedBy(SlotId::new("space").unwrap()),
                 alphas: Part::List(vec![AlphaEncoding::Straight]),
-                widths: Part::List(vec![NormalizedWidth::F32]),
+                widths: Part::List(vec![PercentageWidth::F32]),
                 range: AcceptedRange::Overshoot,
             }),
             radiance: None,

@@ -121,14 +121,14 @@ impl Domain {
     /// one. A ValueType restricts its domain only where a value outside it would crash (an
     /// `Index`) or be useless (clamped anyway, with no way to do otherwise); anything else gets
     /// a soft range instead (`SoftRange::of_value_type`): a `Length` may be negative, a
-    /// `Normalized` above 1 (120% of its range).
+    /// `Percentage` above 1 (120% of its range).
     pub fn of_value_type(value_type: &ValueType) -> Option<Self> {
         match value_type {
             ValueType::Index => Some(Self::NON_NEGATIVE),
             ValueType::Number
             | ValueType::Integer
-            | ValueType::Normalized
-            | ValueType::SignedNormalized
+            | ValueType::Percentage
+            | ValueType::SignedPercentage
             | ValueType::Length
             | ValueType::Angle
             | ValueType::SignedDistance
@@ -358,14 +358,14 @@ mod tests {
         assert_eq!(Domain::of_value_type(&ValueType::Text), None);
     }
 
-    /// A fraction of a range is unbounded: 1.2 is 120% of its range, which its control shows.
+    /// A percentage of a range is unbounded: 1.2 is 120% of its range, which its control shows.
     #[test]
-    fn a_fraction_is_unbounded_its_range_shown() {
-        for fraction in [ValueType::Normalized, ValueType::SignedNormalized] {
-            let domain = Domain::of_value_type(&fraction);
+    fn a_percentage_is_unbounded_its_range_shown() {
+        for percentage in [ValueType::Percentage, ValueType::SignedPercentage] {
+            let domain = Domain::of_value_type(&percentage);
             assert_eq!(domain, Some(Domain::UNBOUNDED));
-            let shown = EditingSpec::default().display_range(domain.as_ref(), fraction);
-            assert_eq!(shown.both_ends(), fraction.fraction_range());
+            let shown = EditingSpec::default().display_range(domain.as_ref(), percentage);
+            assert_eq!(shown.both_ends(), percentage.percentage_range());
         }
     }
 }

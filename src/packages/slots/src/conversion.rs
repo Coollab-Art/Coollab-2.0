@@ -19,8 +19,8 @@ pub struct Conversion {
     /// the input it goes into removes it (`Offer::alpha_removal`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<AlphaRemoval>,
-    /// Present when what arrives can leave the target's domain, or the range of the fraction
-    /// it takes ([`FitInto`]).
+    /// Present when what arrives can leave the target's domain, or the range of the
+    /// percentage it takes ([`FitInto`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub domain_fit: Option<DomainFit>,
 }
@@ -31,9 +31,9 @@ pub struct Conversion {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum WireReading {
     NumberToInteger(Rounding),
-    /// A fraction of a range (`Normalized`, `SignedNormalized`) read as a `Number`: remapped
+    /// A percentage of a range (`Percentage`, `SignedPercentage`) read as a `Number`: remapped
     /// onto the range the input shows by default, where it has both ends (`PlugTo::shown_range`).
-    FractionToNumber(FractionToNumber),
+    PercentageToNumber(PercentageToNumber),
     /// `Radiance` shown as a `Color`: a creative choice, as the reader
     /// declares (`Accepts::radiance_to_color`), tonemapped by default. Into
     /// an image, the encoding conversion applies it, as an alpha step.
@@ -47,7 +47,7 @@ pub enum WireReading {
     /// Each axis rounded, then at least 1.
     Size2DToImageSize(Rounding),
     /// 1 for true, 0 for false ([`bool_as_number`]), into a kind of number
-    /// a Bool is no subtype of (`Integer`, `Normalized`): into a `Number`,
+    /// a Bool is no subtype of (`Integer`, `Percentage`): into a `Number`,
     /// it is a subtype.
     BoolToNumber,
     /// True above the threshold ([`number_as_bool`]).
@@ -64,10 +64,10 @@ pub enum ValueTypeStep {
     /// in a `vec4`, an enum in an `int`): inserted by the compiler alone for
     /// a uniform field, never offered on a wire.
     ShaderStorage,
-    /// A number, or the other fraction, read as a fraction of a range (`Normalized`,
-    /// `SignedNormalized`): the same value, which a fit may bring into the fraction's range
-    /// ([`FitInto::FractionRange`]).
-    AsFraction,
+    /// A number, or the other percentage, read as a percentage of a range (`Percentage`,
+    /// `SignedPercentage`): the same value, which a fit may bring into the percentage's range
+    /// ([`FitInto::PercentageRange`]).
+    AsPercentage,
     /// A bare number read as a `Length`, the same value, taken in the provisional scene units
     /// (`LengthUnit::SceneUnits`): a length of 1 is half the image's height. Only a number into a
     /// length, never back, which would forget its unit. See `315-Lifting and the Domain Rule.md`.
@@ -111,11 +111,11 @@ pub enum Rounding {
 #[derive(
     Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
 )]
-pub enum FractionToNumber {
+pub enum PercentageToNumber {
     /// 0.7 stays 0.7: the default into an input showing no range with both ends.
     #[default]
     AsIs,
-    /// The fraction's range ([`ValueType::fraction_range`]) mapped onto a range the wire owns,
+    /// The percentage's range ([`ValueType::percentage_range`]) mapped onto a range the wire owns,
     /// the one the input shows until edited on the wire.
     Remap(ValueRange),
 }
@@ -208,10 +208,10 @@ pub enum FrequencyUnit {
     Bpm,
 }
 
-/// How a value is brought into the target's domain, or the range of the fraction it takes.
+/// How a value is brought into the target's domain, or the range of the percentage it takes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum DomainFit {
-    /// Left out of it, as it is: only out of a fraction's range ([`FitInto::FractionRange`]),
+    /// Left out of it, as it is: only out of a percentage's range ([`FitInto::PercentageRange`]),
     /// never a domain.
     AsIs,
     Clamp,
@@ -228,10 +228,10 @@ pub enum FitInto {
     /// The input's domain, declared or its ValueType's, which no value leaves: a wrap round a
     /// cycle by default, a clamp otherwise ([`DomainFit::default_for`]).
     Domain(Domain),
-    /// The range of the fraction the input takes ([`ValueType::fraction_range`]), which a
+    /// The range of the percentage the input takes ([`ValueType::percentage_range`]), which a
     /// value may stay out of: as is by default, or remapped from `from`, the range of the
-    /// other fraction it comes from, by default when it does.
-    FractionRange {
+    /// other percentage it comes from, by default when it does.
+    PercentageRange {
         range: ValueRange,
         from: Option<ValueRange>,
     },
@@ -289,13 +289,13 @@ pub enum ResolvedDomainFit {
 /// default: `plug`'s answer for an allowed plug.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Offer {
-    /// At its default: a subtype's, a number read as a fraction, or a reading the wire may
+    /// At its default: a subtype's, a number read as a percentage, or a reading the wire may
     /// choose another of.
     value_type_step: Option<ValueTypeStep>,
     /// How the input removes alpha, where a colour with alpha goes into
     /// one without: the wire may remove it another way.
     alpha_removal: Option<AlphaRemoval>,
-    /// The target's domain or the range of its fraction, where what arrives can leave it.
+    /// The target's domain or the range of its percentage, where what arrives can leave it.
     fit_into: Option<FitInto>,
     /// What the wire converts into: the target's ValueType, as a single value or an image;
     /// `None` for a Bundle, which converts nothing.
@@ -381,7 +381,7 @@ impl Offer {
                 Some(
                     ValueTypeStep::Subtype
                     | ValueTypeStep::ShaderStorage
-                    | ValueTypeStep::AsFraction
+                    | ValueTypeStep::AsPercentage
                     | ValueTypeStep::NumberAsLength
                     | ValueTypeStep::EnumPosition(_)
                     | ValueTypeStep::Drawn,
@@ -483,7 +483,7 @@ impl Offer {
     /// Whether `choice` converts nothing the compiler does not insert by itself: a subtype's
     /// ([`ValueTypeStep::implicit_between`]), a shape's drawing, and into an image the input's own
     /// alpha removal and its own way of showing `Radiance` as a `Color` (the default reading),
-    /// which its encoding conversion applies. Never a number read as a length or a fraction, a
+    /// which its encoding conversion applies. Never a number read as a length or a percentage, a
     /// step of its own.
     pub fn is_implicit(&self, choice: &Conversion) -> bool {
         let into_image = matches!(self.target, Some((_, ConvertedInto::Image)));
@@ -553,7 +553,7 @@ impl ValueTypeStep {
 
     /// The step from a value of `from` to one of another ValueType, `to`, a
     /// reading at its default; `None` when no step makes sense. A ValueType
-    /// reaching an entry through a subtype (`Integer` into `Normalized`,
+    /// reaching an entry through a subtype (`Integer` into `Percentage`,
     /// through `Number`) takes that entry. Never `ShaderStorage`, which only
     /// the runtime knows. `Drawn` whatever the forms, which only a function of a position
     /// may take (`plug`).
@@ -568,31 +568,31 @@ impl ValueTypeStep {
         }
         let reaches = |value_type: ValueType| from.is_subtype_of(&value_type);
         let reading = match to {
-            ValueType::Integer | ValueType::Normalized | ValueType::SignedNormalized
+            ValueType::Integer | ValueType::Percentage | ValueType::SignedPercentage
                 if reaches(ValueType::Bool) =>
             {
                 WireReading::BoolToNumber
             }
-            ValueType::Bool if reaches(ValueType::SignedNormalized) => {
+            ValueType::Bool if reaches(ValueType::SignedPercentage) => {
                 WireReading::NumberToBool(TruthThreshold::SIGNED)
             }
-            ValueType::Bool if reaches(ValueType::Number) || reaches(ValueType::Normalized) => {
+            ValueType::Bool if reaches(ValueType::Number) || reaches(ValueType::Percentage) => {
                 WireReading::NumberToBool(TruthThreshold::DEFAULT)
             }
             ValueType::Number
-                if reaches(ValueType::Normalized) || reaches(ValueType::SignedNormalized) =>
+                if reaches(ValueType::Percentage) || reaches(ValueType::SignedPercentage) =>
             {
-                WireReading::FractionToNumber(FractionToNumber::default())
+                WireReading::PercentageToNumber(PercentageToNumber::default())
             }
-            ValueType::Number | ValueType::Normalized
+            ValueType::Number | ValueType::Percentage
                 if reaches(ValueType::Radiance) && !reaches(ValueType::Number) =>
             {
                 WireReading::ColorToNumber(ColorToNumber::default())
             }
-            ValueType::Normalized | ValueType::SignedNormalized
-                if reaches(ValueType::Number) || from.fraction_range().is_some() =>
+            ValueType::Percentage | ValueType::SignedPercentage
+                if reaches(ValueType::Number) || from.percentage_range().is_some() =>
             {
-                return Some(ValueTypeStep::AsFraction);
+                return Some(ValueTypeStep::AsPercentage);
             }
             ValueType::Integer if reaches(ValueType::Number) => {
                 WireReading::NumberToInteger(Rounding::default())
@@ -660,21 +660,21 @@ impl FitInto {
     pub fn default_fit(&self) -> DomainFit {
         match self {
             FitInto::Domain(domain) => DomainFit::default_for(domain),
-            FitInto::FractionRange {
+            FitInto::PercentageRange {
                 from: Some(from), ..
             } => DomainFit::Remap(*from),
-            FitInto::FractionRange { from: None, .. } => DomainFit::AsIs,
+            FitInto::PercentageRange { from: None, .. } => DomainFit::AsIs,
         }
     }
 
     /// Whether `fit` can fit into it: a wrap and a remap need both ends, and only a value out
-    /// of a fraction's range may stay as it is.
+    /// of a percentage's range may stay as it is.
     pub fn admits(&self, fit: &DomainFit) -> bool {
         match (self, fit) {
             (FitInto::Domain(_), DomainFit::AsIs) => false,
             (FitInto::Domain(_), DomainFit::Clamp) => true,
             (FitInto::Domain(domain), DomainFit::Wrap | DomainFit::Remap(_)) => domain.is_bounded(),
-            (FitInto::FractionRange { .. }, _) => true,
+            (FitInto::PercentageRange { .. }, _) => true,
         }
     }
 
@@ -695,7 +695,7 @@ impl FitInto {
     pub fn range(&self) -> Option<ValueRange> {
         match self {
             FitInto::Domain(domain) => domain.range(),
-            FitInto::FractionRange { range, .. } => Some(*range),
+            FitInto::PercentageRange { range, .. } => Some(*range),
         }
     }
 
@@ -703,7 +703,7 @@ impl FitInto {
     fn domain(&self) -> Result<Domain> {
         match self {
             FitInto::Domain(domain) => Ok(*domain),
-            FitInto::FractionRange { range, .. } => Domain::inclusive(range.min.0, range.max.0),
+            FitInto::PercentageRange { range, .. } => Domain::inclusive(range.min.0, range.max.0),
         }
     }
 }
@@ -822,17 +822,17 @@ impl Affine {
     }
 }
 
-impl FractionToNumber {
-    /// What it maps a fraction of `from` by: `None` as is. Errs on a remap from a ValueType that
-    /// is no fraction of a range.
+impl PercentageToNumber {
+    /// What it maps a percentage of `from` by: `None` as is. Errs on a remap from a ValueType that
+    /// is no percentage of a range.
     pub fn remap_from(self, from: ValueType) -> Result<Option<Affine>> {
         match self {
-            FractionToNumber::AsIs => Ok(None),
-            FractionToNumber::Remap(onto) => {
-                let fraction_range = from.fraction_range().with_internal_context(|| {
-                    format!("remapping a {from:?}, which is no fraction of a range")
+            PercentageToNumber::AsIs => Ok(None),
+            PercentageToNumber::Remap(onto) => {
+                let percentage_range = from.percentage_range().with_internal_context(|| {
+                    format!("remapping a {from:?}, which is no percentage of a range")
                 })?;
-                Ok(Some(fraction_range.onto(onto.min.0, onto.max.0)))
+                Ok(Some(percentage_range.onto(onto.min.0, onto.max.0)))
             }
         }
     }
@@ -854,7 +854,7 @@ impl WireReading {
         match self {
             WireReading::BoolToNumber => false,
             WireReading::NumberToInteger(_)
-            | WireReading::FractionToNumber(_)
+            | WireReading::PercentageToNumber(_)
             | WireReading::RadianceToColor(_)
             | WireReading::ColorToNumber(_)
             | WireReading::DurationToNumber(_)
@@ -975,7 +975,7 @@ mod tests {
         };
         assert_eq!(offer.applied(Some(&floor)), Applied::Chosen(floor));
         let remap = Conversion {
-            wire_reading: Some(WireReading::FractionToNumber(FractionToNumber::AsIs)),
+            wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::AsIs)),
             ..Conversion::default()
         };
         assert!(offer.applied(Some(&remap)).fell_back());
@@ -1143,9 +1143,9 @@ mod tests {
             None
         );
         assert_eq!(
-            ValueTypeStep::between(&ValueType::Normalized, &ValueType::Length),
+            ValueTypeStep::between(&ValueType::Percentage, &ValueType::Length),
             None,
-            "a Normalized reaches a Number only through a reading"
+            "a Percentage reaches a Number only through a reading"
         );
         assert_eq!(
             ValueTypeStep::between(&ValueType::Vector2, &ValueType::Position2D),

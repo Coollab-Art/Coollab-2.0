@@ -8,7 +8,7 @@ use runtime::gpu::shader_type::ShaderType;
 use slots::ValueTypeFamily;
 use slots::{
     AlphaEncoding, DeclaredEncoding, ElementRole, Encoding, FloatWidth, Form, IntWidth, LeafType,
-    Member, NormalizedWidth, Table, TimeEncoding, ValueType,
+    Member, PercentageWidth, Table, TimeEncoding, ValueType,
 };
 use utils::{Result, unsupported_error, user_error};
 
@@ -82,7 +82,7 @@ pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
         }
         ElementRole::Rotation => ValueTypeFamily::Rotation.shader_encoding(dimension),
         ElementRole::Color => STORED_COLOR,
-        ElementRole::Opacity => Encoding::Normalized(NormalizedWidth::F32),
+        ElementRole::Opacity => Encoding::Percentage(PercentageWidth::F32),
         ElementRole::Age | ElementRole::Lifetime => {
             Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32))
         }

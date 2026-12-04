@@ -115,13 +115,15 @@ The WGSL type of each ValueType (for inputs and outputs alike):
 
 | ValueType                                                                  | WGSL                       |
 | -------------------------------------------------------------------------- | -------------------------- |
-| `Number`, `Length`, `SignedDistance`, `Normalized`, `Angle`, `Rotation2D`  | `f32`                      |
+| `Number`, `Length`, `SignedDistance`, `Percentage`, `Angle`, `Rotation2D`  | `f32`                      |
 | `Integer`                                                                  | `i32`                      |
 | `Bool`                                                                     | `u32`                      |
 | `Position2D`, `Displacement2D`, `Direction2D`, `Size2D`, `Vector2`         | `vec2f`                    |
 | `Position3D`, `Displacement3D`, `Direction3D`, `Vector3`                   | `vec3f`                    |
 | `Color` with alpha, `Vector4`, `Rotation3D` (a unit quaternion)            | `vec4f`                    |
 | `Color` without alpha (opaque)                                             | `vec4f`, its alpha ignored |
+
+A `Percentage` (or `SignedPercentage`) is a percentage of a range: your code reads it, and your `default` is written, as a fraction - `0.9` for the 90% the node shows. It is not bounded: 1.2 (120%) reaches your code as it is, so clamp it there if a value past the range would break it.
 
 ## 2D and 3D: one Brick for both
 
@@ -307,7 +309,7 @@ fn main() -> f32 {
     inputs: [
         {id: "over", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.over"},
         {id: "under", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.under"},
-        {id: "opacity", type: "Normalized", default: 1},
+        {id: "opacity", type: "Percentage", default: 1},
     ],
     outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.output"}],
     categories: ["Blend"],

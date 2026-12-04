@@ -119,8 +119,8 @@ mod tests {
     use super::*;
     use slots::{
         AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
-        FloatWidth, InputSlot, InputSlotContract, LeafType, NormalizedWidth, OutputSlot,
-        OutputSlotContract, Part, RadianceParts, RadianceToColor, SlotId, ValueType,
+        FloatWidth, InputSlot, InputSlotContract, LeafType, OutputSlot, OutputSlotContract, Part,
+        PercentageWidth, RadianceParts, RadianceToColor, SlotId, ValueType,
     };
 
     #[test]
@@ -150,9 +150,9 @@ mod tests {
                     spaces: Part::List(vec![ColorSpace::Srgb]),
                     alphas: Part::List(vec![AlphaEncoding::Straight]),
                     widths: Part::List(vec![
-                        NormalizedWidth::U8,
-                        NormalizedWidth::F16,
-                        NormalizedWidth::F32,
+                        PercentageWidth::U8,
+                        PercentageWidth::F16,
+                        PercentageWidth::F32,
                     ]),
                     range: AcceptedRange::Overshoot,
                 }),

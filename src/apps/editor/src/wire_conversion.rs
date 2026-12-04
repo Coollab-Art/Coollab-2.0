@@ -3,8 +3,8 @@
 //! the Inspector's dropdowns show too.
 
 use slots::{
-    AlphaRemoval, Backdrop, ColorToNumber, Conversion, DomainFit, FitInto, FractionToNumber,
-    FrequencyUnit, Offer, RadianceToColor, Rounding, TimeUnit, TruthThreshold, ValueRange,
+    AlphaRemoval, Backdrop, ColorToNumber, Conversion, DomainFit, FitInto, FrequencyUnit, Offer,
+    PercentageToNumber, RadianceToColor, Rounding, TimeUnit, TruthThreshold, ValueRange,
     WireReading,
 };
 
@@ -40,10 +40,18 @@ fn short_label(conversion: &Conversion, fit_into: Option<&FitInto>) -> Option<St
     }
     if let Some(fit) = conversion.domain_fit {
         parts.push(match fit {
-            DomainFit::Remap(range) => match fit_into.and_then(FitInto::range) {
-                Some(onto) => format!("{} -> {}", range_label(range), range_label(onto)),
-                None => format!("{} remapped", range_label(range)),
-            },
+            DomainFit::Remap(range) => {
+                let from_percentage = fit_into.is_some_and(remaps_a_percentage);
+                let shown = range_label(range, from_percentage);
+                match fit_into.and_then(FitInto::range) {
+                    Some(onto) => {
+                        let into_percentage =
+                            matches!(fit_into, Some(FitInto::PercentageRange { .. }));
+                        format!("{shown} -> {}", range_label(onto, into_percentage))
+                    }
+                    None => format!("{shown} remapped"),
+                }
+            }
             DomainFit::AsIs | DomainFit::Clamp | DomainFit::Wrap => fit.label().to_owned(),
         });
     }
@@ -55,10 +63,10 @@ fn reading_label(reading: &WireReading) -> String {
         WireReading::NumberToInteger(rounding) | WireReading::Size2DToImageSize(rounding) => {
             rounding.label().to_owned()
         }
-        WireReading::FractionToNumber(FractionToNumber::Remap(range)) => {
-            format!("onto {}", range_label(*range))
+        WireReading::PercentageToNumber(PercentageToNumber::Remap(range)) => {
+            format!("onto {}", range_label(*range, false))
         }
-        WireReading::FractionToNumber(reading) => reading.label().to_owned(),
+        WireReading::PercentageToNumber(reading) => reading.label().to_owned(),
         WireReading::RadianceToColor(reading) => reading.label().to_owned(),
         WireReading::ColorToNumber(reading) => reading.label().to_owned(),
         WireReading::DurationToNumber(TimeUnit::Beats(tempo))
@@ -74,8 +82,21 @@ fn reading_label(reading: &WireReading) -> String {
     }
 }
 
-fn range_label(range: ValueRange) -> String {
-    format!("{} to {}", range.min.0, range.max.0)
+/// Whether a remap into `fit_into` maps a range of percentages, from the other percentage.
+pub fn remaps_a_percentage(fit_into: &FitInto) -> bool {
+    matches!(fit_into, FitInto::PercentageRange { from: Some(_), .. })
+}
+
+/// `range`'s ends, `in_percent` for a range of percentages (0.9 as 90%).
+fn range_label(range: ValueRange, in_percent: bool) -> String {
+    let end = |end: f64| match in_percent {
+        true => format!(
+            "{}%",
+            egui::emath::format_with_decimals_in_range(end * 100.0, 0..=4)
+        ),
+        false => end.to_string(),
+    };
+    format!("{} to {}", end(range.min.0), end(range.max.0))
 }
 
 impl ChoiceLabel for Rounding {
@@ -88,11 +109,11 @@ impl ChoiceLabel for Rounding {
     }
 }
 
-impl ChoiceLabel for FractionToNumber {
+impl ChoiceLabel for PercentageToNumber {
     fn label(&self) -> &'static str {
         match self {
-            FractionToNumber::AsIs => "as is",
-            FractionToNumber::Remap(_) => "remapped onto a range",
+            PercentageToNumber::AsIs => "as is",
+            PercentageToNumber::Remap(_) => "remapped onto a range",
         }
     }
 }
@@ -169,7 +190,7 @@ mod tests {
         };
         assert!(short_label(&rounding, None).unwrap().contains("floor"));
         let remap = Conversion {
-            wire_reading: Some(WireReading::FractionToNumber(FractionToNumber::Remap(
+            wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::Remap(
                 ValueRange::new(-2.0, -5.0),
             ))),
             ..Conversion::default()
@@ -181,5 +202,20 @@ mod tests {
             "a negative bound reads apart: {label}"
         );
         assert_eq!(short_label(&Conversion::default(), None), None);
+    }
+
+    /// A remap between percentages reads in percent, 0.9 as 90%.
+    #[test]
+    fn a_remap_between_percentages_reads_in_percent() {
+        let remap = Conversion {
+            domain_fit: Some(DomainFit::Remap(ValueRange::new(-1.0, 0.9))),
+            ..Conversion::default()
+        };
+        let fit_into = FitInto::PercentageRange {
+            range: ValueRange::new(0.0, 1.0),
+            from: Some(ValueRange::new(-1.0, 1.0)),
+        };
+        let label = short_label(&remap, Some(&fit_into)).unwrap();
+        assert!(label.contains("-100%") && label.contains("90%") && label.contains("100%"));
     }
 }

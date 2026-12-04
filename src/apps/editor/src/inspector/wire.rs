@@ -6,12 +6,12 @@ use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button;
 use crate::document::{Document, NodeId, WirePlug};
 use crate::number_widget::{NumberWidget, gesture_ended};
-use crate::wire_conversion::ChoiceLabel;
+use crate::wire_conversion::{ChoiceLabel, remaps_a_percentage};
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
     AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DomainFit, DragSpeed, FitInto,
-    FractionToNumber, FrequencyUnit, RadianceToColor, Rounding, Tempo, TimeUnit, TruthThreshold,
+    FrequencyUnit, PercentageToNumber, RadianceToColor, Rounding, Tempo, TimeUnit, TruthThreshold,
     ValueRange, WireReading,
 };
 use std::mem::discriminant;
@@ -115,22 +115,22 @@ fn reading_editor(
                 &Rounding::iter().collect::<Vec<_>>(),
             );
         }
-        WireReading::FractionToNumber(reading) => {
+        WireReading::PercentageToNumber(reading) => {
             let current_range = match reading {
-                FractionToNumber::Remap(range) => *range,
-                FractionToNumber::AsIs => target_range.unwrap_or(ValueRange::new(0.0, 1.0)),
+                PercentageToNumber::Remap(range) => *range,
+                PercentageToNumber::AsIs => target_range.unwrap_or(ValueRange::new(0.0, 1.0)),
             };
             variant_dropdown(
                 ui,
-                "Fraction",
+                "Percentage",
                 reading,
                 &[
-                    FractionToNumber::AsIs,
-                    FractionToNumber::Remap(current_range),
+                    PercentageToNumber::AsIs,
+                    PercentageToNumber::Remap(current_range),
                 ],
             );
-            if let FractionToNumber::Remap(range) = reading {
-                range_editor(ui, "Onto", range, released);
+            if let PercentageToNumber::Remap(range) = reading {
+                range_editor(ui, "Onto", range, false, released);
                 if let Some(target_range) = target_range {
                     if ui.button("Reset to the input's range").clicked() {
                         *range = target_range;
@@ -266,14 +266,14 @@ fn alpha_editor(
 }
 
 /// `fit`, bringing what the wire carries into `fit_into`: a remap's range starts as the
-/// fraction's it comes from, else as `fit_into`'s.
+/// percentage's it comes from, else as `fit_into`'s.
 fn fit_editor(ui: &mut Ui, fit: &mut DomainFit, fit_into: &FitInto, released: &mut bool) {
     let bounds = fit_into.range();
     let current_range = match (*fit, fit_into) {
         (DomainFit::Remap(range), _) => range,
         (
             _,
-            FitInto::FractionRange {
+            FitInto::PercentageRange {
                 from: Some(from), ..
             },
         ) => *from,
@@ -288,7 +288,7 @@ fn fit_editor(ui: &mut Ui, fit: &mut DomainFit, fit_into: &FitInto, released: &m
         &fit_into.choices(current_range),
     );
     if let DomainFit::Remap(range) = fit {
-        range_editor(ui, "From", range, released);
+        range_editor(ui, "From", range, remaps_a_percentage(fit_into), released);
         if let Some(bounds) = bounds
             && ui.button("Reset to the input's range").clicked()
         {
@@ -297,10 +297,16 @@ fn fit_editor(ui: &mut Ui, fit: &mut DomainFit, fit_into: &FitInto, released: &m
     }
 }
 
-fn range_editor(ui: &mut Ui, label: &str, range: &mut ValueRange, released: &mut bool) {
+fn range_editor(
+    ui: &mut Ui,
+    label: &str,
+    range: &mut ValueRange,
+    in_percent: bool,
+    released: &mut bool,
+) {
     ui.horizontal(|ui| {
         ui.label(label);
-        range_drags(ui, range, released);
+        range_drags(ui, range, in_percent, released);
     });
 }
 

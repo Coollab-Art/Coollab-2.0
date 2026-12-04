@@ -633,7 +633,7 @@ mod tests {
     use crate::signature::tests::{id, image_output, number, signature};
     use crate::{
         AcceptedRange, ArchetypePart, BoolWidth, ClockRole, ColorAccepts, ColorParts, ColorSpace,
-        ColorStorage, ElementRole, FloatWidth, IntWidth, NormalizedWidth, Part, RadianceToColor,
+        ColorStorage, ElementRole, FloatWidth, IntWidth, Part, PercentageWidth, RadianceToColor,
         RadianceUnit,
     };
 
@@ -822,7 +822,7 @@ mod tests {
                     color: Some(ColorParts {
                         spaces: Part::List(vec![ColorSpace::LinearSrgb]),
                         alphas: Part::List(vec![alpha]),
-                        widths: Part::List(vec![NormalizedWidth::F16]),
+                        widths: Part::List(vec![PercentageWidth::F16]),
                         range: AcceptedRange::Overshoot,
                     }),
                     radiance: None,
@@ -1026,17 +1026,17 @@ mod tests {
             leaf.domain = Some(Domain::inclusive(-1.0, 2.0).unwrap());
         });
         assert!(signature(vec![negative]).verify().is_err());
-        let normalized = InputSlotContract::new(
+        let percentage = InputSlotContract::new(
             id("amount"),
-            LeafType::single(ValueType::Normalized),
-            Accepts::List(vec![Encoding::Normalized(NormalizedWidth::F32)]),
+            LeafType::single(ValueType::Percentage),
+            Accepts::List(vec![Encoding::Percentage(PercentageWidth::F32)]),
         );
-        let past_its_range = with_leaf(normalized, |leaf| {
+        let past_its_range = with_leaf(percentage, |leaf| {
             leaf.domain = Some(Domain::inclusive(0.0, 2.0).unwrap());
         });
         assert!(
             signature(vec![past_its_range]).verify().is_ok(),
-            "a fraction of a range may leave it"
+            "a percentage of a range may leave it"
         );
     }
 

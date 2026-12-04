@@ -70,7 +70,7 @@ fn spawn_from_table() -> Result<Box<dyn ErasedHirNode>> {
             (
                 1,
                 "speed_variation",
-                Value::Normalized(NormalizedValue(0.5)),
+                Value::Percentage(PercentageValue(0.5)),
             ),
             (2, "strength", Value::Number(NumberValue(1.0))),
             (
@@ -79,7 +79,7 @@ fn spawn_from_table() -> Result<Box<dyn ErasedHirNode>> {
                 Value::Direction2D(Direction2DValue(glam::DVec2::new(0.0, -1.0))),
             ),
             (3, "lifetime", Value::Number(NumberValue(0.6))),
-            (3, "variation", Value::Normalized(NormalizedValue(0.0))),
+            (3, "variation", Value::Percentage(PercentageValue(0.0))),
         ] {
             system
                 .rule_input(

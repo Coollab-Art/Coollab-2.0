@@ -8,7 +8,7 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyPath, FileDepth, FilePixels};
 use slots::SlotType;
 use slots::prelude::{
-    ColorValue, Direction3DValue, ImageSizeValue, NormalizedValue, RadianceValue, Value,
+    ColorValue, Direction3DValue, ImageSizeValue, PercentageValue, RadianceValue, Value,
     Vector4Value,
 };
 use utils::{ImageSize, Result};
@@ -94,7 +94,7 @@ fn empty_pixel(pixels: FilePixels) -> Result<HirGraph> {
         }
         FilePixels::Radiance => Value::Radiance(RadianceValue::new(0., 0., 0., 0.)),
         FilePixels::MappedDirections(_) => Value::Direction3D(Direction3DValue(glam::DVec3::ZERO)),
-        FilePixels::Normalized => Value::Normalized(NormalizedValue(0.)),
+        FilePixels::Normalized => Value::Percentage(PercentageValue(0.)),
         FilePixels::Vector4 => Value::Vector4(Vector4Value(glam::DVec4::ZERO)),
     };
     let mut pixel = HirFlatImage::new(pixels.encoding(FileDepth::Bits8))?;

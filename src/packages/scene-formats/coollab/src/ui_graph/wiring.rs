@@ -320,7 +320,7 @@ pub(super) struct Target<'a> {
     pub(super) contract: Option<&'a InputSlotContract>,
     /// What it accepts, for an image: the encoding a conversion makes.
     pub(super) accepts: Option<Accepts>,
-    /// The span its control shows, when it has both ends: what a fraction of a range wired into
+    /// The span its control shows, when it has both ends: what a percentage of a range wired into
     /// it is remapped onto by default (`slots::PlugTo::shown_range`).
     pub(super) shown_range: Option<ValueRange>,
 }

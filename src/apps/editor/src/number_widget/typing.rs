@@ -72,7 +72,7 @@ impl<T: Numeric> Field<'_, '_, T> {
         if escaped {
             return (None, response);
         }
-        match evaluated(&typing.text) {
+        match evaluated(&typing.text, self.widget.in_percent) {
             Ok(_) if typing.text == typing.initial_text => (None, response),
             Ok(typed) => {
                 let typed = self.typed_written(typed);
@@ -102,15 +102,21 @@ fn select_all(ctx: &Context, edit_id: Id, text: &str) {
 }
 
 /// `text` as a math expression (`1e3`, `46/3`, `pi*2`, `sqrt(2)`): the
-/// syntax of the Math expression node, read by the same evaluator.
-fn evaluated(text: &str) -> Result<f64> {
-    let value = meval::eval_str(text.trim())
+/// syntax of the Math expression node, read by the same evaluator. `in_percent`, a
+/// percentage, its `%` optional: 90 is 0.9.
+fn evaluated(text: &str, in_percent: bool) -> Result<f64> {
+    let text = text.trim();
+    let expression = match in_percent {
+        true => text.strip_suffix('%').unwrap_or(text),
+        false => text,
+    };
+    let value = meval::eval_str(expression)
         .with_context(|| format!("\"{text}\" is no number nor math expression"))?;
     if !value.is_finite() {
         return Err(user_error!("\"{text}\" is not a finite number")
             .fix("type a finite number, or an expression giving one"));
     }
-    Ok(value)
+    Ok(if in_percent { value / 100.0 } else { value })
 }
 
 #[cfg(test)]
@@ -119,10 +125,17 @@ mod tests {
 
     #[test]
     fn a_typed_expression_is_evaluated() {
-        assert_eq!(evaluated("1e3").unwrap(), 1000.0);
-        assert!((evaluated("46/3").unwrap() - 46.0 / 3.0).abs() < 1e-12);
-        assert!((evaluated(" pi*2 ").unwrap() - std::f64::consts::TAU).abs() < 1e-12);
-        assert!(evaluated("1/0").is_err());
-        assert!(evaluated("two").is_err());
+        assert_eq!(evaluated("1e3", false).unwrap(), 1000.0);
+        assert!((evaluated("46/3", false).unwrap() - 46.0 / 3.0).abs() < 1e-12);
+        assert!((evaluated(" pi*2 ", false).unwrap() - std::f64::consts::TAU).abs() < 1e-12);
+        assert!(evaluated("1/0", false).is_err());
+        assert!(evaluated("two", false).is_err());
+    }
+
+    #[test]
+    fn a_percentage_is_typed_in_percent_its_sign_optional() {
+        assert!((evaluated("90", true).unwrap() - 0.9).abs() < 1e-12);
+        assert!((evaluated(" 45*2% ", true).unwrap() - 0.9).abs() < 1e-12);
+        assert!(evaluated("90%", false).is_err());
     }
 }

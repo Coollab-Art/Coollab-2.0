@@ -76,7 +76,7 @@ fn color_from_image() -> Result<Box<dyn ErasedHirNode>> {
         for (rule, slot, value) in [
             (1, "rate", Value::Number(NumberValue(3000.0))),
             (3, "size", Value::Number(NumberValue(0.05))),
-            (3, "variation", Value::Normalized(NormalizedValue(0.0))),
+            (3, "variation", Value::Percentage(PercentageValue(0.0))),
             (4, "center", Value::Vector2(Vector2Value(DVec2::ZERO))),
             // The pattern's whole extent: 16:9, 2 units tall.
             (
@@ -88,7 +88,7 @@ fn color_from_image() -> Result<Box<dyn ErasedHirNode>> {
             (
                 5,
                 "speed_variation",
-                Value::Normalized(NormalizedValue(0.5)),
+                Value::Percentage(PercentageValue(0.5)),
             ),
         ] {
             system

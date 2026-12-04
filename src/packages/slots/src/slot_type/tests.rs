@@ -267,13 +267,13 @@ fn subtypes_follow_the_single_sensible_conversions() {
     assert!(subtype(ValueType::Number, ValueType::Color));
     assert!(subtype(ValueType::Color, ValueType::Radiance));
     assert!(subtype(ValueType::Number, ValueType::Radiance));
-    assert!(subtype(ValueType::Normalized, ValueType::Color));
+    assert!(subtype(ValueType::Percentage, ValueType::Color));
     assert!(subtype(ValueType::ImageSize, ValueType::Size2D));
     assert!(subtype(ValueType::ImageSize, ValueType::Vector2));
     assert!(subtype(ValueType::Position2D, ValueType::Vector2));
     assert!(subtype(ValueType::Text, ValueType::RichText));
     // Two readings, so a wire policy, never a subtype.
-    assert!(!subtype(ValueType::Normalized, ValueType::Number));
+    assert!(!subtype(ValueType::Percentage, ValueType::Number));
     assert!(!subtype(ValueType::Radiance, ValueType::Color));
     assert!(!subtype(ValueType::Vector2, ValueType::Position2D));
     assert!(!subtype(ValueType::Number, ValueType::Integer));
@@ -354,10 +354,10 @@ fn a_function_of_another_arity_does_not_fit() {
 
 #[test]
 fn a_list_is_covariant_in_its_elements() {
-    let normalized = LeafType::list(ValueType::Normalized);
+    let percentages = LeafType::list(ValueType::Percentage);
     let colors = LeafType::list(ValueType::Color);
-    assert!(normalized.is_subtype_of(&colors));
-    assert!(!colors.is_subtype_of(&normalized));
+    assert!(percentages.is_subtype_of(&colors));
+    assert!(!colors.is_subtype_of(&percentages));
 }
 
 #[test]

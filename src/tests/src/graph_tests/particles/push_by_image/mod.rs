@@ -92,7 +92,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
                 Value::Color(ColorValue::new(1.0, 1.0, 1.0, 1.0)),
             ),
             (4, "size", Value::Number(NumberValue(0.04))),
-            (4, "variation", Value::Normalized(NormalizedValue(0.0))),
+            (4, "variation", Value::Percentage(PercentageValue(0.0))),
         ] {
             system
                 .rule_input(

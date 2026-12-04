@@ -49,7 +49,7 @@ pub(crate) fn value_type_of(taken_value_type: ValueType, encoding: Encoding) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{BoolWidth, DirectionStorage, FloatWidth, IntWidth, NormalizedWidth, ValueType};
+    use slots::{BoolWidth, DirectionStorage, FloatWidth, IntWidth, PercentageWidth, ValueType};
 
     /// A shader's `uint` field is fed by the same signed `Integer` as its
     /// `int` field: being unsigned is a domain, not a type.
@@ -83,7 +83,7 @@ mod tests {
             glsl_type_of(direction(DirectionStorage::Float(FloatWidth::F32))).ok(),
             Some("vec3")
         );
-        assert!(glsl_type_of(direction(DirectionStorage::Mapped(NormalizedWidth::U8))).is_err());
+        assert!(glsl_type_of(direction(DirectionStorage::Mapped(PercentageWidth::U8))).is_err());
     }
 
     #[test]

@@ -70,7 +70,7 @@ fn collision_in_a_pool() -> Result<Box<dyn ErasedHirNode>> {
                 (2, "size", number(0.04)),
                 (4, "strength", number(3.0)),
                 (5, "size", vector(2.4, 1.8)),
-                (5, "bounciness", Value::Normalized(NormalizedValue(0.0))),
+                (5, "bounciness", Value::Percentage(PercentageValue(0.0))),
             ],
         )?;
         system

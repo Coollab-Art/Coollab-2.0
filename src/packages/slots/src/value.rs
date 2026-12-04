@@ -29,9 +29,9 @@ use crate::val_integer::*;
 use crate::val_length::*;
 use crate::val_matrix3::*;
 use crate::val_matrix4::*;
-use crate::val_normalized::*;
 use crate::val_number::*;
 use crate::val_path::*;
+use crate::val_percentage::*;
 use crate::val_position2d::*;
 use crate::val_position3d::*;
 use crate::val_radiance::*;
@@ -40,7 +40,7 @@ use crate::val_rich_text::*;
 use crate::val_rotation2d::*;
 use crate::val_rotation3d::*;
 use crate::val_signed_distance::*;
-use crate::val_signed_normalized::*;
+use crate::val_signed_percentage::*;
 use crate::val_size2d::*;
 use crate::val_text::*;
 use crate::val_time_point::*;
@@ -88,14 +88,14 @@ macro_rules! for_each_value_variant {
             Frequency => FrequencyValue;
             Length => LengthValue;
             SignedDistance => SignedDistanceValue;
-            Normalized => NormalizedValue;
+            Percentage => PercentageValue;
             Position2D => Position2DValue;
             Position3D => Position3DValue;
             Radiance => RadianceValue;
             RelativeDepth => RelativeDepthValue;
             Rotation2D => Rotation2DValue;
             Rotation3D => Rotation3DValue;
-            SignedNormalized => SignedNormalizedValue;
+            SignedPercentage => SignedPercentageValue;
             Size2D => Size2DValue;
             TimePoint => TimePointValue;
         }
@@ -191,8 +191,8 @@ impl Value {
     pub fn float_components(&self) -> Option<&[f64]> {
         Some(match self {
             Value::Number(NumberValue(scalar))
-            | Value::Normalized(NormalizedValue(scalar))
-            | Value::SignedNormalized(SignedNormalizedValue(scalar))
+            | Value::Percentage(PercentageValue(scalar))
+            | Value::SignedPercentage(SignedPercentageValue(scalar))
             | Value::Angle(AngleValue(scalar))
             | Value::Length(LengthValue(scalar))
             | Value::SignedDistance(SignedDistanceValue(scalar))
@@ -239,8 +239,8 @@ impl Value {
     pub fn float_components_mut(&mut self) -> Option<&mut [f64]> {
         Some(match self {
             Value::Number(NumberValue(scalar))
-            | Value::Normalized(NormalizedValue(scalar))
-            | Value::SignedNormalized(SignedNormalizedValue(scalar))
+            | Value::Percentage(PercentageValue(scalar))
+            | Value::SignedPercentage(SignedPercentageValue(scalar))
             | Value::Angle(AngleValue(scalar))
             | Value::Length(LengthValue(scalar))
             | Value::SignedDistance(SignedDistanceValue(scalar))
@@ -402,14 +402,14 @@ impl Value {
             ValueType::Frequency => Value::Frequency(FrequencyValue(0.0)),
             ValueType::Length => Value::Length(LengthValue(0.0)),
             ValueType::SignedDistance => Value::SignedDistance(SignedDistanceValue(0.0)),
-            ValueType::Normalized => Value::Normalized(NormalizedValue(0.0)),
+            ValueType::Percentage => Value::Percentage(PercentageValue(0.0)),
             ValueType::Position2D => Value::Position2D(Position2DValue(glam::DVec2::ZERO)),
             ValueType::Position3D => Value::Position3D(Position3DValue(glam::DVec3::ZERO)),
             ValueType::RelativeDepth => Value::RelativeDepth(RelativeDepthValue(0.0)),
             ValueType::Rotation2D => Value::Rotation2D(Rotation2DValue(0.0)),
             ValueType::Rotation3D => Value::Rotation3D(Rotation3DValue::IDENTITY),
             ValueType::Radiance => Value::Radiance(RadianceValue::BLACK),
-            ValueType::SignedNormalized => Value::SignedNormalized(SignedNormalizedValue(0.0)),
+            ValueType::SignedPercentage => Value::SignedPercentage(SignedPercentageValue(0.0)),
             ValueType::Size2D => Value::Size2D(Size2DValue(glam::DVec2::ZERO)),
             ValueType::TimePoint => Value::TimePoint(TimePointValue(0)),
         })
@@ -466,8 +466,8 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         ValueRef::Path(value) => hash_text(&value.raw().to_string_lossy(), hasher),
         ValueRef::ImageEncoding(value) => value.0.hash(&mut &mut *hasher),
         ValueRef::ImageSize(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::Normalized(NormalizedValue(scalar))
-        | ValueRef::SignedNormalized(SignedNormalizedValue(scalar))
+        ValueRef::Percentage(PercentageValue(scalar))
+        | ValueRef::SignedPercentage(SignedPercentageValue(scalar))
         | ValueRef::Angle(AngleValue(scalar))
         | ValueRef::Length(LengthValue(scalar))
         | ValueRef::SignedDistance(SignedDistanceValue(scalar))
@@ -513,8 +513,8 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
     match value {
         ValueRef::Number(value) => Ok(value.0),
         ValueRef::Integer(value) => Ok(value.0 as f64),
-        ValueRef::Normalized(NormalizedValue(scalar))
-        | ValueRef::SignedNormalized(SignedNormalizedValue(scalar))
+        ValueRef::Percentage(PercentageValue(scalar))
+        | ValueRef::SignedPercentage(SignedPercentageValue(scalar))
         | ValueRef::Angle(AngleValue(scalar))
         | ValueRef::Length(LengthValue(scalar))
         | ValueRef::SignedDistance(SignedDistanceValue(scalar))

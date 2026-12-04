@@ -355,7 +355,7 @@ impl Interface {
     }
 
     /// The span the control of its input at `path` shows, when it has both ends
-    /// ([`InputSlot::display_range`]): what a wire into it remaps a fraction of a range onto
+    /// ([`InputSlot::display_range`]): what a wire into it remaps a percentage of a range onto
     /// by default. `None` for a Bundle's member, which no control edits on its own.
     pub fn input_shown_range_at(&self, path: &SlotPath) -> Option<ValueRange> {
         if !path.member.is_root() {

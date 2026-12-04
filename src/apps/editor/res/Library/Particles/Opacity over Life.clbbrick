@@ -9,8 +9,8 @@ Tip: Init Lifetime says how long that life is; a particle living forever (Never 
 ```json5
 {
     inputs: [
-        {id: "start", label: "Start", type: {value_type: "Normalized"}, default: 1},
-        {id: "end", label: "End", type: {value_type: "Normalized"}, default: 0},
+        {id: "start", label: "Start", type: {value_type: "Percentage"}, default: 1},
+        {id: "end", label: "End", type: {value_type: "Percentage"}, default: 0},
     ],
     outputs: [{role: "evolve", type: {parameters: [{role: "normalized_age"}], returns: {role: "opacity"}}}],
 }

@@ -10,10 +10,10 @@ use runtime::operations::{OpCall, OpConvert, OpForEachRow, RowArgument};
 use scene_format::{Loaded, SceneFormat};
 use slots::prelude::{IntegerValue, NumberValue, PathValue};
 use slots::{
-    Accepts, BundleContract, DomainFit, EditingSpec, Encoding, FloatWidth, FractionToNumber,
-    InputSlot, InputSlotContract, IntWidth, Interface, LeafType, NormalizedWidth, OutputSlot,
-    OutputSlotContract, Produces, ResolvedDomainFit, SlotId, ValueRange, ValueType, ValueTypeStep,
-    WireReading,
+    Accepts, BundleContract, DomainFit, EditingSpec, Encoding, FloatWidth, InputSlot,
+    InputSlotContract, IntWidth, Interface, LeafType, OutputSlot, OutputSlotContract,
+    PercentageToNumber, PercentageWidth, Produces, ResolvedDomainFit, SlotId, ValueRange,
+    ValueType, ValueTypeStep, WireReading,
 };
 use tasks::TaskContext;
 
@@ -38,7 +38,7 @@ enum NumberScene {
     /// Outputs its number input `x` as `out`, and takes a number
     /// `factor` it reads nothing of.
     TakesNumberAndFactor,
-    /// Outputs its input `level`, a Normalized, as `out`.
+    /// Outputs its input `level`, a Percentage, as `out`.
     TakesLevel,
     /// Outputs its number input `x`, its control showing 2 to 10, as `out`.
     TakesRangedNumber,
@@ -95,12 +95,12 @@ impl SceneFormat for NumberScene {
             NumberScene::TakesLevel => Interface {
                 inputs: vec![InputSlot::new(InputSlotContract::new(
                     id("level"),
-                    LeafType::single(ValueType::Normalized),
-                    Accepts::List(vec![Encoding::Normalized(NormalizedWidth::F64)]),
+                    LeafType::single(ValueType::Percentage),
+                    Accepts::List(vec![Encoding::Percentage(PercentageWidth::F64)]),
                 ))],
                 outputs: vec![OutputSlot::new(OutputSlotContract::new(
                     id("out"),
-                    LeafType::single(ValueType::Normalized),
+                    LeafType::single(ValueType::Percentage),
                     Produces::AtRuntime,
                 ))],
                 functions: Vec::new(),
@@ -169,7 +169,7 @@ impl SceneFormat for NumberScene {
                 graph.add_output("out", x);
             }
             NumberScene::TakesLevel => {
-                let level = graph.add_node(HirParameterDyn::new(0, DataType::NORMALIZED));
+                let level = graph.add_node(HirParameterDyn::new(0, DataType::PERCENTAGE));
                 graph.add_output("out", level);
             }
             NumberScene::TakesPair => {
@@ -690,14 +690,14 @@ fn number_into_level(conversion: Option<Conversion>) -> Previewed {
     }
 }
 
-/// A number into a Normalized can leave [0, 1]: read as one, kept as is by default - 1.2 is
+/// A number into a Percentage can leave [0, 1]: read as one, kept as is by default - 1.2 is
 /// 120% of its range - wrapped when the wire says so.
 #[test]
 fn a_wire_s_choice_is_the_conversion_inserted() {
     let as_is = conversion_into(&number_into_level(None), "takes level");
     assert_eq!(
         as_is.conversion.value.value_type_step,
-        Some(ValueTypeStep::AsFraction)
+        Some(ValueTypeStep::AsPercentage)
     );
     assert_eq!(as_is.conversion.value.domain_fit, None);
     let wrap = Conversion {
@@ -712,12 +712,12 @@ fn a_wire_s_choice_is_the_conversion_inserted() {
 }
 
 /// A choice stored for other types - the wire once came from a
-/// Normalized - is no longer offered: the default replaces it, with a
+/// Percentage - is no longer offered: the default replaces it, with a
 /// warning.
 #[test]
 fn a_stale_choice_falls_back_to_the_default_with_a_warning() {
     let remap = Conversion {
-        wire_reading: Some(WireReading::FractionToNumber(FractionToNumber::AsIs)),
+        wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::AsIs)),
         ..Conversion::default()
     };
     let previewed = number_into_level(Some(remap));
@@ -726,14 +726,14 @@ fn a_stale_choice_falls_back_to_the_default_with_a_warning() {
     let as_is = conversion_into(&previewed, "takes level");
     assert_eq!(
         as_is.conversion.value.value_type_step,
-        Some(ValueTypeStep::AsFraction)
+        Some(ValueTypeStep::AsPercentage)
     );
 }
 
-/// A fraction of a range wired into a number is remapped onto the range the input's control
+/// A percentage of a range wired into a number is remapped onto the range the input's control
 /// shows by default; into an input showing none, it is kept as is.
 #[test]
-fn a_fraction_into_a_number_is_remapped_onto_the_input_s_range() {
+fn a_percentage_into_a_number_is_remapped_onto_the_input_s_range() {
     let level_into = |consumer, label| Previewed {
         graph: UiGraph {
             scene: GRAPH_ID,
@@ -753,14 +753,14 @@ fn a_fraction_into_a_number_is_remapped_onto_the_input_s_range() {
     };
     assert_eq!(
         read_as(TAKES_RANGED_NUMBER_ID, "takes ranged number"),
-        Some(ValueTypeStep::Reading(WireReading::FractionToNumber(
-            FractionToNumber::Remap(ValueRange::new(2.0, 10.0))
+        Some(ValueTypeStep::Reading(WireReading::PercentageToNumber(
+            PercentageToNumber::Remap(ValueRange::new(2.0, 10.0))
         )))
     );
     assert_eq!(
         read_as(TAKES_NUMBER_ID, "takes number"),
-        Some(ValueTypeStep::Reading(WireReading::FractionToNumber(
-            FractionToNumber::AsIs
+        Some(ValueTypeStep::Reading(WireReading::PercentageToNumber(
+            PercentageToNumber::AsIs
         )))
     );
 }

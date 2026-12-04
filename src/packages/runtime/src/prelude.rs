@@ -17,7 +17,7 @@ pub use crate::operations::prelude::*;
 pub use crate::text_data::*;
 pub use slots::{
     AlphaEncoding, AlphaRemoval, ColorLosses, ColorRange, ColorSpace, ColorStorage, DepthWidth,
-    Encoding, FloatWidth, NormalizedWidth, RadianceUnit,
+    Encoding, FloatWidth, PercentageWidth, RadianceUnit,
 };
 pub use std::collections::HashMap;
 pub use std::path::PathBuf;

@@ -168,7 +168,7 @@ impl LeafType {
                 Encoding::SRGB_F64_OPAQUE
             }),
             value_type @ (ValueType::Radiance
-            | ValueType::Normalized
+            | ValueType::Percentage
             | ValueType::TimePoint
             | ValueType::Duration
             | ValueType::Date
@@ -192,7 +192,7 @@ impl LeafType {
         };
         let encoding = match value_type {
             ValueType::Color | ValueType::Radiance => return held(),
-            ValueType::Normalized
+            ValueType::Percentage
             | ValueType::TimePoint
             | ValueType::Duration
             | ValueType::Date

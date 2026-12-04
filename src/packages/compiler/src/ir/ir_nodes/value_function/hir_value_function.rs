@@ -463,8 +463,8 @@ fn verify_signature(
 pub(crate) fn parameter_wgsl_type(value_type: ValueType) -> Result<&'static str> {
     match value_type {
         ValueType::Number
-        | ValueType::Normalized
-        | ValueType::SignedNormalized
+        | ValueType::Percentage
+        | ValueType::SignedPercentage
         | ValueType::Length
         | ValueType::SignedDistance
         | ValueType::Frequency => Ok("f32"),

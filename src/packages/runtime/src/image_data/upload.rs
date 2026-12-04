@@ -26,7 +26,7 @@ pub(super) fn upload_cpu_pixels(
 pub(super) fn stored_texel(value: &Value, encoding: &Encoding) -> Result<[f32; 4]> {
     use slots::DirectionStorage;
     use slots::prelude::{
-        Direction3DValue, NormalizedValue, NumberValue, RadianceValue, Vector4Value,
+        Direction3DValue, NumberValue, PercentageValue, RadianceValue, Vector4Value,
     };
     Ok(match (value, encoding) {
         (
@@ -40,7 +40,7 @@ pub(super) fn stored_texel(value: &Value, encoding: &Encoding) -> Result<[f32; 4
             };
             [stored.x, stored.y, stored.z, 1.]
         }
-        (Value::Normalized(NormalizedValue(number)), Encoding::Normalized(_))
+        (Value::Percentage(PercentageValue(number)), Encoding::Percentage(_))
         | (Value::Number(NumberValue(number)), Encoding::Number(_)) => [*number as f32, 0., 0., 1.],
         (Value::Vector4(Vector4Value(vector)), Encoding::Vector4(_)) => vector.as_vec4().to_array(),
         // Linear, as `Radiance` always is; the alpha straight, as a value

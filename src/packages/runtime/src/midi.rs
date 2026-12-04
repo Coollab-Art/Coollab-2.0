@@ -314,7 +314,7 @@ pub fn apply_continuous_value(
     onto: &EditingSpec,
 ) -> Result<()> {
     // A fader needs two ends: its ValueType's soft range or domain fills an end the declared
-    // soft range leaves infinite (a fraction's range, `SoftRange::of_value_type`), and a span
+    // soft range leaves infinite (a percentage's range, `SoftRange::of_value_type`), and a span
     // suiting its ValueType stands in for an unbounded one.
     // TODO(MIDI) the slot's own domain, once a mapping knows it.
     let value_type = value.value_type();

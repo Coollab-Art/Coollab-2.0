@@ -1,4 +1,4 @@
-//! A Normalized wired into a number, its wire remapping [0, 1] onto [0.2, 1],
+//! A Percentage wired into a number, its wire remapping [0, 1] onto [0.2, 1],
 //! drives a grey: 0.25 lands on 0.4, a mid grey (sRGB 170), where read as is
 //! it would be 0.25 (sRGB 137). The number is read as a grey of that much
 //! linear light, a subtype the compiler converts on its own.
@@ -9,16 +9,16 @@ use compiler::ir::*;
 use compiler::pin::IntoOutputPin;
 use runtime::operations::prelude::*;
 use slots::prelude::*;
-use slots::{FractionToNumber, ResolvedConversion, ValueRange, WireReading};
+use slots::{PercentageToNumber, ResolvedConversion, ValueRange, WireReading};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
 
-    let level = graph.add_node(HirConstant::new(NormalizedValue(0.25)));
+    let level = graph.add_node(HirConstant::new(PercentageValue(0.25)));
     let remapped = {
-        let mut remapped = HirConvertTo::<DtyNumber>::new_from(DataType::NORMALIZED);
-        remapped.conversion = ResolvedConversion::of_reading(WireReading::FractionToNumber(
-            FractionToNumber::Remap(ValueRange::new(0.2, 1.)),
+        let mut remapped = HirConvertTo::<DtyNumber>::new_from(DataType::PERCENTAGE);
+        remapped.conversion = ResolvedConversion::of_reading(WireReading::PercentageToNumber(
+            PercentageToNumber::Remap(ValueRange::new(0.2, 1.)),
         ));
         remapped.input.connect(level)?;
         graph.add_node(remapped)

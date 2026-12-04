@@ -94,7 +94,7 @@ fn value_type_step_wgsl(
     let reading = match step {
         None
         | Some(
-            ValueTypeStep::Subtype | ValueTypeStep::AsFraction | ValueTypeStep::NumberAsLength,
+            ValueTypeStep::Subtype | ValueTypeStep::AsPercentage | ValueTypeStep::NumberAsLength,
         ) => {
             return the_same_number();
         }
@@ -109,7 +109,7 @@ fn value_type_step_wgsl(
         }
     };
     match reading {
-        WireReading::FractionToNumber(reading) => {
+        WireReading::PercentageToNumber(reading) => {
             match reading.remap_from(from_encoding.value_type())? {
                 None => the_same_number(),
                 Some(remap) => Ok(format!(

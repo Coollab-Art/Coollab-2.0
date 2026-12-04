@@ -36,6 +36,7 @@ pub struct NumberWidget<'a, T: Numeric> {
     step: Option<Step>,
     precision: Option<u8>,
     suffix: &'a str,
+    in_percent: bool,
     width_in_points: Option<f32>,
 }
 
@@ -60,6 +61,7 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
             step: None,
             precision: None,
             suffix: "",
+            in_percent: false,
             width_in_points: None,
         }
     }
@@ -94,6 +96,12 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
 
     pub fn suffix(self, suffix: &'a str) -> Self {
         Self { suffix, ..self }
+    }
+
+    /// Shown and typed in percent - 0.9 as 90%, the precision counting the decimals shown -
+    /// where a screen reader's or an agent's numeric value stays the value itself.
+    pub fn in_percent(self, in_percent: bool) -> Self {
+        Self { in_percent, ..self }
     }
 
     /// Twice an interaction's width when none is given.
@@ -140,12 +148,21 @@ impl<T: Numeric> NumberWidget<'_, T> {
     /// `value` as the field shows it, suffixed.
     fn formatted_with_suffix(&self, value: f64) -> String {
         let mut text = self.formatted_number(value);
+        if self.in_percent {
+            text.push('%');
+        }
         text.push_str(self.suffix);
         text
     }
 
-    /// `value` with the input's precision, as shown and as typing starts.
+    /// `value` with the input's precision, as shown and as typing starts: in percent where it
+    /// is shown so, without the sign.
     fn formatted_number(&self, value: f64) -> String {
+        let value = if self.in_percent {
+            value * 100.0
+        } else {
+            value
+        };
         match self.precision {
             Some(decimals) => format!("{value:.0$}", usize::from(decimals)),
             None if T::INTEGRAL => format!("{value}"),

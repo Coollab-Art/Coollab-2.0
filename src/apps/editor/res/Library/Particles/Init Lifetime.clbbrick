@@ -10,7 +10,7 @@ Tip: the over-life rules fade, shrink or recolour a particle along the life it g
 {
     inputs: [
         {id: "lifetime", label: "Lifetime", type: {value_type: "Number"}, default: 2, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
-        {id: "variation", label: "Variation", type: {value_type: "Normalized"}, default: 0.25},
+        {id: "variation", label: "Variation", type: {value_type: "Percentage"}, default: 0.25},
     ],
     outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "lifetime"}}}],
 }
