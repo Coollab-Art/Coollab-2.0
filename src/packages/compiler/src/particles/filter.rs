@@ -11,7 +11,8 @@ use runtime::UiNodePath;
 use serde::{Deserialize, Serialize};
 use slots::{ElementRole, Encoding, SimulationRole, SlotId, ValueTypeFamily};
 use strum::IntoEnumIterator;
-use utils::{Result, ResultExt, internal_error, user_error};
+use std::sync::{LazyLock, Mutex};
+use utils::{RecentCache, Result, ResultExt, internal_error, lock, user_error};
 
 /// Whether a filter on a rule decides which particles its output playing `role` runs for: every
 /// output over a particle, never a spawning one, which has no particle to test yet.
@@ -131,13 +132,9 @@ impl<Source: Clone + PartialEq> ParticleFilter<Source> {
             condition_function(condition, &readable)?,
             family_aliases_wgsl(dimension)?
         );
-        let (module, info) =
-            parse_validated_wgsl_on_any_thread(&wgsl, "the filter's condition")
-                .fix(WRITE_A_CONDITION)?;
-        let (handle, function) = condition_function_of(&module)?;
-        let info = &info[handle];
+        let read = arguments_read(&wgsl, readable.len())?;
         Ok((readable.into_iter().enumerate())
-            .filter(|(index, _)| reads_argument(function, info, *index))
+            .filter(|(index, _)| read.contains(index))
             .map(|(_, read)| read)
             .collect())
     }
@@ -248,6 +245,33 @@ fn lowers_an_expression(statement: &Statement) -> bool {
 
 /// Whether `function` reads its argument at `index`: naga says what a condition reads, never a
 /// tokenizer guessing WGSL's lexing (`285-Particle Filters and Several Renderers.md`).
+/// The conditions validated last, by their WGSL: the arguments each reads, or why it does not
+/// compile. A particle scene is derived on the UI thread, at each edit, validating its filters'
+/// conditions there (the TODO(Tasks) on [`parse_validated_wgsl_on_any_thread`]): an edit leaving
+/// them as they were validates none again.
+static VALIDATED_CONDITIONS: LazyLock<Mutex<RecentCache<String, Result<Vec<usize>>>>> =
+    LazyLock::new(|| Mutex::new(RecentCache::new(64)));
+
+/// Which of the `arguments` of the condition function `wgsl` declares its body reads, validated
+/// once per `wgsl` ([`VALIDATED_CONDITIONS`]).
+fn arguments_read(wgsl: &str, arguments: usize) -> Result<Vec<usize>> {
+    let key = wgsl.to_owned();
+    if let Some(read) = lock(&VALIDATED_CONDITIONS).get(&key) {
+        return read.clone();
+    }
+    let read = parse_validated_wgsl_on_any_thread(wgsl, "the filter's condition")
+        .fix(WRITE_A_CONDITION)
+        .and_then(|(module, info)| {
+            let (handle, function) = condition_function_of(&module)?;
+            let info = &info[handle];
+            Ok((0..arguments)
+                .filter(|index| reads_argument(function, info, *index))
+                .collect())
+        });
+    lock(&VALIDATED_CONDITIONS).insert(key, read.clone());
+    read
+}
+
 fn reads_argument(function: &Function, info: &FunctionInfo, index: usize) -> bool {
     (function.expressions.iter()).any(|(handle, expression)| match expression {
         Expression::FunctionArgument(argument) => {
