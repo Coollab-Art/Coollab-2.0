@@ -4,10 +4,11 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::NodeId;
-use egui_noodle::Wire;
+use crate::document::{Document, NodeId, input_id};
+use egui_noodle::{InPin, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use slots::SlotId;
 use utils::Result;
 
 /// Remove nodes and wires, closing the chains the nodes sat in: deleting `B`
@@ -24,6 +25,23 @@ pub struct Delete {
     pub wires: Vec<Wire<NodeId>>,
     #[schemars(with = "Vec<schema::Wire>")]
     pub bridges: Vec<Wire<NodeId>>,
+}
+
+impl Delete {
+    /// Removing the wire into the input `input` of the UiNode `node`: a refused wire's quick fix
+    /// unplugging an input of its source (`WirePlug::unplug_fix`). Nothing to do when there is
+    /// none.
+    pub fn unplugging(document: &Document, node: NodeId, input: &SlotId) -> Self {
+        let to = InPin {
+            node,
+            input: input_id(input.as_str()),
+        };
+        Self {
+            nodes: Vec::new(),
+            wires: document.wire_into(to).into_iter().collect(),
+            bridges: Vec::new(),
+        }
+    }
 }
 
 impl Command for Delete {

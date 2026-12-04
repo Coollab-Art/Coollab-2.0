@@ -3,12 +3,13 @@
 //! wired. See `265-Wires in the Editor.md`.
 
 use super::{Document, GraphSource, NodeId, input_id};
-use crate::wire_conversion::short_label;
+use crate::wire_conversion::wire_badge;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::{
-    Conversion, InputSlot, Interface, Offer, OutputSlotContract, PlugEnd, PlugInto, QuickFix,
-    SlotId, SlotPath, SlotType,
+    Application, Conversion, InputSlot, Interface, Offer, OutputSlotContract, PassedAsFunction,
+    PlugEnd, PlugInto, QuickFix, SlotId, SlotPath, SlotType, UnplugSourceInput,
 };
+use std::collections::BTreeSet;
 use utils::{Error, Result, user_error};
 
 /// What a wire from an output into an input takes.
@@ -52,11 +53,32 @@ impl From<PlugInto> for WirePlug {
 
 impl WirePlug {
     /// Whether a wire may be drawn: allowed, or refused with a UiNode to
-    /// bridge it, which the canvas offers on the drop, or not known yet.
+    /// bridge it or an input of its source to unplug, which the canvas
+    /// offers on the drop, or not known yet.
     pub fn may_connect(&self) -> bool {
         match self {
             WirePlug::Allowed(_) | WirePlug::RowsRead | WirePlug::Unknown => true,
-            WirePlug::Refused { fixes, .. } => !fixes.is_empty(),
+            WirePlug::Refused { fixes, .. } => !fixes.is_empty() || self.unplug_fix().is_some(),
+        }
+    }
+
+    /// The input of the wire's source whose wire, once removed, lets it plug: the role input of
+    /// a Brick passed as a function, a value wired into it (`slots::UnplugSourceInput`).
+    pub fn unplug_fix(&self) -> Option<&SlotId> {
+        match self {
+            WirePlug::Refused { error, .. } => {
+                error.find::<UnplugSourceInput>().map(|unplug| &unplug.0)
+            }
+            WirePlug::Allowed(_) | WirePlug::RowsRead | WirePlug::Unknown => None,
+        }
+    }
+
+    /// Whether it passes its source, a Brick, as the function of its role inputs, which become
+    /// the function's arguments.
+    pub fn passes_a_function(&self) -> bool {
+        match self {
+            WirePlug::Allowed(offer) => offer.application() == Application::AsFunction,
+            WirePlug::RowsRead | WirePlug::Refused { .. } | WirePlug::Unknown => false,
         }
     }
 
@@ -127,8 +149,14 @@ impl Document {
 
     /// Whether the document holds a wire into `to`, shown or not.
     pub fn holds_wire_into(&self, to: InPin<NodeId>) -> bool {
-        self.graph_source_of(to.node)
-            .is_some_and(|graph| graph.stored_wires.iter().any(|wire| wire.to == to))
+        self.wire_into(to).is_some()
+    }
+
+    /// The wire the document holds into `to`, shown or not.
+    pub fn wire_into(&self, to: InPin<NodeId>) -> Option<Wire<NodeId>> {
+        (self.graph_source_of(to.node)?.stored_wires.iter())
+            .find(|wire| wire.to == to)
+            .copied()
     }
 
     /// The type the output `from` gives; `None` while its UiNode's pins are
@@ -156,21 +184,12 @@ impl Document {
         interface: &Interface,
         input: &InputSlot,
     ) -> WirePlug {
-        let Some(producer) = self.node(from.node).map(|node| &node.payload) else {
+        let Some(from_end) = (self.graph_source_of(from.node)).and_then(|graph| graph.end_of(from))
+        else {
             return WirePlug::Unknown;
         };
-        let (Some(from_interface), Some(output)) = (
-            producer.interface.as_deref(),
-            producer.output_pin(from.output),
-        ) else {
-            return WirePlug::Unknown;
-        };
-        let from_end = PlugEnd::of_output(
-            &output.slot_type,
-            from_interface.output_contract_at(&output.path),
-        );
         let path = SlotPath::of_slot(input.contract.id.clone());
-        (interface.plug_into(&path, &input.label(), from_end, |_| None)).into()
+        (interface.plug_into(&path, &input.label(), from_end.plug_end(), |_| None)).into()
     }
 
     /// What wiring an output of a UiNode not placed yet, declared as
@@ -198,20 +217,40 @@ impl GraphSource {
     /// What wiring `from` into `to`, its UiNodes in this graph, takes:
     /// [`Interface::plug_into`] at the UiNodes' pins and what else is wired.
     pub(super) fn compute_plug(&self, from: OutPin<NodeId>, to: InPin<NodeId>) -> WirePlug {
-        let Some(producer) = self.graph.node(from.node).map(|node| &node.payload) else {
-            return WirePlug::Unknown;
-        };
-        let (Some(from_interface), Some(output)) = (
-            producer.interface.as_deref(),
-            producer.output_pin(from.output),
-        ) else {
-            return WirePlug::Unknown;
-        };
-        let from_end = PlugEnd::of_output(
-            &output.slot_type,
-            from_interface.output_contract_at(&output.path),
-        );
-        self.plug_end_into(from_end, to)
+        match self.end_of(from) {
+            Some(from_end) => self.plug_end_into(from_end.plug_end(), to),
+            None => WirePlug::Unknown,
+        }
+    }
+
+    /// What the output `from` of a UiNode of this graph gives, as a wire out of it reads it -
+    /// the Brick as the function of its role inputs too, as the compile passes it; `None` while
+    /// its UiNode's pins are not known.
+    fn end_of(&self, from: OutPin<NodeId>) -> Option<OutputEnd<'_>> {
+        let producer = &self.graph.node(from.node)?.payload;
+        let interface = producer.interface.as_deref()?;
+        let output = producer.output_pin(from.output)?;
+        let passed_as_function = (output.path.member.is_root())
+            .then(|| {
+                interface.passed_as_function(&producer.instance_label, |input| {
+                    self.wired_type(from.node, input)
+                })
+            })
+            .flatten();
+        Some(OutputEnd {
+            contract: interface.output_contract_at(&output.path),
+            slot_type: output.slot_type,
+            passed_as_function,
+        })
+    }
+
+    /// The type of what is wired whole into the input `slot` of the UiNode `node`, as its
+    /// placement reads it.
+    fn wired_type(&self, node: NodeId, slot: &SlotId) -> Option<SlotType> {
+        let input = input_id(slot.as_str());
+        let source = self.graph.sources_of(InPin { node, input }).next()?;
+        let producer = &self.graph.node(source.node)?.payload;
+        Some(producer.output_pin(source.output)?.slot_type)
     }
 
     /// What wiring the end `from` into `to`, its UiNode in this graph,
@@ -239,23 +278,16 @@ impl GraphSource {
                 None => WirePlug::Unknown,
             };
         };
-        let wired = |slot: &SlotId| {
-            let source = (self.graph)
-                .sources_of(InPin {
-                    node: to.node,
-                    input: input_id(slot.as_str()),
-                })
-                .next()?;
-            let producer = &self.graph.node(source.node)?.payload;
-            Some(producer.output_pin(source.output)?.slot_type)
-        };
         to_interface
-            .plug_into(&input.path, &input.label, from, wired)
+            .plug_into(&input.path, &input.label, from, |slot| {
+                self.wired_type(to.node, slot)
+            })
             .into()
     }
 
     /// What each wire shown takes, again: after the placements settle, and
-    /// whenever a conversion chosen on one changes.
+    /// whenever a conversion chosen on one changes. Then which UiNodes a
+    /// wire passes as a function, their role inputs its arguments.
     pub(super) fn project_plugs(&mut self) {
         self.plugs = self
             .graph
@@ -264,10 +296,7 @@ impl GraphSource {
             .map(|wire| {
                 let plug = self.compute_plug(wire.from, wire.to);
                 let badge = match &plug {
-                    WirePlug::Allowed(offer) => short_label(
-                        offer.applied(self.conversion(wire.to)).conversion(),
-                        offer.fit_domain(),
-                    ),
+                    WirePlug::Allowed(offer) => wire_badge(offer, self.conversion(wire.to)),
                     WirePlug::RowsRead | WirePlug::Refused { .. } | WirePlug::Unknown => None,
                 };
                 (
@@ -280,5 +309,31 @@ impl GraphSource {
                 )
             })
             .collect();
+        let passed: BTreeSet<NodeId> = (self.plugs.values())
+            .filter(|projected| projected.plug.passes_a_function())
+            .map(|projected| projected.from.node)
+            .collect();
+        let ids: Vec<NodeId> = self.graph.nodes().map(|(id, _)| id).collect();
+        for id in ids {
+            if let Some(node) = self.graph.node_mut(id) {
+                node.payload.passed_as_function = passed.contains(&id);
+            }
+        }
+    }
+}
+
+/// What an output gives, as a wire out of it reads it ([`GraphSource::end_of`]).
+struct OutputEnd<'a> {
+    slot_type: SlotType,
+    contract: Option<&'a OutputSlotContract>,
+    passed_as_function: Option<PassedAsFunction>,
+}
+
+impl OutputEnd<'_> {
+    fn plug_end(&self) -> PlugEnd<'_> {
+        PlugEnd {
+            passed_as_function: self.passed_as_function.as_ref(),
+            ..PlugEnd::of_output(&self.slot_type, self.contract)
+        }
     }
 }

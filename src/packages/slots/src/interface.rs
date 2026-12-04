@@ -24,9 +24,10 @@ pub struct InputSlot {
     /// the reason `default` is: nothing compiled reads it.
     pub identity: Option<Value>,
     pub editing_spec: EditingSpec,
-    /// What a function input places while nothing is wired into it, a library entry
-    /// (`coollab::Disk`): the function it declares, else its type's. `None` for an input of a
-    /// single value, and one placing nothing (an ISF's image, transparent). Outside the contract
+    /// What a function input, or a role input, places while nothing is wired into it, a library
+    /// entry (`coollab::Disk`): the function it declares, else its type's. `None` for any other
+    /// input of a single value, one of a ValueType no function stands in for (a role `Number`),
+    /// and one placing nothing (an ISF's image, transparent). Outside the contract
     /// for the reason `default` is: a project resolves it against the copies it holds.
     pub default_function: Option<LibraryEntryId>,
 }

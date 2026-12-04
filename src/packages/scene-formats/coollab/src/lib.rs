@@ -32,7 +32,9 @@ mod ui_node_kind;
 
 pub use brick::{Brick, BrickSource, BrickText, ParsedBrick, as_function_output, read_brick};
 pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
-pub use default_function::{role_default_function, type_default_function};
+pub use default_function::{
+    fits_in_place_of_default, places_a_function, role_default_function, type_default_function,
+};
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;
 pub use module::ModuleText;

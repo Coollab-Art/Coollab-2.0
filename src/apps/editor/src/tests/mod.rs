@@ -29,6 +29,7 @@ mod preview;
 mod profiler;
 mod project;
 mod quit;
+mod role_inputs;
 mod runtime;
 mod scenes;
 mod settings;

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     Accepts, ArchetypePart, Encoding, FloatWidth, InputSlot, OutputSlot, OutputSlotContract,
-    PlugInto, Produces, Refusal, SlotPath, refusal_error,
+    PlugInto, Produces, Refusal, SlotPath, UnplugSourceInput, refusal_error,
 };
 
 fn id(text: &str) -> SlotId {
@@ -248,6 +248,10 @@ fn a_value_wired_into_a_role_input_of_a_brick_passed_as_a_function_is_refused() 
     let error = refusal_error(&number, &number, "curve", &refusal);
     let fixes = error.fixes().join(" ");
     assert!(fixes.contains("unplug `x` to pass Sine itself"), "{fixes}");
+    let unplugged = error
+        .find::<UnplugSourceInput>()
+        .map(|unplug| unplug.0.as_str());
+    assert_eq!(unplugged, Some("x"), "what an app offers to unplug");
 }
 
 /// Its function would take a function, which WGSL cannot pass.

@@ -9,7 +9,9 @@
 use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::ParticleRole;
-use coollab_formats::{AuthoredSceneKind, RuleCall, inherited_input_name, rule_pins};
+use coollab_formats::{
+    AuthoredSceneKind, RuleCall, inherited_input_name, places_a_function, rule_pins,
+};
 pub use coollab_formats::{PlacedScene, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
@@ -82,6 +84,10 @@ pub struct UiNode {
     /// ([`Self::is_implicit_input`]); `Ordinary` in a graph scene. Set with
     /// `interface`.
     pub(super) particle_role: ParticleRole,
+    /// Whether a wire out of it passes its Brick as the function of its role inputs, which are
+    /// then the function's arguments ([`Self::is_argument`]). Derived by the projection, with
+    /// what each wire takes.
+    pub(super) passed_as_function: bool,
 }
 
 /// Which pin of a UiNode: its side and its path. In `UiNode::split_pins`,
@@ -199,6 +205,7 @@ impl UiNode {
             placement: Placement::default(),
             instance_label: String::new(),
             particle_role: ParticleRole::Ordinary,
+            passed_as_function: false,
         }
     }
 
@@ -455,6 +462,20 @@ impl UiNode {
         self.kind
             .as_placed_scene()
             .map_or(&NO_PICKS, |call| &call.picks)
+    }
+
+    /// Whether its scene's input `slot` is an argument of the function a wire out of it passes
+    /// it as: one of its role inputs, which that function takes in place of its value or
+    /// default.
+    pub fn is_argument(&self, slot: &InputSlot) -> bool {
+        self.passed_as_function && slot.contract.plays_an_input_part()
+    }
+
+    /// Its scene's inputs placing a function while nothing is wired into them
+    /// (`coollab_formats::places_a_function`), each taking a scene picked in place of its
+    /// default; none while its interface is unknown.
+    pub fn function_inputs(&self) -> impl Iterator<Item = &InputSlot> {
+        self.scene_inputs().filter(|slot| places_a_function(slot))
     }
 
     /// The function slots of its scene, each taking a scene picked for it;

@@ -1,15 +1,19 @@
 use super::editing_spec::editing_spec_editor;
 use super::hint;
 use super::value_widgets::value_widget;
-use crate::command::commands::graph::{PLAYS_A_PART, SetPlacedAs, placed_as_label, scenes_fitting};
+use crate::command::commands::graph::{
+    PLAYS_A_PART, SetPlacedAs, placed_as_label, scenes_fitting, scenes_fitting_input,
+};
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
-use crate::document::{Document, EntryInProject, NodeId, Origin, UiNode, UiNodeKind, input_id};
+use crate::document::{
+    Document, EntryInProject, NodeId, Origin, SceneId, UiNode, UiNodeKind, input_id,
+};
 use crate::node_graph::node_toggles;
 use crate::widgets::{self, Enabled};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
-use coollab_formats::{AuthoredSceneKind, PlacedAs, PlacedScene, TableUse};
+use coollab_formats::{AuthoredSceneKind, PlacedAs, PlacedScene, TableUse, places_a_function};
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
 use slots::prelude::{FrequencyValue, Value};
@@ -97,7 +101,10 @@ pub(super) fn show_node(
     }
     show_picks(ui, document, library, id, node, commands);
     let shown = value_grid(ui, document, id, node, commands);
-    if shown == 0 && node.function_slots().next().is_none() {
+    if shown == 0
+        && node.function_slots().next().is_none()
+        && node.function_inputs().next().is_none()
+    {
         hint(
             ui,
             "Nothing to set: each of its inputs is wired, or takes what only a wire gives.",
@@ -179,9 +186,10 @@ fn value_grid(
                 .map(|(_, pin, _)| pin)
                 .collect();
             for slot in node.scene_inputs() {
-                // Drawn above as icon toggles.
+                // Drawn above as icon toggles, or as the pick of the function it places.
                 if wired.contains(&input_id(slot.contract.id.as_str()))
                     || toggles.contains(&slot.contract.id)
+                    || places_a_function(slot)
                 {
                     continue;
                 }
@@ -201,10 +209,14 @@ fn value_grid(
                     continue;
                 }
                 let widget_id = egui::Id::new(("inspector_value", id, pin));
-                let enabled = Enabled::when(
-                    document.is_input_used(id, slot),
-                    "Unused: what it changes is not driven. Turn on the toggle driving it to use it.",
-                );
+                let enabled = if node.is_argument(slot) {
+                    Enabled::when(false, ARGUMENT_HINT)
+                } else {
+                    Enabled::when(
+                        document.is_input_used(id, slot),
+                        "Unused: what it changes is not driven. Turn on the toggle driving it to use it.",
+                    )
+                };
                 let widget = widgets::enabled_scope(ui, enabled, |ui| {
                     value_widget(ui, widget_id, value, slot)
                 });
@@ -372,8 +384,14 @@ fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueu
     }
 }
 
-// A dropdown per function slot of its scene, listing the scenes that fit
-/// it: picking one issues `graph.pick_scene`.
+/// What a role input of a Brick a wire passes as a function says: its value, or its pick, is
+/// not read there.
+const ARGUMENT_HINT: &str = "An argument of the function a wire passes this node as, which takes it from what calls it: remove that wire to set it here.";
+
+/// A dropdown per function slot of its scene, and per input placing a
+/// function nothing is wired into (an Outline's shape) - showing its default
+/// until another is picked - listing the scenes that fit it: picking one
+/// issues `graph.pick_scene`.
 fn show_picks(
     ui: &mut Ui,
     document: &Document,
@@ -384,19 +402,69 @@ fn show_picks(
 ) {
     for slot in node.function_slots() {
         let picked = node.picks().get(&slot.id).copied();
-        let shown = match picked {
-            None => "(none)".to_owned(),
-            Some(scene) => document
-                .scene(scene)
-                .map_or_else(|| "(gone)".to_owned(), |scene| scene.name().to_owned()),
+        let pick = Pick {
+            slot: &slot.id,
+            label: &slot.label(),
+            picked,
+            enabled: Enabled::Yes,
         };
-        ui.horizontal(|ui| {
-            ui.label(slot.label());
-            egui::ComboBox::from_id_salt((id, slot.id.as_str()))
+        pick_dropdown(ui, document, library, id, pick, commands, || {
+            scenes_fitting(document, library, id, slot)
+        });
+    }
+    let wired = document.wired_inputs(id);
+    for input in (node.function_inputs())
+        .filter(|input| !wired.contains(&input_id(input.contract.id.as_str())))
+    {
+        let slot = &input.contract.id;
+        let picked =
+            (node.picks().get(slot).copied()).or_else(|| document.default_function_of(id, input));
+        let pick = Pick {
+            slot,
+            label: &input.label(),
+            picked,
+            enabled: Enabled::when(!node.is_argument(input), ARGUMENT_HINT),
+        };
+        pick_dropdown(ui, document, library, id, pick, commands, || {
+            scenes_fitting_input(document, library, id, input)
+        });
+    }
+}
+
+/// What one dropdown of [`show_picks`] picks for.
+struct Pick<'a> {
+    slot: &'a SlotId,
+    label: &'a str,
+    /// What it shows picked: the scene picked, or the default an input places.
+    picked: Option<SceneId>,
+    enabled: Enabled,
+}
+
+/// The dropdown of `pick`, listing what `fitting` gives only while open: it reads every scene's
+/// interface.
+fn pick_dropdown(
+    ui: &mut Ui,
+    document: &Document,
+    library: &SceneLibrary,
+    id: NodeId,
+    pick: Pick,
+    commands: &mut CommandQueue,
+    fitting: impl FnOnce() -> Vec<(String, SceneToRun)>,
+) {
+    let picked = pick.picked;
+    let shown = match picked {
+        None => "(none)".to_owned(),
+        Some(scene) => document
+            .scene(scene)
+            .map_or_else(|| "(gone)".to_owned(), |scene| scene.name().to_owned()),
+    };
+    ui.horizontal(|ui| {
+        ui.label(pick.label);
+        widgets::enabled_scope(ui, pick.enabled, |ui| {
+            egui::ComboBox::from_id_salt((id, pick.slot.as_str()))
                 .selected_text(shown)
                 .show_ui(ui, |ui| {
-                    // Listed only while open: it reads every scene's interface.
-                    let fitting = scenes_fitting(document, library, id, slot);
+                    let fitting = fitting();
                     if fitting.is_empty() {
                         ui.label("No scene fits");
                     }
@@ -419,14 +487,14 @@ fn show_picks(
                         if ui.selectable_label(is_picked, name).clicked() {
                             commands.push(graph::PickScene {
                                 node: id,
-                                slot: slot.id.to_string(),
+                                slot: pick.slot.to_string(),
                                 scene: placing,
                             });
                         }
                     }
-                });
+                })
         });
-    }
+    });
 }
 
 #[cfg(test)]

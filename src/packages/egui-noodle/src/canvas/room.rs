@@ -159,6 +159,7 @@ mod tests {
             vec![InputSpec {
                 id: InputId(0),
                 label: "in".to_owned(),
+                note: None,
                 look: PinLook {
                     color: Color32::RED,
                     dots: 0,

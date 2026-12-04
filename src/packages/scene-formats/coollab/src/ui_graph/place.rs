@@ -283,6 +283,7 @@ impl<'a> SceneLowering<'a> {
         let interface = scene.interface()?;
         let role_defaults = self.role_default_types(
             scene,
+            &placed_scene.picks,
             &|input| is_wired(self.ui_graph, index, input),
             &mut Vec::new(),
         )?;
@@ -348,7 +349,13 @@ impl<'a> SceneLowering<'a> {
                 // The defaults before the values: a role input of a single value places a
                 // function too.
                 warnings.extend(connect_inputs(graph, &mut inlined, &wiring)?);
-                self.plug_default_functions(graph, &mut inlined, scene, &mut Vec::new())?;
+                self.plug_default_functions(
+                    graph,
+                    &mut inlined,
+                    scene,
+                    &placed_scene.picks,
+                    &mut Vec::new(),
+                )?;
                 plug_unwired(graph, &mut inlined, &wiring)?;
                 graph.add_node(inlined)
             }
@@ -360,13 +367,15 @@ impl<'a> SceneLowering<'a> {
     /// input of a single value naming one, with the default function it names
     /// ([`slots::InputSlot::default_function`]), the scene its holder resolved it to inlined
     /// there ([`Scene::default_function`]); a user error naming one that names none, a function
-    /// of a type no function stands in for. `placing` are the defaults being placed, the
+    /// of a type no function stands in for - or with the scene `picks` names for it, picked by
+    /// the UiNode placing `scene` in its place. `placing` are the defaults being placed, the
     /// outermost first, to refuse one placing itself.
     fn plug_default_functions(
         &self,
         graph: &mut HirGraph,
         inlined: &mut HirGraph,
         scene: &Scene,
+        picks: &BTreeMap<SlotId, SceneId>,
         placing: &mut Vec<SceneId>,
     ) -> Result<()> {
         let interface = scene.interface()?;
@@ -380,6 +389,14 @@ impl<'a> SceneLowering<'a> {
             })
             .collect();
         for (slot, input) in unwired {
+            if let Some(&picked) = picks.get(&slot.contract.id) {
+                let producer = self
+                    .placed_default_function(graph, picked, placing)
+                    .with_context(|| format!("placing the scene picked for the input '{input}'"))
+                    .fix(format!("pick another scene for '{}'", slot.label()))?;
+                inlined.input_pin(&input)?.connect(producer)?;
+                continue;
+            }
             let Some(path) = &slot.default_function else {
                 return Err(user_error!(
                     "nothing is wired into '{}', a {} no function stands in for",
@@ -424,7 +441,8 @@ impl<'a> SceneLowering<'a> {
             )));
         }
         placing.push(id);
-        let role_defaults = self.role_default_types(scene, &|_| false, placing)?;
+        let role_defaults =
+            self.role_default_types(scene, &BTreeMap::new(), &|_| false, placing)?;
         let bound = BoundSlots {
             types: (scene.interface()?)
                 .placement(|input| role_defaults.get(input).cloned())?
@@ -438,7 +456,7 @@ impl<'a> SceneLowering<'a> {
                 scene.name()
             ));
         };
-        self.plug_default_functions(graph, &mut inlined, scene, placing)?;
+        self.plug_default_functions(graph, &mut inlined, scene, &BTreeMap::new(), placing)?;
         placing.pop();
         // Nothing edits them: no UiNode shows the default (`309-Default Functions.md`).
         plug_unwired_value_inputs_with_constants(graph, &mut inlined)?;
@@ -447,11 +465,13 @@ impl<'a> SceneLowering<'a> {
 
     /// The type of the default function each role input of a single value of `scene` places, by
     /// input, where `is_wired` says nothing is wired into it: what its placement lifts, or reads
-    /// by the domain rule. `placing` are the defaults being placed: one placing itself is left
-    /// out, for [`Self::placed_default_function`] to refuse.
+    /// by the domain rule - the scene `picks` names for it, else its default. `placing` are the
+    /// defaults being placed: one placing itself is left out, for
+    /// [`Self::placed_default_function`] to refuse.
     fn role_default_types(
         &self,
         scene: &Scene,
+        picks: &BTreeMap<SlotId, SceneId>,
         is_wired: &dyn Fn(&SlotId) -> bool,
         placing: &mut Vec<SceneId>,
     ) -> Result<BTreeMap<SlotId, SlotType>> {
@@ -461,7 +481,8 @@ impl<'a> SceneLowering<'a> {
         let mut types = BTreeMap::new();
         for slot in (interface.inputs.iter()).filter(|slot| places_a_role_default(slot)) {
             let id = &slot.contract.id;
-            let Some(default) = scene.default_function(id) else {
+            let Some(default) = (picks.get(id).copied()).or_else(|| scene.default_function(id))
+            else {
                 continue;
             };
             if is_wired(id) || placing.contains(&default) {
@@ -469,7 +490,8 @@ impl<'a> SceneLowering<'a> {
             }
             let default_scene = self.scenes.get(default)?;
             placing.push(default);
-            let its_defaults = self.role_default_types(default_scene, &|_| false, placing)?;
+            let its_defaults =
+                self.role_default_types(default_scene, &BTreeMap::new(), &|_| false, placing)?;
             placing.pop();
             let placement =
                 (default_scene.interface()?).placement(|input| its_defaults.get(input).cloned())?;

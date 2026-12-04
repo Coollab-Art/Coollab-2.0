@@ -94,18 +94,23 @@ impl NodeContent for GraphContent<'_> {
 
     /// A split input's own pin is its rest, which its members' pins
     /// override. An inherited input's is dimmed: it takes what the graph
-    /// holding the UiNode inherits, unless a wire overrides it.
+    /// holding the UiNode inherits, unless a wire overrides it. A role
+    /// input of a Brick a wire passes as a function says it is that
+    /// function's argument.
     fn inputs(&mut self, node: &UiNode) -> Vec<InputSpec> {
         node.input_pins()
             .into_iter()
             .map(|pin| {
                 let look = pin_look(&pin.slot_type, self.theme);
+                let is_argument = (pin.path.member.is_root())
+                    && (node.scene_input(pin.id)).is_some_and(|slot| node.is_argument(slot));
                 InputSpec {
                     id: pin.id,
                     label: match pin.kind {
                         PinKind::Split => format!("{} (rest)", pin.label),
                         PinKind::Plain | PinKind::Inherited => pin.label.clone(),
                     },
+                    note: is_argument.then(|| ARGUMENT_NOTE.to_owned()),
                     look: match pin.kind {
                         PinKind::Inherited => PinLook {
                             color: look.color.gamma_multiply(INHERITED_PIN_OPACITY),
@@ -312,6 +317,10 @@ impl NodeContent for GraphContent<'_> {
 
 /// How much of its colour an inherited input's pin keeps.
 const INHERITED_PIN_OPACITY: f32 = 0.35;
+
+/// What a role input says, after its label, when a wire passes its Brick as a function: its
+/// value is that function's argument.
+const ARGUMENT_NOTE: &str = "<- argument";
 
 /// A UiNode's icon toggles: an eye for whether it takes part, where it can
 /// be left out, and a rule's or a pack's attributes, each turning on or off

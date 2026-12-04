@@ -145,7 +145,7 @@ When both fit, the function is lifted. Either way, the Brick's code is unchanged
 
 ### A Brick passed as a function
 
-A Brick computing a single value, its role inputs nothing is wired into, is also the function of them: Sine, a `Number` of its `x`, is the curve `x -> sin(x)` to whatever reads a function of a `Number`. Its node then shows a second output, `main as a function`. Wiring a value into its `x` makes it a single value again, and wiring it as a function is then refused, with the fix "unplug `x`".
+A Brick computing a single value, its role inputs nothing is wired into, is also the function of them: Sine, a `Number` of its `x`, is the curve `x -> sin(x)` to whatever reads a function of a `Number`. Its output is wired as usual; the wire then reads "function", and its `x` pin says "<- argument". Wiring a value into its `x` makes it a single value again, and wiring it as a function is then refused, with the fix "unplug `x`": a button on the refused wire in the Inspector, and an item of the menu opening where such a wire is dropped.
 
 ## Lengths and positions: the scene frame
 
@@ -178,7 +178,7 @@ A function input, or a role input, nothing is wired into places a default functi
 
 An entry's id is the one it declares (`id` in its json5 block, or in a `.clbmeta` sidecar beside the file), else its file's name without the extension: moving the file into another folder never changes it.
 
-The default's own inputs stay at their defaults: they are not shown, nor editable. To change them, place the default yourself and wire it in.
+The Inspector shows such an input as a dropdown of what it places, its default until another Brick fitting it is picked there. The default's own inputs, or the picked Brick's, stay at their defaults: they are not shown, nor editable. To change them, place it yourself and wire it in.
 
 When a Brick is placed, the default functions it may use are copied into the project, at the library's version, unless the project holds that version already. They are listed nowhere - a project shows only what the user placed - but a newer version of one in the library is offered on the nodes using it, with their Update button: for every node using it, or for that node only, which then runs copies of its own. One saved while the project is open is taken at once instead (hot reload, see [Modules](Modules.md#versions-and-updates)).
 

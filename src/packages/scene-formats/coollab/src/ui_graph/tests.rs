@@ -2718,6 +2718,21 @@ fn main(p: vec2f) -> f32 {
         compile_against(&previewed, &scenes).unwrap();
     }
 
+    /// A scene picked for an unwired role input is placed in place of its default: a Rotate
+    /// whose project holds no copy of its default turns the Disk picked for its point.
+    #[test]
+    fn a_scene_picked_for_an_unwired_role_input_replaces_its_default() {
+        let unpicked = shown_last(vec![ui_node(ROTATE_ID, "rotate")], vec![]);
+        assert!(compile_against(&unpicked, &lifting_scenes()).is_err());
+        let mut rotate = PlacedScene::new(ROTATE_ID);
+        rotate.picks.insert(SlotId::new("point").unwrap(), DISK_ID);
+        let picked = shown_last(
+            vec![ui_node_of(UiNodeKind::Scene(rotate), "rotate")],
+            vec![],
+        );
+        compile_against(&picked, &lifting_scenes()).unwrap();
+    }
+
     /// A Sine whose `x` nothing is wired into is the function of it, which the plot reads; a
     /// number wired into its `x` makes it a number, which the plot refuses, naming the fix.
     #[test]

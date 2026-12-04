@@ -1,7 +1,7 @@
 use crate::{
     AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, Form, InputSlotContract,
     LeafType, NotPassable, Offer, OptionId, OutputSlotContract, PassedAsFunction, RadianceToColor,
-    SlotType, ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
+    SlotId, SlotType, ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
     refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,12 @@ impl Refusal {
         }
     }
 }
+
+/// What the error of a refused wire carries when unplugging the wire into one input of its
+/// source would let it plug: the role input of a Brick passed as a function, which takes its
+/// argument there. Found with `Error::find`, for an app to offer removing that wire.
+#[derive(Clone, PartialEq, Debug)]
+pub struct UnplugSourceInput(pub SlotId);
 
 /// A UiNode inserted to bridge what no conversion can: an operation with
 /// inputs of its own, not a reading of the value.
@@ -327,7 +333,8 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
             return user_error!(
                 "'{input}' takes {scene} as a function of its '{role_input}', but a value is wired into '{role_input}'"
             )
-            .fix(format!("unplug `{role_input}` to pass {scene} itself"));
+            .fix(format!("unplug `{role_input}` to pass {scene} itself"))
+            .attach(UnplugSourceInput(role_input.clone()));
         }
         Refusal::NotPassable {
             scene,

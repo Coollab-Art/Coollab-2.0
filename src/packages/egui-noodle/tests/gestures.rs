@@ -37,6 +37,7 @@ impl NodeContent for Content<'_> {
         vec![InputSpec {
             id: InputId(0),
             label: "in".to_owned(),
+            note: None,
             look: PinLook {
                 color: Color32::GRAY,
                 dots: 0,

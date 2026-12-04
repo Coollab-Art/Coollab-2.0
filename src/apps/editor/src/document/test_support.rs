@@ -301,22 +301,88 @@ fn main(p: vec2f) -> f32 {
 "#;
 
 /// A stand-in for the shipped `Bricks/Outline.clbbrick`, `coollab::Outline` in the test
-/// library ([`library`]). Its shape input declares no default: it takes its type's,
-/// `coollab::Disk`.
+/// library ([`library`]). Its shape, a role input, declares no default: it takes its
+/// ValueType's, `coollab::Disk`, lifted.
 pub const OUTLINE_BRICK: &str = r#"
 ```json5
 {
     inputs: [
-        {id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}},
-        {id: "thickness", type: {value_type: "Length"}, default: 0.05},
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+        {id: "thickness", type: "Length", default: 0.05},
     ],
+    outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return abs(shape()) - thickness();
+}
+```
+"#;
+
+/// A shape other than the Disk, for an Outline's shape to pick.
+pub const SQUARE_BRICK: &str = r#"
+```json5
+{
     outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
 }
 ```
 
 ```wgsl
 fn main(p: vec2f) -> f32 {
-    return abs(shape(p)) - thickness();
+    return max(abs(p.x), abs(p.y)) - 0.4;
+}
+```
+"#;
+
+/// A number of its role input `x`, which no function stands in for: passed as the function of
+/// `x` where one is read.
+pub const SINE_BRICK: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "x", type: "Number", default: 0, role: "modifier.input"},
+        {id: "amplitude", type: "Number", default: 0.2},
+    ],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return amplitude() * sin(x() * 10.0);
+}
+```
+"#;
+
+/// A curve drawn: reads a function of a number, which a Sine is passed as.
+pub const PLOT_BRICK: &str = r#"
+```json5
+{
+    inputs: [{id: "curve", type: {parameters: [{id: "t", type: "Number"}], returns: "Number"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return abs(p.y - curve(p.x));
+}
+```
+"#;
+
+/// A constant number, computed by code: a value to wire into a Sine's `x`.
+pub const HALF_BRICK: &str = r#"
+```json5
+{
+    outputs: [{id: "main", type: "Number"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return 0.5;
 }
 ```
 "#;
@@ -373,6 +439,14 @@ pub fn library() -> SceneLibrary {
     library.add_or_replace_entry(rule_entry("gravity.clbparticlerule", GRAVITY).0);
     library.add_or_replace_entry(brick_entry("Bricks/Disk.clbbrick", DISK_BRICK));
     library.add_or_replace_entry(brick_entry("Bricks/Outline.clbbrick", OUTLINE_BRICK));
+    for (path, text) in [
+        ("Bricks/Square.clbbrick", SQUARE_BRICK),
+        ("Bricks/Sine.clbbrick", SINE_BRICK),
+        ("Bricks/Plot.clbbrick", PLOT_BRICK),
+        ("Bricks/Half.clbbrick", HALF_BRICK),
+    ] {
+        library.add_or_replace_entry(brick_entry(path, text));
+    }
     library
 }
 

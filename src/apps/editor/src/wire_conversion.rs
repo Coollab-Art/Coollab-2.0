@@ -1,11 +1,11 @@
-//! How the editor names the conversion a wire applies: the short label on
-//! its badge ("round", "0 to 1 -> 2 to 5"), and each choice's name, which
+//! How the editor names what a wire does: the short label on its badge
+//! ("function", "round", "0 to 1 -> 2 to 5"), and each conversion choice's name, which
 //! the Inspector's dropdowns show too.
 
 use slots::{
-    AlphaRemoval, Backdrop, ColorToNumber, Conversion, Domain, DomainFit, FrequencyUnit,
-    NormalizedToNumber, RadianceToColor, Rounding, TimeUnit, TruthThreshold, ValueRange,
-    WireReading,
+    AlphaRemoval, Application, Backdrop, ColorToNumber, Conversion, Domain, DomainFit,
+    FrequencyUnit, NormalizedToNumber, Offer, RadianceToColor, Rounding, TimeUnit, TruthThreshold,
+    ValueRange, WireReading,
 };
 
 /// A choice of a conversion's part, named for a user.
@@ -13,10 +13,21 @@ pub trait ChoiceLabel {
     fn label(&self) -> &'static str;
 }
 
+/// What the badge of a wire plugging as `offer` offers, `stored` chosen on it, reads: "function"
+/// where it passes its source, a Brick, as the function of its role inputs, then the
+/// conversion's [`short_label`]; `None` for neither.
+pub fn wire_badge(offer: &Offer, stored: Option<&Conversion>) -> Option<String> {
+    let passes_a_function =
+        (offer.application() == Application::AsFunction).then(|| "function".to_owned());
+    let conversion = short_label(offer.applied(stored).conversion(), offer.fit_domain());
+    let parts: Vec<String> = passes_a_function.into_iter().chain(conversion).collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
 /// What the wire's badge reads: each part chosen, in the order they apply,
 /// a remap into `fit_domain`; `None` for a conversion with nothing chosen
 /// (a subtype, an alpha removed as the input removes it).
-pub fn short_label(conversion: &Conversion, fit_domain: Option<&Domain>) -> Option<String> {
+fn short_label(conversion: &Conversion, fit_domain: Option<&Domain>) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(alpha) = conversion.alpha {
         parts.push(alpha.label().to_owned());

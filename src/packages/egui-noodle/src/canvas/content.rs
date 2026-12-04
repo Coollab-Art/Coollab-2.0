@@ -59,9 +59,13 @@ pub trait NodeContent {
         let _ = (ui, id, node);
     }
 
-    /// The row next to one input pin. Defaults to the label.
+    /// The row next to one input pin. Defaults to the label, then its note,
+    /// weaker.
     fn input_row(&mut self, ui: &mut Ui, input: &InputSpec) {
         ui.add(egui::Label::new(&input.label).selectable(false));
+        if let Some(note) = &input.note {
+            ui.add(egui::Label::new(egui::RichText::new(note).weak()).selectable(false));
+        }
     }
 
     /// The row next to one output pin. Defaults to the label.
@@ -152,6 +156,9 @@ pub struct PinLook {
 pub struct InputSpec {
     pub id: InputId,
     pub label: String,
+    /// A short text after the label, drawn weaker: what the pin stands for
+    /// beside its name. `None` for none.
+    pub note: Option<String>,
     pub look: PinLook,
     pub policy: ConnectionPolicy,
 }

@@ -305,6 +305,7 @@ mod layout_tests {
                 .map(|(index, label)| InputSpec {
                     id: InputId(index as u64),
                     label: (*label).to_owned(),
+                    note: None,
                     look: PinLook {
                         color: Color32::RED,
                         dots: 0,

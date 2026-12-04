@@ -87,11 +87,15 @@ struct SceneView {
     previewed: Previewed,
 }
 
-/// The menu of the UiNodes that could bridge a wire whose types do not plug.
+/// The menu of what could make a refused wire plug: the UiNodes that could
+/// bridge its types, or the input of its source to unplug.
 struct QuickFixMenu {
     from: OutPin<NodeId>,
     to: InPin<NodeId>,
     fixes: Vec<QuickFix>,
+    /// The input of the wire's source whose wire, once removed, lets it plug
+    /// (`WirePlug::unplug_fix`).
+    unplug: Option<SlotId>,
     /// Opened this frame: the popup is told to open, at the pointer.
     opening: bool,
 }
@@ -365,12 +369,17 @@ impl NodeGraphState {
                 // wire whose types do not plug was only let through to offer
                 // what bridges it (`GraphContent::may_connect`).
                 CanvasEvent::ConnectRequested { from, to, .. } => {
-                    match document.compute_plug(from, to) {
-                        WirePlug::Refused { fixes, .. } if !fixes.is_empty() => {
+                    let plug = document.compute_plug(from, to);
+                    let unplug = plug.unplug_fix().cloned();
+                    match plug {
+                        WirePlug::Refused { fixes, .. }
+                            if !fixes.is_empty() || unplug.is_some() =>
+                        {
                             self.quick_fix_menu = Some(QuickFixMenu {
                                 from,
                                 to,
                                 fixes,
+                                unplug,
                                 opening: true,
                             });
                         }
@@ -404,7 +413,7 @@ impl NodeGraphState {
         self.show_pin_menu(ui, document, commands);
         self.show_node_menu(ui, graph, commands);
         self.show_update_menu(ui, document, origins, commands);
-        self.show_quick_fix_menu(ui, commands);
+        self.show_quick_fix_menu(ui, document, commands);
 
         if let Some(&selected) = single(&self.canvas.selection().nodes) {
             self.last_single_selection = Some(selected);
@@ -525,14 +534,17 @@ impl NodeGraphState {
 
     /// The UiNodes that could bridge the wire just dropped, at the pointer,
     /// until a click closes it: each issues `graph.connect` with it as the
-    /// fix, greyed while this version has no scene for it.
-    fn show_quick_fix_menu(&mut self, ui: &Ui, commands: &mut CommandQueue) {
+    /// fix, greyed while this version has no scene for it. Or the input of
+    /// its source to unplug, which removes the wire into it and connects, in
+    /// one undo entry.
+    fn show_quick_fix_menu(&mut self, ui: &Ui, document: &Document, commands: &mut CommandQueue) {
         let Some(menu) = &mut self.quick_fix_menu else {
             return;
         };
         let opening = std::mem::take(&mut menu.opening);
         let (from, to) = (menu.from, menu.to);
         let fixes = menu.fixes.clone();
+        let unplug = menu.unplug.clone();
         let shown = egui::Popup::new(
             ui.id().with("quick_fix_menu"),
             ui.ctx().clone(),
@@ -544,6 +556,26 @@ impl NodeGraphState {
         .open_memory(opening.then_some(egui::SetOpenCommand::Bool(true)))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
         .show(|ui| {
+            if let Some(input) = unplug {
+                if ui.button(format!("Unplug `{input}` and connect")).clicked() {
+                    commands.push(commands::history::Batch {
+                        label: format!("Unplug {input} and connect"),
+                        commands: vec![
+                            Box::new(commands::graph::Delete::unplugging(
+                                document, from.node, &input,
+                            )),
+                            Box::new(commands::graph::Connect {
+                                from,
+                                to,
+                                quick_fix: None,
+                            }),
+                        ],
+                    });
+                }
+                if fixes.is_empty() {
+                    return;
+                }
+            }
             ui.label("These types do not plug. Insert:");
             for quick_fix in fixes {
                 let enabled = Enabled::when(

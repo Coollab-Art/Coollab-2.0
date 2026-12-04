@@ -8,7 +8,9 @@
 //! same slot. See `262-Function Slots.md`.
 
 use crate::interface::shown_label;
-use crate::{Archetype, BoundTypes, Interface, LeafType, Member, SlotId, SlotType};
+use crate::{
+    Archetype, BoundTypes, Carrier, Interface, LeafType, Member, OutputSlot, SlotId, SlotType,
+};
 use std::borrow::Cow;
 use utils::{Result, ResultExt, unsupported_error, user_error};
 
@@ -79,6 +81,17 @@ impl FunctionConstraint {
             return Err(
                 unsupported_error!("a picked scene calling a function of its own")
                     .fix("pick a scene with no function slot"),
+            );
+        }
+        // A scene computed by code (a Brick) is inlined into the graph placing it: nothing
+        // calls it (`scene_format::Scene::callee_for`).
+        let is_code = |output: &OutputSlot| {
+            (output.contract.leaf()).is_some_and(|leaf| leaf.carrier == Carrier::Code)
+        };
+        if candidate.outputs.iter().any(is_code) {
+            return Err(
+                unsupported_error!("a picked scene computed by code, as a Brick is")
+                    .fix("pick a scene computing its outputs as data"),
             );
         }
         match self {
@@ -314,6 +327,18 @@ mod tests {
         two.outputs
             .push(output("also", LeafType::single(ValueType::Bool)));
         assert!(on_row().fit(&two, &bound_types).is_err());
+    }
+
+    /// A Brick is inlined where it is placed, never called: it fits no function slot, whatever
+    /// it reads and gives.
+    #[test]
+    fn a_function_computed_by_code_does_not_fit() {
+        let mut brick = predicate(&["size"]);
+        if let Some(leaf) = brick.outputs[0].contract.leaf_mut() {
+            leaf.carrier = Carrier::Code;
+        }
+        let fit = on_row().fit(&brick, &bound_to_sizes_and_weights());
+        assert_eq!(fit.unwrap_err().kind(), utils::ErrorKind::Unsupported);
     }
 
     /// Before a Table is wired, its row is unknown: any function reading

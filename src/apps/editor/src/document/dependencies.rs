@@ -9,7 +9,7 @@ use super::{Document, EntryInProject, NodeId, SceneId, input_id};
 use compiler::{ModulePath, ModuleResolver, ResolvedModule, SharedModuleResolver};
 use coollab_scenes::CopySource;
 use serde::{Deserialize, Serialize};
-use slots::LibraryEntryId;
+use slots::{InputSlot, LibraryEntryId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
@@ -133,6 +133,18 @@ impl Document {
     pub fn dependencies(&self, id: SceneId) -> Option<&Dependencies> {
         let entry = self.scenes.get(&id)?;
         entry.copy_source().map(|_| &entry.dependencies)
+    }
+
+    /// The copy the input `slot` of the UiNode `node` places as its default function while
+    /// nothing is wired into it and nothing is picked for it; `None` for an input placing none,
+    /// or one the project holds no copy of.
+    pub fn default_function_of(&self, node: NodeId, slot: &InputSlot) -> Option<SceneId> {
+        let scene = self.node(node)?.payload.scene()?;
+        let entry = slot.default_function.as_ref()?;
+        self.dependencies(scene)?
+            .default_functions
+            .get(entry)
+            .copied()
     }
 
     /// `ids`, and every copy they depend on, theirs included.

@@ -42,6 +42,7 @@ impl NodeContent for DemoContent {
             .map(|(index, label)| InputSpec {
                 id: InputId(index as u64),
                 label: label.to_string(),
+                note: None,
                 look: PinLook {
                     color: pin_color(label),
                     dots: pin_dots(label),

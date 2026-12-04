@@ -81,9 +81,12 @@ pub const VALUE_INPUT: &str = "own_value";
 pub struct PlacedScene {
     pub scene: SceneId,
     /// The scene picked for each function slot of its scene
-    /// (`slots::FunctionSlot`), which it calls: authored, so picking
-    /// another recompiles. One its scene no longer declares stays, like a
-    /// wire into a missing input.
+    /// (`slots::FunctionSlot`), which it calls, and for each input placing a
+    /// function while nothing is wired into it (`places_a_function`: an
+    /// Outline's shape), placed there in place of its default: authored, so
+    /// picking another recompiles. One its scene no longer declares stays,
+    /// like a wire into a missing input; one into an input a wire feeds
+    /// waits for the wire to go.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub picks: BTreeMap<SlotId, SceneId>,
     pub placed_as: PlacedAs,
