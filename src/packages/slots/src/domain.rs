@@ -119,19 +119,16 @@ impl Domain {
     /// The values a slot of `value_type` can hold when it declares no domain, or
     /// `None` for a ValueType with no domain at all: only the numeric ValueTypes have
     /// one. A ValueType restricts its domain only where a value outside it would crash (an
-    /// `Index`) or be useless (a `Normalized` above 1); anything else gets a soft range
-    /// instead (`SoftRange::of_value_type`): a `Length` may be negative.
+    /// `Index`) or be useless (clamped anyway, with no way to do otherwise); anything else gets
+    /// a soft range instead (`SoftRange::of_value_type`): a `Length` may be negative, a
+    /// `Normalized` above 1 (120% of its range).
     pub fn of_value_type(value_type: &ValueType) -> Option<Self> {
         match value_type {
-            ValueType::Normalized => Some(Self::UNIT),
             ValueType::Index => Some(Self::NON_NEGATIVE),
-            ValueType::SignedNormalized => Some(Self {
-                min: Bound::inclusive(-1.0),
-                max: Bound::inclusive(1.0),
-                periodic: false,
-            }),
             ValueType::Number
             | ValueType::Integer
+            | ValueType::Normalized
+            | ValueType::SignedNormalized
             | ValueType::Length
             | ValueType::Angle
             | ValueType::SignedDistance
@@ -268,6 +265,7 @@ impl From<Domain> for DomainBounds {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::EditingSpec;
 
     fn inclusive(min: f64, max: f64) -> Domain {
         Domain::inclusive(min, max).unwrap()
@@ -357,10 +355,17 @@ mod tests {
             Domain::of_value_type(&ValueType::Number),
             Some(Domain::UNBOUNDED)
         );
-        assert_eq!(
-            Domain::of_value_type(&ValueType::Normalized),
-            Some(inclusive(0.0, 1.0))
-        );
         assert_eq!(Domain::of_value_type(&ValueType::Text), None);
+    }
+
+    /// A fraction of a range is unbounded: 1.2 is 120% of its range, which its control shows.
+    #[test]
+    fn a_fraction_is_unbounded_its_range_shown() {
+        for fraction in [ValueType::Normalized, ValueType::SignedNormalized] {
+            let domain = Domain::of_value_type(&fraction);
+            assert_eq!(domain, Some(Domain::UNBOUNDED));
+            let shown = EditingSpec::default().display_range(domain.as_ref(), fraction);
+            assert_eq!(shown.both_ends(), fraction.fraction_range());
+        }
     }
 }

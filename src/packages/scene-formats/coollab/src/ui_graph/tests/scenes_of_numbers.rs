@@ -10,9 +10,10 @@ use runtime::operations::{OpCall, OpConvert, OpForEachRow, RowArgument};
 use scene_format::{Loaded, SceneFormat};
 use slots::prelude::{IntegerValue, NumberValue, PathValue};
 use slots::{
-    Accepts, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot, InputSlotContract,
-    IntWidth, Interface, LeafType, NormalizedToNumber, NormalizedWidth, OutputSlot,
-    OutputSlotContract, Produces, ResolvedDomainFit, SlotId, ValueType, ValueTypeStep, WireReading,
+    Accepts, BundleContract, DomainFit, EditingSpec, Encoding, FloatWidth, FractionToNumber,
+    InputSlot, InputSlotContract, IntWidth, Interface, LeafType, NormalizedWidth, OutputSlot,
+    OutputSlotContract, Produces, ResolvedDomainFit, SlotId, ValueRange, ValueType, ValueTypeStep,
+    WireReading,
 };
 use tasks::TaskContext;
 
@@ -39,6 +40,8 @@ enum NumberScene {
     TakesNumberAndFactor,
     /// Outputs its input `level`, a Normalized, as `out`.
     TakesLevel,
+    /// Outputs its number input `x`, its control showing 2 to 10, as `out`.
+    TakesRangedNumber,
 }
 
 const PAIR_ID: SceneId = SceneId::from_raw(10);
@@ -53,6 +56,7 @@ const ON_EACH_ROW_ID: SceneId = SceneId::from_raw(18);
 const DOUBLE_X_ID: SceneId = SceneId::from_raw(19);
 const DOUBLE_Z_ID: SceneId = SceneId::from_raw(20);
 const TAKES_LEVEL_ID: SceneId = SceneId::from_raw(21);
+const TAKES_RANGED_NUMBER_ID: SceneId = SceneId::from_raw(22);
 
 impl SceneFormat for NumberScene {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
@@ -69,6 +73,14 @@ impl SceneFormat for NumberScene {
             },
             NumberScene::TakesNumber => Interface {
                 inputs: vec![InputSlot::new(number_input("x"))],
+                outputs: vec![OutputSlot::new(number_output("out"))],
+                functions: Vec::new(),
+            },
+            NumberScene::TakesRangedNumber => Interface {
+                inputs: vec![InputSlot {
+                    editing_spec: EditingSpec::of_soft_range(2.0, 10.0),
+                    ..InputSlot::new(number_input("x"))
+                }],
                 outputs: vec![OutputSlot::new(number_output("out"))],
                 functions: Vec::new(),
             },
@@ -150,7 +162,9 @@ impl SceneFormat for NumberScene {
                 let five = graph.add_node(HirConstant::new(NumberValue(5.0)));
                 graph.add_output("n", five);
             }
-            NumberScene::TakesNumber | NumberScene::TakesNumberAndFactor => {
+            NumberScene::TakesNumber
+            | NumberScene::TakesRangedNumber
+            | NumberScene::TakesNumberAndFactor => {
                 let x = graph.add_node(HirParameterDyn::new(0, DataType::NUMBER));
                 graph.add_output("out", x);
             }
@@ -268,6 +282,11 @@ fn number_scenes() -> Scenes {
             NumberScene::TakesNumberAndFactor,
         ),
         (TAKES_LEVEL_ID, "takes level", NumberScene::TakesLevel),
+        (
+            TAKES_RANGED_NUMBER_ID,
+            "takes ranged number",
+            NumberScene::TakesRangedNumber,
+        ),
     ] {
         scenes.insert_keeping_compiles(Scene::from_source(
             id,
@@ -671,19 +690,16 @@ fn number_into_level(conversion: Option<Conversion>) -> Previewed {
     }
 }
 
-/// A number into a Normalized can leave [0, 1]: narrowed into one,
-/// clamped by default, wrapped when the wire says so.
+/// A number into a Normalized can leave [0, 1]: read as one, kept as is by default - 1.2 is
+/// 120% of its range - wrapped when the wire says so.
 #[test]
 fn a_wire_s_choice_is_the_conversion_inserted() {
-    let clamped = conversion_into(&number_into_level(None), "takes level");
+    let as_is = conversion_into(&number_into_level(None), "takes level");
     assert_eq!(
-        clamped.conversion.value.value_type_step,
-        Some(ValueTypeStep::Narrowed)
+        as_is.conversion.value.value_type_step,
+        Some(ValueTypeStep::AsFraction)
     );
-    assert!(matches!(
-        clamped.conversion.value.domain_fit,
-        Some(ResolvedDomainFit::Clamp { .. })
-    ));
+    assert_eq!(as_is.conversion.value.domain_fit, None);
     let wrap = Conversion {
         domain_fit: Some(DomainFit::Wrap),
         ..Conversion::default()
@@ -701,17 +717,52 @@ fn a_wire_s_choice_is_the_conversion_inserted() {
 #[test]
 fn a_stale_choice_falls_back_to_the_default_with_a_warning() {
     let remap = Conversion {
-        wire_reading: Some(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs)),
+        wire_reading: Some(WireReading::FractionToNumber(FractionToNumber::AsIs)),
         ..Conversion::default()
     };
     let previewed = number_into_level(Some(remap));
     let (_, warnings) = compile_with_warnings(&previewed, &number_scenes()).unwrap();
     assert_eq!(warnings.len(), 1);
-    let clamped = conversion_into(&previewed, "takes level");
-    assert!(matches!(
-        clamped.conversion.value.domain_fit,
-        Some(ResolvedDomainFit::Clamp { .. })
-    ));
+    let as_is = conversion_into(&previewed, "takes level");
+    assert_eq!(
+        as_is.conversion.value.value_type_step,
+        Some(ValueTypeStep::AsFraction)
+    );
+}
+
+/// A fraction of a range wired into a number is remapped onto the range the input's control
+/// shows by default; into an input showing none, it is kept as is.
+#[test]
+fn a_fraction_into_a_number_is_remapped_onto_the_input_s_range() {
+    let level_into = |consumer, label| Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![
+                ui_node(TAKES_LEVEL_ID, "takes level"),
+                ui_node(consumer, label),
+            ],
+            connections: vec![connection(0, "out", 1, "x")],
+        },
+        shown: UiNodeIndex(1),
+    };
+    let read_as = |consumer, label| {
+        conversion_into(&level_into(consumer, label), label)
+            .conversion
+            .value
+            .value_type_step
+    };
+    assert_eq!(
+        read_as(TAKES_RANGED_NUMBER_ID, "takes ranged number"),
+        Some(ValueTypeStep::Reading(WireReading::FractionToNumber(
+            FractionToNumber::Remap(ValueRange::new(2.0, 10.0))
+        )))
+    );
+    assert_eq!(
+        read_as(TAKES_NUMBER_ID, "takes number"),
+        Some(ValueTypeStep::Reading(WireReading::FractionToNumber(
+            FractionToNumber::AsIs
+        )))
+    );
 }
 
 /// An image into a number is no conversion but an operation: refused,

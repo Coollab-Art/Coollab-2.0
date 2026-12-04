@@ -1,10 +1,10 @@
 //! How the editor names what a wire does: the short label on its badge
-//! ("function", "round", "0 to 1 -> 2 to 5"), and each conversion choice's name, which
+//! ("function", "round", "onto 2 to 5"), and each conversion choice's name, which
 //! the Inspector's dropdowns show too.
 
 use slots::{
-    AlphaRemoval, Backdrop, ColorToNumber, Conversion, Domain, DomainFit, FrequencyUnit,
-    NormalizedToNumber, Offer, RadianceToColor, Rounding, TimeUnit, TruthThreshold, ValueRange,
+    AlphaRemoval, Backdrop, ColorToNumber, Conversion, DomainFit, FitInto, FractionToNumber,
+    FrequencyUnit, Offer, RadianceToColor, Rounding, TimeUnit, TruthThreshold, ValueRange,
     WireReading,
 };
 
@@ -22,15 +22,15 @@ pub fn wire_badge(
     stored: Option<&Conversion>,
 ) -> Option<String> {
     let function_part = reads_function.then(|| "function".to_owned());
-    let conversion = short_label(offer.applied(stored).conversion(), offer.fit_domain());
+    let conversion = short_label(offer.applied(stored).conversion(), offer.fit_into());
     let parts: Vec<String> = function_part.into_iter().chain(conversion).collect();
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// What the wire's badge reads: each part chosen, in the order they apply,
-/// a remap into `fit_domain`; `None` for a conversion with nothing chosen
+/// a remap into `fit_into`; `None` for a conversion with nothing chosen
 /// (a subtype, an alpha removed as the input removes it).
-fn short_label(conversion: &Conversion, fit_domain: Option<&Domain>) -> Option<String> {
+fn short_label(conversion: &Conversion, fit_into: Option<&FitInto>) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(alpha) = conversion.alpha {
         parts.push(alpha.label().to_owned());
@@ -40,11 +40,11 @@ fn short_label(conversion: &Conversion, fit_domain: Option<&Domain>) -> Option<S
     }
     if let Some(fit) = conversion.domain_fit {
         parts.push(match fit {
-            DomainFit::Remap(range) => match fit_domain.and_then(Domain::range) {
+            DomainFit::Remap(range) => match fit_into.and_then(FitInto::range) {
                 Some(onto) => format!("{} -> {}", range_label(range), range_label(onto)),
                 None => format!("{} remapped", range_label(range)),
             },
-            DomainFit::Clamp | DomainFit::Wrap => fit.label().to_owned(),
+            DomainFit::AsIs | DomainFit::Clamp | DomainFit::Wrap => fit.label().to_owned(),
         });
     }
     (!parts.is_empty()).then(|| parts.join(", "))
@@ -55,10 +55,10 @@ fn reading_label(reading: &WireReading) -> String {
         WireReading::NumberToInteger(rounding) | WireReading::Size2DToImageSize(rounding) => {
             rounding.label().to_owned()
         }
-        WireReading::NormalizedToNumber(NormalizedToNumber::Remap(range)) => {
-            format!("0 to 1 -> {}", range_label(*range))
+        WireReading::FractionToNumber(FractionToNumber::Remap(range)) => {
+            format!("onto {}", range_label(*range))
         }
-        WireReading::NormalizedToNumber(reading) => reading.label().to_owned(),
+        WireReading::FractionToNumber(reading) => reading.label().to_owned(),
         WireReading::RadianceToColor(reading) => reading.label().to_owned(),
         WireReading::ColorToNumber(reading) => reading.label().to_owned(),
         WireReading::DurationToNumber(TimeUnit::Beats(tempo))
@@ -88,11 +88,11 @@ impl ChoiceLabel for Rounding {
     }
 }
 
-impl ChoiceLabel for NormalizedToNumber {
+impl ChoiceLabel for FractionToNumber {
     fn label(&self) -> &'static str {
         match self {
-            NormalizedToNumber::AsIs => "as is",
-            NormalizedToNumber::Remap(_) => "remapped onto a range",
+            FractionToNumber::AsIs => "as is",
+            FractionToNumber::Remap(_) => "remapped onto a range",
         }
     }
 }
@@ -148,6 +148,7 @@ impl ChoiceLabel for AlphaRemoval {
 impl ChoiceLabel for DomainFit {
     fn label(&self) -> &'static str {
         match self {
+            DomainFit::AsIs => "as is",
             DomainFit::Clamp => "clamp",
             DomainFit::Wrap => "wrap",
             DomainFit::Remap(_) => "remap a range onto it",
@@ -168,7 +169,7 @@ mod tests {
         };
         assert!(short_label(&rounding, None).unwrap().contains("floor"));
         let remap = Conversion {
-            wire_reading: Some(WireReading::NormalizedToNumber(NormalizedToNumber::Remap(
+            wire_reading: Some(WireReading::FractionToNumber(FractionToNumber::Remap(
                 ValueRange::new(-2.0, -5.0),
             ))),
             ..Conversion::default()

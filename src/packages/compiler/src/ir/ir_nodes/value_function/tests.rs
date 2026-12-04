@@ -10,8 +10,8 @@ use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
 use slots::prelude::NumberValue;
 use slots::{
-    Affine, AlphaEncoding, ColorToNumber, Domain, DomainFit, Encoding, Form, InputKind, LeafType,
-    NormalizedToNumber, Parameter, Parameters, ResolvedConversion, ResolvedDomainFit,
+    Affine, AlphaEncoding, ColorToNumber, Domain, DomainFit, Encoding, Form, FractionToNumber,
+    InputKind, LeafType, Parameter, Parameters, ResolvedConversion, ResolvedDomainFit,
     ResolvedValueConversion, Rounding, SlotId, TruthThreshold, ValueRange, ValueType,
     ValueTypeStep, WireReading,
 };
@@ -259,13 +259,13 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
         (
             ValueType::Number,
             ValueType::Normalized,
-            ValueTypeStep::Narrowed,
+            ValueTypeStep::AsFraction,
             Some(wrap),
         ),
         (
             ValueType::Number,
             ValueType::Normalized,
-            ValueTypeStep::Narrowed,
+            ValueTypeStep::AsFraction,
             Some(remap),
         ),
         (
@@ -283,7 +283,7 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
         (
             ValueType::Normalized,
             ValueType::Number,
-            ValueTypeStep::Reading(WireReading::NormalizedToNumber(NormalizedToNumber::Remap(
+            ValueTypeStep::Reading(WireReading::FractionToNumber(FractionToNumber::Remap(
                 ValueRange::new(-2., 2.),
             ))),
             None,

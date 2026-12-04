@@ -1,7 +1,7 @@
 use crate::{AlphaRemoval, Application, Bound, Domain, EnumValueBridge, Form, SlotType, ValueType};
 use serde::{Deserialize, Serialize};
 use std::mem::discriminant;
-use utils::{FloatBits, Result, internal_error, user_error};
+use utils::{FloatBits, OptionExt, Result, internal_error, user_error};
 
 /// The conversion chosen on a wire: what it does to what it carries, beyond
 /// passing it on, in the parts its [`Offer`] offers, each carrying only its
@@ -19,7 +19,8 @@ pub struct Conversion {
     /// the input it goes into removes it (`Offer::alpha_removal`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<AlphaRemoval>,
-    /// Present when what arrives can leave the target's domain.
+    /// Present when what arrives can leave the target's domain, or the range of the fraction
+    /// it takes ([`FitInto`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub domain_fit: Option<DomainFit>,
 }
@@ -30,7 +31,9 @@ pub struct Conversion {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum WireReading {
     NumberToInteger(Rounding),
-    NormalizedToNumber(NormalizedToNumber),
+    /// A fraction of a range (`Normalized`, `SignedNormalized`) read as a `Number`: remapped
+    /// onto the range the input shows by default, where it has both ends (`PlugTo::shown_range`).
+    FractionToNumber(FractionToNumber),
     /// `Radiance` shown as a `Color`: a creative choice, as the reader
     /// declares (`Accepts::radiance_to_color`), tonemapped by default. Into
     /// an image, the encoding conversion applies it, as an alpha step.
@@ -61,9 +64,10 @@ pub enum ValueTypeStep {
     /// in a `vec4`, an enum in an `int`): inserted by the compiler alone for
     /// a uniform field, never offered on a wire.
     ShaderStorage,
-    /// A number into a kind of number of a narrower range (`Normalized`):
-    /// the same value, which a domain fit brings into that range.
-    Narrowed,
+    /// A number, or the other fraction, read as a fraction of a range (`Normalized`,
+    /// `SignedNormalized`): the same value, which a fit may bring into the fraction's range
+    /// ([`FitInto::FractionRange`]).
+    AsFraction,
     /// A bare number read as a `Length`, the same value, taken in the provisional scene units
     /// (`LengthUnit::SceneUnits`): a length of 1 is half the image's height. Only a number into a
     /// length, never back, which would forget its unit. See `315-Lifting and the Domain Rule.md`.
@@ -107,12 +111,12 @@ pub enum Rounding {
 #[derive(
     Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
 )]
-pub enum NormalizedToNumber {
-    /// 0.7 stays 0.7.
+pub enum FractionToNumber {
+    /// 0.7 stays 0.7: the default into an input showing no range with both ends.
     #[default]
     AsIs,
-    /// [0, 1] mapped onto a range the wire owns, copied from the target's
-    /// soft range when chosen, edited on the wire from then on.
+    /// The fraction's range ([`ValueType::fraction_range`]) mapped onto a range the wire owns,
+    /// the one the input shows until edited on the wire.
     Remap(ValueRange),
 }
 
@@ -204,15 +208,33 @@ pub enum FrequencyUnit {
     Bpm,
 }
 
-/// How a value is brought into the target's domain.
+/// How a value is brought into the target's domain, or the range of the fraction it takes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum DomainFit {
+    /// Left out of it, as it is: only out of a fraction's range ([`FitInto::FractionRange`]),
+    /// never a domain.
+    AsIs,
     Clamp,
     /// Around the domain, as a phase wraps: only into a bounded one.
     Wrap,
     /// A range the wire owns mapped linearly onto the domain: only a bounded
     /// one. A remap owns its range.
     Remap(ValueRange),
+}
+
+/// What a [`DomainFit`] fits a value into.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum FitInto {
+    /// The input's domain, declared or its ValueType's, which no value leaves: a wrap round a
+    /// cycle by default, a clamp otherwise ([`DomainFit::default_for`]).
+    Domain(Domain),
+    /// The range of the fraction the input takes ([`ValueType::fraction_range`]), which a
+    /// value may stay out of: as is by default, or remapped from `from`, the range of the
+    /// other fraction it comes from, by default when it does.
+    FractionRange {
+        range: ValueRange,
+        from: Option<ValueRange>,
+    },
 }
 
 /// A finite span `min..=max`: a remap's, or a soft range with both ends.
@@ -267,14 +289,14 @@ pub enum ResolvedDomainFit {
 /// default: `plug`'s answer for an allowed plug.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Offer {
-    /// At its default: a subtype's, a narrowing, or a reading the wire may
+    /// At its default: a subtype's, a number read as a fraction, or a reading the wire may
     /// choose another of.
     value_type_step: Option<ValueTypeStep>,
     /// How the input removes alpha, where a colour with alpha goes into
     /// one without: the wire may remove it another way.
     alpha_removal: Option<AlphaRemoval>,
-    /// The target's domain, where what arrives can leave it.
-    fit_into: Option<Domain>,
+    /// The target's domain or the range of its fraction, where what arrives can leave it.
+    fit_into: Option<FitInto>,
     /// What the wire converts into: the target's ValueType, as a single value or an image;
     /// `None` for a Bundle, which converts nothing.
     target: Option<(ValueType, ConvertedInto)>,
@@ -326,7 +348,7 @@ impl Offer {
     pub(crate) fn new(
         value_type_step: Option<ValueTypeStep>,
         alpha_removal: Option<AlphaRemoval>,
-        fit_into: Option<Domain>,
+        fit_into: Option<FitInto>,
         target: (ValueType, ConvertedInto),
     ) -> Self {
         Self {
@@ -359,7 +381,7 @@ impl Offer {
                 Some(
                     ValueTypeStep::Subtype
                     | ValueTypeStep::ShaderStorage
-                    | ValueTypeStep::Narrowed
+                    | ValueTypeStep::AsFraction
                     | ValueTypeStep::NumberAsLength
                     | ValueTypeStep::EnumPosition(_)
                     | ValueTypeStep::Drawn,
@@ -367,7 +389,7 @@ impl Offer {
                 | None => None,
             },
             alpha: None,
-            domain_fit: self.fit_into.as_ref().map(DomainFit::default_for),
+            domain_fit: self.fit_into.as_ref().map(FitInto::default_fit),
         }
     }
 
@@ -381,13 +403,13 @@ impl Offer {
         self.alpha_removal
     }
 
-    /// The domain a fit fits into, when it has one.
-    pub fn fit_domain(&self) -> Option<&Domain> {
+    /// What a fit fits into, when it has a fit.
+    pub fn fit_into(&self) -> Option<&FitInto> {
         self.fit_into.as_ref()
     }
 
     /// Whether it converts nothing at all, whatever is chosen: no ValueType step, no alpha
-    /// removed, no domain fitted.
+    /// removed, nothing fitted.
     pub fn converts_nothing(&self) -> bool {
         self.value_type_step.is_none() && self.alpha_removal.is_none() && self.fit_into.is_none()
     }
@@ -400,8 +422,8 @@ impl Offer {
     }
 
     /// Whether `choice` chooses among what it offers: each part offered,
-    /// its ValueType reading of the same pair of ValueTypes, its fit suiting the
-    /// domain.
+    /// its ValueType reading of the same pair of ValueTypes, its fit one of what it fits into
+    /// offers ([`FitInto::admits`]).
     pub fn admits(&self, choice: &Conversion) -> bool {
         let wire_reading_offered = match (self.default_choice().wire_reading, choice.wire_reading) {
             (Some(default), Some(chosen)) => {
@@ -411,7 +433,7 @@ impl Offer {
             (Some(_), None) | (None, Some(_)) => false,
         };
         let fit_offered = match (&self.fit_into, choice.domain_fit) {
-            (Some(domain), Some(fit)) => fit.suits(domain),
+            (Some(fit_into), Some(fit)) => fit_into.admits(&fit),
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
         };
@@ -439,11 +461,13 @@ impl Offer {
             (offered, _) => offered,
         };
         let domain_fit = match (choice.domain_fit, &self.fit_into, self.target) {
-            (Some(fit), Some(domain), Some((value_type, _))) => {
-                Some(ResolvedDomainFit::new(fit, domain, value_type)?)
-            }
+            (Some(DomainFit::AsIs) | None, _, _) => None,
+            (Some(fit), Some(fit_into), Some((value_type, _))) => Some(ResolvedDomainFit::new(
+                fit,
+                &fit_into.domain()?,
+                value_type,
+            )?),
             (Some(_), _, _) => return Err(internal_error!("a domain fit into no domain")),
-            (None, _, _) => None,
         };
         Ok(ResolvedConversion {
             alpha: self
@@ -459,8 +483,8 @@ impl Offer {
     /// Whether `choice` converts nothing the compiler does not insert by itself: a subtype's
     /// ([`ValueTypeStep::implicit_between`]), a shape's drawing, and into an image the input's own
     /// alpha removal and its own way of showing `Radiance` as a `Color` (the default reading),
-    /// which its encoding conversion applies. Never a number read as a length: the compiler does
-    /// not know whether a number may be negative, which a length's domain fits.
+    /// which its encoding conversion applies. Never a number read as a length or a fraction, a
+    /// step of its own.
     pub fn is_implicit(&self, choice: &Conversion) -> bool {
         let into_image = matches!(self.target, Some((_, ConvertedInto::Image)));
         let alpha_is_implicit = if into_image {
@@ -475,7 +499,9 @@ impl Offer {
             }
             Some(_) => false,
         };
-        value_type_step_is_implicit && alpha_is_implicit && choice.domain_fit.is_none()
+        value_type_step_is_implicit
+            && alpha_is_implicit
+            && matches!(choice.domain_fit, None | Some(DomainFit::AsIs))
     }
 }
 
@@ -553,16 +579,20 @@ impl ValueTypeStep {
             ValueType::Bool if reaches(ValueType::Number) || reaches(ValueType::Normalized) => {
                 WireReading::NumberToBool(TruthThreshold::DEFAULT)
             }
-            ValueType::Number if reaches(ValueType::Normalized) => {
-                WireReading::NormalizedToNumber(NormalizedToNumber::default())
+            ValueType::Number
+                if reaches(ValueType::Normalized) || reaches(ValueType::SignedNormalized) =>
+            {
+                WireReading::FractionToNumber(FractionToNumber::default())
             }
             ValueType::Number | ValueType::Normalized
                 if reaches(ValueType::Radiance) && !reaches(ValueType::Number) =>
             {
                 WireReading::ColorToNumber(ColorToNumber::default())
             }
-            ValueType::Normalized if reaches(ValueType::Number) => {
-                return Some(ValueTypeStep::Narrowed);
+            ValueType::Normalized | ValueType::SignedNormalized
+                if reaches(ValueType::Number) || from.fraction_range().is_some() =>
+            {
+                return Some(ValueTypeStep::AsFraction);
             }
             ValueType::Integer if reaches(ValueType::Number) => {
                 WireReading::NumberToInteger(Rounding::default())
@@ -623,21 +653,58 @@ impl DomainFit {
             DomainFit::Clamp
         }
     }
+}
 
-    /// Whether it can fit into `domain`: a wrap and a remap need both ends.
-    pub fn suits(&self, domain: &Domain) -> bool {
+impl FitInto {
+    /// Its fit unless the wire chooses another.
+    pub fn default_fit(&self) -> DomainFit {
         match self {
-            DomainFit::Clamp => true,
-            DomainFit::Wrap | DomainFit::Remap(_) => domain.is_bounded(),
+            FitInto::Domain(domain) => DomainFit::default_for(domain),
+            FitInto::FractionRange {
+                from: Some(from), ..
+            } => DomainFit::Remap(*from),
+            FitInto::FractionRange { from: None, .. } => DomainFit::AsIs,
         }
     }
 
-    /// Every fit that suits `domain`, a remap's from `range`.
-    pub fn suiting(domain: &Domain, range: ValueRange) -> Vec<DomainFit> {
-        [DomainFit::Clamp, DomainFit::Wrap, DomainFit::Remap(range)]
-            .into_iter()
-            .filter(|fit| fit.suits(domain))
-            .collect()
+    /// Whether `fit` can fit into it: a wrap and a remap need both ends, and only a value out
+    /// of a fraction's range may stay as it is.
+    pub fn admits(&self, fit: &DomainFit) -> bool {
+        match (self, fit) {
+            (FitInto::Domain(_), DomainFit::AsIs) => false,
+            (FitInto::Domain(_), DomainFit::Clamp) => true,
+            (FitInto::Domain(domain), DomainFit::Wrap | DomainFit::Remap(_)) => domain.is_bounded(),
+            (FitInto::FractionRange { .. }, _) => true,
+        }
+    }
+
+    /// Every fit it admits, a remap's from `remap_from`.
+    pub fn choices(&self, remap_from: ValueRange) -> Vec<DomainFit> {
+        [
+            DomainFit::AsIs,
+            DomainFit::Clamp,
+            DomainFit::Wrap,
+            DomainFit::Remap(remap_from),
+        ]
+        .into_iter()
+        .filter(|fit| self.admits(fit))
+        .collect()
+    }
+
+    /// Its two ends, when it has both.
+    pub fn range(&self) -> Option<ValueRange> {
+        match self {
+            FitInto::Domain(domain) => domain.range(),
+            FitInto::FractionRange { range, .. } => Some(*range),
+        }
+    }
+
+    /// The domain a fit into it resolves against.
+    fn domain(&self) -> Result<Domain> {
+        match self {
+            FitInto::Domain(domain) => Ok(*domain),
+            FitInto::FractionRange { range, .. } => Domain::inclusive(range.min.0, range.max.0),
+        }
     }
 }
 
@@ -645,8 +712,8 @@ impl ResolvedDomainFit {
     /// `fit` into `domain`, for a value of `value_type`: an excluded bound
     /// clamps one `f32` step inside it, the coarsest precision reading it, and
     /// an integer to the whole values inside, among which it wraps. Errs on a
-    /// domain holding none of them, and on a wrap or a remap into a domain
-    /// open at one end, which `DomainFit::suits` rules out.
+    /// domain holding none of them, on a wrap or a remap into a domain
+    /// open at one end, which `FitInto::admits` rules out, and on `AsIs`, which fits nothing.
     pub fn new(fit: DomainFit, domain: &Domain, value_type: ValueType) -> Result<Self> {
         let is_integer = value_type.is_integer();
         let (mut min, mut max) = (
@@ -670,6 +737,9 @@ impl ResolvedDomainFit {
         }
         let unbounded = || internal_error!("a {fit:?} fit into {domain:?}, open at one end");
         Ok(match fit {
+            DomainFit::AsIs => {
+                return Err(internal_error!("a value left as is resolved into a fit"));
+            }
             DomainFit::Clamp => ResolvedDomainFit::Clamp {
                 min: FloatBits(min),
                 max: FloatBits(max),
@@ -752,6 +822,22 @@ impl Affine {
     }
 }
 
+impl FractionToNumber {
+    /// What it maps a fraction of `from` by: `None` as is. Errs on a remap from a ValueType that
+    /// is no fraction of a range.
+    pub fn remap_from(self, from: ValueType) -> Result<Option<Affine>> {
+        match self {
+            FractionToNumber::AsIs => Ok(None),
+            FractionToNumber::Remap(onto) => {
+                let fraction_range = from.fraction_range().with_internal_context(|| {
+                    format!("remapping a {from:?}, which is no fraction of a range")
+                })?;
+                Ok(Some(fraction_range.onto(onto.min.0, onto.max.0)))
+            }
+        }
+    }
+}
+
 impl Tempo {
     /// What a wire reading beats starts at.
     pub const DEFAULT: Tempo = Tempo(FloatBits(120.));
@@ -768,7 +854,7 @@ impl WireReading {
         match self {
             WireReading::BoolToNumber => false,
             WireReading::NumberToInteger(_)
-            | WireReading::NormalizedToNumber(_)
+            | WireReading::FractionToNumber(_)
             | WireReading::RadianceToColor(_)
             | WireReading::ColorToNumber(_)
             | WireReading::DurationToNumber(_)
@@ -889,7 +975,7 @@ mod tests {
         };
         assert_eq!(offer.applied(Some(&floor)), Applied::Chosen(floor));
         let remap = Conversion {
-            wire_reading: Some(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs)),
+            wire_reading: Some(WireReading::FractionToNumber(FractionToNumber::AsIs)),
             ..Conversion::default()
         };
         assert!(offer.applied(Some(&remap)).fell_back());
@@ -902,7 +988,7 @@ mod tests {
             Offer::new(
                 None,
                 None,
-                Some(domain),
+                Some(FitInto::Domain(domain)),
                 (ValueType::Number, ConvertedInto::Value),
             )
         };

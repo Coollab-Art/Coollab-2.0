@@ -2,9 +2,9 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    ColorToNumber, FrequencyUnit, NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS, RadianceToColor,
-    ResolvedConversion, Rounding, SlotType, TimeUnit, ValueType, ValueTypeStep, WireReading,
-    bool_as_number, number_as_bool,
+    ColorToNumber, FrequencyUnit, REC_709_LUMINANCE_WEIGHTS, RadianceToColor, ResolvedConversion,
+    Rounding, SlotType, TimeUnit, ValueType, ValueTypeStep, WireReading, bool_as_number,
+    number_as_bool,
 };
 use utils::Clamped;
 use utils::ImageSize;
@@ -182,7 +182,7 @@ fn converted_by_step(
         ValueTypeStep::ShaderStorage => {
             shader_storage(value.value_type(), to_value_type).and_then(|convert| convert(value))
         }
-        ValueTypeStep::Narrowed => {
+        ValueTypeStep::AsFraction => {
             number_of(value).and_then(|number| value_of_type(to_value_type, number))
         }
         ValueTypeStep::NumberAsLength => number_of(&widened_to(value, ValueType::Number)?)
@@ -220,14 +220,16 @@ fn read_as(
                 Value::Integer(IntegerValue(rounded(number, *rounding) as i64))
             })
         }
-        WireReading::NormalizedToNumber(reading) => match value {
-            Value::Normalized(NormalizedValue(normalized)) => value_of_type(
-                to_value_type,
-                match reading {
-                    NormalizedToNumber::AsIs => *normalized,
-                    NormalizedToNumber::Remap(range) => range.from_unit().applied(*normalized),
-                },
-            ),
+        WireReading::FractionToNumber(reading) => match value {
+            Value::Normalized(_) | Value::SignedNormalized(_) => {
+                let remap = reading.remap_from(value.value_type())?;
+                value.scalar().and_then(|fraction| {
+                    value_of_type(
+                        to_value_type,
+                        remap.map_or(fraction, |remap| remap.applied(fraction)),
+                    )
+                })
+            }
             _ => None,
         },
         WireReading::RadianceToColor(reading) => {
@@ -539,8 +541,8 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 mod tests {
     use super::*;
     use slots::{
-        Backdrop, Domain, DomainFit, ResolvedDomainFit, ResolvedValueConversion, Tempo,
-        TruthThreshold, ValueRange,
+        Backdrop, Domain, DomainFit, FractionToNumber, ResolvedDomainFit, ResolvedValueConversion,
+        Tempo, TruthThreshold, ValueRange,
     };
     use strum::IntoEnumIterator;
 
@@ -711,20 +713,29 @@ mod tests {
         }
     }
 
-    /// A number read into a Normalized is a Normalized, fitted into [0, 1]
-    /// - not a number labelled as one.
+    /// A number read as a Normalized is a Normalized - not a number labelled as one - kept as
+    /// it is, or fitted into [0, 1] as its wire chooses.
     #[test]
-    fn a_number_narrowed_into_a_normalized_is_one() {
-        let mut narrowed = op(DataType::NORMALIZED, Some(ValueTypeStep::Narrowed));
-        narrowed.conversion.value.domain_fit = Some(
+    fn a_number_read_as_a_normalized_is_one() {
+        let mut as_fraction = op(DataType::NORMALIZED, Some(ValueTypeStep::AsFraction));
+        assert_eq!(
+            as_fraction
+                .converted(&Value::Number(NumberValue(1.2)))
+                .unwrap(),
+            Value::Normalized(NormalizedValue(1.2)),
+            "120% of its range"
+        );
+        as_fraction.conversion.value.domain_fit = Some(
             ResolvedDomainFit::new(DomainFit::Clamp, &Domain::UNIT, ValueType::Normalized).unwrap(),
         );
         assert_eq!(
-            narrowed.converted(&Value::Number(NumberValue(3.))).unwrap(),
+            as_fraction
+                .converted(&Value::Number(NumberValue(3.)))
+                .unwrap(),
             Value::Normalized(NormalizedValue(1.))
         );
         assert_eq!(
-            narrowed
+            as_fraction
                 .converted(&Value::Integer(IntegerValue(0)))
                 .unwrap(),
             Value::Normalized(NormalizedValue(0.))
@@ -769,7 +780,7 @@ mod tests {
             verify(
                 DataType::NUMBER,
                 DataType::NORMALIZED,
-                Some(ValueTypeStep::Narrowed)
+                Some(ValueTypeStep::AsFraction)
             )
             .is_ok()
         );
@@ -815,11 +826,13 @@ mod tests {
         );
     }
 
+    /// A fraction of a range remaps its own range onto the wire's: [0, 1] for a Normalized,
+    /// [-1, 1] for a SignedNormalized.
     #[test]
-    fn a_normalized_remaps_onto_its_wire_s_range() {
+    fn a_fraction_remaps_onto_its_wire_s_range() {
         let remap = reading_op(
             DataType::NUMBER,
-            WireReading::NormalizedToNumber(NormalizedToNumber::Remap(ValueRange::new(2., 5.))),
+            WireReading::FractionToNumber(FractionToNumber::Remap(ValueRange::new(2., 5.))),
         );
         assert_eq!(
             remap
@@ -832,6 +845,18 @@ mod tests {
                 .converted(&Value::Normalized(NormalizedValue(1.)))
                 .unwrap(),
             Value::Number(NumberValue(5.))
+        );
+        assert_eq!(
+            remap
+                .converted(&Value::SignedNormalized(SignedNormalizedValue(-1.)))
+                .unwrap(),
+            Value::Number(NumberValue(2.))
+        );
+        assert_eq!(
+            remap
+                .converted(&Value::SignedNormalized(SignedNormalizedValue(0.)))
+                .unwrap(),
+            Value::Number(NumberValue(3.5))
         );
     }
 

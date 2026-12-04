@@ -1,3 +1,4 @@
+use crate::ValueRange;
 use serde::{Deserialize, Serialize};
 
 /// A slot's meaning, regardless of its form (one value, a function of
@@ -8,9 +9,12 @@ pub enum ValueType {
     Integer,
     /// An index into a `List`: a whole number, never negative.
     Index,
-    /// A number in [0, 1].
+    /// A fraction of a range ([`ValueType::fraction_range`]): 0 its start, 1 its end, rescaled
+    /// into whatever range it drives (a fader's position, an opacity, a mix factor). Not
+    /// bounded: 1.2 is 120% of the range.
     Normalized,
-    /// A number in [-1, 1].
+    /// A fraction of a range centred on 0: -1 its start, 1 its end (a joystick's axis, a
+    /// bipolar LFO). Not bounded either.
     SignedNormalized,
     Bool,
     Text,
@@ -164,6 +168,16 @@ impl ValueType {
     /// The ValueTypes with a [`crate::Domain`], which alone may be infinite.
     pub fn is_numeric(&self) -> bool {
         crate::Domain::of_value_type(self).is_some()
+    }
+
+    /// The range a fraction of a range is a fraction of, which its value may leave: [0, 1] for
+    /// a `Normalized`, [-1, 1] for a `SignedNormalized`; `None` for any other ValueType.
+    pub fn fraction_range(self) -> Option<ValueRange> {
+        match self {
+            ValueType::Normalized => Some(ValueRange::new(0.0, 1.0)),
+            ValueType::SignedNormalized => Some(ValueRange::new(-1.0, 1.0)),
+            _ => None,
+        }
     }
 
     /// `Color` or `Radiance`: what a colour encoding stores.

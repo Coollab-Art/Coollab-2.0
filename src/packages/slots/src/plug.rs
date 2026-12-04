@@ -1,8 +1,8 @@
 use crate::{
-    AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, Form, InputKind,
-    InputSlotContract, LeafType, NotPassable, Offer, OptionId, OutputSlotContract, RadianceToColor,
-    SlotId, SlotType, ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
-    refused_wire_into_value_only,
+    AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, FitInto, Form,
+    FractionToNumber, InputKind, InputSlotContract, LeafType, NotPassable, Offer, OptionId,
+    OutputSlotContract, RadianceToColor, SlotId, SlotType, ValueRange, ValueType, ValueTypeStep,
+    WireReading, fits_the_domain_of, lifted_type, refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
 use utils::{Error, user_error};
@@ -102,6 +102,9 @@ pub struct PlugTo<'a> {
     pub feeding: Feeding,
     /// A role input's code reads a function by the domain rule ([`Application::ByDomainRule`]).
     pub input_kind: InputKind,
+    /// The span its control shows, when it has both ends ([`crate::InputSlot::display_range`]):
+    /// a fraction of a range wired into it is remapped onto it by default.
+    pub shown_range: Option<ValueRange>,
 }
 
 impl<'a> PlugEnd<'a> {
@@ -140,12 +143,17 @@ impl<'a> PlugTo<'a> {
             radiance_to_color: RadianceToColor::default(),
             feeding: Feeding::WireOrValue,
             input_kind: InputKind::Ordinary,
+            shown_range: None,
         }
     }
 
     /// An input of `slot_type` (its type where it is placed), with what
-    /// `contract` declares of its values when known.
-    pub fn of_input(slot_type: &'a SlotType, contract: Option<&'a InputSlotContract>) -> Self {
+    /// `contract` declares of its values when known, its control showing `shown_range`.
+    pub fn of_input(
+        slot_type: &'a SlotType,
+        contract: Option<&'a InputSlotContract>,
+        shown_range: Option<ValueRange>,
+    ) -> Self {
         let feeding = if contract.is_none_or(InputSlotContract::takes_a_wire) {
             Feeding::WireOrValue
         } else {
@@ -154,6 +162,7 @@ impl<'a> PlugTo<'a> {
         let Some(leaf) = contract.and_then(InputSlotContract::leaf) else {
             return Self {
                 feeding,
+                shown_range,
                 ..Self::new(slot_type)
             };
         };
@@ -168,6 +177,7 @@ impl<'a> PlugTo<'a> {
             radiance_to_color: leaf.accepts.radiance_to_color(),
             feeding,
             input_kind: contract.map_or(InputKind::Ordinary, InputSlotContract::input_kind),
+            shown_range,
         }
     }
 }
@@ -239,14 +249,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     if from_type.wrappers().optional && !to_type.wrappers().optional {
         return Plug::Refused(Refusal::Types(vec![QuickFix::HandleAbsence]));
     }
-    // The one place a range is enforced, whatever the ValueTypes: a ValueType's own
-    // restriction (`Normalized` in [0, 1]) is its domain too.
-    let fit_into = to
-        .end
-        .domain
-        .copied()
-        .or_else(|| Domain::of_value_type(to_type.value_type()))
-        .filter(|target| !target.contains(&source_range(from_type, from.domain)));
+    let fit_into = fit_into(from_type, to_type, from.domain, to.end.domain);
     Plug::Allowed(Offer::new(
         kind,
         alpha_removal,
@@ -344,6 +347,35 @@ fn connect_as_is(from: &SlotType, to: &SlotType) -> Plug {
     }
 }
 
+/// What a value of `from_type` from a source declaring `from_domain` is fitted into, in an
+/// input of `to_type` declaring `to_domain`: the one place a range is enforced, whatever the
+/// ValueTypes. Its domain, declared or its ValueType's (an `Index` never negative), where the
+/// source may leave it; else the range of the fraction it takes, from a number that may leave it
+/// or from the other fraction.
+fn fit_into(
+    from_type: &LeafType,
+    to_type: &LeafType,
+    from_domain: Option<&Domain>,
+    to_domain: Option<&Domain>,
+) -> Option<FitInto> {
+    let source = source_range(from_type, from_domain);
+    let domain = to_domain
+        .copied()
+        .or_else(|| Domain::of_value_type(to_type.value_type()))
+        .filter(|target| !target.contains(&source));
+    if let Some(domain) = domain {
+        return Some(FitInto::Domain(domain));
+    }
+    let range = to_type.value_type().fraction_range()?;
+    if from_type.value_type() == to_type.value_type() {
+        return None;
+    }
+    let from = from_type.value_type().fraction_range();
+    let may_leave =
+        || Domain::inclusive(range.min.0, range.max.0).is_ok_and(|range| !range.contains(&source));
+    (from.is_some() || may_leave()).then_some(FitInto::FractionRange { range, from })
+}
+
 /// The values a source can send: the domain it declares, or its ValueType's. A
 /// ValueType with no domain sends anything once read as a number (`Radiance`'s
 /// luminance, a `Color`'s past 1).
@@ -382,6 +414,12 @@ fn type_conversion(
                 ValueTypeStep::Reading(WireReading::RadianceToColor(_)) => {
                     ValueTypeStep::Reading(WireReading::RadianceToColor(reader.radiance_to_color))
                 }
+                ValueTypeStep::Reading(WireReading::FractionToNumber(_)) => ValueTypeStep::Reading(
+                    WireReading::FractionToNumber(match reader.shown_range {
+                        Some(range) => FractionToNumber::Remap(range),
+                        None => FractionToNumber::AsIs,
+                    }),
+                ),
                 // A pixel gives its antialiasing a width: a single distance has none.
                 ValueTypeStep::Drawn if !from.form().is_image() => return None,
                 step => step,
@@ -412,9 +450,10 @@ fn alpha_step(from: &LeafType, to: &LeafType, alpha_removal: AlphaRemoval) -> Op
 mod tests {
     use super::*;
     use crate::{
-        Backdrop, ColorToNumber, Conversion, DomainFit, FrequencyUnit, NormalizedToNumber,
+        Backdrop, ColorToNumber, Conversion, DomainFit, FractionToNumber, FrequencyUnit,
         RadianceToColor, Rounding, TimeUnit, TruthThreshold, WireReading,
     };
+    use utils::FloatBits;
 
     fn single(value_type: ValueType) -> SlotType {
         SlotType::single(value_type)
@@ -436,7 +475,7 @@ mod tests {
         .value_only();
         let plugged = plug(
             PlugEnd::new(&number),
-            PlugTo::of_input(&number, Some(&contract)),
+            PlugTo::of_input(&number, Some(&contract), None),
         );
         assert_eq!(plugged, Plug::Refused(Refusal::NoWire));
     }
@@ -453,7 +492,7 @@ mod tests {
         contract.compile_time = true;
         let plugged = plug(
             PlugEnd::new(&number),
-            PlugTo::of_input(&number, Some(&contract)),
+            PlugTo::of_input(&number, Some(&contract), None),
         );
         assert_eq!(plugged, Plug::Refused(Refusal::NoWire));
     }
@@ -473,9 +512,18 @@ mod tests {
         Some(ValueTypeStep::Reading(reading))
     }
 
-    fn fit_of(plug: Plug) -> Option<Domain> {
-        allowed(plug).fit_domain().copied()
+    fn fit_of(plug: Plug) -> Option<FitInto> {
+        allowed(plug).fit_into().copied()
     }
+
+    /// A fit into a `Normalized`'s range, from no other fraction.
+    const INTO_UNIT: Option<FitInto> = Some(FitInto::FractionRange {
+        range: ValueRange {
+            min: FloatBits(0.),
+            max: FloatBits(1.),
+        },
+        from: None,
+    });
 
     #[test]
     fn the_same_type_plugs_with_no_conversion() {
@@ -538,11 +586,15 @@ mod tests {
     fn a_plug_with_several_readings_asks_with_a_default() {
         assert_eq!(
             kind_of(plugged(ValueType::Normalized, ValueType::Number)),
-            reading(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs))
+            reading(WireReading::FractionToNumber(FractionToNumber::AsIs)),
+            "into an input showing no range"
         );
-        let narrowed = plugged(ValueType::Number, ValueType::Normalized);
-        assert_eq!(kind_of(narrowed.clone()), Some(ValueTypeStep::Narrowed));
-        assert_eq!(fit_of(narrowed), Some(Domain::UNIT));
+        let as_fraction = plugged(ValueType::Number, ValueType::Normalized);
+        assert_eq!(
+            kind_of(as_fraction.clone()),
+            Some(ValueTypeStep::AsFraction)
+        );
+        assert_eq!(fit_of(as_fraction), INTO_UNIT);
         assert_eq!(
             kind_of(plugged(ValueType::Number, ValueType::Integer)),
             reading(WireReading::NumberToInteger(Rounding::Round))
@@ -556,19 +608,15 @@ mod tests {
             kind_of(luminance.clone()),
             reading(WireReading::ColorToNumber(ColorToNumber::Luminance))
         );
-        assert_eq!(
-            fit_of(luminance),
-            Some(Domain::UNIT),
-            "a Color can overshoot"
-        );
+        assert_eq!(fit_of(luminance), INTO_UNIT, "a Color can overshoot");
         assert_eq!(
             fit_of(plugged(ValueType::Radiance, ValueType::Normalized)),
-            Some(Domain::UNIT),
+            INTO_UNIT,
             "Radiance's luminance can exceed 1"
         );
         let integer = plugged(ValueType::Integer, ValueType::Normalized);
-        assert_eq!(kind_of(integer.clone()), Some(ValueTypeStep::Narrowed));
-        assert_eq!(fit_of(integer), Some(Domain::UNIT));
+        assert_eq!(kind_of(integer.clone()), Some(ValueTypeStep::AsFraction));
+        assert_eq!(fit_of(integer), INTO_UNIT);
     }
 
     #[test]
@@ -645,6 +693,151 @@ mod tests {
             plugged(ValueType::Length, ValueType::Number),
             Plug::Refused(Refusal::Types(vec![]))
         );
+    }
+
+    fn into_showing(from: ValueType, to: ValueType, shown_range: Option<ValueRange>) -> Offer {
+        let (from, to) = (single(from), single(to));
+        allowed(plug(
+            PlugEnd::new(&from),
+            PlugTo {
+                shown_range,
+                ..PlugTo::new(&to)
+            },
+        ))
+    }
+
+    /// A fraction of a range into a number is remapped by default onto the range the input
+    /// shows, where it has both ends, as is offered; kept as is into one showing a range open
+    /// at one end (a `Length`'s, from 0). A `SignedNormalized` too, from [-1, 1].
+    #[test]
+    fn a_fraction_into_a_number_is_remapped_onto_the_input_s_range() {
+        let two_to_ten = ValueRange::new(2., 10.);
+        let offer = into_showing(ValueType::Normalized, ValueType::Number, Some(two_to_ten));
+        let default = offer.default_choice();
+        let Some(WireReading::FractionToNumber(reading)) = default.wire_reading else {
+            panic!("a fraction read as a number");
+        };
+        assert_eq!(reading, FractionToNumber::Remap(two_to_ten));
+        let remap = reading.remap_from(ValueType::Normalized).unwrap().unwrap();
+        assert_eq!(remap.applied(0.5), 6.);
+        let as_is = Conversion {
+            wire_reading: Some(WireReading::FractionToNumber(FractionToNumber::AsIs)),
+            ..default
+        };
+        assert!(offer.admits(&as_is));
+        let open = into_showing(ValueType::Normalized, ValueType::Number, None);
+        assert_eq!(open.default_choice(), as_is);
+        let signed = into_showing(
+            ValueType::SignedNormalized,
+            ValueType::Number,
+            Some(ValueRange::new(0., 10.)),
+        );
+        let Some(WireReading::FractionToNumber(reading)) = signed.default_choice().wire_reading
+        else {
+            panic!("a signed fraction read as a number");
+        };
+        let remap = reading
+            .remap_from(ValueType::SignedNormalized)
+            .unwrap()
+            .unwrap();
+        assert_eq!((remap.applied(-1.), remap.applied(1.)), (0., 10.));
+    }
+
+    /// A fraction of a range is unbounded: 1.2, 120% of the range, reaches an input of its own
+    /// type unclamped.
+    #[test]
+    fn a_fraction_reaches_an_input_of_its_type_unclamped() {
+        for fraction in [ValueType::Normalized, ValueType::SignedNormalized] {
+            assert!(allowed(plugged(fraction, fraction)).converts_nothing());
+        }
+    }
+
+    /// A number into a fraction of a range is kept as is by default, its clamp, wrap and remap
+    /// into the fraction's range offered.
+    #[test]
+    fn a_number_into_a_fraction_is_kept_as_is_by_default() {
+        for to in [ValueType::Normalized, ValueType::SignedNormalized] {
+            let offer = allowed(plugged(ValueType::Number, to));
+            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::AsFraction));
+            let default = offer.default_choice();
+            assert_eq!(default.domain_fit, Some(DomainFit::AsIs), "into {to:?}");
+            assert_eq!(offer.resolved(&default).unwrap().value.domain_fit, None);
+            for fit in [
+                DomainFit::Clamp,
+                DomainFit::Wrap,
+                DomainFit::Remap(ValueRange::new(0., 5.)),
+            ] {
+                let chosen = Conversion {
+                    domain_fit: Some(fit),
+                    ..default
+                };
+                assert!(offer.admits(&chosen), "{fit:?} into {to:?}");
+            }
+        }
+        let offer = allowed(plugged(ValueType::Number, ValueType::Normalized));
+        let clamp = Conversion {
+            domain_fit: Some(DomainFit::Clamp),
+            ..Conversion::default()
+        };
+        let clamped = offer.resolved(&clamp).unwrap().value.domain_fit.unwrap();
+        assert_eq!((clamped.fitted(1.2), clamped.fitted(-0.2)), (1., 0.));
+    }
+
+    /// One fraction of a range into the other is remapped between their ranges by default, as
+    /// is offered.
+    #[test]
+    fn a_fraction_into_the_other_is_remapped_between_their_ranges() {
+        let fitted = |from, to| {
+            let offer = allowed(plugged(from, to));
+            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::AsFraction));
+            let as_is = Conversion {
+                domain_fit: Some(DomainFit::AsIs),
+                ..offer.default_choice()
+            };
+            assert!(offer.admits(&as_is));
+            let remap = offer.resolved(&offer.default_choice()).unwrap();
+            remap.value.domain_fit.unwrap()
+        };
+        let into_unit = fitted(ValueType::SignedNormalized, ValueType::Normalized);
+        assert_eq!(
+            [-1., 0., 1.].map(|value| into_unit.fitted(value)),
+            [0., 0.5, 1.]
+        );
+        let into_signed = fitted(ValueType::Normalized, ValueType::SignedNormalized);
+        assert_eq!(
+            [0., 0.5, 1.].map(|value| into_signed.fitted(value)),
+            [-1., 0., 1.]
+        );
+    }
+
+    /// An input declaring its own domain - a rate never negative - still fits what may leave
+    /// it into it, clamped by default, never as is: a value outside would be useless.
+    #[test]
+    fn a_declared_domain_still_clamps_by_default() {
+        for (from, to) in [
+            (ValueType::Number, ValueType::Number),
+            (ValueType::Number, ValueType::Normalized),
+            (ValueType::Normalized, ValueType::Normalized),
+        ] {
+            let (from, to) = (single(from), single(to));
+            let offer = allowed(plug(
+                PlugEnd::new(&from),
+                PlugTo {
+                    end: PlugEnd {
+                        domain: Some(&Domain::NON_NEGATIVE),
+                        ..PlugEnd::new(&to)
+                    },
+                    ..PlugTo::new(&to)
+                },
+            ));
+            let default = offer.default_choice();
+            assert_eq!(default.domain_fit, Some(DomainFit::Clamp));
+            let as_is = Conversion {
+                domain_fit: Some(DomainFit::AsIs),
+                ..default
+            };
+            assert!(!offer.admits(&as_is));
+        }
     }
 
     /// A shape into an image input is drawn, without asking; a single distance, which no pixel
@@ -788,7 +981,8 @@ mod tests {
             end: from(slot_type, domain),
             ..PlugTo::new(slot_type)
         };
-        let fit = |plugged| fit_of(plugged);
+        let fit = |plugged| fit_of(plugged).map(|fit_into| fit_into.range());
+        let bounds = |domain: Domain| Some(domain.range());
         assert_eq!(
             fit(plug(
                 from(&number, Some(&unit)),
@@ -798,7 +992,7 @@ mod tests {
         );
         assert_eq!(
             fit(plug(from(&number, None), to(&number, Some(&up_to_ten)))),
-            Some(up_to_ten)
+            bounds(up_to_ten)
         );
         let normalized = single(ValueType::Normalized);
         assert_eq!(
@@ -806,13 +1000,13 @@ mod tests {
                 from(&normalized, None),
                 to(&normalized, Some(&up_to_ten))
             )),
-            None,
-            "a Normalized carries [0, 1] in its kind"
+            bounds(up_to_ten),
+            "a Normalized may leave [0, 1]"
         );
         let half = Domain::inclusive(0.0, 0.5).unwrap();
         assert_eq!(
             fit(plug(from(&number, None), to(&normalized, Some(&half)))),
-            Some(half)
+            bounds(half)
         );
         let clamp = Conversion {
             domain_fit: Some(DomainFit::Clamp),

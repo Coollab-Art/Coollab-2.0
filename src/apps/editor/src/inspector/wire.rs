@@ -10,9 +10,9 @@ use crate::wire_conversion::ChoiceLabel;
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
-    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DomainFit, DragSpeed, FrequencyUnit,
-    NormalizedToNumber, RadianceToColor, Rounding, Tempo, TimeUnit, TruthThreshold, ValueRange,
-    WireReading,
+    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DomainFit, DragSpeed, FitInto,
+    FractionToNumber, FrequencyUnit, RadianceToColor, Rounding, Tempo, TimeUnit, TruthThreshold,
+    ValueRange, WireReading,
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
@@ -80,8 +80,8 @@ pub(super) fn show_wire(
         if let Some(input_removal) = offer.alpha_removal() {
             alpha_editor(ui, &mut edited.alpha, input_removal, &mut released);
         }
-        if let (Some(fit), Some(domain)) = (&mut edited.domain_fit, offer.fit_domain()) {
-            domain_editor(ui, fit, domain, &mut released);
+        if let (Some(fit), Some(fit_into)) = (&mut edited.domain_fit, offer.fit_into()) {
+            fit_editor(ui, fit, fit_into, &mut released);
         }
     });
     if edited != current {
@@ -115,21 +115,21 @@ fn reading_editor(
                 &Rounding::iter().collect::<Vec<_>>(),
             );
         }
-        WireReading::NormalizedToNumber(reading) => {
+        WireReading::FractionToNumber(reading) => {
             let current_range = match reading {
-                NormalizedToNumber::Remap(range) => *range,
-                NormalizedToNumber::AsIs => target_range.unwrap_or(ValueRange::new(0.0, 1.0)),
+                FractionToNumber::Remap(range) => *range,
+                FractionToNumber::AsIs => target_range.unwrap_or(ValueRange::new(0.0, 1.0)),
             };
             variant_dropdown(
                 ui,
-                "0-1 value",
+                "Fraction",
                 reading,
                 &[
-                    NormalizedToNumber::AsIs,
-                    NormalizedToNumber::Remap(current_range),
+                    FractionToNumber::AsIs,
+                    FractionToNumber::Remap(current_range),
                 ],
             );
-            if let NormalizedToNumber::Remap(range) = reading {
+            if let FractionToNumber::Remap(range) = reading {
                 range_editor(ui, "Onto", range, released);
                 if let Some(target_range) = target_range {
                     if ui.button("Reset to the input's range").clicked() {
@@ -265,17 +265,27 @@ fn alpha_editor(
     *chosen = (removal != input_removal).then_some(removal);
 }
 
-fn domain_editor(ui: &mut Ui, fit: &mut DomainFit, domain: &Domain, released: &mut bool) {
-    let bounds = domain.range();
-    let current_range = match fit {
-        DomainFit::Remap(range) => *range,
-        DomainFit::Clamp | DomainFit::Wrap => bounds.unwrap_or(ValueRange::new(0.0, 1.0)),
+/// `fit`, bringing what the wire carries into `fit_into`: a remap's range starts as the
+/// fraction's it comes from, else as `fit_into`'s.
+fn fit_editor(ui: &mut Ui, fit: &mut DomainFit, fit_into: &FitInto, released: &mut bool) {
+    let bounds = fit_into.range();
+    let current_range = match (*fit, fit_into) {
+        (DomainFit::Remap(range), _) => range,
+        (
+            _,
+            FitInto::FractionRange {
+                from: Some(from), ..
+            },
+        ) => *from,
+        (DomainFit::AsIs | DomainFit::Clamp | DomainFit::Wrap, _) => {
+            bounds.unwrap_or(ValueRange::new(0.0, 1.0))
+        }
     };
     variant_dropdown(
         ui,
         "Out of its range",
         fit,
-        &DomainFit::suiting(domain, current_range),
+        &fit_into.choices(current_range),
     );
     if let DomainFit::Remap(range) = fit {
         range_editor(ui, "From", range, released);

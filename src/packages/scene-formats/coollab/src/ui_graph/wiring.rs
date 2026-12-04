@@ -18,7 +18,7 @@ use slots::prelude::ColorValue;
 use slots::{
     Accepts, Bundle, Carrier, Conversion, ConvertedInto, Encoding, Form, InputSlotContract,
     Interface, LeafType, Member, OutputSlotContract, PassedAsFunction, Plug, PlugEnd, PlugTo,
-    SlotId, SlotPath, SlotType, plug, refusal_error,
+    SlotId, SlotPath, SlotType, ValueRange, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -225,6 +225,7 @@ pub(super) fn connect_inputs(
                     let target = Target {
                         pin_type: pin_type.clone().internal_context("an input with no pin")?,
                         contract: wiring.interface.input_contract_at(&input),
+                        shown_range: wiring.interface.input_shown_range_at(&input),
                         accepts: node
                             .input_pins()
                             .into_iter()
@@ -319,6 +320,9 @@ pub(super) struct Target<'a> {
     pub(super) contract: Option<&'a InputSlotContract>,
     /// What it accepts, for an image: the encoding a conversion makes.
     pub(super) accepts: Option<Accepts>,
+    /// The span its control shows, when it has both ends: what a fraction of a range wired into
+    /// it is remapped onto by default (`slots::PlugTo::shown_range`).
+    pub(super) shown_range: Option<ValueRange>,
 }
 
 /// `wire`'s producer as `target`, at `path`, reads it: through the
@@ -339,7 +343,7 @@ pub(super) fn converted_producer(
         return unchanged;
     };
     let from = PlugEnd::of_output(&plugged.from, wire.from_contract.as_ref());
-    let to = PlugTo::of_input(&plugged.into, target.contract);
+    let to = PlugTo::of_input(&plugged.into, target.contract, target.shown_range);
     let offer = match plug(from, to) {
         Plug::Allowed(offer) => offer,
         Plug::Refused(refusal) => {
@@ -477,6 +481,7 @@ fn compose(
                     let target = Target {
                         pin_type: DataType::Slot(member.slot_type.clone()).into(),
                         contract: wiring.interface.input_contract_at(&member_path),
+                        shown_range: wiring.interface.input_shown_range_at(&member_path),
                         accepts: None,
                     };
                     let (converted, warning) =

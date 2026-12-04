@@ -327,30 +327,30 @@ fn the_cursor_comes_back_when_the_dragged_number_goes_away() {
     assert!(released.contains(&egui::ViewportCommand::CursorVisible(true)));
 }
 
-/// A value outside the input's domain is brought into it, from the widget
-/// or from `graph.set_pin_value`, whose answer says so.
+/// A fraction of a range is not bounded - 3 is 300% of its range - so a value past its range
+/// is kept as it is, from the widget or from `graph.set_pin_value`.
+// TODO(Slots) a test of a value brought into an input's domain, from the widget and the
+// command, once a Value UiNode's type has a domain (no intrinsic one's has since step 4b2).
 #[test]
-fn a_value_past_the_domain_is_brought_into_it() {
+fn a_fraction_past_its_range_is_kept_as_it_is() {
     let mut editor = TestEditor::new();
     let value = place_value(&mut editor, "value.normalized");
     set_spin_button(&mut editor, 0, 3.0);
     assert_eq!(
         set_on(&editor, value, VALUE_INPUT),
-        Some(Value::Normalized(NormalizedValue(1.0)))
+        Some(Value::Normalized(NormalizedValue(3.0)))
     );
 
-    let answer = editor.run_command_json(SetPinValue {
-        node: value,
-        pin: SlotId::new(VALUE_INPUT).unwrap(),
-        value: Some(Value::Normalized(NormalizedValue(-2.0))),
-    });
+    editor
+        .run_command(SetPinValue {
+            node: value,
+            pin: SlotId::new(VALUE_INPUT).unwrap(),
+            value: Some(Value::Normalized(NormalizedValue(-2.0))),
+        })
+        .unwrap();
     assert_eq!(
         set_on(&editor, value, VALUE_INPUT),
-        Some(Value::Normalized(NormalizedValue(0.0)))
-    );
-    assert_eq!(
-        answer["set"],
-        serde_json::to_value(Value::Normalized(NormalizedValue(0.0))).unwrap()
+        Some(Value::Normalized(NormalizedValue(-2.0)))
     );
 }
 

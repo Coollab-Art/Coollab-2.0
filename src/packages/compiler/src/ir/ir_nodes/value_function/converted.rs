@@ -12,8 +12,8 @@ use runtime::gpu::texel_conversion::{
     TexelConversion, affine_wgsl, domain_fit_wgsl, wgsl_float_literal,
 };
 use slots::{
-    AlphaEncoding, ColorLosses, ColorToNumber, Encoding, InputKind, NormalizedToNumber,
-    ResolvedConversion, ResolvedDomainFit, Rounding, SlotId, ValueTypeStep, WireReading,
+    AlphaEncoding, ColorLosses, ColorToNumber, Encoding, InputKind, ResolvedConversion,
+    ResolvedDomainFit, Rounding, SlotId, ValueTypeStep, WireReading,
 };
 use utils::{Result, internal_error, unsupported_error};
 
@@ -93,7 +93,9 @@ fn value_type_step_wgsl(
     };
     let reading = match step {
         None
-        | Some(ValueTypeStep::Subtype | ValueTypeStep::Narrowed | ValueTypeStep::NumberAsLength) => {
+        | Some(
+            ValueTypeStep::Subtype | ValueTypeStep::AsFraction | ValueTypeStep::NumberAsLength,
+        ) => {
             return the_same_number();
         }
         Some(ValueTypeStep::Reading(reading)) => reading,
@@ -107,11 +109,15 @@ fn value_type_step_wgsl(
         }
     };
     match reading {
-        WireReading::NormalizedToNumber(NormalizedToNumber::AsIs) => the_same_number(),
-        WireReading::NormalizedToNumber(NormalizedToNumber::Remap(range)) => Ok(format!(
-            "{to}({})",
-            affine_wgsl(range.from_unit(), &format!("f32({value})"))?
-        )),
+        WireReading::FractionToNumber(reading) => {
+            match reading.remap_from(from_encoding.value_type())? {
+                None => the_same_number(),
+                Some(remap) => Ok(format!(
+                    "{to}({})",
+                    affine_wgsl(remap, &format!("f32({value})"))?
+                )),
+            }
+        }
         WireReading::NumberToInteger(rounding) => {
             let rounded = match rounding {
                 Rounding::Round => "round",

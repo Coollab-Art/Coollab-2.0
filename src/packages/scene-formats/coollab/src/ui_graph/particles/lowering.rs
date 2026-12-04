@@ -395,6 +395,7 @@ fn connect_rule_inputs(
             pin_type: DataType::Slot(input.contract.slot_type()).into(),
             contract: Some(&input.contract),
             accepts: None,
+            shown_range: input.display_range().both_ends(),
         };
         let (producer, warning) = converted_producer(graph, &wire, &target, &path)?;
         warnings.extend(warning);

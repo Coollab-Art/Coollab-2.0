@@ -595,7 +595,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
         ColorValue, IntegerValue, NormalizedValue, NumberValue, RadianceValue, Value,
     };
     use slots::{
-        Bound, ColorToNumber, Domain, DomainFit, NormalizedToNumber, RadianceToColor,
+        Bound, ColorToNumber, Domain, DomainFit, FractionToNumber, RadianceToColor,
         ResolvedConversion, ResolvedDomainFit, ResolvedValueConversion, Rounding, ValueRange,
         ValueType, ValueTypeStep, WireReading,
     };
@@ -697,9 +697,9 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             Value::Normalized(NormalizedValue(0.25)),
             DataType::NUMBER,
             ResolvedValueConversion {
-                value_type_step: reading(WireReading::NormalizedToNumber(
-                    NormalizedToNumber::Remap(ValueRange::new(0.2, 0.8)),
-                )),
+                value_type_step: reading(WireReading::FractionToNumber(FractionToNumber::Remap(
+                    ValueRange::new(0.2, 0.8),
+                ))),
                 domain_fit: None,
             },
         ),

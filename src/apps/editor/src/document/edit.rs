@@ -1146,10 +1146,12 @@ mod tests {
         assert_ne!(key(&document), before);
     }
 
-    /// A value outside its pin's domain - set by a peer, by hand, or before a
-    /// scene update narrowed the domain - is read brought into it, and says so.
+    /// A fraction of a range set past its range - by a peer, by hand - is read as it is, with no
+    /// warning: 3 is 300% of its range, which no domain bounds.
+    // TODO(Slots) a test of a value read brought into its pin's domain, with a warning, once a
+    // Value UiNode's type has a domain (no intrinsic Value UiNode's has one since step 4b2).
     #[test]
-    fn a_value_set_outside_its_pin_s_domain_is_read_inside_it_with_a_warning() {
+    fn a_fraction_set_past_its_range_is_read_as_it_is() {
         use slots::prelude::NormalizedValue;
         let mut minter = NodeIdMinter::new().unwrap();
         let mut document = Document::new();
@@ -1176,7 +1178,7 @@ mod tests {
         .unwrap();
 
         let (read, outside) = document.node(id).unwrap().payload.own_value().unwrap();
-        assert_eq!(*read, Value::Normalized(NormalizedValue(1.0)));
-        assert!(outside.is_some());
+        assert_eq!(*read, Value::Normalized(NormalizedValue(3.0)));
+        assert!(outside.is_none());
     }
 }

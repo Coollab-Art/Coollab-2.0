@@ -580,7 +580,8 @@ fn an_unwired_role_input_of_a_number_is_a_value() {
 const SPOT_ID: SceneId = SceneId::from_raw(40);
 const ROUND_ID: SceneId = SceneId::from_raw(41);
 
-/// A disk whose radius is a `Normalized`: what a number wired into it is clamped into.
+/// A disk whose radius is a `Normalized`: a number wired into it is read as a fraction of a
+/// range, a step of its own.
 const SPOT: &str = r#"
 ```json5
 {
@@ -613,7 +614,7 @@ fn main(p: vec2f) -> f32 {
 "#;
 
 /// [`lifting_scenes`], with [`SPOT`] and [`ROUND`].
-fn clamping_scenes() -> Scenes {
+fn disk_scenes() -> Scenes {
     let mut scenes = lifting_scenes();
     for (id, name, text) in [(SPOT_ID, "Spot", SPOT), (ROUND_ID, "Round", ROUND)] {
         scenes.insert_keeping_compiles(brick_scene(id, name, text));
@@ -621,11 +622,11 @@ fn clamping_scenes() -> Scenes {
     scenes
 }
 
-/// A number a function computes - a constant, a noise lifted, a Sine of the time - wired into
-/// an input of a narrower range, or read as a length, is converted in the shader reading it,
-/// never as data, which holds no ValueFunction.
+/// A number a function computes - a constant, a noise lifted, a Sine of the time - read as a
+/// fraction of a range or as a length is converted in the shader reading it, never as data,
+/// which holds no ValueFunction.
 #[test]
-fn a_number_function_into_a_narrower_input_is_converted_in_its_shader() {
+fn a_number_function_read_as_another_type_is_converted_in_its_shader() {
     for (producer, input, consumer) in [
         (HALF_ID, "size", SPOT_ID),
         (NOISE_ID, "size", SPOT_ID),
@@ -637,7 +638,7 @@ fn a_number_function_into_a_narrower_input_is_converted_in_its_shader() {
             vec![ui_node(producer, "number"), ui_node(consumer, "disk")],
             vec![connection(0, "main", 1, input)],
         );
-        let compiled = compile_against(&previewed, &clamping_scenes());
+        let compiled = compile_against(&previewed, &disk_scenes());
         assert!(compiled.is_ok(), "into '{input}': {:?}", compiled.err());
     }
 }

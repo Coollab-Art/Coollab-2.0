@@ -2,9 +2,9 @@ use crate::gpu::shader_module::create_shader_module;
 use crate::operations::aces_fitted;
 use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
-    ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, NormalizedToNumber,
-    REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit,
-    ResolvedDomainFit, ResolvedValueConversion, Rounding, ValueType, ValueTypeStep, WireReading,
+    ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, REC_709_LUMINANCE_WEIGHTS,
+    REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, ResolvedDomainFit,
+    ResolvedValueConversion, Rounding, ValueType, ValueTypeStep, WireReading,
 };
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;
@@ -291,7 +291,7 @@ fn pixel_value_type_step(
         ValueTypeStep::EnumPosition(_) => {
             return Err(internal_error!("no image holds enums"));
         }
-        ValueTypeStep::Narrowed | ValueTypeStep::NumberAsLength => None,
+        ValueTypeStep::AsFraction | ValueTypeStep::NumberAsLength => None,
         // TODO(Functions) a stored shape drawn per texel, its antialiasing as wide as a texel.
         ValueTypeStep::Drawn => {
             return Err(unsupported_error!("drawing a shape stored in an image").fix(
@@ -300,9 +300,8 @@ fn pixel_value_type_step(
         }
         ValueTypeStep::Reading(reading) => match reading {
             WireReading::NumberToInteger(rounding) => Some(PixelValueTypeStep::Round(*rounding)),
-            WireReading::NormalizedToNumber(NormalizedToNumber::AsIs) => None,
-            WireReading::NormalizedToNumber(NormalizedToNumber::Remap(range)) => {
-                Some(PixelValueTypeStep::Remap(range.from_unit()))
+            WireReading::FractionToNumber(reading) => {
+                reading.remap_from(from.value_type())?.map(PixelValueTypeStep::Remap)
             }
             WireReading::RadianceToColor(_) => {
                 return Err(internal_error!(

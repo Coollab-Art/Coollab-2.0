@@ -113,7 +113,11 @@ impl Interface {
                 input.slot
             ));
         };
-        let to = PlugTo::of_input(&to_type, self.input_contract_at(input));
+        let to = PlugTo::of_input(
+            &to_type,
+            self.input_contract_at(input),
+            self.input_shown_range_at(input),
+        );
         match plug(from, to) {
             Plug::Allowed(offer) => PlugInto::Allowed(offer),
             Plug::Refused(refusal) => PlugInto::Refused {

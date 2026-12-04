@@ -191,8 +191,12 @@ impl DragSpeed {
 impl SoftRange {
     /// The span a control of `value_type` starts with when its input declares none: a
     /// `Length` from 0, though a negative one is taken (a disk of negative radius, made to
-    /// glow); none for any other ValueType, whose domain bounds it.
+    /// glow), and a fraction of a range its range ([`ValueType::fraction_range`]), though
+    /// 1.2 is taken too; none for any other ValueType, whose domain bounds it.
     pub fn of_value_type(value_type: ValueType) -> SoftRange {
+        if let Some(range) = value_type.fraction_range() {
+            return SoftRange::new(Some(range.min.0), Some(range.max.0));
+        }
         match value_type {
             ValueType::Length => SoftRange::new(Some(0.0), None),
             _ => SoftRange::default(),

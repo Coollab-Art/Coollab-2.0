@@ -3,6 +3,7 @@ use crate::{
     Accepts, Archetype, ArchetypePart, ByDimension, Dimension, Domain, EditingSpec, FunctionSlot,
     InheritedRole, InputContent, InputSlotContract, LeafType, LibraryEntryId, OptionId,
     OutputContent, OutputSlotContract, Produces, Role, Signature, SlotId, SlotPath, SoftRange,
+    ValueRange,
 };
 use std::borrow::Cow;
 use utils::{Result, ResultExt, to_title_case, user_error};
@@ -351,6 +352,16 @@ impl Interface {
             contract = bundle.members().iter().find(|member| &member.id == id)?;
         }
         Some(contract)
+    }
+
+    /// The span the control of its input at `path` shows, when it has both ends
+    /// ([`InputSlot::display_range`]): what a wire into it remaps a fraction of a range onto
+    /// by default. `None` for a Bundle's member, which no control edits on its own.
+    pub fn input_shown_range_at(&self, path: &SlotPath) -> Option<ValueRange> {
+        if !path.member.is_root() {
+            return None;
+        }
+        self.input(path.slot.as_str())?.display_range().both_ends()
     }
 
     /// What it declares of its output, or the member of one, at `path`.

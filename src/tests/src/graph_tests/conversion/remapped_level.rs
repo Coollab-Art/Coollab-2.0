@@ -9,7 +9,7 @@ use compiler::ir::*;
 use compiler::pin::IntoOutputPin;
 use runtime::operations::prelude::*;
 use slots::prelude::*;
-use slots::{NormalizedToNumber, ResolvedConversion, ValueRange, WireReading};
+use slots::{FractionToNumber, ResolvedConversion, ValueRange, WireReading};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -17,8 +17,8 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let level = graph.add_node(HirConstant::new(NormalizedValue(0.25)));
     let remapped = {
         let mut remapped = HirConvertTo::<DtyNumber>::new_from(DataType::NORMALIZED);
-        remapped.conversion = ResolvedConversion::of_reading(WireReading::NormalizedToNumber(
-            NormalizedToNumber::Remap(ValueRange::new(0.2, 1.)),
+        remapped.conversion = ResolvedConversion::of_reading(WireReading::FractionToNumber(
+            FractionToNumber::Remap(ValueRange::new(0.2, 1.)),
         ));
         remapped.input.connect(level)?;
         graph.add_node(remapped)

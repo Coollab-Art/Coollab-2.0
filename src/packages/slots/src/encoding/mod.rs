@@ -107,7 +107,7 @@ pub enum FloatWidth {
     F64,
 }
 
-/// The widths of a value in [0, 1]: the unorm ones hold exactly that range.
+/// The widths of a `Normalized`: the unorm ones hold only [0, 1], a float one also what leaves it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum NormalizedWidth {
     U8,
@@ -117,7 +117,8 @@ pub enum NormalizedWidth {
     F64,
 }
 
-/// The widths of a value in [-1, 1]: the snorm ones hold exactly that range.
+/// The widths of a `SignedNormalized`: the snorm ones hold only [-1, 1], a float one also what
+/// leaves it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum SignedNormalizedWidth {
     I8,

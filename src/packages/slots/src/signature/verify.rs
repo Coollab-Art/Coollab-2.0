@@ -1017,15 +1017,27 @@ mod tests {
         let unit = Domain::inclusive(0.0, 1.0).unwrap();
         let on_toggle = with_leaf(toggle("glow"), |leaf| leaf.domain = Some(unit));
         assert!(signature(vec![on_toggle]).verify().is_err());
+        let index = InputSlotContract::new(
+            id("row"),
+            LeafType::single(ValueType::Index),
+            Accepts::List(vec![Encoding::Integer(IntWidth::I32)]),
+        );
+        let negative = with_leaf(index, |leaf| {
+            leaf.domain = Some(Domain::inclusive(-1.0, 2.0).unwrap());
+        });
+        assert!(signature(vec![negative]).verify().is_err());
         let normalized = InputSlotContract::new(
             id("amount"),
             LeafType::single(ValueType::Normalized),
             Accepts::List(vec![Encoding::Normalized(NormalizedWidth::F32)]),
         );
-        let too_wide = with_leaf(normalized, |leaf| {
+        let past_its_range = with_leaf(normalized, |leaf| {
             leaf.domain = Some(Domain::inclusive(0.0, 2.0).unwrap());
         });
-        assert!(signature(vec![too_wide]).verify().is_err());
+        assert!(
+            signature(vec![past_its_range]).verify().is_ok(),
+            "a fraction of a range may leave it"
+        );
     }
 
     #[test]
