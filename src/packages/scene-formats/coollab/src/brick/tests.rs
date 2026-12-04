@@ -1,0 +1,690 @@
+use super::*;
+use crate::EntryToPlace;
+use compiler::ir::ValueFunctionType;
+use compiler::particles::{ConstraintOptions, Field, NeighborReach, RoleOptions};
+use compiler::pin::{InputPinGroup, PinType};
+use slots::{BoundTypes, Form, SimulationRole, SlotId, ValueType};
+use std::collections::BTreeSet;
+use std::num::NonZeroU32;
+use tasks::{Config, Tasks};
+
+const DISK: &str = r#"
+```md
+A disk.
+```
+
+```json5
+{
+    inputs: [
+        {id: "radius", type: "Number", default: 0.5},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    categories: ["Shapes"],
+    keywords: ["circle"],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - radius();
+}
+```
+"#;
+
+const WHITE: &str = r#"
+```json5
+{
+    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}],
+}
+```
+
+```wgsl
+fn main() -> vec4f {
+    return vec4f(1.0);
+}
+```
+"#;
+
+/// A colour turned to its negative: its colour a role input, the image of a colour wired into
+/// it lifted.
+const INVERT: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "color", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "modifier.input"},
+    ],
+    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> vec4f {
+    let c = color();
+    return vec4f(c.a - c.rgb, c.a);
+}
+```
+"#;
+
+/// Particles pushed along a direction that turns over their life.
+const WANDER: &str = r#"
+```md
+Pushes each particle along a direction that turns over time.
+```
+
+```json5
+{
+    inputs: [
+        {id: "strength", type: "Number", default: 0.5},
+    ],
+    attributes: [{id: "phase", type: "Number"}],
+    outputs: [
+        {role: "init", type: {returns: {attribute: "phase"}}},
+        {role: "force", type: {parameters: [{attribute: "phase"}]}},
+        {role: "evolve", type: {parameters: [{attribute: "phase"}], returns: {attribute: "phase"}}},
+    ],
+    categories: ["Motion"],
+    keywords: ["drift"],
+}
+```
+
+```wgsl
+fn init() -> f32 { return 0.0; }
+
+fn force(phase: f32) -> Vec {
+    return Vec(strength() * cos(phase));
+}
+
+fn evolve(phase: f32) -> f32 {
+    return phase + 0.1;
+}
+```
+"#;
+
+/// Particles pulled toward the origin, a force of their position, dying after a second.
+const FALL: &str = r#"
+```json5
+{
+    inputs: [{id: "strength", type: "Number", default: 1}],
+    outputs: [
+        {id: "pull", role: "force", type: {parameters: [{role: "position"}]}, force: {min_rate_hz: 30}},
+        {role: "kill", type: {parameters: [{role: "age"}]}},
+    ],
+}
+```
+
+```wgsl
+fn pull(position: Vec) -> Vec { return -strength() * position; }
+fn kill(age: f32) -> bool { return age > 1.0; }
+```
+"#;
+
+fn read(text: &str) -> Result<Brick> {
+    read_brick(text, &SharedModuleResolver::none())
+}
+
+/// What `brick`'s output `id` computes as declared, nothing wired.
+fn computed(brick: &Brick, id: &str) -> ValueFunctionType {
+    let output = (brick.outputs.iter())
+        .find(|output| output.slot.contract.id.as_str() == id)
+        .unwrap();
+    output.function.declared_type().clone()
+}
+
+fn rule(text: &str) -> Result<ReflectedRule> {
+    BrickText::new(text.to_owned()).reflect_rule(&SharedModuleResolver::none())
+}
+
+#[test]
+fn a_brick_computing_a_function_takes_its_parameters() {
+    let brick = read(DISK).unwrap();
+    let computed = computed(&brick, "main");
+    assert!(computed.form.is_function_of(ValueType::Position2D));
+    assert_eq!(computed.encoding.value_type(), ValueType::SignedDistance);
+    assert!(brick.declaration.metadata.keywords.contains("circle"));
+    assert_eq!(
+        brick.declaration.metadata.categories,
+        BTreeSet::from(["Shapes".to_owned()])
+    );
+    assert!(
+        brick
+            .declaration
+            .metadata
+            .description
+            .unwrap()
+            .contains("A disk")
+    );
+    assert!(!BrickText::new(DISK.to_owned()).parse().unwrap().is_rule());
+}
+
+/// `fn main()`: it takes no argument.
+#[test]
+fn a_brick_computing_a_single_value_takes_no_argument() {
+    let computed = computed(&read(WHITE).unwrap(), "main");
+    assert_eq!(computed.form, Form::Value);
+    assert_eq!(computed.encoding.value_type(), ValueType::Color);
+    assert!(read(&WHITE.replace("fn main()", "fn main(p: vec2f)")).is_err());
+}
+
+#[test]
+fn a_declared_output_with_no_function_of_its_id_is_refused() {
+    let text = DISK.replace(r#"{id: "main", type"#, r#"{id: "distance", type"#);
+    assert!(read(&text).is_err());
+    let renamed = text.replace("fn main(", "fn distance(");
+    let brick = read(&renamed).unwrap();
+    let function = &brick.outputs[0].function;
+    assert_eq!(function.function_name(), "distance");
+}
+
+/// Refused on the line of the function, in the file.
+#[test]
+fn a_function_taking_another_parameter_than_declared_is_refused() {
+    let error = read(&DISK.replace("p: vec2f", "p: vec3f"))
+        .unwrap_err()
+        .to_string();
+    let line = DISK
+        .lines()
+        .position(|line| line.starts_with("fn main"))
+        .unwrap()
+        + 1;
+    assert!(error.contains(&format!("line {line}")), "{error}");
+    assert!(read(&DISK.replace("p: vec2f", "")).is_err(), "no argument");
+}
+
+/// Its parameters are matched by their ids: an argument of another name is refused, naming
+/// the parameter it should be.
+#[test]
+fn main_naming_its_argument_otherwise_than_its_parameter_is_refused() {
+    let renamed = DISK
+        .replace("p: vec2f", "q: vec2f")
+        .replace("length(p)", "length(q)");
+    let error = read(&renamed).unwrap_err().to_string();
+    assert!(error.contains("`p`"), "{error}");
+}
+
+#[test]
+fn a_function_returning_another_type_than_declared_is_refused() {
+    let text = DISK
+        .replace("-> f32", "-> vec4f")
+        .replace("length(p) - radius()", "vec4f(1.0)");
+    assert!(read(&text).is_err());
+}
+
+#[test]
+fn a_colour_output_declaring_no_space_is_refused() {
+    assert!(read(&WHITE.replace(r#", space: "LinearSrgb""#, "")).is_err());
+}
+
+/// A colour declaring the alpha its code returns has one; one declaring none is opaque.
+#[test]
+fn a_colour_output_declaring_its_alpha_has_one() {
+    let white = computed(&read(WHITE).unwrap(), "main");
+    assert!(white.leaf_type().wrappers().with_alpha);
+    let opaque = read(&WHITE.replace(r#", alpha: "Premultiplied""#, "")).unwrap();
+    assert!(!computed(&opaque, "main").leaf_type().wrappers().with_alpha);
+}
+
+/// A function's encoding is what it returns', declared with it.
+#[test]
+fn an_encoding_beside_a_function_type_is_refused() {
+    let image = WHITE.replace(
+            r#"type: "Color", space: "LinearSrgb", alpha: "Premultiplied""#,
+            r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: "Color"}, space: "LinearSrgb""#,
+        );
+    assert!(read(&image).is_err());
+}
+
+/// The point it is computed at is its output's type's parameter, not a key of its own.
+#[test]
+fn a_main_parameter_key_is_refused() {
+    let text = DISK.replace(
+        "    outputs:",
+        "    parameter: {id: \"p\", type: \"Position2D\"},\n    outputs:",
+    );
+    assert!(read(&text).is_err());
+}
+
+#[test]
+fn a_helper_function_is_no_output() {
+    let text = DISK
+        .replace("fn main", "fn edge(d: f32) -> f32 { return d; }\nfn main")
+        .replace(
+            "return length(p) - radius();",
+            "return edge(length(p) - radius());",
+        );
+    let interface = read(&text).unwrap().interface();
+    let outputs: Vec<&str> = (interface.outputs.iter())
+        .map(|output| output.contract.id.as_str())
+        .collect();
+    assert_eq!(outputs, ["main"]);
+}
+
+/// A function input reads a function, calling it at a point; its default names an entry with
+/// its package, and one naming none, or an unknown one, is refused.
+#[test]
+fn a_function_input_keeps_its_default_function() {
+    let outline = DISK
+            .replace(
+                r#"{id: "radius", type: "Number", default: 0.5},"#,
+                r#"{id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, default: "coollab::Disk"},
+        {id: "thickness", type: "Number", default: 0.05},"#,
+            )
+            .replace("length(p) - radius()", "abs(shape(p)) - thickness()");
+    let brick = read(&outline).unwrap();
+    assert_eq!(
+        default_of(&brick.inputs[0]).as_deref(),
+        Some("coollab::Disk")
+    );
+    assert_eq!(brick.inputs[1].default_function, None);
+    let not_a_name = outline.replace(r#"default: "coollab::Disk""#, "default: 1");
+    assert!(read(&not_a_name).is_err());
+    let unqualified = outline.replace(r#"default: "coollab::Disk""#, r#"default: "Disk""#);
+    assert!(read(&unqualified).is_err());
+    let unknown = outline.replace(r#"default: "coollab::Disk""#, r#"default: "nope::Disk""#);
+    assert!(read(&unknown).is_err());
+    let its_own = outline.replace(r#"default: "coollab::Disk""#, r#"default: "user::Star""#);
+    assert_eq!(
+        default_of(&read(&its_own).unwrap().inputs[0]).as_deref(),
+        Some("user::Star")
+    );
+}
+
+/// A function input declaring no default places its type's.
+#[test]
+fn a_function_input_declaring_no_default_takes_its_types() {
+    let invert = WHITE
+            .replace(
+                "outputs:",
+                r#"inputs: [{id: "image", type: {parameters: [{id: "uv", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
+    outputs:"#,
+            )
+            .replace(
+                r#"type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}]"#,
+                r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}]"#,
+            )
+            .replace("fn main()", "fn main(p: vec2f)")
+            .replace("vec4f(1.0)", "image(p)");
+    let brick = read(&invert).unwrap();
+    assert_eq!(
+        default_of(&brick.inputs[0]).as_deref(),
+        Some("coollab::Checkerboard")
+    );
+    // Read from its declarations alone, as a user's file imported is, whose imports the
+    // project does not hold yet: code that does not compile changes nothing.
+    let unresolved = invert.replace("image(p)", "missing_import(p)");
+    assert!(read(&unresolved).is_err());
+    let text = BrickText::new(unresolved);
+    let defaults = text.parse().unwrap().default_functions().unwrap();
+    assert_eq!(defaults, ["coollab::Checkerboard".parse().unwrap()]);
+}
+
+/// An unwired role input of a single value places its type's function - an image for a
+/// colour - or the one its `default` names; a number keeps its value.
+#[test]
+fn a_role_input_places_a_function_by_its_type() {
+    let brick = read(INVERT).unwrap();
+    assert_eq!(
+        default_of(&brick.inputs[0]).as_deref(),
+        Some("coollab::Checkerboard")
+    );
+    let named = INVERT.replace(
+        r#"role: "modifier.input""#,
+        r#"role: "modifier.input", default: "user::Gradient""#,
+    );
+    assert_eq!(
+        default_of(&read(&named).unwrap().inputs[0]).as_deref(),
+        Some("user::Gradient")
+    );
+    let sine = r#"
+```json5
+{
+    inputs: [{id: "x", type: "Number", default: 0.25, role: "modifier.input"}],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 { return sin(x()); }
+```
+"#;
+    let sine = read(sine).unwrap();
+    assert_eq!(sine.inputs[0].default_function, None);
+    assert!(sine.inputs[0].default.is_some());
+}
+
+#[test]
+fn an_output_playing_an_inputs_part_is_refused() {
+    let text = INVERT.replace(r#"role: "modifier.output""#, r#"role: "modifier.input""#);
+    assert!(read(&text).is_err());
+}
+
+/// The default function `input` places, as it is written.
+fn default_of(input: &InputSlot) -> Option<String> {
+    input.default_function.as_ref().map(ToString::to_string)
+}
+
+/// A Brick computing a single value of a role input, built as the function of it, takes it as
+/// its argument: no parameter of its graph, whatever is bound to it - its role default lifted.
+#[test]
+fn a_brick_built_as_the_function_of_its_role_input_takes_it_as_its_argument() {
+    let image = SlotType::Leaf(slots::LeafType::COLOR_IMAGE);
+    let defaulted = BoundTypes::binding(SlotId::new("color").unwrap(), image);
+    let mut graph = (read(INVERT).unwrap())
+        .graph("invert", &defaulted, InlinedOutput::FunctionOfRoleInputs)
+        .unwrap();
+    assert!(graph.input_pin("color").is_err());
+    let [(_, output)] = graph.outputs() else {
+        panic!("one output");
+    };
+    let PinType::ValueFunction(function) = output.pin_type() else {
+        panic!("a ValueFunction");
+    };
+    assert!(
+        function.form.is_function_of(ValueType::Color),
+        "{function:?}"
+    );
+}
+
+/// Its graph compiles as the app compiles a scene's: its function baked at the root.
+#[test]
+fn its_graph_compiles() {
+    let image = WHITE.replace(
+            r#"type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}]"#,
+            r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}]"#,
+        )
+        .replace("fn main()", "fn main(p: vec2f)");
+    let brick = BrickText::new(image).with_modules(SharedModuleResolver::none());
+    let tasks = Tasks::new(Config {
+        worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
+        ..Config::default()
+    })
+    .unwrap();
+    let compiled = tasks.run_and_wait("compile", |task| async move {
+        let (graph, _) = brick
+            .build_graph("white", &BoundSlots::default(), &task)
+            .await?;
+        compiler::compile_root(Box::new(graph), &task).await
+    });
+    tasks.shutdown();
+    compiled.unwrap();
+}
+
+#[test]
+fn a_brick_playing_simulation_roles_reads_into_a_reflectable_rule() {
+    let brick = read(WANDER).unwrap();
+    assert!(brick.declaration.metadata.keywords.contains("drift"));
+    assert!(
+        (brick.declaration.metadata.description.as_deref().unwrap()).contains("turns over time")
+    );
+    let rule = rule(WANDER).unwrap();
+    let force = rule.stage(SimulationRole::Force).unwrap();
+    let written: Vec<&Field> = (force.output.as_ref().unwrap().members.iter())
+        .map(|member| &member.field)
+        .collect();
+    assert_eq!(written, [&Field::Force]);
+    assert!(
+        BrickText::new(DISK.to_owned())
+            .reflect_rule(&SharedModuleResolver::none())
+            .is_err(),
+        "it plays no simulation role"
+    );
+}
+
+/// A force is a vector field in a graph: a value, or a function of the position.
+#[test]
+fn a_force_is_a_displacement_or_a_function_of_the_position() {
+    let falling = FALL
+        .replace(r#"type: {parameters: [{role: "position"}]}, "#, "")
+        .replace("pull(position: Vec)", "pull()")
+        .replace("* position;", "* Vec(0.0, 1.0);");
+    let fall = computed(&read(&falling).unwrap(), "pull");
+    assert_eq!(fall.form, Form::Value);
+    assert_eq!(fall.encoding.value_type(), ValueType::Displacement2D);
+    let pull = computed(&read(FALL).unwrap(), "pull");
+    assert!(pull.form.is_function_of(ValueType::Position2D));
+    assert_eq!(pull.encoding.value_type(), ValueType::Displacement2D);
+}
+
+/// An output meaning nothing on a wire has no pin.
+#[test]
+fn an_output_meaning_nothing_on_a_wire_has_no_pin() {
+    let brick = read(FALL).unwrap();
+    let ids: Vec<&str> = (brick.outputs.iter())
+        .map(|output| output.slot.contract.id.as_str())
+        .collect();
+    assert_eq!(ids, ["pull"]);
+    let graph = brick
+        .graph("fall", &BoundTypes::default(), InlinedOutput::Computed)
+        .unwrap();
+    let outputs: Vec<&str> = (graph.outputs().iter())
+        .map(|(id, _)| id.as_str())
+        .collect();
+    assert_eq!(outputs, ["pull"]);
+}
+
+/// Options of a role sit in an object of its name, on an output playing it.
+#[test]
+fn an_options_object_of_another_role_is_refused() {
+    assert!(rule(FALL).is_ok());
+    let misplaced = FALL.replace("force: {min_rate_hz: 30}", "constraint: {hard: true}");
+    assert!(rule(&misplaced).is_err());
+    let unknown = FALL.replace("force: {min_rate_hz: 30}", "force: {hard: true}");
+    assert!(read(&unknown).is_err());
+}
+
+/// Its parameters are named after their roles: an argument of another name is refused, naming
+/// the parameter it should be.
+#[test]
+fn an_argument_naming_its_role_otherwise_is_refused() {
+    let renamed = FALL
+        .replace("pull(position: Vec)", "pull(p: Vec)")
+        .replace("* position;", "* p;");
+    assert!(rule(&renamed).is_err());
+}
+
+/// A misspelt role is refused, never read as a plain output making the Brick a scene.
+#[test]
+fn an_unknown_role_is_refused() {
+    let text = FALL.replace(r#"role: "kill""#, r#"role: "die""#);
+    assert!(read(&text).is_err());
+    assert!(BrickText::new(text).parse().is_err());
+}
+
+/// A Brick playing simulation roles is a rule, also placed as a scene when a graph wires one
+/// of its outputs.
+#[test]
+fn a_rule_is_placeable_as_a_scene_when_a_graph_wires_an_output() {
+    let placed = |text: &str| {
+        let parsed = BrickText::new(text.to_owned()).parse().unwrap();
+        let (interface, rule) = parsed
+            .interface_and_rule_with(&SharedModuleResolver::none())
+            .unwrap();
+        let (interface, rule) = (Arc::new(interface), rule.map(Arc::new));
+        let to_place = EntryToPlace {
+            interface: Some(&interface),
+            rule: rule.as_ref().map(Ok),
+        };
+        (to_place.is_rule(), to_place.can_be_placed_as_scene())
+    };
+    assert_eq!(placed(DISK), (false, true));
+    assert_eq!(placed(FALL), (true, true));
+    assert_eq!(placed(WANDER), (true, false));
+}
+
+#[test]
+fn attributes_without_a_simulation_output_are_refused() {
+    let text = DISK.replace(
+        "    outputs:",
+        "    attributes: [{id: \"phase\", type: \"Number\"}],\n    outputs:",
+    );
+    assert!(read(&text).is_err());
+}
+
+/// A ValueType named without its dimension is each dimension's own, its default as long.
+#[test]
+fn a_dimension_free_value_type_follows_the_dimension() {
+    let text = WANDER.replace(
+        r#"{id: "strength", type: "Number", default: 0.5},"#,
+        r#"{id: "strength", type: "Number", default: 0.5},
+        {id: "toward", type: "Direction", default: [0, -1], space: "World"},"#,
+    );
+    let rule = rule(&text).unwrap();
+    let toward = |dimension| rule.inputs(dimension).unwrap()[1].clone();
+    let (flat, deep) = (toward(Dimension::Two), toward(Dimension::Three));
+    assert_eq!(
+        flat.contract.slot_type().single_value_type(),
+        Some(&ValueType::Direction2D)
+    );
+    assert_eq!(
+        deep.contract.slot_type().single_value_type(),
+        Some(&ValueType::Direction3D)
+    );
+    let components = |input: &InputSlot| {
+        input
+            .default
+            .as_ref()
+            .unwrap()
+            .float_components()
+            .unwrap()
+            .len()
+    };
+    assert_eq!((components(&flat), components(&deep)), (2, 3));
+}
+
+const TINT: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "tint", type: {value_type: "Color", with_alpha: true}, default: {r: 1, g: 0.5, b: 0, a: 1}, space: "LinearSrgb", alpha: "Straight"},
+    ],
+    outputs: [{role: "init", type: {returns: {role: "color", space: "LinearSrgb", alpha: "Straight"}}}],
+}
+```
+
+```wgsl
+fn init() -> vec4<f32> { return tint(); }
+```
+"#;
+
+/// A colour, an input or a role, declares the space and alpha its code reads it in: an
+/// undeclared one is refused.
+#[test]
+fn a_colour_declares_its_encoding() {
+    assert!(rule(TINT).is_ok());
+    let undeclared_role = TINT.replace(
+        r#"{role: "color", space: "LinearSrgb", alpha: "Straight"}"#,
+        r#"{role: "color"}"#,
+    );
+    assert!(read(&undeclared_role).is_err());
+    let undeclared_input = TINT.replace(
+        r#"a: 1}, space: "LinearSrgb", alpha: "Straight"},"#,
+        "a: 1}},",
+    );
+    assert!(read(&undeclared_input).is_err());
+}
+
+/// A direction's frame is a 3D one's: a 2D rule reads the direction alone.
+#[test]
+fn a_direction_declares_its_frame_for_3d() {
+    let toward = serde_json::json!(
+        {"id": "toward", "type": {"value_type": "Direction"}, "default": [0, -1], "space": "World"}
+    );
+    assert!(rule_inputs(&declared(toward.clone()), Dimension::Two).is_ok());
+    assert!(rule_inputs(&declared(toward), Dimension::Three).is_ok());
+    let unframed = serde_json::json!(
+        {"id": "toward", "type": {"value_type": "Direction"}, "default": [0, -1]}
+    );
+    assert!(rule_inputs(&declared(unframed), Dimension::Three).is_err());
+}
+
+/// A rule samples an image of colours, and reads no other function.
+#[test]
+fn a_shape_input_of_a_simulation_brick_is_refused() {
+    let shape = serde_json::json!({"id": "shape", "type": {
+        "parameters": [{"id": "position", "type": "Position2D"}],
+        "returns": "SignedDistance"
+    }});
+    assert!(rule_inputs(&declared(shape), Dimension::Two).is_err());
+}
+
+#[test]
+fn a_position_input_is_refused_until_one_holds_a_value() {
+    let center = serde_json::json!({"id": "center", "type": {"value_type": "Position"}});
+    assert!(rule_inputs(&declared(center), Dimension::Two).is_err());
+}
+
+/// Neither a 2D nor a 3D value: refused rather than resized.
+#[test]
+fn a_dimension_free_default_of_another_length_is_refused() {
+    let toward = serde_json::json!(
+        {"id": "toward", "type": {"value_type": "Direction"}, "default": [0, 0, 0, 1]}
+    );
+    assert!(rule_inputs(&declared(toward), Dimension::Two).is_err());
+}
+
+/// The input `value` declares, as the json5 block holds it.
+fn declared(value: serde_json::Value) -> Vec<DeclaredInput> {
+    vec![serde_json::from_value(value).unwrap()]
+}
+
+/// A unit variant of a reach is a string in json5; zero iterations are refused.
+#[test]
+fn interact_and_constraint_options_are_read() {
+    let text = r#"
+```json5
+{
+    outputs: [
+        {role: "interact", type: {parameters: [{role: "position"}, {role: "size"}, {id: "other_position", role: "position", of: "other"}, {id: "other_size", role: "size", of: "other"}]}, interact: {needs: {neighbors: {reach: "touching"}}}},
+        {role: "constraint", type: {parameters: [{role: "position"}, {id: "neighbors", role: "interact"}], returns: {role: "position"}}, constraint: {hard: true, iterations: 4}},
+    ],
+}
+```
+
+```wgsl
+struct Push { push: Vec, count: f32 }
+fn interact(position: Vec, size: Vec, other_position: Vec, other_size: Vec) -> Push {
+    return Push(position - other_position, 1.0);
+}
+fn constraint(position: Vec, neighbors: Push) -> Vec { return position + neighbors.push; }
+```
+"#;
+    let source = read_rule_source(text, &SharedModuleResolver::none()).unwrap();
+    let options = |role| {
+        (source.outputs.iter())
+            .find(|output| output.role == role)
+            .map(|output| output.options.clone())
+            .unwrap()
+    };
+    assert_eq!(
+        options(SimulationRole::Interact),
+        RoleOptions::Interact(NeighborReach::Touching)
+    );
+    assert_eq!(
+        options(SimulationRole::Constraint),
+        RoleOptions::Constraint {
+            options: ConstraintOptions {
+                hard: true,
+                iterations: NonZeroU32::new(4),
+            },
+            min_rate: None,
+        }
+    );
+    assert!(read(&text.replace("iterations: 4", "iterations: 0")).is_err());
+}
+
+#[test]
+fn an_unknown_json5_key_is_refused() {
+    let text = WANDER.replace("attributes:", "atributes:");
+    assert!(read(&text).is_err());
+}
+
+#[test]
+fn a_wgsl_error_of_a_rule_names_its_line_in_the_file() {
+    let text = WANDER.replace("phase + 0.1", "phase + undeclared");
+    let message = rule(&text).unwrap_err().to_string();
+    let line = WANDER
+        .lines()
+        .position(|line| line.contains("phase + 0.1"))
+        .unwrap()
+        + 1;
+    assert!(message.contains(&format!(":{line}:")), "{message}");
+}
