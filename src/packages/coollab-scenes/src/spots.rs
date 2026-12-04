@@ -438,8 +438,8 @@ fn particle_boxes(rule: &ParticleRule) -> Vec<ParticleBox> {
     if has_stage(SimulationRole::EmitCount) || has_stage(SimulationRole::Spawn) {
         return vec![ParticleBox::Spawn];
     }
-    let mut boxes: Vec<ParticleBox> = (rule.written_fields().iter())
-        .filter_map(box_of_field)
+    let mut boxes: Vec<ParticleBox> = (rule.written_fields())
+        .filter_map(|field| box_of_field(&field))
         .collect();
     if has_stage(SimulationRole::Force) || has_stage(SimulationRole::Constraint) {
         boxes.push(ParticleBox::Motion);

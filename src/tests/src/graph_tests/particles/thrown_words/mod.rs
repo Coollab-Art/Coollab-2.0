@@ -5,28 +5,26 @@
 //! without the Init rule, the words would fall straight down.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRule, ParticleRuleInstance, ParticleSources,
+    ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
-use std::collections::HashSet;
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let (words, table) = words(&mut graph)?;
-    let gravity = rule(1, include_str!("../rules/gravity.clbbrick"))?;
-    let init_velocity = rule(2, include_str!("../rules/init_velocity.clbbrick"))?;
+    let gravity = rule_instance(1, include_str!("../rules/gravity.clbbrick"))?;
+    let init_velocity = rule_instance(2, include_str!("../rules/init_velocity.clbbrick"))?;
     let particles = {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
@@ -76,19 +74,6 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
     graph.set_output(sprites);
     Ok(Box::new(graph))
-}
-
-/// The rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
 }
 
 /// `CSV` parsed into a Table, and its type.

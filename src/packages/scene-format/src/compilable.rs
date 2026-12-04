@@ -631,7 +631,7 @@ mod tests {
         for (index, table) in tables.into_iter().enumerate() {
             let bound = BoundSlots::of_types(
                 interface
-                    .bind(|_| table.pin_type().as_data_slot().cloned())
+                    .bind(None, |_| table.pin_type().as_data_slot().cloned())
                     .unwrap(),
             );
             let (call, _) = scene
@@ -697,7 +697,7 @@ mod tests {
                     role: None,
                 };
                 let table = Table::new(vec![column], vec![]).unwrap().slot_type();
-                BoundSlots::of_types(interface.bind(|_| Some(table.clone())).unwrap())
+                BoundSlots::of_types(interface.bind(None, |_| Some(table.clone())).unwrap())
             })
             .collect();
         let first = scene.callee_for(&bound[0]).unwrap();

@@ -23,9 +23,10 @@ use copy::{Item, PreludeItems, copy_items};
 use imports::read_imports;
 pub use imports::{ModulePath, imported_modules};
 use modules::Modules;
+#[cfg(any(test, feature = "test-support"))]
+pub use modules::StaticModules;
 pub use modules::{
-    CodeEnvironment, ModuleResolver, NoModules, ResolvedModule, SharedModuleResolver,
-    module_file_read_by,
+    CodeEnvironment, ModuleResolver, ResolvedModule, SharedModuleResolver, module_file_read_by,
 };
 use naga::common::wgsl::TypeContext;
 use naga::compact::{KeepUnused, compact};
@@ -99,7 +100,7 @@ impl WgslComposer {
         &mut self,
         part_wgsl: &str,
         bound_functions: &[(&str, PartFunction)],
-        environment: &CodeEnvironment<impl ModuleResolver>,
+        environment: &CodeEnvironment,
     ) -> Result<PartNames> {
         let (modules, dimension) = (&environment.modules, environment.dimension);
         if let Some(name) = first_duplicate(bound_functions.iter().map(|(name, _)| name)) {

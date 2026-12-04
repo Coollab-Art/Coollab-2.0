@@ -208,9 +208,7 @@ fn value_grid(
                 shown += 1;
                 ui.label(slot.label());
                 // A value following the dimension is held in 3D, shown in its UiNode's.
-                let in_dimension = match (slot.contract)
-                    .value_in_bound_dimension(held, node.bound_types())
-                {
+                let in_dimension = match node.value_in_bound_dimension(slot, held) {
                     Ok(in_dimension) => in_dimension,
                     Err(error) => {
                         ui.vertical(|ui| show_error_body(ui, &error));
@@ -218,7 +216,7 @@ fn value_grid(
                         continue;
                     }
                 };
-                let value: &Value = &in_dimension;
+                let value: &Value = in_dimension.as_ref().unwrap_or(held);
                 let pin = &slot.contract.id;
                 if slot.contract.slot_type().is_event() {
                     trigger_button(ui, id, pin, commands);
@@ -236,19 +234,12 @@ fn value_grid(
                 });
                 if let Some((edited, released)) = widget {
                     if edited != *value {
-                        // Of the type shown: it sets whatever part of `held` it shows.
-                        match slot.contract.held_after_edit(held, edited) {
-                            Ok(held_after) => commands.push(graph::SetPinValue {
-                                node: id,
-                                pin: pin.clone(),
-                                value: Some(held_after),
-                            }),
-                            Err(error) => {
-                                ui.end_row();
-                                ui.label("");
-                                ui.vertical(|ui| show_error_body(ui, &error));
-                            }
-                        }
+                        // Of the type shown, which the command sets in `held`.
+                        commands.push(graph::SetPinValue {
+                            node: id,
+                            pin: pin.clone(),
+                            value: Some(edited),
+                        });
                     }
                     if released {
                         commands.push(history::EndEntry {

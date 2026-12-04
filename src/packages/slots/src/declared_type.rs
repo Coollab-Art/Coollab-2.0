@@ -48,7 +48,7 @@ pub struct DeclaredFunction {
 #[serde(deny_unknown_fields)]
 pub struct DeclaredParameter {
     pub id: String,
-    #[serde(rename = "type", deserialize_with = "declared_value_type")]
+    #[serde(rename = "type")]
     pub value_type: DeclaredValueType,
 }
 
@@ -59,13 +59,6 @@ impl DeclaredParameter {
             value_type: self.value_type.in_dimension(dimension),
         }
     }
-}
-
-fn declared_value_type<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> std::result::Result<DeclaredValueType, D::Error> {
-    let name = String::deserialize(deserializer)?;
-    DeclaredValueType::from_name(&name).map_err(serde::de::Error::custom)
 }
 
 /// A value as a file declares it where it is no slot: what a function returns. Its encoding sits
@@ -141,20 +134,17 @@ impl DeclaredType {
     }
 
     /// A user error for one naming both a family and a member of a family with its dimension: in
-    /// the other dimension, the two would disagree.
-    pub fn verify_dimension_naming(&self) -> Result<()> {
+    /// the other dimension, the two would disagree. Read only once verified so.
+    fn verify_dimension_naming(&self) -> Result<()> {
         if !self.follows_dimension() {
             return Ok(());
         }
-        let names_an_exact_family_member = |declared: &DeclaredValueType| match declared {
-            DeclaredValueType::Exact(value_type) => value_type.family().is_some(),
-            DeclaredValueType::Family(_) => false,
-        };
-        let named = self.named_value_types();
-        if let Some(DeclaredValueType::Exact(exact)) = named
-            .iter()
-            .find(|declared| names_an_exact_family_member(declared))
-        {
+        let exact_family_member =
+            (self.named_value_types().into_iter()).find_map(|declared| match declared {
+                DeclaredValueType::Exact(value_type) => value_type.family().map(|_| value_type),
+                DeclaredValueType::Family(_) => None,
+            });
+        if let Some(exact) = exact_family_member {
             return Err(user_error!(
                 "it names a ValueType without its dimension beside a {}",
                 exact.label()
@@ -241,10 +231,13 @@ impl DeclaredEncoding {
 impl TryFrom<serde_json::Value> for DeclaredType {
     type Error = utils::Error;
     fn try_from(declared: serde_json::Value) -> Result<Self> {
-        if declared.get("returns").is_some() {
-            return Ok(DeclaredType::Function(serde_json::from_value(declared)?));
-        }
-        Ok(DeclaredType::Value(leaf_of(declared)?))
+        let declared = if declared.get("returns").is_some() {
+            DeclaredType::Function(serde_json::from_value(declared)?)
+        } else {
+            DeclaredType::Value(leaf_of(declared)?)
+        };
+        declared.verify_dimension_naming()?;
+        Ok(declared)
     }
 }
 
@@ -271,9 +264,9 @@ impl TryFrom<serde_json::Value> for DeclaredValue {
 
 /// A ValueType's name, or a [`LeafType`]'s object. A user error for a function's.
 fn leaf_of(declared: serde_json::Value) -> Result<DeclaredLeaf> {
-    if let serde_json::Value::String(name) = &declared {
+    if declared.is_string() {
         return Ok(DeclaredLeaf {
-            value_type: DeclaredValueType::from_name(name)?,
+            value_type: serde_json::from_value(declared)?,
             list: false,
             wrappers: Wrappers::NONE,
         });
@@ -285,7 +278,7 @@ fn leaf_of(declared: serde_json::Value) -> Result<DeclaredLeaf> {
         ));
     }
     Ok(DeclaredLeaf {
-        value_type: DeclaredValueType::from_name(&parts.value_type)?,
+        value_type: parts.value_type,
         list: parts.list,
         wrappers: Wrappers {
             with_alpha: parts.with_alpha,
@@ -298,7 +291,7 @@ fn leaf_of(declared: serde_json::Value) -> Result<DeclaredLeaf> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DeclaredLeafObject {
-    value_type: String,
+    value_type: DeclaredValueType,
     /// Refused: a function declares what it returns.
     #[serde(default)]
     parameters: Option<serde_json::Value>,

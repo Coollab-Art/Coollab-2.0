@@ -9,15 +9,14 @@
 //! and a second run of the same graph draws the same.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRule,
-    ParticleRuleInstance, ParticleSources,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
@@ -117,13 +116,8 @@ fn empty(table: Table) -> Result<HirGraph> {
 /// `undriven` left to the other instance.
 fn rule(counter: u64, undriven: HashSet<ElementRole>) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            DRAWS,
-            &shipped_modules(),
-        )?)?),
         undriven,
-        filter: Default::default(),
+        ..rule_instance(counter, DRAWS)?
     })
 }
 

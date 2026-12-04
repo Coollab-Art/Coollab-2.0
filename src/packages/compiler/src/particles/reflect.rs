@@ -28,7 +28,7 @@ use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
     Accepts, BoolWidth, ClockRole, Compose, Condition, DeclaredEncoding, EditingSpec, ElementRole,
     Encoding, InputSlot, InputSlotContract, Interface, LeafType, PerDimension, Returns, RoleMember,
-    SimulationRole, SimulationValue, SlotId, ValueRole, ValueType, Whose,
+    SimulationRole, SimulationValue, SlotId, ValueRole, ValueType, Whose, error_in_both_dimensions,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -240,10 +240,11 @@ pub struct CustomAttribute {
 /// composed in that dimension.
 #[derive(Clone, Debug)]
 pub struct ReflectedRule {
+    pub dimension: Dimension,
     pub stages: Vec<Stage>,
-    /// The pins of a UiNode placing it: its authored inputs, then a `drive_<role>` toggle per
-    /// role it writes, in order.
-    pub interface: Arc<Interface>,
+    /// Its interface's inputs ([`ParticleRule::interface`]), as `dimension` reads them
+    /// (`InputSlot::in_dimension`), its toggles included.
+    pub inputs: Vec<InputSlot>,
     pub attributes: Vec<CustomAttribute>,
     /// What it reads of its neighbours, for a rule that needs them.
     pub neighbors: Option<Neighbors>,
@@ -252,7 +253,7 @@ pub struct ReflectedRule {
 impl ReflectedRule {
     /// Its inputs, its toggles included.
     pub fn inputs(&self) -> &[InputSlot] {
-        &self.interface.inputs
+        &self.inputs
     }
 
     pub fn stage(&self, kind: SimulationRole) -> Option<&Stage> {
@@ -300,9 +301,10 @@ pub(super) fn code_encoding(
     }
 }
 
-/// A rule as its holder keeps it: what it declares, the same in every dimension, and its code
-/// reflected in each, eagerly (`317-Dimension Generic.md`). A rule whose code reflects in one
-/// dimension only (one naming a `Vector2`) is kept: a system of the other refuses it.
+/// A rule as its holder keeps it: what it declares, the same in every dimension - its interface
+/// among it - and its code reflected in each, eagerly (`317-Dimension Generic.md`). A rule whose
+/// code reflects in one dimension only (one naming a `Vector2`) is kept: a system of the other
+/// refuses it.
 #[derive(Clone, Debug)]
 pub struct ParticleRule {
     source: ParticleRuleSource,
@@ -310,13 +312,19 @@ pub struct ParticleRule {
     pub constraint: ConstraintOptions,
     /// Positive and finite.
     pub min_rate: Option<FrequencyValue>,
+    /// The pins of a UiNode placing it: its authored inputs, one naming a ValueType without its
+    /// dimension following the dimension - which its UiNode's placement binds to its particle
+    /// scene's - then a `drive_<role>` toggle per role it writes, in order.
+    interface: Arc<Interface>,
+    /// Shared with the instances placing it in a system of that dimension
+    /// (`ParticleRuleInstance`).
     reflected: PerDimension<Result<Arc<ReflectedRule>>>,
 }
 
 impl ParticleRule {
     /// `source`, its declarations verified and its code reflected in each dimension: errs where
-    /// what it declares is refused, or where its code reflects in neither dimension - the 2D
-    /// error.
+    /// what it declares is refused, or where its code reflects in neither dimension, with both
+    /// dimensions' errors.
     pub fn new(source: ParticleRuleSource) -> Result<Self> {
         verify_declarations(&source)?;
         let constraint = (source.outputs.iter())
@@ -336,24 +344,65 @@ impl ParticleRule {
         let min_rate = highest_min_rate(
             (source.outputs.iter()).filter_map(|output| output.options.min_rate()),
         );
-        let reflected =
-            PerDimension::from_fn(|dimension| reflect(&source, dimension).map(Arc::new));
-        if let (Err(error), Err(_)) = (&reflected.two, &reflected.three) {
-            return Err(error.clone());
-        }
+        let inputs = source.inputs()?;
+        verify_input_names(&inputs, &source.outputs)?;
+        let PerDimension { two, three } =
+            PerDimension::from_fn(|dimension| reflect_code_in(&source, &inputs, dimension));
+        let slot_uses = match (&two, &three) {
+            (Ok(two), Ok(three)) => (two.slot_uses.iter().zip(&three.slot_uses))
+                .map(|(two, three)| two.union(three))
+                .collect(),
+            (Ok(reflected), Err(_)) | (Err(_), Ok(reflected)) => reflected.slot_uses.clone(),
+            (Err(two), Err(three)) => {
+                return Err(error_in_both_dimensions(
+                    "its code compiles in neither 2D nor 3D",
+                    two.clone(),
+                    three.clone(),
+                ));
+            }
+        };
+        let written: Vec<Field> = written_fields(&source).collect();
+        let interface = Interface {
+            inputs: conditioned(&inputs, &slot_uses)
+                .chain(drive_toggles(&written))
+                .collect(),
+            outputs: Vec::new(),
+            functions: Vec::new(),
+        };
+        interface.verify()?;
+        let reflected_in = |dimension: Dimension, reflection: Result<CodeReflection>| {
+            let reflection = reflection.with_context(|| format!("in {}", dimension.label()))?;
+            Ok(Arc::new(ReflectedRule {
+                dimension,
+                stages: reflection.stages,
+                inputs: (interface.inputs.iter())
+                    .map(|input| input.in_dimension(dimension))
+                    .collect::<Result<_>>()?,
+                attributes: reflection.attributes,
+                neighbors: reflection.neighbors,
+            }))
+        };
+        let reflected = PerDimension {
+            two: reflected_in(Dimension::Two, two),
+            three: reflected_in(Dimension::Three, three),
+        };
         Ok(Self {
             source,
             constraint,
             min_rate,
+            interface: Arc::new(interface),
             reflected,
         })
     }
 
+    /// The pins of a UiNode placing it, in every dimension.
+    pub fn interface(&self) -> &Arc<Interface> {
+        &self.interface
+    }
+
     /// Its code reflected in `dimension`: an error where it does not compile there.
     pub fn reflected_in(&self, dimension: Dimension) -> Result<&Arc<ReflectedRule>> {
-        (self.reflected[dimension].as_ref())
-            .map_err(Clone::clone)
-            .with_context(|| format!("in {}", dimension.label()))
+        self.reflected[dimension].as_ref().map_err(Clone::clone)
     }
 
     /// Its output functions and helpers as written, which a kernel composes.
@@ -378,61 +427,33 @@ impl ParticleRule {
 
     /// The fields its outputs write, as they declare them: those of a stage's output
     /// (`Stage::written_fields`).
-    pub fn written_fields(&self) -> Vec<Field> {
-        let writes_fields = |role: SimulationRole| match role {
-            SimulationRole::Spawn
-            | SimulationRole::Init
-            | SimulationRole::Force
-            | SimulationRole::Constraint
-            | SimulationRole::Evolve => true,
-            // A count, a verdict, a neighbour's share.
-            SimulationRole::EmitCount
-            | SimulationRole::Ended
-            | SimulationRole::Interact
-            | SimulationRole::Kill => false,
-        };
-        (self.source.outputs.iter())
-            .filter(|output| writes_fields(output.role))
-            .flat_map(|output| {
-                (output.function.returned_members(output.role).iter())
-                    .filter_map(|member| Field::of_role(&member.role))
-                    .collect::<Vec<_>>()
-            })
-            .collect()
+    pub fn written_fields(&self) -> impl Iterator<Item = Field> {
+        written_fields(&self.source)
     }
 }
 
-/// `source`'s code reflected in `dimension`, its inputs read as `dimension` reads them and its
+/// [`ParticleRule::written_fields`] of `source`.
+fn written_fields(source: &ParticleRuleSource) -> impl Iterator<Item = Field> {
+    (source.outputs.iter())
+        .filter(|output| output.role.writes_members())
+        .flat_map(|output| output.function.returned_members(output.role).into_owned())
+        .filter_map(|member| Field::of_role(&member.role))
+}
+
+/// `source`'s code reflected in `dimension`, its `inputs` read as `dimension` reads them and its
 /// code composed in it, its declarations verified first ([`ParticleRule::new`]). Errs naming the
 /// lines of `source.wgsl`.
-fn reflect(source: &ParticleRuleSource, dimension: Dimension) -> Result<ReflectedRule> {
-    let inputs = source.inputs(dimension)?;
-    let reflection = reflect_code(source, &inputs, dimension)?;
-    let stages = reflection.stages;
-    let attributes = (source.attributes.iter())
-        .map(|declaration| {
-            Ok(CustomAttribute {
-                id: declaration.id.clone(),
-                public: declaration.public,
-                encoding: declaration.encoding(dimension)?,
-            })
-        })
+fn reflect_code_in(
+    source: &ParticleRuleSource,
+    inputs: &[InputSlot],
+    dimension: Dimension,
+) -> Result<CodeReflection> {
+    let inputs = (inputs.iter())
+        .map(|input| input.in_dimension(dimension))
         .collect::<Result<Vec<_>>>()?;
-    let interface = Interface {
-        inputs: conditioned(&inputs, &reflection.slot_uses)
-            .chain(drive_toggles(&stages))
-            .collect(),
-        outputs: Vec::new(),
-        functions: Vec::new(),
-    };
-    interface.verify()?;
-    verify_stage_set(&stages)?;
-    Ok(ReflectedRule {
-        stages,
-        interface: Arc::new(interface),
-        attributes,
-        neighbors: reflection.neighbors,
-    })
+    let reflection = reflect_code(source, &inputs, dimension)?;
+    verify_stage_set(&reflection.stages)?;
+    Ok(reflection)
 }
 
 /// The stages of a rule, which some need others of: `spawn` and `ended` an `emit_count`, and
@@ -616,20 +637,8 @@ struct CodeReflection {
     stages: Vec<Stage>,
     /// Per authored input, in order.
     slot_uses: Vec<SlotUse>,
+    attributes: Vec<CustomAttribute>,
     neighbors: Option<Neighbors>,
-}
-
-/// The rule's code composed as a kernel composes it, in `dimension`: its part, and the code it was
-/// given as.
-fn composed_rule(
-    source: &ParticleRuleSource,
-    part_wgsl: &str,
-    dimension: Dimension,
-) -> Result<(WgslComposer, PartNames)> {
-    let mut composer = WgslComposer::new(&rule_prelude_wgsl())?;
-    let environment = CodeEnvironment::new(source.modules.clone(), Some(dimension));
-    let part = composer.add_part(part_wgsl, &[], &environment)?;
-    Ok((composer, part))
 }
 
 fn reflect_code(
@@ -637,11 +646,16 @@ fn reflect_code(
     inputs: &[InputSlot],
     dimension: Dimension,
 ) -> Result<CodeReflection> {
-    verify_input_names(inputs, &source.outputs)?;
     // The inputs' functions after the code, so its lines stay the file's.
     let part_wgsl = format!("{}\n{}", source.wgsl, slot_functions_wgsl(inputs)?);
-    let (composer, part) =
-        composed_rule(source, &part_wgsl, dimension).context("in the wgsl block")?;
+    // Composed as a kernel composes it.
+    let (composer, part) = {
+        let mut composer = WgslComposer::new(&rule_prelude_wgsl())?;
+        let environment = CodeEnvironment::new(source.modules.clone(), Some(dimension));
+        let part =
+            (composer.add_part(&part_wgsl, &[], &environment)).context("in the wgsl block")?;
+        (composer, part)
+    };
     let module = composer.module();
     let reader = OutputReader {
         module,
@@ -700,9 +714,19 @@ fn reflect_code(
         }),
         (None, _) | (_, None) => None,
     };
+    let attributes = (source.attributes.iter())
+        .map(|declaration| {
+            Ok(CustomAttribute {
+                id: declaration.id.clone(),
+                public: declaration.public,
+                encoding: declaration.encoding(dimension)?,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     Ok(CodeReflection {
         stages,
         slot_uses,
+        attributes,
         neighbors,
     })
 }
@@ -945,6 +969,17 @@ enum SlotUse {
 }
 
 impl SlotUse {
+    /// Where either is used: `Unread` the least, `Always` the most.
+    fn union(&self, other: &SlotUse) -> SlotUse {
+        match (self, other) {
+            (SlotUse::Always, _) | (_, SlotUse::Always) => SlotUse::Always,
+            (SlotUse::Unread, other) | (other, SlotUse::Unread) => other.clone(),
+            (SlotUse::Roles(roles), SlotUse::Roles(others)) => {
+                SlotUse::Roles(roles.union(others).copied().collect())
+            }
+        }
+    }
+
     fn add_role(&mut self, role: ElementRole) {
         match self {
             SlotUse::Unread => *self = SlotUse::Roles(HashSet::from([role])),
@@ -1300,17 +1335,11 @@ pub fn drive_toggle_id(role: ElementRole) -> SlotId {
     SlotId::normalized_from(&format!("drive_{}", role.slot_id()))
 }
 
-/// A `drive_<role>` toggle per role a stage writes, in the roles' order: `size`'s for its parts.
-fn drive_toggles(stages: &[Stage]) -> Vec<InputSlot> {
-    let written = |role: ElementRole| {
-        (stages.iter()).any(|stage| {
-            stage
-                .written_fields()
-                .any(|field| field.driven_by() == Some(role))
-        })
-    };
+/// A `drive_<role>` toggle per role one of `written` is driven by, in the roles' order: `size`'s
+/// for its parts.
+fn drive_toggles(written: &[Field]) -> Vec<InputSlot> {
     ElementRole::iter()
-        .filter(|role| written(*role))
+        .filter(|role| (written.iter()).any(|field| field.driven_by() == Some(*role)))
         .map(drive_toggle)
         .collect()
 }

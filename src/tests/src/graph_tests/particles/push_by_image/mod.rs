@@ -8,22 +8,20 @@
 //! - upside down, squashed - would draw its ring elsewhere.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRule, ParticleRuleInstance, ParticleSources,
+    ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use runtime::operations::prelude::DtyNumber;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{EditingSpec, SlotId};
-use std::collections::HashSet;
 use std::sync::Arc;
 
 /// The text of the shipped rule file at `path`, in `res/Library`, without its
@@ -55,10 +53,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         graph.add_node(decode)
     };
     let grid = grid(&mut graph, image.clone())?;
-    let push = rule(1, shipped!("Push by Image"))?;
-    let drag = rule(2, shipped!("Drag"))?;
-    let color = rule(3, shipped!("Init Color"))?;
-    let size = rule(4, shipped!("Init Size"))?;
+    let push = rule_instance(1, shipped!("Push by Image"))?;
+    let drag = rule_instance(2, shipped!("Drag"))?;
+    let color = rule_instance(3, shipped!("Init Color"))?;
+    let size = rule_instance(4, shipped!("Init Size"))?;
     let particles = {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
@@ -134,17 +132,4 @@ fn grid(
         .stride
         .connect(graph.add_node(HirConstant::new(IntegerValue(2))));
     Ok(graph.add_node(pixels))
-}
-
-/// The shipped rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
 }

@@ -5,19 +5,17 @@
 //! own.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRule, ParticleRuleInstance, ParticleSources,
+    ParticleSources,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
-use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::Arc;
 
@@ -57,9 +55,9 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         graph.add_node(parse)
     };
     let rules = vec![
-        rule(1, shipped!("Init Velocity at Random"))?,
-        rule(2, shipped!("Boids"))?,
-        rule(3, shipped!("Wrap"))?,
+        rule_instance(1, shipped!("Init Velocity at Random"))?,
+        rule_instance(2, shipped!("Boids"))?,
+        rule_instance(3, shipped!("Wrap"))?,
     ];
     let particles = {
         let mut system = HirParticleSystem::new(
@@ -92,19 +90,6 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
     graph.set_output(sprites);
     Ok(Box::new(graph))
-}
-
-/// The shipped rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
 }
 
 fn column(id: &str, value_type: ValueType) -> Result<Member> {

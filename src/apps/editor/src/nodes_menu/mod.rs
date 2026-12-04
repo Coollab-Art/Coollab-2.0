@@ -364,7 +364,7 @@ fn import_image_files_entry(
         .and_then(|()| interface.as_ref().map_err(Clone::clone))
         .and_then(|interface| match wire {
             None => Ok(Fits::default()),
-            Some(wire) => placeable::fit(document, interface, wire),
+            Some(wire) => placeable::fit(document, interface, None, wire),
         });
     MenuEntry {
         pick: Pick::ImportImageFiles,

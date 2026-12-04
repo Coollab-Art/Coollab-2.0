@@ -9,19 +9,17 @@
 //! whose grid sorts by `element_id` too.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRule,
-    ParticleRuleInstance, ParticleSources, ParticleTableSpawner,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
+    ParticleTableSpawner,
 };
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
-use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::Arc;
 
@@ -52,15 +50,7 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedHirNode>> {
             .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(csv().into_bytes()))));
         graph.add_node(parse)
     };
-    let counter = ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            COUNTER,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    };
+    let counter = rule_instance(1, COUNTER)?;
     let rows = UiNodePath::of_ui_node(NodeId::new(0, 2));
     let particles = {
         let mut sources = ParticleSources {

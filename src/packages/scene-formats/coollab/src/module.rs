@@ -81,42 +81,26 @@ impl FileFormat for ModuleText {
 /// read from the editor's resources as its library reads them.
 #[cfg(any(test, feature = "test-support"))]
 pub fn shipped_modules() -> compiler::SharedModuleResolver {
-    compiler::SharedModuleResolver::new(ShippedModules)
-}
-
-#[cfg(any(test, feature = "test-support"))]
-struct ShippedModules;
-
-#[cfg(any(test, feature = "test-support"))]
-impl compiler::ModuleResolver for ShippedModules {
-    fn resolve(
-        &self,
-        path: &ModulePath,
-        dimension: Option<Dimension>,
-    ) -> Result<Option<compiler::ResolvedModule<'_>>> {
-        let wgsl = match (path.to_string().as_str(), dimension) {
-            ("coollab::random", _) => {
-                include_str!("../../../../apps/editor/res/Library/Modules/random.wgsl")
-            }
-            ("coollab::particle_shape", _) => {
-                include_str!("../../../../apps/editor/res/Library/Modules/particle_shape.wgsl")
-            }
-            ("coollab::dimension", Some(Dimension::Two)) => {
-                include_str!("../../../../apps/editor/res/Library/Modules/dimension/2d.wgsl")
-            }
-            ("coollab::dimension", Some(Dimension::Three)) => {
-                include_str!("../../../../apps/editor/res/Library/Modules/dimension/3d.wgsl")
-            }
-            ("coollab::dimension", None) => {
-                return Err(utils::user_error!(
-                    "`coollab::dimension` is imported by code of no dimension"
-                ));
-            }
-            _ => return Ok(None),
-        };
-        Ok(Some(compiler::ResolvedModule {
-            wgsl: Arc::from(wgsl),
-            imports: Box::new(self),
-        }))
-    }
+    compiler::SharedModuleResolver::new(compiler::StaticModules(&[
+        (
+            "coollab::random",
+            None,
+            include_str!("../../../../apps/editor/res/Library/Modules/random.wgsl"),
+        ),
+        (
+            "coollab::particle_shape",
+            None,
+            include_str!("../../../../apps/editor/res/Library/Modules/particle_shape.wgsl"),
+        ),
+        (
+            "coollab::dimension",
+            Some(Dimension::Two),
+            include_str!("../../../../apps/editor/res/Library/Modules/dimension/2d.wgsl"),
+        ),
+        (
+            "coollab::dimension",
+            Some(Dimension::Three),
+            include_str!("../../../../apps/editor/res/Library/Modules/dimension/3d.wgsl"),
+        ),
+    ]))
 }

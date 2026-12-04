@@ -87,9 +87,7 @@ impl Family {
                     OutputContent::SameAs(same_as) => Some(&same_as.input),
                     OutputContent::ColumnsAdded(added) => Some(&added.base.input),
                     OutputContent::ValueTypeOf(value_type_of) => Some(&value_type_of.input),
-                    OutputContent::Leaf(_)
-                    | OutputContent::Bundle(_)
-                    | OutputContent::FollowsDimension(_) => None,
+                    OutputContent::Leaf(_) | OutputContent::Bundle(_) => None,
                 };
                 (Side::Output, &output.contract.id, follows)
             })

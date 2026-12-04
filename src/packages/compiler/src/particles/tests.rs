@@ -1,10 +1,9 @@
 use super::*;
-use crate::wgsl_composer::{ModulePath, ModuleResolver, ResolvedModule};
+use crate::StaticModules;
 use slots::prelude::FrequencyValue;
 use slots::{Compose, Condition, ElementRole, SimulationRole};
 use std::collections::HashSet;
 use std::num::NonZeroU32;
-use std::sync::Arc;
 use utils::Result;
 
 /// A force reads the particle by role: each parameter named after its role, of its role's type.
@@ -426,31 +425,13 @@ fn a_rule_importing_a_dimension_free_module_compiles() {
         &[],
     );
     assert!(reflect_rule(&source, Dimension::Two).is_err());
-    source.modules = SharedModuleResolver::new(OneModule {
-        path: "user::numbers",
-        wgsl: "fn half(value: f32) -> f32 { return 0.5 * value; }",
-    });
+    source.modules = SharedModuleResolver::new(StaticModules(&[(
+        "user::numbers",
+        None,
+        "fn half(value: f32) -> f32 { return 0.5 * value; }",
+    )]));
     let rule = ParticleRule::new(source).unwrap();
     assert!(rule.reflected_in(Dimension::Three).is_ok());
-}
-
-/// Resolves `path` alone, to `wgsl`.
-struct OneModule {
-    path: &'static str,
-    wgsl: &'static str,
-}
-
-impl ModuleResolver for OneModule {
-    fn resolve(
-        &self,
-        path: &ModulePath,
-        _: Option<Dimension>,
-    ) -> Result<Option<ResolvedModule<'_>>> {
-        Ok((path.to_string() == self.path).then(|| ResolvedModule {
-            wgsl: Arc::from(self.wgsl),
-            imports: Box::new(self),
-        }))
-    }
 }
 
 /// A stage reads the inputs its helpers read; a stage of the same rule reading none reads none.

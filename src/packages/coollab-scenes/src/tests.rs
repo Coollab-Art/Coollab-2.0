@@ -664,7 +664,7 @@ fn evolve(velocity: Vector) -> Vector { return velocity * strength(); }
     assert!(to_place.is_rule());
     assert!(!to_place.can_be_placed_as_scene());
     let rule = entry.rule().unwrap();
-    let pins = &rule.reflected_in(Dimension::Two).unwrap().interface;
+    let pins = rule.interface();
     let inputs: Vec<&str> = (pins.inputs.iter())
         .map(|input| input.contract.id.as_str())
         .collect();

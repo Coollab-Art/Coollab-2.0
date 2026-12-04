@@ -493,13 +493,11 @@ void main() { gl_FragColor = vec4(1.0); }
         let mut graph = HirGraph::new();
         let spawns = (rules.iter()).any(|rule| rule.is_spawner());
         let instances: Vec<ParticleRuleInstance> = (rules.into_iter().zip(1..))
-            .map(|(rule, counter)| ParticleRuleInstance {
-                id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-                rule,
-                undriven: HashSet::new(),
-                filter: Default::default(),
+            .map(|(rule, counter)| {
+                let id = UiNodePath::of_ui_node(NodeId::new(0, counter));
+                ParticleRuleInstance::new(id, rule, Dimension::Two)
             })
-            .collect();
+            .collect::<utils::Result<_>>()?;
         let table = Table::new(
             vec![Member::deducing_role(
                 SlotId::new("position")?,
@@ -527,7 +525,7 @@ void main() { gl_FragColor = vec4(1.0); }
             system.population()?.connect(graph.add_node(parse))?;
         }
         for instance in &instances {
-            let inputs = instance.rule.reflected_in(Dimension::Two)?.inputs();
+            let inputs = instance.reflected.inputs();
             for input in inputs.iter().filter(|input| !input.contract.compile_time) {
                 let value = match RuleInputKind::of(input) {
                     RuleInputKind::Value => {

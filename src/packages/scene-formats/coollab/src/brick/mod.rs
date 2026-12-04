@@ -60,13 +60,17 @@ use compiler::particles::{
 };
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver, imported_modules};
 use declaration::{AttributeShape, BrickDeclaration, DeclaredOutputKind, DeclaredRuleOutput};
-use graph::{brick_outputs, graph_inputs, reads_an_image, wired_as};
+#[cfg(doc)]
+use graph::wired_as;
+use graph::{brick_outputs, graph_inputs, reads_an_image, wired_outputs};
 use scene_format::{
     EntryDeclaration, FileFormat, InlinedGraph, InlinedOutput, Linkage, Loaded, ReadBy,
     SceneFormat, SceneId,
 };
 use serde::{Deserialize, Serialize};
-use slots::{ByDimension, InputSlot, Interface, LibraryEntryId, OutputSlot, Role};
+use slots::{
+    ByDimension, InputSlot, Interface, LibraryEntryId, OutputSlot, Role, error_in_both_dimensions,
+};
 use std::path::Path;
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -103,7 +107,7 @@ pub struct BrickText {
 #[derive(Debug, Clone)]
 pub struct Brick {
     pub declaration: EntryDeclaration,
-    /// As a graph reads them, following the dimension (`slots::dimension_generic_input_slots`). A
+    /// As a graph reads them, following the dimension (`slots::declared_input_slots`). A
     /// function input's, or a role input's, `default_function` is the one it declares, else its
     /// type's ([`role_default_function`]). None for a Brick none of whose outputs a graph wires:
     /// no pin of it reads them.
@@ -207,7 +211,7 @@ impl ParsedBrick {
 
     /// [`SceneFormat::interface`], its code verified ([`read_brick`]), its imports resolved
     /// through `modules`, its holder's; and the rule its outputs playing simulation roles make,
-    /// reflected in 2D - naga validates its code - `None` for a Brick playing none.
+    /// reflected in each dimension - naga validates its code - `None` for a Brick playing none.
     pub fn interface_and_rule_with(
         &self,
         modules: &SharedModuleResolver,
@@ -227,19 +231,10 @@ impl ParsedBrick {
     pub fn brick(&self, modules: &SharedModuleResolver) -> Result<Brick> {
         let declared = &self.code.declaration.inputs;
         let inputs = graph_inputs(declared)?;
+        let outputs = wired_outputs(self, reads_an_image(&inputs))?;
         let follows_dimension = (inputs.iter()).any(|input| input.contract.follows_dimension())
-            || (self.outputs.iter()).any(|output| match output {
-                DeclaredOutputKind::Plain(output) => output.declared_type.follows_dimension(),
-                DeclaredOutputKind::PlayingRole(output) => wired_as(output, false)
-                    .is_some_and(|wired| wired.declared_type.follows_dimension()),
-            });
-        let outputs = brick_outputs(
-            self,
-            declared,
-            reads_an_image(&inputs),
-            follows_dimension,
-            modules,
-        )?;
+            || (outputs.iter()).any(|(_, slot)| slot.contract.follows_dimension());
+        let outputs = brick_outputs(self, declared, outputs, follows_dimension, modules)?;
         // Placed as a scene, a Brick none of whose outputs a graph wires has no pin its inputs
         // reach: they are its rule's, which a particle scene places.
         let brick = Brick {
@@ -279,13 +274,12 @@ impl ParsedBrick {
         // Its inputs verified as a system of either dimension reads them.
         // TODO(Particles) Each input's span (a json5 parser reporting positions), to attach its
         // file line to its errors again, as the rest of a Brick's diagnostics do.
-        for dimension in [Dimension::Two, Dimension::Three] {
-            source.inputs(dimension).context("in the json5 block")?;
-        }
+        source.inputs().context("in the json5 block")?;
         Ok(Some(source))
     }
 
-    /// [`Self::rule_source`] reflected in 2D: a user error for a Brick playing no simulation role.
+    /// [`Self::rule_source`] reflected in each dimension: a user error for a Brick playing no
+    /// simulation role.
     pub fn reflect_rule(&self, modules: &SharedModuleResolver) -> Result<ParticleRule> {
         let source = self.rule_source(modules)?.ok_or_else(|| {
             user_error!("the Brick plays no simulation role")
@@ -402,20 +396,27 @@ pub fn read_rule_source(text: &str, modules: &SharedModuleResolver) -> Result<Pa
     })
 }
 
-/// Verifies the functions of each of `brick`'s outputs `keep` keeps against what it declares: in
-/// each dimension for a Brick following the dimension.
+/// Verifies the functions of each of `brick`'s outputs `keep` keeps against what it declares, in
+/// 2D then, for a Brick following the dimension whose code does not compile in 2D, in 3D: a Brick
+/// whose code compiles in one dimension only (one naming a `Vector2`) is kept, a placement in the
+/// other refused when it compiles.
 fn verify_functions(brick: &Brick, keep: impl Fn(&BrickOutput) -> bool) -> Result<()> {
-    for output in brick.outputs.iter().filter(|output| keep(output)) {
-        for (dimension, function) in output.functions.iter() {
-            let verified = function.verify();
-            match dimension {
-                Some(dimension) => verified.with_context(|| format!("in {}", dimension.label())),
-                None => verified,
-            }
-            .context("in the wgsl block")?;
+    let verify_in = |dimension: Dimension| -> Result<()> {
+        for output in brick.outputs.iter().filter(|output| keep(output)) {
+            output.functions.get(dimension).verify()?;
         }
-    }
-    Ok(())
+        Ok(())
+    };
+    let follows_dimension =
+        (brick.outputs.iter()).any(|output| output.functions.follows_dimension());
+    let verified = match (verify_in(Dimension::Two), follows_dimension) {
+        (Ok(()), _) => Ok(()),
+        (Err(error), false) => Err(error),
+        (Err(two), true) => verify_in(Dimension::Three).map_err(|three| {
+            error_in_both_dimensions("its code compiles in neither 2D nor 3D", two, three)
+        }),
+    };
+    verified.context("in the wgsl block")
 }
 
 /// [`read_brick`], its code left for the compile composing it to verify: parses no WGSL.

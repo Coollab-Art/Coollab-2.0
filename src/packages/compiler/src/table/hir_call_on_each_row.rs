@@ -44,7 +44,9 @@ impl HirCallOnEachRow {
             .interface
             .verify_reads_rows(Some(&table.slot_type()))
             .fix("call a scene taking single values")?;
-        let placement = function.interface.placement(|_| Some(table.slot_type()))?;
+        let placement = function
+            .interface
+            .placement(None, |_| Some(table.slot_type()))?;
         Ok(Self {
             label: None,
             table: InputPin::new_typed(TABLE, DataType::Slot(table.slot_type())),

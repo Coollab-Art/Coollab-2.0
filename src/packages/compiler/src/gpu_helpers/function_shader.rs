@@ -570,7 +570,6 @@ mod tests {
     use super::*;
     use crate::ir::HirConstant;
     use crate::pin::{InputPinGroup, IntoOutputPin};
-    use crate::wgsl_composer::SharedModuleResolver;
     use slots::prelude::NumberValue;
     use slots::{FloatWidth, InputKind, SlotId};
 
@@ -609,7 +608,7 @@ mod tests {
                 ),
                 (SlotId::new("b").unwrap(), input_type, InputKind::Ordinary),
             ],
-            CodeEnvironment::new(SharedModuleResolver::none(), None),
+            CodeEnvironment::none(),
         )
         .unwrap();
         sum.input_pin("a").unwrap().connect(wired.clone()).unwrap();
@@ -640,7 +639,7 @@ mod tests {
                 "main",
                 single(),
                 vec![],
-                CodeEnvironment::new(SharedModuleResolver::none(), None),
+                CodeEnvironment::none(),
             )
             .unwrap(),
         );

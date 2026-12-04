@@ -1,8 +1,8 @@
 use crate::prelude::Value;
 use crate::{
-    Accepts, Archetype, ArchetypePart, Domain, EditingSpec, FunctionSlot, InheritedRole,
-    InputContent, InputSlotContract, LeafType, LibraryEntryId, OptionId, OutputContent,
-    OutputSlotContract, Produces, Role, Signature, SlotId, SlotPath, SoftRange,
+    Accepts, Archetype, ArchetypePart, ByDimension, Dimension, Domain, EditingSpec, FunctionSlot,
+    InheritedRole, InputContent, InputSlotContract, LeafType, LibraryEntryId, OptionId,
+    OutputContent, OutputSlotContract, Produces, Role, Signature, SlotId, SlotPath, SoftRange,
 };
 use std::borrow::Cow;
 use utils::{Result, ResultExt, to_title_case, user_error};
@@ -62,6 +62,29 @@ impl InputSlot {
             editing_spec: EditingSpec::default(),
             default_function: None,
         }
+    }
+
+    /// It as a placement binding `dimension` reads it: for one following the dimension, its leaf
+    /// of `dimension` its one, its default and identity projected from their 3D form
+    /// (`Value::as_family_member`); itself otherwise.
+    pub fn in_dimension(&self, dimension: Dimension) -> Result<InputSlot> {
+        let mut slot = self.clone();
+        let InputContent::Leaf(leaves) = &mut slot.contract.content else {
+            return Ok(slot);
+        };
+        if !leaves.follows_dimension() {
+            return Ok(slot);
+        }
+        let leaf = leaves.get(dimension).clone();
+        let value_type = *leaf.slot_type.value_type();
+        **leaves = ByDimension::Same(leaf);
+        for value in [&mut slot.default, &mut slot.identity]
+            .into_iter()
+            .flatten()
+        {
+            *value = value.as_family_member(value_type)?;
+        }
+        Ok(slot)
     }
 
     /// The values it can receive: its declared domain, or its ValueType's, as it holds them

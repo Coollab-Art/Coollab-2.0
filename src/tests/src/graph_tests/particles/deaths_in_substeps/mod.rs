@@ -10,25 +10,20 @@
 //! `element_id`, since the GPU appends them in no fixed order.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use compiler::particles::{
-    Dimension, HirParticleSystem, MinRateFrom, ParticleRule, ParticleRuleInstance, ParticleSources,
-};
+use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
 use compiler::table::HirSortRows;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{SlotId, Table};
-use std::collections::HashSet;
-use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
-    let spawner = rule(1, include_str!("../rules/three_a_step.clbbrick"))?;
-    let kill = rule(2, include_str!("../rules/kill_old.clbbrick"))?;
+    let spawner = rule_instance(1, include_str!("../rules/three_a_step.clbbrick"))?;
+    let kill = rule_instance(2, include_str!("../rules/kill_old.clbbrick"))?;
     let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
@@ -65,19 +60,6 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
     graph.set_output(sorted);
     Ok(Box::new(graph))
-}
-
-/// The rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
 }
 
 /// The Table it is called with, sorted by `element_id`.

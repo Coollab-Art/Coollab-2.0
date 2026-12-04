@@ -8,20 +8,17 @@
 //! be white; a pattern upside down or squashed would show `sample_` or `uv_in_` reading it wrong.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRule,
-    ParticleRuleInstance, ParticleSources,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::SlotId;
 use slots::prelude::*;
-use std::collections::HashSet;
 use std::sync::Arc;
 
 /// The text of the shipped rule file at `path`, in `res/Library`, without its
@@ -56,11 +53,11 @@ fn color_from_image() -> Result<Box<dyn ErasedHirNode>> {
             ))));
         graph.add_node(decode)
     };
-    let spawn = rule(1, shipped!("Spawn at Rate"))?;
-    let color = rule(2, shipped!("Color from Image"))?;
-    let size = rule(3, shipped!("Init Size"))?;
-    let position = rule(4, shipped!("Init Position in Box"))?;
-    let velocity = rule(5, shipped!("Init Velocity at Random"))?;
+    let spawn = rule_instance(1, shipped!("Spawn at Rate"))?;
+    let color = rule_instance(2, shipped!("Color from Image"))?;
+    let size = rule_instance(3, shipped!("Init Size"))?;
+    let position = rule_instance(4, shipped!("Init Position in Box"))?;
+    let velocity = rule_instance(5, shipped!("Init Velocity at Random"))?;
     let particles = {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
@@ -113,17 +110,4 @@ fn color_from_image() -> Result<Box<dyn ErasedHirNode>> {
     };
     graph.set_output(sprites);
     Ok(Box::new(graph))
-}
-
-/// The shipped rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
 }

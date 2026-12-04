@@ -17,7 +17,7 @@ use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use slots::prelude::{BoolValue, Value};
 use slots::{
-    BoundTypes, ElementRole, FunctionSlot, InputKind, InputSlot, Interface, OutputSlot,
+    BoundTypes, Dimension, ElementRole, FunctionSlot, InputKind, InputSlot, Interface, OutputSlot,
     PassedAsFunction, Placement, Role, Side, SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
@@ -67,6 +67,10 @@ pub struct UiNode {
     /// which callers must read as "nothing known yet" rather than "this
     /// UiNode takes nothing". See `181-Pins Belong to the Node.md`.
     pub(super) interface: Option<Arc<Interface>>,
+    /// The dimension a Rule UiNode's placement binds its pins following the dimension to: its
+    /// particle scene's. `None` for any other, bound to what is wired into it. Set with
+    /// `interface`.
+    pub(super) placed_in_dimension: Option<Dimension>,
     /// What its scene's interface is where it is placed, from the types
     /// wired into it (`Interface::placement`, which the compile places it
     /// by): its generic inputs bound, its inputs reading one row at a time of
@@ -210,6 +214,7 @@ impl UiNode {
             enabled,
             filter,
             interface: None,
+            placed_in_dimension: None,
             placement: Placement::default(),
             role_defaults: BTreeMap::new(),
             instance_label: String::new(),
@@ -235,30 +240,34 @@ impl UiNode {
             AuthoredSceneKind::Particles => entries.particle_role(&self.kind),
             AuthoredSceneKind::Graph => ParticleRole::Ordinary,
         };
+        let placed_in_dimension = match (&self.kind, placed_in) {
+            (UiNodeKind::Rule(_), AuthoredSceneSpec::Particles(settings)) => {
+                Some(settings.dimension)
+            }
+            _ => None,
+        };
         self.interface = match (&role, &self.kind, self.kind.own_interface()) {
             // A pack's pins are a rule's, not its scene's. None when its scene's Inputs collide
             // with them, which the compile of the scene placing it reports on this UiNode.
             (ParticleRole::Pack(scene), _, _) => scene.pack_pins().ok().cloned(),
             (_, UiNodeKind::Scene(call), _) => entries.scenes.interface(call.scene).cloned(),
-            (_, UiNodeKind::Rule(call), _) => match placed_in {
-                // A rule's pins depend on the dimension it is placed in. None where it does not
-                // load or compile there: the compile of the scene reports why on this UiNode.
-                AuthoredSceneSpec::Particles(settings) => {
-                    match (entries.rules.get(&call.entry)).map(|rule| rule.rule.as_ref()) {
-                        Some(Ok(rule)) => (rule.reflected_in(settings.dimension))
-                            .map(|reflected| reflected.interface.clone())
-                            .ok(),
-                        Some(Err(_)) | None => None,
-                    }
-                }
-                AuthoredSceneSpec::Graph => None,
-            },
+            // None where its rule does not load, or does not compile in its scene's dimension:
+            // the compile of the scene reports why on this UiNode.
+            (_, UiNodeKind::Rule(call), _) => (entries.rules.get(&call.entry))
+                .and_then(|rule| rule.rule.as_ref().ok())
+                .zip(placed_in_dimension)
+                .filter(|(rule, dimension)| rule.reflected_in(*dimension).is_ok())
+                .map(|(rule, _)| rule.interface().clone()),
             (_, _, own) => own.and_then(Result::ok).map(Arc::new),
         };
+        self.placed_in_dimension = placed_in_dimension;
         self.particle_role = role.without_scene();
         self.refresh_role_defaults(entries);
         self.placement = match &self.interface {
-            Some(interface) => interface.unbound_placement(),
+            // Unbound but for its dimension until the projection binds it.
+            Some(interface) => interface
+                .placement(placed_in_dimension, |_| None)
+                .unwrap_or_else(|_| interface.unbound_placement()),
             None => Placement::default(),
         };
     }
@@ -469,15 +478,7 @@ impl UiNode {
         }
         let pin = self.scene_input(input_id(slot.slot.as_str()))?;
         let (held, misfit) = self.pin_value_or_default(pin)?;
-        // Held in its 3D form by a pin following the dimension, read in its placement's.
-        let projected = (pin
-            .contract
-            .value_in_bound_dimension(&held, self.bound_types()))
-        .map(|value| match value {
-            Cow::Owned(projected) => Some(projected),
-            Cow::Borrowed(_) => None,
-        });
-        Some(match projected {
+        Some(match self.value_in_bound_dimension(pin, &held) {
             Ok(Some(projected)) => (Cow::Owned(projected), misfit),
             Ok(None) => (held, misfit),
             Err(error) => (held, Some(error)),
@@ -541,6 +542,31 @@ impl UiNode {
         &self.placement.bound_types
     }
 
+    /// The dimension a Rule UiNode's placement binds its pins to: its particle scene's. `None`
+    /// for any other UiNode.
+    pub fn placed_in_dimension(&self) -> Option<Dimension> {
+        self.placed_in_dimension
+    }
+
+    /// The type its input `slot` shows, which a value set on it is given in: the type its
+    /// placement binds it to, its declared one for a generic input no placement binds yet.
+    pub fn shown_type(&self, slot: &InputSlot) -> SlotType {
+        (slot.contract.bound_type_if_bound(self.bound_types()))
+            .unwrap_or_else(|| slot.contract.slot_type())
+    }
+
+    /// `held`, a value set on its input `slot` or its default, as its placement reads it - its
+    /// 3D form projected into its placement's dimension for one following the dimension; `None`
+    /// where it reads it as held.
+    pub fn value_in_bound_dimension(
+        &self,
+        slot: &InputSlot,
+        held: &Value,
+    ) -> Result<Option<Value>> {
+        slot.contract
+            .value_in_bound_dimension(held, self.bound_types())
+    }
+
     /// Its scene's input with this id - see [`input_id`].
     pub fn scene_input(&self, input: InputId) -> Option<&InputSlot> {
         self.scene_inputs()
@@ -584,12 +610,11 @@ impl UiNode {
             })
             .map(|slot| {
                 let contract = &slot.contract;
-                let slot_type = match contract.bound_type(&self.placement.bound_types) {
-                    Ok(bound) => bound,
-                    // A generic input no placement binds yet: known by its declared type.
-                    Err(_) => contract.slot_type(),
-                };
-                (&contract.id, slot.label().into_owned(), slot_type)
+                (
+                    &contract.id,
+                    slot.label().into_owned(),
+                    self.shown_type(slot),
+                )
             });
         let mut pins = self.pins_of(Side::Input, slots, |path| input_id(&path.to_string()));
         let implicit =

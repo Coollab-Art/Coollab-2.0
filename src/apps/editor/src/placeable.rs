@@ -11,7 +11,7 @@ use coollab_scenes::{EntryLocation, EntrySpot, SceneLibrary, intrinsic_ui_node_s
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::EntryMetadata;
-use slots::{Interface, SlotId};
+use slots::{Dimension, Interface, SlotId};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -33,6 +33,9 @@ pub struct PlaceableEntry<'a> {
     pub name: &'a str,
     /// Its pins, when they load.
     pub interface: Option<Arc<Interface>>,
+    /// The dimension its UiNode's placement binds its pins following the dimension to
+    /// (`EntryToPlace::placed_in_dimension`).
+    pub placed_in_dimension: Option<Dimension>,
     pub metadata: &'a EntryMetadata,
     /// Where the menus list it.
     pub spots: Cow<'a, [EntrySpot]>,
@@ -62,7 +65,7 @@ impl PlaceableEntry<'_> {
             .interface
             .as_deref()
             .with_context(|| format!("the pins of {} do not load", self.name))?;
-        fit(document, interface, wire)
+        fit(document, interface, self.placed_in_dimension, wire)
     }
 }
 
@@ -195,21 +198,27 @@ impl Fits {
 /// through: what plugs, or what is not known yet
 /// ([`WirePlug::verify_plugs_or_unknown`]) - a dragged output into its main inputs
 /// (each of an archetype's, the first one with none), one of its main outputs
-/// into a dragged input, both when inserted into a wire. Why not otherwise.
-pub fn fit(document: &Document, interface: &Interface, wire: WireToFit) -> Result<Fits> {
+/// into a dragged input, both when inserted into a wire. Why not otherwise. Its placement binds
+/// its pins following the dimension to `placed_in`, when given.
+pub fn fit(
+    document: &Document,
+    interface: &Interface,
+    placed_in: Option<Dimension>,
+    wire: WireToFit,
+) -> Result<Fits> {
     match wire {
         WireToFit::Dangling(DanglingWire::FromOutput(from)) => Ok(Fits {
-            inputs: inputs_accepting(document, interface, from)?,
+            inputs: inputs_accepting(document, interface, placed_in, from)?,
             output: None,
         }),
         WireToFit::Dangling(DanglingWire::ToInput(to)) => Ok(Fits {
             inputs: Vec::new(),
-            output: Some(output_plugging(document, interface, None, to)?),
+            output: Some(output_plugging(document, interface, placed_in, None, to)?),
         }),
         WireToFit::Between(wire) => {
-            let inputs = inputs_accepting(document, interface, wire.from)?;
+            let inputs = inputs_accepting(document, interface, placed_in, wire.from)?;
             let fed = inputs.first().map(|input| (input, wire.from));
-            let output = output_plugging(document, interface, fed, wire.to)?;
+            let output = output_plugging(document, interface, placed_in, fed, wire.to)?;
             Ok(Fits {
                 inputs,
                 output: Some(output),
@@ -223,12 +232,15 @@ pub fn fit(document: &Document, interface: &Interface, wire: WireToFit) -> Resul
 fn inputs_accepting(
     document: &Document,
     interface: &Interface,
+    placed_in: Option<Dimension>,
     from: OutPin<NodeId>,
 ) -> Result<Vec<SlotId>> {
     let mut first_refusal = None;
     let mut accepting = Vec::new();
     for input in interface.main_inputs() {
-        match (document.plug_output_into_entry(from, interface, input)).verify_plugs_or_unknown() {
+        match (document.plug_output_into_entry(from, interface, placed_in, input))
+            .verify_plugs_or_unknown()
+        {
             Ok(()) => {
                 accepting.push(input.contract.id.clone());
                 if interface.archetype().is_none() {
@@ -254,11 +266,12 @@ fn inputs_accepting(
 fn output_plugging(
     document: &Document,
     interface: &Interface,
+    placed_in: Option<Dimension>,
     fed: Option<(&SlotId, OutPin<NodeId>)>,
     to: InPin<NodeId>,
 ) -> Result<SlotId> {
     let fed_type = fed.and_then(|(input, from)| Some((input, document.output_type(from)?)));
-    let placement = interface.placement(|slot| match fed_type.as_ref() {
+    let placement = interface.placement(placed_in, |slot| match fed_type.as_ref() {
         Some((input, slot_type)) if *input == slot => Some(slot_type.clone()),
         _ => {
             let contract = &interface.input(slot.as_str())?.contract;
@@ -304,6 +317,9 @@ pub fn entries<'a>(
                 name: entry.display_name(),
                 interface: (placed.as_ref().ok())
                     .and_then(|(to_place, target)| to_place.interface_in(*target).ok().flatten()),
+                placed_in_dimension: (placed.as_ref().ok()).and_then(|(to_place, target)| {
+                    to_place.placed_in_dimension(*target).ok().flatten()
+                }),
                 metadata: entry.metadata(),
                 spots: Cow::Borrowed(entry.spots()),
                 placeable_here: placed.and_then(|(to_place, target)| {
@@ -320,6 +336,7 @@ pub fn entries<'a>(
             interface: (entry.kind.own_interface())
                 .and_then(|interface| interface.ok())
                 .map(Arc::new),
+            placed_in_dimension: None,
             metadata: &NO_METADATA,
             spots: Cow::Owned(intrinsic_ui_node_spot(&entry.kind).into_iter().collect()),
             placeable_here: document.verify_may_hold(into, &entry.kind),
@@ -351,6 +368,9 @@ fn project_entries<'a>(
             name: scene.name(),
             interface: (placed.as_ref().ok())
                 .and_then(|(to_place, target)| to_place.interface_in(*target).ok().flatten()),
+            placed_in_dimension: (placed.as_ref().ok()).and_then(|(to_place, target)| {
+                to_place.placed_in_dimension(*target).ok().flatten()
+            }),
             metadata: scene.metadata(),
             spots: (document.entries().spots.get(&id))
                 .map_or(Cow::Owned(Vec::new()), |spots| Cow::Borrowed(spots)),
@@ -365,6 +385,7 @@ fn project_entries<'a>(
                 placing: Placing::Pack(id),
                 name: scene.name(),
                 interface: document.pack_pins(id).cloned(),
+                placed_in_dimension: None,
                 metadata: scene.metadata(),
                 spots: Cow::Owned(vec![pack_spot()]),
                 placeable_here: verify_placeable_here(UiNodeKind::pack(id)),

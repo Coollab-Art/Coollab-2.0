@@ -11,6 +11,7 @@ use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
 use slots::{BoolWidth, Encoding, FloatWidth, InputSlot, NormalizedWidth, SlotType};
+use std::sync::LazyLock;
 use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
 };
@@ -46,13 +47,17 @@ pub(super) fn rule_prelude_wgsl() -> String {
 }
 
 /// The names [`rule_prelude_wgsl`] declares - its functions, their helpers', its globals and its
-/// constants - read off it: what no input of a rule may be named.
-pub(super) fn built_in_names() -> Result<Vec<String>> {
-    let module = parse_wgsl_we_wrote(&rule_prelude_wgsl(), "the rule prelude")?;
-    let functions = (module.functions.iter()).filter_map(|(_, function)| function.name.clone());
-    let globals = (module.global_variables.iter()).filter_map(|(_, global)| global.name.clone());
-    let constants = (module.constants.iter()).filter_map(|(_, constant)| constant.name.clone());
-    Ok(functions.chain(globals).chain(constants).collect())
+/// constants - read off it once: what no input of a rule may be named.
+pub(super) fn built_in_names() -> Result<&'static [String]> {
+    static NAMES: LazyLock<Result<Vec<String>>> = LazyLock::new(|| {
+        let module = parse_wgsl_we_wrote(&rule_prelude_wgsl(), "the rule prelude")?;
+        let functions = (module.functions.iter()).filter_map(|(_, function)| function.name.clone());
+        let globals =
+            (module.global_variables.iter()).filter_map(|(_, global)| global.name.clone());
+        let constants = (module.constants.iter()).filter_map(|(_, constant)| constant.name.clone());
+        Ok(functions.chain(globals).chain(constants).collect())
+    });
+    NAMES.as_deref().map_err(Clone::clone)
 }
 
 /// The statement an entry point runs before it calls the output `output` of the rule placed by
@@ -322,6 +327,7 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
         | Value::Direction2D(_)
         | Value::Vector3(_)
         | Value::Position3D(_)
+        | Value::Displacement3D(_)
         | Value::Direction3D(_)
         | Value::Rotation3D(_)
         | Value::Vector4(_) => {
@@ -391,9 +397,8 @@ mod tests {
     fn declared(json: &str) -> InputSlot {
         let declared: Vec<slots::DeclaredInput> =
             serde_json::from_str(&format!("[{json}]")).unwrap();
-        slots::declared_input_slots(&declared, Dimension::Two)
-            .unwrap()
-            .remove(0)
+        let input = slots::declared_input_slots(&declared).unwrap().remove(0);
+        input.in_dimension(Dimension::Two).unwrap()
     }
 
     fn first_float(literal: &str) -> f32 {

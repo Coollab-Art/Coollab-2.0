@@ -2,15 +2,15 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    Accepts, AlphaEncoding, AngleUnit, ColorRange, ColorSpace, ColorStorage, Condition,
-    CoordinateSpace, DeclaredType, Dimension, DirectionStorage, Domain, EditingSpec, Encoding,
-    FloatWidth, Form, InputContent, InputPart, InputSlot, InputSlotContract, Interface, LeafType,
-    LibraryEntryId, OptionId, PerDimension, Role, SlotId, SlotType, TimeEncoding, ValueType,
+    Accepts, AlphaEncoding, AngleUnit, ByDimension, Carrier, ColorRange, ColorSpace, ColorStorage,
+    Condition, CoordinateSpace, DeclaredType, Dimension, DirectionStorage, Domain, EditingSpec,
+    Encoding, FloatWidth, Form, InputPart, InputSlot, InputSlotContract, Interface, LeafInput,
+    LeafType, LibraryEntryId, OptionId, Role, SlotId, SlotType, TimeEncoding, ValueType,
     ValueTypeFamily,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
-use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
+use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -214,20 +214,21 @@ impl DeclaredEncoding {
     }
 }
 
-/// The inputs `declared` declares, in order, as `dimension` reads a ValueType named without its
-/// dimension, verified as an interface's are (unique ids, options only on an Enum, a domain within
-/// its ValueType's), their conditions aside: one may name an input the file kind adds (a particle
-/// rule's `drive_color`), so the interface built of them verifies those. An input's default
+/// The inputs `declared` declares, in order, verified as an interface's are (unique ids, options
+/// only on an Enum, a domain within its ValueType's), their conditions aside: one may name an
+/// input the file kind adds (a particle rule's `drive_color`), so the interface built of them
+/// verifies those. One naming a ValueType without its dimension follows the dimension
+/// (`InputSlotContract::follows_dimension`), which a placement binds - to what is wired into it in
+/// a graph, to its system's in a particle scene - its default and identity held in their 3D form,
+/// so a flip of dimension loses nothing of them; a user error where it would be refused in either
+/// dimension (a `Direction` declaring no `space`, which a 3D one is read in). An input's default
 /// function is the one it declares; `None` when it declares none, which the file kind may give.
-pub fn declared_input_slots(
-    declared: &[DeclaredInput],
-    dimension: Dimension,
-) -> Result<Vec<InputSlot>> {
+pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
     let inputs = declared
         .iter()
         .map(|input| {
             input
-                .slot(dimension)
+                .slot()
                 .with_context(|| format!("in input `{}`", input.id))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -244,38 +245,6 @@ pub fn declared_input_slots(
     }
     .verify()?;
     Ok(inputs)
-}
-
-/// [`declared_input_slots`] for a scene generic over the dimension, which a placement binds to
-/// the dimension of what is wired into it (a Brick in a graph): each input naming a ValueType
-/// without its dimension following the dimension (`InputContent::FollowsDimension`), its default
-/// and identity held in their 3D form, so a flip of dimension loses nothing of them; the others as
-/// in 2D. A user error for an input that would be refused in 3D (a `Direction` declaring no
-/// `space`).
-pub fn dimension_generic_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
-    let mut slots = declared_input_slots(declared, Dimension::Two)?;
-    let slots_in_three =
-        declared_input_slots(declared, Dimension::Three).context("as a 3D placement reads them")?;
-    for ((slot, slot_in_three), input) in (slots.iter_mut()).zip(slots_in_three).zip(declared) {
-        if !input.declared_type.follows_dimension() {
-            continue;
-        }
-        let (InputContent::Leaf(two), InputContent::Leaf(three)) =
-            (&slot.contract.content, slot_in_three.contract.content)
-        else {
-            return Err(internal_error!(
-                "the input `{}`, following the dimension, is no leaf",
-                input.id
-            ));
-        };
-        slot.contract.content = InputContent::FollowsDimension(Box::new(PerDimension {
-            two: (**two).clone(),
-            three: *three,
-        }));
-        slot.default = slot_in_three.default;
-        slot.identity = slot_in_three.identity;
-    }
-    Ok(slots)
 }
 
 impl DeclaredInput {
@@ -321,8 +290,8 @@ impl DeclaredInput {
         )
     }
 
-    fn slot(&self, dimension: Dimension) -> Result<InputSlot> {
-        let mut slot = self.slot_without_role(dimension)?;
+    fn slot(&self) -> Result<InputSlot> {
+        let mut slot = self.slot_without_role()?;
         if let Some(part) = self.role {
             slot.contract = slot.contract.with_role(Role::Archetype(part.part()));
         }
@@ -332,12 +301,19 @@ impl DeclaredInput {
         Ok(slot)
     }
 
-    fn slot_without_role(&self, dimension: Dimension) -> Result<InputSlot> {
-        self.declared_type.verify_dimension_naming()?;
-        let slot_type = self.slot_type(dimension)?;
+    /// Its slot: its leaf in each dimension where it follows the dimension, its default and
+    /// identity read in the one a value is held in.
+    fn slot_without_role(&self) -> Result<InputSlot> {
+        let follows = self.declared_type.follows_dimension();
+        let held_in = if follows {
+            Dimension::Three
+        } else {
+            Dimension::default()
+        };
+        let slot_type = self.slot_type(held_in)?;
         match slot_type.form() {
             Form::Value => {}
-            Form::Function { .. } => return self.function_slot(slot_type, dimension),
+            Form::Function { .. } => return self.function_slot(follows),
             Form::List => {
                 return Err(unsupported_error!(
                     "a declared input of type {}",
@@ -345,29 +321,8 @@ impl DeclaredInput {
                 ));
             }
         }
-        // What its code reads it as, where its ValueType has a choice, which the uniform write
-        // converts a value into (`write_ubo_bytes`); else what a value holds.
-        let accepted = match self
-            .declared_encoding(dimension)?
-            .chosen_shader_encoding(&slot_type)?
-        {
-            Some(declared) => declared,
-            None => {
-                let value_type = *slot_type.value_type();
-                Encoding::of_cpu_value(value_type)
-                    .ok_or_else(|| unsupported_error!("a declared input of {value_type:?}"))?
-            }
-        };
-        let mut contract =
-            InputSlotContract::new(self.id.clone(), slot_type.clone(), Accepts::only(accepted));
-        if let Some(leaf) = contract.leaf_mut() {
-            leaf.domain = self.domain;
-            // An Enum's are its dropdown's (`InputSlot::with_default`); any other ValueType's are
-            // refused by the verification.
-            if slot_type.value_type() != &ValueType::Enum {
-                leaf.options = self.options.clone();
-            }
-        }
+        let leaves = ByDimension::try_build(follows, |dimension| self.value_leaf(dimension))?;
+        let mut contract = InputSlotContract::of_leaves(self.id.clone(), leaves);
         contract.used_when = self.used_when.clone();
         let default = match self.default()? {
             DeclaredDefault::Value(payload) => Some(payload),
@@ -412,9 +367,42 @@ impl DeclaredInput {
         }))
     }
 
+    /// Its leaf in `dimension`, as a value: accepting what its code reads it as, where its
+    /// ValueType has a choice, which the uniform write converts a value into (`write_ubo_bytes`);
+    /// else what a value holds.
+    fn value_leaf(&self, dimension: Dimension) -> Result<LeafInput> {
+        let slot_type = self.slot_type(dimension)?;
+        let accepted = match self
+            .declared_encoding(dimension)?
+            .chosen_shader_encoding(&slot_type)?
+        {
+            Some(declared) => declared,
+            None => {
+                let value_type = *slot_type.value_type();
+                Encoding::of_cpu_value(value_type)
+                    .ok_or_else(|| unsupported_error!("a declared input of {value_type:?}"))?
+            }
+        };
+        // An Enum's are its dropdown's (`InputSlot::with_default`); any other ValueType's are
+        // refused by the verification.
+        let options = if slot_type.value_type() == &ValueType::Enum {
+            Vec::new()
+        } else {
+            self.options.clone()
+        };
+        Ok(LeafInput {
+            slot_type,
+            accepts: Accepts::only(accepted),
+            same_encoding_as: None,
+            domain: self.domain,
+            options,
+            carrier: Carrier::Data,
+        })
+    }
+
     /// A function, an image or a shape: no default value, identity, domain, options nor editing,
-    /// which only a value has.
-    fn function_slot(&self, slot_type: LeafType, dimension: Dimension) -> Result<InputSlot> {
+    /// which only a value has. Its leaf in each dimension where it `follows` the dimension.
+    fn function_slot(&self, follows: bool) -> Result<InputSlot> {
         if self.identity.is_some()
             || self.domain.is_some()
             || !self.options.is_empty()
@@ -425,13 +413,23 @@ impl DeclaredInput {
             )
             .fix("remove them: an image or a function is wired in, never typed"));
         }
-        // TODO(Particles) an image accepted in every storage a sampled texture holds in its
-        // declared space and alpha, rather than converted into 32-bit floats.
-        let accepted = self
-            .declared_encoding(dimension)?
-            .shader_encoding(&slot_type)?;
-        let mut contract =
-            InputSlotContract::new(self.id.clone(), slot_type, Accepts::only(accepted));
+        let leaves = ByDimension::try_build(follows, |dimension| {
+            let slot_type = self.slot_type(dimension)?;
+            // TODO(Particles) an image accepted in every storage a sampled texture holds in its
+            // declared space and alpha, rather than converted into 32-bit floats.
+            let accepted = self
+                .declared_encoding(dimension)?
+                .shader_encoding(&slot_type)?;
+            Ok(LeafInput {
+                slot_type,
+                accepts: Accepts::only(accepted),
+                same_encoding_as: None,
+                domain: None,
+                options: Vec::new(),
+                carrier: Carrier::Data,
+            })
+        })?;
+        let mut contract = InputSlotContract::of_leaves(self.id.clone(), leaves);
         contract.used_when = self.used_when.clone();
         let mut slot = InputSlot::new(contract);
         slot.label = self.label.clone();
@@ -581,7 +579,7 @@ mod tests {
                 {"id": "gain", "type": {"value_type": "Number"}}
             ]"#,
         );
-        let slots = declared_input_slots(&declared, Dimension::Two).unwrap();
+        let slots = declared_input_slots(&declared).unwrap();
         assert_eq!(slots[0].default, Some(Value::Number(NumberValue(9.81))));
         assert_eq!(
             slots[1].default,
@@ -601,7 +599,7 @@ mod tests {
                 {"id": "first", "type": {"value_type": "Enum"}, "options": ["calm", "wild"]}
             ]"#,
         );
-        let slots = declared_input_slots(&declared, Dimension::Two).unwrap();
+        let slots = declared_input_slots(&declared).unwrap();
         let label = |slot: &InputSlot| match &slot.default {
             Some(Value::Enum(value)) => value.as_str().map(str::to_owned),
             _ => None,
@@ -615,7 +613,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "gain", "type": {"value_type": "Number"}}, {"id": "gain", "type": {"value_type": "Integer"}}]"#,
         );
-        assert!(declared_input_slots(&declared, Dimension::Two).is_err());
+        assert!(declared_input_slots(&declared).is_err());
     }
 
     #[test]
@@ -623,7 +621,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "mode", "type": {"value_type": "Enum"}, "options": ["calm", "wild"], "default": "wlid"}]"#,
         );
-        assert!(declared_input_slots(&declared, Dimension::Two).is_err());
+        assert!(declared_input_slots(&declared).is_err());
     }
 
     #[test]
@@ -631,7 +629,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "mode", "type": {"value_type": "Enum"}, "options": ["calm", "wild", "calm"]}]"#,
         );
-        assert!(declared_input_slots(&declared, Dimension::Two).is_err());
+        assert!(declared_input_slots(&declared).is_err());
     }
 
     #[test]
@@ -639,14 +637,14 @@ mod tests {
         let declared = read(
             r#"[{"id": "mode", "type": {"value_type": "Enum"}, "options": ["calm"], "editing": {"step": 2}}]"#,
         );
-        assert!(declared_input_slots(&declared, Dimension::Two).is_err());
+        assert!(declared_input_slots(&declared).is_err());
     }
 
     #[test]
     fn a_default_of_another_kind_is_refused() {
         let declared =
             read(r#"[{"id": "gain", "type": {"value_type": "Number"}, "default": "loud"}]"#);
-        assert!(declared_input_slots(&declared, Dimension::Two).is_err());
+        assert!(declared_input_slots(&declared).is_err());
     }
 
     #[test]
@@ -664,7 +662,7 @@ mod tests {
                 {"id": "opaque", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb"}}}
             ]"#,
         );
-        let slots = declared_input_slots(&declared, Dimension::Two).unwrap();
+        let slots = declared_input_slots(&declared).unwrap();
         let alpha = |slot: &InputSlot| {
             let accepted = slot
                 .contract
@@ -691,7 +689,7 @@ mod tests {
                  "domain": {"min": {"Inclusive": 1.0}, "max": "Unbounded"}}
             ]"#,
         );
-        let slots = declared_input_slots(&declared, Dimension::Two).unwrap();
+        let slots = declared_input_slots(&declared).unwrap();
         assert_eq!(
             slots[0]
                 .fitted_if_outside(&Value::Number(NumberValue(3.0)))
@@ -714,7 +712,7 @@ mod tests {
 
     #[test]
     fn a_default_outside_its_domain_or_a_domain_with_no_value_of_the_kind_is_refused() {
-        let slots = |json: &str| declared_input_slots(&read(json), Dimension::Two);
+        let slots = |json: &str| declared_input_slots(&read(json));
         assert!(
             slots(
                 r#"[{"id": "gain", "type": {"value_type": "Number"}, "default": -1.0,
@@ -734,9 +732,8 @@ mod tests {
 
     #[test]
     fn an_identity_is_read_as_its_default_is_and_refused_outside_its_domain() {
-        let identity = |json: &str| {
-            declared_input_slots(&read(json), Dimension::Two).map(|slots| slots[0].identity.clone())
-        };
+        let identity =
+            |json: &str| declared_input_slots(&read(json)).map(|slots| slots[0].identity.clone());
         assert_eq!(
             identity(r#"[{"id": "gain", "type": {"value_type": "Number"}, "identity": 1.0}]"#)
                 .unwrap(),
@@ -773,7 +770,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "Srgb"}}, "default": 1}]"#,
         );
-        assert!(declared_input_slots(&declared, Dimension::Two).is_err());
+        assert!(declared_input_slots(&declared).is_err());
     }
 
     /// A function of any ValueType a shader holds is declared as an image is.
@@ -782,7 +779,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "shape", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": "SignedDistance"}}]"#,
         );
-        let slots = declared_input_slots(&declared, Dimension::Two).unwrap();
+        let slots = declared_input_slots(&declared).unwrap();
         assert_eq!(
             accepted(&slots[0]),
             Encoding::SignedDistance(FloatWidth::F32)
@@ -801,7 +798,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "space": "LinearSrgb", "alpha": "Premultiplied"}]"#,
         );
-        let slots = declared_input_slots(&declared, Dimension::Two).unwrap();
+        let slots = declared_input_slots(&declared).unwrap();
         assert_eq!(
             accepted(&slots[0]),
             Encoding::Color {
@@ -821,7 +818,7 @@ mod tests {
             r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": "Color"}}]"#,
         ] {
             assert!(
-                declared_input_slots(&read(undeclared), Dimension::Two).is_err(),
+                declared_input_slots(&read(undeclared)).is_err(),
                 "{undeclared}"
             );
         }
@@ -835,7 +832,7 @@ mod tests {
             r#"[{"id": "picture", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "Color"}, "space": "Srgb"}]"#,
         ] {
             assert!(
-                declared_input_slots(&read(misplaced), Dimension::Two).is_err(),
+                declared_input_slots(&read(misplaced)).is_err(),
                 "{misplaced}"
             );
         }
@@ -846,7 +843,7 @@ mod tests {
     fn a_colour_declaring_an_alpha_has_one() {
         let declared =
             read(r#"[{"id": "tint", "type": "Color", "space": "Srgb", "alpha": "Straight"}]"#);
-        let slots = declared_input_slots(&declared, Dimension::Two).unwrap();
+        let slots = declared_input_slots(&declared).unwrap();
         let leaf = slots[0].contract.leaf().unwrap();
         assert!(leaf.slot_type.wrappers().with_alpha);
     }
@@ -854,7 +851,7 @@ mod tests {
     #[test]
     fn a_role_is_read_by_its_name_and_only_an_input_part() {
         let declared = read(r#"[{"id": "x", "type": "Number", "role": "modifier.input"}]"#);
-        let slots = declared_input_slots(&declared, Dimension::Two).unwrap();
+        let slots = declared_input_slots(&declared).unwrap();
         assert_eq!(slots[0].contract.input_kind(), InputKind::Role);
         for refused in [
             r#"[{"id": "x", "type": "Number", "role": "modifier.output"}]"#,
@@ -869,7 +866,7 @@ mod tests {
         let declared =
             read(r#"[{"id": "turn", "type": {"value_type": "Angle"}, "unit": "Degrees"}]"#);
         assert_eq!(
-            accepted(&declared_input_slots(&declared, Dimension::Two).unwrap()[0]),
+            accepted(&declared_input_slots(&declared).unwrap()[0]),
             Encoding::Angle {
                 width: FloatWidth::F32,
                 unit: AngleUnit::Degrees
@@ -888,7 +885,7 @@ mod tests {
                 {"id": "x", "type": "Number", "role": "transition.progress", "default": 0.25}
             ]"#,
         );
-        let slots = declared_input_slots(&declared, Dimension::Two).unwrap();
+        let slots = declared_input_slots(&declared).unwrap();
         let named = |slot: &InputSlot| slot.default_function.as_ref().map(ToString::to_string);
         assert_eq!(named(&slots[0]).as_deref(), Some("coollab::Disk"));
         assert_eq!(named(&slots[1]).as_deref(), Some("user::Gradient"));
@@ -897,46 +894,44 @@ mod tests {
         let unnamed = read(
             r#"[{"id": "shape", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "SignedDistance"}, "default": 1}]"#,
         );
-        assert!(declared_input_slots(&unnamed, Dimension::Two).is_err());
+        assert!(declared_input_slots(&unnamed).is_err());
     }
 
-    /// A ValueType named without its dimension is each dimension's own, its default as long, a
-    /// direction's frame a 3D one's only; a default of neither length is refused.
+    /// A ValueType named without its dimension is each dimension's own, its default held in its
+    /// 3D form, a direction's frame a 3D one's only; a default of neither length is refused.
     #[test]
     fn a_family_follows_the_dimension() {
         let declared = read(
             r#"[{"id": "toward", "type": "Direction", "default": [0, -1], "space": "World"}]"#,
         );
-        let components = |dimension| {
-            let slots = declared_input_slots(&declared, dimension).unwrap();
-            (slots[0]
-                .default
-                .as_ref()
-                .unwrap()
-                .float_components()
-                .unwrap())
-            .to_vec()
-        };
-        assert_eq!(components(Dimension::Two), [0.0, -1.0]);
-        assert_eq!(components(Dimension::Three), [0.0, -1.0, 0.0]);
+        let slots = declared_input_slots(&declared).unwrap();
+        let toward = &slots[0];
+        assert!(toward.contract.follows_dimension());
+        let held = toward.default.as_ref().unwrap();
+        assert_eq!(held.float_components().unwrap(), [0.0, -1.0, 0.0]);
+        let in_two = toward.contract.leaf_in(Dimension::Two).unwrap();
+        assert_eq!(*in_two.slot_type.value_type(), ValueType::Direction2D);
+        let projected = held.as_family_member(ValueType::Direction2D).unwrap();
+        assert_eq!(projected.float_components().unwrap(), [0.0, -1.0]);
         let unframed = read(r#"[{"id": "toward", "type": "Direction", "default": [0, -1]}]"#);
-        assert!(declared_input_slots(&unframed, Dimension::Two).is_ok());
-        assert!(declared_input_slots(&unframed, Dimension::Three).is_err());
+        assert!(
+            declared_input_slots(&unframed).is_err(),
+            "read in 3D in no frame"
+        );
         let long = read(r#"[{"id": "toward", "type": "Vector", "default": [0, 0, 0, 1]}]"#);
-        assert!(declared_input_slots(&long, Dimension::Two).is_err());
+        assert!(declared_input_slots(&long).is_err());
         let position = read(r#"[{"id": "center", "type": "Position"}]"#);
-        assert!(declared_input_slots(&position, Dimension::Two).is_ok());
-        assert!(declared_input_slots(&position, Dimension::Three).is_ok());
+        assert!(declared_input_slots(&position).is_ok());
     }
 
-    /// A Brick placed in a graph holds the defaults of its inputs following the dimension in
-    /// their 3D form, so a 3D default keeps its z while the Brick is placed in 2D.
+    /// A 3D default keeps its z while its input is placed in 2D; an input naming no family
+    /// follows no dimension.
     #[test]
     fn a_dimension_generic_input_holds_its_3d_default() {
         let declared = read(
             r#"[{"id": "offset", "type": "Displacement", "default": [1, 2, 3]}, {"id": "size", "type": "Number"}]"#,
         );
-        let slots = dimension_generic_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared).unwrap();
         let offset = &slots[0];
         assert!(offset.contract.follows_dimension());
         assert_eq!(
@@ -944,10 +939,8 @@ mod tests {
             [1.0, 2.0, 3.0]
         );
         assert!(!slots[1].contract.follows_dimension());
-        let mixed = read(
-            r#"[{"id": "field", "type": {"parameters": [{"id": "p", "type": "Position"}], "returns": "Vector2"}}]"#,
-        );
-        assert!(dimension_generic_input_slots(&mixed).is_err());
+        let mixed = r#"[{"id": "field", "type": {"parameters": [{"id": "p", "type": "Position"}], "returns": "Vector2"}}]"#;
+        assert!(serde_json::from_str::<Vec<DeclaredInput>>(mixed).is_err());
     }
 
     fn read(json: &str) -> Vec<DeclaredInput> {

@@ -38,7 +38,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             Callee::compiling("disc", disc()?),
             UpdateRate::EveryFrame,
         )?;
-        let placement = interface.placement(|input| match input.as_str() {
+        let placement = interface.placement(None, |input| match input.as_str() {
             "scale" => Some(SlotType::single(ValueType::Number)),
             _ => Some(table.clone()),
         })?;

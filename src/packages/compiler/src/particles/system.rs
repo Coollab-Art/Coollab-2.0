@@ -19,8 +19,8 @@ use super::shape::{is_shape_member, shape_member, shape_member_contract};
 use super::system_plan::{SourcesTested, copied_columns_of, filter_reads};
 use super::{
     AttributeKey, Composition, Conflict, Derived, Dimension, Mode, ParticleFilter, ParticleRule,
-    ParticleSystemPlan, PerGrid, Population, RuleInstance, SpawnSource, Storage, SystemSource,
-    TableSpawner, Writer, find_conflicts, plan_particle_system,
+    ParticleSystemPlan, PerGrid, Population, ReflectedRule, RuleInstance, SpawnSource, Storage,
+    SystemSource, TableSpawner, Writer, find_conflicts, plan_particle_system,
 };
 use super::{ParticleShape, RuleInputKind};
 use crate::Callee;
@@ -47,15 +47,33 @@ use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
-/// A rule placed in a system: by the UiNode placing it, with the roles whose `drive_<role>`
-/// toggle is off and the particles its stages run on.
+/// A rule placed in a system: by the UiNode placing it, its code reflected in the system's
+/// dimension, with the roles whose `drive_<role>` toggle is off and the particles its stages run
+/// on.
 #[derive(Clone, Debug)]
 pub struct ParticleRuleInstance {
     pub id: UiNodePath,
     /// Shared with its holder's, which the editor keeps.
     pub rule: Arc<ParticleRule>,
+    /// `rule`'s, in the dimension of the system placing it ([`Self::new`]).
+    pub reflected: Arc<ReflectedRule>,
     pub undriven: HashSet<ElementRole>,
     pub filter: ParticleFilter,
+}
+
+impl ParticleRuleInstance {
+    /// `rule`, placed by `id` in a system of `dimension`, driving every role and filtering
+    /// nothing: the one place a rule meets its system's dimension. An error where it does not
+    /// compile there.
+    pub fn new(id: UiNodePath, rule: Arc<ParticleRule>, dimension: Dimension) -> Result<Self> {
+        Ok(Self {
+            id,
+            reflected: rule.reflected_in(dimension)?.clone(),
+            rule,
+            undriven: HashSet::new(),
+            filter: ParticleFilter::default(),
+        })
+    }
 }
 
 /// Where a system's minimum rate comes from: the highest `min_rate` of its rules, or that and an
@@ -1036,13 +1054,18 @@ fn system_source<'a>(
         shape,
         rules: (rules.iter())
             .map(|rule| {
-                // The one place a rule meets its system's dimension.
-                let reflected = (rule.rule.reflected_in(dimension))
-                    .map_err(|error| error.attach(rule.id.clone()))?;
+                if rule.reflected.dimension != dimension {
+                    return Err(internal_error!(
+                        "a rule reflected in {} placed in a {} system",
+                        rule.reflected.dimension.label(),
+                        dimension.label()
+                    )
+                    .attach(rule.id.clone()));
+                }
                 Ok(RuleInstance {
                     id: rule.id.clone(),
                     rule: &rule.rule,
-                    reflected,
+                    reflected: &rule.reflected,
                     undriven: rule.undriven.clone(),
                     filter: rule.filter.clone(),
                 })
@@ -1889,12 +1912,12 @@ fn evolve(position: Vector) -> vec4<f32> { return sample_image(uv_in_image(posit
         let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
         let image = graph.add_parameter_dyn("image", DataType::COLOR_IMAGE);
         const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
-        let rule = ParticleRuleInstance {
-            id: ui_node_path(0, 1),
-            rule: Arc::new(test_rule(COLOR_FROM_IMAGE, &[IMAGE_INPUT])),
-            undriven: HashSet::new(),
-            filter: Default::default(),
-        };
+        let rule = ParticleRuleInstance::new(
+            ui_node_path(0, 1),
+            Arc::new(test_rule(COLOR_FROM_IMAGE, &[IMAGE_INPUT])),
+            Dimension::Two,
+        )
+        .unwrap();
         let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
@@ -2183,12 +2206,10 @@ fn spawn() -> Vector { return Vector(); }
         let system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                rules: vec![ParticleRuleInstance {
-                    id: ui_node_path(0, 1),
-                    rule: Arc::new(rule),
-                    undriven: HashSet::new(),
-                    filter: Default::default(),
-                }],
+                rules: vec![
+                    ParticleRuleInstance::new(ui_node_path(0, 1), Arc::new(rule), Dimension::Two)
+                        .unwrap(),
+                ],
                 ..ParticleSources::default()
             },
             MinRateFrom::Rules,
@@ -2653,12 +2674,7 @@ fn force(position: Vector, neighbors: Neighborhood) -> Vector {
         let mut source = test_rule_source(COHESION, &[RADIUS_INPUT]);
         source.read_neighbors_within_radius();
         let rule = ParticleRule::new(source).unwrap();
-        ParticleRuleInstance {
-            id: ui_node_path(0, counter),
-            rule: Arc::new(rule),
-            undriven: HashSet::new(),
-            filter: Default::default(),
-        }
+        ParticleRuleInstance::new(ui_node_path(0, counter), Arc::new(rule), Dimension::Two).unwrap()
     }
 
     /// The key words of each sort `executable` runs.
@@ -2754,12 +2770,7 @@ fn constraint(position: Vector, neighbors: Push) -> Vector {
         source.constraint_options_mut().hard = true;
         source.constraint_options_mut().iterations = NonZeroU32::new(3);
         let rule = ParticleRule::new(source).unwrap();
-        ParticleRuleInstance {
-            id: ui_node_path(0, counter),
-            rule: Arc::new(rule),
-            undriven: HashSet::new(),
-            filter: Default::default(),
-        }
+        ParticleRuleInstance::new(ui_node_path(0, counter), Arc::new(rule), Dimension::Two).unwrap()
     }
 
     /// A step builds a grid for its neighbour forces, before the update, and one for its
@@ -2861,11 +2872,6 @@ fn constraint(position: Vector, neighbors: Push) -> Vector {
             source.set_min_rate(SimulationRole::Force, min_rate);
         }
         let rule = ParticleRule::new(source).unwrap();
-        ParticleRuleInstance {
-            id: ui_node_path(0, counter),
-            rule: Arc::new(rule),
-            undriven: HashSet::new(),
-            filter: Default::default(),
-        }
+        ParticleRuleInstance::new(ui_node_path(0, counter), Arc::new(rule), Dimension::Two).unwrap()
     }
 }

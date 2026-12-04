@@ -194,9 +194,20 @@ impl EntryToPlace<'_> {
         }
     }
 
-    /// The pins of a UiNode placing it at `target` ([`Self::is_placed_as_rule_in`]): its rule's in
-    /// the particle scene's dimension, else its interface as a scene; `None` where it does not
-    /// load. Errs where its rule does not compile in that dimension.
+    /// The dimension a UiNode placing it at `target` binds its pins following the dimension to:
+    /// a particle scene's, for a rule ([`Self::is_placed_as_rule_in`]); `None` for a scene, bound
+    /// to what is wired into it.
+    pub fn placed_in_dimension(&self, target: PlacementTarget) -> Result<Option<Dimension>> {
+        Ok(match self.is_placed_as_rule_in(target.kind)? {
+            true => target.dimension,
+            false => None,
+        })
+    }
+
+    /// The pins of a UiNode placing it at `target` ([`Self::is_placed_as_rule_in`]): its rule's,
+    /// following the dimension, which its placement binds to the particle scene's, else its
+    /// interface as a scene; `None` where it does not load. Errs where its rule does not compile
+    /// in that dimension.
     pub fn interface_in(&self, target: PlacementTarget) -> Result<Option<Arc<Interface>>> {
         if !self.is_placed_as_rule_in(target.kind)? {
             return Ok(self.interface.cloned());
@@ -204,7 +215,8 @@ impl EntryToPlace<'_> {
         let (Some(Ok(rule)), Some(dimension)) = (self.rule, target.dimension) else {
             return Ok(None);
         };
-        Ok(Some(rule.reflected_in(dimension)?.interface.clone()))
+        rule.reflected_in(dimension)?;
+        Ok(Some(rule.interface().clone()))
     }
 }
 
@@ -765,7 +777,7 @@ impl OutputDeclaration {
             outputs: Vec::new(),
             functions: Vec::new(),
         };
-        let bound_types = interface.bind(|_| wired.clone()).ok()?;
+        let bound_types = interface.bind(None, |_| wired.clone()).ok()?;
         let bound = bound_types.type_of(&graph_ui_node_pin_id())?;
         bound.as_leaf().map(|leaf| *leaf.value_type())
     }

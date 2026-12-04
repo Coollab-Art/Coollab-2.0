@@ -1,6 +1,4 @@
-use super::interface::{
-    image_output, particle_scene_interface, particle_system, rule_in_dimension,
-};
+use super::interface::{image_output, particle_scene_interface, particle_system};
 use super::role::renderer_table_input;
 use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at_member, at_pack};
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
@@ -378,11 +376,9 @@ fn connect_rule_inputs(
     graph: &mut HirGraph,
     system: &mut HirParticleSystem,
 ) -> Result<Vec<Error>> {
-    let node = scene.ui_node(member.index)?;
-    let rule = (node.kind.rule())
-        .and_then(|entry| member.parts.rules.get(&entry)?.as_ref().ok())
-        .internal_context("a rule placed in its system is gone")?;
-    let reflected = rule_in_dimension(rule, node, member.parts.settings.dimension)?;
+    let reflected = &(member.rule())
+        .internal_context("connecting the inputs of a member placing no rule")?
+        .reflected;
     let mut warnings = Vec::new();
     for (path, wire) in scene.wires_into(graph, member.index, None)? {
         let input = (reflected.inputs().iter())
@@ -464,7 +460,7 @@ fn place_implicit_renderer(
         .contract
         .id;
     let particles_type = particles.pin_type().as_data_slot().cloned();
-    let placement = interface.placement(|input| {
+    let placement = interface.placement(None, |input| {
         if input == particles_id {
             particles_type.clone()
         } else {

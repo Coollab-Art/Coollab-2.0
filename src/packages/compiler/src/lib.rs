@@ -109,8 +109,9 @@ pub use glsl_uniform_block::{
 };
 pub use plug_inputs::*;
 pub use roles::{RoleProducers, connect_role_inputs, role_input};
+#[cfg(any(test, feature = "test-support"))]
+pub use wgsl_composer::StaticModules;
 pub use wgsl_composer::{
-    CodeEnvironment, ModulePath, ModuleResolver, NoModules, PartNames, ResolvedModule,
-    SharedModuleResolver, WgslComposer, WrittenNames, family_aliases_wgsl, imported_modules,
-    module_file_read_by,
+    CodeEnvironment, ModulePath, ModuleResolver, PartNames, ResolvedModule, SharedModuleResolver,
+    WgslComposer, WrittenNames, family_aliases_wgsl, imported_modules, module_file_read_by,
 };

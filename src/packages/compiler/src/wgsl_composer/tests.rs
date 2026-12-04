@@ -5,7 +5,6 @@ use crate::shader_interface::TextureReads;
 use crate::test_utils::codegen_blocking;
 use slots::prelude::IntegerValue;
 use slots::{Accepts, Encoding, FloatWidth};
-use std::sync::Arc;
 
 const PRELUDE: &str = r"
 struct Settings { gravity: f32 }
@@ -345,21 +344,23 @@ fn force(p: In) -> Out { return Out(vec2f(shape(p.position).distance, 0.)); }
 }
 
 fn compose(parts: &[&str]) -> Result<String> {
-    let modules: &dyn ModuleResolver = &NoModules;
+    let modules = SharedModuleResolver::none();
     compose_importing(
         &parts
             .iter()
-            .map(|part| (*part, modules))
+            .map(|part| (*part, &modules))
             .collect::<Vec<_>>(),
     )
 }
 
 /// Composes each part, importing through its resolver, and validates the composed shader.
-fn compose_importing(parts: &[(&str, &dyn ModuleResolver)]) -> Result<String> {
+fn compose_importing(parts: &[(&str, &SharedModuleResolver)]) -> Result<String> {
     let mut composer = WgslComposer::new(PRELUDE)?;
     let names = parts
         .iter()
-        .map(|(part, modules)| composer.add_part(part, &[], &CodeEnvironment::new(*modules, None)))
+        .map(|(part, modules)| {
+            composer.add_part(part, &[], &CodeEnvironment::new((*modules).clone(), None))
+        })
         .collect::<Result<Vec<_>>>()?;
     let wgsl = composer
         .finish(|written| entry_calling(written, &names))?
@@ -368,29 +369,10 @@ fn compose_importing(parts: &[(&str, &dyn ModuleResolver)]) -> Result<String> {
     Ok(wgsl)
 }
 
-/// Modules by path, each importing through the same ones.
-struct TestModules(HashMap<&'static str, &'static str>);
-
-impl TestModules {
-    fn new(modules: &[(&'static str, &'static str)]) -> Self {
-        Self(modules.iter().copied().collect())
-    }
-}
-
-impl ModuleResolver for TestModules {
-    fn resolve(
-        &self,
-        path: &ModulePath,
-        _: Option<Dimension>,
-    ) -> Result<Option<ResolvedModule<'_>>> {
-        Ok(self
-            .0
-            .get(path.to_string().as_str())
-            .map(|wgsl| ResolvedModule {
-                wgsl: Arc::from(*wgsl),
-                imports: Box::new(self),
-            }))
-    }
+fn test_modules(
+    modules: &'static [(&'static str, Option<Dimension>, &'static str)],
+) -> SharedModuleResolver {
+    SharedModuleResolver::new(StaticModules(modules))
 }
 
 /// The functions the composed shader declares whose name holds `name`.
@@ -427,7 +409,7 @@ fn force(p: In) -> Out { return Out(vec2f(abs(round(p.position)), 1.)); }
 
 #[test]
 fn a_module_imported_by_two_parts_is_present_once() {
-    let modules = TestModules::new(&[("user::shapes", SHAPES)]);
+    let modules = test_modules(&[("user::shapes", None, SHAPES)]);
     let wgsl = compose_importing(&[(CIRCLE_FORCE, &modules), (RING_FORCE, &modules)]).unwrap();
     assert_eq!(functions_named(&wgsl, "circle"), 1, "{wgsl}");
     assert_eq!(functions_named(&wgsl, "radius"), 1, "{wgsl}");
@@ -435,9 +417,10 @@ fn a_module_imported_by_two_parts_is_present_once() {
 
 #[test]
 fn two_versions_of_a_module_coexist() {
-    let first = TestModules::new(&[("user::shapes", SHAPES)]);
-    let second = TestModules::new(&[(
+    let first = test_modules(&[("user::shapes", None, SHAPES)]);
+    let second = test_modules(&[(
         "user::shapes",
+        None,
         "fn circle(p: vec2f) -> f32 { return length(p) - 2.; }",
     )]);
     let wgsl = compose_importing(&[(CIRCLE_FORCE, &first), (CIRCLE_FORCE, &second)]).unwrap();
@@ -446,32 +429,35 @@ fn two_versions_of_a_module_coexist() {
 
 #[test]
 fn an_unreached_item_is_compacted_away() {
-    let modules = TestModules::new(&[("user::shapes", SHAPES)]);
+    let modules = test_modules(&[("user::shapes", None, SHAPES)]);
     let wgsl = compose_importing(&[(CIRCLE_FORCE, &modules)]).unwrap();
     assert_eq!(functions_named(&wgsl, "square"), 0, "{wgsl}");
 }
 
 #[test]
 fn a_module_imports_another() {
-    let modules = TestModules::new(&[
+    let modules = test_modules(&[
         (
             "user::shapes",
+            None,
             "import user::numbers::half;\nfn circle(p: vec2f) -> f32 { return length(p) - half(); }",
         ),
-        ("user::numbers", "fn half() -> f32 { return 0.5; }"),
+        ("user::numbers", None, "fn half() -> f32 { return 0.5; }"),
     ]);
     assert!(compose_importing(&[(CIRCLE_FORCE, &modules), (RING_FORCE, &modules)]).is_ok());
 }
 
 #[test]
 fn an_import_cycle_is_refused_naming_it() {
-    let modules = TestModules::new(&[
+    let modules = test_modules(&[
         (
             "user::shapes",
+            None,
             "import user::numbers::half;\nfn circle(p: vec2f) -> f32 { return length(p) - half(); }",
         ),
         (
             "user::numbers",
+            None,
             "import user::shapes::circle;\nfn half() -> f32 { return circle(vec2f(0.5)); }",
         ),
     ]);
@@ -486,12 +472,12 @@ fn an_import_cycle_is_refused_naming_it() {
 
 #[test]
 fn a_part_keeps_its_line_numbers_below_its_imports() {
-    let modules = TestModules::new(&[("user::shapes", SHAPES)]);
+    let modules = test_modules(&[("user::shapes", None, SHAPES)]);
     let part =
         "import user::shapes::{\n    circle,\n};\n\nfn force() -> f32 { return circle(1.); }\n";
     let message = WgslComposer::new(PRELUDE)
         .unwrap()
-        .add_part(part, &[], &CodeEnvironment::new(&modules, None))
+        .add_part(part, &[], &CodeEnvironment::new(modules.clone(), None))
         .unwrap_err()
         .to_string();
     assert!(message.contains("wgsl:5:"), "{message}");
@@ -499,15 +485,16 @@ fn a_part_keeps_its_line_numbers_below_its_imports() {
 
 #[test]
 fn a_module_s_items_are_reachable_only_by_the_parts_importing_them() {
-    let modules = TestModules::new(&[("user::shapes", SHAPES)]);
+    let modules = test_modules(&[("user::shapes", None, SHAPES)]);
     let part = "import user::shapes::circle;\nfn force() -> f32 { return square(vec2f(1.)); }";
     assert!(compose_importing(&[(CIRCLE_FORCE, &modules), (part, &modules)]).is_err());
 }
 
 #[test]
 fn a_module_s_names_never_collide_with_a_part_s_or_the_prelude_s() {
-    let modules = TestModules::new(&[(
+    let modules = test_modules(&[(
         "user::forces",
+        None,
         "struct In { position: vec2f }\nfn scaled(v: vec2f, factor: f32) -> vec2f { return v + factor; }\nfn force(p: vec2f) -> vec2f { return scaled(p, 1.); }",
     )]);
     let part = r"import user::forces::{force as push, scaled as added};
@@ -521,8 +508,9 @@ fn force(p: In) -> Out { return Out(added(push(p.position), 2.)); }
 
 #[test]
 fn a_struct_a_constant_an_alias_and_a_variable_are_imported() {
-    let modules = TestModules::new(&[(
+    let modules = test_modules(&[(
         "user::hits",
+        None,
         r"
 struct Hit { distance: f32, normal: Inner }
 struct Inner { direction: vec2f }
@@ -553,11 +541,11 @@ fn force(p: In) -> Out {
 /// naga folds it where it is used, and keeps no constant to import.
 #[test]
 fn an_untyped_constant_is_refused_with_a_fix() {
-    let modules = TestModules::new(&[("user::numbers", "const TAU = 6.283185307179586;")]);
+    let modules = test_modules(&[("user::numbers", None, "const TAU = 6.283185307179586;")]);
     let part = "import user::numbers::TAU;\nfn f() -> f32 { return TAU; }";
     let error = WgslComposer::new(PRELUDE)
         .unwrap()
-        .add_part(part, &[], &CodeEnvironment::new(&modules, None))
+        .add_part(part, &[], &CodeEnvironment::new(modules.clone(), None))
         .unwrap_err();
     assert!(
         error.fixes().iter().any(|fix| fix.contains("type")),
@@ -567,8 +555,9 @@ fn an_untyped_constant_is_refused_with_a_fix() {
 
 #[test]
 fn an_import_the_shader_already_declares_is_refused() {
-    let modules = TestModules::new(&[(
+    let modules = test_modules(&[(
         "user::m",
+        None,
         "fn scaled() -> f32 { return 1.; }\nfn shape() -> f32 { return 1.; }",
     )]);
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
@@ -582,7 +571,7 @@ fn an_import_the_shader_already_declares_is_refused() {
         "import user::m::{scaled as a, shape as a};\nfn f() -> f32 { return a(); }",
     ] {
         let error = composer
-            .add_part(part, &bound, &CodeEnvironment::new(&modules, None))
+            .add_part(part, &bound, &CodeEnvironment::new(modules.clone(), None))
             .unwrap_err();
         assert!(error.to_string().contains("line "), "{error}");
         assert!(!error.fixes().is_empty(), "{part}");
@@ -591,7 +580,10 @@ fn an_import_the_shader_already_declares_is_refused() {
 
 #[test]
 fn an_import_resolving_to_nothing_is_refused_on_its_line() {
-    let modules = TestModules::new(&[("user::shapes", SHAPES), ("user::shapes::round", SHAPES)]);
+    let modules = test_modules(&[
+        ("user::shapes", None, SHAPES),
+        ("user::shapes::round", None, SHAPES),
+    ]);
     for part in [
         "\nimport user::missing::circle;",
         "\nimport user::shapes::missing;",
@@ -599,7 +591,7 @@ fn an_import_resolving_to_nothing_is_refused_on_its_line() {
     ] {
         let error = WgslComposer::new(PRELUDE)
             .unwrap()
-            .add_part(part, &[], &CodeEnvironment::new(&modules, None))
+            .add_part(part, &[], &CodeEnvironment::new(modules.clone(), None))
             .unwrap_err();
         assert!(error.to_string().contains("line 2:"), "{error}");
         assert!(!error.fixes().is_empty(), "{part}");
@@ -608,8 +600,9 @@ fn an_import_resolving_to_nothing_is_refused_on_its_line() {
 
 #[test]
 fn a_module_declaring_shader_interface_is_refused() {
-    let modules = TestModules::new(&[(
+    let modules = test_modules(&[(
         "user::shapes",
+        None,
         "@group(0) @binding(3) var<uniform> radius: f32;\nfn circle(p: vec2f) -> f32 { return length(p) - radius; }",
     )]);
     assert!(compose_importing(&[(CIRCLE_FORCE, &modules)]).is_err());
@@ -631,30 +624,19 @@ fn entry_calling(written: &WrittenNames, parts: &[PartNames]) -> Result<String> 
     ))
 }
 
-/// `user::turn`, of a file per dimension, as a library resolves it for the importing code's.
-struct DimensionModules;
-
-impl ModuleResolver for DimensionModules {
-    fn resolve(
-        &self,
-        path: &ModulePath,
-        dimension: Option<Dimension>,
-    ) -> Result<Option<ResolvedModule<'_>>> {
-        let wgsl = match (path.to_string().as_str(), dimension) {
-            ("user::turn", Some(Dimension::Two)) => {
-                "fn perpendicular(v: Vector) -> Vector { return Vector(-v.y, v.x); }"
-            }
-            ("user::turn", Some(Dimension::Three)) => {
-                "fn perpendicular(v: Vector) -> Vector { return Vector(-v.y, v.x, 0.0); }"
-            }
-            _ => return Ok(None),
-        };
-        Ok(Some(ResolvedModule {
-            wgsl: Arc::from(wgsl),
-            imports: Box::new(self),
-        }))
-    }
-}
+/// `user::turn`, of a file per dimension.
+const DIMENSION_MODULES: &[(&str, Option<Dimension>, &str)] = &[
+    (
+        "user::turn",
+        Some(Dimension::Two),
+        "fn perpendicular(v: Vector) -> Vector { return Vector(-v.y, v.x); }",
+    ),
+    (
+        "user::turn",
+        Some(Dimension::Three),
+        "fn perpendicular(v: Vector) -> Vector { return Vector(-v.y, v.x, 0.0); }",
+    ),
+];
 
 /// One part placed in 2D and in 3D composes twice, each copy naming the families as its
 /// dimension does and importing the module's file of its dimension - added once per dimension.
@@ -666,7 +648,10 @@ fn a_part_placed_in_two_dimensions_composes_once_in_each() {
         composer.add_part(
             part,
             &[],
-            &CodeEnvironment::new(&DimensionModules, Some(dimension)),
+            &CodeEnvironment::new(
+                SharedModuleResolver::new(StaticModules(DIMENSION_MODULES)),
+                Some(dimension),
+            ),
         )
     });
     let [two, three, two_again] = parts.map(Result::unwrap);

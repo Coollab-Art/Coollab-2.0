@@ -6,22 +6,19 @@
 //! placement coming from the UiNodes' ids alone.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::Callee;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRule,
-    ParticleRuleInstance, ParticleSources,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::{
     BoundTypes, Bundle, ElementRole, InputSlot, Interface, Member, SlotId, SlotType, Table,
     ValueType,
 };
-use std::collections::HashSet;
 use std::sync::Arc;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
@@ -106,15 +103,7 @@ fn scene() -> Result<(HirGraph, Interface, Table)> {
     let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
-            rules: vec![ParticleRuleInstance {
-                id: UiNodePath::of_ui_node(NodeId::new(0, 3)),
-                rule: Arc::new(ParticleRule::new(read_rule_source(
-                    DRAWS,
-                    &shipped_modules(),
-                )?)?),
-                undriven: HashSet::new(),
-                filter: Default::default(),
-            }],
+            rules: vec![rule_instance(3, DRAWS)?],
             populations: vec![ParticlePopulation {
                 id: UiNodePath::of_ui_node(NodeId::new(0, 4)),
                 table,

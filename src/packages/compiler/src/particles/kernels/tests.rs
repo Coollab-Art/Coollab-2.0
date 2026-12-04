@@ -54,7 +54,7 @@ fn a_seeding_kernel_stores_one_attribute_from_the_columns_and_the_init_rules() {
     let source = SystemSource {
         dimension: Dimension::Two,
         shape: ParticleShape::Disk,
-        rules: vec![instance(1, &gravity), instance(2, &init_velocity)],
+        rules: vec![gravity.instance(1), init_velocity.instance(2)],
         populations: vec![Population {
             id: ui_node_path(0, 9),
             seeded: vec![AttributeKey::Role(ElementRole::Position)],
@@ -93,9 +93,9 @@ fn the_update_kernel_composes_forces_integration_and_evolve() {
     let drag = rule(DRAG, "amount");
     let fade = rule(FADE, "unused");
     let kernel = update_kernel_of(vec![
-        instance(1, &gravity),
-        instance(2, &drag),
-        instance(3, &fade),
+        gravity.instance(1),
+        drag.instance(2),
+        fade.instance(3),
     ]);
     // Fade never reads its input.
     assert_eq!(kernel.bound_inputs.len(), 2);
@@ -140,10 +140,10 @@ fn evolve(opacity: f32) -> Vector { return Vector(opacity * amount()); }
         "amount",
     );
     let kernel = update_kernel_of(vec![
-        instance(1, &glow),
-        instance(2, &flicker),
-        instance(3, &fade),
-        instance(4, &size_by_opacity),
+        glow.instance(1),
+        flicker.instance(2),
+        fade.instance(3),
+        size_by_opacity.instance(4),
     ]);
     let lines: Vec<&str> = kernel.wgsl.lines().collect();
     let writes = writes_of(&kernel, "opacity");
@@ -182,7 +182,7 @@ fn evolve(normalized_age: f32) -> Vector { return Vector(amount() * normalized_a
         },
         "amount",
     );
-    let kernel = update_kernel_of(vec![instance(1, &reader), instance(2, &shrink)]);
+    let kernel = update_kernel_of(vec![reader.instance(1), shrink.instance(2)]);
     let module = naga::front::wgsl::parse_str(&kernel.wgsl).unwrap();
     let entry = &module.entry_points[0].function;
     let size_binding = binding_of(&kernel, &AttributeKey::Derived(Derived::Size)).unwrap();
@@ -237,7 +237,7 @@ fn evolve() -> Vector { return Vector(amount()); }
         },
         "amount",
     );
-    let kernel = update_kernel_of(vec![instance(1, &grow)]);
+    let kernel = update_kernel_of(vec![grow.instance(1)]);
     assert!(binding_of(&kernel, &AttributeKey::Derived(Derived::Size)).is_err());
     let boxed = rule(
         TestRule {
@@ -248,7 +248,7 @@ fn evolve(shape: u32) -> f32 { return select(amount(), 1.0, shape == 1u); }
         },
         "amount",
     );
-    update_kernel_of(vec![instance(1, &boxed)]);
+    update_kernel_of(vec![boxed.instance(1)]);
 }
 
 /// The name of the local variable `pointer` points to, if it does.
@@ -292,7 +292,7 @@ fn two_constraints_compose_in_sequence() {
     let hard = rule_with(BOX, "size", |source| {
         source.constraint_options_mut().hard = true
     });
-    let kernel = update_kernel_of(vec![instance(1, &hard), instance(2, &soft)]);
+    let kernel = update_kernel_of(vec![hard.instance(1), soft.instance(2)]);
     assert_eq!(writes_of(&kernel, "position").len(), 2, "{}", kernel.wgsl);
 }
 
@@ -300,7 +300,7 @@ fn two_constraints_compose_in_sequence() {
 #[test]
 fn an_undriven_role_of_a_constraint_is_not_assigned() {
     let bounds = rule(BOX, "size");
-    let mut constraint = instance(1, &bounds);
+    let mut constraint = bounds.instance(1);
     constraint.undriven = HashSet::from([ElementRole::Opacity]);
     let kernel = update_kernel_of(vec![constraint]);
     assert!(writes_of(&kernel, "opacity").is_empty(), "{}", kernel.wgsl);
@@ -320,7 +320,7 @@ fn evolve(evolve_out: f32) -> f32 { return evolve_out + amount(); }
         "amount",
         |_| {},
     );
-    update_kernel_of(vec![instance(1, &phase)]);
+    update_kernel_of(vec![phase.instance(1)]);
 }
 
 const SPRAY: TestRule = TestRule {
@@ -359,11 +359,11 @@ fn a_pools_kernels_validate() {
         dimension: Dimension::Two,
         shape: ParticleShape::Disk,
         rules: vec![
-            instance(1, &spray),
-            instance(2, &spray),
-            instance(3, &gravity),
-            instance(4, &age),
-            instance(5, &kill),
+            spray.instance(1),
+            spray.instance(2),
+            gravity.instance(3),
+            age.instance(4),
+            kill.instance(5),
         ],
         populations: Vec::new(),
         table_spawners: Vec::new(),
@@ -388,10 +388,10 @@ fn a_pools_kernels_validate() {
     verify_valid_wgsl(PUSH_SLOTS_WGSL);
     // An Init rule reaching every spawner is in each spawning kernel, the spawner's own
     // velocity turned off.
-    let mut sprayed = instance(1, &spray);
+    let mut sprayed = spray.instance(1);
     sprayed.undriven = HashSet::from([ElementRole::Velocity]);
     let source = SystemSource {
-        rules: vec![sprayed, instance(2, &init_velocity)],
+        rules: vec![sprayed, init_velocity.instance(2)],
         ..source
     };
     let plan = plan_particle_system(&source).unwrap();
@@ -417,9 +417,9 @@ fn a_pools_kernels_validate_with_a_table_spawner() {
         rules: vec![
             RuleInstance {
                 undriven: HashSet::from([ElementRole::Velocity]),
-                ..instance(1, &spray)
+                ..spray.instance(1)
             },
-            instance(2, &init_velocity),
+            init_velocity.instance(2),
         ],
         populations: Vec::new(),
         table_spawners: vec![TableSpawner {
@@ -513,8 +513,8 @@ fn a_kernel_takes_the_step_index_when_it_draws_random_numbers_in_a_step() {
     };
     let jitter = rule(JITTER, "amount");
     let gravity = rule(GRAVITY, "strength");
-    assert!(takes_step(&update_kernel_of(vec![instance(1, &jitter)])));
-    assert!(!takes_step(&update_kernel_of(vec![instance(1, &gravity)])));
+    assert!(takes_step(&update_kernel_of(vec![jitter.instance(1)])));
+    assert!(!takes_step(&update_kernel_of(vec![gravity.instance(1)])));
 
     let velocity = AttributeKey::Role(ElementRole::Velocity);
     for dimension in [Dimension::Two, Dimension::Three] {
@@ -523,7 +523,7 @@ fn a_kernel_takes_the_step_index_when_it_draws_random_numbers_in_a_step() {
         let source = SystemSource {
             dimension,
             shape: ParticleShape::Disk,
-            rules: vec![instance(1, &init_velocity), instance(2, &jitter)],
+            rules: vec![init_velocity.instance(1), jitter.instance(2)],
             populations: vec![Population {
                 id: ui_node_path(0, 9),
                 seeded: vec![AttributeKey::Role(ElementRole::Position)],
@@ -545,7 +545,7 @@ fn a_kernel_takes_the_step_index_when_it_draws_random_numbers_in_a_step() {
     let source = SystemSource {
         dimension: Dimension::Two,
         shape: ParticleShape::Disk,
-        rules: vec![instance(1, &spray)],
+        rules: vec![spray.instance(1)],
         populations: Vec::new(),
         table_spawners: Vec::new(),
         external_reads: Vec::new(),
@@ -587,7 +587,7 @@ fn a_kernel_takes_only_what_the_stages_it_calls_need() {
         ),
         Dimension::Two,
     );
-    let update = update_kernel_of(vec![instance(1, &born_moving)]);
+    let update = update_kernel_of(vec![born_moving.instance(1)]);
     let taken = names(&update);
     assert!(!taken.iter().any(|name| name == STEP || name == PLACEMENT));
     assert_eq!(update.bound_inputs.len(), 1, "{:?}", update.bound_inputs);
@@ -608,7 +608,7 @@ fn spawn() -> Vector { return Vector(); }
         let source = SystemSource {
             dimension: Dimension::Two,
             shape: ParticleShape::Disk,
-            rules: vec![instance(1, spawner)],
+            rules: vec![spawner.instance(1)],
             populations: Vec::new(),
             table_spawners: Vec::new(),
             external_reads: Vec::new(),
@@ -637,7 +637,7 @@ fn evolve(normalized_age: f32) -> f32 { return amount() * normalized_age; }
         },
         "amount",
     );
-    let fixed = update_kernel_of(vec![instance(1, &over_life)]);
+    let fixed = update_kernel_of(vec![over_life.instance(1)]);
     assert!(
         (fixed.attribute_bindings.iter())
             .any(|(key, _)| *key == AttributeKey::Role(ElementRole::Age)),
@@ -650,11 +650,7 @@ fn evolve(normalized_age: f32) -> f32 { return amount() * normalized_age; }
     let source = SystemSource {
         dimension: Dimension::Two,
         shape: ParticleShape::Disk,
-        rules: vec![
-            instance(1, &spray),
-            instance(2, &over_life),
-            instance(3, &kill),
-        ],
+        rules: vec![spray.instance(1), over_life.instance(2), kill.instance(3)],
         populations: Vec::new(),
         table_spawners: Vec::new(),
         external_reads: Vec::new(),
@@ -695,7 +691,7 @@ fn the_update_traverses_the_grid_in_both_dimensions() {
         let source = SystemSource {
             dimension,
             shape: ParticleShape::Disk,
-            rules: vec![instance(1, &jostle)],
+            rules: vec![jostle.instance(1)],
             populations: vec![Population {
                 id: ui_node_path(0, 9),
                 seeded: vec![AttributeKey::Role(ElementRole::Position)],
@@ -754,18 +750,14 @@ fn a_neighbor_constraint_cuts_the_update_into_valid_kernels() {
             external_reads: Vec::new(),
         };
         let fixed = system(
-            vec![instance(1, &gravity), instance(2, &collide)],
+            vec![gravity.instance(1), collide.instance(2)],
             vec![Population {
                 id: ui_node_path(0, 9),
                 seeded: vec![position.clone()],
             }],
         );
         let pool = system(
-            vec![
-                instance(1, &gravity),
-                instance(2, &collide),
-                instance(3, &spray),
-            ],
+            vec![gravity.instance(1), collide.instance(2), spray.instance(3)],
             Vec::new(),
         );
         for source in [fixed, pool] {
@@ -818,7 +810,7 @@ fn a_rule_reads_and_writes_a_colour_in_the_space_it_declares() {
         )
     };
     let calls = |rule: &PlacedRule| -> (bool, bool) {
-        let kernel = update_kernel_of(vec![instance(1, rule)]);
+        let kernel = update_kernel_of(vec![rule.instance(1)]);
         let (module, _) =
             crate::parse_wgsl::parse_validated_wgsl(&kernel.wgsl, "the kernel").unwrap();
         let has = |name: &str| {
@@ -891,7 +883,7 @@ fn force(rng: ptr<function, u32>) -> Vector { return random_direction(rng); }
         },
         "amount",
     );
-    let kernel = update_kernel_of(vec![instance(1, &jitter)]);
+    let kernel = update_kernel_of(vec![jitter.instance(1)]);
     let seeds = kernel.wgsl.matches("= random_mix(").count();
     assert_eq!(seeds, 2, "{}", kernel.wgsl);
     assert_eq!(
@@ -976,24 +968,31 @@ fn a_filtered_stage_s_writes_count_only_for_the_particles_passing_it() {
     let gravity = rule(GRAVITY, "strength");
     let init_velocity = rule(INIT_VELOCITY, "speed");
     let kill = rule(KILL_OLD, "lifetime");
-    let filtered = |counter, rule, sources: Vec<UiNodePath>, condition: &str| RuleInstance {
-        filter: ParticleFilter {
-            sources,
-            condition: Some(condition.to_owned()),
-        },
-        ..instance(counter, rule)
-    };
+    fn filtered<'a>(
+        counter: u64,
+        rule: &'a PlacedRule,
+        sources: Vec<UiNodePath>,
+        condition: &str,
+    ) -> RuleInstance<'a> {
+        RuleInstance {
+            filter: ParticleFilter {
+                sources,
+                condition: Some(condition.to_owned()),
+            },
+            ..rule.instance(counter)
+        }
+    }
     let source = SystemSource {
         dimension: Dimension::Two,
         shape: ParticleShape::Disk,
         rules: vec![
             RuleInstance {
                 undriven: HashSet::from([ElementRole::Velocity]),
-                ..instance(1, &spray)
+                ..spray.instance(1)
             },
             RuleInstance {
                 undriven: HashSet::from([ElementRole::Velocity]),
-                ..instance(2, &spray)
+                ..spray.instance(2)
             },
             filtered(3, &gravity, vec![ui_node_path(0, 2)], "position.y > 0.0"),
             filtered(4, &init_velocity, Vec::new(), "age < 1.0"),
@@ -1030,7 +1029,7 @@ fn a_particle_s_source_is_written_whatever_the_other_sources() {
         let mut rules: Vec<RuleInstance> = (spawners.iter())
             .map(|counter| RuleInstance {
                 undriven: HashSet::from([ElementRole::Velocity]),
-                ..instance(*counter, &spray)
+                ..spray.instance(*counter)
             })
             .collect();
         rules.push(RuleInstance {
@@ -1038,7 +1037,7 @@ fn a_particle_s_source_is_written_whatever_the_other_sources() {
                 sources: vec![ui_node_path(0, 3)],
                 condition: None,
             },
-            ..instance(10, &gravity)
+            ..gravity.instance(10)
         });
         let source = SystemSource {
             dimension: Dimension::Two,
@@ -1087,7 +1086,7 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
     let source = SystemSource {
         dimension: Dimension::Two,
         shape: ParticleShape::Disk,
-        rules: vec![instance(1, &phased)],
+        rules: vec![phased.instance(1)],
         populations: Vec::new(),
         table_spawners: vec![TableSpawner {
             id: ui_node_path(0, 5),
@@ -1138,10 +1137,6 @@ fn rule_in(
     PlacedRule::new(source, dimension)
 }
 
-fn instance(counter: u64, rule: &PlacedRule) -> RuleInstance<'_> {
-    rule.instance(counter)
-}
-
 /// A stage's parameter playing `frame_delta` is passed the `dt` the system writes for each step it
 /// runs - a substep's when it substeps, as the integration reads it - and one playing
 /// `particle_shape` the system's shape, a literal.
@@ -1159,7 +1154,7 @@ fn evolve(age: f32, dt: f32, shape: u32) -> f32 { return age + dt * f32(shape) *
     let source = SystemSource {
         dimension: Dimension::Two,
         shape: ParticleShape::Box,
-        rules: vec![instance(1, &aging)],
+        rules: vec![aging.instance(1)],
         populations: vec![Population {
             id: ui_node_path(0, 99),
             seeded: Vec::new(),

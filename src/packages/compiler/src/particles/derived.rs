@@ -1,8 +1,8 @@
 //! The particle attributes computed from two others wherever they are read, never written by a
 //! rule, and the two parts `size` is computed from. See `299-Particle Size and Shape.md`.
 
-use super::vector_encoding;
 use super::{AttributeKey, Dimension, attribute_wgsl_type, role_default_wgsl, role_encoding};
+use slots::ValueTypeFamily;
 use slots::{ElementRole, Encoding, FloatWidth, SlotId};
 use utils::{Result, internal_error};
 
@@ -153,7 +153,7 @@ impl SizePart {
 fn vec_default_wgsl(dimension: Dimension, value: f32) -> Result<String> {
     Ok(format!(
         "{}({value:?})",
-        attribute_wgsl_type(vector_encoding(dimension))?
+        attribute_wgsl_type(ValueTypeFamily::Vector.shader_encoding(dimension))?
     ))
 }
 

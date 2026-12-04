@@ -240,6 +240,7 @@ impl OutputShape {
 
 /// An output playing no simulation role, as the json5 block declares it, in the shape of an input
 /// ([`DeclaredInput`]): what its WGSL function's signature cannot say.
+#[derive(Clone)]
 pub(super) struct DeclaredOutput {
     /// The name of the WGSL function computing it.
     pub(super) id: SlotId,

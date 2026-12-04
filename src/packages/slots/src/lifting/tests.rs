@@ -105,7 +105,7 @@ fn application(interface: &Interface, input: &str, wired: LeafType) -> Applicati
 }
 
 fn placed_output_of(interface: &Interface, wired: &[(&str, LeafType)]) -> Result<SlotType> {
-    let placement = interface.placement(|input| {
+    let placement = interface.placement(None, |input| {
         (wired.iter())
             .find(|(name, _)| *name == input.as_str())
             .map(|(_, leaf)| SlotType::Leaf(leaf.clone()))
@@ -203,7 +203,7 @@ fn lifted_parameters_of_different_value_types_are_refused() {
 }
 
 fn passed(interface: &Interface, wired: &[&str]) -> Option<PassedAsFunction> {
-    interface.passed_as_function("Sine", |input| {
+    interface.passed_as_function("Sine", Dimension::default(), |input| {
         wired
             .contains(&input.as_str())
             .then(|| SlotType::single(ValueType::Number))
@@ -280,7 +280,7 @@ fn a_brick_with_a_function_role_input_is_refused_where_a_function_is_read() {
 fn plugging_into_an_input_lifts_as_the_placement_does() {
     let noise = SlotType::Leaf(function_of(&[ValueType::Position2D], ValueType::Length));
     let radius = SlotPath::of_slot(id("radius"));
-    let plugged = disk().plug_into(&radius, "radius", PlugEnd::new(&noise), |_| None);
+    let plugged = disk().plug_into(&radius, "radius", PlugEnd::new(&noise), None, |_| None);
     let PlugInto::Allowed(offer) = plugged else {
         panic!("refused");
     };

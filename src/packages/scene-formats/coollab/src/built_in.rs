@@ -729,7 +729,7 @@ mod tests {
             // Each generic input bound to a Table of a column of its own.
             let bound = BoundSlots::of_types(
                 interface
-                    .bind(|input| {
+                    .bind(None, |input| {
                         let column = Member {
                             id: input.clone(),
                             slot_type: SlotType::column_of(ValueType::Number),
@@ -836,7 +836,7 @@ mod tests {
         };
         let bound = BoundSlots::of_types(
             interface
-                .bind(|_| table.pin_type().as_data_slot().cloned())
+                .bind(None, |_| table.pin_type().as_data_slot().cloned())
                 .unwrap(),
         );
         let (placed, _) = scene.place(id, &bound, UpdateRate::EveryFrame).unwrap();

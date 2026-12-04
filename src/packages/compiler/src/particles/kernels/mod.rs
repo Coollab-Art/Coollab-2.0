@@ -6,8 +6,8 @@
 use super::bindings::{Access, Bindings, declare_and_connect_array, declare_elements};
 use super::filter::{CONDITION, source_test};
 use super::generated::{
-    RandomSeed, RuleInputKind, parameter_stored_as, parameter_wgsl_type, random_mix_wgsl,
-    random_seed_wgsl, slot_bound_functions_wgsl,
+    RandomSeed, RuleInputKind, parameter_stored_as, parameter_wgsl_type, random_seed_wgsl,
+    rule_prelude_wgsl, slot_bound_functions_wgsl,
 };
 use super::grid::{
     GRID_BINDINGS, GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_HASH, GRID_RANGES,
@@ -26,7 +26,7 @@ use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::{CodeEnvironment, PartNames, WgslComposer, WrittenNames};
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
-use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, luminance_wgsl};
+use runtime::gpu::texel_conversion::encoding_conversion_wgsl;
 use runtime::operations::prelude::DtyCount;
 use slots::Compose;
 use slots::{Accepts, DeclaredEncoding, ElementRole, Encoding, InputSlot, SlotId, Whose};
@@ -483,7 +483,7 @@ fn compose_kernel(
         let part = composer.add_part(
             &format!("{}\n{slot_functions}", rule.rule.wgsl()),
             &[],
-            &CodeEnvironment::new(rule.rule.modules(), Some(source.dimension)),
+            &CodeEnvironment::new(rule.rule.modules().clone(), Some(source.dimension)),
         )?;
         parts.insert(rule.id.clone(), (index, part));
         let filters_a_called_stage =
@@ -610,8 +610,7 @@ fn kernel_interface(
         ),
         Purpose::Seed { .. } => (String::new(), "0.0"),
     };
-    wgsl += random_mix_wgsl();
-    wgsl += &luminance_wgsl();
+    wgsl += &rule_prelude_wgsl();
     // What converts an attribute between its storage and a rule's view of it (`converted_wgsl`).
     wgsl += &encoding_conversion_wgsl();
     let part = purpose.update_part();

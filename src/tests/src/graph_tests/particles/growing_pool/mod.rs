@@ -5,22 +5,18 @@
 //! on the way: past half full, it grows before the next step's births could miss a slot.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRule,
-    ParticleRuleInstance, ParticleSources,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::SlotId;
 use slots::prelude::*;
-use std::collections::HashSet;
 use std::num::NonZeroU32;
-use std::sync::Arc;
 
 pub fn test_from_eight_slots() -> Result<Box<dyn ErasedHirNode>> {
     spray(8)
@@ -38,9 +34,9 @@ fn spray(initial_capacity: u32) -> Result<Box<dyn ErasedHirNode>> {
             Dimension::Two,
             ParticleSources {
                 rules: vec![
-                    rule(1, include_str!("../rules/spray.clbbrick"))?,
-                    rule(2, include_str!("../rules/gravity.clbbrick"))?,
-                    rule(4, include_str!("../rules/kill_old.clbbrick"))?,
+                    rule_instance(1, include_str!("../rules/spray.clbbrick"))?,
+                    rule_instance(2, include_str!("../rules/gravity.clbbrick"))?,
+                    rule_instance(4, include_str!("../rules/kill_old.clbbrick"))?,
                 ],
                 ..ParticleSources::default()
             },
@@ -85,17 +81,4 @@ fn spray(initial_capacity: u32) -> Result<Box<dyn ErasedHirNode>> {
     };
     graph.set_output(sprites);
     Ok(Box::new(graph))
-}
-
-/// The rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
 }

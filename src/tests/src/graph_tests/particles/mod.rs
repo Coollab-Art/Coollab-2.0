@@ -6,6 +6,21 @@
 //! `spawn_from_table` and `wrapping` read the shipped ones (`res/Library`).
 
 use crate::graph_tests;
+use compiler::particles::{Dimension, ParticleRule, ParticleRuleInstance};
+use coollab_formats::{read_rule_source, shipped_modules};
+use runtime::{NodeId, UiNodePath};
+use std::sync::Arc;
+
+/// The rule file `text`, its imports resolved through the shipped modules, placed by the UiNode
+/// `counter` in a 2D system, driving every role and filtering nothing.
+pub(crate) fn rule_instance(counter: u64, text: &str) -> crate::Result<ParticleRuleInstance> {
+    let rule = ParticleRule::new(read_rule_source(text, &shipped_modules())?)?;
+    Ok(ParticleRuleInstance::new(
+        UiNodePath::of_ui_node(NodeId::new(0, counter)),
+        Arc::new(rule),
+        Dimension::Two,
+    )?)
+}
 
 /// A Table of type `table` with no row: each column an empty buffer of the encoding a particle
 /// system stores it in - a role's, else what a Table's column of its type holds - for the branch

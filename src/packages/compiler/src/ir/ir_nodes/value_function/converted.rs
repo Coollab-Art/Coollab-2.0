@@ -6,7 +6,7 @@
 
 use super::{HirValueFunction, ValueFunctionType, parameter_wgsl_type};
 use crate::uniform_field::shader_type_of;
-use crate::wgsl_composer::{CodeEnvironment, SharedModuleResolver};
+use crate::wgsl_composer::CodeEnvironment;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::gpu::texel_conversion::{
     TexelConversion, affine_wgsl, domain_fit_wgsl, wgsl_float_literal,
@@ -66,7 +66,7 @@ impl HirValueFunction {
             "main",
             to,
             vec![(SlotId::new(CONVERTED_INPUT)?, from, InputKind::Ordinary)],
-            CodeEnvironment::new(SharedModuleResolver::none(), None),
+            CodeEnvironment::none(),
         )
     }
 }

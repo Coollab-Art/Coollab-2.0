@@ -180,7 +180,7 @@ mod tests {
             };
             let (interface, _) = source.interface().unwrap();
             let produced = interface.outputs[0].contract.slot_type();
-            let bound_types = blur.bind(|_| Some(produced.clone())).unwrap();
+            let bound_types = blur.bind(None, |_| Some(produced.clone())).unwrap();
             let bound = blur.outputs[0].contract.bound_type(&bound_types).unwrap();
             *bound.as_leaf().unwrap().value_type()
         };

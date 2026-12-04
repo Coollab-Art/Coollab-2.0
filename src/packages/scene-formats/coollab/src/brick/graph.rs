@@ -10,11 +10,10 @@ use scene_format::InlinedOutput;
 use slots::{
     BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
     DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType, ElementRole,
-    InputKind, InputSlot, LeafOutput, OutputContent, OutputSlot, OutputSlotContract, PerDimension,
-    Produces, Role, SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose,
-    dimension_generic_input_slots,
+    InputKind, InputSlot, LeafOutput, OutputSlot, OutputSlotContract, Produces, Role,
+    SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose, declared_input_slots,
 };
-use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
+use utils::{Result, ResultExt, unsupported_error, user_error};
 
 impl Brick {
     /// Its functions in the dimension `bound` binds, labelled `scene_name`, each of its inputs a
@@ -67,7 +66,7 @@ impl Brick {
             declared.description = slot.description.clone();
             if let Some(default) = &slot.default {
                 let in_dimension = slot.contract.value_in_bound_dimension(default, bound)?;
-                declared.default = Some(in_dimension.into_owned());
+                declared.default = Some(in_dimension.unwrap_or_else(|| default.clone()));
                 declared.editing_spec = slot.editing_spec.clone();
             }
             declared_parameters.push((id, declared));
@@ -93,15 +92,13 @@ pub(super) fn reads_an_image(inputs: &[InputSlot]) -> bool {
     (inputs.iter()).any(|input| input.contract.slot_type().is_image())
 }
 
-/// The outputs of `parsed` a graph places, its inputs `declared`, each computed in either
-/// dimension for a Brick following the dimension, `follows_dimension`.
-pub(super) fn brick_outputs(
+/// The outputs of `parsed` a graph places, their slots and the WGSL types they are declared with,
+/// playing their simulation role if any: an output playing one only when it is a value function
+/// of what a graph knows ([`wired_as`]).
+pub(super) fn wired_outputs(
     parsed: &ParsedBrick,
-    declared: &[DeclaredInput],
     reads_an_image: bool,
-    follows_dimension: bool,
-    modules: &SharedModuleResolver,
-) -> Result<Vec<BrickOutput>> {
+) -> Result<Vec<(DeclaredOutput, OutputSlot)>> {
     if parsed.outputs.is_empty() {
         return Err(user_error!("the Brick declares no output").fix(
             r#"declare the one its code computes, in the json5 block: `outputs: [{id: "main", type: "Number"}]`"#,
@@ -116,7 +113,31 @@ pub(super) fn brick_outputs(
                 .fix("declare a single output"),
         );
     }
-    let reads = |dimension: Dimension| {
+    (parsed.outputs.iter())
+        .filter_map(|output| match output {
+            DeclaredOutputKind::Plain(declared) => Some((declared.clone(), None)),
+            DeclaredOutputKind::PlayingRole(output) => wired_as(output, reads_an_image)
+                .map(|declared| (declared, Some(output.output.role))),
+        })
+        .map(|(declared, simulation)| {
+            let slot = output_slot(&declared, simulation)
+                .with_context(|| format!("in the output `{}`", declared.id))
+                .context("in the json5 block")?;
+            Ok((declared, slot))
+        })
+        .collect()
+}
+
+/// What computes each of `outputs` of `parsed`, in each dimension where it `follows` the
+/// dimension, its inputs `declared`.
+pub(super) fn brick_outputs(
+    parsed: &ParsedBrick,
+    declared: &[DeclaredInput],
+    outputs: Vec<(DeclaredOutput, OutputSlot)>,
+    follows: bool,
+    modules: &SharedModuleResolver,
+) -> Result<Vec<BrickOutput>> {
+    let reads = ByDimension::try_build(follows, |dimension| {
         (declared.iter())
             .map(|input| {
                 let in_input = || format!("in input `{}`", input.id);
@@ -132,47 +153,17 @@ pub(super) fn brick_outputs(
                 Ok((input.id.clone(), ValueFunctionType { encoding, form }, kind))
             })
             .collect::<Result<Vec<_>>>()
-            .context("in the json5 block")
-    };
-    let reads = if follows_dimension {
-        ByDimension::Each(PerDimension {
-            two: reads(Dimension::Two)?,
-            three: reads(Dimension::Three).context("as a 3D placement reads them")?,
-        })
-    } else {
-        ByDimension::Same(reads(Dimension::default())?)
-    };
-    let mut outputs = Vec::new();
-    for output in &parsed.outputs {
-        let wired;
-        let (declared, simulation) = match output {
-            DeclaredOutputKind::Plain(declared) => (declared, None),
-            DeclaredOutputKind::PlayingRole(output) => {
-                let Some(declared) = wired_as(output, reads_an_image) else {
-                    continue;
-                };
-                wired = declared;
-                (&wired, Some(output.output.role))
-            }
-        };
-        let function = |dimension: Dimension| {
-            output_function(declared, reads.get(dimension), dimension, parsed, modules)
-        };
-        let functions = if follows_dimension {
-            ByDimension::Each(PerDimension {
-                two: function(Dimension::Two)?,
-                three: function(Dimension::Three).context("as a 3D placement computes it")?,
-            })
-        } else {
+    })
+    .context("in the json5 block")?;
+    (outputs.into_iter())
+        .map(|(declared, slot)| {
             // A Brick following no dimension computes as in 2D, wherever it is placed.
-            ByDimension::Same(function(Dimension::default())?)
-        };
-        outputs.push(BrickOutput {
-            slot: output_slot(declared, simulation)?,
-            functions,
-        });
-    }
-    Ok(outputs)
+            let functions = ByDimension::try_build(follows, |dimension| {
+                output_function(&declared, reads.get(dimension), dimension, parsed, modules)
+            })?;
+            Ok(BrickOutput { slot, functions })
+        })
+        .collect()
 }
 
 /// The function computing the output `declared` of `parsed` in `dimension`, reading `reads`.
@@ -202,37 +193,17 @@ fn output_slot(
     declared: &DeclaredOutput,
     simulation: Option<SimulationRole>,
 ) -> Result<OutputSlot> {
-    let in_output = || format!("in the output `{}`", declared.id);
-    (declared.declared_type.verify_dimension_naming())
-        .with_context(in_output)
-        .context("in the json5 block")?;
-    let leaf = |dimension: Dimension| -> Result<LeafOutput> {
-        let computed_type = (declared.computed_type(dimension))
-            .with_context(in_output)
-            .context("in the json5 block")?;
-        let contract = OutputSlotContract::new(
-            declared.id.clone(),
-            computed_type.leaf_type(),
-            Produces::Fixed(computed_type.encoding),
-        );
-        let OutputContent::Leaf(leaf) = contract.content else {
-            return Err(internal_error!("a new output contract of no leaf"));
-        };
+    let leaves = ByDimension::try_build(declared.declared_type.follows_dimension(), |dimension| {
+        let computed_type = declared.computed_type(dimension)?;
         Ok(LeafOutput {
             carrier: Carrier::Code,
-            ..leaf
+            ..LeafOutput::new(
+                computed_type.leaf_type(),
+                Produces::Fixed(computed_type.encoding),
+            )
         })
-    };
-    let content = if declared.declared_type.follows_dimension() {
-        OutputContent::FollowsDimension(Box::new(PerDimension::try_from_fn(leaf)?))
-    } else {
-        OutputContent::Leaf(leaf(Dimension::default())?)
-    };
-    let mut contract = OutputSlotContract {
-        id: declared.id.clone(),
-        role: None,
-        content,
-    };
+    })?;
+    let mut contract = OutputSlotContract::of_leaves(declared.id.clone(), leaves);
     if let Some(part) = declared.role {
         contract = contract.with_role(Role::Archetype(part.part()));
     }
@@ -287,13 +258,9 @@ fn vector_field_declaration(output: &RuleOutput) -> Option<(DeclaredType, Declar
     let [member] = &*members else {
         return None;
     };
-    let returned = member.role.value_type_in(Dimension::Two)?;
     let returned = DeclaredLeaf {
-        value_type: match returned.family() {
-            Some((family, _)) => DeclaredValueType::Family(family),
-            None => DeclaredValueType::Exact(returned),
-        },
-        ..DeclaredLeaf::single(returned)
+        value_type: member.role.declared_value_type()?,
+        ..DeclaredLeaf::single(member.role.value_type_in(Dimension::default())?)
     };
     let mut parameters = Vec::new();
     for parameter in &output.function.parameters {
@@ -324,10 +291,10 @@ fn vector_field_declaration(output: &RuleOutput) -> Option<(DeclaredType, Declar
 }
 
 /// The inputs `declared` as a graph reads them, following the dimension
-/// (`dimension_generic_input_slots`): each read by its code's calls, a function input's and a
+/// (`declared_input_slots`): each read by its code's calls, a function input's and a
 /// role input's default function the one it declares, else its type's.
 pub(super) fn graph_inputs(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
-    let slots = dimension_generic_input_slots(declared).context("in the json5 block")?;
+    let slots = declared_input_slots(declared).context("in the json5 block")?;
     (slots.into_iter())
         .map(|mut slot| {
             for leaf in slot.contract.leaves_mut() {

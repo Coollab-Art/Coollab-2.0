@@ -6,20 +6,17 @@
 //! since without it they would fall out of the image and keep coming.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRule,
-    ParticleRuleInstance, ParticleSources,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRuleInstance,
+    ParticleSources,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use std::collections::HashSet;
-use std::sync::Arc;
 
 /// The text of the shipped rule file at `path`, in `res/Library`, without its
 /// extension.
@@ -44,10 +41,10 @@ pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
 
 fn fountain() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
-    let spray = rule(1, shipped!("Spray"))?;
-    let gravity = rule(2, shipped!("Gravity"))?;
-    let drag = rule(3, shipped!("Drag"))?;
-    let lifetime = rule(5, shipped!("Init Lifetime"))?;
+    let spray = rule_instance(1, shipped!("Spray"))?;
+    let gravity = rule_instance(2, shipped!("Gravity"))?;
+    let drag = rule_instance(3, shipped!("Drag"))?;
+    let lifetime = rule_instance(5, shipped!("Init Lifetime"))?;
     let rules = vec![spray, gravity, drag, lifetime];
     let particles = {
         let mut system = HirParticleSystem::new(
@@ -86,19 +83,6 @@ fn fountain() -> Result<Box<dyn ErasedHirNode>> {
     Ok(Box::new(graph))
 }
 
-/// The shipped rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
-}
-
 /// Each value input of each rule of `system` fed its value in `values`, by its rule and its
 /// slot, else its default.
 fn feed_inputs(
@@ -108,7 +92,7 @@ fn feed_inputs(
     values: &[(u64, &str, Value)],
 ) -> Result<()> {
     for rule in rules {
-        let inputs = rule.rule.reflected_in(Dimension::Two)?.inputs();
+        let inputs = rule.reflected.inputs();
         for input in inputs.iter().filter(|input| !input.contract.compile_time) {
             let slot = &input.contract.id;
             let value = (values.iter())

@@ -7,19 +7,15 @@
 //! event fires then, and on no other frame.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use compiler::particles::{
-    Dimension, HirParticleSystem, MinRateFrom, ParticleRule, ParticleRuleInstance, ParticleSources,
-};
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
+use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
 use glam::DVec2;
 use runtime::operations::prelude::Comparison;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{ClockRole, InheritedRole, SlotId};
-use std::collections::HashSet;
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -53,13 +49,16 @@ pub(super) fn stopping_spray(
             .connect(graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex)))?;
         graph.add_node(after_frame_0)
     };
-    let mut spray = rule(1, include_str!("../rules/stubborn_spray.clbbrick"))?;
+    let mut spray = rule_instance(1, include_str!("../rules/stubborn_spray.clbbrick"))?;
     Arc::make_mut(&mut spray.rule).min_rate = min_rate;
     let mut rules = vec![spray];
     match death {
-        Death::KillRule => rules.push(rule(3, include_str!("../rules/kill_old.clbbrick"))?),
+        Death::KillRule => rules.push(rule_instance(
+            3,
+            include_str!("../rules/kill_old.clbbrick"),
+        )?),
         Death::OfAge => {}
-        Death::Never => rules.push(rule(
+        Death::Never => rules.push(rule_instance(
             3,
             include_str!("../../../../../apps/editor/res/Library/Particles/Never Die.clbbrick"),
         )?),
@@ -107,17 +106,4 @@ pub(super) fn stopping_spray(
     let finished = graph.add_node(system).output_pin_named("finished")?;
     graph.set_output(finished);
     Ok(Box::new(graph))
-}
-
-/// The rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
 }

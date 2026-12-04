@@ -290,18 +290,18 @@ impl Interface {
 
     /// It, the scene `scene_label`, as a function of its role inputs - their types to its one
     /// single value of code - where `wired` gives the type of what is wired into each of its
-    /// inputs. `None` for one with no role input, no such output, or a function wired into an
-    /// input taking one value, which makes its output a function already.
+    /// inputs and its placement binds `dimension` (`Self::bound_dimension`). `None` for one with
+    /// no role input, no such output, or a function wired into an input taking one value, which
+    /// makes its output a function already.
     pub fn passed_as_function(
         &self,
         scene_label: &str,
+        dimension: Dimension,
         wired: impl Fn(&SlotId) -> Option<SlotType>,
     ) -> Option<PassedAsFunction> {
         let [output] = self.outputs.as_slice() else {
             return None;
         };
-        // Two inputs wired values of two dimensions pass nothing: its placement refuses them.
-        let dimension = self.bound_dimension(&wired).ok()?.unwrap_or_default();
         let output = output.contract.leaf_in(dimension)?;
         if output.carrier != Carrier::Code || *output.slot_type.form() != Form::Value {
             return None;

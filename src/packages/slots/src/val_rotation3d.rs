@@ -14,14 +14,13 @@ impl Rotation3DValue {
     /// `quaternion`, normalized. A user error for one of no direction (zero, or not finite),
     /// which turns nothing into a rotation.
     pub fn new(quaternion: glam::DQuat) -> Result<Self> {
-        let length = quaternion.length();
-        if !length.is_finite() || length == 0.0 {
-            return Err(
+        let normalized = glam::DVec4::from(quaternion)
+            .try_normalize()
+            .ok_or_else(|| {
                 user_error!("the rotation {quaternion} is no quaternion of a direction")
-                    .fix("write a unit quaternion `[x, y, z, w]`: `[0, 0, 0, 1]` for no rotation"),
-            );
-        }
-        Ok(Self(glam::DVec4::from(quaternion / length)))
+                    .fix("write a unit quaternion `[x, y, z, w]`: `[0, 0, 0, 1]` for no rotation")
+            })?;
+        Ok(Self(normalized))
     }
 
     pub fn quaternion(&self) -> glam::DQuat {

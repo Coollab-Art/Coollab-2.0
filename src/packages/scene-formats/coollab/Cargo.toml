@@ -6,7 +6,7 @@ publish = false
 
 [features]
 # The built-in scenes the editor's tests place (`built_in::test_scenes`).
-test-support = []
+test-support = ["compiler/test-support"]
 
 [dependencies]
 # Internal
@@ -24,6 +24,7 @@ serde_json = {workspace = true}
 strum = {workspace = true}
 
 [dev-dependencies]
+compiler = {path = "../../compiler", features = ["test-support"]}
 shader-utils = {path = "../../shader-utils"}
 image-file = {path = "../image-file"}
 isf = {path = "../isf"}

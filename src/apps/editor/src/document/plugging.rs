@@ -6,9 +6,9 @@ use super::{Document, GraphSource, NodeId, input_id};
 use crate::wire_conversion::wire_badge;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::{
-    Carrier, Conversion, InputSlot, InputSlotContract, Interface, Offer, OutputSlotContract,
-    PassedAsFunction, PlugEnd, PlugInto, QuickFix, SlotId, SlotPath, SlotType, UnplugSourceInput,
-    refusal_error,
+    Carrier, Conversion, Dimension, InputSlot, InputSlotContract, Interface, Offer,
+    OutputSlotContract, PassedAsFunction, PlugEnd, PlugInto, QuickFix, SlotId, SlotPath, SlotType,
+    UnplugSourceInput, refusal_error,
 };
 use std::collections::BTreeSet;
 use utils::{Error, Result, user_error};
@@ -174,11 +174,13 @@ impl Document {
     }
 
     /// What wiring `from` into the input `input` of a UiNode of `interface`
-    /// not placed yet takes, nothing else wired into it.
+    /// not placed yet takes, nothing else wired into it, its placement binding its pins following
+    /// the dimension to `placed_in`, when given.
     pub fn plug_output_into_entry(
         &self,
         from: OutPin<NodeId>,
         interface: &Interface,
+        placed_in: Option<Dimension>,
         input: &InputSlot,
     ) -> WirePlug {
         let Some(from_end) =
@@ -189,7 +191,7 @@ impl Document {
         let path = SlotPath::of_slot(input.contract.id.clone());
         let label = input.label();
         match from_end.read_by(Some(&input.contract), &label) {
-            Ok((end, _)) => (interface.plug_into(&path, &label, end, |_| None)).into(),
+            Ok((end, _)) => (interface.plug_into(&path, &label, end, placed_in, |_| None)).into(),
             Err(refused) => refused,
         }
     }
@@ -287,7 +289,9 @@ impl GraphSource {
             // wire refuses it, as the compile's does.
             let refused = consumer.scene_input(to.input).and_then(|slot| {
                 to_interface
-                    .placement(|id| (*id == slot.contract.id).then(|| from.slot_type.clone()))
+                    .placement(consumer.placed_in_dimension(), |id| {
+                        (*id == slot.contract.id).then(|| from.slot_type.clone())
+                    })
                     .err()
             });
             let plug = match refused {
@@ -304,9 +308,13 @@ impl GraphSource {
             Ok(read) => read,
             Err(refused) => return (refused, false),
         };
-        let plug = to_interface.plug_into(&input.path, &input.label, end, |slot| {
-            self.wired_type(to.node, slot)
-        });
+        let plug = to_interface.plug_into(
+            &input.path,
+            &input.label,
+            end,
+            consumer.placed_in_dimension(),
+            |slot| self.wired_type(to.node, slot),
+        );
         (plug.into(), reads_function)
     }
 
@@ -349,9 +357,11 @@ impl GraphSource {
             .map(|(id, node)| {
                 let payload = &node.payload;
                 let passed = (payload.interface.as_deref()).and_then(|interface| {
-                    interface.passed_as_function(&payload.instance_label, |input| {
-                        self.wired_type(id, input)
-                    })
+                    interface.passed_as_function(
+                        &payload.instance_label,
+                        payload.bound_types().dimension(),
+                        |input| self.wired_type(id, input),
+                    )
                 });
                 (id, passed)
             })

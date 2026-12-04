@@ -3,8 +3,9 @@ use super::{
     OutputContent, OutputSlotContract, SameAsInput, Signature, ValueTypeOf,
 };
 use crate::{
-    Accepts, AlphaEncoding, AlphaRemoval, ColorProduces, ConvertedInto, Domain, Encoding,
-    InheritedRole, LeafType, OptionId, Produced, Produces, Role, Side, SlotId, SlotType, ValueType,
+    Accepts, AlphaEncoding, AlphaRemoval, ByDimension, ColorProduces, ConvertedInto, Domain,
+    Encoding, InheritedRole, LeafType, OptionId, Produced, Produces, Role, Side, SlotId, SlotType,
+    ValueType,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -41,13 +42,15 @@ impl Signature {
     fn verify_input(&self, input: &InputSlotContract) -> Result<()> {
         let slot_type = input.slot_type();
         match &input.content {
-            InputContent::Leaf(leaf) => self.verify_leaf_input(input, leaf)?,
-            InputContent::FollowsDimension(leaves) => {
-                for (dimension, leaf) in leaves.iter() {
-                    (self.verify_leaf_input(input, leaf))
-                        .with_context(|| format!("in {}", dimension.label()))?;
+            InputContent::Leaf(leaves) => match leaves.as_ref() {
+                ByDimension::Same(leaf) => self.verify_leaf_input(input, leaf)?,
+                ByDimension::Each(each) => {
+                    for (dimension, leaf) in each.iter() {
+                        (self.verify_leaf_input(input, leaf))
+                            .with_context(|| format!("in {}", dimension.label()))?;
+                    }
                 }
-            }
+            },
             InputContent::Bundle(bundle) => {
                 // A generic input's bound may be a Table of no column, which
                 // every Table is a subtype of.
@@ -98,22 +101,30 @@ impl Signature {
     fn verify_output(&self, output: &OutputSlotContract) -> Result<()> {
         let slot_type = output.slot_type();
         match &output.content {
-            OutputContent::Leaf(leaf) => self.verify_leaf_output(leaf)?,
-            OutputContent::FollowsDimension(leaves) => {
-                for (dimension, leaf) in leaves.iter() {
-                    (self.verify_leaf_output(leaf))
-                        .with_context(|| format!("in {}", dimension.label()))?;
+            OutputContent::Leaf(leaves) => match leaves.as_ref() {
+                ByDimension::Same(leaf) => self.verify_leaf_output(leaf)?,
+                ByDimension::Each(each) => {
+                    for (dimension, leaf) in each.iter() {
+                        (self.verify_leaf_output(leaf))
+                            .with_context(|| format!("in {}", dimension.label()))?;
+                    }
                 }
-            }
+            },
             OutputContent::Bundle(bundle) => {
                 verify_not_empty(bundle)?;
                 for member in bundle.members() {
+                    if member.follows_dimension() {
+                        return Err(user_error!(
+                            "the member `{}` names a ValueType without its dimension",
+                            member.id
+                        )
+                        .fix("name it with its dimension"));
+                    }
                     if matches!(
                         member.content,
                         OutputContent::SameAs(_)
                             | OutputContent::ColumnsAdded(_)
                             | OutputContent::ValueTypeOf(_)
-                            | OutputContent::FollowsDimension(_)
                     ) {
                         return Err(user_error!(
                             "the member `{}` is what an input received: only a whole output is",
@@ -515,6 +526,12 @@ fn verify_bundle_member(member: &InputSlotContract) -> Result<()> {
     if member.compile_time {
         return Err(user_error!("a Bundle member is compiled as its Bundle is")
             .fix("mark the Bundle as compile-time"));
+    }
+    if member.follows_dimension() {
+        return Err(
+            user_error!("a Bundle member names a ValueType without its dimension")
+                .fix("name it with its dimension"),
+        );
     }
     Ok(())
 }

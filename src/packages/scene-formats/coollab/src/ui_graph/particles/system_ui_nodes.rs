@@ -1,4 +1,4 @@
-use super::interface::{particle_table, rule_in_dimension};
+use super::interface::particle_table;
 use super::role::{ParticleRole, draws_particles};
 use super::{ParticleSceneParts, include_renderers_id};
 use crate::graph_scene::wired_type;
@@ -642,14 +642,19 @@ fn rule_instance(
         None => Err(user_error!("its rule is gone").fix("delete the node")),
     }
     .map_err(at_node(node))?;
-    let reflected = rule_in_dimension(&rule, node, parts.settings.dimension)?;
-    let undriven = undriven_roles(reflected.inputs(), node);
-    Ok(ParticleRuleInstance {
-        id,
-        undriven,
-        filter: ParticleFilter::default(),
-        rule,
-    })
+    let dimension = parts.settings.dimension;
+    let mut instance = (ParticleRuleInstance::new(id, rule, dimension))
+        .map_err(|error| {
+            error
+                .context(format!(
+                    "its rule does not compile in a {} particle scene",
+                    dimension.label()
+                ))
+                .fix("delete the node, or edit its rule to compile in it")
+        })
+        .map_err(at_node(node))?;
+    instance.undriven = undriven_roles(instance.reflected.inputs(), node);
+    Ok(instance)
 }
 
 /// The roles whose `drive_<role>` toggle, among `inputs`, `node` has off: a rule's or a pack's.

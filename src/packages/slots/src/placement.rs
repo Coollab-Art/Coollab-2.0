@@ -4,8 +4,8 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    Application, AppliedInput, BoundTypes, Carrier, Interface, Offer, Plug, PlugEnd, PlugTo,
-    QuickFix, RowSource, SlotId, SlotPath, SlotType, placed_output, plug, refusal_error,
+    Application, AppliedInput, BoundTypes, Carrier, Dimension, Interface, Offer, Plug, PlugEnd,
+    PlugTo, QuickFix, RowSource, SlotId, SlotPath, SlotType, placed_output, plug, refusal_error,
 };
 use std::collections::BTreeMap;
 use utils::{Error, Result, ResultExt, internal_error, user_error};
@@ -68,7 +68,8 @@ impl Placement {
 
 impl Interface {
     /// What wiring `from` into `input`, labelled `label`, takes: the type
-    /// `input` has once the scene is placed with the wire - its other inputs
+    /// `input` has once the scene is placed with the wire, in the dimension `placed_in` where the
+    /// scene placing it has one ([`Self::placement`]) - its other inputs
     /// as `wired` says, a generic one nothing is wired into at the type it
     /// declares - then [`plug`] between the two ends.
     pub fn plug_into(
@@ -76,10 +77,11 @@ impl Interface {
         input: &SlotPath,
         label: &str,
         from: PlugEnd<'_>,
+        placed_in: Option<Dimension>,
         wired: impl Fn(&SlotId) -> Option<SlotType>,
     ) -> PlugInto {
         let wired_whole = input.member.is_root();
-        let placement = self.placement(|slot| {
+        let placement = self.placement(placed_in, |slot| {
             if wired_whole && *slot == input.slot {
                 return Some(from.slot_type.clone());
             }
@@ -122,12 +124,17 @@ impl Interface {
     }
 
     /// Its placement where `wired` gives the type of what is wired whole
-    /// into each input. Errs as the user's on a wire into an input no wire
+    /// into each input, its dimension-following slots bound as `Self::bind` binds them,
+    /// `placed_in` the dimension of the scene placing it where it has one. Errs as the user's on a wire into an input no wire
     /// feeds ([`crate::InputSlotContract::takes_a_wire`]), a generic input it cannot
     /// bind (`Self::bind`), or an input reading rows of a Table with no
     /// column for it (`SlotType::row_source_for`).
-    pub fn placement(&self, wired: impl Fn(&SlotId) -> Option<SlotType>) -> Result<Placement> {
-        let mut bound_types = self.bind(&wired)?;
+    pub fn placement(
+        &self,
+        placed_in: Option<Dimension>,
+        wired: impl Fn(&SlotId) -> Option<SlotType>,
+    ) -> Result<Placement> {
+        let mut bound_types = self.bind(placed_in, &wired)?;
         let mut rows_read = BTreeMap::new();
         // The inputs whose code applies a function wired into it by type, with what is wired.
         let mut applied = Vec::new();
@@ -242,7 +249,7 @@ mod tests {
     /// What wiring a value of `from` into `adding`'s `x` takes.
     fn plugging_into_x(from: &SlotType) -> PlugInto {
         let x = SlotPath::of_slot(id("x"));
-        adding().plug_into(&x, "x", PlugEnd::of_output(from, None), |_| None)
+        adding().plug_into(&x, "x", PlugEnd::of_output(from, None), None, |_| None)
     }
 
     /// A number plugs into `x`, a Table of numbers is read a row at a time,
@@ -272,6 +279,7 @@ mod tests {
             &table,
             "table",
             PlugEnd::of_output(&table_of_x(), None),
+            None,
             |_| None,
         );
         assert!(matches!(plugged, PlugInto::Allowed(_)));
@@ -292,7 +300,7 @@ mod tests {
     fn a_table_into_an_input_taking_one_value_applies_it_per_row() {
         let interface = adding();
         let placement = interface
-            .placement(|input| match input.as_str() {
+            .placement(None, |input| match input.as_str() {
                 "x" => Some(table_of_x()),
                 _ => Some(SlotType::single(ValueType::Number)),
             })
@@ -308,7 +316,7 @@ mod tests {
     #[test]
     fn single_values_keep_each_output_single() {
         let placement = adding()
-            .placement(|_| Some(SlotType::single(ValueType::Number)))
+            .placement(None, |_| Some(SlotType::single(ValueType::Number)))
             .unwrap();
         assert!(!placement.is_per_row());
         assert_eq!(
@@ -328,7 +336,7 @@ mod tests {
             Produces::AtRuntime,
         ))];
         let placement = interface
-            .placement(|input| (input.as_str() == "x").then(table_of_x))
+            .placement(None, |input| (input.as_str() == "x").then(table_of_x))
             .unwrap();
         assert!(placement.is_per_row());
         assert_eq!(placement.output_types, [None]);
@@ -340,12 +348,12 @@ mod tests {
     fn a_wire_into_an_input_no_wire_feeds_is_refused() {
         let mut interface = adding();
         interface.inputs[0].contract = interface.inputs[0].contract.clone().value_only();
-        let wired = interface.placement(|input| match input.as_str() {
+        let wired = interface.placement(None, |input| match input.as_str() {
             "x" => Some(SlotType::single(ValueType::Number)),
             _ => None,
         });
         assert!(wired.is_err());
-        assert!(interface.placement(|_| None).is_ok());
+        assert!(interface.placement(None, |_| None).is_ok());
     }
 
     /// A compile-time input takes no wire either: its value is baked into
@@ -354,7 +362,7 @@ mod tests {
     fn a_wire_into_a_compile_time_input_is_refused() {
         let mut interface = adding();
         interface.inputs[0].contract.compile_time = true;
-        let wired = interface.placement(|input| match input.as_str() {
+        let wired = interface.placement(None, |input| match input.as_str() {
             "x" => Some(SlotType::single(ValueType::Number)),
             _ => None,
         });

@@ -9,7 +9,6 @@
 
 mod bindings;
 mod derived;
-mod dimension;
 mod drawn;
 mod filter;
 mod generated;
@@ -30,8 +29,6 @@ mod tests;
 use runtime::{NodeId, UiNodePath};
 
 pub use derived::{Derived, SizePart};
-pub use dimension::Dimension;
-use dimension::{rotation_encoding, vector_encoding, vector_wgsl_type};
 pub use filter::{ParticleFilter, is_filtered};
 pub use generated::RuleInputKind;
 pub use reflect::{
@@ -44,6 +41,7 @@ pub use roles::{
     role_code_encoding, role_default_wgsl, role_encoding,
 };
 pub use shape::{DtyParticleShape, ParticleShape};
+pub use slots::Dimension;
 pub use sprites::{DtySpriteShape, HirParticleSprites, SpriteShape};
 pub use system::{
     ColumnOverride, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
@@ -75,9 +73,8 @@ pub struct ParticleRuleSource {
     /// Its output functions and helpers. Whatever lines it starts on are the lines naga's errors
     /// name, so a format pads it to the lines of its file.
     pub wgsl: Arc<str>,
-    /// The inputs its author declares, in order, read in the dimension of the system placing it
-    /// ([`Self::inputs`]): they differ only in the ValueType of an input naming a ValueType family
-    /// (a `Position`, a `Direction`).
+    /// The inputs its author declares, in order ([`Self::inputs`]): one naming a ValueType family
+    /// (a `Position`, a `Direction`) follows the dimension of the system placing it.
     pub declared_inputs: Vec<DeclaredInput>,
     /// Its custom attributes.
     pub attributes: Vec<DeclaredAttribute>,
@@ -88,10 +85,10 @@ pub struct ParticleRuleSource {
 }
 
 impl ParticleRuleSource {
-    /// Its inputs, as `dimension` reads them: a single value, or an image of colours, which its
-    /// code samples (`sample_<id>`, `uv_in_<id>`).
-    pub fn inputs(&self, dimension: Dimension) -> Result<Vec<InputSlot>> {
-        let inputs = declared_input_slots(&self.declared_inputs, dimension)?;
+    /// Its inputs, in every dimension: a single value, or an image of colours, which its code
+    /// samples (`sample_<id>`, `uv_in_<id>`).
+    pub fn inputs(&self) -> Result<Vec<InputSlot>> {
+        let inputs = declared_input_slots(&self.declared_inputs)?;
         for input in &inputs {
             let slot_type = input.contract.slot_type();
             let is_read = match &slot_type {
@@ -416,22 +413,11 @@ impl PlacedRule {
 /// the compiler never reads: the shipped modules are tested where a format reads them.
 #[cfg(test)]
 pub(crate) fn test_modules() -> SharedModuleResolver {
-    SharedModuleResolver::new(TestModules)
-}
-
-#[cfg(test)]
-struct TestModules;
-
-#[cfg(test)]
-impl crate::ModuleResolver for TestModules {
-    fn resolve(
-        &self,
-        path: &crate::ModulePath,
-        dimension: Option<Dimension>,
-    ) -> Result<Option<crate::ResolvedModule<'_>>> {
-        let wgsl = match (path.to_string().as_str(), dimension) {
-            ("test::random", _) => {
-                r"fn random(rng: ptr<function, u32>) -> f32 {
+    SharedModuleResolver::new(crate::StaticModules(&[
+        (
+            "test::random",
+            None,
+            r"fn random(rng: ptr<function, u32>) -> f32 {
     *rng = *rng * 747796405u + 2891336453u;
     return f32(*rng >> 8u) * (1.0 / 16777216.0);
 }
@@ -439,26 +425,19 @@ fn random_direction(rng: ptr<function, u32>) -> Direction {
     return normalize(Direction(random(rng) + 0.5));
 }
 fn random_in_ball(rng: ptr<function, u32>) -> Vector { return Vector(random(rng) - 0.5); }
-"
-            }
-            ("test::dimension", Some(Dimension::Two)) => {
-                "fn largest_side(size: vec2<f32>) -> f32 { return max(size.x, size.y); }\n"
-            }
-            ("test::dimension", Some(Dimension::Three)) => {
-                "fn largest_side(size: vec3<f32>) -> f32 { return max(max(size.x, size.y), size.z); }\n"
-            }
-            ("test::dimension", None) => {
-                return Err(user_error!(
-                    "`test::dimension` imported by code of no dimension"
-                ));
-            }
-            _ => return Ok(None),
-        };
-        Ok(Some(crate::ResolvedModule {
-            wgsl: Arc::from(wgsl),
-            imports: Box::new(self),
-        }))
-    }
+",
+        ),
+        (
+            "test::dimension",
+            Some(Dimension::Two),
+            "fn largest_side(size: vec2<f32>) -> f32 { return max(size.x, size.y); }\n",
+        ),
+        (
+            "test::dimension",
+            Some(Dimension::Three),
+            "fn largest_side(size: vec3<f32>) -> f32 { return max(max(size.x, size.y), size.z); }\n",
+        ),
+    ]))
 }
 
 #[cfg(test)]

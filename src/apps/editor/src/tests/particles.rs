@@ -14,7 +14,9 @@ use crate::command::commands::{Placing, SceneToRun, debug_options, preview};
 use crate::command::commands::{canvas, history, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
-use crate::document::{NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id};
+use crate::document::{
+    NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
+};
 use crate::errors::StatusKey;
 use crate::placeable;
 use crate::placeable::PlaceAt;
@@ -35,7 +37,7 @@ use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
 use slots::Archetype;
 use slots::prelude::{FrequencyValue, Value};
-use slots::{EditingSpec, ElementRole, SlotId, SlotType, ValueType};
+use slots::{EditingSpec, ElementRole, SlotId, SlotPath, SlotType, ValueType};
 use slots::{LibraryEntryId, Package};
 use std::collections::BTreeSet;
 
@@ -1269,4 +1271,126 @@ fn a_pack_pasted_in_a_node_graph_runs_on_its_own() {
         .find_map(|(_, node)| node.payload.kind().as_placed_scene().cloned())
         .unwrap();
     assert_eq!(pasted.placed_as, PlacedAs::Scene);
+}
+
+/// Gives birth to particles moving by `offset`, a Displacement of the scene's dimension.
+const PUSH: &str = r#"
+```json5
+{
+    inputs: [{id: "offset", type: "Displacement", default: [0, 0, 3]}],
+    outputs: [
+        {role: "emit_count"},
+        {role: "spawn", type: {returns: {role: "velocity"}}},
+    ],
+}
+```
+
+```wgsl
+fn emit_count() -> u32 { return 1u; }
+fn spawn() -> Vector { return offset(); }
+```
+"#;
+
+/// A rule's input naming a ValueType without its dimension shows in its particle scene's: a 2D
+/// value set on it keeps the z it holds, which a 3D scene it is pasted into reads, and a 2D scene
+/// it is pasted back into leaves alone.
+#[test]
+fn a_rule_s_value_set_in_2d_keeps_its_z_in_3d() {
+    let mut editor = TestEditor::new();
+    let (entry, warnings) = rule_entry("push.clbbrick", PUSH);
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings,
+        }],
+        None,
+    );
+    let flat = add_particle_scene(&mut editor);
+    let push = editor.node(AddNode {
+        placing: entry_id("push.clbbrick").into(),
+        place_at: PlaceAt::Free {
+            scene: flat,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
+    });
+    editor.settle();
+    let shown = serde_json::from_str::<Value>(r#"{"Displacement2D": [1, 2]}"#).unwrap();
+    editor
+        .run_command(graph::SetPinValue {
+            node: push,
+            pin: SlotId::new("offset").unwrap(),
+            value: Some(shown),
+        })
+        .unwrap();
+    editor.settle();
+    let (read, held) = read_and_held_offset(&editor, push);
+    assert_eq!(read, [1.0, 2.0]);
+    assert_eq!(held.float_components().unwrap(), [1.0, 2.0, 3.0]);
+
+    editor
+        .run_command(scene::Add {
+            scene: NewScene::Particles {
+                dimension: Dimension::Three,
+            },
+        })
+        .unwrap();
+    let deep = editor.shown_scene();
+    let in_3d = paste_rule_holding(&mut editor, push, &held, deep);
+    assert_eq!(read_and_held_offset(&editor, in_3d).0, [1.0, 2.0, 3.0]);
+    // Its default renderer draws 2D particles only, which the 3D scene says.
+    while editor.take_error().is_some() {}
+    let back_in_2d = paste_rule_holding(&mut editor, push, &held, flat);
+    let (read, held) = read_and_held_offset(&editor, back_in_2d);
+    assert_eq!(read, [1.0, 2.0]);
+    assert_eq!(held.float_components().unwrap(), [1.0, 2.0, 3.0]);
+}
+
+/// What the compile reads of the input `offset` of `node`, and the value set on it.
+fn read_and_held_offset(editor: &TestEditor, node: NodeId) -> (Vec<f64>, Value) {
+    let payload = &editor.document().node(node).unwrap().payload;
+    let (read, misfit) =
+        (payload.unwired_value(&SlotPath::of_slot(SlotId::new("offset").unwrap()))).unwrap();
+    assert!(misfit.is_none(), "{misfit:?}");
+    let held = payload.pin_value(input_id("offset")).unwrap().clone();
+    (read.float_components().unwrap().to_vec(), held)
+}
+
+/// Pastes into `scene` a UiNode of the kind of `node`, `offset` set to `held`: the one pasted.
+fn paste_rule_holding(
+    editor: &mut TestEditor,
+    node: NodeId,
+    held: &Value,
+    scene: SceneId,
+) -> NodeId {
+    let kind = editor.document().node(node).unwrap().payload.kind().clone();
+    let nodes = PortableNodes {
+        nodes: vec![PortableNode {
+            id: "1:0".parse().unwrap(),
+            kind,
+            pos: Pos2::ZERO,
+            pin_values: [(input_id("offset"), held.clone())].into(),
+            split_pins: Default::default(),
+            enabled: true,
+            filter: Default::default(),
+        }],
+        ..PortableNodes::default()
+    };
+    let ids_in = |editor: &TestEditor| -> BTreeSet<NodeId> {
+        (editor.document().scene_graph(scene).unwrap().nodes())
+            .map(|(id, _)| id)
+            .collect()
+    };
+    let before = ids_in(editor);
+    editor
+        .run_command(graph::Paste {
+            scene,
+            at: Pos2::ZERO,
+            text: nodes.to_clipboard_text().unwrap(),
+        })
+        .unwrap();
+    editor.settle();
+    (ids_in(editor).into_iter())
+        .find(|id| !before.contains(id))
+        .unwrap()
 }

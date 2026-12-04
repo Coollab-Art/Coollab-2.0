@@ -7,20 +7,18 @@
 //! `weight` column is copied into each particle at its birth, unread by the sprites.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRule,
-    ParticleRuleInstance, ParticleSources, ParticleTableSpawner,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
+    ParticleTableSpawner,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{ElementRole, LeafType, Member, Role, SlotId, SlotType, Table, ValueType};
-use std::collections::HashSet;
 use std::sync::Arc;
 
 /// The text of the shipped rule file at `path`, in `res/Library`, without its
@@ -47,9 +45,9 @@ pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
 fn spawn_from_table() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let (rows, table) = rows(&mut graph)?;
-    let velocity = rule(1, shipped!("Init Velocity at Random"))?;
-    let gravity = rule(2, shipped!("Gravity"))?;
-    let lifetime = rule(3, shipped!("Init Lifetime"))?;
+    let velocity = rule_instance(1, shipped!("Init Velocity at Random"))?;
+    let gravity = rule_instance(2, shipped!("Gravity"))?;
+    let lifetime = rule_instance(3, shipped!("Init Lifetime"))?;
     let spawner = NodeId::new(0, 4);
     let particles = {
         let mut system = HirParticleSystem::new(
@@ -102,19 +100,6 @@ fn spawn_from_table() -> Result<Box<dyn ErasedHirNode>> {
     };
     graph.set_output(sprites);
     Ok(Box::new(graph))
-}
-
-/// The shipped rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
 }
 
 /// `CSV` parsed into a Table, and its type.

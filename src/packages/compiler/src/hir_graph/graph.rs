@@ -516,7 +516,7 @@ mod tests {
     use crate::image::flat_color_image;
     use crate::ir::{HirConstant, HirFlatColorImage};
     use crate::test_utils::{codegen_blocking, compile_blocking};
-    use crate::wgsl_composer::{CodeEnvironment, SharedModuleResolver};
+    use crate::wgsl_composer::CodeEnvironment;
     use runtime::operations::prelude::DtyNumber;
     use slots::Role;
     use slots::prelude::ColorValue;
@@ -565,7 +565,7 @@ mod tests {
                     form: Form::IMAGE,
                 },
                 vec![],
-                CodeEnvironment::new(SharedModuleResolver::none(), None),
+                CodeEnvironment::none(),
             )
             .unwrap()
         };

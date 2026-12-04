@@ -11,6 +11,7 @@
 //! cell is the same on every run, and so is every sum over neighbours. The choices measured, and
 //! the alternatives rejected: `298-Particle Neighbors.md`.
 
+use super::ParticleShape;
 use super::bindings::{Access, Bindings, declare_elements};
 use super::kernels::{
     ALIVE, BoundInput, Kernel, parameters_wgsl, role_binding, run_time_inputs, uniform_input,
@@ -21,13 +22,14 @@ use super::{
     AttributeKey, Derived, Dimension, GridPlan, NeighborReach, RuleInstance, SystemSource,
     attribute_wgsl_type, constant_count,
 };
-use super::{ParticleShape, vector_encoding, vector_wgsl_type};
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use crate::hir_graph::HirGraph;
 use crate::ir::*;
 use crate::pin::{IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
+use crate::uniform_field::wgsl_type_of;
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
+use slots::ValueTypeFamily;
 use slots::{ElementRole, Encoding, InputSlot, IntWidth};
 use utils::{OptionExt, Result};
 
@@ -118,7 +120,7 @@ fn {GRID_HASH}(cell: {cell}) -> u32 {{
 fn {GRID_CELL_AROUND}(cell: {cell}, around: u32) -> {cell} {{ return cell + {around}; }}
 ",
         unsigned = cell.replace("i32", "u32"),
-        vector = vector_wgsl_type(dimension)?,
+        vector = wgsl_type_of(&ValueTypeFamily::Vector.shader_encoding(dimension))?,
         mask = (1u32 << GRID_TABLE_BITS) - 1,
     ))
 }
@@ -534,7 +536,7 @@ fn extent_wgsl(source: &SystemSource) -> Result<String> {
     return select(0.0, extent, extent <= 3.0e38);
 }}
 ",
-        vector = vector_wgsl_type(source.dimension)?,
+        vector = wgsl_type_of(&ValueTypeFamily::Vector.shader_encoding(source.dimension))?,
     ))
 }
 
@@ -585,7 +587,7 @@ fn keys_wgsl(dimension: Dimension, alive: &Alive) -> Result<String> {
     bindings.array(
         Access::Read,
         &position_binding,
-        attribute_wgsl_type(vector_encoding(dimension))?,
+        attribute_wgsl_type(ValueTypeFamily::Vector.shader_encoding(dimension))?,
     );
     bindings.array(Access::ReadWrite, GRID_CELLS, "u32");
     bindings.array(Access::ReadWrite, GRID_SLOTS, "u32");

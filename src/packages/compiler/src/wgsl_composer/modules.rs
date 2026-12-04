@@ -84,7 +84,7 @@ pub fn module_file_read_by<T>(
 }
 
 /// Resolves no path: for a part that imports nothing.
-pub struct NoModules;
+struct NoModules;
 
 impl ModuleResolver for NoModules {
     fn resolve(&self, _: &ModulePath, _: Option<Dimension>) -> Result<Option<ResolvedModule<'_>>> {
@@ -96,26 +96,24 @@ impl ModuleResolver for NoModules {
 /// ValueType families (`family_aliases_wgsl`) and picks the file of a module written per dimension;
 /// `None` for code of no dimension.
 #[derive(Clone, Debug)]
-pub struct CodeEnvironment<M = SharedModuleResolver> {
-    pub modules: M,
+pub struct CodeEnvironment {
+    pub modules: SharedModuleResolver,
     pub dimension: Option<Dimension>,
 }
 
-impl<M> CodeEnvironment<M> {
-    pub fn new(modules: M, dimension: Option<Dimension>) -> Self {
+impl CodeEnvironment {
+    pub fn new(modules: SharedModuleResolver, dimension: Option<Dimension>) -> Self {
         Self { modules, dimension }
     }
-}
 
-impl CodeEnvironment<NoModules> {
     /// Code importing nothing, of no dimension.
     pub fn none() -> Self {
-        Self::new(NoModules, None)
+        Self::new(SharedModuleResolver::none(), None)
     }
 
     /// Code importing nothing, of `dimension`.
     pub fn of_dimension(dimension: Dimension) -> Self {
-        Self::new(NoModules, Some(dimension))
+        Self::new(SharedModuleResolver::none(), Some(dimension))
     }
 }
 
@@ -143,6 +141,31 @@ impl ModuleResolver for SharedModuleResolver {
         dimension: Option<Dimension>,
     ) -> Result<Option<ResolvedModule<'_>>> {
         self.0.resolve(path, dimension)
+    }
+}
+
+/// Modules by path, each file with the dimension it is written for - `None` for a module of one
+/// file - and its WGSL, resolved as a library resolves its own ([`module_file_read_by`]).
+#[cfg(any(test, feature = "test-support"))]
+pub struct StaticModules(pub &'static [(&'static str, Option<Dimension>, &'static str)]);
+
+#[cfg(any(test, feature = "test-support"))]
+impl ModuleResolver for StaticModules {
+    fn resolve(
+        &self,
+        path: &ModulePath,
+        dimension: Option<Dimension>,
+    ) -> Result<Option<ResolvedModule<'_>>> {
+        let path_text = path.to_string();
+        let files = (self.0.iter())
+            .filter(|(module, _, _)| *module == path_text)
+            .map(|(_, written_for, wgsl)| (*written_for, *wgsl));
+        Ok(
+            module_file_read_by(path, files, dimension)?.map(|wgsl| ResolvedModule {
+                wgsl: Arc::from(wgsl),
+                imports: Box::new(self),
+            }),
+        )
     }
 }
 

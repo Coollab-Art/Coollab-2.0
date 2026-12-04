@@ -44,8 +44,8 @@ use coollab_scenes::MainTab;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
 use schemars::JsonSchema;
-use slots::Interface;
 use slots::LibraryEntryId;
+use slots::{Dimension, Interface};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -266,6 +266,21 @@ impl Placing {
             Placing::Pack(scene) => ctx.document.pack_pins(*scene).cloned(),
             Placing::Intrinsic(id) => intrinsic_interface(id),
         }
+    }
+
+    /// The dimension a UiNode placed from it in the authored scene `into` binds its pins
+    /// following the dimension to (`EntryToPlace::placed_in_dimension`): a particle scene's, for a
+    /// rule. `None` as [`Self::interface`] is, and for whatever its wires bind.
+    fn placed_in_dimension(&self, ctx: &CommandContext, into: SceneId) -> Option<Dimension> {
+        let target = ctx.document.placement_target(into).ok()?;
+        let to_place = match self {
+            Placing::Scene(SceneToRun::Library(entry)) => {
+                ctx.library.find(entry)?.to_place().ok()?
+            }
+            Placing::Scene(SceneToRun::Scene(scene)) => ctx.document.entry_to_place(*scene).ok()?,
+            Placing::Pack(_) | Placing::Intrinsic(_) => return None,
+        };
+        to_place.placed_in_dimension(target).ok()?
     }
 
     /// Unavailable when it is gone.

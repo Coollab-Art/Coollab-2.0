@@ -195,7 +195,7 @@ pub(crate) fn wired_type(
             UiNodeKind::Scene(call) => {
                 let interface = scenes.interface(call.scene)?;
                 let placement = interface
-                    .placement(|input| wired_into(&outputs, upstream, input))
+                    .placement(None, |input| wired_into(&outputs, upstream, input))
                     .ok()?;
                 interface
                     .outputs

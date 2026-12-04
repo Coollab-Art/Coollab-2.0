@@ -240,7 +240,7 @@ impl<'a> SceneLowering<'a> {
             .filter(|wire| wire.to == index)
             .map(|wire| &wire.to_input.slot)
             .collect();
-        interface.placement(|id| {
+        interface.placement(None, |id| {
             let contract = &interface.input(id.as_str())?.contract;
             wired.contains(id).then(|| contract.slot_type())
         })?;
@@ -314,9 +314,10 @@ impl<'a> SceneLowering<'a> {
         let mut wired = self.wires_into(graph, index, Some(interface))?;
         // Decided on what the user wired alone: a role input's default is only for what reads its
         // value, which a wire passing the Brick as a function does not.
-        let passed_as_function = interface.passed_as_function(&ui_node.instance_label, |input| {
-            wired_slot_type(&wired, input)
-        });
+        let wired_type = |input: &SlotId| wired_slot_type(&wired, input);
+        let dimension = (interface.bound_dimension(None, wired_type)?).unwrap_or_default();
+        let passed_as_function =
+            interface.passed_as_function(&ui_node.instance_label, dimension, wired_type);
         // Placed first, each read as a wire into its input, so the placement types the input as
         // what its function computes (a lone Outline outlining a Disk: a shape).
         let defaults = self.wired_default_functions(
@@ -554,7 +555,7 @@ pub(super) fn placement_of(
         )),
         None => None,
     };
-    interface.placement(|input| match &implicit_type {
+    interface.placement(None, |input| match &implicit_type {
         Some((id, slot_type)) if *id == input => Some(slot_type.clone()),
         _ => wired_slot_type(wired, input),
     })

@@ -9,22 +9,17 @@
 //! as much, since a particle is updated in the step it is born.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use compiler::particles::{
-    Dimension, HirParticleSystem, MinRateFrom, ParticleRule, ParticleRuleInstance, ParticleSources,
-};
+use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
 use compiler::table::HirSortRows;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use glam::DVec2;
 use runtime::operations::prelude::{Comparison, DataType};
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Bundle, ClockRole, ElementRole, InheritedRole, SlotId, Table};
-use std::collections::HashSet;
 use std::num::NonZeroU32;
-use std::sync::Arc;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     burst()
@@ -52,7 +47,7 @@ fn burst() -> Result<Box<dyn ErasedHirNode>> {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                rules: vec![rule(1, include_str!("../rules/spray.clbbrick"))?],
+                rules: vec![rule_instance(1, include_str!("../rules/spray.clbbrick"))?],
                 ..ParticleSources::default()
             },
             MinRateFrom::Rules,
@@ -149,17 +144,4 @@ fn sorted_ids_and_ages(
 /// `table` with no row: a CSV of its header alone.
 fn empty(table: Table) -> Result<HirGraph> {
     super::no_rows(&table)
-}
-
-/// The rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
 }

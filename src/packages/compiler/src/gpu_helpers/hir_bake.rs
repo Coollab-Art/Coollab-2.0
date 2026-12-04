@@ -199,7 +199,7 @@ mod tests {
     use crate::hir_graph::HirGraph;
     use crate::rendered_output_type;
     use crate::test_utils::{compile_blocking, compile_root_blocking};
-    use crate::wgsl_composer::{CodeEnvironment, SharedModuleResolver};
+    use crate::wgsl_composer::CodeEnvironment;
     use slots::prelude::NumberValue;
     use slots::{AlphaEncoding, FloatWidth, Form, InputKind, SlotId, ValueType};
 
@@ -230,7 +230,7 @@ mod tests {
                 number(),
                 InputKind::Ordinary,
             )],
-            CodeEnvironment::new(SharedModuleResolver::none(), None),
+            CodeEnvironment::none(),
         )
         .unwrap()
     }
@@ -240,7 +240,7 @@ mod tests {
             SlotId::new("gradient").unwrap(),
             of_a_position(Encoding::Number(FloatWidth::F32)),
             InputKind::Ordinary,
-        )], CodeEnvironment::new(SharedModuleResolver::none(), None))
+        )], CodeEnvironment::none())
         .unwrap()
     }
 
@@ -329,7 +329,7 @@ mod tests {
                 "main",
                 of_a_position(Encoding::linear_float_color(AlphaEncoding::Straight)),
                 vec![],
-                CodeEnvironment::new(SharedModuleResolver::none(), None),
+                CodeEnvironment::none(),
             )
             .unwrap(),
         );
@@ -343,7 +343,7 @@ mod tests {
                     of_a_position(COLOR),
                     InputKind::Ordinary,
                 )],
-                CodeEnvironment::new(SharedModuleResolver::none(), None),
+                CodeEnvironment::none(),
             )
             .unwrap();
             darken
@@ -365,7 +365,7 @@ mod tests {
             "main",
             of_a_position(Encoding::SignedDistance(FloatWidth::F32)),
             vec![],
-            CodeEnvironment::new(SharedModuleResolver::none(), None),
+            CodeEnvironment::none(),
         )
         .unwrap()
     }
@@ -385,7 +385,7 @@ mod tests {
                     of_a_position(COLOR),
                     InputKind::Ordinary,
                 )],
-                CodeEnvironment::new(SharedModuleResolver::none(), None),
+                CodeEnvironment::none(),
             )
             .unwrap();
             darken.input_pin("color").unwrap().connect(disk).unwrap();
@@ -425,7 +425,7 @@ mod tests {
                     form: Form::Value,
                 },
                 vec![],
-                CodeEnvironment::new(SharedModuleResolver::none(), None),
+                CodeEnvironment::none(),
             )
             .unwrap(),
         );
@@ -447,7 +447,7 @@ mod tests {
                     form: Form::Value,
                 },
                 vec![],
-                CodeEnvironment::new(SharedModuleResolver::none(), None),
+                CodeEnvironment::none(),
             )
             .unwrap(),
         );
@@ -462,7 +462,7 @@ mod tests {
             "main",
             of_a_position(Encoding::Number(FloatWidth::F32)),
             vec![],
-            CodeEnvironment::new(SharedModuleResolver::none(), None),
+            CodeEnvironment::none(),
         )
         .unwrap()
     }
@@ -501,7 +501,7 @@ mod tests {
                     form: Form::Value,
                 },
                 vec![],
-                CodeEnvironment::new(SharedModuleResolver::none(), None),
+                CodeEnvironment::none(),
             )
             .unwrap(),
         );
@@ -553,7 +553,7 @@ mod tests {
                     form: Form::Value,
                 },
                 vec![],
-                CodeEnvironment::new(SharedModuleResolver::none(), None),
+                CodeEnvironment::none(),
             )
             .unwrap(),
         );

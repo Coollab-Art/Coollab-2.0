@@ -7,19 +7,16 @@
 //! population's 3D positions are no state yet.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRule,
-    ParticleRuleInstance, ParticleSources,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
-use std::collections::HashSet;
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -29,15 +26,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                rules: vec![ParticleRuleInstance {
-                    id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                    rule: Arc::new(ParticleRule::new(read_rule_source(
-                        CHECKS,
-                        &shipped_modules(),
-                    )?)?),
-                    undriven: HashSet::new(),
-                    filter: Default::default(),
-                }],
+                rules: vec![rule_instance(1, CHECKS)?],
                 populations: vec![ParticlePopulation {
                     id: UiNodePath::of_ui_node(NodeId::new(0, 3)),
                     table,

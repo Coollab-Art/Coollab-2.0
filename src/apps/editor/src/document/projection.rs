@@ -641,9 +641,11 @@ impl GraphSource {
             };
             let placement = match node.payload.interface.as_deref() {
                 Some(interface) => interface
-                    .placement(|slot| match self.source_of(id, slot) {
-                        Some(source) => self.output_type(source),
-                        None => node.payload.role_defaults.get(slot).cloned(),
+                    .placement(node.payload.placed_in_dimension(), |slot| {
+                        match self.source_of(id, slot) {
+                            Some(source) => self.output_type(source),
+                            None => node.payload.role_defaults.get(slot).cloned(),
+                        }
                     })
                     .unwrap_or_else(|_| interface.unbound_placement()),
                 None => Placement::default(),

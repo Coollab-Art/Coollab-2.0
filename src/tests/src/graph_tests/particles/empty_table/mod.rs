@@ -5,19 +5,17 @@
 //! is bound with was read as a row.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRule, ParticleRuleInstance, ParticleSources, ParticleTableSpawner,
+    ParticleRuleInstance, ParticleSources, ParticleTableSpawner,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, LeafType, Member, Role, SlotId, SlotType, Table, ValueType};
-use std::collections::HashSet;
 use std::sync::Arc;
 
 /// The text of the shipped rule file at `path`, in `res/Library`, without its
@@ -87,15 +85,7 @@ fn draw(mut graph: HirGraph, mut system: HirParticleSystem) -> Result<Box<dyn Er
 
 /// The shipped Init Lifetime, which a pool's particles need to die.
 fn lifetime() -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            shipped!("Init Lifetime"),
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
+    rule_instance(1, shipped!("Init Lifetime"))
 }
 
 /// A Table of positions and colours with no row, parsed from a CSV of its header alone, and its

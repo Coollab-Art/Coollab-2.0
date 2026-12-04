@@ -427,10 +427,10 @@ fn a_brick_following_the_dimension_is_bound_to_what_is_wired_into_it() {
     let point = SlotId::new("point").unwrap();
     let position_3d = SlotType::Leaf(slots::LeafType::single(ValueType::Position3D));
     let wired_3d = interface
-        .bind(|id| (*id == point).then(|| position_3d.clone()))
+        .bind(None, |id| (*id == point).then(|| position_3d.clone()))
         .unwrap();
     assert_eq!(wired_3d.dimension(), Dimension::Three);
-    let unwired = interface.bind(|_| None).unwrap();
+    let unwired = interface.bind(None, |_| None).unwrap();
     assert_eq!(unwired.dimension(), Dimension::Two);
 }
 
@@ -439,7 +439,10 @@ fn a_brick_following_the_dimension_is_bound_to_what_is_wired_into_it() {
 #[test]
 fn a_brick_following_the_dimension_composes_in_3d() {
     let brick = read(TRANSLATE).unwrap();
-    let in_3d = BoundTypes::default().with_dimension(Dimension::Three);
+    let in_3d = brick
+        .interface()
+        .bind(Some(Dimension::Three), |_| None)
+        .unwrap();
     let graph = brick
         .graph("translate", &in_3d, InlinedOutput::Computed)
         .unwrap();
@@ -739,7 +742,10 @@ fn rule_inputs(declared: &[DeclaredInput], dimension: Dimension) -> Result<Vec<I
         outputs: Vec::new(),
         modules: shipped_modules(),
     }
-    .inputs(dimension)
+    .inputs()?
+    .iter()
+    .map(|input| input.in_dimension(dimension))
+    .collect()
 }
 
 /// A unit variant of a reach is a string in json5; zero iterations are refused.

@@ -6,11 +6,11 @@ use crate::TableUse;
 use crate::built_in::default_particle_renderer;
 use crate::graph_scene::{inherited_roles, input_slots};
 use crate::ui_graph::place::is_wired;
-use crate::ui_graph::{UiGraph, UiNode, UiNodeIndex, at_node, node_at};
+use crate::ui_graph::{UiGraph, UiNodeIndex, at_node, node_at};
 use compiler::image::ADDED_LIGHT_ENCODING;
 use compiler::particles::{
-    AttributeKey, Conflict, Dimension, HirParticleSystem, MinRateFrom, ParticleRule, ReflectedRule,
-    compile_time_toggle, drive_toggle, drive_toggle_id,
+    AttributeKey, Conflict, HirParticleSystem, MinRateFrom, compile_time_toggle, drive_toggle,
+    drive_toggle_id,
 };
 use compiler::pin::InputPinGroup;
 use runtime::NodeId;
@@ -18,10 +18,9 @@ use runtime::operations::MAX_RATE_IN_HERTZ;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{
     Accepts, ArchetypePart, Bound, Domain, EditingSpec, ElementRole, Encoding, FloatWidth, Form,
-    InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputContent, OutputSlot,
-    Produces, Role, SlotId, SlotType, Table, ValueType,
+    InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, Produces, Role,
+    SlotId, SlotType, Table, ValueType,
 };
-use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
@@ -56,15 +55,11 @@ pub(crate) fn pack_pins(
 /// The roles the system of `system_nodes` drives: those its enabled rules drive, its packs'
 /// included, each left on by its `drive_<role>` toggle.
 pub(crate) fn driven_roles(system_nodes: &ParticleSystemUiNodes) -> Vec<ElementRole> {
-    let dimension = system_nodes.parts.settings.dimension;
     let drives = |role: ElementRole| {
         let toggle = drive_toggle_id(role);
         system_nodes.rules().any(|instance| {
-            // A rule not compiling in the system's dimension is no member of it, but an error.
             !instance.undriven.contains(&role)
-                && (instance.rule.reflected_in(dimension)).is_ok_and(|reflected| {
-                    (reflected.inputs().iter()).any(|input| input.contract.id == toggle)
-                })
+                && (instance.reflected.inputs().iter()).any(|input| input.contract.id == toggle)
         })
     };
     ElementRole::iter().filter(|role| drives(*role)).collect()
@@ -219,9 +214,8 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
             .then(|| images.swap_remove(0))
             .internal_context("no renderer placed among the placed ones")?;
         if several {
-            let OutputContent::Leaf(leaf) = &mut image.contract.content else {
-                return Err(internal_error!("a renderer's image is no leaf output"));
-            };
+            let leaf = (image.contract.leaf_mut())
+                .internal_context("a renderer's image is no leaf output")?;
             leaf.slot_type = LeafType::holding(&ADDED_LIGHT_ENCODING, Form::IMAGE);
             leaf.produces = Produces::Fixed(ADDED_LIGHT_ENCODING);
         }
@@ -262,11 +256,7 @@ fn rules_roles(system_nodes: &ParticleSystemUiNodes) -> Result<Vec<InheritedRole
         let (Some(instance), parts, index) = (member.rule(), member.parts, member.index) else {
             continue;
         };
-        let inputs = instance
-            .rule
-            .reflected_in(parts.settings.dimension)?
-            .inputs();
-        let unwired_image = inputs.iter().any(|input| {
+        let unwired_image = (instance.reflected.inputs().iter()).any(|input| {
             input.contract.slot_type().is_image()
                 && !is_wired(parts.ui_graph, index, &input.contract.id)
         });
@@ -275,25 +265,6 @@ fn rules_roles(system_nodes: &ParticleSystemUiNodes) -> Result<Vec<InheritedRole
         }
     }
     Ok(Vec::new())
-}
-
-/// `rule`, which `node` places, reflected in a particle scene of `dimension`: a user error naming
-/// the UiNode where it does not compile there.
-pub(super) fn rule_in_dimension<'a>(
-    rule: &'a ParticleRule,
-    node: &UiNode,
-    dimension: Dimension,
-) -> Result<&'a Arc<ReflectedRule>> {
-    (rule.reflected_in(dimension))
-        .map_err(|error| {
-            error
-                .context(format!(
-                    "its rule does not compile in a {} particle scene",
-                    dimension.label()
-                ))
-                .fix("delete the node, or edit its rule to compile in it")
-        })
-        .map_err(at_node(node))
 }
 
 /// The Table `wired` is, of what is wired into a population or a Table

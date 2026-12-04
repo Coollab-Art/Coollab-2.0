@@ -156,7 +156,7 @@ pub fn placed_output_type<D: DefaultFunctions>(
 ) -> Result<Option<SlotType>> {
     let its_defaults = role_default_types(defaults, id, &BTreeMap::new(), placing)?;
     let placement =
-        (defaults.interface_of(id)?).placement(|input| its_defaults.get(input).cloned())?;
+        (defaults.interface_of(id)?).placement(None, |input| its_defaults.get(input).cloned())?;
     Ok(placement.output_types.into_iter().next().flatten())
 }
 
@@ -185,7 +185,7 @@ pub fn fits_in_place_of_default<D: DefaultFunctions>(
     };
     let from = PlugEnd::of_output(&output_type, Some(&output.contract));
     let path = SlotPath::of_slot(input.contract.id.clone());
-    match holder.plug_into(&path, &input.label(), from, |_| None) {
+    match holder.plug_into(&path, &input.label(), from, None, |_| None) {
         PlugInto::Allowed(offer) => offer.converts_nothing(),
         PlugInto::RowsRead | PlugInto::Refused { .. } => false,
     }

@@ -9,18 +9,17 @@
 
 use crate::prelude::Value;
 use crate::{
-    Accepts, Dimension, InputContent, InputSlotContract, Interface, LeafType, MemberPath,
-    OutputContent, OutputSlotContract, Produces, SlotId, SlotType, ValueType, ValueTypeStep,
+    Accepts, Dimension, InputSlotContract, Interface, LeafType, MemberPath, OutputContent,
+    OutputSlotContract, Produces, SlotId, SlotType, ValueType, ValueTypeStep,
     columns_added_produces, same_as_produces,
 };
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error, user_error};
 
 /// The types a placement binds its scene's generic inputs to
 /// (`InputSlotContract::generic`), and the inputs whose code applies a function wired into them
 /// by type (`Application`): each the type of what is wired into it, and the dimension of a scene
-/// generic over it (`InputContent::FollowsDimension`). Empty for a scene with none of them. A
+/// generic over it (`InputSlotContract::follows_dimension`). Empty for a scene with none of them. A
 /// compiled scene is compiled once per set of bound types, an inlined one built for it.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct BoundTypes {
@@ -44,14 +43,6 @@ impl BoundTypes {
     /// `Dimension::default()` where nothing wired says otherwise.
     pub fn dimension(&self) -> Dimension {
         self.dimension.unwrap_or_default()
-    }
-
-    /// These bindings with their scene's dimension-following slots bound to `dimension`.
-    pub fn with_dimension(self, dimension: Dimension) -> Self {
-        Self {
-            dimension: Some(dimension),
-            ..self
-        }
     }
 
     /// It, `input` bound to `bound` too.
@@ -90,30 +81,37 @@ impl Interface {
         self.inputs.iter().any(|input| input.contract.generic)
     }
 
-    /// Whether one of its slots follows the dimension (`InputContent::FollowsDimension`).
+    /// Whether one of its slots follows the dimension (`InputSlotContract::follows_dimension`).
     pub fn follows_dimension(&self) -> bool {
         (self.inputs.iter()).any(|input| input.contract.follows_dimension())
             || (self.outputs.iter()).any(|output| output.contract.follows_dimension())
     }
 
-    /// `None` for an interface following no dimension; else the dimension of what is wired into
-    /// its dimension-following inputs, `Dimension::default()` when nothing is; errs when two
+    /// `None` for an interface following no dimension; else `placed_in`, the dimension of the
+    /// scene placing it where it has one (a particle scene's), or the dimension of what is wired
+    /// into its dimension-following inputs, `Dimension::default()` when nothing is; errs when two
     /// disagree.
     pub fn bound_dimension(
         &self,
+        placed_in: Option<Dimension>,
         wired: impl Fn(&SlotId) -> Option<SlotType>,
     ) -> Result<Option<Dimension>> {
         if !self.follows_dimension() {
             return Ok(None);
         }
+        if placed_in.is_some() {
+            return Ok(placed_in);
+        }
         let mut wired_dimension: Option<(Dimension, &SlotId)> = None;
         for input in &self.inputs {
             let contract = &input.contract;
+            if !contract.follows_dimension() {
+                continue;
+            }
             // Either dimension's type names the same parts by their family.
-            let InputContent::FollowsDimension(leaf) = &contract.content else {
+            let Some(leaf) = contract.leaf_in(Dimension::default()) else {
                 continue;
             };
-            let leaf = &leaf[Dimension::default()];
             let Some(dimension) = (wired(&contract.id).as_ref())
                 .and_then(SlotType::as_leaf)
                 .and_then(|wired| wired.dimension_bound_into(&leaf.slot_type))
@@ -142,9 +140,15 @@ impl Interface {
     /// Binds each generic input to the type `wired` gives for it, what is
     /// wired into it whole: a Bundle to that type, "any colour" to the
     /// colour ValueType of what is wired into it, a `Color` when nothing
-    /// is (`bound_colour`). Errs, as the user's, on a generic Bundle wired
-    /// nothing, or a type its declared one is no supertype of.
-    pub fn bind(&self, wired: impl Fn(&SlotId) -> Option<SlotType>) -> Result<BoundTypes> {
+    /// is (`bound_colour`); and its dimension-following slots as
+    /// [`Self::bound_dimension`] says, `placed_in` the dimension of the scene placing it where it
+    /// has one. Errs, as the user's, on a generic Bundle wired nothing, or a type its declared
+    /// one is no supertype of.
+    pub fn bind(
+        &self,
+        placed_in: Option<Dimension>,
+        wired: impl Fn(&SlotId) -> Option<SlotType>,
+    ) -> Result<BoundTypes> {
         let mut types = BTreeMap::new();
         for input in self.inputs.iter().map(|input| &input.contract) {
             if !input.generic {
@@ -174,7 +178,7 @@ impl Interface {
         }
         Ok(BoundTypes {
             types,
-            dimension: self.bound_dimension(wired)?,
+            dimension: self.bound_dimension(placed_in, wired)?,
         })
     }
 }
@@ -216,54 +220,58 @@ fn bound_colour(input: &SlotId, declared: &LeafType, wired: Option<SlotType>) ->
 
 impl InputSlotContract {
     /// Its type at a placement binding it `bound_types`: its declared one, unless it is generic,
-    /// or its type in the dimension bound for one following the dimension.
+    /// or its leaf's in the dimension bound.
     pub fn bound_type(&self, bound_types: &BoundTypes) -> Result<SlotType> {
-        if self.generic {
-            return bound_types.require(&self.id).cloned();
+        match self.bound_type_if_bound(bound_types) {
+            Some(bound) => Ok(bound),
+            None => bound_types.require(&self.id).cloned(),
         }
-        if let InputContent::FollowsDimension(leaves) = &self.content {
-            return Ok(SlotType::Leaf(
-                leaves[bound_types.dimension()].slot_type.clone(),
-            ));
-        }
-        Ok(self.slot_type())
     }
 
-    /// The type a value set on it is held in: its 3D form for one following the dimension
-    /// (`InputContent::FollowsDimension`), which a flip of dimension loses nothing of; its type
-    /// otherwise.
-    pub fn held_value_type(&self) -> SlotType {
-        match &self.content {
-            InputContent::FollowsDimension(_) | InputContent::Leaf(_) => (self.held_leaf())
-                .map_or_else(
-                    || self.slot_type(),
-                    |leaf| SlotType::Leaf(leaf.slot_type.clone()),
-                ),
-            InputContent::Bundle(_) => self.slot_type(),
+    /// [`Self::bound_type`]; `None` for a generic one `bound_types` does not bind yet.
+    pub fn bound_type_if_bound(&self, bound_types: &BoundTypes) -> Option<SlotType> {
+        if self.generic {
+            return bound_types.type_of(&self.id).cloned();
         }
+        Some(match self.leaf_in(bound_types.dimension()) {
+            Some(leaf) => SlotType::Leaf(leaf.slot_type.clone()),
+            None => self.slot_type(),
+        })
+    }
+
+    /// The type a value set on it is held in ([`Self::held_leaf`]'s): its 3D form for one
+    /// following the dimension, which a flip of dimension loses nothing of.
+    pub fn held_value_type(&self) -> SlotType {
+        (self.held_leaf()).map_or_else(
+            || self.slot_type(),
+            |leaf| SlotType::Leaf(leaf.slot_type.clone()),
+        )
     }
 
     /// `held`, a value set on it or its default ([`Self::held_value_type`]), as a placement
     /// binding it `bound_types` reads it: projected from its 3D form into the dimension bound for
-    /// one following the dimension (`Value::as_family_member`); itself otherwise.
-    pub fn value_in_bound_dimension<'a>(
+    /// one following the dimension (`Value::as_family_member`); `None` where it reads it as held.
+    pub fn value_in_bound_dimension(
         &self,
-        held: &'a Value,
+        held: &Value,
         bound_types: &BoundTypes,
-    ) -> Result<Cow<'a, Value>> {
-        let InputContent::FollowsDimension(leaves) = &self.content else {
-            return Ok(Cow::Borrowed(held));
+    ) -> Result<Option<Value>> {
+        let Some(leaf) = self.leaf_in(bound_types.dimension()) else {
+            return Ok(None);
         };
-        let bound = leaves[bound_types.dimension()].slot_type.value_type();
-        Ok(Cow::Owned(held.as_family_member(*bound)?))
+        let bound = *leaf.slot_type.value_type();
+        if held.value_type() == bound {
+            return Ok(None);
+        }
+        held.as_family_member(bound).map(Some)
     }
 
     /// The value it holds once `edited`, a value as a placement reads it
-    /// ([`Self::value_in_bound_dimension`]), replaces `held`: for one following the dimension,
-    /// `held` with what `edited` sets of it, so a flip of dimension loses nothing of it (its z in
-    /// 2D); `edited` otherwise.
+    /// ([`Self::value_in_bound_dimension`]), replaces `held`: `held` with what `edited` sets of
+    /// it, so a flip of dimension loses nothing of it (its z in 2D); `edited` where it is of the
+    /// type held.
     pub fn held_after_edit(&self, held: &Value, edited: Value) -> Result<Value> {
-        if !self.follows_dimension() {
+        if edited.value_type() == held.value_type() {
             return Ok(edited);
         }
         held.with_family_member_set(&edited)
@@ -279,16 +287,15 @@ impl InputSlotContract {
         &self,
         bound_types: &BoundTypes,
     ) -> Result<Vec<(MemberPath, Accepts)>> {
-        if let InputContent::FollowsDimension(leaves) = &self.content {
-            let accepts = leaves[bound_types.dimension()].accepts.clone();
-            return Ok(vec![(MemberPath::root(), accepts)]);
-        }
-        let declared_accepts = self.leaf_accepts();
+        let leaf = self.leaf_in(bound_types.dimension());
         if !self.generic {
-            return Ok(declared_accepts);
+            return Ok(match leaf {
+                Some(leaf) => vec![(MemberPath::root(), leaf.accepts.clone())],
+                None => self.leaf_accepts(),
+            });
         }
         let bound = self.bound_type(bound_types)?;
-        if let Some(leaf) = self.leaf() {
+        if let Some(leaf) = leaf {
             let (Accepts::Color(colors), Some(bound)) = (&leaf.accepts, bound.as_leaf()) else {
                 return Err(internal_error!(
                     "`{}`, any colour, accepts no colours part by part, or is bound to a {bound}",
@@ -308,8 +315,7 @@ impl InputSlotContract {
                     self.id
                 )
             })?;
-        Ok(declared_accepts
-            .into_iter()
+        Ok((self.leaf_accepts().into_iter())
             .zip(matched)
             .map(|((_, accepts), leaf)| (leaf.produced, accepts))
             .collect())
@@ -343,10 +349,10 @@ impl OutputSlotContract {
                     value_type_of.declared.wrappers(),
                 )?))
             }
-            OutputContent::FollowsDimension(leaves) => Ok(SlotType::Leaf(
-                leaves[bound_types.dimension()].slot_type.clone(),
+            OutputContent::Leaf(leaves) => Ok(SlotType::Leaf(
+                leaves.get(bound_types.dimension()).slot_type.clone(),
             )),
-            OutputContent::Leaf(_) | OutputContent::Bundle(_) => Ok(self.slot_type()),
+            OutputContent::Bundle(_) => Ok(self.slot_type()),
         }
     }
 
@@ -368,13 +374,11 @@ impl OutputSlotContract {
                 &columns_added.base.input,
                 &columns_added.columns_from.input,
             )),
-            OutputContent::FollowsDimension(leaves) => Ok(vec![(
+            OutputContent::Leaf(leaves) => Ok(vec![(
                 MemberPath::root(),
-                leaves[bound_types.dimension()].produces.clone(),
+                leaves.get(bound_types.dimension()).produces.clone(),
             )]),
-            OutputContent::Leaf(_) | OutputContent::Bundle(_) | OutputContent::ValueTypeOf(_) => {
-                Ok(self.leaf_produces())
-            }
+            OutputContent::Bundle(_) | OutputContent::ValueTypeOf(_) => Ok(self.leaf_produces()),
         }
     }
 }
@@ -459,7 +463,7 @@ mod tests {
     fn an_output_the_same_as_a_generic_input_is_its_bound_type() {
         let interface = sorts_positions();
         let wired = points_table("where");
-        let bound_types = interface.bind(|_| Some(wired.clone())).unwrap();
+        let bound_types = interface.bind(None, |_| Some(wired.clone())).unwrap();
         let output = &interface.outputs[0].contract;
         assert_eq!(output.bound_type(&bound_types).unwrap(), wired);
         let accepts = interface.inputs[0]
@@ -511,7 +515,7 @@ mod tests {
         let interface = adds_columns();
         interface.signature().verify().unwrap();
         let bound_types = interface
-            .bind(|input| {
+            .bind(None, |input| {
                 Some(match input.as_str() {
                     "table" => table_of(&[("x", ValueType::Number), ("word", ValueType::Text)]),
                     _ => table_of(&[("size", ValueType::Number), ("x", ValueType::Integer)]),
@@ -550,7 +554,7 @@ mod tests {
     #[test]
     fn a_generic_input_refuses_what_its_bound_refuses() {
         let interface = sorts_positions();
-        assert!(interface.bind(|_| None).is_err());
+        assert!(interface.bind(None, |_| None).is_err());
         let no_position = SlotType::bundle(
             crate::Table::new(
                 vec![crate::Member {
@@ -562,7 +566,7 @@ mod tests {
             )
             .unwrap(),
         );
-        assert!(interface.bind(|_| Some(no_position.clone())).is_err());
+        assert!(interface.bind(None, |_| Some(no_position.clone())).is_err());
     }
 
     /// What a blur reads: a `Color` in sRGB at any width, an overshoot
@@ -612,7 +616,7 @@ mod tests {
     fn a_generic_colour_input_binds_the_colour_kind_wired_into_it() {
         let interface = blurs();
         let bound_value_type = |wired: Option<SlotType>| {
-            let bound_types = interface.bind(|_| wired.clone()).unwrap();
+            let bound_types = interface.bind(None, |_| wired.clone()).unwrap();
             let output = interface.outputs[0].contract.bound_type(&bound_types);
             let bound = output.unwrap();
             assert!(bound.as_leaf().unwrap().is_image());
@@ -635,8 +639,10 @@ mod tests {
             bound_value_type(image(ValueType::SignedDistance)),
             ValueType::Color
         );
-        assert!((interface.bind(|_| Some(SlotType::single(ValueType::SignedDistance)))).is_err());
-        assert!(interface.bind(|_| image(ValueType::Text)).is_err());
+        assert!(
+            (interface.bind(None, |_| Some(SlotType::single(ValueType::SignedDistance)))).is_err()
+        );
+        assert!(interface.bind(None, |_| image(ValueType::Text)).is_err());
     }
 
     /// An output of an input's colour ValueType takes that ValueType, keeping its own
@@ -654,7 +660,9 @@ mod tests {
         let output = &interface.outputs[0].contract;
         for value_type in [ValueType::Color, ValueType::Radiance] {
             let bound_types = interface
-                .bind(|_| Some(SlotType::Leaf(LeafType::image(value_type).with_alpha())))
+                .bind(None, |_| {
+                    Some(SlotType::Leaf(LeafType::image(value_type).with_alpha()))
+                })
                 .unwrap();
             assert_eq!(
                 output.bound_type(&bound_types).unwrap(),
@@ -681,7 +689,7 @@ mod tests {
         let input = &interface.inputs[0].contract;
         let accepts_when_bound_to = |value_type| {
             let bound_types = interface
-                .bind(|_| Some(SlotType::Leaf(LeafType::image(value_type))))
+                .bind(None, |_| Some(SlotType::Leaf(LeafType::image(value_type))))
                 .unwrap();
             let [(path, accepts)] = &input.bound_leaf_accepts(&bound_types).unwrap()[..] else {
                 panic!("a leaf input has one leaf");
@@ -776,7 +784,7 @@ mod tests {
         )
         .unwrap();
         Interface {
-            inputs: crate::dimension_generic_input_slots(&declared).unwrap(),
+            inputs: crate::declared_input_slots(&declared).unwrap(),
             outputs: Vec::new(),
             functions: Vec::new(),
         }
@@ -787,7 +795,9 @@ mod tests {
         let interface = translates();
         let in_three = SlotType::single(ValueType::Position3D);
         let bound = interface
-            .bind(|input| (input.as_str() == "p").then(|| in_three.clone()))
+            .bind(None, |input| {
+                (input.as_str() == "p").then(|| in_three.clone())
+            })
             .unwrap();
         assert_eq!(bound.dimension(), Dimension::Three);
         let offset = &interface.inputs[1].contract;
@@ -795,7 +805,7 @@ mod tests {
             offset.bound_type(&bound).unwrap(),
             SlotType::single(ValueType::Displacement3D)
         );
-        let unwired = interface.bind(|_| None).unwrap();
+        let unwired = interface.bind(None, |_| None).unwrap();
         assert_eq!(unwired.dimension(), Dimension::default());
         assert_eq!(
             offset.bound_type(&unwired).unwrap(),
@@ -810,7 +820,7 @@ mod tests {
             "p" => Some(SlotType::single(ValueType::Position2D)),
             _ => Some(SlotType::single(ValueType::Vector3)),
         };
-        let error = interface.bind(wired).unwrap_err().to_string();
+        let error = interface.bind(None, wired).unwrap_err().to_string();
         assert!(error.contains("'p'") && error.contains("'offset'"));
     }
 }

@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
 };
-use crate::document::{Edit, NodeId, input_id, pin_takes};
+use crate::document::{Edit, NodeId, input_id};
 use runtime::operations::prelude::DataType;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -16,16 +16,19 @@ use utils::{OptionExt, Result};
 /// nothing, but on a rule's `drive_<role>` toggle, which does: turning one
 /// on turns the other rules' toggles of that attribute off, and says so. A
 /// value outside the pin's domain is brought into it (clamped, or wrapped
-/// round a cycle), and the answer says so. Consecutive values on the same
-/// pin merge into one undo entry, which `EndEntry` with the same key closes.
+/// round a cycle), and the answer says so. A value is of the type the pin
+/// shows - its UiNode's placement's: a pin following the dimension, which
+/// holds its value in 3D, keeps what a 2D value does not set (its z).
+/// Consecutive values on the same pin merge into one undo entry, which
+/// `EndEntry` with the same key closes.
 #[derive(Deserialize, JsonSchema)]
 pub struct SetPinValue {
     pub node: NodeId,
     /// The input's id, as its scene declares it: `own_value` for a Value
     /// UiNode's value or an Input UiNode's default.
     pub pin: SlotId,
-    /// `{"Number": 0.5}`, `{"Integer": 2}`, `{"Vector2": [0.1, 0.2]}`... `null`
-    /// puts the pin back to its default.
+    /// `{"Number": 0.5}`, `{"Integer": 2}`, `{"Vector2": [0.1, 0.2]}`..., of
+    /// the type the pin shows. `null` puts the pin back to its default.
     pub value: Option<Value>,
 }
 
@@ -41,16 +44,26 @@ impl SetPinValue {
 impl Command for SetPinValue {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let input = input_id(self.pin.as_str());
-        let pin = (ctx.document.node(self.node))
-            .and_then(|node| node.payload.scene_input(input))
-            .with_internal_context(|| {
-                format!(
-                    "node {} has no pin \"{}\", which availability checked",
-                    self.node, self.pin
-                )
-            })?;
+        let node = &(ctx.document.node(self.node))
+            .internal_context("setting a pin of a node availability found")?
+            .payload;
+        let pin = (node.scene_input(input)).with_internal_context(|| {
+            format!(
+                "node {} has no pin \"{}\", which availability checked",
+                self.node, self.pin
+            )
+        })?;
         let fitted = match &self.value {
             Some(value) => pin.fitted_if_outside(value)?,
+            None => None,
+        };
+        // Set in what the pin holds: its 3D form for one following the dimension.
+        let held = match fitted.clone().or_else(|| self.value.clone()) {
+            Some(shown) => {
+                let (held, _) = (node.pin_value_or_default(pin))
+                    .internal_context("setting a value on a pin only a wire feeds")?;
+                Some(pin.contract.held_after_edit(&held, shown)?)
+            }
             None => None,
         };
         let output = match &fitted {
@@ -65,7 +78,7 @@ impl Command for SetPinValue {
         ctx.apply(Edit::SetPinValue {
             id: self.node,
             input,
-            value: fitted.or(self.value),
+            value: held,
         })?;
         Ok(output.into())
     }
@@ -87,14 +100,18 @@ impl Command for SetPinValue {
                 pin.contract.slot_type()
             ));
         }
-        match &self.value {
-            Some(value) if !pin_takes(pin, value) => Availability::unavailable(format!(
-                "pin \"{}\" takes a {}, not a {}",
+        let Some(value) = &self.value else {
+            return Availability::Available;
+        };
+        let shown = node.payload.shown_type(pin);
+        if DataType::Slot(shown.clone()).holds(value) {
+            Availability::Available
+        } else {
+            Availability::unavailable(format!(
+                "pin \"{}\" takes a {shown}, not a {}",
                 self.pin,
-                pin.contract.slot_type(),
                 DataType::of_value(value)
-            )),
-            _ => Availability::Available,
+            ))
         }
     }
 

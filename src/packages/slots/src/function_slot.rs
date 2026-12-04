@@ -264,7 +264,7 @@ mod tests {
         let table =
             SlotType::bundle(Table::new(vec![column("size"), column("weight")], vec![]).unwrap());
         let filter = filter();
-        filter.bind(|_| Some(table.clone())).unwrap()
+        filter.bind(None, |_| Some(table.clone())).unwrap()
     }
 
     /// A Filter: any Table, its predicate on each row.

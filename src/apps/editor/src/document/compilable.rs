@@ -240,6 +240,8 @@ pub(super) fn refresh_derived_entries(
 /// through `modules` - removed for a scene that is no Brick playing simulation roles, a Brick
 /// whose blocks do not parse included, which its scene says why. Slow-ish, naga validating its
 /// WGSL once per dimension.
+// TODO(Tasks) Reflect on a task, not on the UI thread that applies the edit: a rule then needs a
+// pending state, which its UiNodes' pins and its particle scenes' compiles wait on.
 fn refresh_rule<Location>(
     derived: &mut DerivedEntries,
     id: RuleId,

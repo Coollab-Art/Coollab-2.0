@@ -7,21 +7,19 @@
 //! each particle draws the same random numbers on both runs.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRule, ParticleRuleInstance, ParticleSources,
+    ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use runtime::{NodeId, UiNodePath};
 use slots::SlotId;
 use slots::prelude::*;
-use std::collections::HashSet;
 use std::sync::Arc;
 
 /// The text of the shipped rule file at `path`, in `res/Library`, without its
@@ -48,9 +46,9 @@ pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
 fn particles_from_image() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let pixels = pixels(&mut graph)?;
-    let velocity = rule(1, shipped!("Init Velocity at Random"))?;
-    let gravity = rule(2, shipped!("Gravity"))?;
-    let size = rule(3, shipped!("Init Size"))?;
+    let velocity = rule_instance(1, shipped!("Init Velocity at Random"))?;
+    let gravity = rule_instance(2, shipped!("Gravity"))?;
+    let size = rule_instance(3, shipped!("Init Size"))?;
     let population = NodeId::new(0, 4);
     let particles = {
         let mut system = HirParticleSystem::new(
@@ -127,17 +125,4 @@ fn pixels(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
         .stride
         .connect(graph.add_node(HirConstant::new(IntegerValue(2))));
     Ok(graph.add_node(pixels))
-}
-
-/// The shipped rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
 }

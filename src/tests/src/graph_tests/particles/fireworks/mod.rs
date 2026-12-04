@@ -11,21 +11,18 @@
 //! from where the rockets keep dying.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRule,
-    ParticleRuleInstance, ParticleSources, ParticleTableSpawner,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRuleInstance,
+    ParticleSources, ParticleTableSpawner,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use std::collections::HashSet;
-use std::sync::Arc;
 
 /// The text of the shipped rule file at `path`, in `res/Library`, without its
 /// extension.
@@ -51,10 +48,10 @@ pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
 fn fireworks() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let (deaths, deaths_table) = rockets_deaths(&mut graph)?;
-    let velocity = rule(11, shipped!("Init Velocity at Random"))?;
-    let color = rule(12, shipped!("Init Color"))?;
-    let gravity = rule(13, shipped!("Gravity"))?;
-    let lifetime = rule(14, shipped!("Init Lifetime"))?;
+    let velocity = rule_instance(11, shipped!("Init Velocity at Random"))?;
+    let color = rule_instance(12, shipped!("Init Color"))?;
+    let gravity = rule_instance(13, shipped!("Gravity"))?;
+    let lifetime = rule_instance(14, shipped!("Init Lifetime"))?;
     let rules = vec![velocity, color, gravity, lifetime];
     let spawner = NodeId::new(0, 15);
     let sparks = {
@@ -106,9 +103,9 @@ fn fireworks() -> Result<Box<dyn ErasedHirNode>> {
 /// The rockets' deaths Table, and its type: a Spray throwing forty a second up from the bottom,
 /// Gravity pulling them, each dying after 0.7 seconds, stepped at 240 Hz.
 fn rockets_deaths(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, slots::Table)> {
-    let spray = rule(1, shipped!("Spray"))?;
-    let gravity = rule(2, shipped!("Gravity"))?;
-    let lifetime = rule(3, shipped!("Init Lifetime"))?;
+    let spray = rule_instance(1, shipped!("Spray"))?;
+    let gravity = rule_instance(2, shipped!("Gravity"))?;
+    let lifetime = rule_instance(3, shipped!("Init Lifetime"))?;
     let rules = vec![spray, gravity, lifetime];
     let mut system = HirParticleSystem::new(
         Dimension::Two,
@@ -148,19 +145,6 @@ fn rockets_deaths(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction
     Ok((deaths, deaths_table))
 }
 
-/// The shipped rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
-}
-
 /// Each value input of each rule of `system` fed its value in `values`, by its rule and its
 /// slot, else its default.
 fn feed_inputs(
@@ -170,7 +154,7 @@ fn feed_inputs(
     values: &[(u64, &str, Value)],
 ) -> Result<()> {
     for rule in rules {
-        let inputs = rule.rule.reflected_in(Dimension::Two)?.inputs();
+        let inputs = rule.reflected.inputs();
         for input in inputs.iter().filter(|input| !input.contract.compile_time) {
             let slot = &input.contract.id;
             let value = (values.iter())

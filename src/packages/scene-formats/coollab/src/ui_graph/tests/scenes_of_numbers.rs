@@ -1171,7 +1171,9 @@ mod graph_scenes {
     fn output_value_type(scenes: &Scenes, id: SceneId, wired: ValueType) -> ValueType {
         let interface = scenes.interface(id).unwrap();
         let bound_types = interface
-            .bind(|_| Some(SlotType::Leaf(slots::LeafType::image(wired))))
+            .bind(None, |_| {
+                Some(SlotType::Leaf(slots::LeafType::image(wired)))
+            })
             .unwrap();
         let bound = interface.outputs[0]
             .contract
@@ -1259,7 +1261,9 @@ mod graph_scenes {
         let scenes = with_scene(image_scenes(), CHILD_ID, passing_through);
         let interface = scenes.interface(CHILD_ID).unwrap();
         let bound_types = interface
-            .bind(|_| Some(SlotType::Leaf(slots::LeafType::image(ValueType::Color))))
+            .bind(None, |_| {
+                Some(SlotType::Leaf(slots::LeafType::image(ValueType::Color)))
+            })
             .unwrap();
         let accepts = interface.inputs[0]
             .contract

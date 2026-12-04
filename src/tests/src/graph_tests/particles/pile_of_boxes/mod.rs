@@ -2,21 +2,19 @@
 //! stack in columns rather than roll into the gaps. The second run draws the same images.
 
 use crate::Result;
+use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRule, ParticleRuleInstance, ParticleShape, ParticleSources,
+    ParticleRuleInstance, ParticleShape, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_rule_source;
-use coollab_formats::shipped_modules;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
-use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::Arc;
 
@@ -45,9 +43,9 @@ fn pile() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let (points, table) = points(&mut graph)?;
     let rules = vec![
-        rule(1, shipped!("Gravity"))?,
-        rule(2, shipped!("Bounce in Bounds"))?,
-        rule(3, shipped!("Particle Collision"))?,
+        rule_instance(1, shipped!("Gravity"))?,
+        rule_instance(2, shipped!("Bounce in Bounds"))?,
+        rule_instance(3, shipped!("Particle Collision"))?,
     ];
     let particles = {
         let mut system = HirParticleSystem::new(
@@ -92,19 +90,6 @@ fn ui_node_path(counter: u64) -> UiNodePath {
     UiNodePath::of_ui_node(NodeId::new(0, counter))
 }
 
-/// The shipped rule file `text`, placed by the UiNode `counter`.
-fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
-    Ok(ParticleRuleInstance {
-        id: ui_node_path(counter),
-        rule: Arc::new(ParticleRule::new(read_rule_source(
-            text,
-            &shipped_modules(),
-        )?)?),
-        undriven: HashSet::new(),
-        filter: Default::default(),
-    })
-}
-
 /// Each value input of each rule of `system` fed its value in `values`, by its rule and its
 /// slot, else its default.
 fn feed_inputs(
@@ -114,7 +99,7 @@ fn feed_inputs(
     values: &[(u64, &str, Value)],
 ) -> Result<()> {
     for rule in rules {
-        let inputs = rule.rule.reflected_in(Dimension::Two)?.inputs();
+        let inputs = rule.reflected.inputs();
         for input in inputs.iter().filter(|input| !input.contract.compile_time) {
             let slot = &input.contract.id;
             let value = (values.iter())
