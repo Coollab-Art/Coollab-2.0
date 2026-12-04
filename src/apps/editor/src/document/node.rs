@@ -10,7 +10,8 @@ use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::ParticleRole;
 use coollab_formats::{
-    AuthoredSceneKind, RuleCall, inherited_input_name, places_a_function, rule_pins,
+    AuthoredSceneKind, RuleCall, inherited_input_name, places_a_function, role_default_types,
+    rule_pins,
 };
 pub use coollab_formats::{PlacedScene, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
@@ -75,6 +76,10 @@ pub struct UiNode {
     /// its pins showing the types they declare, while it does not place.
     /// Derived by the projection, from the wires shown.
     pub(super) placement: Placement,
+    /// The type of the function each of its scene's role inputs of a single value places while
+    /// nothing is wired into it (`coollab_formats::role_default_types`, which the compile places
+    /// it with): what its placement binds such an input to, unwired. Set with `interface`.
+    pub(super) role_defaults: BTreeMap<SlotId, SlotType>,
     /// What errors and profiles call it: its name and its id. Display only;
     /// what keys its unwired pins' values is its id. Set with `interface`.
     pub(super) instance_label: String,
@@ -84,9 +89,9 @@ pub struct UiNode {
     /// ([`Self::is_implicit_input`]); `Ordinary` in a graph scene. Set with
     /// `interface`.
     pub(super) particle_role: ParticleRole,
-    /// Whether a wire out of it passes its Brick as the function of its role inputs, which are
-    /// then the function's arguments ([`Self::is_argument`]). Derived by the projection, with
-    /// what each wire takes.
+    /// Whether every wire out of it passes its Brick as the function of its role inputs, which
+    /// are then the function's arguments ([`Self::is_argument`]): one reading its value reads
+    /// them as they are. Derived by the projection, with what each wire takes.
     pub(super) passed_as_function: bool,
 }
 
@@ -203,6 +208,7 @@ impl UiNode {
             filter,
             interface: None,
             placement: Placement::default(),
+            role_defaults: BTreeMap::new(),
             instance_label: String::new(),
             particle_role: ParticleRole::Ordinary,
             passed_as_function: false,
@@ -241,9 +247,30 @@ impl UiNode {
             (_, _, own) => own.and_then(Result::ok).map(Arc::new),
         };
         self.particle_role = role.without_scene();
+        self.refresh_role_defaults(entries);
         self.placement = match &self.interface {
             Some(interface) => interface.unbound_placement(),
             None => Placement::default(),
+        };
+    }
+
+    /// Reads again what its role inputs place while nothing is wired into them, as `entries`
+    /// now derives the scenes: the scene picked, else its default. One whose default is missing
+    /// or does not load places none: the compile says why.
+    pub(super) fn refresh_role_defaults(&mut self, entries: &DerivedEntries) {
+        self.role_defaults = match &self.kind {
+            UiNodeKind::Scene(call) if self.interface.is_some() => {
+                let no_wire = |_: &SlotId| false;
+                role_default_types(
+                    &entries.scenes,
+                    &call.scene,
+                    &call.picks,
+                    &no_wire,
+                    &mut Vec::new(),
+                )
+                .unwrap_or_default()
+            }
+            _ => BTreeMap::new(),
         };
     }
 
@@ -464,8 +491,8 @@ impl UiNode {
             .map_or(&NO_PICKS, |call| &call.picks)
     }
 
-    /// Whether its scene's input `slot` is an argument of the function a wire out of it passes
-    /// it as: one of its role inputs, which that function takes in place of its value or
+    /// Whether its scene's input `slot` is an argument of the function every wire out of it
+    /// passes it as: one of its role inputs, which that function takes in place of its value or
     /// default.
     pub fn is_argument(&self, slot: &InputSlot) -> bool {
         self.passed_as_function && slot.contract.plays_an_input_part()

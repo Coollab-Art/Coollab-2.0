@@ -6,8 +6,8 @@
 //! add one. See `120-Convert Redesign.md`.
 
 use crate::hir_graph::GraphBuilder;
-use crate::ir::{HirConstant, HirConvertImage, HirConvertTo};
-use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
+use crate::ir::{HirConstant, HirConvertImage, HirConvertTo, HirValueFunction, ValueFunctionType};
+use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::ImageEncodingValue;
 use slots::{Encoding, LeafType, RadianceToColor, ResolvedConversion};
@@ -62,6 +62,29 @@ macro_rules! define_convert_with {
     };
 }
 slots::for_each_value_variant!(define_convert_with);
+
+/// Inserts a ValueFunction converting the ValueFunction `producer` into one of `to`, of the same
+/// form, as `conversion` says - what [`convert_with`] does for data - composed into the shader of
+/// what reads it (`HirValueFunction::converting`): no op ever holds a ValueFunction's values.
+pub fn convert_function_with(
+    graph: &mut impl GraphBuilder,
+    producer: impl IntoOutputPin,
+    to: ValueFunctionType,
+    conversion: &ResolvedConversion,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let producer = producer.into_output_pin();
+    let PinType::ValueFunction(from) = producer.pin_type() else {
+        return Err(internal_error!(
+            "converting a {} as a ValueFunction",
+            producer.pin_type()
+        ));
+    };
+    let mut converting = HirValueFunction::converting(from, to, conversion)?;
+    converting
+        .input_pin(HirValueFunction::converted_input())?
+        .connect(producer)?;
+    Ok(graph.add_dyn_node(converting))
+}
 
 /// Inserts a `HirConvertImage` converting the image `producer` per pixel as
 /// `conversion` says - what [`convert_with`] does for a value - into an

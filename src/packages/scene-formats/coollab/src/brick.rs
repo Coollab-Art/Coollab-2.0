@@ -11,8 +11,9 @@
 //! (`returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`). Its id names the WGSL
 //! function computing it (`main` by convention, never reserved), whose signature is its type: one
 //! argument per parameter, named after it, returning the value - `fn main(p: vec2f) -> f32`, or
-//! `fn main() -> f32` for a single value. Every other function is the file's own helper. Its code
-//! reads an input by calling it by its id: `radius()`, `shape(p)`.
+//! `fn main() -> f32` for a single value (`315-Lifting and the Domain Rule.md`). Every other
+//! function is the file's own helper. Its code reads an input by calling it by its id:
+//! `radius()`, `shape(p)`.
 //!
 //! An input or the output may play an archetype's part (`role: "modifier.input"`). A function
 //! wired into an input reading one value is lifted, the Brick then computing over its parameters

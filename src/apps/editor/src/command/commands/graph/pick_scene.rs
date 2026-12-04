@@ -5,11 +5,11 @@ use crate::command::{
 };
 use crate::document::{Document, Edit, NodeId, UiNodeKind};
 use crate::placeable;
-use coollab_formats::fits_in_place_of_default;
+use coollab_formats::{DefaultFunctions, fits_in_place_of_default};
 use coollab_scenes::SceneLibrary;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::{FunctionSlot, InputSlot, Interface, SlotId};
+use slots::{FunctionSlot, InputSlot, Interface, LibraryEntryId, SlotId};
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Pick the scene a node calls for one of its function slots, or places into
@@ -75,7 +75,7 @@ impl Command for PickScene {
                 .with_context(does_not_fit)
                 .map(|_| ()),
             (None, Some(input), Some(holder)) => {
-                if fits_in_place_of_default(interface, holder, input) {
+                if fits_in_place_of(ctx.document, ctx.library, &self.scene, holder, input) {
                     Ok(())
                 } else {
                     Err(user_error!("{}", does_not_fit()))
@@ -122,7 +122,7 @@ pub fn scenes_fitting(
     let Some(node) = document.node(id) else {
         return Vec::new();
     };
-    sorted_by_fit(document, library, id, |interface| {
+    sorted_by_fit(document, library, id, |_, interface| {
         (slot.constraint)
             .fit(interface, node.payload.bound_types())
             .ok()
@@ -131,7 +131,7 @@ pub fn scenes_fitting(
 
 /// The scenes `input`, an input of the UiNode `id` placing a function while
 /// nothing is wired into it, may be given in place of its default, each by
-/// its name, by name: those that fit it ([`fits_in_place_of_default`]),
+/// its name, by name: those that fit it ([`fits_in_place_of`]),
 /// among the entries [`scenes_fitting`] lists.
 pub fn scenes_fitting_input(
     document: &Document,
@@ -142,18 +142,58 @@ pub fn scenes_fitting_input(
     let Some(holder) = document.node(id).and_then(|node| node.payload.interface()) else {
         return Vec::new();
     };
-    sorted_by_fit(document, library, id, |interface| {
-        fits_in_place_of_default(interface, holder, input).then_some(())
+    sorted_by_fit(document, library, id, |scene, _| {
+        fits_in_place_of(document, library, scene, holder, input).then_some(())
     })
 }
 
+/// Whether `scene` fits the input `input` of a scene of `holder` in place of its default
+/// ([`fits_in_place_of_default`]), its own role inputs placing their defaults as the compile
+/// places them: the project's copies for a scene of the project, the library's entries for an
+/// entry it holds no copy of yet.
+fn fits_in_place_of(
+    document: &Document,
+    library: &SceneLibrary,
+    scene: &SceneToRun,
+    holder: &Interface,
+    input: &InputSlot,
+) -> bool {
+    match scene {
+        SceneToRun::Scene(scene) => {
+            fits_in_place_of_default(&document.entries().scenes, scene, holder, input)
+        }
+        SceneToRun::Library(entry) => {
+            fits_in_place_of_default(&LibraryDefaults(library), entry, holder, input)
+        }
+    }
+}
+
+/// The library's entries, each role input placing the entry its interface names: what an entry
+/// the project holds no copy of places.
+struct LibraryDefaults<'a>(&'a SceneLibrary);
+
+impl DefaultFunctions for LibraryDefaults<'_> {
+    type Id = LibraryEntryId;
+
+    fn interface_of(&self, id: &LibraryEntryId) -> Result<&Interface> {
+        let entry =
+            (self.0.find(id)).ok_or_else(|| user_error!("the library holds no entry '{id}'"))?;
+        Ok(entry.interface())
+    }
+
+    fn default_of(&self, _: &LibraryEntryId, input: &InputSlot) -> Option<LibraryEntryId> {
+        input.default_function.clone()
+    }
+}
+
 /// The scenes a UiNode placed into the scene of the UiNode `id` may run, each by its name, for
-/// which `fit_of` gives a fit: those fitting closest first, then by name.
+/// which `fit_of`, given each with its interface, gives a fit: those fitting closest first, then
+/// by name.
 fn sorted_by_fit<Fit: Ord + Copy>(
     document: &Document,
     library: &SceneLibrary,
     id: NodeId,
-    fit_of: impl Fn(&Interface) -> Option<Fit>,
+    fit_of: impl Fn(&SceneToRun, &Interface) -> Option<Fit>,
 ) -> Vec<(String, SceneToRun)> {
     let Some(into) = document.scene_of(id) else {
         return Vec::new();
@@ -163,11 +203,11 @@ fn sorted_by_fit<Fit: Ord + Copy>(
         .into_iter()
         .filter(|entry| entry.placeable_here.is_ok())
         .filter_map(|entry| {
-            let fit = fit_of(entry.interface.as_deref()?)?;
-            match entry.placing {
-                Placing::Scene(scene) => Some((fit, entry.name.to_owned(), scene)),
-                Placing::Pack(_) | Placing::Intrinsic(_) => None,
-            }
+            let Placing::Scene(scene) = entry.placing else {
+                return None;
+            };
+            let fit = fit_of(&scene, entry.interface.as_deref()?)?;
+            Some((fit, entry.name.to_owned(), scene))
         })
         .collect();
     fitting.sort_by_key(|(fit, _, _)| *fit);

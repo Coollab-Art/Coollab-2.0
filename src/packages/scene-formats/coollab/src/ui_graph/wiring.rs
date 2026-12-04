@@ -4,12 +4,13 @@ use crate::as_function_output;
 use crate::ui_node_kind::image_working_encoding;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
+use compiler::ir::ValueFunctionType;
 use compiler::ir::{HirBundle, HirBundleMember};
 use compiler::pin::{
-    InputPinGroup, OutputPin, OutputPins, TypedAtConstruction, produced_slot_type,
+    InputPinGroup, OutputPin, OutputPins, PinType, TypedAtConstruction, produced_slot_type,
 };
 use compiler::{
-    convert_image_with, convert_with, plug_unwired_image_inputs_with,
+    convert_function_with, convert_image_with, convert_with, plug_unwired_image_inputs_with,
     plug_unwired_value_inputs_with_stored_reads,
 };
 use runtime::operations::prelude::{DataType, DtyColorImage};
@@ -17,8 +18,8 @@ use runtime::{NodeId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
-    Accepts, Application, Bundle, Conversion, ConvertedInto, Form, InputSlotContract, Interface,
-    LeafType, Member, OutputSlotContract, PassedAsFunction, Plug, PlugEnd, PlugTo,
+    Accepts, Application, Bundle, Carrier, Conversion, ConvertedInto, Form, InputSlotContract,
+    Interface, LeafType, Member, OutputSlotContract, PassedAsFunction, Plug, PlugEnd, PlugTo,
     ResolvedConversion, SlotId, SlotPath, SlotType, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -143,11 +144,8 @@ pub(super) fn connect_inputs(
         .map(|path| SlotPath::of_slot(path.slot.clone()))
         .collect();
     for input in slots_to_connect {
-        let Some(slot_type) = node
-            .input_pin(input.slot.as_str())
-            .ok()
-            .and_then(|pin| pin.pin_type().slot_type())
-        else {
+        let pin_type = (node.input_pin(input.slot.as_str()).ok()).map(|pin| pin.pin_type());
+        let Some(slot_type) = pin_type.as_ref().and_then(PinType::slot_type) else {
             if !wired.keys().any(|path| path.is_at_or_within(&input)) {
                 continue; // Only split: nothing to move.
             }
@@ -181,6 +179,10 @@ pub(super) fn connect_inputs(
                             .into_iter()
                             .find(|pin| pin.name() == input.slot.as_str())
                             .and_then(|pin| pin.root_accepts().cloned()),
+                        function: match &pin_type {
+                            Some(PinType::ValueFunction(function)) => Some(function),
+                            Some(PinType::Data(_)) | None => None,
+                        },
                     };
                     let (converted, warning) = converted_producer(graph, wire, &target, &input)?;
                     warnings.extend(warning);
@@ -255,13 +257,18 @@ pub(super) struct Target<'a> {
     pub(super) contract: Option<&'a InputSlotContract>,
     /// What it accepts, for an image: the encoding a conversion makes.
     pub(super) accepts: Option<Accepts>,
+    /// The function its code calls what is wired into it as, for an input of code: what a
+    /// ValueFunction wired into it is converted to.
+    pub(super) function: Option<&'a ValueFunctionType>,
 }
 
 /// `wire`'s producer as `target`, at `path`, reads it: through the
 /// conversion `slots::plug` offers, as the wire chose it, or each part's
 /// default where it chose nothing or what it chose is no longer offered,
 /// which is a warning. One the compiler inserts by itself - a subtype's -
-/// is left to `insert_conversions`, as everywhere. A user error, naming its
+/// is left to `insert_conversions`, as everywhere; a ValueFunction's is composed into the shader
+/// of what reads it (`convert_function_with`). An input of code is plugged as it declares, one
+/// value of it, whatever function its placement applies to it. A user error, naming its
 /// quick fixes, on a wire `plug` refuses.
 pub(super) fn converted_producer(
     graph: &mut HirGraph,
@@ -270,9 +277,17 @@ pub(super) fn converted_producer(
     path: &SlotPath,
 ) -> Result<(OutputPin<TypedAtConstruction>, Option<Error>)> {
     let unchanged = Ok((wire.producer.clone(), None));
-    let (Some(from_type), SlotType::Leaf(to_leaf)) =
+    let (Some(from_type), SlotType::Leaf(pin_leaf)) =
         (wire.producer.pin_type().slot_type(), target.slot_type)
     else {
+        return unchanged;
+    };
+    let declared_by_code = (target.contract)
+        .and_then(InputSlotContract::leaf)
+        .filter(|leaf| leaf.carrier == Carrier::Code)
+        .map(|leaf| SlotType::Leaf(leaf.slot_type.clone()));
+    let plugged_into = declared_by_code.as_ref().unwrap_or(target.slot_type);
+    let Some(to_leaf) = plugged_into.as_leaf() else {
         return unchanged;
     };
     // A column read row by row; or one plugged as it is, which is all
@@ -286,13 +301,13 @@ pub(super) fn converted_producer(
         passed_as_function: (wire.passed_as_function.as_ref()).map(|(passed, _)| passed),
         ..PlugEnd::of_output(&from_type, wire.from_contract.as_ref())
     };
-    let to = PlugTo::of_input(target.slot_type, target.contract);
+    let to = PlugTo::of_input(plugged_into, target.contract);
     let offer = match plug(from, to) {
         Plug::Allowed(offer) => offer,
         Plug::Refused(refusal) => {
             return Err(refusal_error(
                 &from_type,
-                target.slot_type,
+                plugged_into,
                 &path.to_string(),
                 &refusal,
             ));
@@ -316,15 +331,17 @@ pub(super) fn converted_producer(
         return Ok((wire.producer.clone(), warning));
     }
     let conversion = offer.resolved(choice)?;
-    let converted = if to_leaf.is_image() {
-        converted_image(graph, wire, conversion, to_leaf, target)?
-    } else {
-        convert_with(
+    let converted = match (wire.producer.pin_type(), target.function) {
+        (PinType::ValueFunction(_), Some(function)) => {
+            convert_function_with(graph, wire.producer.clone(), function.clone(), &conversion)?
+        }
+        _ if pin_leaf.is_image() => converted_image(graph, wire, conversion, pin_leaf, target)?,
+        _ => convert_with(
             graph,
             wire.producer.clone(),
             DataType::Slot(target.slot_type.clone()),
             conversion,
-        )?
+        )?,
     };
     Ok((converted, warning))
 }
@@ -411,6 +428,7 @@ fn compose(
                         slot_type: &member.slot_type,
                         contract: wiring.interface.input_contract_at(&member_path),
                         accepts: None,
+                        function: None,
                     };
                     let (converted, warning) =
                         converted_producer(graph, &wire, &target, &member_path)?;

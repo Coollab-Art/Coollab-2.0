@@ -2,8 +2,9 @@
 //! picks it in a dropdown, its default until another is picked; one of a Brick a wire passes as
 //! a function is that function's argument, the wire badged; a value wired into such an argument
 //! refuses the wire, with unplugging it as a quick fix. Placed on the test library's Bricks:
-//! Outline (its shape a Disk until another is picked), Square, Sine (a number of its `x`), Plot
-//! (reading a curve) and Half (a constant number).
+//! Outline (its shape a Disk until another is picked), Disk, Square, Sine (a number of its `x`),
+//! Plot (reading a curve) and Half (a constant number), and a Ring reading a shape, which the
+//! test needing it adds to the library.
 
 use super::library_copies::render;
 use super::{undo, wires};
@@ -11,15 +12,16 @@ use crate::command::CommandCompletion;
 use crate::command::commands::graph::{AddNode, Connect, Delete, PickScene, scenes_fitting_input};
 use crate::command::commands::history::Batch;
 use crate::command::commands::{SceneToRun, canvas};
-use crate::document::test_support::{entry_id, input};
+use crate::document::test_support::{brick_entry, entry_id, input};
 use crate::document::{NodeId, WirePlug, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
+use coollab_scenes::LibraryFileChange;
 use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{OutPin, Wire};
-use slots::SlotId;
+use slots::{SlotId, ValueType};
 use std::collections::BTreeSet;
 use utils::ErrorKind;
 
@@ -283,6 +285,77 @@ fn a_dropped_wire_refused_on_an_argument_unplugs_it_and_connects() {
 
     undo(&mut editor);
     assert_eq!(wires(&editor), wires_before);
+    drain_user_errors(&mut editor);
+}
+
+/// A ring of copies of a shape: reads a function of a position.
+const RING_BRICK: &str = r#"
+```json5
+{
+    inputs: [{id: "shape", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return shape(p - vec2f(0.5, 0.0));
+}
+```
+"#;
+
+/// A lone Outline outlines the Disk its shape places, lifted: a shape, a function of a position,
+/// as its pin shows and as compiling makes it - though it declares one distance. So it is
+/// offered where a shape is read: in a Ring's dropdown.
+#[test]
+fn a_brick_is_typed_and_offered_as_its_role_defaults_place_it() {
+    let mut editor = TestEditor::new();
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Upsert {
+            entry: Box::new(brick_entry("Bricks/Ring.clbbrick", RING_BRICK)),
+            warnings: Vec::new(),
+        }],
+        None,
+    );
+    let outline = add(&mut editor, "Outline", 0.0);
+    let payload = &editor.document().node(outline).unwrap().payload;
+    let output = payload.output_pin(output_id("main")).unwrap().slot_type;
+    let output = output.as_leaf().unwrap();
+    assert_eq!(*output.value_type(), ValueType::SignedDistance);
+    assert!(output.form().is_image(), "{output:?}");
+
+    let ring = add(&mut editor, "Ring", 300.0);
+    let listed = listed(&editor, ring, "shape");
+    assert!(listed.contains(&"Outline".to_owned()), "{listed:?}");
+}
+
+/// A Sine wired into Plot's curve and into a Disk's radius at once is passed as a function to
+/// the Plot only: the Disk still reads its value, of its `x`, which is no argument then.
+#[test]
+fn a_brick_also_read_as_a_value_has_no_argument() {
+    let mut editor = TestEditor::new();
+    let sine = add(&mut editor, "Sine", 0.0);
+    let plot = add(&mut editor, "Plot", 300.0);
+    let disk = add(&mut editor, "Disk", 300.0);
+    let passed = Wire {
+        from: main_of(sine),
+        to: input(plot, "curve"),
+    };
+    for to in [passed.to, input(disk, "radius")] {
+        editor
+            .run_command(Connect {
+                from: main_of(sine),
+                to,
+                quick_fix: None,
+            })
+            .unwrap();
+    }
+    editor.settle();
+    let projected = editor.document().projected_plug(passed).unwrap();
+    assert!(projected.plug.passes_a_function());
+    let payload = &editor.document().node(sine).unwrap().payload;
+    let x = payload.scene_input(crate::document::input_id("x")).unwrap();
+    assert!(!payload.is_argument(x));
     drain_user_errors(&mut editor);
 }
 

@@ -3,7 +3,8 @@
 //! point), or - into an input playing an archetype part - called at the value the input would
 //! hold when its parameter fits it (a Disk into a Rotate's point: the Disk read at the rotated
 //! point), lifting first when both fit. And a Brick passed as a function of its role inputs where
-//! a consumer reads a function of their types. See `307-ValueFunctions in the Compiler.md`.
+//! a consumer reads a function of their types. See `307-ValueFunctions in the Compiler.md` and
+//! `315-Lifting and the Domain Rule.md`.
 
 use crate::{
     Carrier, Form, InputSlot, InputSlotContract, Interface, LeafType, Parameter, Parameters, Plug,

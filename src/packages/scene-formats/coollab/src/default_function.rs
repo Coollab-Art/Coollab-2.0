@@ -4,10 +4,12 @@
 //! default names into the project, and the entry's copy stores the copy it resolves to, which
 //! its scene places (`scene_format::Scene::default_function`). See `309-Default Functions.md`.
 
+use scene_format::{SceneId, Scenes};
 use slots::{
     Carrier, EntryId, Form, InputSlot, Interface, LeafType, LibraryEntryId, PlugEnd, PlugInto,
-    SlotPath, ValueType,
+    SlotId, SlotPath, SlotType, ValueType,
 };
+use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
 
 /// The functions each type defaults to: the type of its parameter, the type it computes, and
@@ -75,22 +77,114 @@ pub fn places_a_function(slot: &InputSlot) -> bool {
     }
 }
 
-/// Whether a scene of `candidate` may be placed into the input `input` of a scene of `holder`
-/// while nothing is wired into it ([`places_a_function`]): its one output, computed by code,
+/// Whether `slot` is a role input of a single value placing a default function while nothing is
+/// wired into it: what its code then lifts, or reads by the domain rule.
+pub(crate) fn places_a_role_default(slot: &InputSlot) -> bool {
+    slot.default_function.is_some()
+        && slot.contract.plays_an_input_part()
+        && (slot.contract.leaf()).is_some_and(|leaf| *leaf.slot_type.form() == Form::Value)
+}
+
+/// Where the functions role inputs place while nothing is wired into them are found, and their
+/// interfaces: the project's scenes, which a compile places, or the library, for an entry the
+/// project holds no copy of yet.
+pub trait DefaultFunctions {
+    type Id: Clone + PartialEq;
+
+    /// The interface of the function `id`; an error where it is missing or does not load.
+    fn interface_of(&self, id: &Self::Id) -> Result<&Interface>;
+
+    /// The function the input `input` of `holder` places while nothing is wired into it nor
+    /// picked for it.
+    fn default_of(&self, holder: &Self::Id, input: &InputSlot) -> Option<Self::Id>;
+}
+
+impl DefaultFunctions for Scenes {
+    type Id = SceneId;
+
+    fn interface_of(&self, id: &SceneId) -> Result<&Interface> {
+        Ok(self.get(*id)?.interface()?)
+    }
+
+    fn default_of(&self, holder: &SceneId, input: &InputSlot) -> Option<SceneId> {
+        self.get(*holder).ok()?.default_function(&input.contract.id)
+    }
+}
+
+/// The type of the default function each role input of a single value of `holder` places, by
+/// input, where `is_wired` says nothing is wired into it: what its placement lifts, or reads by
+/// the domain rule - the function `picks` names for it, else its default, itself placed with its
+/// own defaults ([`placed_output_type`]). What the compile places a UiNode with, and what the
+/// editor shows its pins as. `placing` are the defaults being placed, the outermost first: one
+/// placing itself is left out, for the compile to refuse. An error on a default missing or not
+/// loading.
+pub fn role_default_types<D: DefaultFunctions>(
+    defaults: &D,
+    holder: &D::Id,
+    picks: &BTreeMap<SlotId, D::Id>,
+    is_wired: &dyn Fn(&SlotId) -> bool,
+    placing: &mut Vec<D::Id>,
+) -> Result<BTreeMap<SlotId, SlotType>> {
+    let Ok(interface) = defaults.interface_of(holder) else {
+        return Ok(BTreeMap::new());
+    };
+    let mut types = BTreeMap::new();
+    for slot in (interface.inputs.iter()).filter(|slot| places_a_role_default(slot)) {
+        let id = &slot.contract.id;
+        let Some(default) = (picks.get(id).cloned()).or_else(|| defaults.default_of(holder, slot))
+        else {
+            continue;
+        };
+        if is_wired(id) || placing.contains(&default) {
+            continue;
+        }
+        placing.push(default.clone());
+        let output = placed_output_type(defaults, &default, placing);
+        placing.pop();
+        if let Some(output) = output? {
+            types.insert(id.clone(), output);
+        }
+    }
+    Ok(types)
+}
+
+/// The type of the first output of the function `id` placed with nothing wired into it, each of
+/// its role inputs placing its default ([`role_default_types`]); `None` where its placement gives
+/// it none. `placing` as [`role_default_types`] takes it.
+pub fn placed_output_type<D: DefaultFunctions>(
+    defaults: &D,
+    id: &D::Id,
+    placing: &mut Vec<D::Id>,
+) -> Result<Option<SlotType>> {
+    let its_defaults = role_default_types(defaults, id, &BTreeMap::new(), &|_| false, placing)?;
+    let placement =
+        (defaults.interface_of(id)?).placement(|input| its_defaults.get(input).cloned())?;
+    Ok(placement.output_types.into_iter().next().flatten())
+}
+
+/// Whether the function `candidate` may be placed into the input `input` of a scene of `holder`
+/// while nothing is wired into it ([`places_a_function`]): its one output, computed by code and
+/// placed with its own defaults ([`placed_output_type`]: an Outline outlining a Disk is a shape),
 /// plugs into it as it is, lifted or by the domain rule, converting nothing - what an input
 /// places is wired straight in.
-pub fn fits_in_place_of_default(
-    candidate: &Interface,
+pub fn fits_in_place_of_default<D: DefaultFunctions>(
+    defaults: &D,
+    candidate: &D::Id,
     holder: &Interface,
     input: &InputSlot,
 ) -> bool {
-    let [output] = candidate.outputs.as_slice() else {
+    let Ok(interface) = defaults.interface_of(candidate) else {
+        return false;
+    };
+    let [output] = interface.outputs.as_slice() else {
         return false;
     };
     if (output.contract.leaf()).is_none_or(|leaf| leaf.carrier != Carrier::Code) {
         return false;
     }
-    let output_type = output.contract.slot_type();
+    let Ok(Some(output_type)) = placed_output_type(defaults, candidate, &mut Vec::new()) else {
+        return false;
+    };
     let from = PlugEnd::of_output(&output_type, Some(&output.contract));
     let path = SlotPath::of_slot(input.contract.id.clone());
     match holder.plug_into(&path, &input.label(), from, |_| None) {
@@ -112,6 +206,7 @@ fn coollab_entry(id: &str) -> Result<LibraryEntryId> {
 mod tests {
     use super::*;
     use slots::{Parameter, Parameters};
+    use utils::OptionExt;
 
     fn function_of(parameter: ValueType, computed: ValueType) -> LeafType {
         let parameters = Parameters::new(vec![Parameter {
@@ -219,17 +314,75 @@ mod tests {
         assert!(!places_a_function(input(&sine(), "x")));
     }
 
+    /// A ring of copies of a shape: reads a function of a position.
+    fn ring() -> Interface {
+        brick(
+            r#"{
+                inputs: [{id: "shape", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+                outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+            }"#,
+            "fn main(p: vec2f) -> f32 { return shape(p - vec2f(0.5, 0.0)); }",
+        )
+    }
+
+    /// Entries by their library id, each role input's default the one its interface names.
+    struct Entries(BTreeMap<String, Interface>);
+
+    impl DefaultFunctions for Entries {
+        type Id = String;
+
+        fn interface_of(&self, id: &String) -> Result<&Interface> {
+            self.0.get(id).internal_context("no such entry")
+        }
+
+        fn default_of(&self, _: &String, input: &InputSlot) -> Option<String> {
+            input.default_function.as_ref().map(ToString::to_string)
+        }
+    }
+
+    fn entries() -> Entries {
+        Entries(BTreeMap::from([
+            ("coollab::Disk".to_owned(), disk()),
+            ("checkerboard".to_owned(), checkerboard()),
+            ("outline".to_owned(), outline()),
+            ("rotate".to_owned(), rotate()),
+            ("sine".to_owned(), sine()),
+        ]))
+    }
+
+    fn fits(entries: &Entries, candidate: &str, holder: &Interface, input: &InputSlot) -> bool {
+        fits_in_place_of_default(entries, &candidate.to_owned(), holder, input)
+    }
+
     /// A shape fits a shape's place lifted, an image a point's by the domain rule; a number does
     /// not fit a shape's place, which it would plug into only converted.
     #[test]
     fn a_function_fits_a_role_input_lifted_or_by_the_domain_rule() {
-        let (outline, rotate) = (outline(), rotate());
+        let (entries, outline, rotate) = (entries(), outline(), rotate());
         let shape = input(&outline, "shape");
-        assert!(fits_in_place_of_default(&disk(), &outline, shape));
-        assert!(!fits_in_place_of_default(&checkerboard(), &outline, shape));
-        assert!(!fits_in_place_of_default(&sine(), &outline, shape));
+        assert!(fits(&entries, "coollab::Disk", &outline, shape));
+        assert!(!fits(&entries, "checkerboard", &outline, shape));
+        assert!(!fits(&entries, "sine", &outline, shape));
         let point = input(&rotate, "point");
-        assert!(fits_in_place_of_default(&checkerboard(), &rotate, point));
-        assert!(fits_in_place_of_default(&disk(), &rotate, point));
+        assert!(fits(&entries, "checkerboard", &rotate, point));
+        assert!(fits(&entries, "coollab::Disk", &rotate, point));
+    }
+
+    /// An Outline placed alone outlines its default Disk, lifted: a shape, a function of a
+    /// position, which fits where one is read - though it declares a single distance. Without
+    /// its default, it fits nowhere.
+    #[test]
+    fn a_candidate_is_judged_with_its_own_role_defaults_placed() {
+        let (mut entries, ring) = (entries(), ring());
+        let shape = input(&ring, "shape");
+        let placed = placed_output_type(&entries, &"outline".to_owned(), &mut Vec::new())
+            .unwrap()
+            .unwrap();
+        let placed = placed.as_leaf().unwrap();
+        assert_eq!(*placed.value_type(), ValueType::SignedDistance);
+        assert!(placed.form().is_image(), "{placed:?}");
+        assert!(fits(&entries, "outline", &ring, shape));
+        entries.0.remove("coollab::Disk");
+        assert!(!fits(&entries, "outline", &ring, shape));
     }
 }

@@ -283,7 +283,7 @@ fn add_part(
 /// the domain rule, or it is passed as a function of its role inputs - wrapped by an entry taking
 /// the parameters it computes over. The entry keeps them in private variables of this instance,
 /// which each input reads at the point its own node is evaluated at wherever its code calls it -
-/// inside a helper, a loop - without rewriting that code.
+/// inside a helper, a loop - without rewriting that code (`315-Lifting and the Domain Rule.md`).
 fn add_instance(
     composer: &mut WgslComposer,
     function: &HirValueFunction,

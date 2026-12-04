@@ -286,8 +286,8 @@ impl GraphSource {
     }
 
     /// What each wire shown takes, again: after the placements settle, and
-    /// whenever a conversion chosen on one changes. Then which UiNodes a
-    /// wire passes as a function, their role inputs its arguments.
+    /// whenever a conversion chosen on one changes. Then which UiNodes every
+    /// wire out of passes as a function, their role inputs its arguments.
     pub(super) fn project_plugs(&mut self) {
         self.plugs = self
             .graph
@@ -309,9 +309,16 @@ impl GraphSource {
                 )
             })
             .collect();
-        let passed: BTreeSet<NodeId> = (self.plugs.values())
-            .filter(|projected| projected.plug.passes_a_function())
+        // Passed only where every wire out of it passes it: one reading its value still reads
+        // what is wired into its role inputs.
+        let (passing, reading_a_value): (Vec<&ProjectedPlug>, Vec<&ProjectedPlug>) =
+            (self.plugs.values()).partition(|projected| projected.plug.passes_a_function());
+        let reading_a_value: BTreeSet<NodeId> = (reading_a_value.iter())
             .map(|projected| projected.from.node)
+            .collect();
+        let passed: BTreeSet<NodeId> = (passing.iter())
+            .map(|projected| projected.from.node)
+            .filter(|node| !reading_a_value.contains(node))
             .collect();
         let ids: Vec<NodeId> = self.graph.nodes().map(|(id, _)| id).collect();
         for id in ids {

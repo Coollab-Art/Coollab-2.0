@@ -1,6 +1,4 @@
-use crate::{
-    AlphaRemoval, Application, Bound, Domain, EnumValueBridge, Form, LeafType, ValueType,
-};
+use crate::{AlphaRemoval, Application, Bound, Domain, EnumValueBridge, Form, LeafType, ValueType};
 use serde::{Deserialize, Serialize};
 use std::mem::discriminant;
 use utils::{FloatBits, Result, internal_error, user_error};
@@ -68,7 +66,7 @@ pub enum ValueTypeStep {
     Narrowed,
     /// A bare number read as a `Length`, the same value, taken in the provisional scene units
     /// (`LengthUnit::SceneUnits`): a length of 1 is half the image's height. Only a number into a
-    /// length, never back, which would forget its unit.
+    /// length, never back, which would forget its unit. See `315-Lifting and the Domain Rule.md`.
     // TODO(Slots) step 5b's unit design (`Length Unit.md`) decides which unit a bare number is
     // taken in, replacing this one rule.
     NumberAsLength,

@@ -113,7 +113,8 @@ pub enum Linkage<Call = (), Graph = HirGraph> {
 
 /// What builds an inlined scene's graph for one placement, typed as what is wired into its
 /// inputs (`slots::Placement::bound_types`): a function lifted into a ValueFunction's input
-/// changes what it computes. Cheap: its source is read when the scene is loaded.
+/// changes what it computes. Cheap: its source is read when the scene is loaded. See
+/// `315-Lifting and the Domain Rule.md`.
 #[derive(Clone)]
 pub struct InlinedGraph(Arc<BuildGraph>);
 

@@ -1,6 +1,7 @@
 //! A ValueFunction, code its consumer splices into its own shader. Like `bundle`, it mirrors no
 //! `runtime` operation: it exists only until its consumer expands, and nothing lowers it.
 
+mod converted;
 mod hir_value_function;
 #[cfg(test)]
 mod tests;

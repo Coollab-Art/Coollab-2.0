@@ -57,6 +57,13 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🟦 Outline: the outline of a shape, of the thickness you choose; with nothing wired in, it outlines a disk
 - 🟦 Invert Color: turns an image into its negative, keeping its transparency; with nothing wired in, it inverts a checkerboard
 - 🟦 Checkerboard: squares alternating with transparent ones
+- 🟦 Sine: a wave swinging between minus and plus its amplitude; wire the time into it to make anything oscillate, or wire it into a node wanting a curve, as the curve itself
+- 🟦 Smoothstep: an easing from 0 to 1, smooth at both ends
+- 🟦 Screen: blends one image over another, lightening it
+- 🟦 Rotate: turns a shape or an image around the middle of the image
+- ✨ Wire a shape, an image or a varying number into a node wanting a single value, and it is applied at every point: a noise into a Disk's radius gives a wobbly disk, a shape into Rotate turns it, two images into Screen blend them pixel by pixel
+- ✨ A modifier with nothing wired into it works on a default you can change from a dropdown: Outline outlines a disk, Invert Color and Rotate a checkerboard
+- ✨ A number plugs into a length: Sine drives a Disk's radius
 - ✨ Write your own nodes as `.clbbrick` files in your library folder: a few lines of WGSL computing a shape, a pattern or a colour, with inputs that show as sliders or pins
 - 🤏 A pin's shape says what flows through it: a circle for a single value, a square for an image, a diamond for any other function, a stack for a list or a Table
 - 💥 A particle rule declares an image input as a function of a position (`parameters: [{id: "position", type: "Position2D"}]`), and a Table column feeds an input playing a role only when it plays that role too: a CSV column named like a role (`position`) is given it when imported

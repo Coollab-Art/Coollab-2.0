@@ -367,6 +367,10 @@ impl Document {
                 .any(|entry| changed_scenes.contains(entry));
             if node.payload.interface.is_none() || scene_changed {
                 node.payload.refresh_from_entries(entries, node_id, spec);
+            } else {
+                // What its role inputs place are copies of their own, which its scene's change
+                // does not count: a hot reload's new default copied after it.
+                node.payload.refresh_role_defaults(entries);
             }
         }
         if scene.stored_wires != stored.wires || scene.conversions != stored.conversions {
@@ -523,14 +527,18 @@ enum NodeChange {
     Nothing,
 }
 
-/// What the pins of a UiNode of `kind` come from: the scene it places and
-/// what it places it as (a pack's pins are a rule's), or its own
-/// (`UiNodeKind::own_interface`), which a kind whose pins cannot be drawn
-/// lacks.
-fn pins_of(kind: &UiNodeKind) -> (Option<(SceneId, PlacedAs)>, Option<Interface>) {
-    let placed = (kind.as_placed_scene()).map(|call| (call.scene, call.placed_as));
+/// What the pins of a UiNode of `kind` come from: the scene it places, what
+/// it places it as (a pack's pins are a rule's) and the scenes picked for its
+/// inputs (an unwired role input's types those of what it places,
+/// `UiNode::role_defaults`), or its own (`UiNodeKind::own_interface`), which
+/// a kind whose pins cannot be drawn lacks.
+fn pins_of(kind: &UiNodeKind) -> (Option<PinsFrom<'_>>, Option<Interface>) {
+    let placed = (kind.as_placed_scene()).map(|call| (call.scene, call.placed_as, &call.picks));
     (placed, kind.own_interface().and_then(Result::ok))
 }
+
+/// What the pins of a UiNode placing a scene come from ([`pins_of`]).
+type PinsFrom<'a> = (SceneId, PlacedAs, &'a BTreeMap<slots::SlotId, SceneId>);
 
 impl GraphSource {
     /// Adds the UiNode `id` as the document stores it, or changes it to that:
@@ -623,7 +631,9 @@ impl GraphSource {
     /// Each UiNode's placement (`Interface::placement`, which the compile
     /// places it by) derived from the types of the outputs wired into it,
     /// producers first, so a chain of UiNodes keeping "the same Table", or
-    /// each applied to every row, carries its types through. One that does
+    /// each applied to every row, carries its types through - and from the
+    /// function each unwired role input places (`UiNode::role_defaults`): a
+    /// lone Outline outlines a Disk, a shape. One that does
     /// not place - a generic input wired nothing, or what it does not take -
     /// is left unbound, showing the types it declares: the compile says why.
     /// Returns whether a placement changed. `order` is
@@ -636,9 +646,12 @@ impl GraphSource {
             };
             let placement = match node.payload.interface.as_deref() {
                 Some(interface) => interface
-                    .placement(|input| {
-                        let input = input_id(input.as_str());
-                        let source = self.graph.sources_of(InPin { node: id, input }).next()?;
+                    .placement(|slot| {
+                        let input = input_id(slot.as_str());
+                        let Some(source) = self.graph.sources_of(InPin { node: id, input }).next()
+                        else {
+                            return node.payload.role_defaults.get(slot).cloned();
+                        };
                         let producer = &self.graph.node(source.node)?.payload;
                         Some(producer.output_pin(source.output)?.slot_type)
                     })

@@ -118,15 +118,12 @@ impl Domain {
 
     /// The values a slot of `value_type` can hold when it declares no domain, or
     /// `None` for a ValueType with no domain at all: only the numeric ValueTypes have
-    /// one. Some carry a restriction in themselves (`Normalized` in [0, 1]).
+    /// one. Some carry a restriction in themselves (`Normalized` in [0, 1], a `Length` never
+    /// negative).
     pub fn of_value_type(value_type: &ValueType) -> Option<Self> {
         match value_type {
             ValueType::Normalized => Some(Self::UNIT),
-            ValueType::Index => Some(Self {
-                min: Bound::inclusive(0.0),
-                max: Bound::Unbounded,
-                periodic: false,
-            }),
+            ValueType::Index | ValueType::Length => Some(Self::NON_NEGATIVE),
             ValueType::SignedNormalized => Some(Self {
                 min: Bound::inclusive(-1.0),
                 max: Bound::inclusive(1.0),
@@ -135,7 +132,6 @@ impl Domain {
             ValueType::Number
             | ValueType::Integer
             | ValueType::Angle
-            | ValueType::Length
             | ValueType::SignedDistance
             | ValueType::Frequency
             | ValueType::TimePoint

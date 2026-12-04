@@ -2773,4 +2773,69 @@ fn main(p: vec2f) -> f32 {
             [(sine.id, "amplitude".to_owned()), (sine.id, "x".to_owned())]
         );
     }
+
+    const SPOT_ID: SceneId = SceneId::from_raw(40);
+    const ROUND_ID: SceneId = SceneId::from_raw(41);
+
+    /// A disk whose radius is a `Normalized`: what a number wired into it is clamped into.
+    const SPOT: &str = r#"
+```json5
+{
+    inputs: [{id: "size", type: "Normalized", default: 0.5}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - size();
+}
+```
+"#;
+
+    /// A disk whose radius is a `Length`, never negative: a number wired into it is clamped at 0.
+    const ROUND: &str = r#"
+```json5
+{
+    inputs: [{id: "radius", type: "Length", default: 0.5}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - radius();
+}
+```
+"#;
+
+    /// [`lifting_scenes`], with [`SPOT`] and [`ROUND`].
+    fn clamping_scenes() -> Scenes {
+        let mut scenes = lifting_scenes();
+        for (id, name, text) in [(SPOT_ID, "Spot", SPOT), (ROUND_ID, "Round", ROUND)] {
+            scenes.insert_keeping_compiles(brick_scene(id, name, text));
+        }
+        scenes
+    }
+
+    /// A number a function computes - a constant, a noise lifted, a Sine of the time - wired into
+    /// an input of a narrower range is fitted into it in the shader reading it, never converted
+    /// as data, which holds no ValueFunction.
+    #[test]
+    fn a_number_function_into_a_narrower_input_is_fitted_in_its_shader() {
+        for (producer, input, consumer) in [
+            (HALF_ID, "size", SPOT_ID),
+            (NOISE_ID, "size", SPOT_ID),
+            (HALF_ID, "radius", ROUND_ID),
+            (NOISE_ID, "radius", ROUND_ID),
+            (SINE_ID, "radius", ROUND_ID),
+        ] {
+            let previewed = shown_last(
+                vec![ui_node(producer, "number"), ui_node(consumer, "disk")],
+                vec![connection(0, "main", 1, input)],
+            );
+            let compiled = compile_against(&previewed, &clamping_scenes());
+            assert!(compiled.is_ok(), "into '{input}': {:?}", compiled.err());
+        }
+    }
 }
