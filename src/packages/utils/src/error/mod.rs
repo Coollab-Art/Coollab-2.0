@@ -235,6 +235,16 @@ impl Error {
                     .all(|(a, b)| a.same_text(b)))
     }
 
+    /// Whether it is `cause` grown on the way up - its message, its context and its fixes kept,
+    /// more added after them - or one of its children is: what tells a failure already shown
+    /// from a new one.
+    pub fn grew_from(&self, cause: &Error) -> bool {
+        let grown = self.0.message == cause.0.message
+            && self.0.context.starts_with(&cause.0.context)
+            && self.0.fixes.starts_with(&cause.0.fixes);
+        grown || (self.0.children.iter()).any(|child| child.grew_from(cause))
+    }
+
     /// Says what the caller was doing: becomes the new headline.
     pub fn context(mut self, context: impl Into<String>) -> Self {
         Arc::make_mut(&mut self.0).context.push(context.into());
@@ -452,6 +462,19 @@ mod tests {
         assert!(!a.same_text(&user_error!("x").context("y").fix("z").internal_context("w")));
         assert!(!a.same_text(&internal_error!("x").context("y").fix("z")));
         assert!(a.same_text(&a.clone()));
+    }
+
+    #[test]
+    fn an_error_grown_from_another_is_told_from_a_different_one() {
+        let cause = user_error!("x").context("y").fix("z");
+        let grown = cause.clone().context("w").fix("v");
+        assert!(grown.grew_from(&cause));
+        assert!(!cause.grew_from(&grown));
+        // As one broken part among others.
+        let merged = Error::merged("several", vec![user_error!("a"), grown]).unwrap();
+        assert!(merged.grew_from(&cause));
+        // The same message, from somewhere else.
+        assert!(!user_error!("x").context("q").fix("z").grew_from(&cause));
     }
 
     #[test]

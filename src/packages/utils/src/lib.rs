@@ -21,6 +21,7 @@ mod math;
 mod path;
 #[cfg(not(target_arch = "wasm32"))]
 mod process;
+mod recent_cache;
 mod rect;
 #[cfg(not(target_arch = "wasm32"))]
 mod running_lock;
@@ -48,6 +49,7 @@ pub use math::*;
 pub use path::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use process::*;
+pub use recent_cache::*;
 pub use rect::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use running_lock::*;
