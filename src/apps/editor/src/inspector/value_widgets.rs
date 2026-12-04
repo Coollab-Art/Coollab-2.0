@@ -30,6 +30,18 @@ pub(super) fn value_widget(
             Value::Color(color) => color_picker(ui, color),
             Value::Radiance(radiance) => radiance_editor(ui, radiance),
             Value::Enum(selected) => enum_dropdown(ui, id, selected, slot.editing_spec.options()),
+            Value::Rotation3D(rotation) => {
+                let mut components = rotation.components();
+                let response = component_widgets(ui, &mut components, ValueType::Rotation3D, slot);
+                // Normalized as it is edited; an edit to the zero quaternion, of no direction, is
+                // not taken.
+                if response.changed()
+                    && let Ok(normalized) = Rotation3DValue::try_from(components)
+                {
+                    *rotation = normalized;
+                }
+                gesture_ended(&response)
+            }
             // A number or a vector of them, edited above, or a type no
             // widget edits yet.
             _ => {

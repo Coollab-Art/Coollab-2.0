@@ -1,17 +1,20 @@
 use crate::prelude::{
-    Direction2DValue, Direction3DValue, Displacement2DValue, Position2DValue, Position3DValue,
-    Rotation2DValue, Rotation3DValue, Value, Vector2Value, Vector3Value,
+    Direction2DValue, Direction3DValue, Displacement2DValue, Displacement3DValue, Position2DValue,
+    Position3DValue, Rotation2DValue, Rotation3DValue, Value, Vector2Value, Vector3Value,
 };
 use crate::{
-    ElementRole, Form, LeafType, Parameter, Parameters, SimulationValue, SlotType, ValueRole,
-    ValueType, names_of,
+    AngleUnit, CoordinateSpace, DirectionStorage, ElementRole, Encoding, FloatWidth, Form,
+    LeafType, Parameter, Parameters, SimulationValue, SlotType, ValueRole, ValueType, names_of,
 };
 use glam::{DQuat, DVec2, DVec3};
 use serde::de::IntoDeserializer;
 use serde::{Deserialize, Serialize};
+use std::ops::{Index, IndexMut};
+use strum::IntoEnumIterator;
 use utils::{Result, internal_error, user_error};
 
-/// The space a simulation lives in.
+/// The space a simulation lives in. 2D where nothing says otherwise: a scene following the
+/// dimension that nothing wired binds (`BoundTypes::dimension`).
 #[derive(
     Clone,
     Copy,
@@ -21,6 +24,7 @@ use utils::{Result, internal_error, user_error};
     Ord,
     Hash,
     Debug,
+    Default,
     strum::EnumIter,
     Serialize,
     Deserialize,
@@ -28,6 +32,7 @@ use utils::{Result, internal_error, user_error};
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Dimension {
+    #[default]
     Two,
     Three,
 }
@@ -38,6 +43,98 @@ impl Dimension {
         match self {
             Dimension::Two => "2D",
             Dimension::Three => "3D",
+        }
+    }
+}
+
+/// One `T` per [`Dimension`], indexed by it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+pub struct PerDimension<T> {
+    pub two: T,
+    pub three: T,
+}
+
+impl<T> PerDimension<T> {
+    /// `of` of each dimension.
+    pub fn from_fn(mut of: impl FnMut(Dimension) -> T) -> Self {
+        Self {
+            two: of(Dimension::Two),
+            three: of(Dimension::Three),
+        }
+    }
+
+    /// [`Self::from_fn`], the first error of either dimension, 2D's first.
+    pub fn try_from_fn(mut of: impl FnMut(Dimension) -> Result<T>) -> Result<Self> {
+        Ok(Self {
+            two: of(Dimension::Two)?,
+            three: of(Dimension::Three)?,
+        })
+    }
+
+    pub fn as_ref(&self) -> PerDimension<&T> {
+        PerDimension {
+            two: &self.two,
+            three: &self.three,
+        }
+    }
+
+    pub fn map<U>(self, mut transform: impl FnMut(T) -> U) -> PerDimension<U> {
+        PerDimension {
+            two: transform(self.two),
+            three: transform(self.three),
+        }
+    }
+
+    /// Each dimension and its `T`, 2D first.
+    pub fn iter(&self) -> impl Iterator<Item = (Dimension, &T)> {
+        [(Dimension::Two, &self.two), (Dimension::Three, &self.three)].into_iter()
+    }
+}
+
+/// A `T` the same in both dimensions, or one per [`Dimension`] for what follows the dimension.
+#[derive(Clone, PartialEq, Debug)]
+pub enum ByDimension<T> {
+    Same(T),
+    Each(PerDimension<T>),
+}
+
+impl<T> ByDimension<T> {
+    /// Its `T` in `dimension`.
+    pub fn get(&self, dimension: Dimension) -> &T {
+        match self {
+            ByDimension::Same(same) => same,
+            ByDimension::Each(each) => &each[dimension],
+        }
+    }
+
+    /// Each distinct `T`, with the dimension it is of: `None` for the one of both.
+    pub fn iter(&self) -> impl Iterator<Item = (Option<Dimension>, &T)> {
+        let (same, each) = match self {
+            ByDimension::Same(same) => (Some((None, same)), None),
+            ByDimension::Each(each) => (
+                None,
+                Some(each.iter().map(|(dimension, t)| (Some(dimension), t))),
+            ),
+        };
+        same.into_iter().chain(each.into_iter().flatten())
+    }
+}
+
+impl<T> Index<Dimension> for PerDimension<T> {
+    type Output = T;
+    fn index(&self, dimension: Dimension) -> &T {
+        match dimension {
+            Dimension::Two => &self.two,
+            Dimension::Three => &self.three,
+        }
+    }
+}
+
+impl<T> IndexMut<Dimension> for PerDimension<T> {
+    fn index_mut(&mut self, dimension: Dimension) -> &mut T {
+        match dimension {
+            Dimension::Two => &mut self.two,
+            Dimension::Three => &mut self.three,
         }
     }
 }
@@ -57,69 +154,57 @@ pub enum ValueTypeFamily {
 
 impl ValueTypeFamily {
     pub fn in_dimension(self, dimension: Dimension) -> ValueType {
-        let (two, three) = match self {
+        let members = match self {
             ValueTypeFamily::Direction => (ValueType::Direction2D, ValueType::Direction3D),
             ValueTypeFamily::Vector => (ValueType::Vector2, ValueType::Vector3),
             ValueTypeFamily::Position => (ValueType::Position2D, ValueType::Position3D),
-            // TODO(Slots) a 3D displacement, once a ValueType holds one.
-            ValueTypeFamily::Displacement => (ValueType::Displacement2D, ValueType::Vector3),
+            ValueTypeFamily::Displacement => {
+                (ValueType::Displacement2D, ValueType::Displacement3D)
+            }
             ValueTypeFamily::Rotation => (ValueType::Rotation2D, ValueType::Rotation3D),
         };
         match dimension {
-            Dimension::Two => two,
-            Dimension::Three => three,
+            Dimension::Two => members.0,
+            Dimension::Three => members.1,
+        }
+    }
+
+    /// The 32-bit encoding a shader holds its member in `dimension` in: what every WGSL type of a
+    /// family is derived from (`compiler::family_aliases_wgsl`), a choice made where its ValueType
+    /// has one - an angle in radians, a direction in the scene's frame.
+    pub fn shader_encoding(self, dimension: Dimension) -> Result<Encoding> {
+        let width = FloatWidth::F32;
+        let member = self.in_dimension(dimension);
+        match (self, dimension) {
+            (ValueTypeFamily::Rotation, Dimension::Two) => Ok(Encoding::Rotation2D {
+                width,
+                unit: AngleUnit::Radians,
+            }),
+            (ValueTypeFamily::Direction, Dimension::Three) => Ok(Encoding::Direction3D {
+                storage: DirectionStorage::Float(width),
+                space: CoordinateSpace::World,
+            }),
+            (
+                ValueTypeFamily::Direction
+                | ValueTypeFamily::Vector
+                | ValueTypeFamily::Position
+                | ValueTypeFamily::Displacement
+                | ValueTypeFamily::Rotation,
+                Dimension::Two | Dimension::Three,
+            ) => Encoding::of_shader_value(member).ok_or_else(|| {
+                internal_error!("a {member:?}, member of the family {self}, of no shader encoding")
+            }),
         }
     }
 }
 
 impl ValueType {
     /// The family it is a member of, and the dimension it is that family's in; `None` for a
-    /// ValueType of no dimension. A `Vector3` is a `Vector`'s, though a 3D displacement is held
-    /// as one too.
+    /// ValueType of no dimension.
     pub fn family(self) -> Option<(ValueTypeFamily, Dimension)> {
-        let (family, dimension) = match self {
-            ValueType::Direction2D => (ValueTypeFamily::Direction, Dimension::Two),
-            ValueType::Direction3D => (ValueTypeFamily::Direction, Dimension::Three),
-            ValueType::Vector2 => (ValueTypeFamily::Vector, Dimension::Two),
-            ValueType::Vector3 => (ValueTypeFamily::Vector, Dimension::Three),
-            ValueType::Position2D => (ValueTypeFamily::Position, Dimension::Two),
-            ValueType::Position3D => (ValueTypeFamily::Position, Dimension::Three),
-            ValueType::Displacement2D => (ValueTypeFamily::Displacement, Dimension::Two),
-            ValueType::Rotation2D => (ValueTypeFamily::Rotation, Dimension::Two),
-            ValueType::Rotation3D => (ValueTypeFamily::Rotation, Dimension::Three),
-            ValueType::Number
-            | ValueType::Integer
-            | ValueType::Index
-            | ValueType::Normalized
-            | ValueType::SignedNormalized
-            | ValueType::Bool
-            | ValueType::Text
-            | ValueType::RichText
-            | ValueType::Path
-            | ValueType::Enum
-            | ValueType::Event
-            | ValueType::Color
-            | ValueType::Radiance
-            | ValueType::Angle
-            | ValueType::Length
-            | ValueType::SignedDistance
-            | ValueType::Frequency
-            | ValueType::Size2D
-            | ValueType::ImageSize
-            | ValueType::ImageEncoding
-            | ValueType::TimePoint
-            | ValueType::Duration
-            | ValueType::Date
-            | ValueType::Depth
-            | ValueType::RelativeDepth
-            | ValueType::Vector4
-            | ValueType::IntVector2
-            | ValueType::IntVector3
-            | ValueType::IntVector4
-            | ValueType::Matrix3
-            | ValueType::Matrix4 => return None,
-        };
-        Some((family, dimension))
+        ValueTypeFamily::iter()
+            .flat_map(|family| Dimension::iter().map(move |dimension| (family, dimension)))
+            .find(|(family, dimension)| family.in_dimension(*dimension) == self)
     }
 
     /// The member of its family in `dimension`; itself for a ValueType of no dimension.
@@ -156,11 +241,11 @@ impl LeafType {
     }
 
     /// The dimension a value or a function of this type, wired into a slot declared
-    /// `declared` in 2D, binds its scene to: the dimension of its ValueType where `declared`
-    /// names a member of a family, else of its parameters' (a `Vector3` wired into a
-    /// `Displacement` binds 3D, whether or not it then plugs). `None` when it is of neither.
+    /// `declared`, binds its scene to: the dimension of its ValueType where `declared` names a
+    /// member of a family, else of its parameters' (a `Vector3` wired into a `Displacement` binds
+    /// 3D, whether or not it then plugs). `None` when it is of neither.
     pub fn dimension_bound_into(&self, declared: &LeafType) -> Option<Dimension> {
-        let found = |wired: ValueType, declared: ValueType| {
+        let wired_dimension = |wired: ValueType, declared: ValueType| {
             let (_, dimension) = wired.family()?;
             declared.family().is_some().then_some(dimension)
         };
@@ -169,10 +254,10 @@ impl LeafType {
                 .map(|parameters| parameters.value_types().collect())
                 .unwrap_or_default()
         };
-        found(*self.value_type(), *declared.value_type()).or_else(|| {
+        wired_dimension(*self.value_type(), *declared.value_type()).or_else(|| {
             (parameters(self.form()).into_iter())
                 .zip(parameters(declared.form()))
-                .find_map(|(wired, declared)| found(wired, declared))
+                .find_map(|(wired, declared)| wired_dimension(wired, declared))
         })
     }
 }
@@ -201,7 +286,7 @@ impl Value {
             (Value::Position3D(Position3DValue(vector)), ValueType::Position2D) => {
                 Value::Position2D(Position2DValue(xy(vector)))
             }
-            (Value::Vector3(Vector3Value(vector)), ValueType::Displacement2D) => {
+            (Value::Displacement3D(Displacement3DValue(vector)), ValueType::Displacement2D) => {
                 Value::Displacement2D(Displacement2DValue(xy(vector)))
             }
             (Value::Vector3(Vector3Value(vector)), ValueType::Vector2) => {
@@ -243,9 +328,12 @@ impl Value {
                 Value::Position2D(Position2DValue(xy)),
             ) => Value::Position3D(Position3DValue(with_xy(vector, xy))),
             (
-                Value::Vector3(Vector3Value(vector)),
-                Value::Displacement2D(Displacement2DValue(xy)) | Value::Vector2(Vector2Value(xy)),
-            ) => Value::Vector3(Vector3Value(with_xy(vector, xy))),
+                Value::Displacement3D(Displacement3DValue(vector)),
+                Value::Displacement2D(Displacement2DValue(xy)),
+            ) => Value::Displacement3D(Displacement3DValue(with_xy(vector, xy))),
+            (Value::Vector3(Vector3Value(vector)), Value::Vector2(Vector2Value(xy))) => {
+                Value::Vector3(Vector3Value(with_xy(vector, xy)))
+            }
             (
                 Value::Direction3D(Direction3DValue(vector)),
                 Value::Direction2D(Direction2DValue(xy)),
@@ -262,9 +350,7 @@ impl Value {
                 let quaternion = rotation.quaternion();
                 let swing =
                     quaternion * DQuat::from_rotation_z(twist_about_z(quaternion)).inverse();
-                Value::Rotation3D(Rotation3DValue::from_quaternion(
-                    (swing * DQuat::from_rotation_z(*angle)).normalize(),
-                ))
+                Value::Rotation3D(Rotation3DValue::new(swing * DQuat::from_rotation_z(*angle))?)
             }
             (held, edited) => {
                 return Err(internal_error!(
@@ -360,6 +446,18 @@ impl ValueRole {
 mod tests {
     use super::*;
 
+    /// No two families share a member, so a member finds its family back.
+    #[test]
+    fn a_member_is_of_one_family_and_one_dimension() {
+        for family in ValueTypeFamily::iter() {
+            for dimension in Dimension::iter() {
+                let member = family.in_dimension(dimension);
+                assert_eq!(member.family(), Some((family, dimension)), "{member:?}");
+                assert!(family.shader_encoding(dimension).is_ok(), "{member:?}");
+            }
+        }
+    }
+
     #[test]
     fn a_family_is_each_dimension_s_own() {
         let declared = DeclaredValueType::from_name("Vector").unwrap();
@@ -398,7 +496,7 @@ mod tests {
         .unwrap();
         let field = LeafType::of(ValueType::Displacement2D, Form::Function { parameters });
         let in_three = field.in_dimension(Dimension::Three).unwrap();
-        assert_eq!(*in_three.value_type(), ValueType::Vector3);
+        assert_eq!(*in_three.value_type(), ValueType::Displacement3D);
         assert!(in_three.form().is_function_of(ValueType::Position3D));
         assert_eq!(
             in_three.dimension_bound_into(&field),
@@ -432,9 +530,7 @@ mod tests {
     /// A rotation about the x axis is no turn in 2D, and a turn set in 2D keeps it.
     #[test]
     fn a_rotation_about_another_axis_than_z_is_kept_across_a_flip() {
-        let about_x = Value::Rotation3D(Rotation3DValue::from_quaternion(DQuat::from_rotation_x(
-            0.7,
-        )));
+        let about_x = Value::Rotation3D(Rotation3DValue::new(DQuat::from_rotation_x(0.7)).unwrap());
         let in_two = about_x.as_family_member(ValueType::Rotation2D).unwrap();
         assert!(in_two.scalar().unwrap().abs() < 1e-12);
         assert_eq!(about_x.with_family_member_set(&in_two).unwrap(), about_x);

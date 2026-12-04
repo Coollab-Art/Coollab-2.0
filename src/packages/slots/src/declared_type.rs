@@ -134,27 +134,25 @@ impl DeclaredType {
     }
 
     /// Whether it names a ValueType without its dimension - its value's, a parameter's, what it
-    /// returns - which makes it differ from one dimension to the other. A user error for one
-    /// naming both a family and a member of a family with its dimension: in the other dimension,
-    /// the two would disagree.
-    pub fn follows_dimension(&self) -> Result<bool> {
-        let named: Vec<DeclaredValueType> = match self {
-            DeclaredType::Value(leaf) => vec![leaf.value_type],
-            DeclaredType::Function(function) => (function.parameters.iter())
-                .map(|parameter| parameter.value_type)
-                .chain([function.returns.declared_leaf.value_type])
-                .collect(),
-        };
-        let names_a_family =
-            |declared: &DeclaredValueType| matches!(declared, DeclaredValueType::Family(_));
-        let names_a_dimension = |declared: &DeclaredValueType| match declared {
+    /// returns - which makes it differ from one dimension to the other.
+    pub fn follows_dimension(&self) -> bool {
+        (self.named_value_types().iter())
+            .any(|declared| matches!(declared, DeclaredValueType::Family(_)))
+    }
+
+    /// A user error for one naming both a family and a member of a family with its dimension: in
+    /// the other dimension, the two would disagree.
+    pub fn verify_dimension_naming(&self) -> Result<()> {
+        if !self.follows_dimension() {
+            return Ok(());
+        }
+        let names_an_exact_family_member = |declared: &DeclaredValueType| match declared {
             DeclaredValueType::Exact(value_type) => value_type.family().is_some(),
             DeclaredValueType::Family(_) => false,
         };
-        let follows = named.iter().any(names_a_family);
-        if follows
-            && let Some(DeclaredValueType::Exact(exact)) =
-                named.iter().find(|declared| names_a_dimension(declared))
+        let named = self.named_value_types();
+        if let Some(DeclaredValueType::Exact(exact)) =
+            named.iter().find(|declared| names_an_exact_family_member(declared))
         {
             return Err(user_error!(
                 "it names a ValueType without its dimension beside a {}",
@@ -162,7 +160,18 @@ impl DeclaredType {
             )
             .fix("name every ValueType of a dimension without it, or all of them with it"));
         }
-        Ok(follows)
+        Ok(())
+    }
+
+    /// The ValueTypes it names: its value's, or a function's parameters' and what it returns.
+    fn named_value_types(&self) -> Vec<DeclaredValueType> {
+        match self {
+            DeclaredType::Value(leaf) => vec![leaf.value_type],
+            DeclaredType::Function(function) => (function.parameters.iter())
+                .map(|parameter| parameter.value_type)
+                .chain([function.returns.declared_leaf.value_type])
+                .collect(),
+        }
     }
 }
 

@@ -334,7 +334,7 @@ mod tests {
     #[test]
     fn a_function_computed_by_code_does_not_fit() {
         let mut brick = predicate(&["size"]);
-        if let Some(leaf) = brick.outputs[0].contract.leaf_mut() {
+        for leaf in brick.outputs[0].contract.leaves_mut() {
             leaf.carrier = Carrier::Code;
         }
         let fit = on_row().fit(&brick, &bound_to_sizes_and_weights());

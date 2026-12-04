@@ -204,6 +204,15 @@ fn write_ubo_bytes(
             write_floats(buffer, displacement.0.to_array());
         }
         (
+            Encoding::Displacement3D {
+                width: F32,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueRef::Displacement3D(displacement),
+        ) => {
+            write_floats(buffer, displacement.0.to_array());
+        }
+        (
             Encoding::Size2D {
                 width: F32,
                 unit: LengthUnit::SceneUnits,

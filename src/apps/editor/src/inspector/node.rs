@@ -7,6 +7,7 @@ use crate::command::commands::graph::{
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
+use crate::errors::show_error_body;
 use crate::document::{
     Document, EntryInProject, NodeId, Origin, SceneId, UiNode, UiNodeKind, input_id,
 };
@@ -19,7 +20,6 @@ use egui::{RichText, Ui};
 use egui_noodle::InputId;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{ArchetypePart, SlotId};
-use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -205,12 +205,20 @@ fn value_grid(
                     continue;
                 };
                 let held = node.pin_value_as_set(slot).unwrap_or(default);
-                // A value following the dimension is held in 3D, shown in its UiNode's.
-                let in_dimension = (node.in_bound_dimension(slot, Cow::Borrowed(held)))
-                    .unwrap_or(Cow::Borrowed(held));
-                let value: &Value = &in_dimension;
                 shown += 1;
                 ui.label(slot.label());
+                // A value following the dimension is held in 3D, shown in its UiNode's.
+                let in_dimension = match (slot.contract)
+                    .value_in_bound_dimension(held, node.bound_types())
+                {
+                    Ok(in_dimension) => in_dimension,
+                    Err(error) => {
+                        ui.vertical(|ui| show_error_body(ui, &error));
+                        ui.end_row();
+                        continue;
+                    }
+                };
+                let value: &Value = &in_dimension;
                 let pin = &slot.contract.id;
                 if slot.contract.slot_type().is_event() {
                     trigger_button(ui, id, pin, commands);
@@ -229,13 +237,18 @@ fn value_grid(
                 if let Some((edited, released)) = widget {
                     if edited != *value {
                         // Of the type shown: it sets whatever part of `held` it shows.
-                        let held_after = (node.held_after_edit(slot, held, edited.clone()))
-                            .unwrap_or(edited);
-                        commands.push(graph::SetPinValue {
-                            node: id,
-                            pin: pin.clone(),
-                            value: Some(held_after),
-                        });
+                        match slot.contract.held_after_edit(held, edited) {
+                            Ok(held_after) => commands.push(graph::SetPinValue {
+                                node: id,
+                                pin: pin.clone(),
+                                value: Some(held_after),
+                            }),
+                            Err(error) => {
+                                ui.end_row();
+                                ui.label("");
+                                ui.vertical(|ui| show_error_body(ui, &error));
+                            }
+                        }
                     }
                     if released {
                         commands.push(history::EndEntry {

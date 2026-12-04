@@ -139,7 +139,7 @@ impl Interface {
             if !contract.takes_a_wire() {
                 return Err(refused_wire_into_value_only(&input.label()));
             }
-            let application = contract.application_of(&wired);
+            let application = contract.application_of(&wired, bound_types.dimension());
             if let (Application::Lifted | Application::ByDomainRule, SlotType::Leaf(leaf)) =
                 (application, &wired)
             {
@@ -163,14 +163,10 @@ impl Interface {
             .outputs
             .iter()
             .map(|output| {
-                let bound = match (output.contract.leaf(), applied.is_empty()) {
+                let leaf = output.contract.leaf_in(bound_types.dimension());
+                let bound = match (leaf, applied.is_empty()) {
                     (Some(leaf), false) if leaf.carrier == Carrier::Code => {
-                        let declared = if leaf.follows_dimension {
-                            leaf.slot_type.in_dimension(bound_types.dimension())?
-                        } else {
-                            leaf.slot_type.clone()
-                        };
-                        SlotType::Leaf(placed_output(&declared, &applied)?)
+                        SlotType::Leaf(placed_output(&leaf.slot_type, &applied)?)
                     }
                     _ => output.contract.bound_type(&bound_types)?,
                 };

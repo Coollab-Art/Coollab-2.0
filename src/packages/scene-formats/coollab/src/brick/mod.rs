@@ -60,15 +60,13 @@ use compiler::particles::{
 };
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver, imported_modules};
 use declaration::{AttributeShape, BrickDeclaration, DeclaredOutputKind, DeclaredRuleOutput};
-#[cfg(doc)]
-use graph::wired_as;
-use graph::{brick_outputs, graph_inputs, reads_an_image};
+use graph::{brick_outputs, graph_inputs, reads_an_image, wired_as};
 use scene_format::{
     EntryDeclaration, FileFormat, InlinedGraph, InlinedOutput, Linkage, Loaded, ReadBy,
     SceneFormat, SceneId,
 };
 use serde::{Deserialize, Serialize};
-use slots::{InputSlot, Interface, LibraryEntryId, OutputSlot, Role};
+use slots::{ByDimension, InputSlot, Interface, LibraryEntryId, OutputSlot, Role};
 use std::path::Path;
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -118,22 +116,11 @@ pub struct Brick {
 /// An output of a Brick, as a graph places it.
 #[derive(Debug, Clone)]
 pub struct BrickOutput {
-    /// Typed in 2D, following the dimension when it names a ValueType without its dimension.
+    /// Following the dimension when it names a ValueType without its dimension.
     pub slot: OutputSlot,
-    /// What computes it in each dimension, each input a pin of it, as declared: applied to what is
-    /// wired into it where it is placed ([`Brick::graph`]).
-    pub in_two_dimensions: HirValueFunction,
-    pub in_three_dimensions: HirValueFunction,
-}
-
-impl BrickOutput {
-    /// What computes it in `dimension`.
-    pub fn function(&self, dimension: Dimension) -> &HirValueFunction {
-        match dimension {
-            Dimension::Two => &self.in_two_dimensions,
-            Dimension::Three => &self.in_three_dimensions,
-        }
-    }
+    /// What computes it, in each dimension for a Brick following the dimension, each input a pin
+    /// of it, as declared: applied to what is wired into it where it is placed ([`Brick::graph`]).
+    pub functions: ByDimension<HirValueFunction>,
 }
 
 impl Brick {
@@ -240,7 +227,20 @@ impl ParsedBrick {
     pub fn brick(&self, modules: &SharedModuleResolver) -> Result<Brick> {
         let declared = &self.code.declaration.inputs;
         let inputs = graph_inputs(declared)?;
-        let outputs = brick_outputs(self, declared, reads_an_image(&inputs), modules)?;
+        let follows_dimension = (inputs.iter()).any(|input| input.contract.follows_dimension())
+            || (self.outputs.iter()).any(|output| match output {
+                DeclaredOutputKind::Plain(output) => output.declared_type.follows_dimension(),
+                DeclaredOutputKind::PlayingRole(output) => {
+                    wired_as(output, false).is_some_and(|wired| wired.declared_type.follows_dimension())
+                }
+            });
+        let outputs = brick_outputs(
+            self,
+            declared,
+            reads_an_image(&inputs),
+            follows_dimension,
+            modules,
+        )?;
         // Placed as a scene, a Brick none of whose outputs a graph wires has no pin its inputs
         // reach: they are its rule's, which a particle scene places.
         let brick = Brick {
@@ -278,6 +278,8 @@ impl ParsedBrick {
             modules: modules.clone(),
         };
         // Its inputs verified as a system of either dimension reads them.
+        // TODO(Particles) Each input's span (a json5 parser reporting positions), to attach its
+        // file line to its errors again, as the rest of a Brick's diagnostics do.
         for dimension in [Dimension::Two, Dimension::Three] {
             source.inputs(dimension).context("in the json5 block")?;
         }
@@ -402,15 +404,16 @@ pub fn read_rule_source(text: &str, modules: &SharedModuleResolver) -> Result<Pa
 }
 
 /// Verifies the functions of each of `brick`'s outputs `keep` keeps against what it declares: in
-/// 3D too for a Brick following the dimension, which a placement may bind to 3D.
+/// each dimension for a Brick following the dimension.
 fn verify_functions(brick: &Brick, keep: impl Fn(&BrickOutput) -> bool) -> Result<()> {
-    let follows_dimension = brick.interface().follows_dimension();
     for output in brick.outputs.iter().filter(|output| keep(output)) {
-        (output.in_two_dimensions.verify()).context("in the wgsl block")?;
-        if follows_dimension {
-            (output.in_three_dimensions.verify())
-                .context("in 3D")
-                .context("in the wgsl block")?;
+        for (dimension, function) in output.functions.iter() {
+            let verified = function.verify();
+            match dimension {
+                Some(dimension) => verified.with_context(|| format!("in {}", dimension.label())),
+                None => verified,
+            }
+            .context("in the wgsl block")?;
         }
     }
     Ok(())

@@ -127,7 +127,7 @@ fn computed(brick: &Brick, id: &str) -> ValueFunctionType {
     let output = (brick.outputs.iter())
         .find(|output| output.slot.contract.id.as_str() == id)
         .unwrap();
-    output.in_two_dimensions.declared_type().clone()
+    output.functions.get(Dimension::Two).declared_type().clone()
 }
 
 /// The rule of the Brick `text`, reflected in 2D.
@@ -176,7 +176,7 @@ fn a_declared_output_with_no_function_of_its_id_is_refused() {
     assert!(read(&text).is_err());
     let renamed = text.replace("fn main(", "fn distance(");
     let brick = read(&renamed).unwrap();
-    let function = &brick.outputs[0].in_two_dimensions;
+    let function = brick.outputs[0].functions.get(Dimension::Two);
     assert_eq!(function.function_name(), "distance");
 }
 
@@ -436,7 +436,7 @@ fn a_brick_following_the_dimension_is_bound_to_what_is_wired_into_it() {
 #[test]
 fn a_brick_following_the_dimension_composes_in_3d() {
     let brick = read(TRANSLATE).unwrap();
-    let in_3d = BoundTypes::default().in_dimension(Dimension::Three);
+    let in_3d = BoundTypes::default().with_dimension(Dimension::Three);
     let graph = brick
         .graph("translate", &in_3d, InlinedOutput::Computed)
         .unwrap();
@@ -447,7 +447,7 @@ fn a_brick_following_the_dimension_composes_in_3d() {
         panic!("a ValueFunction");
     };
     assert_eq!(function.encoding.value_type(), ValueType::Position3D);
-    brick.outputs[0].in_three_dimensions.verify().unwrap();
+    brick.outputs[0].functions.get(Dimension::Three).verify().unwrap();
 }
 
 #[test]
@@ -489,9 +489,9 @@ fn a_force_is_a_displacement_or_a_function_of_the_position() {
     let pull = computed(&brick, "pull");
     assert!(pull.form.is_function_of(ValueType::Position2D));
     assert_eq!(pull.encoding.value_type(), ValueType::Displacement2D);
-    let in_3d = brick.outputs[0].in_three_dimensions.declared_type();
+    let in_3d = brick.outputs[0].functions.get(Dimension::Three).declared_type();
     assert!(in_3d.form.is_function_of(ValueType::Position3D));
-    assert_eq!(in_3d.encoding.value_type(), ValueType::Vector3);
+    assert_eq!(in_3d.encoding.value_type(), ValueType::Displacement3D);
 }
 
 /// An output meaning nothing on a wire has no pin.

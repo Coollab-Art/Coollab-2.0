@@ -196,6 +196,9 @@ macro_rules! declaration_of {
     (Displacement2D) => {
         WidthOnly
     };
+    (Displacement3D) => {
+        WidthOnly
+    };
     (Frequency) => {
         WidthOnly
     };

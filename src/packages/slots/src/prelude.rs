@@ -7,6 +7,7 @@ pub use crate::val_depth::*;
 pub use crate::val_direction2d::*;
 pub use crate::val_direction3d::*;
 pub use crate::val_displacement2d::*;
+pub use crate::val_displacement3d::*;
 pub use crate::val_duration::*;
 pub use crate::val_enum::*;
 pub use crate::val_event::*;

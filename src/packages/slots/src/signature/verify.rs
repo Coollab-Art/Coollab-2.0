@@ -41,19 +41,12 @@ impl Signature {
     fn verify_input(&self, input: &InputSlotContract) -> Result<()> {
         let slot_type = input.slot_type();
         match &input.content {
-            InputContent::Leaf(leaf) => {
-                // "Any colour" accepts what it declares when bound to a
-                // `Color`, its `Radiance` part checked on its own.
-                let accepted_value_type = if input.generic {
-                    verify_any_colour(leaf)?;
-                    &ValueType::Color
-                } else {
-                    leaf.slot_type.value_type()
-                };
-                self.verify_accepts(leaf, accepted_value_type)?;
-                self.verify_same_encoding_as(leaf)?;
-                verify_domain(&slot_type, leaf.domain.as_ref())?;
-                verify_options(&slot_type, &leaf.options)?;
+            InputContent::Leaf(leaf) => self.verify_leaf_input(input, leaf)?,
+            InputContent::FollowsDimension(leaves) => {
+                for (dimension, leaf) in leaves.iter() {
+                    (self.verify_leaf_input(input, leaf))
+                        .with_context(|| format!("in {}", dimension.label()))?;
+                }
             }
             InputContent::Bundle(bundle) => {
                 // A generic input's bound may be a Table of no column, which
@@ -77,13 +70,40 @@ impl Signature {
         Ok(())
     }
 
+    /// The leaf `leaf` of `input`, in one dimension for an input following the dimension.
+    fn verify_leaf_input(&self, input: &InputSlotContract, leaf: &LeafInput) -> Result<()> {
+        let slot_type = SlotType::Leaf(leaf.slot_type.clone());
+        // "Any colour" accepts what it declares when bound to a
+        // `Color`, its `Radiance` part checked on its own.
+        let accepted_value_type = if input.generic {
+            verify_any_colour(leaf)?;
+            &ValueType::Color
+        } else {
+            leaf.slot_type.value_type()
+        };
+        self.verify_accepts(leaf, accepted_value_type)?;
+        self.verify_same_encoding_as(leaf)?;
+        verify_domain(&slot_type, leaf.domain.as_ref())?;
+        verify_options(&slot_type, &leaf.options)
+    }
+
+    /// The leaf `leaf` of an output, in one dimension for an output following the dimension.
+    fn verify_leaf_output(&self, leaf: &LeafOutput) -> Result<()> {
+        let slot_type = SlotType::Leaf(leaf.slot_type.clone());
+        self.verify_produces(leaf)?;
+        verify_domain(&slot_type, leaf.domain.as_ref())?;
+        verify_options(&slot_type, &leaf.options)
+    }
+
     fn verify_output(&self, output: &OutputSlotContract) -> Result<()> {
         let slot_type = output.slot_type();
         match &output.content {
-            OutputContent::Leaf(leaf) => {
-                self.verify_produces(leaf)?;
-                verify_domain(&slot_type, leaf.domain.as_ref())?;
-                verify_options(&slot_type, &leaf.options)?;
+            OutputContent::Leaf(leaf) => self.verify_leaf_output(leaf)?,
+            OutputContent::FollowsDimension(leaves) => {
+                for (dimension, leaf) in leaves.iter() {
+                    (self.verify_leaf_output(leaf))
+                        .with_context(|| format!("in {}", dimension.label()))?;
+                }
             }
             OutputContent::Bundle(bundle) => {
                 verify_not_empty(bundle)?;
@@ -93,6 +113,7 @@ impl Signature {
                         OutputContent::SameAs(_)
                             | OutputContent::ColumnsAdded(_)
                             | OutputContent::ValueTypeOf(_)
+                            | OutputContent::FollowsDimension(_)
                     ) {
                         return Err(user_error!(
                             "the member `{}` is what an input received: only a whole output is",

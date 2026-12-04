@@ -384,6 +384,7 @@ fn subtype_step(value: &Value, supertype: ValueType) -> Option<Value> {
             Value::Vector2(Vector2Value(vector.as_dvec2()))
         }
         (Value::Position3D(Position3DValue(vector)), ValueType::Vector3)
+        | (Value::Displacement3D(Displacement3DValue(vector)), ValueType::Vector3)
         | (Value::Direction3D(Direction3DValue(vector)), ValueType::Vector3) => {
             Value::Vector3(Vector3Value(*vector))
         }

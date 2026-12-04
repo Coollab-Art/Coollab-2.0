@@ -50,6 +50,7 @@ mod val_depth;
 mod val_direction2d;
 mod val_direction3d;
 mod val_displacement2d;
+mod val_displacement3d;
 mod val_duration;
 mod val_enum;
 mod val_event;

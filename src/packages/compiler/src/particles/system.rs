@@ -990,6 +990,7 @@ fn copied_encoding(value_type: ValueType) -> std::result::Result<Encoding, NotCo
         ValueType::Vector3
         | ValueType::IntVector3
         | ValueType::Position3D
+        | ValueType::Displacement3D
         | ValueType::Direction3D
         | ValueType::Matrix3 => Err(NotCopied::Padded),
         ValueType::Matrix4 => Err(NotCopied::Matrix),

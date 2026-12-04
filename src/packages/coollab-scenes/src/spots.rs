@@ -133,6 +133,7 @@ impl MainTab {
             | ValueType::Position2D
             | ValueType::Position3D
             | ValueType::Displacement2D
+            | ValueType::Displacement3D
             | ValueType::Direction2D
             | ValueType::Direction3D
             | ValueType::Rotation2D

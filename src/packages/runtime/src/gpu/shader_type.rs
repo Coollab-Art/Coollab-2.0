@@ -87,9 +87,9 @@ impl ShaderType {
             | Encoding::Position2D { width, .. }
             | Encoding::Displacement2D { width, .. }
             | Encoding::Size2D { width, .. } => float(width, ShaderType::Vec2F32),
-            Encoding::Vector3(width) | Encoding::Position3D { width, .. } => {
-                float(width, ShaderType::Vec3F32)
-            }
+            Encoding::Vector3(width)
+            | Encoding::Position3D { width, .. }
+            | Encoding::Displacement3D { width, .. } => float(width, ShaderType::Vec3F32),
             Encoding::Direction3D { storage, .. } => match storage {
                 DirectionStorage::Float(width) => float(width, ShaderType::Vec3F32),
                 DirectionStorage::Mapped(_) => None,

@@ -15,6 +15,7 @@ use crate::val_depth::*;
 use crate::val_direction2d::*;
 use crate::val_direction3d::*;
 use crate::val_displacement2d::*;
+use crate::val_displacement3d::*;
 use crate::val_duration::*;
 use crate::val_enum::*;
 use crate::val_event::*;
@@ -82,6 +83,7 @@ macro_rules! for_each_value_variant {
             Direction2D => Direction2DValue;
             Direction3D => Direction3DValue;
             Displacement2D => Displacement2DValue;
+            Displacement3D => Displacement3DValue;
             Duration => DurationValue;
             Frequency => FrequencyValue;
             Length => LengthValue;
@@ -205,6 +207,7 @@ impl Value {
             | Value::Size2D(Size2DValue(vector)) => vector.as_ref(),
             Value::Vector3(Vector3Value(vector))
             | Value::Position3D(Position3DValue(vector))
+            | Value::Displacement3D(Displacement3DValue(vector))
             | Value::Direction3D(Direction3DValue(vector)) => vector.as_ref(),
             Value::Vector4(Vector4Value(vector)) | Value::Rotation3D(Rotation3DValue(vector)) => {
                 vector.as_ref()
@@ -231,7 +234,8 @@ impl Value {
         })
     }
 
-    /// [`Self::float_components`], to change them.
+    /// [`Self::float_components`], to change them: not a 3D rotation's, which a number changed
+    /// alone would no longer keep of length 1.
     pub fn float_components_mut(&mut self) -> Option<&mut [f64]> {
         Some(match self {
             Value::Number(NumberValue(scalar))
@@ -251,11 +255,11 @@ impl Value {
             | Value::Size2D(Size2DValue(vector)) => vector.as_mut(),
             Value::Vector3(Vector3Value(vector))
             | Value::Position3D(Position3DValue(vector))
+            | Value::Displacement3D(Displacement3DValue(vector))
             | Value::Direction3D(Direction3DValue(vector)) => vector.as_mut(),
-            Value::Vector4(Vector4Value(vector)) | Value::Rotation3D(Rotation3DValue(vector)) => {
-                vector.as_mut()
-            }
-            Value::Integer(_)
+            Value::Vector4(Vector4Value(vector)) => vector.as_mut(),
+            Value::Rotation3D(_)
+            | Value::Integer(_)
             | Value::Enum(_)
             | Value::Bool(_)
             | Value::Event(_)
@@ -385,6 +389,9 @@ impl Value {
             ValueType::Displacement2D => {
                 Value::Displacement2D(Displacement2DValue(glam::DVec2::ZERO))
             }
+            ValueType::Displacement3D => {
+                Value::Displacement3D(Displacement3DValue(glam::DVec3::ZERO))
+            }
             ValueType::Duration => Value::Duration(DurationValue(0)),
             ValueType::Frequency => Value::Frequency(FrequencyValue(0.0)),
             ValueType::Length => Value::Length(LengthValue(0.0)),
@@ -469,6 +476,7 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         | ValueRef::Direction2D(Direction2DValue(vector))
         | ValueRef::Size2D(Size2DValue(vector)) => hasher.write(bytemuck::bytes_of(vector)),
         ValueRef::Position3D(Position3DValue(vector))
+        | ValueRef::Displacement3D(Displacement3DValue(vector))
         | ValueRef::Direction3D(Direction3DValue(vector)) => {
             hasher.write(bytemuck::bytes_of(vector))
         }
@@ -530,6 +538,7 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         | ValueRef::Radiance(_)
         | ValueRef::Position2D(_)
         | ValueRef::Displacement2D(_)
+        | ValueRef::Displacement3D(_)
         | ValueRef::Direction2D(_)
         | ValueRef::Size2D(_)
         | ValueRef::Position3D(_)

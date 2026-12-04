@@ -35,6 +35,7 @@ pub enum ValueType {
     Position2D,
     Position3D,
     Displacement2D,
+    Displacement3D,
     Direction2D,
     Direction3D,
     Rotation2D,
@@ -87,6 +88,7 @@ impl ValueType {
             ValueType::Position2D => "Position 2D",
             ValueType::Position3D => "Position 3D",
             ValueType::Displacement2D => "Displacement 2D",
+            ValueType::Displacement3D => "Displacement 3D",
             ValueType::Direction2D => "Direction 2D",
             ValueType::Direction3D => "Direction 3D",
             ValueType::Rotation2D => "Rotation 2D",
@@ -134,6 +136,7 @@ impl ValueType {
             ValueType::Position2D => "position_2d",
             ValueType::Position3D => "position_3d",
             ValueType::Displacement2D => "displacement_2d",
+            ValueType::Displacement3D => "displacement_3d",
             ValueType::Direction2D => "direction_2d",
             ValueType::Direction3D => "direction_3d",
             ValueType::Rotation2D => "rotation_2d",
@@ -188,8 +191,8 @@ impl ValueType {
             | ValueType::SignedDistance
             | ValueType::Position2D
             | ValueType::Position3D
-            | ValueType::Rotation3D
             | ValueType::Displacement2D
+            | ValueType::Displacement3D
             | ValueType::Size2D => false,
             ValueType::Number
             | ValueType::Integer
@@ -203,6 +206,7 @@ impl ValueType {
             | ValueType::Enum
             | ValueType::Event
             | ValueType::Direction2D
+            | ValueType::Rotation3D
             | ValueType::Frequency
             | ValueType::ImageSize
             | ValueType::ImageEncoding
@@ -280,6 +284,7 @@ impl ValueType {
             | ValueType::Vector2
             | ValueType::IntVector2 => Some(2),
             ValueType::Position3D
+            | ValueType::Displacement3D
             | ValueType::Direction3D
             | ValueType::Vector3
             | ValueType::IntVector3 => Some(3),
@@ -327,9 +332,10 @@ fn supertypes(value_type: ValueType) -> &'static [ValueType] {
         | ValueType::Direction2D
         | ValueType::Size2D
         | ValueType::IntVector2 => &[ValueType::Vector2],
-        ValueType::Position3D | ValueType::Direction3D | ValueType::IntVector3 => {
-            &[ValueType::Vector3]
-        }
+        ValueType::Position3D
+        | ValueType::Displacement3D
+        | ValueType::Direction3D
+        | ValueType::IntVector3 => &[ValueType::Vector3],
         ValueType::IntVector4 => &[ValueType::Vector4],
         ValueType::SignedNormalized
         | ValueType::RichText

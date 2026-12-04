@@ -8,22 +8,22 @@ use compiler::particles::{Dimension, RuleOutput};
 use compiler::pin::{InputPin, InputPinGroup};
 use scene_format::InlinedOutput;
 use slots::{
-    BoundTypes, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput, DeclaredLeaf,
-    DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType, ElementRole, InputKind,
-    InputSlot, OutputSlot, OutputSlotContract, Produces, Role, SimulationRole, SlotType, ValueRole,
-    ValueTypeFamily, Whose, dimension_generic_input_slots,
+    BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
+    DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType, ElementRole,
+    InputKind, InputSlot, LeafOutput, OutputContent, OutputSlot, OutputSlotContract, PerDimension,
+    Produces, Role, SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose,
+    dimension_generic_input_slots,
 };
-use utils::{Result, ResultExt, unsupported_error, user_error};
+use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
 
 impl Brick {
     /// Its functions in the dimension `bound` binds, labelled `scene_name`, each of its inputs a
     /// parameter of the graph - edited from the default it declares, in that dimension - and each
-    /// output computed by a function of the graph. Each
-    /// input `bound` binds is applied to the function of that type wired into it
-    /// (`HirValueFunction::apply_wired`). Built as [`InlinedOutput::FunctionOfRoleInputs`], each is
-    /// the function of its role inputs, which are its arguments: no parameter of the graph,
-    /// whatever `bound` binds them to. A Brick none of whose outputs a graph wires is an empty
-    /// graph.
+    /// output computed by a function of the graph. Each input `bound` binds is applied to the
+    /// function of that type wired into it (`HirValueFunction::apply_wired`). Built as
+    /// [`InlinedOutput::FunctionOfRoleInputs`], each is the function of its role inputs, which are
+    /// its arguments: no parameter of the graph, whatever `bound` binds them to. A Brick none of
+    /// whose outputs a graph wires is an empty graph.
     pub fn graph(
         &self,
         scene_name: &str,
@@ -41,7 +41,7 @@ impl Brick {
         let dimension = bound.dimension();
         let mut functions = Vec::new();
         for function_output in &self.outputs {
-            let mut function = function_output.function(dimension).clone();
+            let mut function = function_output.functions.get(dimension).clone();
             function.label = Some(scene_name.to_owned());
             for slot in &parameters {
                 let id = &slot.contract.id;
@@ -66,11 +66,8 @@ impl Brick {
             declared.label = slot.label.clone();
             declared.description = slot.description.clone();
             if let Some(default) = &slot.default {
-                let in_dimension = match slot.contract.bound_type(bound)? {
-                    SlotType::Leaf(leaf) => default.as_family_member(*leaf.value_type())?,
-                    SlotType::Bundle { .. } => default.clone(),
-                };
-                declared.default = Some(in_dimension);
+                let in_dimension = slot.contract.value_in_bound_dimension(default, bound)?;
+                declared.default = Some(in_dimension.into_owned());
                 declared.editing_spec = slot.editing_spec.clone();
             }
             declared_parameters.push((id, declared));
@@ -97,11 +94,12 @@ pub(super) fn reads_an_image(inputs: &[InputSlot]) -> bool {
 }
 
 /// The outputs of `parsed` a graph places, its inputs `declared`, each computed in either
-/// dimension.
+/// dimension for a Brick following the dimension, `follows_dimension`.
 pub(super) fn brick_outputs(
     parsed: &ParsedBrick,
     declared: &[DeclaredInput],
     reads_an_image: bool,
+    follows_dimension: bool,
     modules: &SharedModuleResolver,
 ) -> Result<Vec<BrickOutput>> {
     if parsed.outputs.is_empty() {
@@ -136,8 +134,14 @@ pub(super) fn brick_outputs(
             .collect::<Result<Vec<_>>>()
             .context("in the json5 block")
     };
-    let reads_in_two_dimensions = reads(Dimension::Two)?;
-    let reads_in_three_dimensions = reads(Dimension::Three)?;
+    let reads = if follows_dimension {
+        ByDimension::Each(PerDimension {
+            two: reads(Dimension::Two)?,
+            three: reads(Dimension::Three).context("as a 3D placement reads them")?,
+        })
+    } else {
+        ByDimension::Same(reads(Dimension::default())?)
+    };
     let mut outputs = Vec::new();
     for output in &parsed.outputs {
         let wired;
@@ -151,48 +155,85 @@ pub(super) fn brick_outputs(
                 (&wired, Some(output.output.role))
             }
         };
-        let function = |dimension: Dimension, reads: &Vec<_>| {
-            let computed_type = (declared.computed_type(dimension))
-                .with_context(|| format!("in the output `{}`", declared.id))
-                .context("in the json5 block")?;
-            HirValueFunction::new(
-                parsed.wgsl.clone(),
-                declared.id.as_str(),
-                computed_type,
-                reads.clone(),
-                modules.clone(),
-                Some(dimension),
-            )
-            .context("in the wgsl block")
+        let function = |dimension: Dimension| {
+            output_function(declared, reads.get(dimension), dimension, parsed, modules)
+        };
+        let functions = if follows_dimension {
+            ByDimension::Each(PerDimension {
+                two: function(Dimension::Two)?,
+                three: function(Dimension::Three).context("as a 3D placement computes it")?,
+            })
+        } else {
+            // A Brick following no dimension computes as in 2D, wherever it is placed.
+            ByDimension::Same(function(Dimension::default())?)
         };
         outputs.push(BrickOutput {
             slot: output_slot(declared, simulation)?,
-            in_two_dimensions: function(Dimension::Two, &reads_in_two_dimensions)?,
-            in_three_dimensions: function(Dimension::Three, &reads_in_three_dimensions)
-                .context("as a 3D placement computes it")?,
+            functions,
         });
     }
     Ok(outputs)
 }
 
-/// The slot of the output `declared`, playing the simulation role `simulation` if any: typed in
-/// 2D, following the dimension when it names a ValueType without its dimension.
+/// The function computing the output `declared` of `parsed` in `dimension`, reading `reads`.
+fn output_function(
+    declared: &DeclaredOutput,
+    reads: &[(SlotId, ValueFunctionType, InputKind)],
+    dimension: Dimension,
+    parsed: &ParsedBrick,
+    modules: &SharedModuleResolver,
+) -> Result<HirValueFunction> {
+    let computed_type = (declared.computed_type(dimension))
+        .with_context(|| format!("in the output `{}`", declared.id))
+        .context("in the json5 block")?;
+    HirValueFunction::new(
+        parsed.wgsl.clone(),
+        declared.id.as_str(),
+        computed_type,
+        reads.to_vec(),
+        modules.clone(),
+        Some(dimension),
+    )
+    .context("in the wgsl block")
+}
+
+/// The slot of the output `declared`, playing the simulation role `simulation` if any, following
+/// the dimension when it names a ValueType without its dimension.
 fn output_slot(
     declared: &DeclaredOutput,
     simulation: Option<SimulationRole>,
 ) -> Result<OutputSlot> {
     let in_output = || format!("in the output `{}`", declared.id);
-    let computed_type = (declared.computed_type(Dimension::Two))
+    (declared.declared_type.verify_dimension_naming())
         .with_context(in_output)
         .context("in the json5 block")?;
-    let follows_dimension = (declared.declared_type.follows_dimension())
-        .with_context(in_output)
-        .context("in the json5 block")?;
-    let mut contract = OutputSlotContract::new(
-        declared.id.clone(),
-        computed_type.leaf_type(),
-        Produces::Fixed(computed_type.encoding),
-    );
+    let leaf = |dimension: Dimension| -> Result<LeafOutput> {
+        let computed_type = (declared.computed_type(dimension))
+            .with_context(in_output)
+            .context("in the json5 block")?;
+        let contract = OutputSlotContract::new(
+            declared.id.clone(),
+            computed_type.leaf_type(),
+            Produces::Fixed(computed_type.encoding),
+        );
+        let OutputContent::Leaf(leaf) = contract.content else {
+            return Err(internal_error!("a new output contract of no leaf"));
+        };
+        Ok(LeafOutput {
+            carrier: Carrier::Code,
+            ..leaf
+        })
+    };
+    let content = if declared.declared_type.follows_dimension() {
+        OutputContent::FollowsDimension(Box::new(PerDimension::try_from_fn(leaf)?))
+    } else {
+        OutputContent::Leaf(leaf(Dimension::default())?)
+    };
+    let mut contract = OutputSlotContract {
+        id: declared.id.clone(),
+        role: None,
+        content,
+    };
     if let Some(part) = declared.role {
         contract = contract.with_role(Role::Archetype(part.part()));
     }
@@ -200,10 +241,6 @@ fn output_slot(
         contract = contract.with_role(Role::Simulation(role));
     }
     let mut slot = OutputSlot::new(contract);
-    if let Some(leaf) = slot.contract.leaf_mut() {
-        leaf.carrier = Carrier::Code;
-        leaf.follows_dimension = follows_dimension;
-    }
     slot.label = declared.label.clone();
     Ok(slot)
 }
@@ -294,11 +331,11 @@ pub(super) fn graph_inputs(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>>
     let slots = dimension_generic_input_slots(declared).context("in the json5 block")?;
     (slots.into_iter())
         .map(|mut slot| {
-            if let Some(leaf) = slot.contract.leaf_mut() {
+            for leaf in slot.contract.leaves_mut() {
                 leaf.carrier = Carrier::Code;
             }
             if slot.default_function.is_none()
-                && let Some(leaf) = slot.contract.leaf()
+                && let Some(leaf) = slot.contract.leaf_in(Dimension::default())
             {
                 slot.default_function = if slot.contract.input_kind() == InputKind::Role {
                     role_default_function(&leaf.slot_type)?

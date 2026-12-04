@@ -64,10 +64,11 @@ impl InputSlot {
         }
     }
 
-    /// The values it can receive: its declared domain, or its ValueType's; `None`
-    /// for an input with none (a colour, an image).
+    /// The values it can receive: its declared domain, or its ValueType's, as it holds them
+    /// (`InputSlotContract::held_value_type`); `None` for an input with none (a colour, an
+    /// image).
     pub fn domain(&self) -> Option<Domain> {
-        let leaf = self.contract.leaf()?;
+        let leaf = self.contract.held_leaf()?;
         leaf.domain
             .or_else(|| Domain::of_value_type(leaf.slot_type.value_type()))
     }
@@ -107,11 +108,13 @@ impl InputSlot {
     /// disagree.
     pub fn with_editing_spec(mut self, editing_spec: EditingSpec) -> Self {
         let dropdown = editing_spec.options();
-        if let (false, Some(leaf)) = (dropdown.is_empty(), self.contract.leaf_mut()) {
-            leaf.options = OptionId::normalized_distinct(
-                dropdown.iter().map(|option| option.as_string.as_str()),
-                &[],
-            );
+        if !dropdown.is_empty() {
+            for leaf in self.contract.leaves_mut() {
+                leaf.options = OptionId::normalized_distinct(
+                    dropdown.iter().map(|option| option.as_string.as_str()),
+                    &[],
+                );
+            }
         }
         Self {
             editing_spec,
@@ -226,7 +229,7 @@ impl Interface {
     /// is refused when its scene is read, never fitted each frame.
     pub fn verify_values(&self) -> Result<()> {
         for input in &self.inputs {
-            let (Some(domain), Some(leaf)) = (input.domain(), input.contract.leaf()) else {
+            let (Some(domain), Some(leaf)) = (input.domain(), input.contract.held_leaf()) else {
                 continue;
             };
             let in_input = || format!("in input \"{}\"", input.label());

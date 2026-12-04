@@ -1,8 +1,8 @@
 use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
-    Accepts, Archetype, ArchetypePart, Bundle, Domain, LeafType, Member, MemberPath, OptionId,
-    Produces, Role, SlotId, SlotType,
+    Accepts, Archetype, ArchetypePart, Bundle, Dimension, Domain, LeafType, Member, MemberPath,
+    OptionId, PerDimension, Produces, Role, SlotId, SlotType,
 };
 use serde::{Deserialize, Serialize};
 use utils::Result;
@@ -58,12 +58,17 @@ impl Feeding {
     }
 }
 
-/// What an input receives: values of one leaf type, or a Bundle whose
-/// members are inputs of their own.
+/// What an input receives: values of one leaf type, a Bundle whose members are inputs of their
+/// own, or values of a leaf type naming a ValueType without its dimension.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum InputContent {
     Leaf(Box<LeafInput>),
     Bundle(BundleContract<InputSlotContract>),
+    /// Its type names a ValueType without its dimension (a Brick's `Position`): a leaf per
+    /// dimension, of which a placement reads the one of the dimension it binds
+    /// (`BoundTypes::dimension`, [`InputSlotContract::leaf_in`]). A value set on it is held in its
+    /// 3D form, which a flip of dimension loses nothing of (`Value::as_family_member`).
+    FollowsDimension(Box<PerDimension<LeafInput>>),
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -83,12 +88,6 @@ pub struct LeafInput {
     /// [`Carrier::Code`] for an input whose code calls what it reads (a Brick's): it takes a
     /// function, and data as a constant function of it.
     pub carrier: Carrier,
-    /// Its type names a ValueType without its dimension (a Brick's `Position`): `slot_type` is
-    /// its 2D one, and a placement binds it to the dimension of what is wired into its scene
-    /// (`BoundTypes::dimension`). A value set on it is held in its 3D form, which a flip of
-    /// dimension loses nothing of (`Value::as_family_member`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub follows_dimension: bool,
 }
 
 /// The part of an output the compiled code depends on.
@@ -100,8 +99,9 @@ pub struct OutputSlotContract {
 }
 
 /// What an output gives: values of one leaf type, a Bundle whose members
-/// are outputs of their own, or what generic inputs received - one of them
-/// as it is, or the columns of a second added to the first.
+/// are outputs of their own, what generic inputs received - one of them
+/// as it is, or the columns of a second added to the first - or values of a leaf type naming a
+/// ValueType without its dimension.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum OutputContent {
     Leaf(LeafOutput),
@@ -109,6 +109,8 @@ pub enum OutputContent {
     SameAs(SameAsInput),
     ColumnsAdded(ColumnsAdded),
     ValueTypeOf(ValueTypeOf),
+    /// A leaf per dimension, as [`InputContent::FollowsDimension`].
+    FollowsDimension(Box<PerDimension<LeafOutput>>),
 }
 
 /// An output of the type a generic input is bound to, each of its parts
@@ -162,10 +164,6 @@ pub struct LeafOutput {
     pub options: Vec<OptionId>,
     /// [`Carrier::Code`] for a function its reader composes into its own code (a Brick's).
     pub carrier: Carrier,
-    /// Its type names a ValueType without its dimension: `slot_type` is its 2D one, as
-    /// [`LeafInput::follows_dimension`].
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub follows_dimension: bool,
 }
 
 /// How the values of a leaf slot travel on a wire. Declared on the slot, beside the compiler's
@@ -238,7 +236,6 @@ impl InputSlotContract {
                 domain: None,
                 options: Vec::new(),
                 carrier: Carrier::Data,
-                follows_dimension: false,
             })),
         )
     }
@@ -306,28 +303,75 @@ impl InputSlotContract {
         }
     }
 
-    /// What its values travel as; `None` for a Bundle.
+    /// What its values travel as, the same in each dimension; `None` for a Bundle.
     pub fn carrier(&self) -> Option<Carrier> {
-        self.leaf().map(|leaf| leaf.carrier)
+        self.leaf_in(Dimension::default()).map(|leaf| leaf.carrier)
     }
 
-    /// `None` for a Bundle.
+    /// `None` for a Bundle, and for one following the dimension, whose leaf is a placement's
+    /// ([`Self::leaf_in`]).
     pub fn leaf(&self) -> Option<&LeafInput> {
         match &self.content {
             InputContent::Leaf(leaf) => Some(leaf.as_ref()),
-            InputContent::Bundle(_) => None,
+            InputContent::Bundle(_) | InputContent::FollowsDimension(_) => None,
         }
     }
 
-    /// `None` for a Bundle.
+    /// [`Self::leaf`], to change it.
     pub fn leaf_mut(&mut self) -> Option<&mut LeafInput> {
         match &mut self.content {
             InputContent::Leaf(leaf) => Some(leaf.as_mut()),
+            InputContent::Bundle(_) | InputContent::FollowsDimension(_) => None,
+        }
+    }
+
+    /// Its leaf as a placement binding `dimension` reads it: its one leaf, or its leaf of
+    /// `dimension` for one following the dimension. `None` for a Bundle.
+    pub fn leaf_in(&self, dimension: Dimension) -> Option<&LeafInput> {
+        match &self.content {
+            InputContent::Leaf(leaf) => Some(leaf.as_ref()),
+            InputContent::FollowsDimension(leaves) => Some(&leaves[dimension]),
             InputContent::Bundle(_) => None,
         }
     }
 
-    /// Derived from its content: a Bundle's from its members.
+    /// Each of its leaves: its one leaf, or both of one following the dimension. None for a
+    /// Bundle.
+    pub fn leaves(&self) -> Vec<&LeafInput> {
+        match &self.content {
+            InputContent::Leaf(leaf) => vec![leaf.as_ref()],
+            InputContent::FollowsDimension(leaves) => vec![&leaves.two, &leaves.three],
+            InputContent::Bundle(_) => Vec::new(),
+        }
+    }
+
+    /// The leaf a value set on it is held in (`Self::held_value_type`): its one leaf, or its 3D
+    /// one for one following the dimension. `None` for a Bundle.
+    pub fn held_leaf(&self) -> Option<&LeafInput> {
+        self.leaf_in(Dimension::Three)
+    }
+
+    /// [`Self::leaves`], to change what they share.
+    pub fn leaves_mut(&mut self) -> Vec<&mut LeafInput> {
+        match &mut self.content {
+            InputContent::Leaf(leaf) => vec![leaf.as_mut()],
+            InputContent::FollowsDimension(leaves) => {
+                let PerDimension { two, three } = leaves.as_mut();
+                vec![two, three]
+            }
+            InputContent::Bundle(_) => Vec::new(),
+        }
+    }
+
+    /// Whether its type names a ValueType without its dimension
+    /// ([`InputContent::FollowsDimension`]).
+    pub fn follows_dimension(&self) -> bool {
+        matches!(self.content, InputContent::FollowsDimension(_))
+    }
+
+    /// Derived from its content: a Bundle's from its members; for one following the dimension,
+    /// its 2D type, which it is known as until a placement binds it (`Self::bound_type`), as a
+    /// generic input is by its declared one.
     // TODO(Slots) built anew on each call, a Bundle's from each of its
     // members, and the editor calls it per pin per frame (`Family::of`):
     // build it once per contract if it ever costs.
@@ -335,6 +379,9 @@ impl InputSlotContract {
         match &self.content {
             InputContent::Leaf(leaf) => SlotType::Leaf(leaf.slot_type.clone()),
             InputContent::Bundle(bundle) => bundle.slot_type(),
+            InputContent::FollowsDimension(leaves) => {
+                SlotType::Leaf(leaves[Dimension::default()].slot_type.clone())
+            }
         }
     }
 
@@ -359,6 +406,7 @@ impl SlotTree for InputSlotContract {
                 members: &bundle.members,
                 optional: bundle.optional,
             },
+            InputContent::FollowsDimension(_) => Split::Unbound,
         }
     }
     fn member(member: &Self) -> (&SlotId, &Self) {
@@ -389,7 +437,6 @@ impl OutputSlotContract {
                 domain: None,
                 options: Vec::new(),
                 carrier: Carrier::Data,
-                follows_dimension: false,
             }),
         }
     }
@@ -470,26 +517,31 @@ impl OutputSlotContract {
         }
     }
 
-    /// What its values travel as; `None` for a Bundle, or what inputs received.
+    /// What its values travel as, the same in each dimension; `None` for a Bundle, or what inputs
+    /// received.
     pub fn carrier(&self) -> Option<Carrier> {
-        self.leaf().map(|leaf| leaf.carrier)
+        self.leaf_in(Dimension::default()).map(|leaf| leaf.carrier)
     }
 
-    /// `None` for a Bundle, or what inputs received.
+    /// `None` for a Bundle, what inputs received, and one following the dimension, whose leaf is
+    /// a placement's ([`Self::leaf_in`]).
     pub fn leaf(&self) -> Option<&LeafOutput> {
         match &self.content {
             OutputContent::Leaf(leaf) => Some(leaf),
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
             | OutputContent::ColumnsAdded(_)
-            | OutputContent::ValueTypeOf(_) => None,
+            | OutputContent::ValueTypeOf(_)
+            | OutputContent::FollowsDimension(_) => None,
         }
     }
 
-    /// `None` for a Bundle, or what inputs received.
-    pub fn leaf_mut(&mut self) -> Option<&mut LeafOutput> {
-        match &mut self.content {
+    /// Its leaf as a placement binding `dimension` reads it: its one leaf, or its leaf of
+    /// `dimension` for one following the dimension. `None` for a Bundle, or what inputs received.
+    pub fn leaf_in(&self, dimension: Dimension) -> Option<&LeafOutput> {
+        match &self.content {
             OutputContent::Leaf(leaf) => Some(leaf),
+            OutputContent::FollowsDimension(leaves) => Some(&leaves[dimension]),
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
             | OutputContent::ColumnsAdded(_)
@@ -497,12 +549,37 @@ impl OutputSlotContract {
         }
     }
 
+    /// Each of its leaves, to change what they share: its one leaf, or both of one following
+    /// the dimension. None for a Bundle, or what inputs received.
+    pub fn leaves_mut(&mut self) -> Vec<&mut LeafOutput> {
+        match &mut self.content {
+            OutputContent::Leaf(leaf) => vec![leaf],
+            OutputContent::FollowsDimension(leaves) => {
+                let PerDimension { two, three } = leaves.as_mut();
+                vec![two, three]
+            }
+            OutputContent::Bundle(_)
+            | OutputContent::SameAs(_)
+            | OutputContent::ColumnsAdded(_)
+            | OutputContent::ValueTypeOf(_) => Vec::new(),
+        }
+    }
+
+    /// Whether its type names a ValueType without its dimension
+    /// ([`OutputContent::FollowsDimension`]).
+    pub fn follows_dimension(&self) -> bool {
+        matches!(self.content, OutputContent::FollowsDimension(_))
+    }
+
     /// Derived from its content: a Bundle's from its members, what a
-    /// generic input received its declared type, until a placement binds it
-    /// (`Self::bound_type`).
+    /// generic input received its declared type, and one following the dimension its 2D type,
+    /// until a placement binds it (`Self::bound_type`).
     pub fn slot_type(&self) -> SlotType {
         match &self.content {
             OutputContent::Leaf(leaf) => SlotType::Leaf(leaf.slot_type.clone()),
+            OutputContent::FollowsDimension(leaves) => {
+                SlotType::Leaf(leaves[Dimension::default()].slot_type.clone())
+            }
             OutputContent::Bundle(bundle) => bundle.slot_type(),
             OutputContent::SameAs(same_as) => same_as.declared.clone(),
             OutputContent::ColumnsAdded(columns_added) => columns_added.declared.clone(),
@@ -514,9 +591,16 @@ impl OutputSlotContract {
 
     /// What each of its leaf parts produces, in the order and with the
     /// paths of `SlotType::leaves`: itself when a leaf, and each part of
-    /// what generic inputs received as the input it comes from received it.
+    /// what generic inputs received as the input it comes from received it; for one following
+    /// the dimension, its 2D leaf's, until a placement binds it (`Self::bound_leaf_produces`).
     pub fn leaf_produces(&self) -> Vec<(MemberPath, Produces)> {
         match &self.content {
+            OutputContent::FollowsDimension(leaves) => {
+                return vec![(
+                    MemberPath::root(),
+                    leaves[Dimension::default()].produces.clone(),
+                )];
+            }
             OutputContent::SameAs(same_as) => {
                 return same_as_produces(&same_as.declared, &same_as.input);
             }
@@ -592,7 +676,8 @@ impl SlotTree for OutputSlotContract {
             },
             OutputContent::SameAs(_)
             | OutputContent::ColumnsAdded(_)
-            | OutputContent::ValueTypeOf(_) => Split::Unbound,
+            | OutputContent::ValueTypeOf(_)
+            | OutputContent::FollowsDimension(_) => Split::Unbound,
         }
     }
     fn member(member: &Self) -> (&SlotId, &Self) {

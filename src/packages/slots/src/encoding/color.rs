@@ -457,6 +457,7 @@ impl Encoding {
             | Encoding::Position2D { .. }
             | Encoding::Position3D { .. }
             | Encoding::Displacement2D { .. }
+            | Encoding::Displacement3D { .. }
             | Encoding::Direction2D(_)
             | Encoding::Direction3D { .. }
             | Encoding::Rotation2D { .. }

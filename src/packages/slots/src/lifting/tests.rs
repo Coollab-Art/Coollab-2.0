@@ -34,7 +34,7 @@ fn code_input(name: &str, slot_type: LeafType, part: Option<ArchetypePart>) -> I
         slot_type,
         Accepts::only(Encoding::Number(FloatWidth::F32)),
     );
-    if let Some(leaf) = contract.leaf_mut() {
+    for leaf in contract.leaves_mut() {
         leaf.carrier = Carrier::Code;
     }
     if let Some(part) = part {
@@ -50,7 +50,7 @@ fn brick(inputs: Vec<InputSlot>, output: LeafType) -> Interface {
         output,
         Produces::Fixed(Encoding::Number(FloatWidth::F32)),
     );
-    if let Some(leaf) = contract.leaf_mut() {
+    for leaf in contract.leaves_mut() {
         leaf.carrier = Carrier::Code;
     }
     Interface {
@@ -100,7 +100,8 @@ fn sine() -> Interface {
 }
 
 fn application(interface: &Interface, input: &str, wired: LeafType) -> Application {
-    (interface.input(input).unwrap().contract).application_of(&SlotType::Leaf(wired))
+    (interface.input(input).unwrap().contract)
+        .application_of(&SlotType::Leaf(wired), Dimension::default())
 }
 
 fn placed_output_of(interface: &Interface, wired: &[(&str, LeafType)]) -> Result<SlotType> {

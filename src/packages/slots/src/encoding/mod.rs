@@ -61,6 +61,10 @@ pub enum Encoding {
         width: FloatWidth,
         unit: LengthUnit,
     },
+    Displacement3D {
+        width: FloatWidth,
+        unit: LengthUnit,
+    },
     Direction2D(FloatWidth),
     Direction3D {
         storage: DirectionStorage,
@@ -292,6 +296,9 @@ impl Encoding {
             Encoding::Displacement2D { unit, .. } => {
                 matches!(other, Encoding::Displacement2D { unit: other, .. } if *other == unit)
             }
+            Encoding::Displacement3D { unit, .. } => {
+                matches!(other, Encoding::Displacement3D { unit: other, .. } if *other == unit)
+            }
             Encoding::Size2D { unit, .. } => {
                 matches!(other, Encoding::Size2D { unit: other, .. } if *other == unit)
             }
@@ -347,6 +354,7 @@ impl Encoding {
             | Encoding::Position2D { .. }
             | Encoding::Position3D { .. }
             | Encoding::Displacement2D { .. }
+            | Encoding::Displacement3D { .. }
             | Encoding::Direction2D(_)
             | Encoding::Direction3D { .. }
             | Encoding::Rotation2D { .. }
@@ -400,6 +408,7 @@ impl Encoding {
             Encoding::Position2D { .. } => ValueType::Position2D,
             Encoding::Position3D { .. } => ValueType::Position3D,
             Encoding::Displacement2D { .. } => ValueType::Displacement2D,
+            Encoding::Displacement3D { .. } => ValueType::Displacement3D,
             Encoding::Direction2D(_) => ValueType::Direction2D,
             Encoding::Direction3D { .. } => ValueType::Direction3D,
             Encoding::Rotation2D { .. } => ValueType::Rotation2D,
@@ -463,6 +472,10 @@ impl Encoding {
                 unit: LengthUnit::SceneUnits,
             },
             ValueType::Displacement2D => Encoding::Displacement2D {
+                width: FloatWidth::F64,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueType::Displacement3D => Encoding::Displacement3D {
                 width: FloatWidth::F64,
                 unit: LengthUnit::SceneUnits,
             },
@@ -553,6 +566,10 @@ impl Encoding {
                 unit: LengthUnit::SceneUnits,
             },
             ValueType::Displacement2D => Encoding::Displacement2D {
+                width: F32,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueType::Displacement3D => Encoding::Displacement3D {
                 width: F32,
                 unit: LengthUnit::SceneUnits,
             },

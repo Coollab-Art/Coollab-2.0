@@ -262,7 +262,6 @@ fn apply_json_to_value(
         | Value::Length(_)
         | Value::SignedDistance(_)
         | Value::Rotation2D(_)
-        | Value::Rotation3D(_)
         | Value::Frequency(_)
         | Value::Depth(_)
         | Value::RelativeDepth(_)
@@ -271,6 +270,7 @@ fn apply_json_to_value(
         | Value::Direction2D(_)
         | Value::Size2D(_)
         | Value::Position3D(_)
+        | Value::Displacement3D(_)
         | Value::Direction3D(_)
         | Value::Vector2(_)
         | Value::Vector3(_)
@@ -278,6 +278,12 @@ fn apply_json_to_value(
         | Value::IntVector2(_)
         | Value::IntVector3(_)
         | Value::IntVector4(_) => {}
+        // A quaternion, normalized as it is read.
+        Value::Rotation3D(rotation) => {
+            let mut components = rotation.components();
+            read_components(&mut components, json_value, type_name, serde_json::Value::as_f64)?;
+            *rotation = Rotation3DValue::try_from(components)?;
+        }
         Value::Enum(value) => {
             // A number selects by value (`as_int` - what the shader reads); a
             // string selects by label. An off-list int is kept (the ISF spec allows it and

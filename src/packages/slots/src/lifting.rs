@@ -8,7 +8,7 @@
 //! `315-Lifting and the Domain Rule.md`.
 
 use crate::{
-    Carrier, Form, InputSlot, InputSlotContract, Interface, LeafType, Parameter, Parameters, Plug,
+    Carrier, Dimension, Form, InputSlot, InputSlotContract, Interface, LeafType, Parameter, Parameters, Plug,
     PlugEnd, PlugTo, Refusal, Role, Side, SlotId, SlotType, plug,
 };
 use utils::{Result, user_error};
@@ -55,10 +55,10 @@ impl InputSlotContract {
         }
     }
 
-    /// How its code reads `wired`, wired into it whole: [`Application::Direct`] for an input of
-    /// data, which no code calls.
-    pub fn application_of(&self, wired: &SlotType) -> Application {
-        match (self.leaf(), wired.as_leaf()) {
+    /// How its code reads `wired`, wired into it whole, its scene bound to `dimension`:
+    /// [`Application::Direct`] for an input of data, which no code calls.
+    pub fn application_of(&self, wired: &SlotType, dimension: Dimension) -> Application {
+        match (self.leaf_in(dimension), wired.as_leaf()) {
             (Some(leaf), Some(wired)) if leaf.carrier == Carrier::Code => {
                 application_of_types(&leaf.slot_type, self.input_kind(), wired)
             }
@@ -246,15 +246,20 @@ impl PassedAsFunction {
         &self,
         reader: &InputSlotContract,
     ) -> std::result::Result<Option<&SlotType>, Refusal> {
-        let Some(reads) = reader.leaf().filter(|leaf| leaf.carrier == Carrier::Code) else {
-            return Ok(None);
-        };
-        if !matches!(reads.slot_type.form(), Form::Function { .. }) {
+        // A reader following the dimension takes the function of either dimension: the wire
+        // binds it to that of the function.
+        let reads: Vec<&LeafType> = (reader.leaves().into_iter())
+            .filter(|leaf| leaf.carrier == Carrier::Code)
+            .map(|leaf| &leaf.slot_type)
+            .filter(|reads| matches!(reads.form(), Form::Function { .. }))
+            .collect();
+        if reads.is_empty() {
             return Ok(None);
         }
         let fits = |function_type: &SlotType| {
-            (function_type.as_leaf())
-                .is_some_and(|function| function.form().fits_into(reads.slot_type.form()))
+            (function_type.as_leaf()).is_some_and(|function| {
+                (reads.iter()).any(|reads| function.form().fits_into(reads.form()))
+            })
         };
         let refused = |reason: &NotPassable| Refusal::NotPassable {
             scene_label: self.scene_label.clone(),
@@ -295,7 +300,9 @@ impl Interface {
         let [output] = self.outputs.as_slice() else {
             return None;
         };
-        let output = output.contract.leaf()?;
+        // Two inputs wired values of two dimensions pass nothing: its placement refuses them.
+        let dimension = self.bound_dimension(&wired).ok()?.unwrap_or_default();
+        let output = output.contract.leaf_in(dimension)?;
         if output.carrier != Carrier::Code || *output.slot_type.form() != Form::Value {
             return None;
         }
@@ -304,7 +311,7 @@ impl Interface {
         let mut parameters = Vec::new();
         for input in &self.inputs {
             let id = &input.contract.id;
-            let leaf = input.contract.leaf()?;
+            let leaf = input.contract.leaf_in(dimension)?;
             let wired = wired(id);
             let plays_a_part = input.contract.input_kind() == InputKind::Role;
             let wires_a_function = (wired.as_ref().and_then(SlotType::as_leaf))

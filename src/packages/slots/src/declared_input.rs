@@ -4,12 +4,13 @@ use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     Accepts, AlphaEncoding, AngleUnit, ColorRange, ColorSpace, ColorStorage, Condition,
     CoordinateSpace, DeclaredType, Dimension, DirectionStorage, Domain, EditingSpec, Encoding,
-    FloatWidth, Form, InputPart, InputSlot, InputSlotContract, Interface, LeafType, LibraryEntryId,
-    OptionId, Role, SlotId, SlotType, TimeEncoding, ValueType, ValueTypeFamily,
+    FloatWidth, Form, InputContent, InputPart, InputSlot, InputSlotContract, Interface, LeafType,
+    LibraryEntryId, OptionId, PerDimension, Role, SlotId, SlotType, TimeEncoding, ValueType,
+    ValueTypeFamily,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
-use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
+use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -246,27 +247,34 @@ pub fn declared_input_slots(
 }
 
 /// [`declared_input_slots`] for a scene generic over the dimension, which a placement binds to
-/// the dimension of what is wired into it (a Brick in a graph): typed in 2D, each input naming a
-/// ValueType without its dimension following the dimension (`LeafInput::follows_dimension`), its
-/// default and identity held in their 3D form, so a flip of dimension loses nothing of them. A
-/// user error for an input that would be refused in 3D (a `Direction` declaring no `space`).
+/// the dimension of what is wired into it (a Brick in a graph): each input naming a ValueType
+/// without its dimension following the dimension (`InputContent::FollowsDimension`), its default
+/// and identity held in their 3D form, so a flip of dimension loses nothing of them; the others as
+/// in 2D. A user error for an input that would be refused in 3D (a `Direction` declaring no
+/// `space`).
 pub fn dimension_generic_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
     let mut slots = declared_input_slots(declared, Dimension::Two)?;
-    let in_three_dimensions =
+    let slots_in_three =
         declared_input_slots(declared, Dimension::Three).context("as a 3D placement reads them")?;
-    for ((slot, in_three_dimensions), input) in
-        (slots.iter_mut()).zip(in_three_dimensions).zip(declared)
-    {
-        let follows = (input.declared_type.follows_dimension())
-            .with_context(|| format!("in input `{}`", input.id))?;
-        if !follows {
+    for ((slot, slot_in_three), input) in (slots.iter_mut()).zip(slots_in_three).zip(declared) {
+        if !input.declared_type.follows_dimension() {
             continue;
         }
-        if let Some(leaf) = slot.contract.leaf_mut() {
-            leaf.follows_dimension = true;
-        }
-        slot.default = in_three_dimensions.default;
-        slot.identity = in_three_dimensions.identity;
+        let (InputContent::Leaf(two), InputContent::Leaf(three)) =
+            (&slot.contract.content, slot_in_three.contract.content)
+        else {
+            return Err(internal_error!(
+                "the input `{}`, following the dimension, is no leaf",
+                input.id
+            ));
+        };
+        slot.contract.content =
+            InputContent::FollowsDimension(Box::new(PerDimension {
+                two: (**two).clone(),
+                three: *three,
+            }));
+        slot.default = slot_in_three.default;
+        slot.identity = slot_in_three.identity;
     }
     Ok(slots)
 }
@@ -326,7 +334,7 @@ impl DeclaredInput {
     }
 
     fn slot_without_role(&self, dimension: Dimension) -> Result<InputSlot> {
-        self.declared_type.follows_dimension()?;
+        self.declared_type.verify_dimension_naming()?;
         let slot_type = self.slot_type(dimension)?;
         match slot_type.form() {
             Form::Value => {}
@@ -931,12 +939,12 @@ mod tests {
         );
         let slots = dimension_generic_input_slots(&declared).unwrap();
         let offset = &slots[0];
-        assert!(offset.contract.leaf().unwrap().follows_dimension);
+        assert!(offset.contract.follows_dimension());
         assert_eq!(
             offset.default.as_ref().unwrap().float_components().unwrap(),
             [1.0, 2.0, 3.0]
         );
-        assert!(!slots[1].contract.leaf().unwrap().follows_dimension);
+        assert!(!slots[1].contract.follows_dimension());
         let mixed = read(
             r#"[{"id": "field", "type": {"parameters": [{"id": "p", "type": "Position"}], "returns": "Vector2"}}]"#,
         );
