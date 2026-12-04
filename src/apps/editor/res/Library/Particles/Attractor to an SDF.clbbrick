@@ -1,0 +1,43 @@
+```md
+Pulls every particle toward the edge of a shape, from outside and from inside, the harder the farther it is - or pushes it away from the edge, with a negative strength.
+
+- **Shape**: the shape, a Disk for instance, in the particles' space.
+- **Strength**: how hard; negative, it repels.
+
+Tip: with Drag, particles settle on the outline instead of oscillating across it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "shape", label: "Shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}},
+        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 1},
+    ],
+    // `min_rate_hz`: the pull grows with the distance, as a spring's; longer steps would overshoot the edge.
+    outputs: [{role: "force", type: {parameters: [{role: "position"}]}, force: {min_rate_hz: 60}}],
+    keywords: ["shape", "follow", "outline"],
+}
+```
+
+```wgsl
+// Which way the distance grows fastest, by central differences one footprint apart: out of the
+// shape, across its edge.
+fn outward_at(at: vec2<f32>) -> vec2<f32> {
+    let step = footprint();
+    let gradient = vec2<f32>(
+        shape(at + vec2<f32>(step, 0.0)) - shape(at - vec2<f32>(step, 0.0)),
+        shape(at + vec2<f32>(0.0, step)) - shape(at - vec2<f32>(0.0, step)),
+    );
+    let size = length(gradient);
+    return select(vec2<f32>(0.0), gradient / size, size > 1e-12);
+}
+
+fn force(position: Vector) -> Vector {
+    let at = position.xy;
+    let toward_the_edge = -shape(at) * outward_at(at);
+    var pull = Vector();
+    pull.x = strength() * toward_the_edge.x;
+    pull.y = strength() * toward_the_edge.y;
+    return pull;
+}
+```

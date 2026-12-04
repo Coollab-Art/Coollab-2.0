@@ -1,0 +1,6 @@
+[
+  {
+    // The outline the first step puts the outside particles on, then the population fallen inside the disk.
+    clock: { frames: [0, 60] },
+  },
+]

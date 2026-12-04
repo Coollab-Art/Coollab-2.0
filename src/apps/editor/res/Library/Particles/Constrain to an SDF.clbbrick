@@ -1,0 +1,58 @@
+```md
+Keeps every particle inside a shape: one crossing its edge is put back on it, and loses the speed carrying it out. Turned the other way, keeps them out of it, as an obstacle.
+
+- **Shape**: the shape, a Disk for instance, in the particles' space.
+- **Keep Inside**: on, particles stay in the shape; off, they stay out of it.
+
+Tip: with Gravity, particles pile up at the bottom of the shape.
+```
+
+```json5
+{
+    inputs: [
+        {id: "shape", label: "Shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}},
+        {id: "keep_inside", label: "Keep Inside", type: {value_type: "Bool"}, default: true},
+    ],
+    outputs: [{role: "constraint", type: {parameters: [{role: "position"}, {role: "velocity"}], returns: {members: [{role: "position"}, {role: "velocity"}]}}, constraint: {hard: true}}],
+    keywords: ["contain", "stay inside", "obstacle", "collide"],
+}
+```
+
+```wgsl
+struct ConstraintOut { position: Vector, velocity: Vector }
+
+// Which way the distance grows fastest, by central differences one footprint apart: out of the
+// shape, across its edge.
+fn outward_at(at: vec2<f32>) -> vec2<f32> {
+    let step = footprint();
+    let gradient = vec2<f32>(
+        shape(at + vec2<f32>(step, 0.0)) - shape(at - vec2<f32>(step, 0.0)),
+        shape(at + vec2<f32>(0.0, step)) - shape(at - vec2<f32>(0.0, step)),
+    );
+    let size = length(gradient);
+    return select(vec2<f32>(0.0), gradient / size, size > 1e-12);
+}
+
+fn constraint(position: Vector, velocity: Vector) -> ConstraintOut {
+    let at = position.xy;
+    let distance = shape(at);
+    // Positive on the side a particle must not be.
+    let side = select(-1.0, 1.0, keep_inside());
+    if side * distance <= 0.0 {
+        return ConstraintOut(position, velocity);
+    }
+    let outward = outward_at(at);
+    var kept = position;
+    kept.x -= distance * outward.x;
+    kept.y -= distance * outward.y;
+    // What of its velocity carries it across the edge again is dropped: it slides along it.
+    let across = side * outward;
+    let speed_across = velocity.x * across.x + velocity.y * across.y;
+    var slid = velocity;
+    if speed_across > 0.0 {
+        slid.x -= speed_across * across.x;
+        slid.y -= speed_across * across.y;
+    }
+    return ConstraintOut(kept, slid);
+}
+```

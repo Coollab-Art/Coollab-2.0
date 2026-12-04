@@ -1,0 +1,6 @@
+[
+  {
+    // The even grid, then the particles gathered on the disk's outline.
+    clock: { frames: [0, 90] },
+  },
+]

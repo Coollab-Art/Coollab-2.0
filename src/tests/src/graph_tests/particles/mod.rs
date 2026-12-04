@@ -1,9 +1,10 @@
 //! Particle systems (`compiler::particles`): a population stepped by rules read from rule files,
 //! or a pool its spawners give birth to, drawn as sprites. The fixture rules in `rules/` are the
-//! tests' own; `attractor`, `boids`, `bouncing`, `burst_on_finishing`, `collision_in_a_pool`,
-//! `color_from_image`, `fireworks`, `fountain`, `particles_from_image`, `pile`,
-//! `pile_at_default_bounciness`, `pile_in_one_pass`, `pile_of_boxes`, `push_by_image`,
-//! `spawn_from_table` and `wrapping` read the shipped ones (`res/Library`).
+//! tests' own; `attractor`, `attractor_to_disk`, `boids`, `bouncing`, `burst_on_finishing`,
+//! `collision_in_a_pool`, `color_from_image`, `constrained_to_disk`, `fireworks`, `fountain`,
+//! `particles_from_image`, `pile`, `pile_at_default_bounciness`, `pile_in_one_pass`,
+//! `pile_of_boxes`, `push_by_image`, `spawn_from_table` and `wrapping` read the shipped ones
+//! (`res/Library`).
 
 use crate::graph_tests;
 use compiler::particles::{Dimension, ParticleRule, ParticleRuleInstance};
@@ -63,6 +64,7 @@ graph_tests!(
         test_first_run,
         test_second_run
     },
+    attractor_to_disk,
     boids {
         test_first_run,
         test_second_run
@@ -87,6 +89,7 @@ graph_tests!(
         test_first_run,
         test_second_run
     },
+    constrained_to_disk,
     deaths_in_substeps,
     empty_table {
         test_spawned_from_it,
