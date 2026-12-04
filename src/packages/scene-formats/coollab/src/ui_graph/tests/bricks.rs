@@ -1,0 +1,646 @@
+use super::*;
+use crate::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration};
+use compiler::SharedModuleResolver;
+use runtime::operations::prelude::Operation;
+use std::collections::BTreeMap;
+
+const DISK_ID: SceneId = SceneId::from_raw(30);
+const OUTLINE_ID: SceneId = SceneId::from_raw(31);
+
+const DISK: &str = r#"
+```json5
+{
+    inputs: [{id: "radius", type: "Number", default: 0.5}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "generator.output"}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - radius();
+}
+```
+"#;
+
+const OUTLINE: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+        {id: "thickness", type: "Number", default: 0.05},
+    ],
+    outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return abs(shape()) - thickness();
+}
+```
+"#;
+
+/// The ISFs, a Disk and an Outline.
+fn brick_scenes() -> Scenes {
+    let mut scenes = scenes();
+    for (id, name, text) in [(DISK_ID, "Disk", DISK), (OUTLINE_ID, "Outline", OUTLINE)] {
+        scenes.insert_keeping_compiles(brick_scene(id, name, text));
+    }
+    scenes
+}
+
+/// The Brick `text`, `id` named `name`, importing nothing.
+fn brick_scene(id: SceneId, name: &str, text: &str) -> Scene {
+    let source = BrickText {
+        text: text.to_owned(),
+    }
+    .with_modules(SharedModuleResolver::none());
+    Scene::from_source(id, name, SceneHashes::of_whole_source(0), source)
+}
+
+/// [`brick_scenes`], the Outline's unwired shape input placing `default`.
+fn brick_scenes_with_outline_default(default: SceneId) -> Scenes {
+    let mut scenes = brick_scenes();
+    let defaults = BTreeMap::from([(SlotId::new("shape").unwrap(), default)]);
+    scenes.insert_keeping_compiles(
+        brick_scene(OUTLINE_ID, "Outline", OUTLINE).resolving_defaults_to(defaults),
+    );
+    scenes
+}
+
+/// Whether the entry function calls a scene.
+fn calls_a_scene(executable: &Executable) -> bool {
+    (executable.entry_function().code.operations.iter())
+        .any(|operation| matches!(operation, Operation::Call(_)))
+}
+
+/// A shape wired into a Brick reading one is spliced into its code; each unwired value
+/// input is read from the value store, a uniform: editing it never recompiles.
+#[test]
+fn a_shape_into_a_brick_reading_one_is_inlined() {
+    let (disk, outline) = (ui_node(DISK_ID, "disk"), ui_node(OUTLINE_ID, "outline"));
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![disk.clone(), outline.clone()],
+            connections: vec![connection(0, "main", 1, "shape")],
+        },
+        shown: UiNodeIndex(1),
+    };
+    let executable = compile_against(&previewed, &brick_scenes()).unwrap();
+    assert!(!calls_a_scene(&executable));
+    let mut read = unwired_inputs_read(&executable);
+    read.sort();
+    let mut expected = vec![
+        (disk.id, "radius".to_owned()),
+        (outline.id, "thickness".to_owned()),
+    ];
+    expected.sort();
+    assert_eq!(read, expected);
+}
+
+/// An unwired role input of a shape places its type's default, the project's copy of the Disk,
+/// lifted into it, which no UiNode shows: its radius is no value the user edits, only the
+/// Outline's thickness is. A project holding no copy of it is told so.
+#[test]
+fn an_unwired_shape_input_places_the_projects_copy_of_its_default() {
+    let outline = ui_node(OUTLINE_ID, "outline");
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![outline.clone()],
+            connections: vec![],
+        },
+        shown: UiNodeIndex(0),
+    };
+    assert!(compile_against(&previewed, &brick_scenes()).is_err());
+    let scenes = brick_scenes_with_outline_default(DISK_ID);
+    let executable = compile_against(&previewed, &scenes).unwrap();
+    assert!(!calls_a_scene(&executable));
+    assert_eq!(
+        unwired_inputs_read(&executable),
+        [(outline.id, "thickness".to_owned())]
+    );
+}
+
+/// A default whose own default is itself is refused, rather than placed forever.
+#[test]
+fn a_default_function_placing_itself_is_refused() {
+    let scenes = brick_scenes_with_outline_default(OUTLINE_ID);
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![ui_node(OUTLINE_ID, "outline")],
+            connections: vec![],
+        },
+        shown: UiNodeIndex(0),
+    };
+    assert!(compile_against(&previewed, &scenes).is_err());
+}
+
+/// An ISF reads a stored image: the shape is baked into one, drawn as a colour.
+#[test]
+fn a_shape_into_an_isf_image_input_is_baked() {
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![ui_node(DISK_ID, "disk"), ui_node(POST_ID, "post")],
+            connections: vec![connection(0, "main", 1, "input_image")],
+        },
+        shown: UiNodeIndex(1),
+    };
+    compile_against(&previewed, &brick_scenes()).unwrap();
+}
+
+/// A graph's output crosses into its caller: a shape wired into an image Output is baked.
+#[test]
+fn a_shape_into_an_image_output_is_baked() {
+    let output = OutputDeclaration {
+        id: SlotId::new("image").unwrap(),
+        label: "image".to_owned(),
+        slot_type: SlotType::image(slots::ValueType::Color),
+        archetype_part: None,
+    };
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![
+                ui_node(DISK_ID, "disk"),
+                ui_node_of(UiNodeKind::Output(output), "image output"),
+            ],
+            connections: vec![connection(0, "main", 1, GRAPH_UI_NODE_PIN)],
+        },
+        shown: UiNodeIndex(1),
+    };
+    compile_against(&previewed, &brick_scenes()).unwrap();
+}
+
+const HALF_ID: SceneId = SceneId::from_raw(32);
+const CURVE_ID: SceneId = SceneId::from_raw(33);
+const WHITE_ID: SceneId = SceneId::from_raw(34);
+const CHILD_ID: SceneId = SceneId::from_raw(35);
+
+/// A Brick computing a single value: a number, which no pixel spreads.
+const HALF: &str = r#"
+```json5
+{
+    outputs: [{id: "main", type: "Number"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return 0.5;
+}
+```
+"#;
+
+/// A Brick computing a single value: a colour.
+const WHITE: &str = r#"
+```json5
+{
+    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}],
+}
+```
+
+```wgsl
+fn main() -> vec4f {
+    return vec4f(1.0);
+}
+```
+"#;
+
+/// Reads a function of a position no function stands in for while unwired.
+const CURVE: &str = r#"
+```json5
+{
+    inputs: [{id: "curve", type: {parameters: [{id: "position", type: "Position2D"}], returns: "Number"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return curve(p);
+}
+```
+"#;
+
+/// [`brick_scenes`], with [`HALF`], [`WHITE`] and [`CURVE`].
+fn more_brick_scenes() -> Scenes {
+    let mut scenes = brick_scenes();
+    for (id, name, text) in [
+        (HALF_ID, "Half", HALF),
+        (WHITE_ID, "White", WHITE),
+        (CURVE_ID, "Curve", CURVE),
+    ] {
+        scenes.insert_keeping_compiles(brick_scene(id, name, text));
+    }
+    scenes
+}
+
+/// A Brick computing a single value previewed alone fills the image.
+#[test]
+fn a_brick_computing_a_single_value_shown_alone_fills_the_image() {
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![ui_node(WHITE_ID, "white")],
+            connections: vec![],
+        },
+        shown: UiNodeIndex(0),
+    };
+    compile_against(&previewed, &more_brick_scenes()).unwrap();
+}
+
+/// No shader computes a Brick computing a single value where an ISF's number is read: the
+/// wire is the user's to remove, as the canvas refuses it (`slots::plug`).
+#[test]
+fn a_brick_computing_a_single_value_into_an_input_of_data_is_refused() {
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![ui_node(HALF_ID, "half"), ui_node(GENERATOR_ID, "generator")],
+            connections: vec![connection(0, "main", 1, "amount")],
+        },
+        shown: UiNodeIndex(1),
+    };
+    let error = compile_against(&previewed, &more_brick_scenes()).unwrap_err();
+    assert_eq!(error.kind(), utils::ErrorKind::User, "{error}");
+}
+
+/// A function input whose type no function stands in for, left unwired, is the user's to
+/// wire: the error names it.
+#[test]
+fn an_unwired_function_input_no_function_stands_in_for_is_named() {
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![ui_node(CURVE_ID, "curve")],
+            connections: vec![],
+        },
+        shown: UiNodeIndex(0),
+    };
+    let error = compile_against(&previewed, &more_brick_scenes()).unwrap_err();
+    assert_eq!(error.kind(), utils::ErrorKind::User, "{error}");
+    assert!(format!("{error:?}").contains("curve"), "{error:?}");
+}
+
+/// A Brick steps with what reads it: an update rate set on one is refused, not ignored.
+#[test]
+fn an_update_rate_on_a_brick_is_refused() {
+    let mut disk = ui_node(DISK_ID, "disk");
+    disk.update_rate = UpdateRate::Fixed {
+        rate: FrequencyValue(10.0),
+        max_ticks_per_frame: None,
+    };
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![disk],
+            connections: vec![],
+        },
+        shown: UiNodeIndex(0),
+    };
+    let error = compile_against(&previewed, &more_brick_scenes()).unwrap_err();
+    assert_eq!(error.kind(), utils::ErrorKind::User, "{error}");
+}
+
+/// A shape wired into a graph scene's image Output - an image of any colour - is baked
+/// drawn, as a colour: the graph placing the scene reads its colours.
+#[test]
+fn a_shape_into_an_image_output_reaches_the_caller_drawn() {
+    let output = OutputDeclaration {
+        id: SlotId::new("image").unwrap(),
+        label: "image".to_owned(),
+        slot_type: SlotType::RADIANCE_IMAGE,
+        archetype_part: None,
+    };
+    let child = UiGraph {
+        scene: CHILD_ID,
+        nodes: vec![
+            ui_node(DISK_ID, "disk"),
+            ui_node_of(UiNodeKind::Output(output), "image output"),
+        ],
+        connections: vec![connection(0, "main", 1, GRAPH_UI_NODE_PIN)],
+    };
+    let mut scenes = more_brick_scenes();
+    let child = crate::GraphScene::new(child, scenes.clone());
+    scenes.insert_keeping_compiles(Scene::from_source(
+        CHILD_ID,
+        "child",
+        SceneHashes::of_whole_source(0),
+        child,
+    ));
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![ui_node(CHILD_ID, "child"), ui_node(POST_ID, "post")],
+            connections: vec![wire(0, 1, "input_image")],
+        },
+        shown: UiNodeIndex(1),
+    };
+    compile_against(&previewed, &scenes).unwrap();
+}
+
+const NOISE_ID: SceneId = SceneId::from_raw(36);
+const ROTATE_ID: SceneId = SceneId::from_raw(37);
+const SINE_ID: SceneId = SceneId::from_raw(38);
+const PLOT_ID: SceneId = SceneId::from_raw(39);
+
+/// A number varying with the position.
+const NOISE: &str = r#"
+```json5
+{
+    outputs: [{id: "main", type: {parameters: [{id: "position", type: "Position2D"}], returns: "Number"}}],
+}
+```
+
+```wgsl
+fn main(position: vec2f) -> f32 {
+    return 0.3 + 0.1 * sin(position.x * 10.0);
+}
+```
+"#;
+
+/// A point turned about the origin.
+const ROTATE: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "angle", type: "Number", default: 0.5},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> vec2f {
+    let c = cos(angle());
+    let s = sin(angle());
+    let p = point();
+    return vec2f(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+```
+"#;
+
+/// A wave of its role input.
+const SINE: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "x", type: "Number", default: 0.0, role: "modifier.input"},
+        {id: "amplitude", type: "Number", default: 0.2},
+    ],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return amplitude() * sin(x() * 10.0);
+}
+```
+"#;
+
+/// A curve drawn: reads a function of a number.
+const PLOT: &str = r#"
+```json5
+{
+    inputs: [{id: "curve", type: {parameters: [{id: "t", type: "Number"}], returns: "Number"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return p.y - curve(p.x);
+}
+```
+"#;
+
+/// [`more_brick_scenes`], with the Bricks lifting and passing functions.
+fn lifting_scenes() -> Scenes {
+    let mut scenes = more_brick_scenes();
+    for (id, name, text) in [
+        (NOISE_ID, "Noise", NOISE),
+        (ROTATE_ID, "Rotate", ROTATE),
+        (SINE_ID, "Sine", SINE),
+        (PLOT_ID, "Plot", PLOT),
+    ] {
+        scenes.insert_keeping_compiles(brick_scene(id, name, text));
+    }
+    scenes
+}
+
+/// `nodes` wired by `connections`, the last shown.
+fn shown_last(nodes: Vec<UiNode>, connections: Vec<UiConnection>) -> Previewed {
+    let shown = UiNodeIndex(nodes.len() - 1);
+    Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes,
+            connections,
+        },
+        shown,
+    }
+}
+
+/// The disk computes over the noise's position, which is its own.
+#[test]
+fn a_noise_into_a_disks_radius_is_lifted() {
+    let previewed = shown_last(
+        vec![ui_node(NOISE_ID, "noise"), ui_node(DISK_ID, "disk")],
+        vec![connection(0, "main", 1, "radius")],
+    );
+    compile_against(&previewed, &lifting_scenes()).unwrap();
+}
+
+/// Each Rotate is the disk read at the point it turns.
+#[test]
+fn a_disk_rotated_twice_is_a_shape() {
+    let previewed = shown_last(
+        vec![
+            ui_node(DISK_ID, "disk"),
+            ui_node(ROTATE_ID, "first"),
+            ui_node(ROTATE_ID, "second"),
+        ],
+        vec![
+            connection(0, "main", 1, "point"),
+            connection(1, "main", 2, "point"),
+        ],
+    );
+    compile_against(&previewed, &lifting_scenes()).unwrap();
+}
+
+/// A Rotate whose point nothing is wired into turns its default, an image.
+#[test]
+fn an_unwired_point_places_its_default_read_by_the_domain_rule() {
+    let defaults = BTreeMap::from([(SlotId::new("point").unwrap(), DISK_ID)]);
+    let mut scenes = lifting_scenes();
+    scenes.insert_keeping_compiles(
+        brick_scene(ROTATE_ID, "Rotate", ROTATE).resolving_defaults_to(defaults),
+    );
+    let previewed = shown_last(vec![ui_node(ROTATE_ID, "rotate")], vec![]);
+    compile_against(&previewed, &scenes).unwrap();
+}
+
+/// A scene picked for an unwired role input is placed in place of its default: a Rotate
+/// whose project holds no copy of its default turns the Disk picked for its point.
+#[test]
+fn a_scene_picked_for_an_unwired_role_input_replaces_its_default() {
+    let unpicked = shown_last(vec![ui_node(ROTATE_ID, "rotate")], vec![]);
+    assert!(compile_against(&unpicked, &lifting_scenes()).is_err());
+    let mut rotate = PlacedScene::new(ROTATE_ID);
+    rotate.picks.insert(SlotId::new("point").unwrap(), DISK_ID);
+    let picked = shown_last(
+        vec![ui_node_of(UiNodeKind::Scene(rotate), "rotate")],
+        vec![],
+    );
+    compile_against(&picked, &lifting_scenes()).unwrap();
+}
+
+/// A Sine whose `x` nothing is wired into is the function of it, which the plot reads; a
+/// number wired into its `x` makes it a number, which the plot refuses, naming the fix.
+#[test]
+fn a_brick_of_an_unwired_role_input_is_passed_as_its_function() {
+    let passed = shown_last(
+        vec![ui_node(SINE_ID, "sine"), ui_node(PLOT_ID, "plot")],
+        vec![connection(0, "main", 1, "curve")],
+    );
+    compile_against(&passed, &lifting_scenes()).unwrap();
+    let valued = shown_last(
+        vec![
+            ui_node(HALF_ID, "half"),
+            ui_node(SINE_ID, "sine"),
+            ui_node(PLOT_ID, "plot"),
+        ],
+        vec![
+            connection(0, "main", 1, "x"),
+            connection(1, "main", 2, "curve"),
+        ],
+    );
+    let error = compile_against(&valued, &lifting_scenes()).unwrap_err();
+    assert!(error.fixes().join(" ").contains("unplug `x`"), "{error:?}");
+}
+
+const BANDS_ID: SceneId = SceneId::from_raw(42);
+
+/// A disk whose distance is reshaped: reads a function of a distance.
+const BANDS: &str = r#"
+```json5
+{
+    inputs: [{id: "profile", type: {parameters: [{id: "d", type: "SignedDistance"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return profile(length(p) - 0.5);
+}
+```
+"#;
+
+/// An Outline whose shape nothing is wired into is passed as the function of it where one is
+/// read, though its shape defaults to a Disk: the default is only for what reads its value,
+/// which still outlines the Disk.
+#[test]
+fn passing_a_brick_as_a_function_wins_over_its_role_default() {
+    let defaults = BTreeMap::from([(SlotId::new("shape").unwrap(), DISK_ID)]);
+    let mut scenes = lifting_scenes();
+    scenes.insert_keeping_compiles(
+        brick_scene(OUTLINE_ID, "Outline", OUTLINE).resolving_defaults_to(defaults),
+    );
+    scenes.insert_keeping_compiles(brick_scene(BANDS_ID, "Bands", BANDS));
+    let passed = shown_last(
+        vec![ui_node(OUTLINE_ID, "outline"), ui_node(BANDS_ID, "bands")],
+        vec![connection(0, "main", 1, "profile")],
+    );
+    compile_against(&passed, &scenes).unwrap();
+    let outlined = shown_last(vec![ui_node(OUTLINE_ID, "outline")], vec![]);
+    compile_against(&outlined, &scenes).unwrap();
+}
+
+/// An unwired role input of a number keeps its value: read from the value store.
+#[test]
+fn an_unwired_role_input_of_a_number_is_a_value() {
+    let sine = ui_node(SINE_ID, "sine");
+    let previewed = shown_last(
+        vec![sine.clone(), ui_node(DISK_ID, "disk")],
+        vec![connection(0, "main", 1, "radius")],
+    );
+    let executable = compile_against(&previewed, &lifting_scenes()).unwrap();
+    let mut read = unwired_inputs_read(&executable);
+    read.sort();
+    assert_eq!(
+        read,
+        [(sine.id, "amplitude".to_owned()), (sine.id, "x".to_owned())]
+    );
+}
+
+const SPOT_ID: SceneId = SceneId::from_raw(40);
+const ROUND_ID: SceneId = SceneId::from_raw(41);
+
+/// A disk whose radius is a `Normalized`: what a number wired into it is clamped into.
+const SPOT: &str = r#"
+```json5
+{
+    inputs: [{id: "size", type: "Normalized", default: 0.5}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - size();
+}
+```
+"#;
+
+/// A disk whose radius is a `Length`, never negative: a number wired into it is clamped at 0.
+const ROUND: &str = r#"
+```json5
+{
+    inputs: [{id: "radius", type: "Length", default: 0.5}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - radius();
+}
+```
+"#;
+
+/// [`lifting_scenes`], with [`SPOT`] and [`ROUND`].
+fn clamping_scenes() -> Scenes {
+    let mut scenes = lifting_scenes();
+    for (id, name, text) in [(SPOT_ID, "Spot", SPOT), (ROUND_ID, "Round", ROUND)] {
+        scenes.insert_keeping_compiles(brick_scene(id, name, text));
+    }
+    scenes
+}
+
+/// A number a function computes - a constant, a noise lifted, a Sine of the time - wired into
+/// an input of a narrower range is fitted into it in the shader reading it, never converted
+/// as data, which holds no ValueFunction.
+#[test]
+fn a_number_function_into_a_narrower_input_is_fitted_in_its_shader() {
+    for (producer, input, consumer) in [
+        (HALF_ID, "size", SPOT_ID),
+        (NOISE_ID, "size", SPOT_ID),
+        (HALF_ID, "radius", ROUND_ID),
+        (NOISE_ID, "radius", ROUND_ID),
+        (SINE_ID, "radius", ROUND_ID),
+    ] {
+        let previewed = shown_last(
+            vec![ui_node(producer, "number"), ui_node(consumer, "disk")],
+            vec![connection(0, "main", 1, input)],
+        );
+        let compiled = compile_against(&previewed, &clamping_scenes());
+        assert!(compiled.is_ok(), "into '{input}': {:?}", compiled.err());
+    }
+}
