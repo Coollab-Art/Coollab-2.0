@@ -106,12 +106,17 @@ pub fn is_convertible(from: &DataType, to: &DataType) -> bool {
 }
 
 /// The ValueType step the compiler inserts by itself from `from` to `to`: a
-/// subtype's when there is one, else into the ValueType a shader stores it as.
+/// subtype's when there is one, a number read as a length, else into the ValueType a shader
+/// stores it as.
 pub fn implicit_value_type_step(from: &DataType, to: &DataType) -> ValueTypeStep {
-    let is_subtype =
-        matches!((from.as_slot(), to.as_slot()), (Some(from), Some(to)) if from.is_subtype_of(to));
-    if is_subtype {
+    let (from, to) = (from.as_slot(), to.as_slot());
+    if matches!((from, to), (Some(from), Some(to)) if from.is_subtype_of(to)) {
         ValueTypeStep::Subtype
+    } else if matches!(
+        (from.and_then(SlotType::as_leaf), to.and_then(SlotType::as_leaf)),
+        (Some(from), Some(to)) if ValueTypeStep::is_number_read_as_length(from, to)
+    ) {
+        ValueTypeStep::NumberAsLength
     } else {
         ValueTypeStep::ShaderStorage
     }
@@ -185,6 +190,8 @@ fn converted_by_step(
         ValueTypeStep::Narrowed => {
             number_of(value).and_then(|number| value_of_type(to_value_type, number))
         }
+        ValueTypeStep::NumberAsLength => number_of(&widened_to(value, ValueType::Number)?)
+            .and_then(|number| value_of_type(to_value_type, number)),
         ValueTypeStep::EnumPosition(labels) => match value {
             Value::Enum(value) => Some(Value::Integer(IntegerValue(enum_position(value, labels)?))),
             _ => None,
@@ -726,6 +733,22 @@ mod tests {
                 .unwrap(),
             Value::Normalized(NormalizedValue(0.))
         );
+    }
+
+    /// What reaches a number is read as a length of the same value, the step the compiler takes
+    /// by itself; a bool through its number.
+    #[test]
+    fn a_number_is_read_as_a_length_of_its_value() {
+        for (value, length) in [
+            (Value::Number(NumberValue(0.5)), 0.5),
+            (Value::Integer(IntegerValue(3)), 3.),
+            (Value::Bool(BoolValue(true)), 1.),
+        ] {
+            assert_eq!(
+                implicit(value, DataType::LENGTH).unwrap(),
+                Value::Length(LengthValue(length))
+            );
+        }
     }
 
     /// A step giving a value of another ValueType than the target's is a bug of

@@ -290,7 +290,7 @@ fn pixel_value_type_step(
         ValueTypeStep::EnumPosition(_) => {
             return Err(internal_error!("no image holds enums"));
         }
-        ValueTypeStep::Narrowed => None,
+        ValueTypeStep::Narrowed | ValueTypeStep::NumberAsLength => None,
         // TODO(Functions) a stored shape drawn per texel, its antialiasing as wide as a texel.
         ValueTypeStep::Drawn => {
             return Err(unsupported_error!("drawing a shape stored in an image").fix(

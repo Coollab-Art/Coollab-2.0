@@ -11,7 +11,7 @@ use crate::wgsl_composer::{
 };
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::encoding_conversion_wgsl;
-use slots::{AlphaEncoding, Application, Encoding, Form, ValueType, ValueTypeStep};
+use slots::{AlphaEncoding, Application, Encoding, Form, LengthUnit, ValueType, ValueTypeStep};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
@@ -437,39 +437,70 @@ fn parameter_indices(parameters: &[ValueType], read: &[ValueType]) -> Result<Vec
 /// The encoding a shape drawn is computed in: white inside, transparent outside.
 const DRAWN_SHAPE_ENCODING: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
 
-/// The encoding a ValueFunction computing `computed` gives once read as a `value_type`, which is
-/// then converted to the encoding it is read in: its own when of that ValueType - or of a colour
-/// ValueType read as another, which its encoding conversion shows as one - else the one the step
-/// between the two ValueTypes gives (`ValueTypeStep::between`): [`DRAWN_SHAPE_ENCODING`] for a
-/// shape drawn. Errs on a step no shader takes. Composed here rather than by `insert_conversions`,
-/// which runs once every ValueFunction is spliced (`308-Called and Inlined Scenes.md`).
-pub(crate) fn encoding_read_as(computed: &Encoding, value_type: ValueType) -> Result<Encoding> {
-    let from = computed.value_type();
-    if from == value_type || (from.is_color() && value_type.is_color()) {
-        return Ok(*computed);
+/// How a ValueFunction's code computing one ValueType is read as another ([`ValueRead::of`]).
+enum ValueRead {
+    /// Its values as they are, in this encoding: its own, or the same numbers relabelled.
+    AsComputed(Encoding),
+    /// A shape drawn, in [`DRAWN_SHAPE_ENCODING`].
+    Drawn,
+}
+
+impl ValueRead {
+    /// How a ValueFunction computing `computed` is read as a `value_type`: as it is when of that
+    /// ValueType - or of a colour ValueType read as another, which its encoding conversion shows
+    /// as one - else as the step between the two ValueTypes says (`ValueTypeStep::between`): a
+    /// number relabelled a length of the same width, a shape drawn. Errs on a step no shader
+    /// takes. Composed here rather than by `insert_conversions`, which runs once every
+    /// ValueFunction is spliced (`308-Called and Inlined Scenes.md`).
+    fn of(computed: &Encoding, value_type: ValueType) -> Result<Self> {
+        let from = computed.value_type();
+        if from == value_type || (from.is_color() && value_type.is_color()) {
+            return Ok(ValueRead::AsComputed(*computed));
+        }
+        let step = ValueTypeStep::between(&from, &value_type);
+        match (step, computed) {
+            (Some(ValueTypeStep::Drawn), _) => Ok(ValueRead::Drawn),
+            (Some(ValueTypeStep::NumberAsLength), Encoding::Number(width)) => {
+                Ok(ValueRead::AsComputed(Encoding::Length {
+                    width: *width,
+                    unit: LengthUnit::SceneUnits,
+                }))
+            }
+            (step, _) => Err(unsupported_error!(
+                "reading a function computing a {} as one computing a {}, through {step:?}",
+                from.label(),
+                value_type.label()
+            )),
+        }
     }
-    match ValueTypeStep::between(&from, &value_type) {
-        Some(ValueTypeStep::Drawn) => Ok(DRAWN_SHAPE_ENCODING),
-        step => Err(unsupported_error!(
-            "reading a function computing a {} as one computing a {}, through {step:?}",
-            from.label(),
-            value_type.label()
-        )),
+
+    fn encoding(&self) -> Encoding {
+        match self {
+            ValueRead::AsComputed(encoding) => *encoding,
+            ValueRead::Drawn => DRAWN_SHAPE_ENCODING,
+        }
     }
 }
 
-/// `called`, computing `computed`, read as a value of `read`'s ValueType ([`encoding_read_as`]): the part
-/// reading it so, a shape drawn antialiased over one pixel, and the encoding it gives.
+/// The encoding a ValueFunction computing `computed` gives once read as a `value_type`
+/// ([`ValueRead::of`]), which is then converted to the encoding it is read in.
+pub(crate) fn encoding_read_as(computed: &Encoding, value_type: ValueType) -> Result<Encoding> {
+    Ok(ValueRead::of(computed, value_type)?.encoding())
+}
+
+/// `called`, computing `computed`, read as a value of `read`'s ValueType ([`ValueRead::of`]): the
+/// part reading it so - itself, or a shape drawn antialiased over one pixel - and the encoding it
+/// gives.
 fn read_as_value_type(
     composer: &mut WgslComposer,
     called: PartFunction,
     computed: Encoding,
     read: &ValueFunctionType,
 ) -> Result<(PartFunction, Encoding)> {
-    let encoding = encoding_read_as(&computed, read.encoding.value_type())?;
-    if encoding == computed {
-        return Ok((called, computed));
-    }
+    let encoding = match ValueRead::of(&computed, read.encoding.value_type())? {
+        ValueRead::AsComputed(encoding) => return Ok((called, encoding)),
+        ValueRead::Drawn => DRAWN_SHAPE_ENCODING,
+    };
     let drawn_type = ValueFunctionType {
         encoding,
         form: read.form.clone(),

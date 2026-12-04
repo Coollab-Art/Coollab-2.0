@@ -1,0 +1,15 @@
+```md
+An angle growing from left to right: none on the image's vertical middle line, 0.75 radians per unit of `x`, negative on the left.
+```
+
+```json5
+{
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Angle", unit: "Radians"}}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return 0.75 * p.x;
+}
+```

@@ -58,12 +58,13 @@ impl PinType {
     /// The connection rule: how a producer of `self` may be wired into a pin of `expected`, if
     /// it may. Data into data as it is (`DataType::connects_as_is`), or as the compiler converts
     /// it on the wire, the compiler's half of `slots::plug` (an `Offer::is_implicit` choice): a
-    /// single value of a subtype (`is_subtype_conversion`), an image of `Radiance` into one
-    /// reading a `Color` (`is_radiance_image_into_color_image`), an integer into a count
-    /// (`is_integer_into_count`). A single value into a ValueFunction likewise, as a single value
-    /// of its ValueType, which its consumer calls as a constant function. A ValueFunction into
-    /// one of a supertype as it is, into one it reaches drawn (`is_drawn`: a shape as a colour)
-    /// converted in the shader composing them; and into an image, which the
+    /// single value of a subtype or a number read as a length (`is_implicit_value_conversion`),
+    /// an image of `Radiance` into one reading a `Color` (`is_radiance_image_into_color_image`),
+    /// an integer into a count (`is_integer_into_count`). A single value into a ValueFunction
+    /// likewise, as a single value of its ValueType, which its consumer calls as a constant
+    /// function. A ValueFunction into one of a supertype as it is, into one it reaches drawn
+    /// (`is_drawn`: a shape as a colour) or as a length (a number) converted in the shader
+    /// composing them; and into an image, which the
     /// graph holding the reader bakes it into (`HirGraph::add_node`, [`baked_value_type`]),
     /// never into other data.
     pub fn connection_into(&self, expected: &PinType) -> Option<Connection> {
@@ -79,7 +80,9 @@ impl PinType {
                 if produced.is_subtype_of(&expected) {
                     Some(Connection::AsIs)
                 } else {
-                    is_drawn(&produced, &expected).then_some(Connection::Converted)
+                    (is_drawn(&produced, &expected)
+                        || ValueTypeStep::is_number_read_as_length(&produced, &expected))
+                    .then_some(Connection::Converted)
                 }
             }
             (PinType::ValueFunction(produced), PinType::Data(expected)) => {
@@ -495,7 +498,7 @@ fn data_connection_into(produced: &DataType, expected: &DataType) -> Option<Conn
     if produced.connects_as_is(expected) {
         Some(Connection::AsIs)
     } else {
-        (is_subtype_conversion(produced, expected)
+        (is_implicit_value_conversion(produced, expected)
             || is_radiance_image_into_color_image(produced, expected)
             || is_integer_into_count(produced, expected))
         .then_some(Connection::Converted)
@@ -551,19 +554,23 @@ pub(crate) fn image_leaf_type(data_type: &DataType) -> Option<&LeafType> {
 }
 
 /// Whether a single value of `produced` reaches a pin of `expected` through
-/// the conversion of a subtype, which the runtime performs (its every
-/// supertype a step a value takes, `subtype_step`): what
-/// `insert_conversions` inserts an `OpConvert` for. Never between an
-/// optional and a non-optional value.
-pub(crate) fn is_subtype_conversion(produced: &DataType, expected: &DataType) -> bool {
+/// a conversion the runtime performs without a wire choosing it
+/// (`implicit_value_type_step`): a subtype's (its every supertype a step a value takes,
+/// `subtype_step`), or a number read as a length. What `insert_conversions` inserts an
+/// `OpConvert` for. Never between an optional and a non-optional value.
+pub(crate) fn is_implicit_value_conversion(produced: &DataType, expected: &DataType) -> bool {
     let (Some(from), Some(to)) = (produced.as_slot(), expected.as_slot()) else {
         return false;
     };
+    let is_number_read_as_length = matches!(
+        (from.as_leaf(), to.as_leaf()),
+        (Some(from), Some(to)) if ValueTypeStep::is_number_read_as_length(from, to)
+    );
     produced != expected
         && from.single_value_type().is_some()
         && to.single_value_type().is_some()
         && from.is_optional() == to.is_optional()
-        && from.is_subtype_of(to)
+        && (from.is_subtype_of(to) || is_number_read_as_length)
 }
 
 /// An editable input pin. `from` is `None` while unplugged mid-edit; `codegen`
@@ -1091,6 +1098,46 @@ mod tests {
         );
         assert_eq!(
             function(distance, Form::Value).connection_into(&function(color, Form::Value)),
+            None
+        );
+    }
+
+    /// A number reaches a length converted, as data by an `OpConvert` and as a function in the
+    /// shader composing it; a length reaches no number.
+    #[test]
+    fn a_number_is_converted_into_a_length() {
+        use slots::{Encoding, FloatWidth, LengthUnit};
+        let function =
+            |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });
+        let number = Encoding::Number(FloatWidth::F32);
+        let length = Encoding::Length {
+            width: FloatWidth::F32,
+            unit: LengthUnit::SceneUnits,
+        };
+        let converted = Some(Connection::Converted);
+
+        assert_eq!(
+            PinType::Data(DataType::NUMBER).connection_into(&PinType::Data(DataType::LENGTH)),
+            converted
+        );
+        assert_eq!(
+            PinType::Data(DataType::INTEGER).connection_into(&PinType::Data(DataType::LENGTH)),
+            converted
+        );
+        assert_eq!(
+            function(number, Form::Value).connection_into(&function(length, Form::Value)),
+            converted
+        );
+        assert_eq!(
+            function(number, Form::IMAGE).connection_into(&function(length, Form::IMAGE)),
+            converted
+        );
+        assert_eq!(
+            PinType::Data(DataType::LENGTH).connection_into(&PinType::Data(DataType::NUMBER)),
+            None
+        );
+        assert_eq!(
+            function(length, Form::Value).connection_into(&function(number, Form::Value)),
             None
         );
     }

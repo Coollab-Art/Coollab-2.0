@@ -649,6 +649,27 @@ mod tests {
         );
     }
 
+    /// A number plugs into a length without asking, a single value as the compiler converts it,
+    /// an image through its conversion; a length into a number does not.
+    #[test]
+    fn a_number_plugs_into_a_length_without_asking() {
+        let offer = allowed(plugged(ValueType::Number, ValueType::Length));
+        assert_eq!(offer.value_type_step(), Some(ValueTypeStep::NumberAsLength));
+        assert!(!offer.has_choice());
+        assert!(offer.is_implicit(&offer.default_choice()));
+        assert_eq!(offer.fit_domain(), None, "a Length declares no domain");
+        let image = |value_type| SlotType::Leaf(LeafType::of(value_type, Form::IMAGE));
+        let into_image = allowed(plug(
+            PlugEnd::new(&image(ValueType::Number)),
+            PlugTo::new(&image(ValueType::Length)),
+        ));
+        assert!(!into_image.is_implicit(&into_image.default_choice()));
+        assert_eq!(
+            plugged(ValueType::Length, ValueType::Number),
+            Plug::Refused(Refusal::Types(vec![]))
+        );
+    }
+
     /// A shape into an image input is drawn, without asking; a single distance, which no pixel
     /// spreads, is not.
     #[test]

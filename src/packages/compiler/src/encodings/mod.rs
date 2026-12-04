@@ -2,8 +2,8 @@
 //! satisfies: where what arrives at an input is not what it declares, it
 //! inserts an explicit conversion IrNode before it, one per producer and
 //! target, shared by every input needing it. A single value of a subtype of
-//! the input's type (an integer into a number), which `connect` accepts, is
-//! converted to it (`convert_subtypes`). An image arriving in an encoding
+//! the input's type (an integer into a number), or a number into a length, which `connect` accepts, is
+//! converted to it (`convert_implicit_values`). An image arriving in an encoding
 //! the input does not accept - a colour in another space, a direction mapped
 //! into 8 bits where floats are read - is converted to the input's best
 //! accepted one; one a pass reads above level 0 gets a mip chain built in
@@ -41,7 +41,7 @@ use crate::hir_graph::HirNode;
 use crate::ir::{HirCountFromInteger, IrGraph, IrNode, output_spec, place_mip_chains};
 use crate::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
-    is_integer_into_count, is_subtype_conversion,
+    is_implicit_value_conversion, is_integer_into_count,
 };
 use crate::uniform_field::authoring_data_type_of;
 use conversions::{
@@ -60,7 +60,7 @@ use utils::{Error, OptionExt, Result, internal_error};
 pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<Vec<Error>> {
     verify_declared_encodings(graph)?;
     let mut value_conversions = SharedConversions::default();
-    convert_subtypes(graph, &mut value_conversions)?;
+    convert_implicit_values(graph, &mut value_conversions)?;
     let mut warnings = place_mip_chains(graph)?;
     warnings.extend(convert_encodings(graph)?);
     convert_uniform_fields(graph, &mut value_conversions)?;
@@ -152,14 +152,14 @@ impl<Key: Hash + Eq> SharedConversions<Key> {
 /// What a single value is converted to, from which producer.
 type ValueConversionKey = (OutputPinAddress, DataType);
 
-/// Feeds each input wired a single value of a subtype of its own type,
-/// which `connect` accepts (`is_subtype_conversion`: an integer into a
-/// number), through the `OpConvert` of that subtype, shared by every input
+/// Feeds each input wired a single value it reads without a wire choosing how, which `connect`
+/// accepts (`is_implicit_value_conversion`: an integer into a number, a number into a length),
+/// through the `OpConvert` of that step, shared by every input
 /// converting one producer's output to one type, and each count wired an
 /// integer through a `HirCountFromInteger` of its own, which names the pin
 /// in its user error. The runtime then receives exactly what each op and
 /// call declares.
-fn convert_subtypes(
+fn convert_implicit_values(
     graph: &mut IrGraph,
     conversions: &mut SharedConversions<ValueConversionKey>,
 ) -> Result<()> {
@@ -175,7 +175,7 @@ fn convert_subtypes(
             else {
                 continue;
             };
-            if is_subtype_conversion(&produced, &expected)
+            if is_implicit_value_conversion(&produced, &expected)
                 || is_integer_into_count(&produced, &expected)
             {
                 let producer = OutputPin::new_typed(from, produced);

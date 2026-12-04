@@ -28,7 +28,8 @@ impl ConvertNode {
 /// into a domain, as its `conversion` says. Build like any HirNode -
 /// `new_from` takes the input's data type (a convert has no fixed `From`; it
 /// accepts whatever it's given) and converts the one way the compiler does
-/// by itself, a subtype's or into the ValueType a shader stores it as; set
+/// by itself, a subtype's, a number read as a length or into the ValueType a shader stores it
+/// as; set
 /// `conversion` for any other, then wire the `input` pin:
 /// ```ignore
 /// let mut rounded = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);

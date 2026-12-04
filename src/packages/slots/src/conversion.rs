@@ -1,4 +1,6 @@
-use crate::{AlphaRemoval, Application, Bound, Domain, EnumValueBridge, Form, ValueType};
+use crate::{
+    AlphaRemoval, Application, Bound, Domain, EnumValueBridge, Form, LeafType, ValueType,
+};
 use serde::{Deserialize, Serialize};
 use std::mem::discriminant;
 use utils::{FloatBits, Result, internal_error, user_error};
@@ -64,6 +66,12 @@ pub enum ValueTypeStep {
     /// A number into a kind of number of a narrower range (`Normalized`):
     /// the same value, which a domain fit brings into that range.
     Narrowed,
+    /// A bare number read as a `Length`, the same value, taken in the provisional scene units
+    /// (`LengthUnit::SceneUnits`): a length of 1 is half the image's height. Only a number into a
+    /// length, never back, which would forget its unit.
+    // TODO(Slots) step 5b's unit design (`Length Unit.md`) decides which unit a bare number is
+    // taken in, replacing this one rule.
+    NumberAsLength,
     /// An enum of a Rust type into the position of its label among the type's labels
     /// (`EnumValueBridge::labels`), its int ignored, so a value saved before the options were
     /// reordered still selects its option: inserted by the code that knows the type, never
@@ -354,6 +362,7 @@ impl Offer {
                     ValueTypeStep::Subtype
                     | ValueTypeStep::ShaderStorage
                     | ValueTypeStep::Narrowed
+                    | ValueTypeStep::NumberAsLength
                     | ValueTypeStep::EnumPosition(_)
                     | ValueTypeStep::Drawn,
                 )
@@ -444,7 +453,8 @@ impl Offer {
     }
 
     /// Whether `choice` converts nothing the compiler does not insert by
-    /// itself: a subtype's, a shape's drawing, and into an image the input's own alpha removal
+    /// itself: a subtype's, a shape's drawing, a number read as a length but into an image, and
+    /// into an image the input's own alpha removal
     /// and its own way of showing `Radiance` as a `Color` (the default
     /// reading), which its encoding conversion applies.
     pub fn is_implicit(&self, choice: &Conversion) -> bool {
@@ -456,6 +466,8 @@ impl Offer {
         };
         let value_type_step_is_implicit = match self.value_type_step {
             None | Some(ValueTypeStep::Subtype | ValueTypeStep::Drawn) => true,
+            // Into an image, the image's conversion relabels each pixel.
+            Some(ValueTypeStep::NumberAsLength) => !into_image,
             Some(ValueTypeStep::Reading(reading @ WireReading::RadianceToColor(_))) => {
                 into_image && choice.wire_reading == Some(reading)
             }
@@ -553,6 +565,9 @@ impl ValueTypeStep {
             ValueType::Integer if reaches(ValueType::Number) => {
                 WireReading::NumberToInteger(Rounding::default())
             }
+            ValueType::Length if reaches(ValueType::Number) => {
+                return Some(ValueTypeStep::NumberAsLength);
+            }
             ValueType::Color if reaches(ValueType::Radiance) => {
                 WireReading::RadianceToColor(RadianceToColor::default())
             }
@@ -571,6 +586,16 @@ impl ValueTypeStep {
             _ => return None,
         };
         Some(ValueTypeStep::Reading(reading))
+    }
+
+    /// Whether a value of `from` reaches one of `to` as a number read as a length
+    /// ([`ValueTypeStep::NumberAsLength`]), which a compiler converts by itself: in the form and
+    /// with the wrappers of a subtype's.
+    pub fn is_number_read_as_length(from: &LeafType, to: &LeafType) -> bool {
+        ValueTypeStep::between(from.value_type(), to.value_type())
+            == Some(ValueTypeStep::NumberAsLength)
+            && LeafType::new(*to.value_type(), from.form().clone(), from.wrappers())
+                .is_ok_and(|as_length| as_length.is_subtype_of(to))
     }
 
     /// Whether it is the same step as `other`, whatever each one chooses.
@@ -1010,6 +1035,66 @@ mod tests {
             ValueTypeStep::between(&ValueType::SignedDistance, &ValueType::Radiance),
             Some(ValueTypeStep::Drawn)
         );
+    }
+
+    /// A bare number, or what reaches one by a subtype, is read as a length; a length is never
+    /// read back as a number, nor a number as a position.
+    #[test]
+    fn a_number_is_read_as_a_length_one_way() {
+        for from in [ValueType::Number, ValueType::Integer, ValueType::Index] {
+            assert_eq!(
+                ValueTypeStep::between(&from, &ValueType::Length),
+                Some(ValueTypeStep::NumberAsLength),
+                "from {from:?}"
+            );
+        }
+        assert_eq!(
+            ValueTypeStep::between(&ValueType::Length, &ValueType::Number),
+            None
+        );
+        assert_eq!(
+            ValueTypeStep::between(&ValueType::Normalized, &ValueType::Length),
+            None,
+            "a Normalized reaches a Number only through a reading"
+        );
+        assert_eq!(
+            ValueTypeStep::between(&ValueType::Vector2, &ValueType::Position2D),
+            None
+        );
+    }
+
+    /// Whether the compiler reads a number as a length by itself: of a single value or a function,
+    /// never losing an optional's absence.
+    #[test]
+    fn a_number_read_as_a_length_keeps_its_form_and_wrappers() {
+        let number = LeafType::single(ValueType::Number);
+        let length = LeafType::single(ValueType::Length);
+        assert!(ValueTypeStep::is_number_read_as_length(&number, &length));
+        assert!(!ValueTypeStep::is_number_read_as_length(&length, &number));
+        assert!(!ValueTypeStep::is_number_read_as_length(
+            &number.clone().optional(),
+            &length
+        ));
+        let of_a_position = |value_type| {
+            let p = crate::Parameter {
+                id: "p".into(),
+                value_type: ValueType::Position2D,
+            };
+            LeafType::of(
+                value_type,
+                Form::Function {
+                    parameters: crate::Parameters::new(vec![p]).unwrap(),
+                },
+            )
+        };
+        assert!(ValueTypeStep::is_number_read_as_length(
+            &of_a_position(ValueType::Number),
+            &of_a_position(ValueType::Length)
+        ));
+        assert!(!ValueTypeStep::is_number_read_as_length(
+            &of_a_position(ValueType::Number),
+            &length
+        ));
     }
 
     /// `Number < Color < Radiance`; `Radiance` reaches a `Color` only

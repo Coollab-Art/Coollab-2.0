@@ -116,6 +116,12 @@ fn placed_output_of(interface: &Interface, wired: &[(&str, LeafType)]) -> Result
 fn a_function_whose_values_fit_a_single_value_is_lifted() {
     let noise = function_of(&[ValueType::Position2D], ValueType::Length);
     assert_eq!(application(&disk(), "radius", noise), Application::Lifted);
+    let bare = function_of(&[ValueType::Position2D], ValueType::Number);
+    assert_eq!(
+        application(&disk(), "radius", bare),
+        Application::Lifted,
+        "a number is read as a length"
+    );
     let image = function_of(&[ValueType::Position2D], ValueType::Color);
     assert_eq!(
         application(&disk(), "radius", image),
