@@ -460,7 +460,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             TextureReads::ByName(vec![
                 ("t_world_position".to_owned(), world_positions()),
                 ("t_normal".to_owned(), directions(CoordinateSpace::World)),
-                ("t_occlusion".to_owned(), numbers_in_zero_one()),
+                ("t_occlusion".to_owned(), percentages()),
             ]),
         )?;
         ssao_pass.label = Some("SSAO Compute".into());
@@ -514,10 +514,10 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             include_str!("./ssao_blur_fragment.wgsl"),
             texture_format_of(&AMBIENT_OCCLUSION_ENCODING)?,
             TextureReads::ByName(vec![
-                ("t_ao".to_owned(), numbers_in_zero_one()),
+                ("t_ao".to_owned(), percentages()),
                 ("t_world_position".to_owned(), world_positions()),
                 ("t_normal".to_owned(), directions(CoordinateSpace::World)),
-                ("t_occlusion".to_owned(), numbers_in_zero_one()),
+                ("t_occlusion".to_owned(), percentages()),
             ]),
         )?;
         blur_pass.label = Some("SSAO Blur".into());
@@ -604,7 +604,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
                     .chain([
                         ("t_opaque_background".to_owned(), linear_light()),
                         ("t_brdf_lut".to_owned(), vectors()),
-                        ("t_ao".to_owned(), numbers_in_zero_one()),
+                        ("t_ao".to_owned(), percentages()),
                     ])
                     .collect(),
                 ),
@@ -879,12 +879,12 @@ fn lighting_pass(
         texture_format_of(&COMPOSITE_ENCODING)?,
         TextureReads::ByName(vec![
             ("t_albedo".to_owned(), linear_light_without_alpha()),
-            ("t_metallic".to_owned(), numbers_in_zero_one()),
+            ("t_metallic".to_owned(), percentages()),
             ("t_normal".to_owned(), directions(CoordinateSpace::World)),
-            ("t_roughness".to_owned(), numbers_in_zero_one()),
+            ("t_roughness".to_owned(), percentages()),
             ("t_world_position".to_owned(), world_positions()),
-            ("t_occlusion".to_owned(), numbers_in_zero_one()),
-            ("t_ao".to_owned(), numbers_in_zero_one()),
+            ("t_occlusion".to_owned(), percentages()),
+            ("t_ao".to_owned(), percentages()),
             ("t_irradiance".to_owned(), linear_light_without_alpha()),
             ("t_prefiltered_0".to_owned(), linear_light_without_alpha()),
             ("t_prefiltered_1".to_owned(), linear_light_without_alpha()),
@@ -1127,7 +1127,7 @@ fn material_texture_reads(base_color: Accepts, others: Vec<(String, Accepts)>) -
             ("t_emissive".to_owned(), linear_light_ignoring_alpha()),
             ("t_metallic_roughness".to_owned(), vectors()),
             ("t_normal".to_owned(), directions(CoordinateSpace::Tangent)),
-            ("t_occlusion".to_owned(), numbers_in_zero_one()),
+            ("t_occlusion".to_owned(), percentages()),
         ]
         .into_iter()
         .chain(others)
@@ -1190,8 +1190,8 @@ fn directions(space: CoordinateSpace) -> Accepts {
     )
 }
 
-/// A number in [0, 1] of any width: an occlusion, a metalness, a roughness.
-fn numbers_in_zero_one() -> Accepts {
+/// A percentage of any width: an occlusion, a metalness, a roughness.
+fn percentages() -> Accepts {
     Accepts::List(vec![
         Encoding::Percentage(PercentageWidth::U8),
         Encoding::Percentage(PercentageWidth::F16),

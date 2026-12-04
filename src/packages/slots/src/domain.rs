@@ -119,9 +119,8 @@ impl Domain {
     /// The values a slot of `value_type` can hold when it declares no domain, or
     /// `None` for a ValueType with no domain at all: only the numeric ValueTypes have
     /// one. A ValueType restricts its domain only where a value outside it would crash (an
-    /// `Index`) or be useless (clamped anyway, with no way to do otherwise); anything else gets
-    /// a soft range instead (`SoftRange::of_value_type`): a `Length` may be negative, a
-    /// `Percentage` above 1 (120% of its range).
+    /// `Index`); anything else gets a soft range instead (`SoftRange::of_value_type`): a
+    /// `Length` may be negative, a `Percentage` above 1 (120% of its range).
     pub fn of_value_type(value_type: &ValueType) -> Option<Self> {
         match value_type {
             ValueType::Index => Some(Self::NON_NEGATIVE),

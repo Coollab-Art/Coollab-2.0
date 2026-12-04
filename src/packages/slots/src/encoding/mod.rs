@@ -110,6 +110,9 @@ pub enum FloatWidth {
 /// The widths of a `Percentage`: the unorm ones hold only [0, 1], a float one also what leaves it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum PercentageWidth {
+    // TODO(Slots) A `Percentage` is unbounded, so one past 1 (120%) stored in a unorm width is
+    // clamped to 1 by the texture write without anyone knowing: warn where a value is narrowed
+    // into one, or pick a float width when the values leave [0, 1].
     U8,
     U16,
     F16,

@@ -115,7 +115,7 @@ The WGSL type of each ValueType (for inputs and outputs alike):
 
 | ValueType                                                                  | WGSL                       |
 | -------------------------------------------------------------------------- | -------------------------- |
-| `Number`, `Length`, `SignedDistance`, `Percentage`, `Angle`, `Rotation2D`  | `f32`                      |
+| `Number`, `Length`, `SignedDistance`, `Percentage`, `SignedPercentage`, `Angle`, `Rotation2D` | `f32` |
 | `Integer`                                                                  | `i32`                      |
 | `Bool`                                                                     | `u32`                      |
 | `Position2D`, `Displacement2D`, `Direction2D`, `Size2D`, `Vector2`         | `vec2f`                    |
@@ -123,7 +123,7 @@ The WGSL type of each ValueType (for inputs and outputs alike):
 | `Color` with alpha, `Vector4`, `Rotation3D` (a unit quaternion)            | `vec4f`                    |
 | `Color` without alpha (opaque)                                             | `vec4f`, its alpha ignored |
 
-A `Percentage` (or `SignedPercentage`) is a percentage of a range: your code reads it, and your `default` is written, as a fraction - `0.9` for the 90% the node shows. It is not bounded: 1.2 (120%) reaches your code as it is, so clamp it there if a value past the range would break it.
+A `Percentage` (or `SignedPercentage`) is a percentage of a range: your code reads it, and your `default` is written, as a fraction - `0.9` for the 90% the node shows. It is not bounded: 1.2 (120%) reaches your code as it is. If a value past the range would break your code, declare a `domain` on the input (`domain: [0, 1]`) rather than clamping in code: a value set past it is brought into it with a warning, and a wire into it clamps by default, a choice the user sees and can change.
 
 ## 2D and 3D: one Brick for both
 
