@@ -2,7 +2,7 @@
 
 *2026 November 26*
 
-Step 8c of the particle plan let a particle read its neighbours: a rule declares ~~`needs: [{neighbors: {radius}}]`~~ `needs: [{neighbors: {reach: {radius: ..}}}]` (step 8d, which added `reach: "touching"`) and an `interact(p, other)` stage whose results are summed for its `force`, over a spatial hash grid ~~each system builds~~ each system builds - two since step 8d, one for forces and one for constraints (`300-Particle Constraints and Collision.md`) - every step (`compiler/src/particles/grid.rs`). Its review round reshaped the grid for speed and for 8d, which adds neighbour constraints on predicted positions. Timings are GPU pass time on an RTX 2060, whose steady GPU times vary by up to 4x between runs of one binary, so only A/B runs (`--ab`) were trusted.
+Step 8c of the particle plan let a particle read its neighbours: a rule declares ~~`needs: [{neighbors: {radius}}]`~~ ~~`needs: [{neighbors: {reach: {radius: ..}}}]`~~ (step 8d, which added `reach: "touching"`) ~~and an `interact(p, other)` stage~~ `interact: {needs: {neighbors: {reach: {radius: ..}}}}` on an output playing `interact`, its other particle's parameters declared `of: "other"`, since `316-Simulation Roles.md`, whose results are summed for its `force`, over a spatial hash grid ~~each system builds~~ each system builds - two since step 8d, one for forces and one for constraints (`300-Particle Constraints and Collision.md`) - every step (`compiler/src/particles/grid.rs`). Its review round reshaped the grid for speed and for 8d, which adds neighbour constraints on predicted positions. Timings are GPU pass time on an RTX 2060, whose steady GPU times vary by up to 4x between runs of one binary, so only A/B runs (`--ab`) were trusted.
 
 ## Alternatives considered
 

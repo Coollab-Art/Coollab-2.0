@@ -862,7 +862,7 @@ pub fn domain_fit_wgsl(fit: ResolvedDomainFit, value: &str) -> Result<String> {
     Ok(match fit {
         ResolvedDomainFit::Clamp { min, max } => {
             let bound =
-                |bound: f64| wgsl_float_literal(bound.clamp(f32::MIN.into(), f32::MAX.into()));
+                |bound: f64| wgsl_float_literal(bound.clamped(f32::MIN.into(), f32::MAX.into()));
             format!("clamp({value}, {}, {})", bound(min.0)?, bound(max.0)?)
         }
         ResolvedDomainFit::Wrap { start, period } => format!(

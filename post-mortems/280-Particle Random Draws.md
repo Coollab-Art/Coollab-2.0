@@ -2,7 +2,7 @@
 
 *2026 November 21*
 
-Step 9a of the particle plan gave rule code `random()` and the built-ins drawing from it (`random_in_ball()`, `random_direction()`, `random_in_box()`, `random_in_cone()`, `count_at_rate()`). Each call is the next number of a per-invocation stream (`var<private> random_state`), which the kernel seeds before calling a stage that draws, from the particle's `element_id`, the stage of the rule instance (`random_stream`), the step index and the placement of the particle scene (`generated.rs`). The review of the first version, and the user, reshaped how the stream is seeded and how a kernel learns that a stage draws.
+Step 9a of the particle plan gave rule code `random()` and the built-ins drawing from it (`random_in_ball()`, `random_direction()`, `random_in_box()`, `random_in_cone()`, `count_at_rate()`). ~~Each call is the next number of a per-invocation stream (`var<private> random_state`), which the kernel seeds before calling a stage that draws,~~ Each call is the next number of a per-call stream, a `ptr<function, u32>` the output declares as a parameter of role `rng` and the host creates and passes since `316-Simulation Roles.md` (its stream the UiNode's path and the output's id), seeded from the particle's `element_id`, the stage of the rule instance (`random_stream`), the step index and the placement of the particle scene (`generated.rs`). The review of the first version, and the user, reshaped how the stream is seeded and how a kernel learns that a stage draws.
 
 ## Alternatives considered
 

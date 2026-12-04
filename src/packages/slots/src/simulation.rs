@@ -10,7 +10,7 @@
 //! and its type, so `id` is written only where a name must differ (`{id: "other_position", role:
 //! "position", of: "other"}`), and an encoding only where the role's type has a choice (`{role:
 //! "color", space: "LinearSrgb", alpha: "Straight"}`). A custom attribute keeps its own name:
-//! `{attribute: "phase"}`.
+//! `{attribute: "phase"}`. See `316-Simulation Roles.md`.
 
 use crate::{AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredSpace, ElementRole, SlotId};
 use serde::{Deserialize, Serialize};

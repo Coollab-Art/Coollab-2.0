@@ -568,7 +568,7 @@ fn output_slot(
     let mut contract = OutputSlotContract::new(
         declared.id.clone(),
         computed_type.leaf_type(),
-        Produces::Fixed(computed_type.encoding.clone()),
+        Produces::Fixed(computed_type.encoding),
     );
     if let Some(part) = declared.role {
         contract = contract.with_role(Role::Archetype(part.part()));

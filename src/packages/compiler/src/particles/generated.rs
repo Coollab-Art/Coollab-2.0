@@ -197,7 +197,7 @@ pub(super) fn built_in_names(dimension: Dimension) -> Result<Vec<String>> {
 
 /// The statement an entry point runs before it calls the output `output` of the rule placed by
 /// `rule`, when it takes a random state: `variable` declared, the state seeded from `seed`'s
-/// expressions, which the call is given a pointer to.
+/// expressions, which the call is given a pointer to. See `316-Simulation Roles.md`.
 pub(super) fn random_seed_wgsl(
     rule: &UiNodePath,
     output: &str,

@@ -43,6 +43,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- 💥 Particle rules are Bricks (`.clbbrick`): each function of a rule is an output playing a simulation role (`force`, `init`, `constraint`...), reading and writing a particle's parts by role (`{role: "velocity"}`) instead of through structs, and drawing random numbers from the `rng` it is passed; rules import modules like any Brick
+- ✨ A force rule placed in an ordinary graph is the vector field it is: Gravity or a Vortex wired into a node reading a displacement
 - ✨ Modules: put WGSL code shared by several of your nodes in a `.wgsl` file of your library's `Modules/` folder, and import it from them (`import user::shapes::square;`)
 - ⚡ Editing a module recompiles only the shaders that import it, and reloads only the nodes that import it; a node that failed for lack of a module loads as soon as you add it
 - 💥 Particle rule files name an input's type with `value_type` instead of `kind` (`type: {value_type: "Number"}`)
