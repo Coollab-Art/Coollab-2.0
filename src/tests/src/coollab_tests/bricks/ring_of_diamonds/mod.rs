@@ -57,7 +57,7 @@ fn scenes() -> Result<Scenes> {
         let scene = Scene::from_source(
             id,
             name,
-            SceneHashes::of_whole_source(utils::stable_hash(&source.text())),
+            SceneHashes::of_whole_source(utils::stable_hash(source.text())),
             source.with_modules(modules.clone()),
         );
         scenes.insert_keeping_compiles(scene);

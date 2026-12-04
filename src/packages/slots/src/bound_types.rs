@@ -90,14 +90,12 @@ impl Interface {
 
     /// Whether one of its slots follows the dimension (`LeafInput::follows_dimension`).
     pub fn follows_dimension(&self) -> bool {
-        let inputs = (self.inputs.iter()).filter_map(|input| input.contract.leaf());
-        let outputs = (self.outputs.iter()).filter_map(|output| output.contract.leaf());
-        inputs
-            .map(|leaf| leaf.follows_dimension)
-            .any(|follows| follows)
-            || outputs
-                .map(|leaf| leaf.follows_dimension)
-                .any(|follows| follows)
+        (self.inputs.iter())
+            .filter_map(|input| input.contract.leaf())
+            .any(|leaf| leaf.follows_dimension)
+            || (self.outputs.iter())
+                .filter_map(|output| output.contract.leaf())
+                .any(|leaf| leaf.follows_dimension)
     }
 
     /// The dimension its slots following the dimension are bound to, `wired` giving the type of

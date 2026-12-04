@@ -41,12 +41,14 @@ pub struct WgslComposer {
     prelude_items: PreludeItems,
     composed: Module,
     part_count: usize,
-    /// The parts added, by their WGSL, their dimension and the items bound to the names they use
-    /// but do not declare (the functions bound to it, the items it imports): the same part with
-    /// the same bindings is added once.
-    added: HashMap<(String, Option<Dimension>, Vec<(String, Item)>), PartNames>,
+    /// The parts added: the same part with the same bindings is added once.
+    added: HashMap<AddedPart, PartNames>,
     modules: Modules,
 }
+
+/// A part's WGSL, its dimension and the items bound to the names it uses but does not declare
+/// (the functions bound to it, the items it imports).
+type AddedPart = (String, Option<Dimension>, Vec<(String, Item)>);
 
 impl WgslComposer {
     /// `prelude_wgsl` declares what the parts share (structs, helpers, bindings), and no directive
