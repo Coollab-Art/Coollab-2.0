@@ -7,7 +7,7 @@ use crate::hir_graph::HirGraph;
 use crate::ir::HirConstant;
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
 use crate::test_utils::compile_root_blocking;
-use crate::wgsl_composer::SharedModuleResolver;
+use crate::wgsl_composer::{CodeEnvironment, SharedModuleResolver};
 use slots::prelude::NumberValue;
 use slots::{
     Affine, AlphaEncoding, ColorToNumber, Domain, DomainFit, Encoding, Form, InputKind, LeafType,
@@ -48,14 +48,7 @@ fn function_of_roles(
             (SlotId::new(*id).unwrap(), reads.clone(), kind)
         })
         .collect();
-    HirValueFunction::new(
-        wgsl,
-        "main",
-        computes,
-        inputs,
-        SharedModuleResolver::none(),
-        None,
-    )
+    HirValueFunction::new(wgsl, "main", computes, inputs, CodeEnvironment::new(SharedModuleResolver::none(), None))
     .unwrap()
 }
 

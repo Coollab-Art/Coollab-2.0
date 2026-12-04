@@ -129,7 +129,7 @@ impl<Source: Clone + PartialEq> ParticleFilter<Source> {
         let wgsl = format!(
             "{}\n{}",
             condition_function(condition, &readable)?,
-            family_aliases_wgsl(dimension)
+            family_aliases_wgsl(dimension)?
         );
         let (module, info) =
             parse_validated_wgsl(&wgsl, "the filter's condition").fix(WRITE_A_CONDITION)?;

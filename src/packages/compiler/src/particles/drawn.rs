@@ -14,7 +14,7 @@ use crate::hir_graph::HirGraph;
 use crate::ir::*;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::table::HirRowCount;
-use crate::wgsl_composer::{ComposedShader, NoModules, WgslComposer};
+use crate::wgsl_composer::{CodeEnvironment, ComposedShader, WgslComposer};
 use slots::prelude::IntegerValue;
 use slots::{
     Bundle, BundleContract, Encoding, Form, LeafType, Member, OutputSlotContract, Produces, Role,
@@ -233,7 +233,7 @@ fn drawn_kernel(
     let mut composer = WgslComposer::new(bindings.wgsl())?;
     let copied_columns = plan.copied_columns();
     let condition = match filter.condition_wgsl(&copied_columns, dimension)? {
-        Some(condition) => Some(composer.add_part(&condition, &[], &NoModules, Some(dimension))?),
+        Some(condition) => Some(composer.add_part(&condition, &[], &CodeEnvironment::of_dimension(dimension))?),
         None => None,
     };
     composer.finish(|written| {

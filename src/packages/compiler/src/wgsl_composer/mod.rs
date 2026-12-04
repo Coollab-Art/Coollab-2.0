@@ -18,11 +18,12 @@ mod stubs;
 mod tests;
 
 use crate::parse_wgsl::parse_validated_wgsl;
+use crate::uniform_field::wgsl_type_of;
 use copy::{Item, PreludeItems, copy_items};
 use imports::read_imports;
 pub use imports::{ModulePath, imported_modules};
 use modules::Modules;
-pub use modules::{ModuleResolver, NoModules, ResolvedModule, SharedModuleResolver};
+pub use modules::{CodeEnvironment, ModuleResolver, NoModules, ResolvedModule, SharedModuleResolver};
 use naga::common::wgsl::TypeContext;
 use naga::compact::{KeepUnused, compact};
 use naga::front::wgsl::parse_str;
@@ -42,13 +43,18 @@ pub struct WgslComposer {
     composed: Module,
     part_count: usize,
     /// The parts added: the same part with the same bindings is added once.
-    added: HashMap<AddedPart, PartNames>,
+    added: HashMap<PartKey, PartNames>,
     modules: Modules,
 }
 
-/// A part's WGSL, its dimension and the items bound to the names it uses but does not declare
-/// (the functions bound to it, the items it imports).
-type AddedPart = (String, Option<Dimension>, Vec<(String, Item)>);
+/// What makes two parts one: its WGSL, its dimension and the items bound to the names it uses but
+/// does not declare (the functions bound to it, the items it imports).
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct PartKey {
+    wgsl: String,
+    dimension: Option<Dimension>,
+    bound: Vec<(String, Item)>,
+}
 
 impl WgslComposer {
     /// `prelude_wgsl` declares what the parts share (structs, helpers, bindings), and no directive
@@ -77,11 +83,11 @@ impl WgslComposer {
     }
 
     /// A part may use the prelude's items, call each function of `bound_functions` under its name
-    /// there, which it does not declare, and import items of the modules `modules` resolves, at
-    /// its top. It declares no binding, override or entry point: the shader's interface is the
+    /// there, which it does not declare, and import items of the modules `environment` resolves,
+    /// at its top. It declares no binding, override or entry point: the shader's interface is the
     /// prelude's and the entry point's. Its errors name its own lines: its imports are blanked and
-    /// the prelude is parsed after it. In `dimension`, it may name the ValueType families
-    /// (`family_aliases_wgsl`), and its imports resolve in it; `None` for a part of no dimension.
+    /// the prelude is parsed after it. In `environment`'s dimension, it may name the ValueType
+    /// families (`family_aliases_wgsl`), and its imports resolve in it.
     ///
     /// The same WGSL with the same `bound_functions` and imports resolving to the same modules is
     /// the part added before, unless it declares a global variable of its own, which each copy
@@ -90,9 +96,9 @@ impl WgslComposer {
         &mut self,
         part_wgsl: &str,
         bound_functions: &[(&str, PartFunction)],
-        modules: &dyn ModuleResolver,
-        dimension: Option<Dimension>,
+        environment: &CodeEnvironment<impl ModuleResolver>,
     ) -> Result<PartNames> {
+        let (modules, dimension) = (&environment.modules, environment.dimension);
         if let Some(name) = first_duplicate(bound_functions.iter().map(|(name, _)| name)) {
             return Err(internal_error!(
                 "two functions bound to `{name}` in one part"
@@ -118,7 +124,11 @@ impl WgslComposer {
             .map(|(name, PartFunction(function))| ((*name).to_owned(), Item::Function(*function)))
             .collect();
         bound.extend(self.resolve_imports(&imports, modules, dimension, &mut Vec::new())?);
-        let key = (part_wgsl.to_owned(), dimension, bound);
+        let key = PartKey {
+            wgsl: part_wgsl.to_owned(),
+            dimension,
+            bound,
+        };
         if let Some(names) = self.added.get(&key) {
             return Ok(names.clone());
         }
@@ -129,16 +139,16 @@ impl WgslComposer {
                 Item::Constant(_) | Item::Override(_) | Item::Global(_) | Item::Function(_) => None,
             })
             .collect();
-        let (stubs, bound_by_stubs) = stubs_of(&self.composed, &key.2, prelude_structs)?;
+        let (stubs, bound_by_stubs) = stubs_of(&self.composed, &key.bound, prelude_structs)?;
         // The aliases, the prelude and the stubs come after the part, so it keeps its own line
         // numbers.
-        let aliases = dimension.map(family_aliases_wgsl).unwrap_or_default();
+        let aliases = (dimension.map(family_aliases_wgsl).transpose()?).unwrap_or_default();
         let source = format!("{body}\n{aliases}{}\n{stubs}", self.prelude_wgsl);
         let (part, _) = parse_validated_wgsl(&source, "the part")?;
         verify_declares_no_interface(&part, "the part", self.prelude_items.items())?;
 
         let bound: HashMap<String, Item> = (self.prelude_items.items().clone().into_iter())
-            .chain(key.2.iter().cloned())
+            .chain(key.bound.iter().cloned())
             .chain(bound_by_stubs)
             .collect();
         let prefix = format!("p{}_", self.part_count);
@@ -274,24 +284,11 @@ impl WgslComposer {
 /// its member in `dimension` is held as in a shader: `alias Position = vec2<f32>;` in 2D. Code
 /// written against the dimension names them; naga resolves them, so they declare no item
 /// (`317-Dimension Generic.md`).
-pub fn family_aliases_wgsl(dimension: Dimension) -> String {
+pub fn family_aliases_wgsl(dimension: Dimension) -> Result<String> {
     (ValueTypeFamily::iter())
         .map(|family| {
-            let vector = matches!(
-                family,
-                ValueTypeFamily::Direction
-                    | ValueTypeFamily::Vector
-                    | ValueTypeFamily::Position
-                    | ValueTypeFamily::Displacement
-            );
-            let wgsl_type = match (vector, dimension) {
-                (true, Dimension::Two) => "vec2<f32>",
-                (true, Dimension::Three) => "vec3<f32>",
-                // An angle in radians; a unit quaternion.
-                (false, Dimension::Two) => "f32",
-                (false, Dimension::Three) => "vec4<f32>",
-            };
-            format!("alias {family} = {wgsl_type};\n")
+            let wgsl_type = wgsl_type_of(&family.shader_encoding(dimension))?;
+            Ok(format!("alias {family} = {wgsl_type};\n"))
         })
         .collect()
 }

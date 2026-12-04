@@ -62,6 +62,33 @@ impl ModuleResolver for NoModules {
     }
 }
 
+/// What code is composed in: what its imports resolve through, and its dimension, which names the
+/// ValueType families (`family_aliases_wgsl`) and picks the file of a module written per dimension;
+/// `None` for code of no dimension.
+#[derive(Clone, Debug)]
+pub struct CodeEnvironment<M = SharedModuleResolver> {
+    pub modules: M,
+    pub dimension: Option<Dimension>,
+}
+
+impl<M> CodeEnvironment<M> {
+    pub fn new(modules: M, dimension: Option<Dimension>) -> Self {
+        Self { modules, dimension }
+    }
+}
+
+impl CodeEnvironment<NoModules> {
+    /// Code importing nothing, of no dimension.
+    pub fn none() -> Self {
+        Self::new(NoModules, None)
+    }
+
+    /// Code importing nothing, of `dimension`.
+    pub fn of_dimension(dimension: Dimension) -> Self {
+        Self::new(NoModules, Some(dimension))
+    }
+}
+
 /// A resolver that code read through it keeps until it is composed: a `HirValueFunction` holds the
 /// one its holder read it with - a library its packages, a project its copies - so composing it
 /// later, in a compile task, resolves its imports as reading it did.
@@ -216,7 +243,7 @@ impl WgslComposer {
         let (stubs, bound_by_stubs) = stubs_of(&self.composed, &identity.imported, HashMap::new())?;
         let what = format!("the module `{path}`");
         // After its body, so it keeps its own line numbers.
-        let aliases = dimension.map(family_aliases_wgsl).unwrap_or_default();
+        let aliases = (dimension.map(family_aliases_wgsl).transpose()?).unwrap_or_default();
         let parsed_source = format!("{body}\n{aliases}{stubs}");
         let (parsed, _) = parse_validated_wgsl(&parsed_source, &what)?;
         verify_declares_no_interface(&parsed, &what, &HashMap::new())?;

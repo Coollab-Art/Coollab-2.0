@@ -34,7 +34,7 @@ import coollab::random::{random, random_round, random_in_cone};
 struct SpawnOut { position: Vector, velocity: Vector }
 
 fn emit_count(rng: ptr<function, u32>, dt: f32) -> u32 {
-    return random_round(rate() * dt, rng);
+    return random_round(rng, rate() * dt);
 }
 
 fn spawn(rng: ptr<function, u32>) -> SpawnOut {

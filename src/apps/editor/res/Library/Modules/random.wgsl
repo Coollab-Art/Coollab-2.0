@@ -15,8 +15,9 @@ fn random(rng: ptr<function, u32>) -> f32 {
 }
 
 /// `x` rounded up or down at random, so that it averages to `x`; 0 for a negative `x`.
-/// `random_round(rate() * frame_delta, rng)` emits `rate` per second, whatever the frame rate.
-fn random_round(x: f32, rng: ptr<function, u32>) -> u32 {
+/// `random_round(rng, rate() * dt)`, `dt` a parameter playing `frame_delta`, emits `rate` per
+/// second, whatever the frame rate.
+fn random_round(rng: ptr<function, u32>, x: f32) -> u32 {
     return u32(floor(max(x, 0.0) + random(rng)));
 }
 

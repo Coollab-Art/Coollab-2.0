@@ -2,7 +2,7 @@
 //! dimension, its default, and which Table columns can play it, written once for every reader.
 
 use super::{Derived, Dimension};
-use super::{rotation_encoding, vec_encoding};
+use super::{rotation_encoding, vector_encoding};
 use crate::shader_interface::encoding_of_value_type;
 use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
@@ -78,7 +78,7 @@ pub fn role_at_birth(role: ElementRole) -> AtBirth {
 pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
     match role {
         ElementRole::Position | ElementRole::Velocity | ElementRole::Size => {
-            vec_encoding(dimension)
+            vector_encoding(dimension)
         }
         ElementRole::Rotation => rotation_encoding(dimension),
         ElementRole::Color => STORED_COLOR,
@@ -151,9 +151,10 @@ pub fn role_code_encoding(
     }
 }
 
-/// The encoding of the `force` a rule's `force` stage writes: a `Displacement`, summed over the rules.
+/// The encoding of the `force` a rule's `force` stage writes, summed over the rules: a vector of
+/// the dimension (`Displacement` in a rule's code).
 pub fn force_encoding(dimension: Dimension) -> Encoding {
-    vec_encoding(dimension)
+    vector_encoding(dimension)
 }
 
 /// The value a particle has for `role` when nothing writes it, as WGSL of [`role_encoding`]'s

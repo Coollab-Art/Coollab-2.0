@@ -31,7 +31,7 @@ use runtime::{NodeId, UiNodePath};
 
 pub use derived::{Derived, SizePart};
 pub use dimension::Dimension;
-use dimension::{rotation_encoding, vec_encoding, vector_wgsl_type};
+use dimension::{rotation_encoding, vector_encoding, vector_wgsl_type};
 pub use filter::{ParticleFilter, is_filtered};
 pub use generated::RuleInputKind;
 pub use reflect::{

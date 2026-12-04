@@ -4,7 +4,7 @@ use crate::prelude::{
 };
 use crate::{
     AngleUnit, CoordinateSpace, DirectionStorage, ElementRole, Encoding, FloatWidth, Form,
-    LeafType, Parameter, Parameters, SimulationValue, SlotType, ValueRole, ValueType, names_of,
+    LeafType, LengthUnit, Parameter, Parameters, SimulationValue, SlotType, ValueRole, ValueType, names_of,
 };
 use glam::{DQuat, DVec2, DVec3};
 use serde::de::IntoDeserializer;
@@ -172,28 +172,35 @@ impl ValueTypeFamily {
     /// The 32-bit encoding a shader holds its member in `dimension` in: what every WGSL type of a
     /// family is derived from (`compiler::family_aliases_wgsl`), a choice made where its ValueType
     /// has one - an angle in radians, a direction in the scene's frame.
-    pub fn shader_encoding(self, dimension: Dimension) -> Result<Encoding> {
+    pub fn shader_encoding(self, dimension: Dimension) -> Encoding {
         let width = FloatWidth::F32;
-        let member = self.in_dimension(dimension);
+        // TODO(Slots) in the unit each declares, once step 5b designs the length units.
+        let unit = LengthUnit::SceneUnits;
         match (self, dimension) {
-            (ValueTypeFamily::Rotation, Dimension::Two) => Ok(Encoding::Rotation2D {
-                width,
-                unit: AngleUnit::Radians,
-            }),
-            (ValueTypeFamily::Direction, Dimension::Three) => Ok(Encoding::Direction3D {
+            (ValueTypeFamily::Direction, Dimension::Two) => Encoding::Direction2D(width),
+            (ValueTypeFamily::Direction, Dimension::Three) => Encoding::Direction3D {
                 storage: DirectionStorage::Float(width),
                 space: CoordinateSpace::World,
-            }),
-            (
-                ValueTypeFamily::Direction
-                | ValueTypeFamily::Vector
-                | ValueTypeFamily::Position
-                | ValueTypeFamily::Displacement
-                | ValueTypeFamily::Rotation,
-                Dimension::Two | Dimension::Three,
-            ) => Encoding::of_shader_value(member).ok_or_else(|| {
-                internal_error!("a {member:?}, member of the family {self}, of no shader encoding")
-            }),
+            },
+            (ValueTypeFamily::Vector, Dimension::Two) => Encoding::Vector2(width),
+            (ValueTypeFamily::Vector, Dimension::Three) => Encoding::Vector3(width),
+            (ValueTypeFamily::Position, Dimension::Two) => Encoding::Position2D { width, unit },
+            (ValueTypeFamily::Position, Dimension::Three) => Encoding::Position3D {
+                width,
+                unit,
+                space: CoordinateSpace::World,
+            },
+            (ValueTypeFamily::Displacement, Dimension::Two) => {
+                Encoding::Displacement2D { width, unit }
+            }
+            (ValueTypeFamily::Displacement, Dimension::Three) => {
+                Encoding::Displacement3D { width, unit }
+            }
+            (ValueTypeFamily::Rotation, Dimension::Two) => Encoding::Rotation2D {
+                width,
+                unit: AngleUnit::Radians,
+            },
+            (ValueTypeFamily::Rotation, Dimension::Three) => Encoding::Rotation3D(width),
         }
     }
 }
@@ -453,7 +460,7 @@ mod tests {
             for dimension in Dimension::iter() {
                 let member = family.in_dimension(dimension);
                 assert_eq!(member.family(), Some((family, dimension)), "{member:?}");
-                assert!(family.shader_encoding(dimension).is_ok(), "{member:?}");
+                assert_eq!(family.shader_encoding(dimension).value_type(), member);
             }
         }
     }

@@ -15,7 +15,7 @@ use super::{
     attribute_wgsl_type, force_encoding, highest_min_rate, role_code_encoding,
 };
 use crate::shader_interface::shader_layout_of;
-use crate::wgsl_composer::{PartNames, SharedModuleResolver, WgslComposer, line_of};
+use crate::wgsl_composer::{CodeEnvironment, PartNames, SharedModuleResolver, WgslComposer, line_of};
 use naga::common::wgsl::TypeContext;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::{
@@ -624,7 +624,8 @@ fn composed_rule(
     dimension: Dimension,
 ) -> Result<(WgslComposer, PartNames)> {
     let mut composer = WgslComposer::new(&rule_prelude_wgsl())?;
-    let part = composer.add_part(part_wgsl, &[], &source.modules, Some(dimension))?;
+    let environment = CodeEnvironment::new(source.modules.clone(), Some(dimension));
+    let part = composer.add_part(part_wgsl, &[], &environment)?;
     Ok((composer, part))
 }
 

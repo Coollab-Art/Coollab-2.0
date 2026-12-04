@@ -21,7 +21,7 @@ use super::{
     AttributeKey, Derived, Dimension, GridPlan, NeighborReach, RuleInstance, SystemSource,
     attribute_wgsl_type, constant_count,
 };
-use super::{ParticleShape, vec_encoding, vector_wgsl_type};
+use super::{ParticleShape, vector_encoding, vector_wgsl_type};
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use crate::hir_graph::HirGraph;
 use crate::ir::*;
@@ -92,7 +92,7 @@ pub fn cell_count_around(dimension: Dimension) -> u32 {
 /// The functions placing a position in the grid: the cell of a position, a cell's entry in the
 /// table, and the `around`th cell around a cell, of `cell_count_around`. The one definition both
 /// the kernel building the grid and those traversing it compose.
-pub fn grid_functions_wgsl(dimension: Dimension) -> String {
+pub fn grid_functions_wgsl(dimension: Dimension) -> Result<String> {
     let (cell, primes, around) = match dimension {
         Dimension::Two => (
             "vec2<i32>",
@@ -109,7 +109,7 @@ pub fn grid_functions_wgsl(dimension: Dimension) -> String {
         Dimension::Two => "mixed.x ^ mixed.y",
         Dimension::Three => "mixed.x ^ mixed.y ^ mixed.z",
     };
-    format!(
+    Ok(format!(
         r"fn {GRID_CELL_OF}(position: {vector}, cell_size: f32) -> {cell} {{ return {cell}(floor(position / cell_size)); }}
 fn {GRID_HASH}(cell: {cell}) -> u32 {{
     let mixed = bitcast<{unsigned}>(cell) * {primes};
@@ -118,9 +118,9 @@ fn {GRID_HASH}(cell: {cell}) -> u32 {{
 fn {GRID_CELL_AROUND}(cell: {cell}, around: u32) -> {cell} {{ return cell + {around}; }}
 ",
         unsigned = cell.replace("i32", "u32"),
-        vector = vector_wgsl_type(dimension),
+        vector = vector_wgsl_type(dimension)?,
         mask = (1u32 << GRID_TABLE_BITS) - 1,
-    )
+    ))
 }
 
 /// What a grid is built from: what the traversal reads of a neighbour, and which particles
@@ -386,7 +386,7 @@ fn grid_start_wgsl(
     match largest_extent {
         LargestExtent::Unread | LargestExtent::EachStep => {}
         LargestExtent::Folded => {
-            extent = extent_wgsl(source);
+            extent = extent_wgsl(source)?;
             let size = Derived::Size.default_wgsl(source.dimension)?;
             largest = format!("max({largest}, extent_of({size}))");
         }
@@ -497,7 +497,7 @@ fn main(
     if lane == 0u {{ atomicMax(&{GRID_LARGEST_EXTENT}[0], bitcast<u32>(largest[0])); }}
 }}
 ",
-        extent = extent_wgsl(source),
+        extent = extent_wgsl(source)?,
         bindings = bindings.wgsl(),
     );
     let mut pass = HirAllInOneComputePass::new(&wgsl, TextureReads::NONE)?;
@@ -521,21 +521,21 @@ fn main(
 /// Disk's largest side, a Box's diagonal - 0 for a size of no finite extent, which reaches
 /// nothing.
 // TODO(Particles) a rotated box's diagonal still bounds it, once something writes `rotation`.
-fn extent_wgsl(source: &SystemSource) -> String {
+fn extent_wgsl(source: &SystemSource) -> Result<String> {
     let extent = match (source.shape, source.dimension) {
         (ParticleShape::Box, _) => "length(sides)",
         (ParticleShape::Disk, Dimension::Two) => "max(sides.x, sides.y)",
         (ParticleShape::Disk, Dimension::Three) => "max(max(sides.x, sides.y), sides.z)",
     };
-    format!(
+    Ok(format!(
         r"fn extent_of(size: {vector}) -> f32 {{
     let sides = abs(size);
     let extent = {extent};
     return select(0.0, extent, extent <= 3.0e38);
 }}
 ",
-        vector = vector_wgsl_type(source.dimension),
-    )
+        vector = vector_wgsl_type(source.dimension)?,
+    ))
 }
 
 /// The pass giving each particle its cell's key - the hash of its cell - and its slot, in the
@@ -585,7 +585,7 @@ fn keys_wgsl(dimension: Dimension, alive: &Alive) -> Result<String> {
     bindings.array(
         Access::Read,
         &position_binding,
-        attribute_wgsl_type(vec_encoding(dimension))?,
+        attribute_wgsl_type(vector_encoding(dimension))?,
     );
     bindings.array(Access::ReadWrite, GRID_CELLS, "u32");
     bindings.array(Access::ReadWrite, GRID_SLOTS, "u32");
@@ -614,7 +614,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 {element_id}}}
 ",
         bindings = bindings.wgsl(),
-        functions = grid_functions_wgsl(dimension),
+        functions = grid_functions_wgsl(dimension)?,
     ))
 }
 

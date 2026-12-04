@@ -8,7 +8,7 @@ use crate::ir::{
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
-    ComposedShader, NoModules, PartFunction, PartNames, WgslComposer, WrittenNames,
+    CodeEnvironment, ComposedShader, PartFunction, PartNames, WgslComposer, WrittenNames,
 };
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
@@ -251,8 +251,7 @@ fn add_part(
                     form: read.form.clone(),
                 }
                 .wgsl_function_returning("constant", "computed()")?;
-                composer
-                    .add_part(&wrapper, &[("computed", main)], &NoModules, None)?
+                composer.add_part(&wrapper, &[("computed", main)], &CodeEnvironment::none())?
                     .function("constant")?
             };
             let (called, encoding) = read_as_value_type(composer, called, computed.encoding, read)?;
@@ -264,20 +263,13 @@ fn add_part(
                 &read.encoding,
                 &format!("computed({})", read.wgsl_argument_list()?),
             )?;
-            composer
-                .add_part(
-                    &read.wgsl_function_returning("converted", &converted)?,
-                    &[("computed", called)],
-                    &NoModules,
-                    None,
-                )?
+            composer.add_part(&read.wgsl_function_returning("converted", &converted)?, &[("computed", called)], &CodeEnvironment::none())?
                 .function("converted")
         }
         Called::Constant { field, read } => {
             let constant =
                 read.wgsl_function_returning("constant", &format!("{UNIFORM_VARIABLE}.{field}"))?;
-            composer
-                .add_part(&constant, &[], &NoModules, None)?
+            composer.add_part(&constant, &[], &CodeEnvironment::none())?
                 .function("constant")
         }
     }
@@ -297,12 +289,7 @@ fn add_placed_function(
     let is_applied = (function.inputs.iter()).any(|input| input.application != Application::Direct);
     if !is_applied && function.role_arguments.is_empty() {
         // Verified here, off the UI thread, by the composition that parses it anyway.
-        let part = composer.add_part(
-            function.wgsl(),
-            bound,
-            function.modules(),
-            function.dimension(),
-        )?;
+        let part = composer.add_part(function.wgsl(), bound, function.environment())?;
         return function.verify_signature(composer, &part);
     }
     let bound_to = |name: &str| {
@@ -351,12 +338,7 @@ fn add_placed_function(
             getter(index, &argument.reads, argument.id.as_str())?,
         ));
     }
-    let part = composer.add_part(
-        function.wgsl(),
-        &author_bound,
-        function.modules(),
-        function.dimension(),
-    )?;
+    let part = composer.add_part(function.wgsl(), &author_bound, function.environment())?;
     let main = function.verify_signature(composer, &part)?;
     add_entry(composer, function, main, &point, &parameters, bound_to)
 }
@@ -395,8 +377,7 @@ fn add_lifted_part(
             .with_internal_context(|| format!("no getter of the parameter {index}"))?;
         lifted_bound.push((name.as_str(), getter));
     }
-    composer
-        .add_part(&lifted, &lifted_bound, &NoModules, None)?
+    composer.add_part(&lifted, &lifted_bound, &CodeEnvironment::none())?
         .function("lifted")
 }
 
@@ -430,8 +411,7 @@ fn add_entry(
             computed.wgsl_argument_list()?
         ),
     )?;
-    composer
-        .add_part(&entry, &entry_bound, &NoModules, None)?
+    composer.add_part(&entry, &entry_bound, &CodeEnvironment::none())?
         .function("at")
 }
 
@@ -453,7 +433,7 @@ fn point_{index}() -> {ty} {{ return point_value_{index}; }}
         assignments += &format!("point_value_{index} = {argument}; ");
     }
     wgsl += &format!("fn set_point({}) {{ {assignments}}}", arguments.join(", "));
-    composer.add_part(&wgsl, &[], &NoModules, None)
+    composer.add_part(&wgsl, &[], &CodeEnvironment::none())
 }
 
 /// The index in `parameters`, those a node computes over, of each of `read`, those of a function
@@ -550,13 +530,7 @@ fn read_as_value_type(
         "drawn",
         &format!("vec4f(coverage(computed({})))", read.wgsl_argument_list()?),
     )?;
-    let drawn = composer
-        .add_part(
-            &format!("{coverage}\n{drawn}"),
-            &[("computed", called)],
-            &NoModules,
-            None,
-        )?
+    let drawn = composer.add_part(&format!("{coverage}\n{drawn}"), &[("computed", called)], &CodeEnvironment::none())?
         .function("drawn")?;
     Ok((drawn, encoding))
 }
@@ -609,21 +583,14 @@ mod tests {
         input_type: ValueFunctionType,
     ) -> OutputPin<TypedAtConstruction> {
         let wired = wired.into_output_pin();
-        let mut sum = HirValueFunction::new(
-            "fn main(position: vec2f) -> f32 { return a() + b(); }",
-            "main",
-            of_a_position(),
-            vec![
-                (
-                    SlotId::new("a").unwrap(),
-                    input_type.clone(),
-                    InputKind::Ordinary,
-                ),
-                (SlotId::new("b").unwrap(), input_type, InputKind::Ordinary),
-            ],
-            SharedModuleResolver::none(),
-            None,
-        )
+        let mut sum = HirValueFunction::new("fn main(position: vec2f) -> f32 { return a() + b(); }", "main", of_a_position(), vec![
+            (
+                SlotId::new("a").unwrap(),
+                input_type.clone(),
+                InputKind::Ordinary,
+            ),
+            (SlotId::new("b").unwrap(), input_type, InputKind::Ordinary),
+        ], CodeEnvironment::new(SharedModuleResolver::none(), None))
         .unwrap();
         sum.input_pin("a").unwrap().connect(wired.clone()).unwrap();
         sum.input_pin("b").unwrap().connect(wired).unwrap();
@@ -648,14 +615,7 @@ mod tests {
     fn a_function_read_twice_is_resolved_once() {
         let mut graph = IrGraph::new();
         let half = graph.add_node(
-            HirValueFunction::new(
-                "fn main() -> f32 { return 0.5; }",
-                "main",
-                single(),
-                vec![],
-                SharedModuleResolver::none(),
-                None,
-            )
+            HirValueFunction::new("fn main() -> f32 { return 0.5; }", "main", single(), vec![], CodeEnvironment::new(SharedModuleResolver::none(), None))
             .unwrap(),
         );
         let sum = sum_of_twice(&mut graph, half, single());

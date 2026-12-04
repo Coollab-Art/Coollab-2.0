@@ -3,11 +3,10 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
-    FunctionSignature, NoModules, PartFunction, PartNames, SharedModuleResolver, SignatureArgument,
-    WgslComposer,
+    CodeEnvironment, FunctionSignature, PartFunction, PartNames, SignatureArgument, WgslComposer,
 };
 use slots::{
-    Application, AppliedInput, Dimension, Encoding, Form, InputKind, LeafType, Parameter,
+    Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter,
     Parameters, SlotId, ValueType, application_of_types, placed_output,
 };
 use std::sync::Arc;
@@ -38,12 +37,8 @@ pub struct HirValueFunction {
     /// lifted into its inputs, or the function its domain input is called as. Placed again by
     /// each call changing how an input reads what is wired into it.
     computed_type: ValueFunctionType,
-    /// What its code's imports resolve through: its holder's modules.
-    modules: SharedModuleResolver,
-    /// The dimension its code is composed in, which names the ValueType families
-    /// (`compiler::family_aliases_wgsl`) and resolves its imports: its Brick's placement's. `None`
-    /// for code of no dimension.
-    dimension: Option<Dimension>,
+    /// What its code is composed in: its holder's modules, and its dimension.
+    environment: CodeEnvironment,
     #[hir_node(pin_in = "pin")]
     pub(crate) inputs: Vec<ValueFunctionInput>,
     /// The role inputs its code reads from its own arguments, in order: those of a ValueFunction
@@ -165,8 +160,8 @@ pub(crate) fn argument_name(index: usize) -> String {
 
 impl HirValueFunction {
     /// `wgsl` defines `fn <function>`, computing `declared_type`, calls each of `inputs` - its id,
-    /// the type it calls it as, and whether it is a role input - by its id, and imports from the
-    /// modules `modules` resolves. Errs on two inputs of one id; its code is verified only when it
+    /// the type it calls it as, and whether it is a role input - by its id, and is composed in
+    /// `environment`. Errs on two inputs of one id; its code is verified only when it
     /// is composed into a shader, or by [`Self::verify`]: a naga parse with its modules, never for
     /// the UI thread to wait on.
     pub fn new(
@@ -174,8 +169,7 @@ impl HirValueFunction {
         function: &str,
         declared_type: ValueFunctionType,
         inputs: Vec<(SlotId, ValueFunctionType, InputKind)>,
-        modules: SharedModuleResolver,
-        dimension: Option<Dimension>,
+        environment: CodeEnvironment,
     ) -> Result<Self> {
         if let Some(id) = first_duplicate(inputs.iter().map(|(id, _, _)| id)) {
             return Err(internal_error!(
@@ -197,8 +191,7 @@ impl HirValueFunction {
             function: function.into(),
             computed_type: declared_type.clone(),
             declared_type,
-            modules,
-            dimension,
+            environment,
             inputs,
             role_arguments: Vec::new(),
         })
@@ -311,14 +304,13 @@ impl HirValueFunction {
             .map(|(id, reads)| {
                 let zero = format!("{}()", wgsl_type_of(&reads.encoding)?);
                 let stub = reads.wgsl_function_returning("stub", &zero)?;
-                let stub = composer
-                    .add_part(&stub, &[], &NoModules, None)?
+                let stub = composer.add_part(&stub, &[], &CodeEnvironment::none())?
                     .function("stub")?;
                 Ok((id, stub))
             })
             .collect::<Result<Vec<_>>>()?;
         let part = composer
-            .add_part(&self.wgsl, &stubs, &self.modules, self.dimension)
+            .add_part(&self.wgsl, &stubs, &self.environment)
             .context("checking the ValueFunction")?;
         self.verify_signature(&composer, &part)?;
         Ok(())
@@ -365,14 +357,9 @@ impl HirValueFunction {
         &self.declared_type
     }
 
-    /// What its code's imports resolve through.
-    pub fn modules(&self) -> &SharedModuleResolver {
-        &self.modules
-    }
-
-    /// The dimension its code is composed in; `None` for code of no dimension.
-    pub fn dimension(&self) -> Option<Dimension> {
-        self.dimension
+    /// What its code is composed in.
+    pub fn environment(&self) -> &CodeEnvironment {
+        &self.environment
     }
 
     /// Its input read by the domain rule, if any.

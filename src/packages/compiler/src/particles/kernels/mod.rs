@@ -23,7 +23,7 @@ use super::{
 use super::{ParticleShape, is_filtered};
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
-use crate::wgsl_composer::{NoModules, PartNames, WgslComposer, WrittenNames};
+use crate::wgsl_composer::{CodeEnvironment, PartNames, WgslComposer, WrittenNames};
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, luminance_wgsl};
@@ -483,8 +483,7 @@ fn compose_kernel(
         let part = composer.add_part(
             &format!("{}\n{slot_functions}", rule.rule.wgsl()),
             &[],
-            rule.rule.modules(),
-            Some(source.dimension),
+            &CodeEnvironment::new(rule.rule.modules(), Some(source.dimension)),
         )?;
         parts.insert(rule.id.clone(), (index, part));
         let filters_a_called_stage =
@@ -495,7 +494,7 @@ fn compose_kernel(
         {
             conditions.insert(
                 rule.id.clone(),
-                composer.add_part(&condition, &[], &NoModules, Some(source.dimension))?,
+                composer.add_part(&condition, &[], &CodeEnvironment::of_dimension(source.dimension))?,
             );
         }
     }
@@ -614,7 +613,7 @@ fn kernel_interface(
     let part = purpose.update_part();
     let traversed = part.and_then(|part| part.grid(plan));
     if traversed.is_some() {
-        wgsl += &grid_functions_wgsl(source.dimension);
+        wgsl += &grid_functions_wgsl(source.dimension)?;
     }
     let draws_random =
         (rules.iter()).any(|rule| called_stages(rule, called).any(|stage| stage.takes_rng()));

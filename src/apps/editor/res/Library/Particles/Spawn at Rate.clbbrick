@@ -20,6 +20,6 @@ import coollab::random::random_round;
 
 // `rate` a second on average, whatever the frame rate.
 fn emit_count(rng: ptr<function, u32>, dt: f32) -> u32 {
-    return random_round(rate() * dt, rng);
+    return random_round(rng, rate() * dt);
 }
 ```
