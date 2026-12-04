@@ -41,10 +41,10 @@ use slots::{EditingSpec, ElementRole, SlotId, SlotPath, SlotType, ValueType};
 use slots::{LibraryEntryId, Package};
 use std::collections::BTreeSet;
 
-const SPRAY: &str = "spray.clbbrick";
+pub(super) const SPRAY: &str = "spray.clbbrick";
 
 /// A particle scene shown, its hints expected whenever they come.
-fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
+pub(super) fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
     editor.expect_errors_carrying::<ParticleHint>();
     editor
         .run_command(scene::Add {
@@ -56,7 +56,7 @@ fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
     editor.shown_scene()
 }
 
-fn place_spray(editor: &mut TestEditor, scene: SceneId) -> NodeId {
+pub(super) fn place_spray(editor: &mut TestEditor, scene: SceneId) -> NodeId {
     let spray = editor.node(AddNode {
         placing: entry_id(SPRAY).into(),
         place_at: PlaceAt::Free {
@@ -69,7 +69,7 @@ fn place_spray(editor: &mut TestEditor, scene: SceneId) -> NodeId {
     spray
 }
 
-fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
+pub(super) fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
     (editor.document().node(node).unwrap().payload.scene_inputs())
         .map(|pin| pin.contract.id.to_string())
         .collect()

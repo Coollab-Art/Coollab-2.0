@@ -7,7 +7,7 @@ use super::events::Touched;
 use super::store::{StoredGraph, StoredNode};
 use super::{
     AuthoredSceneSpec, Changes, Document, EntryInProject, EntrySource, GraphSource, NodeId,
-    SceneId, UiNode, UiNodeKind, own_value_input, store,
+    SceneId, UiNode, UiNodeInterface, UiNodeKind, own_value_input, store,
 };
 use coollab_formats::PlacedAs;
 #[cfg(test)]
@@ -174,7 +174,7 @@ impl Document {
             NodeChange::Pins
         };
         if let Some(projected) = graph.graph.node_mut(id)
-            && projected.payload.interface.is_none()
+            && projected.payload.interface.ready().is_none()
         {
             projected
                 .payload
@@ -363,7 +363,7 @@ impl Document {
         for (node_id, node) in scene.graph.nodes_mut() {
             let scene_changed = (self.entries_shaping_pins_of(&node.payload).iter())
                 .any(|entry| changed_scenes.contains(entry));
-            if node.payload.interface.is_none() || scene_changed {
+            if node.payload.interface.ready().is_none() || scene_changed {
                 node.payload.refresh_from_entries(entries, node_id, spec);
             }
         }
@@ -463,7 +463,7 @@ impl Document {
                                 payload.enabled,
                                 payload.filter
                             );
-                            let has_interface = payload.interface.is_some();
+                            let has_interface = payload.interface.ready().is_some();
                             (
                                 node,
                                 shown.pos,
@@ -573,7 +573,7 @@ impl GraphSource {
                     (false, false) => NodeChange::Nothing,
                 };
                 if pins_changed {
-                    existing.payload.interface = None;
+                    existing.payload.interface = UiNodeInterface::Pending;
                 }
                 existing.payload.kind = node.kind;
                 existing.payload.split_pins = split_pins;
@@ -639,7 +639,7 @@ impl GraphSource {
             let Some(node) = self.graph.node(id) else {
                 continue;
             };
-            let placement = match node.payload.interface.as_deref() {
+            let placement = match node.payload.interface() {
                 Some(interface) => interface
                     .placement(node.payload.placed_in_dimension(), |slot| {
                         match self.source_of(id, slot) {
@@ -694,9 +694,9 @@ impl GraphSource {
                 ) else {
                     return false;
                 };
-                (from.payload.interface.is_none()
+                (from.payload.interface.ready().is_none()
                     || from.payload.output_pin(wire.from.output).is_some())
-                    && (to.payload.interface.is_none()
+                    && (to.payload.interface.ready().is_none()
                         || to.payload.input_pin(wire.to.input).is_some())
             })
             .collect();

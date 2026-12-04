@@ -754,17 +754,9 @@ impl EditorState {
     /// it, so a drag does not recompile.
     pub(super) fn compile_key(&self) -> CompileKey {
         let previewed_ui_node = self.node_graph.previewed_ui_node(&self.document);
-        // A particle scene with no UiNode inspected is shown whole: its own
-        // edits recompile it.
-        let shown_particle_scene = (self.node_graph.shown_scene(&self.document)).filter(|scene| {
-            (self.document.scene(*scene))
-                .is_some_and(|shown| shown.authored_kind() == Some(AuthoredSceneKind::Particles))
-        });
         // A scene not derived keys nothing: the compile it starts reports
         // why.
-        let scene_key = previewed_ui_node
-            .and_then(|node| self.document.scene_of(node))
-            .or(shown_particle_scene)
+        let scene_key = (self.compiled_scene(previewed_ui_node))
             .and_then(|scene| self.document.compiled_scene_key(scene).ok());
         CompileKey {
             scene_key,
@@ -772,6 +764,26 @@ impl EditorState {
             pretend_failure: FAULT_COMPILE.is_on(),
             pretend_call_failure: FAULT_CALL.is_on(),
         }
+    }
+
+    /// Whether the preview's compile waits for a rule its scene places, directly or not, to be
+    /// reflected: compiled against its last reflection, it would be stale on arrival.
+    pub(super) fn compile_waits_for_rules(&self) -> bool {
+        let previewed_ui_node = self.node_graph.previewed_ui_node(&self.document);
+        (self.compiled_scene(previewed_ui_node))
+            .is_some_and(|scene| self.document.waits_for_rules(scene))
+    }
+
+    /// The scene the preview compiles: that of `previewed_ui_node`, else the particle scene
+    /// shown, whole.
+    fn compiled_scene(&self, previewed_ui_node: Option<NodeId>) -> Option<SceneId> {
+        // A particle scene with no UiNode inspected is shown whole: its own
+        // edits recompile it.
+        let shown_particle_scene = (self.node_graph.shown_scene(&self.document)).filter(|scene| {
+            (self.document.scene(*scene))
+                .is_some_and(|shown| shown.authored_kind() == Some(AuthoredSceneKind::Particles))
+        });
+        (previewed_ui_node.and_then(|node| self.document.scene_of(node))).or(shown_particle_scene)
     }
 }
 

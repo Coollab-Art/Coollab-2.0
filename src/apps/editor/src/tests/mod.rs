@@ -30,6 +30,7 @@ mod profiler;
 mod project;
 mod quit;
 mod role_inputs;
+mod rule_reflection;
 mod runtime;
 mod scenes;
 mod settings;

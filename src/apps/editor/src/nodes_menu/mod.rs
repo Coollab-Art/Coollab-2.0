@@ -975,7 +975,7 @@ fn rule_of(
         }
         Placing::Scene(SceneToRun::Scene(id)) => {
             let rule = document.entries().rules.get(&RuleId::of_entry(*id))?;
-            let rule = rule.rule.as_ref().ok()?.clone();
+            let rule = rule.rule.known()?.as_ref().ok()?.clone();
             // Changes with the document: worked out again only then.
             Some((rule, egui::Id::new((id, document.revision())).value()))
         }

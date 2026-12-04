@@ -265,7 +265,7 @@ impl GraphSource {
     /// its UiNode's pins are not known.
     fn output_end(&self, from: OutPin<NodeId>) -> Option<OutputEnd<'_>> {
         let producer = &self.graph.node(from.node)?.payload;
-        let interface = producer.interface.as_deref()?;
+        let interface = producer.interface()?;
         let output = producer.output_pin(from.output)?;
         let passed_as_function = (output.path.member.is_root())
             .then_some(producer.passed_as_function.as_ref())
@@ -305,7 +305,7 @@ impl GraphSource {
         let Some(consumer) = self.graph.node(to.node).map(|node| &node.payload) else {
             return (WirePlug::Unknown, false);
         };
-        let Some(to_interface) = consumer.interface.as_deref() else {
+        let Some(to_interface) = consumer.interface() else {
             return (WirePlug::Unknown, false);
         };
         let Some(input) = consumer.input_pin(to.input) else {
@@ -380,7 +380,7 @@ impl GraphSource {
         let passed: Vec<(NodeId, Option<PassedAsFunction>)> = (self.graph.nodes())
             .map(|(id, node)| {
                 let payload = &node.payload;
-                let passed = (payload.interface.as_deref()).and_then(|interface| {
+                let passed = payload.interface().and_then(|interface| {
                     interface.passed_as_function(
                         &payload.instance_label,
                         payload.bound_types().dimension(),

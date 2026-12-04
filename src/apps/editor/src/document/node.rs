@@ -24,7 +24,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use strum::IntoEnumIterator;
-use utils::{Error, OptionExt, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// A UiNode the user placed: what kind it is and what they authored on it,
 /// and its slots, drawn as its pins. The document's record of what
@@ -62,11 +62,10 @@ pub struct UiNode {
     /// Input's or Output's own (`UiNodeKind::own_interface`). Derived, never
     /// edited: taken from the same `Scene` compilation places - the
     /// same reflection of a rule its particle scene compiles - so the pins
-    /// drawn and the pins compiled cannot disagree. `None` while the scene or
-    /// the rule is missing or does not load (its source no longer parses),
-    /// which callers must read as "nothing known yet" rather than "this
-    /// UiNode takes nothing". See `181-Pins Belong to the Node.md`.
-    pub(super) interface: Option<Arc<Interface>>,
+    /// drawn and the pins compiled cannot disagree. Not ready while it is not
+    /// read yet, or fails, which callers must read as "nothing known" rather
+    /// than "this UiNode takes nothing". See `181-Pins Belong to the Node.md`.
+    pub(super) interface: UiNodeInterface,
     /// The dimension a Rule UiNode's placement binds its pins following the dimension to: its
     /// particle scene's. `None` for any other, bound to what is wired into it. Set with
     /// `interface`.
@@ -100,6 +99,46 @@ pub struct UiNode {
     /// are then the function's arguments ([`Self::is_function_argument`]): one reading its value
     /// reads them as they are. Derived by the projection, with what each wire takes.
     pub(super) is_passed_as_function: bool,
+}
+
+/// Where a UiNode's interface, its pins, stands.
+#[derive(Clone, Debug)]
+pub enum UiNodeInterface {
+    /// Not read yet: its rule is being reflected for the first time, or the projection has not
+    /// read it. Shown as a quiet mark, with no pins.
+    Pending,
+    Ready(Arc<Interface>),
+    /// Why it has none - its scene or its rule does not load, its rule does not compile in its
+    /// particle scene's dimension, a pack's Inputs collide - shown on its header at once, as its
+    /// other errors are.
+    Failed(Error),
+}
+
+impl UiNodeInterface {
+    pub fn ready(&self) -> Option<&Arc<Interface>> {
+        match self {
+            UiNodeInterface::Ready(interface) => Some(interface),
+            UiNodeInterface::Pending | UiNodeInterface::Failed(_) => None,
+        }
+    }
+
+    pub fn is_pending(&self) -> bool {
+        matches!(self, UiNodeInterface::Pending)
+    }
+
+    pub fn failure(&self) -> Option<&Error> {
+        match self {
+            UiNodeInterface::Failed(error) => Some(error),
+            UiNodeInterface::Pending | UiNodeInterface::Ready(_) => None,
+        }
+    }
+
+    fn of(interface: Result<Arc<Interface>>) -> Self {
+        match interface {
+            Ok(interface) => UiNodeInterface::Ready(interface),
+            Err(error) => UiNodeInterface::Failed(error),
+        }
+    }
 }
 
 /// Which pin of a UiNode: its side and its path. In `UiNode::split_pins`,
@@ -213,7 +252,7 @@ impl UiNode {
             split_pins,
             enabled,
             filter,
-            interface: None,
+            interface: UiNodeInterface::Pending,
             placed_in_dimension: None,
             placement: Placement::default(),
             role_defaults: BTreeMap::new(),
@@ -227,8 +266,7 @@ impl UiNode {
     /// Reads its interface and instance label again, from the scene or the
     /// rule it places as `entries` now derives it, or from its own kind, and
     /// what of it a scene such as `placed_in` feeds itself. An Input or
-    /// Output whose pins cannot be drawn (a Bundle) has none known: the
-    /// compile says why.
+    /// Output whose pins cannot be drawn (a Bundle) fails, saying why.
     pub(super) fn refresh_from_entries(
         &mut self,
         entries: &DerivedEntries,
@@ -247,23 +285,25 @@ impl UiNode {
             _ => None,
         };
         self.interface = match (&role, &self.kind, self.kind.own_interface()) {
-            // A pack's pins are a rule's, not its scene's. None when its scene's Inputs collide
-            // with them, which the compile of the scene placing it reports on this UiNode.
-            (ParticleRole::Pack(scene), _, _) => scene.pack_pins().ok().cloned(),
-            (_, UiNodeKind::Scene(call), _) => entries.scenes.interface(call.scene).cloned(),
-            // None where its rule does not load, or does not compile in its scene's dimension:
-            // the compile of the scene reports why on this UiNode.
-            (_, UiNodeKind::Rule(call), _) => (entries.rules.get(&call.entry))
-                .and_then(|rule| rule.rule.as_ref().ok())
-                .zip(placed_in_dimension)
-                .filter(|(rule, dimension)| rule.reflected_in(*dimension).is_ok())
-                .map(|(rule, _)| rule.interface().clone()),
-            (_, _, own) => own.and_then(Result::ok).map(Arc::new),
+            // A pack's pins are a rule's, not its scene's: failing when its scene's Inputs collide
+            // with them.
+            (ParticleRole::Pack(scene), _, _) => UiNodeInterface::of(scene.pack_pins().cloned()),
+            (_, UiNodeKind::Scene(call), _) => UiNodeInterface::of(
+                (entries.scenes.get(call.scene))
+                    .and_then(|scene| scene.interface())
+                    .cloned(),
+            ),
+            (_, UiNodeKind::Rule(call), _) => rule_interface(entries, call, placed_in_dimension),
+            (_, _, Some(own)) => UiNodeInterface::of(own.map(Arc::new)),
+            (_, _, None) => UiNodeInterface::Failed(internal_error!(
+                "a node of kind {:?} has no pins of its own",
+                self.kind
+            )),
         };
         self.placed_in_dimension = placed_in_dimension;
         self.particle_role = role.without_scene();
         self.refresh_role_defaults(entries);
-        self.placement = match &self.interface {
+        self.placement = match self.interface.ready() {
             // Unbound but for its dimension until the projection binds it.
             Some(interface) => interface
                 .placement(placed_in_dimension, |_| None)
@@ -276,7 +316,7 @@ impl UiNode {
     /// now derives the scenes: the scene picked, else its default.
     fn refresh_role_defaults(&mut self, entries: &DerivedEntries) {
         self.role_defaults = match &self.kind {
-            UiNodeKind::Scene(call) if self.interface.is_some() => {
+            UiNodeKind::Scene(call) if self.interface.ready().is_some() => {
                 role_default_types(&entries.scenes, &call.scene, &call.picks, &mut Vec::new())
                     // A default missing or not loading places none: its pins show the types its
                     // scene declares, and the compile of this UiNode reports the same error.
@@ -314,9 +354,13 @@ impl UiNode {
     }
 
     /// The interface of the scene it places, or its own; `None` while it is
-    /// missing or does not load.
+    /// not read yet, or fails.
     pub fn interface(&self) -> Option<&Interface> {
-        self.interface.as_deref()
+        self.interface.ready().map(Arc::as_ref)
+    }
+
+    pub fn interface_state(&self) -> &UiNodeInterface {
+        &self.interface
     }
 
     pub fn instance_label(&self) -> &str {
@@ -531,8 +575,7 @@ impl UiNode {
     /// The function slots of its scene, each taking a scene picked for it;
     /// none while its interface is unknown.
     pub fn function_slots(&self) -> impl Iterator<Item = &FunctionSlot> {
-        self.interface
-            .iter()
+        (self.interface.ready().into_iter())
             .flat_map(|interface| interface.functions.iter())
     }
 
@@ -577,8 +620,7 @@ impl UiNode {
     /// order, those no wire feeds included (a Value's value): not the ones
     /// playing an inherited role ([`Self::inherited_inputs`]).
     pub fn scene_inputs(&self) -> impl Iterator<Item = &InputSlot> {
-        self.interface
-            .iter()
+        (self.interface.ready().into_iter())
             .flat_map(|interface| interface.positional_inputs())
     }
 
@@ -586,16 +628,14 @@ impl UiNode {
     /// render size...): drawn dimmed, on Auto - what the graph holding the
     /// UiNode inherits in turn - unless a wire overrides one.
     pub fn inherited_inputs(&self) -> impl Iterator<Item = &InputSlot> {
-        self.interface
-            .iter()
+        (self.interface.ready().into_iter())
             .flat_map(|interface| interface.inputs.iter())
             .filter(|input| input.contract.role.as_ref().is_some_and(Role::is_inherited))
     }
 
     /// The outputs of its scene; none while its interface is unknown.
     pub fn scene_outputs(&self) -> impl Iterator<Item = &OutputSlot> {
-        self.interface
-            .iter()
+        (self.interface.ready().into_iter())
             .flat_map(|interface| interface.outputs.iter())
     }
 
@@ -743,6 +783,51 @@ impl UiNode {
             self.push_pins(member, member_label, member_type, id_of, pins);
         }
     }
+}
+
+/// The pins of a UiNode placing the rule `call` in a particle scene of `dimension`, as `entries`
+/// reflects the rule: pending while it is never reflected yet; failing where it does not load, or
+/// does not compile in that dimension.
+fn rule_interface(
+    entries: &DerivedEntries,
+    call: &RuleCall,
+    dimension: Option<Dimension>,
+) -> UiNodeInterface {
+    let name = entries.name(call.entry.entry()).unwrap_or("?");
+    let Some(rule) = entries.rules.get(&call.entry) else {
+        // Its entry gone, or no rule: its scene says why, when it has one.
+        let error = (entries.scenes.get(call.entry.entry()))
+            .and_then(|scene| scene.interface().map(|_| ()))
+            .err()
+            .unwrap_or_else(|| {
+                user_error!("'{name}' plays no simulation role: it is no particle rule")
+                    .fix("place it as a scene, in a node graph")
+            });
+        return UiNodeInterface::Failed(error);
+    };
+    let Some(known) = rule.rule.known() else {
+        return UiNodeInterface::Pending;
+    };
+    let Some(dimension) = dimension else {
+        return UiNodeInterface::Failed(internal_error!(
+            "the rule '{name}' is placed outside a particle scene"
+        ));
+    };
+    let in_dimension = known.as_ref().map_err(Error::clone).and_then(|rule| {
+        rule.reflected_in(dimension).map_err(|error| {
+            error
+                .context(format!(
+                    "the rule '{name}' does not compile in a {} particle scene",
+                    dimension.label()
+                ))
+                .fix(format!(
+                    "make its code compile in {}, or place it in a particle scene of another dimension",
+                    dimension.label()
+                ))
+        })?;
+        Ok(rule.interface().clone())
+    });
+    UiNodeInterface::of(in_dimension)
 }
 
 fn find_pin_type<Id>(pins: Vec<Pin<Id>>, path: &SlotPath) -> Option<SlotType> {

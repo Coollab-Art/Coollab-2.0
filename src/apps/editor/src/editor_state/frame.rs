@@ -168,6 +168,9 @@ impl EditorState {
         let main_lane = tasks.poll(Lane::Main, self, Budget::Time(MAIN_LANE_BUDGET));
         self.frame_times.enter(Phase::BeforeFrame);
         let mut in_task_slices = self.frame_times.add_task_slices(main_lane.ran);
+        // What a hot reload or a merge just applied wants: before the compile, which waits for
+        // it.
+        self.reflect_wanted_rules();
         self.surface_failed_ui_answers();
         self.surface_unread_task_failures();
         #[cfg(not(target_arch = "wasm32"))]
@@ -203,7 +206,10 @@ impl EditorState {
         let compile_key = self.compile_key();
         self.bringing_in_assets
             .retain(|bring_in| !bring_in.is_finished());
-        if self.last_compiled != Some(compile_key) && self.bringing_in_assets.is_empty() {
+        if self.last_compiled != Some(compile_key)
+            && self.bringing_in_assets.is_empty()
+            && !self.compile_waits_for_rules()
+        {
             if LOG_RECOMPILES.is_on() {
                 tracing::info!(
                     "recompiling the preview - changed: {}",
@@ -629,6 +635,8 @@ impl EditorState {
         let began = Instant::now();
         self.apply_debug_option_changes();
         self.answer_ui_tree_requests();
+        // What this frame's commands edited: reflected while the next frame waits.
+        self.reflect_wanted_rules();
         if let Err(error) = self.projects.save_soon(&self.document) {
             self.errors.report(error, None);
         }

@@ -109,20 +109,7 @@ impl Document {
                 changes.scenes.extend(scene_of(wire.to.node));
             }
             Edit::SetWireConversion { to, .. } => changes.scenes.extend(scene_of(to.node)),
-            // A rule changed is the most recent change: its UiNodes win.
-            Edit::UpdateCopy { id, .. } => {
-                let rules: Vec<NodeId> = (self.nodes_placing(&[*id]).into_iter())
-                    .filter(|node| {
-                        (self.node(*node))
-                            .is_some_and(|node| matches!(node.payload.kind(), UiNodeKind::Rule(_)))
-                    })
-                    .collect();
-                if rules.is_empty() {
-                    changes.every_scene = true
-                } else {
-                    changes.winners.extend(rules)
-                }
-            }
+            Edit::UpdateCopy { id, .. } => self.note_rule_changed(*id, changes),
             Edit::RemoveScene(_)
             | Edit::MakeTable { .. }
             | Edit::AddColumn { .. }
@@ -149,6 +136,23 @@ impl Document {
         }
     }
 
+    /// Notes in `changes` the copy `entry` changed - updated, or its rule reflected anew - which
+    /// is the most recent change: the Rule UiNodes placing it win; without any, every particle
+    /// scene may conflict anew.
+    pub(super) fn note_rule_changed(&self, entry: SceneId, changes: &mut ParticleChanges) {
+        let rules: Vec<NodeId> = (self.nodes_placing(&[entry]).into_iter())
+            .filter(|node| {
+                (self.node(*node))
+                    .is_some_and(|node| matches!(node.payload.kind(), UiNodeKind::Rule(_)))
+            })
+            .collect();
+        if rules.is_empty() {
+            changes.every_scene = true
+        } else {
+            changes.winners.extend(rules)
+        }
+    }
+
     /// Settles what `changes`' edits, all made, leave the particle scenes,
     /// `apply` making each step's edits: the filters UiNodes hold and do not
     /// take cleared first - the systems the conflicts are read from refuse
@@ -171,12 +175,19 @@ impl Document {
 
     /// What clears the filter of each UiNode holding one it does not take
     /// (`UiNode::holds_a_filter_it_does_not_take`), and the notice listing
-    /// each: such a filter must not exist, the lowering refusing it.
+    /// each: such a filter must not exist, the lowering refusing it. Not a
+    /// rule's while it is reflected again: its last reflection may say it
+    /// spawns when it no longer does (an undo), and its landing settles it.
     pub fn edits_clearing_untaken_filters(&self) -> ParticleEdits {
         let mut edits = Vec::new();
         let mut cleared = Vec::new();
+        let is_pending = |rule: RuleId| {
+            (self.entries().rules.get(&rule)).is_some_and(|rule| rule.rule.is_pending())
+        };
         for (id, node) in self.nodes() {
-            if !node.payload.holds_a_filter_it_does_not_take() {
+            if !node.payload.holds_a_filter_it_does_not_take()
+                || node.payload.kind().rule().is_some_and(is_pending)
+            {
                 continue;
             }
             edits.push(Edit::SetFilter {

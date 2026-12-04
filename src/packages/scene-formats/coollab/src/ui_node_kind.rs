@@ -144,8 +144,17 @@ pub struct RuleCall {
 pub struct EntryToPlace<'a> {
     /// Its interface as a scene; `None` while it does not load.
     pub interface: Option<&'a Arc<Interface>>,
-    /// The rule it is, reflected, or why it does not reflect; `None` for a scene.
-    pub rule: Option<std::result::Result<&'a Arc<ParticleRule>, &'a Error>>,
+    /// What is known of the rule it is; `None` for a scene.
+    pub rule: Option<RuleToPlace<'a>>,
+}
+
+/// What placing an entry knows of the rule it is.
+#[derive(Clone, Copy, Debug)]
+pub enum RuleToPlace<'a> {
+    /// Not reflected yet: nothing is known of its pins.
+    Pending,
+    /// Reflected, or why it does not reflect.
+    Reflected(std::result::Result<&'a Arc<ParticleRule>, &'a Error>),
 }
 
 /// Where an entry is placed: the authored scene's kind, and a particle scene's dimension.
@@ -207,13 +216,14 @@ impl EntryToPlace<'_> {
 
     /// The pins of a UiNode placing it at `target` ([`Self::is_placed_as_rule_in`]): its rule's,
     /// following the dimension, which its placement binds to the particle scene's, else its
-    /// interface as a scene; `None` where it does not load. Errs where its rule does not compile
-    /// in that dimension.
+    /// interface as a scene; `None` where it does not load, or is not reflected yet. Errs where its
+    /// rule does not compile in that dimension.
     pub fn interface_in(&self, target: PlacementTarget) -> Result<Option<Arc<Interface>>> {
         if !self.is_placed_as_rule_in(target.kind)? {
             return Ok(self.interface.cloned());
         }
-        let (Some(Ok(rule)), Some(dimension)) = (self.rule, target.dimension) else {
+        let (Some(RuleToPlace::Reflected(Ok(rule))), Some(dimension)) = (self.rule, target.dimension)
+        else {
             return Ok(None);
         };
         rule.reflected_in(dimension)?;

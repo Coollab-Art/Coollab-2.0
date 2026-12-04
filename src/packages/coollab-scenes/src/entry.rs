@@ -1,7 +1,7 @@
 use crate::{CopySource, EntryLocation, EntrySpot, MODULES_FOLDER, SceneCopySource, entry_spots};
 use compiler::particles::ParticleRule;
 use compiler::{ModulePath, SharedModuleResolver};
-use coollab_formats::{BrickText, BuiltInScene, EntryToPlace, ModuleText};
+use coollab_formats::{BrickText, BuiltInScene, EntryToPlace, ModuleText, RuleToPlace};
 use isf::IsfSource;
 use scene_format::{EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk};
 use slots::{EntryId, Interface, LibraryEntryId};
@@ -236,7 +236,7 @@ impl LibraryEntry {
         }
         Ok(EntryToPlace {
             interface: Some(&self.interface),
-            rule: self.rule.as_ref().map(Ok),
+            rule: (self.rule.as_ref()).map(|rule| RuleToPlace::Reflected(Ok(rule))),
         })
     }
 

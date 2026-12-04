@@ -28,7 +28,7 @@ use slots::prelude::{BoolValue, Value};
 
 use std::collections::BTreeMap;
 use std::time::Duration;
-use utils::{DurationSummary, in_milliseconds};
+use utils::{DurationSummary, Error, in_milliseconds};
 
 /// The payload is read-only here, as `NodeContent` insists; a body that wants
 /// to change something pushes a command, like the canvas does with its
@@ -176,7 +176,20 @@ impl NodeContent for GraphContent<'_> {
                 )
                 .on_hover_text("Nothing reads this input: wire it into a node, or delete it");
             }
-            if let Some(what) = self.node_errors.get(&id) {
+            if node.interface_state().is_pending() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("loading")
+                            .italics()
+                            .color(with_alpha(title_ink, 0.7)),
+                    )
+                    .selectable(false),
+                )
+                .on_hover_text("Its pins show once its code is read");
+            }
+            // Why it has no pins, when nothing more recent says what is wrong on it.
+            let interface_failure = || node.interface_state().failure().map(Error::to_string);
+            if let Some(what) = (self.node_errors.get(&id).cloned()).or_else(interface_failure) {
                 ui.add(
                     egui::Label::new(
                         RichText::new("⚠")

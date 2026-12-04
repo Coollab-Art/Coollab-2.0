@@ -38,7 +38,11 @@ mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
 use compilable::Placements;
-pub use compilable::{DerivedEntries, derive_entries, table_id};
+pub use compilable::{
+    DerivedEntries, ReflectionLanded, RuleToReflect, derive_entries, table_id,
+};
+#[cfg(test)]
+pub use compilable::{RuleReflection, rules_reflected_on_this_thread};
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
@@ -54,7 +58,7 @@ pub use scene_file::*;
 
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
-    AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, RuleId,
+    AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, RuleId, RuleToPlace,
     rule_wired_by_no_graph_error,
 };
 #[cfg(test)]
@@ -404,9 +408,15 @@ impl Document {
                 "placing the module {entry}, which nothing places"
             ));
         }
+        let rule = (self.entries.rules.get(&RuleId::of_entry(entry))).map(|rule| {
+            match rule.rule.known() {
+                Some(known) => RuleToPlace::Reflected(known.as_ref()),
+                None => RuleToPlace::Pending,
+            }
+        });
         Ok(EntryToPlace {
             interface: self.entries.scenes.interface(entry),
-            rule: (self.entries.rules.get(&RuleId::of_entry(entry))).map(|rule| rule.rule.as_ref()),
+            rule,
         })
     }
 

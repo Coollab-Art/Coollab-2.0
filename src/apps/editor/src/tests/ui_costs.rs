@@ -2,11 +2,13 @@
 //! gesture, drawing what is off screen, frames of delay before the preview
 //! shows a change (`guidelines/profiling.md`).
 
+use super::particles::{SPRAY, add_particle_scene, place_spray};
+use super::rule_reflection::{reflection_of, reload_rule_file};
 use super::{node_pos, place, preview, reload_entries, reload_library_file};
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph;
-use crate::document::test_support::location;
-use crate::document::{NodeId, output_id};
+use crate::document::test_support::{SPRAY_SIZED, location};
+use crate::document::{NodeId, output_id, rules_reflected_on_this_thread};
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
 use coollab_scenes::LibraryEntry;
@@ -179,6 +181,21 @@ fn shader_compiles(counted: &CounterSnapshot) -> u64 {
     (counted.by_op_kind(Counter::OpsExecuted).into_iter())
         .find(|(kind, _)| *kind == OperationKind::ShaderModule)
         .map_or(0, |(_, count)| count)
+}
+
+/// A rule's reflection validates its code with naga once per dimension: an edit of its file
+/// leaves it to a task, never the UI thread applying the edit.
+#[test]
+fn applying_a_rule_edit_reflects_nothing_on_the_ui_thread() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let spray = place_spray(&mut editor, particles);
+    let reflected = rules_reflected_on_this_thread();
+
+    reload_rule_file(&mut editor, SPRAY, SPRAY_SIZED);
+    editor.settle();
+    assert_eq!(rules_reflected_on_this_thread(), reflected);
+    assert!(!reflection_of(&editor, spray).is_pending());
 }
 
 /// A frame of delay is invisible in a frame's time: a slider would lag.

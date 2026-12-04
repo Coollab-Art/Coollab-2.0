@@ -186,7 +186,7 @@ impl Document {
         let Some(placed) = self.node(node).map(|node| &node.payload) else {
             return BTreeSet::new();
         };
-        let inputs = (placed.interface.iter()).flat_map(|interface| interface.inputs.iter());
+        let inputs = (placed.interface.ready().into_iter()).flat_map(|interface| interface.inputs.iter());
         // Asked of every UiNode each frame: most have no function input to scan the wires for.
         let unwired_defaults: Vec<&LibraryEntryId> =
             if inputs.clone().all(|input| input.default_function.is_none()) {

@@ -25,6 +25,7 @@ mod graph;
 mod painting;
 mod project;
 mod project_files;
+mod rule_reflection;
 mod sessions;
 mod shared_files;
 #[cfg(any(test, feature = "test-support"))]
