@@ -30,13 +30,18 @@
 //! (`constraint: {hard: true}`), and the Brick's own per-element values in its `attributes`. A
 //! particle scene calls each where its pipeline calls that stage
 //! ([`ParsedBrick::rule_source`]); a graph wires those that are a value function of what it knows
-//! (a force of the position: a `Position2D -> Displacement2D` vector field) and gives the others
+//! (a force of the position: a `Position -> Displacement` vector field) and gives the others
 //! no pin. A Brick none of whose outputs a graph wires is placed in a particle scene only
-//! ([`EntryToPlace::can_be_placed_as_scene`]). An input of such a Brick may name a ValueType
-//! without its dimension (`"Direction"`, `"Vector"`, `slots::ValueTypeFamily`), which each
-//! dimension reads as its own, its default written as a 2D or a 3D value: a 2D one gets a z of 0
-//! in 3D, a 3D one loses its z in 2D; a `"Direction"` declares the `space` a 3D one is read in
-//! (`"World"`), which a 2D one ignores.
+//! ([`EntryToPlace::can_be_placed_as_scene`]).
+//!
+//! Any type it declares may name a ValueType without its dimension (`"Position"`, `"Direction"`,
+//! `slots::ValueTypeFamily`), and its code the WGSL type of the same name (`fn main(p: Position)
+//! -> Position`), which each dimension reads as its own: the Brick then follows the dimension, a
+//! graph binding it to the dimension of what is wired into it (2D when nothing is), a particle
+//! scene to its system's. A default is written as a 2D or a 3D value: a 2D one gets a z of 0 in
+//! 3D, a 3D one loses its z in 2D; a `"Direction"` declares the `space` a 3D one is read in
+//! (`"World"`), which a 2D one ignores. Its code is composed in each dimension it is placed in,
+//! `coollab::dimension` resolving to that dimension's file.
 
 mod declaration;
 mod graph;
@@ -51,8 +56,7 @@ use crate::default_function::role_default_function;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::HirValueFunction;
 use compiler::particles::{
-    DeclaredAttribute, Dimension, ParticleRuleSource, PerDimension, ReflectedRule, RuleOutput,
-    reflect_rule,
+    DeclaredAttribute, Dimension, ParticleRule, ParticleRuleSource, RuleOutput,
 };
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver, imported_modules};
 use declaration::{AttributeShape, BrickDeclaration, DeclaredOutputKind, DeclaredRuleOutput};
@@ -64,14 +68,11 @@ use scene_format::{
     SceneFormat, SceneId,
 };
 use serde::{Deserialize, Serialize};
-use slots::{
-    DeclaredInput, Form, InputSlot, Interface, LibraryEntryId, OutputSlot, Role, SlotType,
-    ValueType, declared_input_slots,
-};
+use slots::{InputSlot, Interface, LibraryEntryId, OutputSlot, Role};
 use std::path::Path;
 use std::sync::Arc;
 use tasks::TaskContext;
-use utils::{Error, Result, ResultExt, unsupported_error, user_error, without_bom};
+use utils::{Error, Result, ResultExt, user_error, without_bom};
 
 utils::hex_id!(
     /// Identifies a Brick of a project playing simulation roles, as a particle scene places it:
@@ -104,7 +105,7 @@ pub struct BrickText {
 #[derive(Debug, Clone)]
 pub struct Brick {
     pub declaration: EntryDeclaration,
-    /// As a graph reads them, a ValueType named without its dimension read as its 2D one. A
+    /// As a graph reads them, following the dimension (`slots::dimension_generic_input_slots`). A
     /// function input's, or a role input's, `default_function` is the one it declares, else its
     /// type's ([`role_default_function`]). None for a Brick none of whose outputs a graph wires:
     /// no pin of it reads them.
@@ -117,10 +118,22 @@ pub struct Brick {
 /// An output of a Brick, as a graph places it.
 #[derive(Debug, Clone)]
 pub struct BrickOutput {
+    /// Typed in 2D, following the dimension when it names a ValueType without its dimension.
     pub slot: OutputSlot,
-    /// What computes it, each input a pin of it, as declared: applied to what is wired into it
-    /// where it is placed ([`Brick::graph`]).
-    pub function: HirValueFunction,
+    /// What computes it in each dimension, each input a pin of it, as declared: applied to what is
+    /// wired into it where it is placed ([`Brick::graph`]).
+    pub in_two_dimensions: HirValueFunction,
+    pub in_three_dimensions: HirValueFunction,
+}
+
+impl BrickOutput {
+    /// What computes it in `dimension`.
+    pub fn function(&self, dimension: Dimension) -> &HirValueFunction {
+        match dimension {
+            Dimension::Two => &self.in_two_dimensions,
+            Dimension::Three => &self.in_three_dimensions,
+        }
+    }
 }
 
 impl Brick {
@@ -207,22 +220,19 @@ impl ParsedBrick {
 
     /// [`SceneFormat::interface`], its code verified ([`read_brick`]), its imports resolved
     /// through `modules`, its holder's; and the rule its outputs playing simulation roles make,
-    /// reflected - naga validates its code in each dimension - `None` for a Brick playing none.
+    /// reflected in 2D - naga validates its code - `None` for a Brick playing none.
     pub fn interface_and_rule_with(
         &self,
         modules: &SharedModuleResolver,
-    ) -> Result<(Interface, Option<ReflectedRule>)> {
+    ) -> Result<(Interface, Option<ParticleRule>)> {
         let brick = self.brick(modules)?;
-        let rule = (self.rule_source(modules)?.as_ref())
-            .map(reflect_rule)
+        let rule = (self.rule_source(modules)?)
+            .map(ParticleRule::new)
             .transpose()?;
         // Reflecting the rule verified the code of its outputs, those a graph wires included.
-        verify_functions(
-            brick
-                .outputs
-                .iter()
-                .filter(|output| !matches!(output.slot.contract.role, Some(Role::Simulation(_)))),
-        )?;
+        verify_functions(&brick, |output| {
+            !matches!(output.slot.contract.role, Some(Role::Simulation(_)))
+        })?;
         Ok((brick.interface(), rule))
     }
 
@@ -260,25 +270,27 @@ impl ParsedBrick {
         if outputs.is_empty() {
             return Ok(None);
         }
-        Ok(Some(ParticleRuleSource {
+        let source = ParticleRuleSource {
             wgsl: self.wgsl.clone(),
-            inputs: PerDimension {
-                two: rule_inputs(&declaration.inputs, Dimension::Two)?,
-                three: rule_inputs(&declaration.inputs, Dimension::Three)?,
-            },
+            declared_inputs: declaration.inputs.clone(),
             attributes: self.attributes.clone(),
             outputs,
             modules: modules.clone(),
-        }))
+        };
+        // Its inputs verified as a system of either dimension reads them.
+        for dimension in [Dimension::Two, Dimension::Three] {
+            source.inputs(dimension).context("in the json5 block")?;
+        }
+        Ok(Some(source))
     }
 
-    /// [`Self::rule_source`] reflected: a user error for a Brick playing no simulation role.
-    pub fn reflect_rule(&self, modules: &SharedModuleResolver) -> Result<ReflectedRule> {
+    /// [`Self::rule_source`] reflected in 2D: a user error for a Brick playing no simulation role.
+    pub fn reflect_rule(&self, modules: &SharedModuleResolver) -> Result<ParticleRule> {
         let source = self.rule_source(modules)?.ok_or_else(|| {
             user_error!("the Brick plays no simulation role")
                 .fix(r#"declare an output playing one: `outputs: [{role: "force"}]`"#)
         })?;
-        reflect_rule(&source)
+        ParticleRule::new(source)
     }
 
     fn rule_outputs(&self) -> impl Iterator<Item = &DeclaredRuleOutput> {
@@ -319,9 +331,8 @@ impl BrickText {
     }
 
     /// The rule its outputs playing simulation roles make ([`ParsedBrick::reflect_rule`]) - its
-    /// code read once per dimension, slow-ish - its imports resolved through `modules`, its
-    /// holder's.
-    pub fn reflect_rule(&self, modules: &SharedModuleResolver) -> Result<ReflectedRule> {
+    /// code read by naga, slow-ish - its imports resolved through `modules`, its holder's.
+    pub fn reflect_rule(&self, modules: &SharedModuleResolver) -> Result<ParticleRule> {
         self.parse()?.reflect_rule(modules)
     }
 
@@ -377,7 +388,7 @@ impl SceneFormat for BrickSource {
 /// left unreflected ([`BrickText::reflect_rule`]).
 pub fn read_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
     let brick = read_unverified_brick(text, modules)?;
-    verify_functions(brick.outputs.iter())?;
+    verify_functions(&brick, |_| true)?;
     Ok(brick)
 }
 
@@ -390,10 +401,17 @@ pub fn read_rule_source(text: &str, modules: &SharedModuleResolver) -> Result<Pa
     })
 }
 
-/// Verifies each of `outputs`' functions against what it declares.
-fn verify_functions<'a>(outputs: impl Iterator<Item = &'a BrickOutput>) -> Result<()> {
-    for output in outputs {
-        output.function.verify().context("in the wgsl block")?;
+/// Verifies the functions of each of `brick`'s outputs `keep` keeps against what it declares: in
+/// 3D too for a Brick following the dimension, which a placement may bind to 3D.
+fn verify_functions(brick: &Brick, keep: impl Fn(&BrickOutput) -> bool) -> Result<()> {
+    let follows_dimension = brick.interface().follows_dimension();
+    for output in brick.outputs.iter().filter(|output| keep(output)) {
+        (output.in_two_dimensions.verify()).context("in the wgsl block")?;
+        if follows_dimension {
+            (output.in_three_dimensions.verify())
+                .context("in 3D")
+                .context("in the wgsl block")?;
+        }
     }
     Ok(())
 }
@@ -435,30 +453,4 @@ fn parse_brick(text: &str) -> Result<ParsedBrick> {
         .context("in the json5 block");
     }
     Ok(parsed)
-}
-
-/// The inputs a particle system reads of a Brick, as `dimension` reads them: a single value, or
-/// an image of colours, which its code samples (`sample_<id>`, `uv_in_<id>`).
-// TODO(Particles) Each input's span (a json5 parser reporting positions), to attach its file line
-// to its errors again, as the rest of a Brick's diagnostics do.
-fn rule_inputs(declared: &[DeclaredInput], dimension: Dimension) -> Result<Vec<InputSlot>> {
-    let inputs = declared_input_slots(declared, dimension).context("in the json5 block")?;
-    for input in &inputs {
-        let slot_type = input.contract.slot_type();
-        let is_read = match &slot_type {
-            SlotType::Leaf(leaf) => {
-                *leaf.form() == Form::Value
-                    || (leaf.is_image() && *leaf.value_type() == ValueType::Color)
-            }
-            SlotType::Bundle { .. } => false,
-        };
-        if !is_read {
-            return Err(unsupported_error!(
-                "an input `{}` of type {slot_type} of a Brick playing simulation roles",
-                input.contract.id
-            )
-            .fix("declare it a single value, or an image of colours"));
-        }
-    }
-    Ok(inputs)
 }

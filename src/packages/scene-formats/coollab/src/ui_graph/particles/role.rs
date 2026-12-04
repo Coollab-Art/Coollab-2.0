@@ -145,7 +145,7 @@ pub fn particle_role<'a>(
             entry: call.entry,
             spawns: (rules.get(&call.entry))
                 .and_then(|rule| rule.as_ref().ok())
-                .is_some_and(|rule| rule.is_spawner()),
+                .is_some_and(|rule| rule.in_two_dimensions().is_spawner()),
         },
         UiNodeKind::TableOfParticles(declaration) => match declaration.table_use {
             TableUse::Population => ParticleRole::Population,

@@ -17,7 +17,7 @@ Tip: outside the image, a particle takes the colour of the image's nearest edge.
 ```
 
 ```wgsl
-fn evolve(position: Vec) -> vec4<f32> {
+fn evolve(position: Vector) -> vec4<f32> {
     return sample_image(uv_in_image(position.xy));
 }
 ```

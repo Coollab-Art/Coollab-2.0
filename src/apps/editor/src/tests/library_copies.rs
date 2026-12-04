@@ -498,7 +498,7 @@ fn a_hot_reloaded_brick_whose_module_breaks_keeps_its_last_good_image() {
     let before = render(&mut editor, node);
     let imported = |editor: &TestEditor| {
         let dependencies = editor.document().dependencies(scene).unwrap();
-        dependencies.modules[&"coollab::base".parse().unwrap()]
+        dependencies.modules[&"coollab::base".parse().unwrap()][0]
     };
     let good = imported(&editor);
 
@@ -549,7 +549,7 @@ fn a_brick_imported_from_a_file_hot_reloads_its_module_s_new_version() {
     let origin = editor.document().scene(scene).unwrap().origin().cloned();
     assert!(origin.unwrap().file().is_some());
     let imported = |editor: &TestEditor| {
-        editor.document().dependencies(scene).unwrap().modules[&"coollab::base".parse().unwrap()]
+        editor.document().dependencies(scene).unwrap().modules[&"coollab::base".parse().unwrap()][0]
     };
     let before = imported(&editor);
     assert!(!editor.origins().updates.contains_key(&scene));
@@ -608,7 +608,7 @@ fn a_brick_imported_from_a_file_takes_its_own_edits_at_once() {
     let node = editor.shown_graph().nodes().next().unwrap().0;
     let scene = placed_entry(&editor, node);
     let imported = |editor: &TestEditor| {
-        editor.document().dependencies(scene).unwrap().modules[&"coollab::base".parse().unwrap()]
+        editor.document().dependencies(scene).unwrap().modules[&"coollab::base".parse().unwrap()][0]
     };
     let before = imported(&editor);
     load_entries_after_opening(&mut editor, vec![module("0.25")]);
@@ -683,7 +683,7 @@ fn a_split_copy_of_a_file_hot_reloads_its_module_s_new_version() {
     assert!(!editor.origins().updates.contains_key(&split));
 
     let imported = |editor: &TestEditor| {
-        editor.document().dependencies(split).unwrap().modules[&"coollab::base".parse().unwrap()]
+        editor.document().dependencies(split).unwrap().modules[&"coollab::base".parse().unwrap()][0]
     };
     let before = imported(&editor);
     reload_entries(&mut editor, vec![module("0.125")]);

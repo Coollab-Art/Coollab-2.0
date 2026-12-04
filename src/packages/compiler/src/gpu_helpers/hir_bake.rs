@@ -231,6 +231,7 @@ mod tests {
                 InputKind::Ordinary,
             )],
             SharedModuleResolver::none(),
+            None,
         )
         .unwrap()
     }
@@ -240,7 +241,7 @@ mod tests {
             SlotId::new("gradient").unwrap(),
             of_a_position(Encoding::Number(FloatWidth::F32)),
             InputKind::Ordinary,
-        )], SharedModuleResolver::none())
+        )], SharedModuleResolver::none(), None)
         .unwrap()
     }
 
@@ -330,6 +331,7 @@ mod tests {
                 of_a_position(Encoding::linear_float_color(AlphaEncoding::Straight)),
                 vec![],
                 SharedModuleResolver::none(),
+                None,
             )
             .unwrap(),
         );
@@ -344,6 +346,7 @@ mod tests {
                     InputKind::Ordinary,
                 )],
                 SharedModuleResolver::none(),
+                None,
             )
             .unwrap();
             darken
@@ -366,6 +369,7 @@ mod tests {
             of_a_position(Encoding::SignedDistance(FloatWidth::F32)),
             vec![],
             SharedModuleResolver::none(),
+            None,
         )
         .unwrap()
     }
@@ -386,6 +390,7 @@ mod tests {
                     InputKind::Ordinary,
                 )],
                 SharedModuleResolver::none(),
+                None,
             )
             .unwrap();
             darken.input_pin("color").unwrap().connect(disk).unwrap();
@@ -426,6 +431,7 @@ mod tests {
                 },
                 vec![],
                 SharedModuleResolver::none(),
+                None,
             )
             .unwrap(),
         );
@@ -448,6 +454,7 @@ mod tests {
                 },
                 vec![],
                 SharedModuleResolver::none(),
+                None,
             )
             .unwrap(),
         );
@@ -463,6 +470,7 @@ mod tests {
             of_a_position(Encoding::Number(FloatWidth::F32)),
             vec![],
             SharedModuleResolver::none(),
+            None,
         )
         .unwrap()
     }
@@ -502,6 +510,7 @@ mod tests {
                 },
                 vec![],
                 SharedModuleResolver::none(),
+                None,
             )
             .unwrap(),
         );
@@ -554,6 +563,7 @@ mod tests {
                 },
                 vec![],
                 SharedModuleResolver::none(),
+                None,
             )
             .unwrap(),
         );

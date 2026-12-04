@@ -1,5 +1,6 @@
-//! A particle system's shape: what its rules read as `PARTICLE_SHAPE_IS_BOX`, and what its particle
-//! Table carries for its renderers to draw. See `299-Particle Size and Shape.md`.
+//! A particle system's shape: what its rules read through a parameter playing `particle_shape`,
+//! and what its particle Table carries for its renderers to draw. See
+//! `299-Particle Size and Shape.md`.
 
 use runtime::operations::prelude::EnumDataType;
 use serde::{Deserialize, Serialize};
@@ -78,13 +79,13 @@ pub(super) fn is_shape_member(member: &Member) -> bool {
     member.id.as_str() == SHAPE_MEMBER
 }
 
-/// The constant a rule reads its system's shape through, a physical rule branching on it.
-pub(super) const SHAPE_CONSTANT: &str = "PARTICLE_SHAPE_IS_BOX";
-
-/// The WGSL declaring [`SHAPE_CONSTANT`] for `shape`.
-pub(super) fn shape_declaration_wgsl(shape: ParticleShape) -> String {
-    format!(
-        "const {SHAPE_CONSTANT} = {};\n",
-        shape == ParticleShape::Box
-    )
+impl ParticleShape {
+    /// What a rule's parameter playing `particle_shape` holds of it, a `u32`: the shipped module
+    /// `coollab::particle_shape` names each (`DISK`, `BOX`).
+    pub fn index(self) -> u32 {
+        match self {
+            ParticleShape::Disk => 0,
+            ParticleShape::Box => 1,
+        }
+    }
 }

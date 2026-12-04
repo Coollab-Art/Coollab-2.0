@@ -48,7 +48,15 @@ fn function_of_roles(
             (SlotId::new(*id).unwrap(), reads.clone(), kind)
         })
         .collect();
-    HirValueFunction::new(wgsl, "main", computes, inputs, SharedModuleResolver::none()).unwrap()
+    HirValueFunction::new(
+        wgsl,
+        "main",
+        computes,
+        inputs,
+        SharedModuleResolver::none(),
+        None,
+    )
+    .unwrap()
 }
 
 /// `function`, its input `input` wired to `wired` and applied as its type asks.

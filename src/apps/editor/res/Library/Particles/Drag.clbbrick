@@ -11,7 +11,7 @@ Tip: drag keeps a fountain's particles from flying too far, and a swirl from spi
     inputs: [
         {id: "amount", label: "Amount", type: {value_type: "Number"}, default: 0.5, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
     ],
-    outputs: [{role: "force", type: {parameters: [{role: "velocity"}]}}],
+    outputs: [{role: "force", type: {parameters: [{role: "velocity"}, {id: "dt", role: "frame_delta"}]}}],
 }
 ```
 
@@ -19,9 +19,9 @@ Tip: drag keeps a fountain's particles from flying too far, and a swirl from spi
 // The force taking the speed down by `exp(-amount * dt)` over the step, exactly, however long the
 // step - what `-amount * velocity` only approaches, and overshoots past `dt = 1 / amount`. As
 // `dt` goes to 0 it becomes that.
-fn force(velocity: Vec) -> Vec {
+fn force(velocity: Vector, dt: f32) -> Vector {
     let rate = max(amount(), 0.0);
-    let per_second = select(rate, (1.0 - exp(-rate * dt())) / dt(), dt() > 0.0);
+    let per_second = select(rate, (1.0 - exp(-rate * dt)) / dt, dt > 0.0);
     return -per_second * velocity;
 }
 ```

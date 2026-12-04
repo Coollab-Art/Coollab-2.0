@@ -119,9 +119,25 @@ The WGSL type of each ValueType (for inputs and outputs alike):
 | `Integer`                                            | `i32`                                   |
 | `Bool`                                               | `u32`                                   |
 | `Position2D`, `Displacement2D`, `Size2D`, `Vector2`  | `vec2f`                                 |
-| `Vector3`                                            | `vec3f`                                 |
-| `Color` with alpha, `Vector4`                        | `vec4f`                                 |
+| `Position3D`, `Vector3`                              | `vec3f`                                 |
+| `Color` with alpha, `Vector4`, `Rotation3D` (a unit quaternion) | `vec4f`                      |
 | `Color` without alpha (opaque)                       | `vec4f`, its alpha ignored              |
+
+## 2D and 3D: one Brick for both
+
+A type may name a ValueType without its dimension - `Position`, `Displacement`, `Direction`, `Vector`, `Rotation` - in an input, an output, a parameter or what a function returns, and the code names the WGSL type of the same name: Translate is
+
+```wgsl
+fn main() -> Position {
+    return point() - offset();
+}
+```
+
+its `point` a `"Position"` and its `offset` a `"Displacement"`. The Brick then works in 2D and in 3D alike: a node graph places it in the dimension of what is wired into it - a `Position3D` into Translate's point makes it 3D - and in 2D while nothing is; a particle scene in its own. Wiring a 2D value into one of its inputs and a 3D one into another is an error naming both. In 2D, `Position`, `Displacement`, `Direction` and `Vector` are `vec2f` and `Rotation` an angle, `f32`; in 3D, `vec3f`, and `Rotation` a unit quaternion, `vec4f`.
+
+A default is written in 2D or in 3D: a 2D one gets a z of 0 in 3D, a 3D one loses its z in 2D. A value set on such an input is kept whole, so switching its node from 3D to 2D and back loses none of it. A `"Direction"` declares the frame a 3D one is read in (`space: "World"`), which a 2D one ignores.
+
+What the code does differently in each dimension comes from `coollab::dimension` (see [Modules](Modules.md)): `DIMENSION` (2 or 3), `from_xyz(v)` (a `vec3f` in the dimension: its x and y in 2D), `perpendicular(v)` (turned a quarter turn about z), `largest_side(v)` and `smallest_side(v)`.
 
 ## Roles
 
@@ -159,19 +175,19 @@ An output may instead play a role of a simulation, `role: "force"`: a particle s
 | `spawn`       | What a spawner gives each particle it creates.                                     | the members it writes                    |
 | `init`        | What every particle gets at its birth.                                             | the members it writes                    |
 | `interact`    | What a particle takes of one of its neighbours, summed over them all.             | a struct of numbers of its own           |
-| `force`       | A push, summed over every force, then integrated.                                  | the force, `Vec`                         |
+| `force`       | A push, summed over every force, then integrated.                                  | the force, `Vector`                      |
 | `constraint`  | A correction of the integrated state.                                              | the members it writes                    |
 | `evolve`      | A change once the step moved the particles.                                        | the members it writes                    |
 | `kill`        | Whether a particle dies.                                                           | `bool`                                   |
 
 Its `type` declares, by role, what its function reads and writes - the role implies each one's name in the code and its type, so a name is written only where it must differ:
 
-- `parameters`: what it reads, each an argument of its function in order: a part of the particle (`{role: "position"}`, `velocity`, `color`, `opacity`, `rotation`, `age`, `lifetime`, `size`, `element_id`), a derived one (`normalized_age`, `base_size`, `scale`), its own attribute (`{attribute: "phase"}`), the random state it draws from (`{role: "rng"}`, a `ptr<function, u32>`), the neighbours' sum of an `interact` (`{id: "neighbors", role: "interact"}`, in a force or a constraint), or in an `interact`, the neighbour's (`{id: "other_position", role: "position", of: "other"}`).
+- `parameters`: what it reads, each an argument of its function in order: a part of the particle (`{role: "position"}`, `velocity`, `color`, `opacity`, `rotation`, `age`, `lifetime`, `size`, `element_id`), a derived one (`normalized_age`, `base_size`, `scale`), its own attribute (`{attribute: "phase"}`), the random state it draws from (`{role: "rng"}`, a `ptr<function, u32>`), the neighbours' sum of an `interact` (`{id: "neighbors", role: "interact"}`, in a force or a constraint), or in an `interact`, the neighbour's (`{id: "other_position", role: "position", of: "other"}`). Two read the system rather than the particle: the duration of the step in seconds (`{id: "dt", role: "frame_delta"}`, an `f32`, a substep's when the system substeps, 0 while seeding a population from a Table), and the shape of its particles (`{id: "shape", role: "particle_shape"}`, a `u32` compared with `coollab::particle_shape::DISK` or `BOX`).
 - `returns`: what it writes - one member, the value its function returns (`returns: {role: "velocity"}`), or several, a struct whose fields are named after them (`returns: {members: [{role: "position"}, {role: "velocity"}]}`). A member sets its value by default; `compose: "multiply"` or `compose: "add"` combines it with the other rules' writes. A force, a count or a verdict declares no `returns`: its role says it.
 
-A colour or an angle declares its encoding beside its role (`{role: "color", space: "LinearSrgb", alpha: "Straight"}`), converted from and into how the particle stores it around each call. Each role's options sit in an object named after it: `force: {min_rate_hz: 60}`, `constraint: {hard: true, iterations: 4, min_rate_hz: 60}`, `interact: {needs: {neighbors: {reach: {radius: "reach"}}}}` (or `{reach: "touching"}`). An input of such a Brick may name a ValueType without its dimension, `"Vector"`, `"Direction"`, which a 2D and a 3D particle scene each read as their own; `Vec` in the code is the dimension's vector.
+A colour or an angle declares its encoding beside its role (`{role: "color", space: "LinearSrgb", alpha: "Straight"}`), converted from and into how the particle stores it around each call. Each role's options sit in an object named after it: `force: {min_rate_hz: 60}`, `constraint: {hard: true, iterations: 4, min_rate_hz: 60}`, `interact: {needs: {neighbors: {reach: {radius: "reach"}}}}` (or `{reach: "touching"}`). A particle's vectors are named without their dimension (see *2D and 3D*), `Vector` in the code, so one rule works in a 2D and a 3D particle scene alike.
 
-Random numbers come from the random state the output takes, passed on to each draw: `random(rng)`, `random_direction(rng)`, `random_in_ball(rng)`, `random_in_box(rng)`, `random_in_cone(rng, direction, spread)`, `count_at_rate(rng, rate)`. Each output of each placed Brick draws from a stream of its own, per particle and per step; a helper of the file drawing through the state it is passed continues the output's sequence.
+Random numbers come from the random state the output takes, passed on to each draw of `coollab::random`: `random(rng)`, `random_round(x, rng)` (`x` rounded up or down so that it averages to `x`: `random_round(rate() * dt, rng)` emits `rate` particles a second), `random_direction(rng)`, `random_in_ball(rng)`, `random_in_box(rng)`, `random_in_cone(rng, direction, spread)`, and without a state, `hash(a, b, c, d)`, `hashed_unit(a, b, draw)` and `hashed_direction(a, b)`. Each output of each placed Brick draws from a stream of its own, per particle and per step; a helper of the file drawing through the state it is passed continues the output's sequence.
 
 Gravity, the whole file:
 
@@ -184,15 +200,15 @@ Gravity, the whole file:
 ```
 
 ```wgsl
-fn force() -> Vec {
-    var down = Vec();
+fn force() -> Vector {
+    var down = Vector();
     down.y = -strength();
     return down;
 }
 ```
 ````
 
-In a node graph, the same Brick is placed as a scene: an output computing one value a graph holds, of nothing or of the position, is a function there - a force a `Position2D -> Displacement2D` vector field, an `init` setting the position a `Position2D`. The others are no pin: an output whose role means nothing on a wire (`emit_count`, `ended`, `kill`, `spawn`, `interact`), and, for now, one reading anything but the position. A Brick none of whose outputs a graph wires is placed in particle scenes only.
+In a node graph, the same Brick is placed as a scene: an output computing one value a graph holds, of nothing or of the position, is a function there, in the dimension the graph places it in - a force a `Position -> Displacement` vector field, an `init` setting the position a `Position`. The others are no pin: an output whose role means nothing on a wire (`emit_count`, `ended`, `kill`, `spawn`, `interact`), and, for now, one reading anything but the position. A Brick none of whose outputs a graph wires is placed in particle scenes only.
 
 ## Lengths and positions: the scene frame
 

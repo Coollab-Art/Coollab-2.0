@@ -15,7 +15,7 @@ use super::{
     Asset, AssetId, AuthoredSceneSpec, Dependencies, Document, EntrySource, NodeId, SceneId,
 };
 use compiler::SharedModuleResolver;
-use compiler::particles::ReflectedRule;
+use compiler::particles::ParticleRule;
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
     GraphScene, ParsedBrick, ParticleRules, ParticleScene, ParticleScenes, RuleId, UiNodeKind,
@@ -119,13 +119,14 @@ pub struct DerivedEntries {
 }
 
 /// A particle rule of the project, reflected: what a particle scene compiles,
-/// and the pins of the Rule UiNodes placing it (`ReflectedRule::interface`).
-/// Reflected again whenever the scene of its entry is derived again.
+/// and the pins of the Rule UiNodes placing it (`ReflectedRule::interface`), in
+/// the dimension of the scene placing it. Reflected again whenever the scene of
+/// its entry is derived again.
 #[derive(Clone)]
 pub struct DerivedRule {
     pub name: String,
     /// Why it does not load, when it does not.
-    pub reflected: Result<Arc<ReflectedRule>>,
+    pub reflected: Result<Arc<ParticleRule>>,
 }
 
 impl Document {
@@ -145,7 +146,8 @@ impl Document {
                 continue;
             };
             let rule = (self.entries.rules.get(&RuleId::of_entry(id)))
-                .and_then(|rule| rule.reflected.as_deref().ok());
+                .and_then(|rule| rule.reflected.as_deref().ok())
+                .map(|rule| &**rule.in_two_dimensions());
             // A rule's scene interface, as a library entry's: a particle scene's tabs come from
             // its reflection.
             let spots = (self.entries.scenes.interface(id))

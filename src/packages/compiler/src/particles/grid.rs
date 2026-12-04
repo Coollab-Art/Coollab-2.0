@@ -12,18 +12,16 @@
 //! the alternatives rejected: `298-Particle Neighbors.md`.
 
 use super::bindings::{Access, Bindings, declare_elements};
-use super::generated::sides_wgsl;
 use super::kernels::{
     ALIVE, BoundInput, Kernel, parameters_wgsl, role_binding, run_time_inputs, uniform_input,
 };
-use super::shape::{SHAPE_CONSTANT, shape_declaration_wgsl};
 use super::system::{RuleArguments, rule_argument};
 use super::system_plan::sorted;
 use super::{
     AttributeKey, Derived, Dimension, GridPlan, NeighborReach, RuleInstance, SystemSource,
     attribute_wgsl_type, constant_count,
 };
-use super::{aliases_wgsl, vec_encoding};
+use super::{ParticleShape, vec_encoding, vector_wgsl_type};
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use crate::hir_graph::HirGraph;
 use crate::ir::*;
@@ -112,7 +110,7 @@ pub fn grid_functions_wgsl(dimension: Dimension) -> String {
         Dimension::Three => "mixed.x ^ mixed.y ^ mixed.z",
     };
     format!(
-        r"fn {GRID_CELL_OF}(position: Vec, cell_size: f32) -> {cell} {{ return {cell}(floor(position / cell_size)); }}
+        r"fn {GRID_CELL_OF}(position: {vector}, cell_size: f32) -> {cell} {{ return {cell}(floor(position / cell_size)); }}
 fn {GRID_HASH}(cell: {cell}) -> u32 {{
     let mixed = bitcast<{unsigned}>(cell) * {primes};
     return ({fold}) & {mask}u;
@@ -120,6 +118,7 @@ fn {GRID_HASH}(cell: {cell}) -> u32 {{
 fn {GRID_CELL_AROUND}(cell: {cell}, around: u32) -> {cell} {{ return cell + {around}; }}
 ",
         unsigned = cell.replace("i32", "u32"),
+        vector = vector_wgsl_type(dimension),
         mask = (1u32 << GRID_TABLE_BITS) - 1,
     )
 }
@@ -294,7 +293,7 @@ pub(super) fn build_grid(
     };
     let cells = sorted.output_pin_named("key_0")?;
     let slots = sorted.output_pin_named("values")?;
-    let (ranges, copies) = mark_cells(graph, dimension, (&cells, &slots), ranges, &particles)?;
+    let (ranges, copies) = mark_cells(graph, (&cells, &slots), ranges, &particles)?;
     let sorted_positions = (copies.iter())
         .find(|(key, _)| *key == AttributeKey::Role(ElementRole::Position))
         .map(|(_, copy)| copy.clone())
@@ -429,7 +428,7 @@ fn radius_inputs<'a>(
         let NeighborReach::Radius(radius) = reach else {
             continue;
         };
-        let input = (run_time_inputs(rule, source.dimension)?.into_iter())
+        let input = (run_time_inputs(rule).into_iter())
             .find(|input| input.contract.id == *radius)
             .with_internal_context(|| format!("{id} has no run-time radius `{radius}`"))?;
         radii.push((index, rule, input));
@@ -517,22 +516,25 @@ fn main(
     graph.add_node(pass).output_pin_named(GRID_LARGEST_EXTENT)
 }
 
-/// The WGSL of `extent_of(size: Vec) -> f32`, with the declarations it needs: how far apart two
+/// The WGSL of `extent_of(size: vecN<f32>) -> f32`: how far apart two
 /// particles of the scene's shape, one of `size`, may be while they touch, as a cell size - a
 /// Disk's largest side, a Box's diagonal - 0 for a size of no finite extent, which reaches
 /// nothing.
 // TODO(Particles) a rotated box's diagonal still bounds it, once something writes `rotation`.
 fn extent_wgsl(source: &SystemSource) -> String {
+    let extent = match (source.shape, source.dimension) {
+        (ParticleShape::Box, _) => "length(sides)",
+        (ParticleShape::Disk, Dimension::Two) => "max(sides.x, sides.y)",
+        (ParticleShape::Disk, Dimension::Three) => "max(max(sides.x, sides.y), sides.z)",
+    };
     format!(
-        r"{aliases}{shape}{sides}fn extent_of(size: Vec) -> f32 {{
+        r"fn extent_of(size: {vector}) -> f32 {{
     let sides = abs(size);
-    let extent = select(largest_side(sides), length(sides), {SHAPE_CONSTANT});
+    let extent = {extent};
     return select(0.0, extent, extent <= 3.0e38);
 }}
 ",
-        aliases = aliases_wgsl(source.dimension),
-        shape = shape_declaration_wgsl(source.shape),
-        sides = sides_wgsl(source.dimension),
+        vector = vector_wgsl_type(source.dimension),
     )
 }
 
@@ -601,7 +603,7 @@ fn keys_wgsl(dimension: Dimension, alive: &Alive) -> Result<String> {
         }
     };
     Ok(format!(
-        r"{aliases}{bindings}{functions}
+        r"{bindings}{functions}
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
     let index = id.x;
@@ -611,7 +613,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     {GRID_SLOTS}[index] = slot;
 {element_id}}}
 ",
-        aliases = aliases_wgsl(dimension),
         bindings = bindings.wgsl(),
         functions = grid_functions_wgsl(dimension),
     ))
@@ -622,7 +623,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 /// traversal reads of a neighbour.
 fn mark_cells(
     graph: &mut HirGraph,
-    dimension: Dimension,
     (cells, slots): (
         &OutputPin<TypedAtConstruction>,
         &OutputPin<TypedAtConstruction>,
@@ -633,8 +633,7 @@ fn mark_cells(
     let encodings: Vec<Encoding> = (particles.neighbor_reads.iter())
         .map(|(_, encoding, _)| *encoding)
         .collect();
-    let mut mark =
-        HirAllInOneComputePass::new(&mark_wgsl(dimension, &encodings)?, TextureReads::NONE)?;
+    let mut mark = HirAllInOneComputePass::new(&mark_wgsl(&encodings)?, TextureReads::NONE)?;
     mark.label = Some("particle grid".to_owned());
     let count = particles.alive.count();
     mark.invocation_count_x
@@ -672,7 +671,7 @@ type MarkedCells = (
 
 /// The WGSL of the pass marking each cell's start and end (`mark_cells`), and copying each
 /// attribute of `encodings` in the grid's order.
-fn mark_wgsl(dimension: Dimension, encodings: &[Encoding]) -> Result<String> {
+fn mark_wgsl(encodings: &[Encoding]) -> Result<String> {
     let mut bindings = Bindings::new();
     bindings.storage(Access::Read, GRID_COUNT, "u32");
     bindings.array(Access::Read, GRID_CELLS, "u32");
@@ -687,7 +686,7 @@ fn mark_wgsl(dimension: Dimension, encodings: &[Encoding]) -> Result<String> {
         copies += &format!("    {copy}[index] = {read}[slot];\n");
     }
     Ok(format!(
-        r"{aliases}{bindings}
+        r"{bindings}
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
     let index = id.x;
@@ -698,7 +697,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     let slot = {GRID_SLOTS}[index];
 {copies}}}
 ",
-        aliases = aliases_wgsl(dimension),
         bindings = bindings.wgsl(),
     ))
 }

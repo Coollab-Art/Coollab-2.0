@@ -3,11 +3,12 @@
 //! `316-Simulation Roles.md`, and `docs/Writing nodes/Bricks.md` for how a file declares them.
 
 use crate::{
-    AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredSpace, ElementRole, NameOrObject, SlotId,
-    names_of, parse_one_of,
+    AlphaEncoding, AngleUnit, ClockRole, DeclaredEncoding, DeclaredSpace, ElementRole,
+    NameOrObject, SlotId, names_of, parse_one_of,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use strum::IntoEnumIterator;
 use utils::{Error, Result, ResultExt, first_duplicate, user_error};
 
 /// What an output of a Brick plays in a simulation, which calls it where its step calls the role.
@@ -99,6 +100,9 @@ pub enum ValueRole {
     /// A part of the element; its `size`, derived from its parts, is read only.
     Element(ElementRole),
     Simulation(SimulationValue),
+    /// A part of its simulation's clock: `frame_delta`, the duration of the step calling it, in
+    /// seconds - a substep's when it substeps.
+    Clock(ClockRole),
     /// One of its Brick's own attributes, declared in its `attributes`.
     Attribute(SlotId),
 }
@@ -123,6 +127,10 @@ pub enum SimulationValue {
     Rng,
     /// What an `interact` output returned, summed over the neighbours.
     Interact,
+    /// The shape every element of its simulation is drawn and collides as, a `u32`: 0 a disk, 1
+    /// a box (`ParticleShape::index`). The same for every element of a simulation, which its
+    /// compiler folds.
+    ParticleShape,
 }
 
 impl ValueRole {
@@ -131,6 +139,9 @@ impl ValueRole {
     pub fn from_name(name: &str) -> Result<Self> {
         if let Ok(value) = name.parse() {
             return Ok(ValueRole::Simulation(value));
+        }
+        if let Some(clock) = ClockRole::iter().find(|clock| clock.slot_id().as_str() == name) {
+            return Ok(ValueRole::Clock(clock));
         }
         let element = ElementRole::from_name(name).ok_or_else(|| {
             user_error!("`{name}` is no role of a parameter or a returned member").fix(format!(
@@ -146,6 +157,7 @@ impl ValueRole {
         match self {
             ValueRole::Element(role) => role.slot_id(),
             ValueRole::Simulation(value) => SlotId::normalized_from(&value.to_string()),
+            ValueRole::Clock(clock) => clock.slot_id(),
             ValueRole::Attribute(id) => id.clone(),
         }
     }
@@ -167,7 +179,18 @@ impl ValueRole {
                     "read the neighbours' sum in a force or a constraint",
                 ),
             },
-            ValueRole::Simulation(SimulationValue::Rng) => Ok(()),
+            ValueRole::Simulation(SimulationValue::Rng | SimulationValue::ParticleShape)
+            | ValueRole::Clock(ClockRole::FrameDelta) => Ok(()),
+            ValueRole::Clock(
+                ClockRole::CurrentTime
+                | ClockRole::FrameIndex
+                | ClockRole::StepIndex
+                | ClockRole::FrameRate
+                | ClockRole::TimeJump,
+            ) => refused(
+                "which a simulation does not pass yet",
+                "read `frame_delta`, the duration of the step",
+            ),
             ValueRole::Element(_)
             | ValueRole::Simulation(
                 SimulationValue::NormalizedAge | SimulationValue::BaseSize | SimulationValue::Scale,
@@ -203,7 +226,10 @@ impl ValueRole {
                 format!("the output `{output}` writes `normalized_age`, derived"),
                 "write `age` or `lifetime`",
             ),
-            ValueRole::Simulation(SimulationValue::Rng | SimulationValue::Interact) => refused(
+            ValueRole::Simulation(
+                SimulationValue::Rng | SimulationValue::Interact | SimulationValue::ParticleShape,
+            )
+            | ValueRole::Clock(_) => refused(
                 format!("the output `{output}` returns `{name}`, which its simulation passes it"),
                 "take it as a parameter",
             ),

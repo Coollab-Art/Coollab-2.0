@@ -38,7 +38,7 @@ impl VersionsBefore {
         let imported = (imports.iter())
             .map(|path| match self.modules.get(path) {
                 Some(before) => *before,
-                None => library.module_entry(path).map(LibraryEntry::version_hash),
+                None => library.module_version(path),
             })
             .collect();
         combined_version(source_hash, imported)
@@ -84,4 +84,11 @@ pub(crate) fn combined_version(source_hash: u64, imported: Vec<Option<u64>>) -> 
     } else {
         hash_serialized(&(source_hash, imported))
     }
+}
+
+/// The version of a module whose files are of versions `variants`: its one file's, else theirs
+/// combined - the two files of one written once per dimension. `None` for no file.
+pub(crate) fn version_of_variants(mut variants: impl Iterator<Item = u64>) -> Option<u64> {
+    let first = variants.next()?;
+    Some(combined_version(first, variants.map(Some).collect()))
 }

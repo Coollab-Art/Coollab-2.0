@@ -1,0 +1,25 @@
+```md
+Moves a shape or an image, in 2D or in 3D: it is read at the point moved the other way.
+
+- **Point**: where it is read, moved; a checkerboard is moved while nothing is wired into it.
+- **Offset**: how far it moves.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position", role: "modifier.input"},
+        {id: "offset", type: "Displacement", default: [0.25, 0]},
+    ],
+    outputs: [{id: "main", type: "Position", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["move", "offset", "shift"],
+}
+```
+
+```wgsl
+// Moving the point read back moves what is read at it forward.
+fn main() -> Position {
+    return point() - offset();
+}
+```

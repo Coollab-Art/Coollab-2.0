@@ -18,7 +18,9 @@ Tip: Size over Life grows or shrinks them from that size over their life.
 ```
 
 ```wgsl
-fn init(rng: ptr<function, u32>) -> Vec {
-    return Vec(size() * (1.0 - variation() * random(rng)));
+import coollab::random::random;
+
+fn init(rng: ptr<function, u32>) -> Vector {
+    return Vector(size() * (1.0 - variation() * random(rng)));
 }
 ```

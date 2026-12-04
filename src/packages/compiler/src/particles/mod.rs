@@ -30,14 +30,14 @@ mod tests;
 use runtime::{NodeId, UiNodePath};
 
 pub use derived::{Derived, SizePart};
-pub use dimension::{Dimension, PerDimension, aliases_wgsl};
-use dimension::{rotation_encoding, vec_encoding};
+pub use dimension::Dimension;
+use dimension::{rotation_encoding, vec_encoding, vector_wgsl_type};
 pub use filter::{ParticleFilter, is_filtered};
-pub use generated::{RuleInputKind, rule_built_ins_outside_a_system_wgsl};
+pub use generated::RuleInputKind;
 pub use reflect::{
-    CustomAttribute, Field, NeighborReach, NeighborSum, Neighbors, ReflectedRule, Stage,
-    StageMember, StageOutput, StageParameter, compile_time_toggle, drive_toggle, drive_toggle_id,
-    reflect_rule, toggle_is_off,
+    CustomAttribute, Field, NeighborReach, NeighborSum, Neighbors, ParticleRule, ReflectedRule,
+    Stage, StageMember, StageOutput, StageParameter, compile_time_toggle, drive_toggle,
+    drive_toggle_id, reflect_rule, toggle_is_off,
 };
 pub use roles::{
     AtBirth, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_at_birth,
@@ -61,10 +61,13 @@ use crate::pin::OutputPin;
 use crate::wgsl_composer::SharedModuleResolver;
 use runtime::operations::prelude::DtyCount;
 use slots::prelude::{FrequencyValue, IntegerValue};
-use slots::{DeclaredValueType, Encoding, InputSlot, SimulationFunction, SimulationRole, SlotId};
+use slots::{
+    DeclaredInput, DeclaredValueType, Encoding, Form, InputSlot, SimulationFunction,
+    SimulationRole, SlotId, SlotType, ValueType, declared_input_slots,
+};
 use std::num::NonZeroU32;
 use std::sync::Arc;
-use utils::{Result, internal_error, unsupported_error, user_error};
+use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
 
 /// A particle rule as its format read it: a Brick whose outputs play simulation roles.
 #[derive(Clone, Debug)]
@@ -72,15 +75,45 @@ pub struct ParticleRuleSource {
     /// Its output functions and helpers. Whatever lines it starts on are the lines naga's errors
     /// name, so a format pads it to the lines of its file.
     pub wgsl: Arc<str>,
-    /// The inputs its author declares, in order, as each dimension reads them: they differ only
-    /// in the ValueType of an input whose type follows the dimension (a direction, a vector).
-    pub inputs: PerDimension<Vec<InputSlot>>,
+    /// The inputs its author declares, in order, read in the dimension of the system placing it
+    /// ([`Self::inputs`]): they differ only in the ValueType of an input naming a ValueType family
+    /// (a `Position`, a `Direction`).
+    pub declared_inputs: Vec<DeclaredInput>,
     /// Its custom attributes.
     pub attributes: Vec<DeclaredAttribute>,
     /// Its outputs playing simulation roles, the others left out.
     pub outputs: Vec<RuleOutput>,
     /// What its code's imports resolve through: its holder's.
     pub modules: SharedModuleResolver,
+}
+
+impl ParticleRuleSource {
+    /// Its inputs, as `dimension` reads them: a single value, or an image of colours, which its
+    /// code samples (`sample_<id>`, `uv_in_<id>`).
+    // TODO(Particles) Each input's span (a json5 parser reporting positions), to attach its file
+    // line to its errors again, as the rest of a Brick's diagnostics do.
+    pub fn inputs(&self, dimension: Dimension) -> Result<Vec<InputSlot>> {
+        let inputs = declared_input_slots(&self.declared_inputs, dimension)?;
+        for input in &inputs {
+            let slot_type = input.contract.slot_type();
+            let is_read = match &slot_type {
+                SlotType::Leaf(leaf) => {
+                    *leaf.form() == Form::Value
+                        || (leaf.is_image() && *leaf.value_type() == ValueType::Color)
+                }
+                SlotType::Bundle { .. } => false,
+            };
+            if !is_read {
+                return Err(unsupported_error!(
+                    "an input `{}` of type {slot_type} of a Brick playing simulation roles",
+                    input.contract.id
+                )
+                .fix("declare it a single value, or an image of colours"))
+                .context("in the json5 block");
+            }
+        }
+        Ok(inputs)
+    }
 }
 
 /// An output of a Brick playing a simulation role.
@@ -251,16 +284,14 @@ pub(crate) const RADIUS_INPUT: &str = r#"{"id": "radius", "type": "Number", "def
 
 /// The inputs of a rule declaring [`RADIUS_INPUT`] alone.
 #[cfg(test)]
-pub(crate) fn radius_inputs() -> PerDimension<Vec<InputSlot>> {
+pub(crate) fn radius_inputs() -> Vec<DeclaredInput> {
     test_inputs(&[RADIUS_INPUT])
 }
 
-/// The inputs `declared`, each declared as a Brick declares it, read the same in both dimensions.
+/// The inputs `declared`, each declared as a Brick declares it.
 #[cfg(test)]
-fn test_inputs(declared: &[&str]) -> PerDimension<Vec<InputSlot>> {
-    let declared: Vec<slots::DeclaredInput> =
-        serde_json::from_str(&format!("[{}]", declared.join(", "))).unwrap();
-    PerDimension::same(slots::declared_input_slots(&declared, Dimension::Two).unwrap())
+fn test_inputs(declared: &[&str]) -> Vec<DeclaredInput> {
+    serde_json::from_str(&format!("[{}]", declared.join(", "))).unwrap()
 }
 
 /// A test rule: its WGSL, and its outputs as JSON, `{"outputs": [{"role": "force", "type":
@@ -294,8 +325,8 @@ struct TestOutput {
     function: slots::SimulationFunctionShape,
 }
 
-/// The source of the test rule `rule`, its `inputs` read as a Brick's are, the same in both
-/// dimensions.
+/// The source of the test rule `rule`, its `inputs` declared as a Brick's are, its imports
+/// resolved through the shipped library's modules (`test_modules`).
 #[cfg(test)]
 pub(crate) fn test_rule_source(rule: TestRule, inputs: &[&str]) -> ParticleRuleSource {
     let declaration: TestDeclaration = serde_json::from_str(rule.declaration).unwrap();
@@ -325,17 +356,61 @@ pub(crate) fn test_rule_source(rule: TestRule, inputs: &[&str]) -> ParticleRuleS
     }
     ParticleRuleSource {
         wgsl: Arc::from(rule.wgsl),
-        inputs: test_inputs(inputs),
+        declared_inputs: test_inputs(inputs),
         attributes,
         outputs,
-        modules: SharedModuleResolver::none(),
+        modules: test_modules(),
     }
 }
 
-/// [`test_rule_source`] reflected.
+/// [`test_rule_source`] reflected in 2D.
 #[cfg(test)]
 pub(crate) fn test_rule(rule: TestRule, inputs: &[&str]) -> ReflectedRule {
-    reflect_rule(&test_rule_source(rule, inputs)).unwrap()
+    reflect_rule(&test_rule_source(rule, inputs), Dimension::Two).unwrap()
+}
+
+/// The modules of the shipped library a rule imports, `coollab::random`, `coollab::dimension` -
+/// its two files - and `coollab::particle_shape`, as the library reads them.
+#[cfg(test)]
+pub(crate) fn test_modules() -> SharedModuleResolver {
+    SharedModuleResolver::new(ShippedModules)
+}
+
+#[cfg(test)]
+struct ShippedModules;
+
+#[cfg(test)]
+impl crate::ModuleResolver for ShippedModules {
+    fn resolve(
+        &self,
+        path: &crate::ModulePath,
+        dimension: Option<Dimension>,
+    ) -> Result<Option<crate::ResolvedModule<'_>>> {
+        let wgsl = match (path.to_string().as_str(), dimension) {
+            ("coollab::random", _) => {
+                include_str!("../../../../apps/editor/res/Library/Modules/random.wgsl")
+            }
+            ("coollab::particle_shape", _) => {
+                include_str!("../../../../apps/editor/res/Library/Modules/particle_shape.wgsl")
+            }
+            ("coollab::dimension", Some(Dimension::Two)) => {
+                include_str!("../../../../apps/editor/res/Library/Modules/dimension/2d.wgsl")
+            }
+            ("coollab::dimension", Some(Dimension::Three)) => {
+                include_str!("../../../../apps/editor/res/Library/Modules/dimension/3d.wgsl")
+            }
+            ("coollab::dimension", None) => {
+                return Err(user_error!(
+                    "`coollab::dimension` imported by code of no dimension"
+                ));
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(crate::ResolvedModule {
+            wgsl: Arc::from(wgsl),
+            imports: Box::new(self),
+        }))
+    }
 }
 
 #[cfg(test)]

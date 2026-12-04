@@ -14,7 +14,7 @@ Starts every newborn particle at one point.
 ```
 
 ```wgsl
-fn init() -> Vec {
+fn init() -> Vector {
     return point();
 }
 ```

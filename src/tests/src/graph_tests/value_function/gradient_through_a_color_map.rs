@@ -47,6 +47,7 @@ fn radial_gradient() -> Result<HirValueFunction> {
             InputKind::Ordinary,
         )],
         SharedModuleResolver::none(),
+        None,
     )
 }
 
@@ -67,5 +68,6 @@ fn color_map() -> Result<HirValueFunction> {
             InputKind::Ordinary,
         )],
         SharedModuleResolver::none(),
+        None,
     )
 }

@@ -272,9 +272,12 @@ impl Document {
             }
         }
         for module in imports {
-            if let Some(entry) = plan.library.module_entry(module) {
-                let copy = self.copy_of_entry(entry, plan)?;
-                dependencies.modules.insert(module.clone(), copy);
+            let mut copies = Vec::new();
+            for entry in plan.library.module_entries(module) {
+                copies.push(self.copy_of_entry(entry, plan)?);
+            }
+            if !copies.is_empty() {
+                dependencies.modules.insert(module.clone(), copies);
             }
         }
         Ok(dependencies)

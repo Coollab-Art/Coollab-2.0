@@ -20,7 +20,9 @@ Tip: add Drag, or the particles spin ever faster and fly off; an Attractor keeps
 ```
 
 ```wgsl
-fn force(position: Vec) -> Vec {
+import coollab::dimension::perpendicular;
+
+fn force(position: Vector) -> Vector {
     let offset = position - center();
     return strength() * perpendicular(offset) / (dot(offset, offset) + softness() * softness());
 }

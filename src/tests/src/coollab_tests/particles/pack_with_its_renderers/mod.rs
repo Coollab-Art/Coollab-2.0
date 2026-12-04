@@ -9,10 +9,10 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
-use compiler::SharedModuleResolver;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ParticleSceneSettings;
+use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, include_renderers_id};
 use coollab_formats::{
     BrickText, BuiltInSource, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration,
@@ -155,10 +155,7 @@ fn scenes(host: UiGraph) -> Result<Scenes> {
         (INIT_SIZE, "init_size"),
     ] {
         let text = BrickText::read(&beside_the_test(&format!("{file}.clbbrick")))?;
-        rules.insert(
-            id,
-            Ok(Arc::new(text.reflect_rule(&SharedModuleResolver::none())?)),
-        );
+        rules.insert(id, Ok(Arc::new(text.reflect_rule(&shipped_modules())?)));
     }
     let mut scenes = Scenes::new();
     let sprites = SceneCopySource::BuiltIn(BuiltInSource {
@@ -169,7 +166,7 @@ fn scenes(host: UiGraph) -> Result<Scenes> {
         SPRITES,
         "Sprites",
         hashes,
-        sprites.with_modules(SharedModuleResolver::none()),
+        sprites.with_modules(shipped_modules()),
     ));
     let fountain = Arc::new(ParticleScene::new(
         fountain_graph()?,

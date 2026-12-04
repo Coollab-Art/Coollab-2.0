@@ -54,7 +54,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, producers_first, user_error};
-use versions::{Versions, combined_version};
+use versions::{Versions, combined_version, version_of_variants};
 
 /// The entries of the libraries' folders - the ones we ship, and the user's -
 /// and the built-in scenes, each found by its id ([`Self::find`]), the ids of
@@ -82,8 +82,9 @@ pub struct SceneLibrary {
     /// a snapshot of it. Every module read, whether or not another entry shares its id: an import
     /// names a module by its path ([`LibraryModules`]).
     modules: Arc<LibraryModules>,
-    /// Where the module of each path was read from: derived from `entries`, as `modules` is.
-    module_locations: BTreeMap<ModulePath, EntryLocation>,
+    /// Where the module of each path was read from - the two files of one written once per
+    /// dimension: derived from `entries`, as `modules` is.
+    module_locations: BTreeMap<ModulePath, Vec<EntryLocation>>,
     /// What each entry's code imports - an invalid one's too, whose file failed to load, read
     /// again once one of them changes: a Brick lacking a module, until it is added. Kept as
     /// entries change; shared like `modules`, with code finding the importers of a changed module
@@ -291,8 +292,8 @@ impl SceneLibrary {
             entries: (self.ids.iter())
                 .filter_map(|(id, location)| Some((id.clone(), version(location)?)))
                 .collect(),
-            modules: (self.module_locations.iter())
-                .filter_map(|(path, location)| Some((path.clone(), version(location)?)))
+            modules: (self.module_locations.keys())
+                .filter_map(|path| Some((path.clone(), self.module_version(path)?)))
                 .collect(),
         }
     }
@@ -326,9 +327,14 @@ impl SceneLibrary {
             .collect();
         if is_module_changed {
             self.modules = Arc::new(LibraryModules::of(self.entries.values()));
-            self.module_locations = (self.entries.values())
-                .filter_map(|entry| Some((entry.module_path.clone()?, entry.location.clone())))
-                .collect();
+            let mut module_locations: BTreeMap<ModulePath, Vec<EntryLocation>> = BTreeMap::new();
+            for entry in self.entries.values() {
+                if let Some(path) = &entry.module_path {
+                    (module_locations.entry(path.clone()).or_default())
+                        .push(entry.location.clone());
+                }
+            }
+            self.module_locations = module_locations;
         }
         let module_versions = self.module_versions();
         for entry in self.entries.values_mut() {
@@ -344,20 +350,22 @@ impl SceneLibrary {
     /// cycle.
     fn module_versions(&self) -> HashMap<ModulePath, u64> {
         let imports_of = |path: &ModulePath| {
-            (self.module_entry(path))
-                .map(|module| module.imports.iter().collect())
-                .unwrap_or_default()
+            (self.module_entries(path))
+                .flat_map(|module| module.imports.iter())
+                .collect()
         };
         let (order, _) = producers_first(self.module_locations.keys(), imports_of);
         let mut versions = HashMap::new();
         for path in order {
-            let Some(module) = self.module_entry(path) else {
-                continue;
-            };
-            let imported = (module.imports.iter())
-                .map(|imported| versions.get(imported).copied())
-                .collect();
-            versions.insert(path.clone(), combined_version(module.source_hash, imported));
+            let variants = (self.module_entries(path)).map(|module| {
+                let imported = (module.imports.iter())
+                    .map(|imported| versions.get(imported).copied())
+                    .collect();
+                combined_version(module.source_hash, imported)
+            });
+            if let Some(version) = version_of_variants(variants) {
+                versions.insert(path.clone(), version);
+            }
         }
         versions
     }
@@ -385,10 +393,19 @@ impl SceneLibrary {
         (self.ids.values()).filter_map(|location| self.entries.get(location))
     }
 
-    /// The module entry at `path`: the one an import of `path` resolves to, whether or not
-    /// another entry shares its id ([`Self::modules`]). `None` when no library holds it.
-    pub fn module_entry(&self, path: &ModulePath) -> Option<&LibraryEntry> {
-        self.entries.get(self.module_locations.get(path)?)
+    /// The module entries at `path`: the one an import of `path` resolves to, or the two files of
+    /// one written once per dimension, whether or not another entry shares their id
+    /// ([`Self::modules`]). None when no library holds it.
+    pub fn module_entries(&self, path: &ModulePath) -> impl Iterator<Item = &LibraryEntry> {
+        (self.module_locations.get(path).into_iter().flatten())
+            .filter_map(|location| self.entries.get(location))
+    }
+
+    /// The version of the module at `path`, its files' together for one written once per
+    /// dimension, so that an edit to either is a new version of its importers; `None` when no
+    /// library holds it.
+    pub fn module_version(&self, path: &ModulePath) -> Option<u64> {
+        version_of_variants(self.module_entries(path).map(LibraryEntry::version_hash))
     }
 
     /// The version of code outside the library - a file of the user's - whose source hashes to

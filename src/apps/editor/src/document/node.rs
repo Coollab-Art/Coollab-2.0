@@ -244,7 +244,14 @@ impl UiNode {
                 // A rule's pins depend on the dimension it is placed in.
                 AuthoredSceneSpec::Particles(settings) => (entries.rules.get(&call.entry))
                     .and_then(|rule| rule.reflected.as_ref().ok())
-                    .and_then(|rule| rule.interface(settings.dimension).cloned()),
+                    .and_then(|rule| {
+                        Some(
+                            rule.in_dimension(settings.dimension)
+                                .ok()?
+                                .interface
+                                .clone(),
+                        )
+                    }),
                 AuthoredSceneSpec::Graph => None,
             },
             (_, _, own) => own.and_then(Result::ok).map(Arc::new),
@@ -461,7 +468,47 @@ impl UiNode {
         if !slot.member.is_root() {
             return None;
         }
-        self.pin_value_or_default(self.scene_input(input_id(slot.slot.as_str()))?)
+        let pin = self.scene_input(input_id(slot.slot.as_str()))?;
+        let (held, misfit) = self.pin_value_or_default(pin)?;
+        Some(match self.in_bound_dimension(pin, held.clone()) {
+            Ok(value) => (value, misfit),
+            Err(error) => (held, Some(error)),
+        })
+    }
+
+    /// `held`, the value set on `pin` or its default, as the dimension its placement binds reads
+    /// it: projected from the 3D form a pin following the dimension holds it in
+    /// (`slots::Value::as_family_member`); itself for another pin.
+    pub fn in_bound_dimension<'a>(
+        &self,
+        pin: &InputSlot,
+        held: Cow<'a, Value>,
+    ) -> Result<Cow<'a, Value>> {
+        if !pin
+            .contract
+            .leaf()
+            .is_some_and(|leaf| leaf.follows_dimension)
+        {
+            return Ok(held);
+        }
+        let bound = pin.contract.bound_type(self.bound_types())?;
+        let value_type = (bound.single_value_type())
+            .internal_context("an input following the dimension holds one value")?;
+        Ok(Cow::Owned(held.as_family_member(*value_type)?))
+    }
+
+    /// The value `pin` holds once `edited`, shown as the dimension its placement binds reads it
+    /// ([`Self::in_bound_dimension`]), replaces `held`: for a pin following the dimension, `held`
+    /// with what `edited` sets of it, so a flip of dimension loses nothing of it (its z in 2D).
+    pub fn held_after_edit(&self, pin: &InputSlot, held: &Value, edited: Value) -> Result<Value> {
+        if !pin
+            .contract
+            .leaf()
+            .is_some_and(|leaf| leaf.follows_dimension)
+        {
+            return Ok(edited);
+        }
+        held.with_family_member_set(&edited)
     }
 
     /// The project's scenes it runs: see [`UiNodeKind::scenes`].
@@ -727,8 +774,9 @@ pub fn output_id(name: &str) -> OutputId {
     OutputId(utils::stable_hash(name))
 }
 
-/// Whether `value` is exactly of `pin`'s type ([`DataType::holds`]), as the
-/// value store's entry for it asks.
+/// Whether `value` is exactly of the type `pin` holds a value set on it in
+/// ([`DataType::holds`], `slots::InputSlotContract::held_value_type`): its 3D
+/// form for a pin following the dimension.
 pub fn pin_takes(pin: &InputSlot, value: &Value) -> bool {
-    DataType::Slot(pin.contract.slot_type()).holds(value)
+    (pin.contract.held_value_type()).is_ok_and(|held| DataType::Slot(held).holds(value))
 }

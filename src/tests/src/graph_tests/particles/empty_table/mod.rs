@@ -5,7 +5,6 @@
 //! is bound with was read as a row.
 
 use crate::Result;
-use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -15,6 +14,7 @@ use compiler::particles::{
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_rule_source;
+use coollab_formats::shipped_modules;
 use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, LeafType, Member, Role, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
@@ -89,10 +89,10 @@ fn draw(mut graph: HirGraph, mut system: HirParticleSystem) -> Result<Box<dyn Er
 fn lifetime() -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-        rule: Arc::new(reflect_rule(&read_rule_source(
-            shipped!("Init Lifetime"),
-            &SharedModuleResolver::none(),
-        )?)?),
+        rule: Arc::new(reflect_rule(
+            &read_rule_source(shipped!("Init Lifetime"), &shipped_modules())?,
+            Dimension::Two,
+        )?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

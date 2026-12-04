@@ -19,7 +19,9 @@ Tip: at its default size, it fills the image with particles.
 ```
 
 ```wgsl
-fn init(rng: ptr<function, u32>) -> Vec {
+import coollab::random::random_in_box;
+
+fn init(rng: ptr<function, u32>) -> Vector {
     return center() + 0.5 * size() * random_in_box(rng);
 }
 ```

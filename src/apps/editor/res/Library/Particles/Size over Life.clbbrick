@@ -18,7 +18,7 @@ Tip: Init Size gives the size it is born with, and Init Lifetime how long its li
 ```
 
 ```wgsl
-fn evolve(normalized_age: f32) -> Vec {
-    return Vec(mix(start(), end(), normalized_age));
+fn evolve(normalized_age: f32) -> Vector {
+    return Vector(mix(start(), end(), normalized_age));
 }
 ```

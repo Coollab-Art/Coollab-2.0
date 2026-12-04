@@ -38,6 +38,8 @@ pub enum ValueType {
     Direction2D,
     Direction3D,
     Rotation2D,
+    /// A unit quaternion (`Rotation3DValue`): an orientation in 3D space.
+    Rotation3D,
     Frequency,
     /// A continuous extent, >= 0 on each axis.
     Size2D,
@@ -88,6 +90,7 @@ impl ValueType {
             ValueType::Direction2D => "Direction 2D",
             ValueType::Direction3D => "Direction 3D",
             ValueType::Rotation2D => "Rotation 2D",
+            ValueType::Rotation3D => "Rotation 3D",
             ValueType::Frequency => "Frequency",
             ValueType::Size2D => "Size 2D",
             ValueType::ImageSize => "Image Size",
@@ -134,6 +137,7 @@ impl ValueType {
             ValueType::Direction2D => "direction_2d",
             ValueType::Direction3D => "direction_3d",
             ValueType::Rotation2D => "rotation_2d",
+            ValueType::Rotation3D => "rotation_3d",
             ValueType::Frequency => "frequency",
             ValueType::Size2D => "size_2d",
             ValueType::ImageSize => "image_size",
@@ -176,14 +180,15 @@ impl ValueType {
             | ValueType::Rotation2D
             | ValueType::TimePoint
             | ValueType::Duration
-            | ValueType::Direction3D
-            | ValueType::Position3D => true,
+            | ValueType::Direction3D => true,
             // TODO(Slots) a length's unit is a choice too, declared once step 5b
-            // designs the length units: until then every 2D one is in the
-            // provisional `LengthUnit::SceneUnits`.
+            // designs the length units: until then every position is in the
+            // provisional `LengthUnit::SceneUnits`, a 3D one in the scene's frame.
             ValueType::Length
             | ValueType::SignedDistance
             | ValueType::Position2D
+            | ValueType::Position3D
+            | ValueType::Rotation3D
             | ValueType::Displacement2D
             | ValueType::Size2D => false,
             ValueType::Number
@@ -278,9 +283,11 @@ impl ValueType {
             | ValueType::Direction3D
             | ValueType::Vector3
             | ValueType::IntVector3 => Some(3),
-            ValueType::Vector4 | ValueType::IntVector4 | ValueType::Color | ValueType::Radiance => {
-                Some(4)
-            }
+            ValueType::Vector4
+            | ValueType::IntVector4
+            | ValueType::Rotation3D
+            | ValueType::Color
+            | ValueType::Radiance => Some(4),
             ValueType::Matrix3 => Some(9),
             ValueType::Matrix4 => Some(16),
             ValueType::Text
@@ -334,6 +341,7 @@ fn supertypes(value_type: ValueType) -> &'static [ValueType] {
         | ValueType::Length
         | ValueType::SignedDistance
         | ValueType::Rotation2D
+        | ValueType::Rotation3D
         | ValueType::Frequency
         | ValueType::TimePoint
         | ValueType::Duration

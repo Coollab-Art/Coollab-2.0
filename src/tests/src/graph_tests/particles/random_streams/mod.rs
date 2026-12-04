@@ -9,7 +9,6 @@
 //! and a second run of the same graph draws the same.
 
 use crate::Result;
-use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -18,6 +17,7 @@ use compiler::particles::{
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_rule_source;
+use coollab_formats::shipped_modules;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
@@ -118,10 +118,10 @@ fn empty(table: Table) -> Result<HirGraph> {
 fn rule(counter: u64, undriven: HashSet<ElementRole>) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(&read_rule_source(
-            DRAWS,
-            &SharedModuleResolver::none(),
-        )?)?),
+        rule: Arc::new(reflect_rule(
+            &read_rule_source(DRAWS, &shipped_modules())?,
+            Dimension::Two,
+        )?),
         undriven,
         filter: Default::default(),
     })
@@ -141,6 +141,8 @@ Draws a number at birth into `lifetime` and `rotation`, and one each step into `
 ```
 
 ```wgsl
+import coollab::random::random;
+
 struct Born { lifetime: f32, rotation: f32 }
 
 fn init(rng: ptr<function, u32>) -> Born {

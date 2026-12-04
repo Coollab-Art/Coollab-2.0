@@ -392,7 +392,7 @@ void main() { gl_FragColor = vec4(1.0); }
     /// population refuses a kill - a population's rule otherwise.
     // TODO(Particles) a system in 3D too, once a pass binds a 3D vector (the renderer overhaul).
     #[test]
-    fn every_shipped_particle_rule_compiles_in_the_dimensions_it_works_in() {
+    fn every_shipped_particle_rule_compiles_in_both_dimensions() {
         let scene_library = load_scene_library();
         // Beside the renderers, built in.
         let rules: Vec<&LibraryEntry> = (scene_library.listed_entries())
@@ -403,15 +403,12 @@ void main() { gl_FragColor = vec4(1.0); }
             "no particle rules found under {}",
             scene_library.root(Package::Coollab).unwrap().display()
         );
-        let reflected = |entry: &LibraryEntry| entry.rule().cloned().unwrap();
+        let reflected = |entry: &LibraryEntry| entry.rule().unwrap().in_two_dimensions().clone();
         for entry in &rules {
             let name = entry.display_name();
-            let rule = reflected(entry);
-            assert_eq!(
-                rule.dimensions().collect::<Vec<_>>(),
-                [Dimension::Two, Dimension::Three],
-                "{name}"
-            );
+            let rule = (entry.rule().unwrap().in_dimension(Dimension::Three))
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+                .clone();
             let source = SystemSource {
                 dimension: Dimension::Three,
                 shape: ParticleShape::Disk,
@@ -436,7 +433,7 @@ void main() { gl_FragColor = vec4(1.0); }
             if rule.stage(SimulationRole::Kill).is_none() {
                 plan_particle_system(&source).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
-            for input in rule.inputs(Dimension::Three).unwrap() {
+            for input in rule.inputs() {
                 let is_extent = input.contract.id.as_str().ends_with("size");
                 if let (true, Some(default)) = (is_extent, &input.default)
                     && let Some(components) = default.float_components()
@@ -529,7 +526,7 @@ void main() { gl_FragColor = vec4(1.0); }
             system.population()?.connect(graph.add_node(parse))?;
         }
         for instance in &instances {
-            let inputs = (instance.rule.inputs(Dimension::Two)).unwrap_or_default();
+            let inputs = instance.rule.inputs();
             for input in inputs.iter().filter(|input| !input.contract.compile_time) {
                 let value = match RuleInputKind::of(input) {
                     RuleInputKind::Value => {

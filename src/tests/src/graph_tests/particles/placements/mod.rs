@@ -7,7 +7,6 @@
 
 use crate::Result;
 use compiler::Callee;
-use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -15,6 +14,7 @@ use compiler::particles::{
     ParticleSources, reflect_rule,
 };
 use coollab_formats::read_rule_source;
+use coollab_formats::shipped_modules;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::{
@@ -108,10 +108,10 @@ fn scene() -> Result<(HirGraph, Interface, Table)> {
         ParticleSources {
             rules: vec![ParticleRuleInstance {
                 id: UiNodePath::of_ui_node(NodeId::new(0, 3)),
-                rule: Arc::new(reflect_rule(&read_rule_source(
-                    DRAWS,
-                    &SharedModuleResolver::none(),
-                )?)?),
+                rule: Arc::new(reflect_rule(
+                    &read_rule_source(DRAWS, &shipped_modules())?,
+                    Dimension::Two,
+                )?),
                 undriven: HashSet::new(),
                 filter: Default::default(),
             }],
@@ -161,6 +161,8 @@ Draws each particle's lifetime at its birth.
 ```
 
 ```wgsl
+import coollab::random::random;
+
 fn init(rng: ptr<function, u32>) -> f32 {
     return random(rng);
 }

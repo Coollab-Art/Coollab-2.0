@@ -83,6 +83,12 @@ pub struct LeafInput {
     /// [`Carrier::Code`] for an input whose code calls what it reads (a Brick's): it takes a
     /// function, and data as a constant function of it.
     pub carrier: Carrier,
+    /// Its type names a ValueType without its dimension (a Brick's `Position`): `slot_type` is
+    /// its 2D one, and a placement binds it to the dimension of what is wired into its scene
+    /// (`BoundTypes::dimension`). A value set on it is held in its 3D form, which a flip of
+    /// dimension loses nothing of (`Value::as_family_member`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follows_dimension: bool,
 }
 
 /// The part of an output the compiled code depends on.
@@ -156,6 +162,10 @@ pub struct LeafOutput {
     pub options: Vec<OptionId>,
     /// [`Carrier::Code`] for a function its reader composes into its own code (a Brick's).
     pub carrier: Carrier,
+    /// Its type names a ValueType without its dimension: `slot_type` is its 2D one, as
+    /// [`LeafInput::follows_dimension`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follows_dimension: bool,
 }
 
 /// How the values of a leaf slot travel on a wire. Declared on the slot, beside the compiler's
@@ -228,6 +238,7 @@ impl InputSlotContract {
                 domain: None,
                 options: Vec::new(),
                 carrier: Carrier::Data,
+                follows_dimension: false,
             })),
         )
     }
@@ -378,6 +389,7 @@ impl OutputSlotContract {
                 domain: None,
                 options: Vec::new(),
                 carrier: Carrier::Data,
+                follows_dimension: false,
             }),
         }
     }

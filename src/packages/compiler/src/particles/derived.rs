@@ -133,7 +133,7 @@ impl SizePart {
         role_encoding(self.driven_by(), dimension)
     }
 
-    /// Its value when nothing writes it, as WGSL of a `Vec`.
+    /// Its value when nothing writes it, as WGSL of a vector of its dimension.
     pub fn default_wgsl(self, dimension: Dimension) -> Result<String> {
         vec_default_wgsl(
             dimension,

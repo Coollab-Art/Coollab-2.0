@@ -16,7 +16,7 @@ Pulls every particle in one direction, by the same force whatever its size: down
 ```
 
 ```wgsl
-fn force() -> Vec {
+fn force() -> Vector {
     return strength() * direction();
 }
 ```

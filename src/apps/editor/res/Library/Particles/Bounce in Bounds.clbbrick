@@ -21,9 +21,9 @@ Tip: with Gravity, balls bouncing on a floor.
 ```
 
 ```wgsl
-struct ConstraintOut { position: Vec, velocity: Vec }
+struct ConstraintOut { position: Vector, velocity: Vector }
 
-fn constraint(position: Vec, velocity: Vec) -> ConstraintOut {
+fn constraint(position: Vector, velocity: Vector) -> ConstraintOut {
     let low = center() - 0.5 * size();
     let high = center() + 0.5 * size();
     let below = position < low;
@@ -32,7 +32,7 @@ fn constraint(position: Vec, velocity: Vec) -> ConstraintOut {
     // the box is wide.
     var kept = select(position, 2.0 * low - position, below);
     kept = clamp(select(kept, 2.0 * high - kept, above), low, high);
-    let outward = (below & (velocity < Vec())) | (above & (velocity > Vec()));
+    let outward = (below & (velocity < Vector())) | (above & (velocity > Vector()));
     return ConstraintOut(kept, select(velocity, -bounciness() * velocity, outward));
 }
 ```

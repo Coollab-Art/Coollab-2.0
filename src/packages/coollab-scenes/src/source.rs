@@ -7,7 +7,7 @@
 //! places as one) or a module, which entries import and nothing places.
 
 use compiler::hir_graph::HirGraph;
-use compiler::particles::ReflectedRule;
+use compiler::particles::ParticleRule;
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver};
 use coollab_formats::{BrickSource, BrickText, BuiltInSource, ModuleText, ParsedBrick};
 use image_file::ImageSource;
@@ -208,11 +208,11 @@ impl ParsedSource<'_> {
     /// The pins of a UiNode placing it as a scene - none for a module - and what loaded
     /// differently from what the source asked for, a Brick's imports resolved through `modules`,
     /// its holder's; and the rule of a Brick playing simulation roles, reflected while verifying
-    /// it: naga validates its WGSL in both dimensions.
+    /// it: naga validates its WGSL in 2D, and in 3D once a 3D system places it.
     pub fn interface_and_rule(
         &self,
         modules: &SharedModuleResolver,
-    ) -> Result<(Interface, Vec<Error>, Option<ReflectedRule>)> {
+    ) -> Result<(Interface, Vec<Error>, Option<ParticleRule>)> {
         let source = match self {
             ParsedSource::Brick(brick) => {
                 let (interface, rule) = brick.interface_and_rule_with(modules)?;
@@ -463,6 +463,7 @@ mod tests {
     fn each_source_serializes_tagged_by_its_entry_and_its_format() {
         let module: CopySource<FileOnDisk> = CopySource::Module(ModuleText {
             text: std::sync::Arc::from("module"),
+            dimension: None,
         });
         let built_in: CopySource<FileOnDisk> =
             CopySource::Scene(SceneCopySource::BuiltIn(BuiltInSource {

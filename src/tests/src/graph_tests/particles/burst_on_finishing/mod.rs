@@ -8,7 +8,6 @@
 //! every substep would give.
 
 use crate::Result;
-use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -18,6 +17,7 @@ use compiler::particles::{
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_rule_source;
+use coollab_formats::shipped_modules;
 use glam::DVec2;
 use runtime::operations::prelude::Comparison;
 use runtime::{NodeId, UiNodePath};
@@ -160,10 +160,10 @@ fn stopping_spray_finished(graph: &mut HirGraph) -> Result<OutputPin<TypedAtCons
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(&read_rule_source(
-            text,
-            &SharedModuleResolver::none(),
-        )?)?),
+        rule: Arc::new(reflect_rule(
+            &read_rule_source(text, &shipped_modules())?,
+            Dimension::Two,
+        )?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

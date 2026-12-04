@@ -19,6 +19,7 @@ use egui::{RichText, Ui};
 use egui_noodle::InputId;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{ArchetypePart, SlotId};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -203,7 +204,11 @@ fn value_grid(
                 let Some(default) = &slot.default else {
                     continue;
                 };
-                let value = node.pin_value_as_set(slot).unwrap_or(default);
+                let held = node.pin_value_as_set(slot).unwrap_or(default);
+                // A value following the dimension is held in 3D, shown in its UiNode's.
+                let in_dimension = (node.in_bound_dimension(slot, Cow::Borrowed(held)))
+                    .unwrap_or(Cow::Borrowed(held));
+                let value: &Value = &in_dimension;
                 shown += 1;
                 ui.label(slot.label());
                 let pin = &slot.contract.id;
@@ -223,10 +228,13 @@ fn value_grid(
                 });
                 if let Some((edited, released)) = widget {
                     if edited != *value {
+                        // Of the type shown: it sets whatever part of `held` it shows.
+                        let held_after = (node.held_after_edit(slot, held, edited.clone()))
+                            .unwrap_or(edited);
                         commands.push(graph::SetPinValue {
                             node: id,
                             pin: pin.clone(),
-                            value: Some(edited),
+                            value: Some(held_after),
                         });
                     }
                     if released {

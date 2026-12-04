@@ -22,17 +22,19 @@ Tip: add Gravity and Init Lifetime for a fountain.
         {id: "speed_variation", label: "Speed Variation", type: {value_type: "Normalized"}, default: 0.25},
     ],
     outputs: [
-        {role: "emit_count", type: {parameters: [{role: "rng"}]}},
+        {role: "emit_count", type: {parameters: [{role: "rng"}, {id: "dt", role: "frame_delta"}]}},
         {role: "spawn", type: {parameters: [{role: "rng"}], returns: {members: [{role: "position"}, {role: "velocity"}]}}},
     ],
 }
 ```
 
 ```wgsl
-struct SpawnOut { position: Vec, velocity: Vec }
+import coollab::random::{random, random_round, random_in_cone};
 
-fn emit_count(rng: ptr<function, u32>) -> u32 {
-    return count_at_rate(rng, rate());
+struct SpawnOut { position: Vector, velocity: Vector }
+
+fn emit_count(rng: ptr<function, u32>, dt: f32) -> u32 {
+    return random_round(rate() * dt, rng);
 }
 
 fn spawn(rng: ptr<function, u32>) -> SpawnOut {

@@ -6,7 +6,7 @@
 //! What the document stores of it, and what the lowering matches on.
 
 use crate::RuleId;
-use compiler::particles::{Dimension, ReflectedRule};
+use compiler::particles::{Dimension, ParticleRule};
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, ValueKey};
 use scene_format::SceneId;
@@ -145,7 +145,7 @@ pub struct EntryToPlace<'a> {
     /// Its interface as a scene; `None` while it does not load.
     pub interface: Option<&'a Arc<Interface>>,
     /// The rule it is, reflected, or why it does not reflect; `None` for a scene.
-    pub rule: Option<std::result::Result<&'a Arc<ReflectedRule>, &'a Error>>,
+    pub rule: Option<std::result::Result<&'a Arc<ParticleRule>, &'a Error>>,
 }
 
 /// Where an entry is placed: the authored scene's kind, and a particle scene's dimension.
@@ -202,8 +202,9 @@ impl EntryToPlace<'_> {
             return Ok(self.interface.cloned());
         }
         let rule = self.rule.and_then(std::result::Result::ok);
-        Ok((rule.zip(target.dimension))
-            .and_then(|(rule, dimension)| rule.interface(dimension).cloned()))
+        Ok((rule.zip(target.dimension)).and_then(|(rule, dimension)| {
+            Some(rule.in_dimension(dimension).ok()?.interface.clone())
+        }))
     }
 }
 

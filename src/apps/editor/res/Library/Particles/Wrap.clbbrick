@@ -19,8 +19,8 @@ Tip: at its default size, a field of particles that never runs out.
 ```
 
 ```wgsl
-fn constraint(position: Vec) -> Vec {
-    let size = max(size(), Vec(1e-6));
+fn constraint(position: Vector) -> Vector {
+    let size = max(size(), Vector(1e-6));
     let across = (position - center()) / size + 0.5;
     return center() + (across - floor(across) - 0.5) * size;
 }

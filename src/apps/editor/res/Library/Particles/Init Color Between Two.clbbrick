@@ -16,6 +16,8 @@ Colours every newborn particle with a colour of its own, picked at random betwee
 ```
 
 ```wgsl
+import coollab::random::random;
+
 fn init(rng: ptr<function, u32>) -> vec4<f32> {
     return mix(first(), second(), random(rng));
 }

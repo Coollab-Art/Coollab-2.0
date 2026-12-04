@@ -11,7 +11,6 @@
 //! from where the rockets keep dying.
 
 use crate::Result;
-use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -21,6 +20,7 @@ use compiler::particles::{
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_rule_source;
+use coollab_formats::shipped_modules;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
@@ -152,10 +152,10 @@ fn rockets_deaths(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(&read_rule_source(
-            text,
-            &SharedModuleResolver::none(),
-        )?)?),
+        rule: Arc::new(reflect_rule(
+            &read_rule_source(text, &shipped_modules())?,
+            Dimension::Two,
+        )?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })
@@ -170,7 +170,7 @@ fn feed_inputs(
     values: &[(u64, &str, Value)],
 ) -> Result<()> {
     for rule in rules {
-        let inputs = rule.rule.inputs(Dimension::Two).unwrap_or_default();
+        let inputs = rule.rule.inputs();
         for input in inputs.iter().filter(|input| !input.contract.compile_time) {
             let slot = &input.contract.id;
             let value = (values.iter())

@@ -1,4 +1,6 @@
-use super::interface::{image_output, particle_scene_interface, particle_system, rule_inputs};
+use super::interface::{
+    image_output, particle_scene_interface, particle_system, rule_in_dimension,
+};
 use super::role::renderer_table_input;
 use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at_member, at_pack};
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
@@ -377,12 +379,13 @@ fn connect_rule_inputs(
     system: &mut HirParticleSystem,
 ) -> Result<Vec<Error>> {
     let node = scene.ui_node(member.index)?;
-    let reflected = (node.kind.rule())
+    let rule = (node.kind.rule())
         .and_then(|entry| member.parts.rules.get(&entry)?.as_ref().ok())
         .internal_context("a rule placed in its system is gone")?;
+    let reflected = rule_in_dimension(rule, node, member.parts.settings.dimension)?;
     let mut warnings = Vec::new();
     for (path, wire) in scene.wires_into(graph, member.index, None)? {
-        let input = (rule_inputs(reflected, node, member.parts.settings.dimension)?.iter())
+        let input = (reflected.inputs().iter())
             .find(|input| input.contract.id == path.slot && path.member.is_root())
             .ok_or_else(|| {
                 user_error!("it has no input '{path}' a wire plugs into").fix(

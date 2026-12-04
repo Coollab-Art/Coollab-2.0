@@ -8,28 +8,28 @@ use std::num::NonZeroU32;
 
 const SPRAY: TestRule = TestRule {
     wgsl: r"
-struct SpawnOut { position: Vec, velocity: Vec }
+struct SpawnOut { position: Vector, velocity: Vector }
 fn emit_count() -> u32 { return 10u; }
-fn spawn() -> SpawnOut { return SpawnOut(Vec(), Vec(1.0)); }
+fn spawn() -> SpawnOut { return SpawnOut(Vector(), Vector(1.0)); }
 ",
     declaration: r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"returns": {"members": [{"role": "position"}, {"role": "velocity"}]}}}]}"#,
 };
 const SPAWN_ON_CLICK: TestRule = TestRule {
     wgsl: r"
 fn emit_count() -> u32 { return 1u; }
-fn spawn() -> Vec { return Vec(0.5); }
+fn spawn() -> Vector { return Vector(0.5); }
 ",
     declaration: r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"returns": {"role": "position"}}}]}"#,
 };
 const INIT_POSITION: TestRule = TestRule {
     wgsl: r"
-fn init() -> Vec { return Vec(0.25); }
+fn init() -> Vector { return Vector(0.25); }
 ",
     declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "position"}}}]}"#,
 };
 const GRAVITY: TestRule = TestRule {
     wgsl: r"
-fn force() -> Vec { return Vec(-1.0); }
+fn force() -> Vector { return Vector(-1.0); }
 ",
     declaration: r#"{"outputs": [{"role": "force"}]}"#,
 };
@@ -295,14 +295,14 @@ fn attributes_are_folded_read_only_or_read_write_by_who_writes_them() {
 
 const SIZE_OVER_LIFE: TestRule = TestRule {
     wgsl: r"
-fn evolve(normalized_age: f32) -> Vec { return Vec(1.0 - normalized_age); }
+fn evolve(normalized_age: f32) -> Vector { return Vector(1.0 - normalized_age); }
 ",
     declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "normalized_age"}], "returns": {"role": "scale"}}}]}"#,
 };
 
 const READS_SIZE: TestRule = TestRule {
     wgsl: r"
-fn evolve(size: Vec) -> f32 { return size.x; }
+fn evolve(size: Vector) -> f32 { return size.x; }
 ",
     declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "size"}], "returns": {"role": "opacity"}}}]}"#,
 };
@@ -375,7 +375,7 @@ fn size_is_the_base_size_while_scale_folds() {
 fn a_size_column_gives_the_base_size() {
     const INIT_SIZE: TestRule = TestRule {
         wgsl: r"
-fn init() -> Vec { return Vec(0.1); }
+fn init() -> Vector { return Vector(0.1); }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "base_size"}}}]}"#,
     };
@@ -469,7 +469,7 @@ fn custom_attributes_are_per_instance_and_pruned_when_private_and_unread() {
     const WANDER: TestRule = TestRule {
         wgsl: r"
 fn init() -> f32 { return 0.0; }
-fn force(phase: f32) -> Vec { return Vec(cos(phase)); }
+fn force(phase: f32) -> Vector { return Vector(cos(phase)); }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "force", "type": {"parameters": [{"attribute": "phase"}]}}]}"#,
     };
@@ -549,7 +549,7 @@ fn evolve(opacity: f32) -> f32 { return opacity; }
 fn soft_constraints_run_before_hard_ones() {
     const CONSTRAIN: TestRule = TestRule {
         wgsl: r"
-fn constraint(position: Vec) -> Vec { return position; }
+fn constraint(position: Vector) -> Vector { return position; }
 ",
         declaration: r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
     };
@@ -571,7 +571,7 @@ fn constraint(position: Vec) -> Vec { return position; }
 fn hard_constraints_on_neighbors_run_before_the_other_hard_ones() {
     const BOUND: TestRule = TestRule {
         wgsl: r"
-fn constraint(position: Vec) -> Vec { return clamp(position, Vec(-1.0), Vec(1.0)); }
+fn constraint(position: Vector) -> Vector { return clamp(position, Vector(-1.0), Vector(1.0)); }
 ",
         declaration: r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
     };
@@ -596,7 +596,7 @@ fn constraint(position: Vec) -> Vec { return clamp(position, Vec(-1.0), Vec(1.0)
 fn constraints_on_one_attribute_compose_in_sequence() {
     const CONSTRAIN: TestRule = TestRule {
         wgsl: r"
-fn constraint(position: Vec) -> Vec { return position; }
+fn constraint(position: Vector) -> Vector { return position; }
 ",
         declaration: r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
     };
@@ -613,7 +613,7 @@ fn constraint(position: Vec) -> Vec { return position; }
 fn rules_multiplying_what_they_read_compose_rather_than_wait() {
     const SHRINK: TestRule = TestRule {
         wgsl: r"
-fn evolve(scale: Vec) -> Vec { return Vec(0.99); }
+fn evolve(scale: Vector) -> Vector { return Vector(0.99); }
 ",
         declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "scale"}], "returns": {"role": "scale"}}}]}"#,
     };
@@ -631,13 +631,13 @@ fn evolve(scale: Vec) -> Vec { return Vec(0.99); }
 fn init_order_follows_reads_and_writes_then_instance_ids() {
     const SET_VELOCITY: TestRule = TestRule {
         wgsl: r"
-fn init() -> Vec { return Vec(1.0); }
+fn init() -> Vector { return Vector(1.0); }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "velocity"}}}]}"#,
     };
     const AWAY: TestRule = TestRule {
         wgsl: r"
-fn init(velocity: Vec) -> f32 { return length(velocity); }
+fn init(velocity: Vector) -> f32 { return length(velocity); }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "velocity"}], "returns": {"role": "opacity"}}}]}"#,
     };
@@ -738,8 +738,8 @@ fn an_attribute_a_force_stage_advances_is_read_write() {
     const WANDER: TestRule = TestRule {
         wgsl: r"
 fn init() -> f32 { return 0.0; }
-struct ForceOut { force: Vec, phase: f32 }
-fn force(phase: f32) -> ForceOut { return ForceOut(Vec(cos(phase)), phase + 0.1); }
+struct ForceOut { force: Vector, phase: f32 }
+fn force(phase: f32) -> ForceOut { return ForceOut(Vector(cos(phase)), phase + 0.1); }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "force", "type": {"parameters": [{"attribute": "phase"}], "returns": {"members": [{"role": "force"}, {"attribute": "phase"}]}}}]}"#,
     };
@@ -825,26 +825,22 @@ fn particles_die_of_age_in_a_pool_only() {
     assert!(!fixed.dies_of_age);
 }
 
+/// A rule reflected in 3D placed in a 2D system is refused: its code reads 3D vectors.
 #[test]
-fn a_rule_not_working_in_the_system_s_dimension_is_refused() {
-    const ONLY_3D: TestRule = TestRule {
-        wgsl: r"
-fn evolve() -> Vec { return cross(Vec(), Vec()); }
-",
-        declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "velocity"}}}]}"#,
-    };
-    let only_3d = rule(ONLY_3D);
-    assert!(plan_particle_system(&system(vec![instance(1, &only_3d)], vec![unseeded()])).is_err());
+fn a_rule_reflected_in_another_dimension_than_the_system_s_is_refused() {
+    let source = test_rule_source(GRAVITY, &[]);
+    let in_3d = reflect_rule(&source, Dimension::Three).unwrap();
+    assert!(plan_particle_system(&system(vec![instance(1, &in_3d)], vec![unseeded()])).is_err());
 }
 
 /// Separation: each particle pushed from its neighbours, reading their `opacity` too.
 const SEPARATION: TestRule = TestRule {
     wgsl: r"
-struct Push { away: Vec }
-fn interact(position: Vec, opacity: f32, other_position: Vec, other_opacity: f32) -> Push {
+struct Push { away: Vector }
+fn interact(position: Vector, opacity: f32, other_position: Vector, other_opacity: f32) -> Push {
     return Push((position - other_position) * other_opacity);
 }
-fn force(velocity: Vec, neighbors: Push) -> Vec { return neighbors.away - velocity; }
+fn force(velocity: Vector, neighbors: Push) -> Vector { return neighbors.away - velocity; }
 ",
     declaration: r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"role": "opacity"}, {"id": "other_position", "role": "position", "of": "other"}, {"id": "other_opacity", "role": "opacity", "of": "other"}]}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"id": "neighbors", "role": "interact"}]}}]}"#,
 };
@@ -855,7 +851,7 @@ fn force(velocity: Vec, neighbors: Push) -> Vec { return neighbors.away - veloci
 #[test]
 fn the_grid_copies_what_the_traversal_reads_of_a_neighbor() {
     let separation = rule_with(SEPARATION, |source| {
-        source.inputs = radius_inputs();
+        source.declared_inputs = radius_inputs();
         source.read_neighbors_within_radius();
     });
     let fade = rule(FADE);
@@ -889,11 +885,11 @@ fn the_grid_copies_what_the_traversal_reads_of_a_neighbor() {
 /// put them.
 const COLLISION: TestRule = TestRule {
     wgsl: r"
-struct Push { away: Vec, count: f32 }
-fn interact(position: Vec, size: Vec, other_position: Vec, other_size: Vec) -> Push {
+struct Push { away: Vector, count: f32 }
+fn interact(position: Vector, size: Vector, other_position: Vector, other_size: Vector) -> Push {
     return Push(position - other_position, 1.0);
 }
-fn constraint(position: Vec, neighbors: Push) -> Vec {
+fn constraint(position: Vector, neighbors: Push) -> Vector {
     return position + neighbors.away / max(neighbors.count, 1.0);
 }
 ",
@@ -907,7 +903,7 @@ fn constraint(position: Vec, neighbors: Push) -> Vec {
 #[test]
 fn a_neighbor_constraint_cuts_the_update_after_the_integration() {
     let separation = rule_with(SEPARATION, |source| {
-        source.inputs = radius_inputs();
+        source.declared_inputs = radius_inputs();
         source.read_neighbors_within_radius();
     });
     let collision = rule_with(COLLISION, |source| {
@@ -976,7 +972,7 @@ fn rule(rule: TestRule) -> ReflectedRule {
 fn rule_with(rule: TestRule, edit: impl FnOnce(&mut ParticleRuleSource)) -> ReflectedRule {
     let mut source = test_rule_source(rule, &[]);
     edit(&mut source);
-    reflect_rule(&source).unwrap()
+    reflect_rule(&source, Dimension::Two).unwrap()
 }
 
 fn instance(counter: u64, rule: &ReflectedRule) -> RuleInstance<'_> {

@@ -18,7 +18,7 @@ A module's **path** is its package, then its file's path inside `Modules/`, fold
 | `Modules/noise/value.wgsl` | yours             | `user::noise::value` |
 | `Modules/random.wgsl`      | Coollab's         | `coollab::random`    |
 
-Each segment - every folder, the file's name - is snake_case and starts with a letter (`my_shapes`, not `My Shapes` nor `2d`). A `.wgsl` file outside `Modules/` is an error.
+Each segment - every folder, the file's name - is snake_case and starts with a letter (`my_shapes`, not `My Shapes` nor `2d`). A `.wgsl` file outside `Modules/` is an error. The one exception is a module written once per dimension (below), whose files are named `2d.wgsl` and `3d.wgsl`.
 
 Packages are namespaces shared by every library: a Brick of your library imports `coollab::...` as a shipped one does, and refers to its own modules as `user::...`.
 
@@ -48,6 +48,18 @@ What a module may declare, and so what can be imported from it:
 What it may not declare, since Coollab generates them for the shader it ends up in: an entry point (`@vertex`, `@fragment`, `@compute`), a binding (`@group`, `@binding`), an `override`, a module-wide `diagnostic` directive.
 
 A module sees only what it declares and what it imports. It cannot read a Brick's inputs (`radius()`): take what it needs as arguments.
+
+A module may name the ValueTypes without their dimension (`Position`, `Vector`, `Direction`, `Displacement`, `Rotation`, see [Bricks](Bricks.md)), as the Brick importing it does: it is then read in the dimension of that Brick's placement, so a 2D and a 3D Brick each get their own copy of it.
+
+## A module written once per dimension
+
+When what a module does differs from 2D to 3D more than its types say, write it twice: a folder named after the module, holding `2d.wgsl` and `3d.wgsl`, which declare the same names. `Modules/dimension/2d.wgsl` and `Modules/dimension/3d.wgsl` are the one module `coollab::dimension`; a Brick importing it gets the file of the dimension it is placed in. Code of no dimension - a Brick naming no ValueType without its dimension - cannot import such a module. Editing either file is a new version of every Brick importing it.
+
+## The modules Coollab ships
+
+- `coollab::random`: the random draws of a particle rule, each from the random state it is passed (`random(rng)`, `random_round(x, rng)`, `random_direction(rng)`, `random_in_ball(rng)`, `random_in_box(rng)`, `random_in_cone(rng, direction, spread)`), and the hashes drawing from none (`hash(a, b, c, d)`, `hashed_unit(a, b, draw)`, `hashed_direction(a, b)`).
+- `coollab::dimension`, written once per dimension: `DIMENSION` (2 or 3), `from_xyz(v)`, `perpendicular(v)`, `largest_side(v)`, `smallest_side(v)`.
+- `coollab::particle_shape`: `DISK` and `BOX`, what a parameter playing `particle_shape` is compared with.
 
 Its names are its own: a module declaring `main`, or a struct of the same name as one in the Brick importing it, collides with nothing - each module is added to a shader under names of its own.
 
@@ -111,6 +123,7 @@ Each error says what is wrong and how to fix it, on its line of the file where t
 - modules importing each other, naming the cycle: `user::a -> user::b -> user::a`;
 - a module declaring an entry point, a binding, an override or a module-wide `diagnostic` directive;
 - a module outside `Modules/`, or a path segment that is not snake_case;
+- a file of a module written once per dimension directly in `Modules/`, in no folder of its own; a module written once per dimension imported by code of no dimension;
 - a WGSL error in a module, naga's, reported naming the module.
 
 A Brick importing a module that does not compile does not load, and says why on the nodes placing it. Fixing the module, or adding the one it lacked, reloads it.

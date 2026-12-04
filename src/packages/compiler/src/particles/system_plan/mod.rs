@@ -24,7 +24,7 @@ use utils::{OptionExt, Result, internal_error, user_error};
 /// What a system is made of.
 pub struct SystemSource<'a> {
     pub dimension: Dimension,
-    /// Declared to its rules (`PARTICLE_SHAPE_IS_BOX`).
+    /// Passed to its rules' parameters playing `particle_shape`.
     pub shape: ParticleShape,
     pub rules: Vec<RuleInstance<'a>>,
     /// The "Particles from Table" UiNodes seeding a fixed population: at most one.
@@ -590,12 +590,13 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         );
     }
     for rule in &source.rules {
-        if !rule.rule.supports(source.dimension) {
-            return Err(
-                user_error!("a rule does not work in {:?}", source.dimension)
-                    .fix("use another rule, or switch the system's dimension")
-                    .attach(rule.id.clone()),
-            );
+        if rule.rule.dimension != source.dimension {
+            return Err(internal_error!(
+                "a rule reflected in {:?} placed in a system of {:?}",
+                rule.rule.dimension,
+                source.dimension
+            )
+            .attach(rule.id.clone()));
         }
     }
     let conflicts = find_conflicts(source);
@@ -879,11 +880,9 @@ fn attributes(
 fn encoding_of(source: &SystemSource, key: &AttributeKey) -> Option<Encoding> {
     match key {
         AttributeKey::Role(role) => Some(role_encoding(*role, source.dimension)),
-        AttributeKey::Custom(id, attribute) => custom_attribute(source, id, attribute)?
-            .encodings
-            .iter()
-            .find(|(dimension, _)| *dimension == source.dimension)
-            .map(|(_, encoding)| *encoding),
+        AttributeKey::Custom(id, attribute) => {
+            Some(custom_attribute(source, id, attribute)?.encoding)
+        }
         AttributeKey::Column(id) => (copied_columns_of(&source.table_spawners).into_iter())
             .find(|(copied, _)| copied == id)
             .map(|(_, encoding)| encoding),

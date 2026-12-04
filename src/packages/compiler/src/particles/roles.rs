@@ -151,7 +151,7 @@ pub fn role_code_encoding(
     }
 }
 
-/// The encoding of the `force` a rule's `force` stage writes: a `Vec`, summed over the rules.
+/// The encoding of the `force` a rule's `force` stage writes: a `Displacement`, summed over the rules.
 pub fn force_encoding(dimension: Dimension) -> Encoding {
     vec_encoding(dimension)
 }

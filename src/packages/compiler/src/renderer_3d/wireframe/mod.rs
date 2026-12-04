@@ -8,7 +8,6 @@ use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyColorImage, DtyImageSize, DtyMatrix4, DtyPosition3D,
 };
 use runtime::operations::wgpu;
-use slots::Accepts;
 use slots::Encoding;
 use slots::InheritedRole;
 use slots::prelude::ColorValue;
@@ -25,8 +24,6 @@ pub struct HirWireframeRenderer {
     #[hir_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
     pub view_proj: InputPin<DtyMatrix4>,
-    // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
-    #[hir_node(accepts = Accepts::Any)]
     pub eye_pos: InputPin<DtyPosition3D>,
     meshes: Vec<MeshData>,
 }

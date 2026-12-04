@@ -17,6 +17,8 @@ Tip: the over-life rules fade, shrink or recolour a particle along the life it g
 ```
 
 ```wgsl
+import coollab::random::random;
+
 fn init(rng: ptr<function, u32>) -> f32 {
     return lifetime() * (1.0 - variation() * random(rng));
 }

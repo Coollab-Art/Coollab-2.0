@@ -136,6 +136,7 @@ impl MainTab {
             | ValueType::Direction2D
             | ValueType::Direction3D
             | ValueType::Rotation2D
+            | ValueType::Rotation3D
             | ValueType::Frequency
             | ValueType::Size2D
             | ValueType::ImageSize
@@ -488,7 +489,7 @@ mod tests {
         let rule = BrickText::new(text.to_owned())
             .reflect_rule(&SharedModuleResolver::none())
             .unwrap();
-        (rule_spots(&rule).into_iter())
+        (rule_spots(rule.in_two_dimensions()).into_iter())
             .map(|spot| match spot.place {
                 SpotPlace::GroupBox(GroupBox::Particles(particle_box)) => particle_box,
                 other => panic!("a rule in {other:?}"),
@@ -540,13 +541,13 @@ void main() { gl_FragColor = vec4(1.0); }"#;
         let spawner = rule_of(
             r#"[{role: "emit_count"}, {role: "spawn", type: {returns: {members: [{role: "position"}, {role: "color", space: "LinearSrgb", alpha: "Straight"}]}}}]"#,
             "fn emit_count() -> u32 { return 1u; }\n\
-             struct Spawned { position: Vec, color: vec4<f32> }\n\
-             fn spawn() -> Spawned { return Spawned(Vec(0.0), vec4(1.0)); }",
+             struct Spawned { position: Vector, color: vec4<f32> }\n\
+             fn spawn() -> Spawned { return Spawned(Vector(0.0), vec4(1.0)); }",
         );
         assert_eq!(particle_boxes_of(&spawner), [ParticleBox::Spawn]);
         let placed = rule_of(
             r#"[{role: "init", type: {returns: {role: "position"}}}]"#,
-            "fn init() -> Vec { return Vec(0.0); }",
+            "fn init() -> Vector { return Vector(0.0); }",
         );
         assert_eq!(particle_boxes_of(&placed), [ParticleBox::Motion]);
         let fading = rule_of(
@@ -556,7 +557,7 @@ void main() { gl_FragColor = vec4(1.0); }"#;
         assert_eq!(particle_boxes_of(&fading), [ParticleBox::Color]);
         let killing = rule_of(
             r#"[{role: "kill", type: {parameters: [{role: "position"}]}}]"#,
-            "fn kill(position: Vec) -> bool { return length(position) > 1.0; }",
+            "fn kill(position: Vector) -> bool { return length(position) > 1.0; }",
         );
         assert_eq!(particle_boxes_of(&killing), [ParticleBox::Lifetime]);
     }
@@ -572,8 +573,8 @@ void main() { gl_FragColor = vec4(1.0); }"#;
 ```
 
 ```wgsl
-struct Born { color: vec4<f32>, base_size: Vec, heat: f32 }
-fn init() -> Born { return Born(vec4(1.0), Vec(0.1), 0.0); }
+struct Born { color: vec4<f32>, base_size: Vector, heat: f32 }
+fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
 ```
 "#;
         assert_eq!(

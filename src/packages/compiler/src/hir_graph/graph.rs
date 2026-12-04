@@ -566,6 +566,7 @@ mod tests {
                 },
                 vec![],
                 SharedModuleResolver::none(),
+                None,
             )
             .unwrap()
         };

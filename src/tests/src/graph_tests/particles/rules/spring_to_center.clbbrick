@@ -10,7 +10,7 @@ Pulls every particle back to the centre, the further the harder: stiff enough to
 ```
 
 ```wgsl
-fn force(position: Vec) -> Vec {
+fn force(position: Vector) -> Vector {
     return -stiffness() * position;
 }
 ```

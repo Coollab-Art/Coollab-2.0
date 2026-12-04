@@ -1,9 +1,9 @@
 use super::*;
-use crate::EntryToPlace;
+use crate::{EntryToPlace, shipped_modules};
 use compiler::ir::ValueFunctionType;
-use compiler::particles::{ConstraintOptions, Field, NeighborReach, RoleOptions};
+use compiler::particles::{ConstraintOptions, Field, NeighborReach, ReflectedRule, RoleOptions};
 use compiler::pin::{InputPinGroup, PinType};
-use slots::{BoundTypes, Form, SimulationRole, SlotId, ValueType};
+use slots::{BoundTypes, DeclaredInput, Form, SimulationRole, SlotId, SlotType, ValueType};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use tasks::{Config, Tasks};
@@ -90,8 +90,8 @@ Pushes each particle along a direction that turns over time.
 ```wgsl
 fn init() -> f32 { return 0.0; }
 
-fn force(phase: f32) -> Vec {
-    return Vec(strength() * cos(phase));
+fn force(phase: f32) -> Vector {
+    return Vector(strength() * cos(phase));
 }
 
 fn evolve(phase: f32) -> f32 {
@@ -113,13 +113,13 @@ const FALL: &str = r#"
 ```
 
 ```wgsl
-fn pull(position: Vec) -> Vec { return -strength() * position; }
+fn pull(position: Vector) -> Vector { return -strength() * position; }
 fn kill(age: f32) -> bool { return age > 1.0; }
 ```
 "#;
 
 fn read(text: &str) -> Result<Brick> {
-    read_brick(text, &SharedModuleResolver::none())
+    read_brick(text, &shipped_modules())
 }
 
 /// What `brick`'s output `id` computes as declared, nothing wired.
@@ -127,11 +127,16 @@ fn computed(brick: &Brick, id: &str) -> ValueFunctionType {
     let output = (brick.outputs.iter())
         .find(|output| output.slot.contract.id.as_str() == id)
         .unwrap();
-    output.function.declared_type().clone()
+    output.in_two_dimensions.declared_type().clone()
 }
 
-fn rule(text: &str) -> Result<ReflectedRule> {
-    BrickText::new(text.to_owned()).reflect_rule(&SharedModuleResolver::none())
+/// The rule of the Brick `text`, reflected in 2D.
+fn rule(text: &str) -> Result<Arc<ReflectedRule>> {
+    Ok(particle_rule(text)?.in_two_dimensions().clone())
+}
+
+fn particle_rule(text: &str) -> Result<ParticleRule> {
+    BrickText::new(text.to_owned()).reflect_rule(&shipped_modules())
 }
 
 #[test]
@@ -171,7 +176,7 @@ fn a_declared_output_with_no_function_of_its_id_is_refused() {
     assert!(read(&text).is_err());
     let renamed = text.replace("fn main(", "fn distance(");
     let brick = read(&renamed).unwrap();
-    let function = &brick.outputs[0].function;
+    let function = &brick.outputs[0].in_two_dimensions;
     assert_eq!(function.function_name(), "distance");
 }
 
@@ -392,7 +397,7 @@ fn its_graph_compiles() {
             r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}]"#,
         )
         .replace("fn main()", "fn main(p: vec2f)");
-    let brick = BrickText::new(image).with_modules(SharedModuleResolver::none());
+    let brick = BrickText::new(image).with_modules(shipped_modules());
     let tasks = Tasks::new(Config {
         worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
         ..Config::default()
@@ -406,6 +411,43 @@ fn its_graph_compiles() {
     });
     tasks.shutdown();
     compiled.unwrap();
+}
+
+const TRANSLATE: &str =
+    include_str!("../../../../../apps/editor/res/Library/Bricks/Translate.clbbrick");
+
+/// The shipped Translate, of a `Position`, is bound to 3D by a `Position3D` wired into it, and to
+/// 2D while nothing is.
+#[test]
+fn a_brick_following_the_dimension_is_bound_to_what_is_wired_into_it() {
+    let interface = read(TRANSLATE).unwrap().interface();
+    let point = SlotId::new("point").unwrap();
+    let position_3d = SlotType::Leaf(slots::LeafType::single(ValueType::Position3D));
+    let wired_3d = interface
+        .bind(|id| (*id == point).then(|| position_3d.clone()))
+        .unwrap();
+    assert_eq!(wired_3d.dimension(), Dimension::Three);
+    let unwired = interface.bind(|_| None).unwrap();
+    assert_eq!(unwired.dimension(), Dimension::Two);
+}
+
+/// Translate placed in 3D composes its code with the 3D `Position`, which naga validates, and its
+/// graph's output computes a 3D position.
+#[test]
+fn a_brick_following_the_dimension_composes_in_3d() {
+    let brick = read(TRANSLATE).unwrap();
+    let in_3d = BoundTypes::default().in_dimension(Dimension::Three);
+    let graph = brick
+        .graph("translate", &in_3d, InlinedOutput::Computed)
+        .unwrap();
+    let [(_, output)] = graph.outputs() else {
+        panic!("one output");
+    };
+    let PinType::ValueFunction(function) = output.pin_type() else {
+        panic!("a ValueFunction");
+    };
+    assert_eq!(function.encoding.value_type(), ValueType::Position3D);
+    brick.outputs[0].in_three_dimensions.verify().unwrap();
 }
 
 #[test]
@@ -423,25 +465,33 @@ fn a_brick_playing_simulation_roles_reads_into_a_reflectable_rule() {
     assert_eq!(written, [&Field::Force]);
     assert!(
         BrickText::new(DISK.to_owned())
-            .reflect_rule(&SharedModuleResolver::none())
+            .reflect_rule(&shipped_modules())
             .is_err(),
         "it plays no simulation role"
     );
 }
 
-/// A force is a vector field in a graph: a value, or a function of the position.
+/// A force is a vector field in a graph, following the dimension: a value, or a function of the
+/// position.
 #[test]
 fn a_force_is_a_displacement_or_a_function_of_the_position() {
     let falling = FALL
         .replace(r#"type: {parameters: [{role: "position"}]}, "#, "")
-        .replace("pull(position: Vec)", "pull()")
-        .replace("* position;", "* Vec(0.0, 1.0);");
+        .replace(
+            "fn pull(position: Vector)",
+            "import coollab::dimension::from_xyz;\nfn pull()",
+        )
+        .replace("* position;", "* from_xyz(vec3f(0.0, 1.0, 0.0));");
     let fall = computed(&read(&falling).unwrap(), "pull");
     assert_eq!(fall.form, Form::Value);
     assert_eq!(fall.encoding.value_type(), ValueType::Displacement2D);
-    let pull = computed(&read(FALL).unwrap(), "pull");
+    let brick = read(FALL).unwrap();
+    let pull = computed(&brick, "pull");
     assert!(pull.form.is_function_of(ValueType::Position2D));
     assert_eq!(pull.encoding.value_type(), ValueType::Displacement2D);
+    let in_3d = brick.outputs[0].in_three_dimensions.declared_type();
+    assert!(in_3d.form.is_function_of(ValueType::Position3D));
+    assert_eq!(in_3d.encoding.value_type(), ValueType::Vector3);
 }
 
 /// An output meaning nothing on a wire has no pin.
@@ -476,7 +526,7 @@ fn an_options_object_of_another_role_is_refused() {
 #[test]
 fn an_argument_naming_its_role_otherwise_is_refused() {
     let renamed = FALL
-        .replace("pull(position: Vec)", "pull(p: Vec)")
+        .replace("pull(position: Vector)", "pull(p: Vector)")
         .replace("* position;", "* p;");
     assert!(rule(&renamed).is_err());
 }
@@ -495,9 +545,7 @@ fn an_unknown_role_is_refused() {
 fn a_rule_is_placeable_as_a_scene_when_a_graph_wires_an_output() {
     let placed = |text: &str| {
         let parsed = BrickText::new(text.to_owned()).parse().unwrap();
-        let (interface, rule) = parsed
-            .interface_and_rule_with(&SharedModuleResolver::none())
-            .unwrap();
+        let (interface, rule) = parsed.interface_and_rule_with(&shipped_modules()).unwrap();
         let (interface, rule) = (Arc::new(interface), rule.map(Arc::new));
         let to_place = EntryToPlace {
             interface: Some(&interface),
@@ -527,8 +575,8 @@ fn a_dimension_free_value_type_follows_the_dimension() {
         r#"{id: "strength", type: "Number", default: 0.5},
         {id: "toward", type: "Direction", default: [0, -1], space: "World"},"#,
     );
-    let rule = rule(&text).unwrap();
-    let toward = |dimension| rule.inputs(dimension).unwrap()[1].clone();
+    let rule = particle_rule(&text).unwrap();
+    let toward = |dimension| rule.in_dimension(dimension).unwrap().inputs()[1].clone();
     let (flat, deep) = (toward(Dimension::Two), toward(Dimension::Three));
     assert_eq!(
         flat.contract.slot_type().single_value_type(),
@@ -607,9 +655,10 @@ fn a_shape_input_of_a_simulation_brick_is_refused() {
 }
 
 #[test]
-fn a_position_input_is_refused_until_one_holds_a_value() {
+fn a_position_input_is_read_in_either_dimension() {
     let center = serde_json::json!({"id": "center", "type": {"value_type": "Position"}});
-    assert!(rule_inputs(&declared(center), Dimension::Two).is_err());
+    assert!(rule_inputs(&declared(center.clone()), Dimension::Two).is_ok());
+    assert!(rule_inputs(&declared(center), Dimension::Three).is_ok());
 }
 
 /// Neither a 2D nor a 3D value: refused rather than resized.
@@ -626,6 +675,18 @@ fn declared(value: serde_json::Value) -> Vec<DeclaredInput> {
     vec![serde_json::from_value(value).unwrap()]
 }
 
+/// The inputs `declared` of a rule, as a system of `dimension` reads them.
+fn rule_inputs(declared: &[DeclaredInput], dimension: Dimension) -> Result<Vec<InputSlot>> {
+    ParticleRuleSource {
+        wgsl: Arc::from(""),
+        declared_inputs: declared.to_vec(),
+        attributes: Vec::new(),
+        outputs: Vec::new(),
+        modules: shipped_modules(),
+    }
+    .inputs(dimension)
+}
+
 /// A unit variant of a reach is a string in json5; zero iterations are refused.
 #[test]
 fn interact_and_constraint_options_are_read() {
@@ -640,14 +701,14 @@ fn interact_and_constraint_options_are_read() {
 ```
 
 ```wgsl
-struct Push { push: Vec, count: f32 }
-fn interact(position: Vec, size: Vec, other_position: Vec, other_size: Vec) -> Push {
+struct Push { push: Vector, count: f32 }
+fn interact(position: Vector, size: Vector, other_position: Vector, other_size: Vector) -> Push {
     return Push(position - other_position, 1.0);
 }
-fn constraint(position: Vec, neighbors: Push) -> Vec { return position + neighbors.push; }
+fn constraint(position: Vector, neighbors: Push) -> Vector { return position + neighbors.push; }
 ```
 "#;
-    let source = read_rule_source(text, &SharedModuleResolver::none()).unwrap();
+    let source = read_rule_source(text, &shipped_modules()).unwrap();
     let options = |role| {
         (source.outputs.iter())
             .find(|output| output.role == role)

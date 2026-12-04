@@ -20,9 +20,9 @@ use crate::placeable;
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
-use compiler::SharedModuleResolver;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
+use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
 use coollab_formats::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs, built_in_scenes,
@@ -226,27 +226,29 @@ fn never_die_and_init_lifetime_turn_each_other_off() {
     }
 }
 
-/// Every rule we ship, read into the editor's library: their names and their ids.
+/// Every rule we ship, read into the editor's library with the modules they import: their names
+/// and their ids.
 fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryEntryId)> {
     let root = crate::scene_library::shipped_library_folder().unwrap();
     let mut ids = Vec::new();
     let mut changes = Vec::new();
     for file in walkdir::WalkDir::new(&root) {
         let file = file.unwrap();
-        if file
-            .path()
-            .extension()
-            .is_none_or(|extension| extension != "clbbrick")
-        {
+        let Some(extension) = file.path().extension() else {
+            continue;
+        };
+        let is_module = extension == "wgsl";
+        if extension != "clbbrick" && !is_module {
             continue;
         }
         let location = EntryLocation::from_path(file.path(), Package::Coollab, &root).unwrap();
-        let (entry, warnings) =
-            LibraryEntry::read(&root, &location, &SharedModuleResolver::none()).unwrap();
-        if !entry.to_place().is_ok_and(|to_place| to_place.is_rule()) {
-            continue;
+        let (entry, warnings) = LibraryEntry::read(&root, &location, &shipped_modules()).unwrap();
+        if !is_module {
+            if !entry.to_place().is_ok_and(|to_place| to_place.is_rule()) {
+                continue;
+            }
+            ids.push((entry.display_name().to_owned(), entry.id().clone()));
         }
-        ids.push((entry.display_name().to_owned(), entry.id().clone()));
         changes.push(LibraryFileChange::Upsert {
             entry: Box::new(entry),
             warnings,

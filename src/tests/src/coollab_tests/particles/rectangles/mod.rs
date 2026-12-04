@@ -7,9 +7,9 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
-use compiler::SharedModuleResolver;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
+use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleSceneSettings,
@@ -77,7 +77,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         SIZES,
         "sizes",
         hashes,
-        sizes.with_modules(SharedModuleResolver::none()),
+        sizes.with_modules(shipped_modules()),
     ));
     let particles = ParticleScene::new(
         particles,

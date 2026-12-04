@@ -5,7 +5,8 @@
 
 use crate::{Format, MODULES_FOLDER};
 use compiler::ModulePath;
-use coollab_formats::BuiltInScene;
+use compiler::particles::Dimension;
+use coollab_formats::{BuiltInScene, module_variant};
 use slots::Package;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -69,8 +70,10 @@ impl EntryLocation {
     }
 
     /// Its path as a module: its file's under its library's `Modules/`, its package its
-    /// library's (`Modules/noise/value.wgsl` of the shipped library is `coollab::noise::value`). A
-    /// user error for a file outside `Modules/`, or of a name an import cannot spell.
+    /// library's (`Modules/noise/value.wgsl` of the shipped library is `coollab::noise::value`),
+    /// a file of a module written once per dimension named by its folder
+    /// (`Modules/dimension/2d.wgsl` is `coollab::dimension`, [`Self::module_variant`]). A user
+    /// error for a file outside `Modules/`, or of a name an import cannot spell.
     pub fn module_path(&self) -> Result<ModulePath> {
         let Self::File { path, package } = self else {
             return Err(internal_error!(
@@ -89,8 +92,26 @@ impl EntryLocation {
         }
         let stem =
             (self.file_stem()).with_context(|| format!("the module '{self}' has no name"))?;
-        segments.push(stem.to_owned());
+        if self.module_variant().is_none() {
+            segments.push(stem.to_owned());
+        } else if segments.len() == 1 {
+            return Err(user_error!(
+                "the module '{self}', written for one dimension, is in no folder of its own"
+            )
+            .fix(format!(
+                "move it into a folder of `{MODULES_FOLDER}/` named after the module, beside the file of the other dimension"
+            )));
+        }
         ModulePath::new(segments).with_context(|| format!("the module '{self}'"))
+    }
+
+    /// The dimension its file is written for, for a file of a module written once per dimension
+    /// (`2d.wgsl`, `3d.wgsl`, `coollab_formats::module_variant`); `None` for any other file.
+    pub fn module_variant(&self) -> Option<Dimension> {
+        if !self.is_module() {
+            return None;
+        }
+        module_variant(self.file_stem()?)
     }
 
     /// Its path as a module ([`Self::module_path`]) for a module's file; `None` for another
@@ -169,6 +190,20 @@ mod tests {
         );
         assert!(shipped("Bricks/colors.wgsl").module_path().is_err());
         assert!(shipped("Modules/Colors.wgsl").module_path().is_err());
+    }
+
+    /// The two files of a module written once per dimension are the one module of their folder.
+    #[test]
+    fn a_module_written_per_dimension_is_named_by_its_folder() {
+        let two = shipped("Modules/dimension/2d.wgsl");
+        let three = shipped("Modules/dimension/3d.wgsl");
+        assert_eq!(two.module_path().unwrap().to_string(), "coollab::dimension");
+        assert_eq!(two.module_path().unwrap(), three.module_path().unwrap());
+        assert_eq!(
+            (two.module_variant(), three.module_variant()),
+            (Some(Dimension::Two), Some(Dimension::Three))
+        );
+        assert!(shipped("Modules/2d.wgsl").module_path().is_err());
     }
 
     #[test]

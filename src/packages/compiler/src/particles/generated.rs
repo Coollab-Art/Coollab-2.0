@@ -1,12 +1,8 @@
 //! The WGSL appended after a rule's own text, so its lines stay the file's: one argumentless
-//! function per value input, two per image input (`slot_function_names`). The dimension's
-//! aliases come after it too, apart, since a system's kernel declares them once for all its
-//! rules, with the built-in functions.
+//! function per value input, two per image input (`slot_function_names`). What it calls besides
+//! them it imports (`coollab::random`, `coollab::dimension`), or the kernel declares
+//! (`rule_prelude_wgsl`).
 
-use super::Dimension;
-use super::ParticleShape;
-use super::aliases_wgsl;
-use super::shape::shape_declaration_wgsl;
 use crate::image::uv_of_position_wgsl;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
 use runtime::UiNodePath;
@@ -19,94 +15,12 @@ use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
 };
 
-/// The built-in functions every rule may call besides its inputs', as a kernel's prelude declares
-/// them in `dimension`, `dt_wgsl` being an expression of the step's duration - and as reflection
-/// compiles a rule with them, `dt_wgsl` then `0.0`: a rule naming a function of its own like a
-/// built-in or one of their helpers is refused where it wrote it.
-/// - `dt()`: the duration of the step, in seconds.
-/// - `random(rng)`: the next number of the random state `rng`, a `ptr<function, u32>`, in [0, 1):
-///   integer arithmetic (a PCG) turned into a float by a product by a power of two, so it draws
-///   alike on every GPU. A stage takes its state as a parameter of role `rng`, which the kernel
-///   seeds before each call (`random_seed_wgsl`), and passes it on to the helpers drawing for it.
-/// - Drawing from it: `random_in_ball(rng)`, a point uniformly inside the unit disk in 2D (a 2D
-///   ball), the unit ball in 3D; `random_direction(rng)`, a point uniformly on its edge;
-///   `random_in_box(rng)`, a point uniformly inside the square from -1 to 1 in 2D, the cube in
-///   3D; `random_in_cone(rng, direction, spread)`, the unit vector `direction` scattered by about
-///   `spread`, from 0 (along it) to 1 (over the whole half-circle facing it, the half-sphere in
-///   3D); `count_at_rate(rng, rate)`, `rate` times the step's duration, rounded up or down at
-///   random: `rate` per second on average, whatever the frame rate.
-/// - `hashed_direction(a, b)`: a unit vector the two numbers alone pick, uniformly over the
-///   circle (the sphere in 3D): the same wherever it is called with them, on every GPU, and
-///   drawing from no stream.
-/// - `perpendicular(v)`: `v` turned a quarter turn counterclockwise, around the z axis in 3D.
-/// - `largest_side(v)`: the largest component of `v`: of a `size`, the diameter of the circle a
-///   Disk collides as; `smallest_side(v)`, the smallest.
-///
-/// Besides them, a rule calls `luminance(rgb)`, the luminance of a linear colour, Rec. 709's, as
-/// the runtime reads it: declared by whatever composes the rule (`luminance_wgsl`), a kernel or a
-/// ValueFunction's shader, which declares it already.
-///
-/// A kernel whose stages call none of them keeps none: the composed shader is compacted. See
-/// `280-Particle Random Draws.md`.
-pub(super) fn built_in_functions_wgsl(dt_wgsl: &str, dimension: Dimension) -> String {
-    let in_dimension = match dimension {
-        Dimension::Two => {
-            r"fn random_direction(rng: ptr<function, u32>) -> Vec {
-    let angle = 6.2831855 * random(rng);
-    return Vec(cos(angle), sin(angle));
-}
-fn random_in_ball(rng: ptr<function, u32>) -> Vec {
-    let distance = sqrt(random(rng));
-    return distance * random_direction(rng);
-}
-fn random_in_box(rng: ptr<function, u32>) -> Vec {
-    let x = random(rng);
-    let y = random(rng);
-    return 2.0 * Vec(x, y) - 1.0;
-}
-fn hashed_direction(a: u32, b: u32) -> Vec {
-    let angle = 6.2831855 * hashed_unit(a, b, 0u);
-    return Vec(cos(angle), sin(angle));
-}
-fn perpendicular(v: Vec) -> Vec {
-    return Vec(-v.y, v.x);
-}
-"
-        }
-        Dimension::Three => {
-            r"fn random_direction(rng: ptr<function, u32>) -> Vec {
-    let z = 1.0 - 2.0 * random(rng);
-    let angle = 6.2831855 * random(rng);
-    let radius = sqrt(max(0.0, 1.0 - z * z));
-    return Vec(radius * cos(angle), radius * sin(angle), z);
-}
-fn random_in_ball(rng: ptr<function, u32>) -> Vec {
-    let distance = pow(random(rng), 1.0 / 3.0);
-    return distance * random_direction(rng);
-}
-fn random_in_box(rng: ptr<function, u32>) -> Vec {
-    let x = random(rng);
-    let y = random(rng);
-    let z = random(rng);
-    return 2.0 * Vec(x, y, z) - 1.0;
-}
-fn hashed_direction(a: u32, b: u32) -> Vec {
-    let z = 1.0 - 2.0 * hashed_unit(a, b, 0u);
-    let angle = 6.2831855 * hashed_unit(a, b, 1u);
-    let radius = sqrt(max(0.0, 1.0 - z * z));
-    return Vec(radius * cos(angle), radius * sin(angle), z);
-}
-fn perpendicular(v: Vec) -> Vec {
-    return Vec(-v.y, v.x, 0.0);
-}
-"
-        }
-    };
-    format!(
-        r"fn dt() -> f32 {{ return {dt_wgsl}; }}
-// pcg4d (Jarzynski and Olano, Hash Functions for GPU Rendering, 2020): every input moves every
-// bit of the stream's first state.
-fn random_mix(element_id: u32, stream: u32, step: u32, placement: u32) -> u32 {{
+/// The WGSL a kernel seeds each stage's random state with (`random_seed_wgsl`): `random_mix`,
+/// pcg4d (Jarzynski and Olano, Hash Functions for GPU Rendering, 2020), so every input moves
+/// every bit of the stream's first state. A rule draws from the state through `coollab::random`,
+/// which hashes alike (`hash`). See `280-Particle Random Draws.md`.
+pub(super) fn random_mix_wgsl() -> &'static str {
+    r"fn random_mix(element_id: u32, stream: u32, step: u32, placement: u32) -> u32 {
     var mixed = vec4<u32>(element_id, stream, step, placement) * 1664525u + 1013904223u;
     mixed.x += mixed.y * mixed.w;
     mixed.y += mixed.z * mixed.x;
@@ -118,78 +32,22 @@ fn random_mix(element_id: u32, stream: u32, step: u32, placement: u32) -> u32 {{
     mixed.z += mixed.x * mixed.y;
     mixed.w += mixed.y * mixed.z;
     return mixed.x ^ mixed.y ^ mixed.z ^ mixed.w;
-}}
-// The `draw`th number in [0, 1) `a` and `b` pick, as `random` turns a word into one.
-fn hashed_unit(a: u32, b: u32, draw: u32) -> f32 {{
-    return f32(random_mix(a, b, draw, 0u) >> 8u) * (1.0 / 16777216.0);
-}}
-fn random(rng: ptr<function, u32>) -> f32 {{
-    *rng = *rng * 747796405u + 2891336453u;
-    let state = *rng;
-    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return f32(((word >> 22u) ^ word) >> 8u) * (1.0 / 16777216.0);
-}}
-{in_dimension}{sides}fn random_in_cone(rng: ptr<function, u32>, direction: Vec, spread: f32) -> Vec {{
-    let scattered = direction + spread * random_in_ball(rng);
-    return select(direction, normalize(scattered), length(scattered) > 1e-6);
-}}
-fn count_at_rate(rng: ptr<function, u32>, rate: f32) -> u32 {{
-    return u32(floor(max(rate, 0.0) * dt() + random(rng)));
-}}
-",
-        sides = sides_wgsl(dimension),
-    )
 }
-
-/// The WGSL of the built-ins `largest_side(v: Vec) -> f32` and `smallest_side(v: Vec) -> f32` in
-/// `dimension` (`built_in_functions_wgsl`).
-pub(super) fn sides_wgsl(dimension: Dimension) -> &'static str {
-    match dimension {
-        Dimension::Two => {
-            "fn largest_side(v: Vec) -> f32 { return max(v.x, v.y); }
-fn smallest_side(v: Vec) -> f32 { return min(v.x, v.y); }
 "
-        }
-        Dimension::Three => {
-            "fn largest_side(v: Vec) -> f32 { return max(max(v.x, v.y), v.z); }
-fn smallest_side(v: Vec) -> f32 { return min(min(v.x, v.y), v.z); }
-"
-        }
-    }
 }
 
-/// What a rule's text is reflected with in `dimension`, after its inputs' functions: the built-in
-/// functions, the dimension's aliases and, unless `shape` is `None`, `PARTICLE_SHAPE_IS_BOX` - of
-/// any shape, since a rule only branches on it.
-pub(super) fn rule_prelude_wgsl(dimension: Dimension, shape: Option<ParticleShape>) -> String {
-    rule_built_ins_wgsl(dimension, shape) + &luminance_wgsl()
+/// What a rule's text is reflected with, after its inputs' functions: what a kernel declares
+/// besides its bindings - `random_mix`, and `luminance(rgb)`, the luminance of a linear colour,
+/// Rec. 709's, as the runtime reads it (`luminance_wgsl`), which a ValueFunction's shader declares
+/// too - so a rule naming something of its own like one of them is refused where it wrote it.
+pub(super) fn rule_prelude_wgsl() -> String {
+    format!("{}{}", random_mix_wgsl(), luminance_wgsl())
 }
 
-/// The WGSL declaring what a rule's code calls besides its inputs, in `dimension`, outside a
-/// particle system: placed after a Brick's code, it lets an output playing a simulation role
-/// compile as the function it is in a graph, where `dt()` is 0 and a particle a disk. The shader
-/// it is placed in must declare `luminance`.
-// TODO(Particles) Gone once the dimension is generic and the random draws are a module.
-pub fn rule_built_ins_outside_a_system_wgsl(dimension: Dimension) -> String {
-    rule_built_ins_wgsl(dimension, Some(ParticleShape::default()))
-}
-
-/// The built-in functions in `dimension`, `dt()` 0, its aliases and, unless `shape` is `None`,
-/// `PARTICLE_SHAPE_IS_BOX`.
-fn rule_built_ins_wgsl(dimension: Dimension, shape: Option<ParticleShape>) -> String {
-    format!(
-        "{}{}{}",
-        built_in_functions_wgsl("0.0", dimension),
-        aliases_wgsl(dimension),
-        shape.map(shape_declaration_wgsl).unwrap_or_default()
-    )
-}
-
-/// The names [`rule_prelude_wgsl`] declares in `dimension` - its functions, their helpers', its
-/// globals and its constants - read off it: what no input of a rule may be named.
-pub(super) fn built_in_names(dimension: Dimension) -> Result<Vec<String>> {
-    let prelude = rule_prelude_wgsl(dimension, Some(ParticleShape::default()));
-    let module = parse_wgsl_we_wrote(&prelude, "the built-in functions")?;
+/// The names [`rule_prelude_wgsl`] declares - its functions, their helpers', its globals and its
+/// constants - read off it: what no input of a rule may be named.
+pub(super) fn built_in_names() -> Result<Vec<String>> {
+    let module = parse_wgsl_we_wrote(&rule_prelude_wgsl(), "the built-in functions")?;
     let functions = (module.functions.iter()).filter_map(|(_, function)| function.name.clone());
     let globals = (module.global_variables.iter()).filter_map(|(_, global)| global.name.clone());
     let constants = (module.constants.iter()).filter_map(|(_, constant)| constant.name.clone());
@@ -456,7 +314,7 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
         Value::Bool(boolean) => ("bool", boolean.0.to_string()),
         // Its default: untriggered.
         Value::Event(event) => ("bool", event.triggered().to_string()),
-        // A position, a direction, a displacement: a vector a shader holds as it is.
+        // A position, a direction, a displacement, a quaternion: a vector a shader holds as it is.
         Value::Vector2(_)
         | Value::Position2D(_)
         | Value::Displacement2D(_)
@@ -464,6 +322,7 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
         | Value::Vector3(_)
         | Value::Position3D(_)
         | Value::Direction3D(_)
+        | Value::Rotation3D(_)
         | Value::Vector4(_) => {
             let components = (value.float_components()).with_internal_context(|| {
                 format!("a {:?} has no components", value.value_type())
@@ -502,7 +361,7 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::particles::ui_node_path;
+    use crate::particles::{Dimension, ui_node_path};
     use slots::AngleUnit;
     use slots::prelude::{IntegerValue, NumberValue, Vector2Value};
 

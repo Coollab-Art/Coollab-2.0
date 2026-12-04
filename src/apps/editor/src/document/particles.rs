@@ -6,7 +6,7 @@
 //! hints about what their rules leave to defaults.
 
 use super::{Document, Edit, EntryInProject, NodeId, SceneId, input_id};
-use compiler::particles::{ParticleFilter, ReflectedRule, drive_toggle_id};
+use compiler::particles::{ParticleFilter, ParticleRule, drive_toggle_id};
 use coollab_formats::ui_graph::{
     self, ColumnOverride, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff, UiGraph,
     overridden_columns, resolve_particle_conflicts,
@@ -241,7 +241,7 @@ impl Document {
     /// What placing `rule` in the particle scene `scene` would turn off,
     /// and which columns of the Tables of its population and its Table
     /// spawners it would write over.
-    pub fn placing_rule(&self, scene: SceneId, rule: &Arc<ReflectedRule>) -> Result<PlacingRule> {
+    pub fn placing_rule(&self, scene: SceneId, rule: &Arc<ParticleRule>) -> Result<PlacingRule> {
         let Some(mut parts) = self.translated_particle_scene(scene)? else {
             return Ok(PlacingRule::default());
         };

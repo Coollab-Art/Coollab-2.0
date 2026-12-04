@@ -7,10 +7,10 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
-use compiler::SharedModuleResolver;
 use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, ParticleFilter};
 use coollab_formats::ParticleSceneSettings;
+use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleScenes,
@@ -114,10 +114,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         (GRAVITY, "gravity"),
     ] {
         let text = BrickText::read(&beside_the_test(&format!("{file}.clbbrick")))?;
-        rules.insert(
-            id,
-            Ok(Arc::new(text.reflect_rule(&SharedModuleResolver::none())?)),
-        );
+        rules.insert(id, Ok(Arc::new(text.reflect_rule(&shipped_modules())?)));
     }
     let mut scenes = Scenes::new();
     let particles = ParticleScene::new(

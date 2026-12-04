@@ -10,7 +10,7 @@ Slows every particle down, the faster it goes the harder.
 ```
 
 ```wgsl
-fn force(velocity: Vec) -> Vec {
+fn force(velocity: Vector) -> Vector {
     return -amount() * velocity;
 }
 ```

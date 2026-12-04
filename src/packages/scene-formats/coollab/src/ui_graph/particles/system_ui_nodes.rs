@@ -1,4 +1,4 @@
-use super::interface::{particle_table, rule_inputs};
+use super::interface::{particle_table, rule_in_dimension};
 use super::role::{ParticleRole, draws_particles};
 use super::{ParticleSceneParts, include_renderers_id};
 use crate::graph_scene::wired_type;
@@ -642,7 +642,8 @@ fn rule_instance(
         None => Err(user_error!("its rule is gone").fix("delete the node")),
     }
     .map_err(at_node(node))?;
-    let undriven = undriven_roles(rule_inputs(&rule, node, parts.settings.dimension)?, node);
+    let rule = rule_in_dimension(&rule, node, parts.settings.dimension)?.clone();
+    let undriven = undriven_roles(rule.inputs(), node);
     Ok(ParticleRuleInstance {
         id,
         undriven,

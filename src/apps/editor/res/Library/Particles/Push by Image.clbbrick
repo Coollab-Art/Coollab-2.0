@@ -25,7 +25,7 @@ fn brightness_at(position: vec2<f32>) -> f32 {
     return luminance(color.rgb) * color.a;
 }
 
-fn force(position: Vec) -> Vec {
+fn force(position: Vector) -> Vector {
     let at = position.xy;
     let step_x = vec2<f32>(reach(), 0.0);
     let step_y = vec2<f32>(0.0, reach());
@@ -34,7 +34,7 @@ fn force(position: Vec) -> Vec {
         brightness_at(at + step_x) - brightness_at(at - step_x),
         brightness_at(at + step_y) - brightness_at(at - step_y),
     ) / max(2.0 * reach(), 1e-20);
-    var push = Vec();
+    var push = Vector();
     push.x = strength() * slope.x;
     push.y = strength() * slope.y;
     return push;

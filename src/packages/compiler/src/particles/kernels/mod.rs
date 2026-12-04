@@ -1,19 +1,18 @@
 //! The WGSL of a particle system's kernels, composed with [`WgslComposer`] from its rules and its
-//! [`ParticleSystemPlan`]: a prelude declaring the dimension's aliases, the parameters uniform and
-//! one storage buffer per stored attribute, one part per rule instance, and an entry point running
-//! one particle per invocation.
+//! [`ParticleSystemPlan`]: a prelude declaring the parameters uniform and one storage buffer per
+//! stored attribute, one part per rule instance - composed in the system's dimension, which names
+//! the ValueType families - and an entry point running one particle per invocation.
 
 use super::bindings::{Access, Bindings, declare_and_connect_array, declare_elements};
 use super::filter::{CONDITION, source_test};
 use super::generated::{
-    RandomSeed, RuleInputKind, built_in_functions_wgsl, parameter_stored_as, parameter_wgsl_type,
+    RandomSeed, RuleInputKind, parameter_stored_as, parameter_wgsl_type, random_mix_wgsl,
     random_seed_wgsl, slot_bound_functions_wgsl,
 };
 use super::grid::{
     GRID_BINDINGS, GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_HASH, GRID_RANGES,
     GRID_SLOTS, GRID_SORTED_POSITIONS, cell_count_around, grid_functions_wgsl,
 };
-use super::shape::shape_declaration_wgsl;
 use super::system_plan::{attribute_key, sorted, source_hash, stage_written_members};
 use super::{
     AttributeKey, Birth, Composition, Derived, Dimension, Field, GridKind, GridPlan, Mode,
@@ -21,7 +20,7 @@ use super::{
     StageMember, StageOutput, StageParameter, Storage, SystemSource, Writer, attribute_wgsl_type,
     force_encoding, role_code_encoding, role_encoding,
 };
-use super::{aliases_wgsl, is_filtered};
+use super::{ParticleShape, is_filtered};
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::{NoModules, PartNames, WgslComposer, WrittenNames};
@@ -474,7 +473,7 @@ fn compose_kernel(
         if !is_called(rule, called) {
             continue;
         }
-        let inputs = run_time_inputs(rule, source.dimension)?;
+        let inputs = run_time_inputs(rule);
         let slot_functions = slot_bound_functions_wgsl(&inputs, |input| {
             let slot = &input.contract.id;
             (interface.bound_inputs.iter())
@@ -485,6 +484,7 @@ fn compose_kernel(
             &format!("{}\n{slot_functions}", rule.rule.wgsl),
             &[],
             &rule.rule.modules,
+            Some(source.dimension),
         )?;
         parts.insert(rule.id.clone(), (index, part));
         let filters_a_called_stage =
@@ -495,7 +495,7 @@ fn compose_kernel(
         {
             conditions.insert(
                 rule.id.clone(),
-                composer.add_part(&condition, &[], &NoModules)?,
+                composer.add_part(&condition, &[], &NoModules, Some(source.dimension))?,
             );
         }
     }
@@ -518,6 +518,8 @@ fn compose_kernel(
     let composed = composer.finish(|written| {
         entry_wgsl(&Entry {
             dimension: source.dimension,
+            frame_delta: &interface.frame_delta,
+            shape: source.shape,
             random_seed: &random_seed,
             plan,
             rules: &rules,
@@ -577,16 +579,10 @@ const PARAMETERS_STRUCT: &str = "Parameters";
 
 /// The inputs a rule reads at run time in `dimension`: its compile-time toggles shape the code
 /// instead.
-pub(super) fn run_time_inputs<'a>(
-    rule: &'a RuleInstance,
-    dimension: Dimension,
-) -> Result<Vec<&'a InputSlot>> {
-    let inputs = (rule.rule.inputs(dimension)).with_internal_context(|| {
-        format!("a rule planned in {dimension:?} does not compile in it")
-    })?;
-    Ok((inputs.iter())
+pub(super) fn run_time_inputs<'a>(rule: &'a RuleInstance) -> Vec<&'a InputSlot> {
+    (rule.rule.inputs().iter())
         .filter(|input| !input.contract.compile_time)
-        .collect())
+        .collect()
 }
 
 /// The prelude, declaring every binding of the kernel, and what each stands for.
@@ -597,14 +593,10 @@ fn kernel_interface(
     called: &CalledStages,
     purpose: Purpose,
 ) -> Result<KernelInterface> {
-    let mut wgsl = aliases_wgsl(source.dimension).to_owned();
-    // Only where a rule names it, so that the other kernels stay as they are whatever the shape.
-    if (rules.iter()).any(|rule| is_called(rule, called) && rule.rule.names_shape) {
-        wgsl += &shape_declaration_wgsl(source.shape);
-    }
+    let mut wgsl = String::new();
     let mut bound_inputs = Vec::new();
     // A seeding kernel runs once, outside any step: no time passes.
-    let (mut fields, dt) = match purpose {
+    let (mut fields, frame_delta) = match purpose {
         Purpose::Update(_) | Purpose::PoolUpdate(_) | Purpose::Spawn { .. } => {
             (String::from("    dt: f32,\n"), "parameters.dt")
         }
@@ -616,7 +608,7 @@ fn kernel_interface(
         ),
         Purpose::Seed { .. } => (String::new(), "0.0"),
     };
-    wgsl += &built_in_functions_wgsl(dt, source.dimension);
+    wgsl += random_mix_wgsl();
     wgsl += &luminance_wgsl();
     // What converts an attribute between its storage and a rule's view of it (`converted_wgsl`).
     wgsl += &encoding_conversion_wgsl();
@@ -637,7 +629,7 @@ fn kernel_interface(
     // Bound after the storage buffers.
     let mut textures = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
-        for input in run_time_inputs(rule, source.dimension)? {
+        for input in run_time_inputs(rule) {
             let slot = &input.contract.id;
             if !called_stages(rule, called).any(|stage| stage.reads.contains(slot)) {
                 continue;
@@ -746,6 +738,7 @@ fn kernel_interface(
     wgsl += bindings.wgsl();
     Ok(KernelInterface {
         prelude: wgsl,
+        frame_delta: frame_delta.to_owned(),
         bound_inputs,
         attribute_bindings,
         neighbor_bindings,
@@ -826,6 +819,8 @@ impl Purpose<'_> {
 
 struct KernelInterface {
     prelude: String,
+    /// The duration of the step, as a stage's parameter playing `frame_delta` is passed it.
+    frame_delta: String,
     bound_inputs: Vec<BoundInput>,
     attribute_bindings: Vec<(AttributeKey, String)>,
     neighbor_bindings: Vec<(AttributeKey, String)>,
@@ -883,6 +878,10 @@ fn column_binding(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String>
 
 struct Entry<'a> {
     dimension: Dimension,
+    /// What a stage's parameter playing `frame_delta` is passed.
+    frame_delta: &'a str,
+    /// What a stage's parameter playing `particle_shape` is passed, as its index.
+    shape: ParticleShape,
     random_seed: &'a RandomSeed,
     plan: &'a ParticleSystemPlan,
     rules: &'a [&'a RuleInstance<'a>],
@@ -1555,6 +1554,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                     self.neighbor_field_wgsl(rule, field, encoding, neighbors)
                 }
                 StageParameter::Rng => Ok(format!("&{rng}")),
+                StageParameter::FrameDelta => Ok(self.frame_delta.to_owned()),
+                StageParameter::ParticleShape => Ok(format!("{}u", self.shape.index())),
                 // Summed by the traversal.
                 StageParameter::NeighborSum => Ok(format!("neighbors{index}")),
             })

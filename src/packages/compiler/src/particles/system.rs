@@ -100,7 +100,7 @@ pub struct ParticleTableSpawner {
 /// and its Table spawners, each by the UiNode placing it.
 #[derive(Clone, Debug, Default)]
 pub struct ParticleSources {
-    /// What its rules read as `PARTICLE_SHAPE_IS_BOX`.
+    /// What its rules read through their parameters playing `particle_shape`.
     pub shape: ParticleShape,
     pub rules: Vec<ParticleRuleInstance>,
     /// At most one plans: two are a conflict (`Conflict::TwoPopulations`).
@@ -980,6 +980,7 @@ fn copied_encoding(value_type: ValueType) -> std::result::Result<Encoding, NotCo
         | ValueType::Displacement2D
         | ValueType::Direction2D
         | ValueType::Rotation2D
+        | ValueType::Rotation3D
         | ValueType::Frequency
         | ValueType::Size2D
         | ValueType::TimePoint
@@ -1251,10 +1252,13 @@ fn rule_slots(
 ) -> Result<Vec<(InputSlot, (UiNodePath, SlotId))>> {
     let mut slots = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
-        let inputs = (rule.rule.inputs(dimension)).with_internal_context(|| {
-            format!("a rule planned in {dimension:?} does not compile in it")
-        })?;
-        for input in inputs {
+        if rule.rule.dimension != dimension {
+            return Err(internal_error!(
+                "a rule reflected in {:?} placed in a system of {dimension:?}",
+                rule.rule.dimension
+            ));
+        }
+        for input in rule.rule.inputs() {
             if input.contract.compile_time {
                 continue;
             }
@@ -1762,13 +1766,13 @@ mod tests {
 
     const GRAVITY: TestRule = TestRule {
         wgsl: r"
-fn force() -> Vec { var down = Vec(); down.y = -strength(); return down; }
+fn force() -> Vector { var down = Vector(); down.y = -strength(); return down; }
 ",
         declaration: r#"{"outputs": [{"role": "force"}]}"#,
     };
     const INIT_VELOCITY: TestRule = TestRule {
         wgsl: r"
-fn init() -> Vec { var sideways = Vec(); sideways.x = speed(); return sideways; }
+fn init() -> Vector { var sideways = Vector(); sideways.x = speed(); return sideways; }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "velocity"}}}]}"#,
     };
@@ -1873,7 +1877,7 @@ fn evolve(color: vec4<f32>, opacity: f32) -> vec4<f32> { return color * amount()
 
     const COLOR_FROM_IMAGE: TestRule = TestRule {
         wgsl: r"
-fn evolve(position: Vec) -> vec4<f32> { return sample_image(uv_in_image(position)); }
+fn evolve(position: Vector) -> vec4<f32> { return sample_image(uv_in_image(position)); }
 ",
         declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}], "returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
     };
@@ -1934,8 +1938,9 @@ fn evolve(position: Vec) -> vec4<f32> { return sample_image(uv_in_image(position
 
     const RANDOM_SPRAY: TestRule = TestRule {
         wgsl: r"
+import coollab::random::random_direction;
 fn emit_count() -> u32 { return u32(speed()); }
-fn spawn(rng: ptr<function, u32>) -> Vec { return random_direction(rng); }
+fn spawn(rng: ptr<function, u32>) -> Vector { return random_direction(rng); }
 ",
         declaration: r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"parameters": [{"role": "rng"}], "returns": {"role": "velocity"}}}]}"#,
     };
@@ -2005,7 +2010,7 @@ fn spawn(rng: ptr<function, u32>) -> Vec { return random_direction(rng); }
 
     const INIT_POSITION: TestRule = TestRule {
         wgsl: r"
-fn init() -> Vec { var at = Vec(); at.x = offset(); return at; }
+fn init() -> Vector { var at = Vector(); at.x = offset(); return at; }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "position"}}}]}"#,
     };
@@ -2063,7 +2068,7 @@ fn init() -> Vec { var at = Vec(); at.x = offset(); return at; }
         wgsl: r"
 fn emit_count() -> u32 { return 2u; }
 fn ended() -> bool { return speed() < 0.0; }
-fn spawn(element_id: u32) -> Vec { var up = Vec(); up.y = speed() * f32(element_id); return up; }
+fn spawn(element_id: u32) -> Vector { var up = Vector(); up.y = speed() * f32(element_id); return up; }
 ",
         declaration: r#"{"outputs": [{"role": "emit_count"}, {"role": "ended"}, {"role": "spawn", "type": {"parameters": [{"role": "element_id"}], "returns": {"role": "velocity"}}}]}"#,
     };
@@ -2166,7 +2171,7 @@ fn spawn(element_id: u32) -> Vec { var up = Vec(); up.y = speed() * f32(element_
     const CLICK: TestRule = TestRule {
         wgsl: r"
 fn emit_count() -> u32 { return 1u; }
-fn spawn() -> Vec { return Vec(); }
+fn spawn() -> Vector { return Vector(); }
 ",
         declaration: r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"returns": {"role": "position"}}}]}"#,
     };
@@ -2634,11 +2639,11 @@ fn spawn() -> Vec { return Vec(); }
     /// Pulls each particle toward the mean of its neighbours' positions.
     const COHESION: TestRule = TestRule {
         wgsl: r"
-struct Neighborhood { offset: Vec, count: f32 }
-fn interact(position: Vec, other_position: Vec) -> Neighborhood {
+struct Neighborhood { offset: Vector, count: f32 }
+fn interact(position: Vector, other_position: Vector) -> Neighborhood {
     return Neighborhood(other_position - position, 1.0);
 }
-fn force(position: Vec, neighbors: Neighborhood) -> Vec {
+fn force(position: Vector, neighbors: Neighborhood) -> Vector {
     return neighbors.offset / max(neighbors.count, 1.0);
 }
 ",
@@ -2649,7 +2654,7 @@ fn force(position: Vec, neighbors: Neighborhood) -> Vec {
     fn neighbor_rule(counter: u64) -> ParticleRuleInstance {
         let mut source = test_rule_source(COHESION, &[RADIUS_INPUT]);
         source.read_neighbors_within_radius();
-        let rule = reflect_rule(&source).unwrap();
+        let rule = reflect_rule(&source, Dimension::Two).unwrap();
         ParticleRuleInstance {
             id: ui_node_path(0, counter),
             rule: Arc::new(rule),
@@ -2731,13 +2736,14 @@ fn force(position: Vec, neighbors: Neighborhood) -> Vec {
     /// over three passes.
     const COLLIDE: TestRule = TestRule {
         wgsl: r"
-struct Push { away: Vec, count: f32 }
-fn interact(position: Vec, size: Vec, other_position: Vec, other_size: Vec) -> Push {
+import coollab::dimension::largest_side;
+struct Push { away: Vector, count: f32 }
+fn interact(position: Vector, size: Vector, other_position: Vector, other_size: Vector) -> Push {
     let offset = position - other_position;
     let overlap = 0.5 * (largest_side(size) + largest_side(other_size)) - length(offset);
-    return Push(select(Vec(), 0.5 * overlap * normalize(offset), overlap > 0.0), 1.0);
+    return Push(select(Vector(), 0.5 * overlap * normalize(offset), overlap > 0.0), 1.0);
 }
-fn constraint(position: Vec, neighbors: Push) -> Vec {
+fn constraint(position: Vector, neighbors: Push) -> Vector {
     return position + neighbors.away / max(neighbors.count, 1.0);
 }
 ",
@@ -2749,7 +2755,7 @@ fn constraint(position: Vec, neighbors: Push) -> Vec {
         source.read_touching_neighbors();
         source.constraint_options_mut().hard = true;
         source.constraint_options_mut().iterations = NonZeroU32::new(3);
-        let rule = reflect_rule(&source).unwrap();
+        let rule = reflect_rule(&source, Dimension::Two).unwrap();
         ParticleRuleInstance {
             id: ui_node_path(0, counter),
             rule: Arc::new(rule),
@@ -2856,7 +2862,7 @@ fn constraint(position: Vec, neighbors: Push) -> Vec {
         if let Some(min_rate) = min_rate {
             source.set_min_rate(SimulationRole::Force, min_rate);
         }
-        let rule = reflect_rule(&source).unwrap();
+        let rule = reflect_rule(&source, Dimension::Two).unwrap();
         ParticleRuleInstance {
             id: ui_node_path(0, counter),
             rule: Arc::new(rule),

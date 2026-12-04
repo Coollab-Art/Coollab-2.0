@@ -13,7 +13,7 @@ Pulls every particle toward a direction, by the same force whatever its mass: do
 ```
 
 ```wgsl
-fn force() -> Vec {
+fn force() -> Vector {
     return strength() * direction();
 }
 ```

@@ -8,19 +8,23 @@
 //! after expansion (`resolve_produced`). See `260-Generic Interfaces.md`.
 
 use crate::{
-    Accepts, InputSlotContract, Interface, LeafType, MemberPath, OutputContent, OutputSlotContract,
-    Produces, SlotId, SlotType, ValueType, ValueTypeStep, columns_added_produces, same_as_produces,
+    Accepts, Dimension, InputSlotContract, Interface, LeafType, MemberPath, OutputContent,
+    OutputSlotContract, Produces, SlotId, SlotType, ValueType, ValueTypeStep,
+    columns_added_produces, same_as_produces,
 };
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, internal_error, user_error};
+use utils::{OptionExt, Result, internal_error, unsupported_error, user_error};
 
 /// The types a placement binds its scene's generic inputs to
 /// (`InputSlotContract::generic`), and the inputs whose code applies a function wired into them
-/// by type (`Application`): each the type of what is wired into it. Empty for a scene with
-/// neither. A compiled scene is compiled once per set of bound types, an inlined one built for it.
+/// by type (`Application`): each the type of what is wired into it, and the dimension of a scene
+/// generic over it (`LeafInput::follows_dimension`). Empty for a scene with none of them. A
+/// compiled scene is compiled once per set of bound types, an inlined one built for it.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct BoundTypes {
     types: BTreeMap<SlotId, SlotType>,
+    /// `None` for a scene with no slot following the dimension.
+    dimension: Option<Dimension>,
 }
 
 impl BoundTypes {
@@ -30,6 +34,21 @@ impl BoundTypes {
     pub fn binding(input: SlotId, bound: SlotType) -> Self {
         Self {
             types: BTreeMap::from([(input, bound)]),
+            dimension: None,
+        }
+    }
+
+    /// The dimension its scene's slots following the dimension are bound to: 2D where nothing
+    /// wired says otherwise, as their defaults are.
+    pub fn dimension(&self) -> Dimension {
+        self.dimension.unwrap_or(Dimension::Two)
+    }
+
+    /// It, its scene bound to `dimension`: a particle rule's, its system's.
+    pub fn in_dimension(self, dimension: Dimension) -> Self {
+        Self {
+            dimension: Some(dimension),
+            ..self
         }
     }
 
@@ -39,7 +58,7 @@ impl BoundTypes {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.types.is_empty()
+        self.types.is_empty() && self.dimension.is_none()
     }
 
     /// The type the generic input `input` is bound to.
@@ -59,6 +78,7 @@ impl FromIterator<(SlotId, SlotType)> for BoundTypes {
     fn from_iter<I: IntoIterator<Item = (SlotId, SlotType)>>(bindings: I) -> Self {
         Self {
             types: bindings.into_iter().collect(),
+            dimension: None,
         }
     }
 }
@@ -66,6 +86,60 @@ impl FromIterator<(SlotId, SlotType)> for BoundTypes {
 impl Interface {
     pub fn is_generic(&self) -> bool {
         self.inputs.iter().any(|input| input.contract.generic)
+    }
+
+    /// Whether one of its slots follows the dimension (`LeafInput::follows_dimension`).
+    pub fn follows_dimension(&self) -> bool {
+        let inputs = (self.inputs.iter()).filter_map(|input| input.contract.leaf());
+        let outputs = (self.outputs.iter()).filter_map(|output| output.contract.leaf());
+        inputs
+            .map(|leaf| leaf.follows_dimension)
+            .any(|follows| follows)
+            || outputs
+                .map(|leaf| leaf.follows_dimension)
+                .any(|follows| follows)
+    }
+
+    /// The dimension its slots following the dimension are bound to, `wired` giving the type of
+    /// what is wired into each input: the one of every input following the dimension wired a
+    /// value or a function of one, 2D when none is. `None` for an interface following none. A
+    /// user error naming two inputs wired values of two dimensions.
+    pub fn bound_dimension(
+        &self,
+        wired: impl Fn(&SlotId) -> Option<SlotType>,
+    ) -> Result<Option<Dimension>> {
+        if !self.follows_dimension() {
+            return Ok(None);
+        }
+        let mut found: Option<(Dimension, &SlotId)> = None;
+        for input in &self.inputs {
+            let contract = &input.contract;
+            let Some(leaf) = contract.leaf().filter(|leaf| leaf.follows_dimension) else {
+                continue;
+            };
+            let Some(dimension) = (wired(&contract.id).as_ref())
+                .and_then(SlotType::as_leaf)
+                .and_then(|wired| wired.dimension_bound_into(&leaf.slot_type))
+            else {
+                continue;
+            };
+            match found {
+                Some((other, other_input)) if other != dimension => {
+                    return Err(user_error!(
+                        "'{other_input}' is wired a {} value and '{}' a {} one",
+                        other.label(),
+                        contract.id,
+                        dimension.label()
+                    )
+                    .fix("wire values of one dimension into it"));
+                }
+                Some(_) => {}
+                None => found = Some((dimension, &contract.id)),
+            }
+        }
+        Ok(Some(
+            found.map_or(Dimension::Two, |(dimension, _)| dimension),
+        ))
     }
 
     /// Binds each generic input to the type `wired` gives for it, what is
@@ -101,7 +175,10 @@ impl Interface {
             }
             types.insert(input.id.clone(), bound);
         }
-        Ok(BoundTypes { types })
+        Ok(BoundTypes {
+            types,
+            dimension: self.bound_dimension(wired)?,
+        })
     }
 }
 
@@ -145,10 +222,24 @@ impl InputSlotContract {
     /// unless it is generic.
     pub fn bound_type(&self, bound_types: &BoundTypes) -> Result<SlotType> {
         if self.generic {
-            bound_types.require(&self.id).cloned()
-        } else {
-            Ok(self.slot_type())
+            return bound_types.require(&self.id).cloned();
         }
+        let declared = self.slot_type();
+        if self.leaf().is_some_and(|leaf| leaf.follows_dimension) {
+            return declared.in_dimension(bound_types.dimension());
+        }
+        Ok(declared)
+    }
+
+    /// The type a value set on it is held in: its 3D form for one following the dimension
+    /// (`LeafInput::follows_dimension`), which a flip of dimension loses nothing of; its type
+    /// otherwise.
+    pub fn held_value_type(&self) -> Result<SlotType> {
+        let declared = self.slot_type();
+        if self.leaf().is_some_and(|leaf| leaf.follows_dimension) {
+            return declared.in_dimension(Dimension::Three);
+        }
+        Ok(declared)
     }
 
     /// `leaf_accepts` at a placement binding it `bound_types`: a generic
@@ -162,6 +253,12 @@ impl InputSlotContract {
         bound_types: &BoundTypes,
     ) -> Result<Vec<(MemberPath, Accepts)>> {
         let declared_accepts = self.leaf_accepts();
+        let in_three_dimensions = bound_types.dimension() == Dimension::Three;
+        if self.leaf().is_some_and(|leaf| leaf.follows_dimension) && in_three_dimensions {
+            return Err(unsupported_error!(
+                "a scene generic over its dimension placed in 3D, called rather than inlined"
+            ));
+        }
         if !self.generic {
             return Ok(declared_accepts);
         }
@@ -221,6 +318,9 @@ impl OutputSlotContract {
                     value_type_of.declared.wrappers(),
                 )?))
             }
+            OutputContent::Leaf(leaf) if leaf.follows_dimension => {
+                self.slot_type().in_dimension(bound_types.dimension())
+            }
             OutputContent::Leaf(_) | OutputContent::Bundle(_) => Ok(self.slot_type()),
         }
     }
@@ -243,6 +343,8 @@ impl OutputSlotContract {
                 &columns_added.base.input,
                 &columns_added.columns_from.input,
             )),
+            // TODO(Slots) A leaf following the dimension, placed in 3D, produces its encoding in 3D,
+            // not the 2D one it declares; no 3D reader of a Brick's output exists yet.
             OutputContent::Leaf(_) | OutputContent::Bundle(_) | OutputContent::ValueTypeOf(_) => {
                 Ok(self.leaf_produces())
             }
@@ -638,5 +740,50 @@ mod tests {
             outputs: Vec::new(),
         };
         generic.verify().unwrap();
+    }
+
+    /// A Brick taking a position and an offset, generic over its dimension.
+    fn translates() -> Interface {
+        let declared: Vec<crate::DeclaredInput> = serde_json::from_str(
+            r#"[{"id": "p", "type": "Position"}, {"id": "offset", "type": "Displacement"}]"#,
+        )
+        .unwrap();
+        Interface {
+            inputs: crate::dimension_generic_input_slots(&declared).unwrap(),
+            outputs: Vec::new(),
+            functions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_scene_following_the_dimension_is_bound_to_what_is_wired_into_it() {
+        let interface = translates();
+        let in_three = SlotType::single(ValueType::Position3D);
+        let bound = interface
+            .bind(|input| (input.as_str() == "p").then(|| in_three.clone()))
+            .unwrap();
+        assert_eq!(bound.dimension(), Dimension::Three);
+        let offset = &interface.inputs[1].contract;
+        assert_eq!(
+            offset.bound_type(&bound).unwrap(),
+            SlotType::single(ValueType::Vector3)
+        );
+        let unwired = interface.bind(|_| None).unwrap();
+        assert_eq!(unwired.dimension(), Dimension::Two);
+        assert_eq!(
+            offset.bound_type(&unwired).unwrap(),
+            SlotType::single(ValueType::Displacement2D)
+        );
+    }
+
+    #[test]
+    fn two_inputs_wired_values_of_two_dimensions_are_refused() {
+        let interface = translates();
+        let wired = |input: &SlotId| match input.as_str() {
+            "p" => Some(SlotType::single(ValueType::Position2D)),
+            _ => Some(SlotType::single(ValueType::Vector3)),
+        };
+        let error = interface.bind(wired).unwrap_err().to_string();
+        assert!(error.contains("'p'") && error.contains("'offset'"));
     }
 }

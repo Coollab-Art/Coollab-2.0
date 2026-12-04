@@ -165,7 +165,12 @@ impl Interface {
             .map(|output| {
                 let bound = match (output.contract.leaf(), applied.is_empty()) {
                     (Some(leaf), false) if leaf.carrier == Carrier::Code => {
-                        SlotType::Leaf(placed_output(&leaf.slot_type, &applied)?)
+                        let declared = if leaf.follows_dimension {
+                            leaf.slot_type.in_dimension(bound_types.dimension())?
+                        } else {
+                            leaf.slot_type.clone()
+                        };
+                        SlotType::Leaf(placed_output(&declared, &applied)?)
                     }
                     _ => output.contract.bound_type(&bound_types)?,
                 };

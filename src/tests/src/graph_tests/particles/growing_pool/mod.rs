@@ -5,7 +5,6 @@
 //! on the way: past half full, it grows before the next step's births could miss a slot.
 
 use crate::Result;
-use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -14,6 +13,7 @@ use compiler::particles::{
 };
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_rule_source;
+use coollab_formats::shipped_modules;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::SlotId;
@@ -91,10 +91,10 @@ fn spray(initial_capacity: u32) -> Result<Box<dyn ErasedHirNode>> {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(&read_rule_source(
-            text,
-            &SharedModuleResolver::none(),
-        )?)?),
+        rule: Arc::new(reflect_rule(
+            &read_rule_source(text, &shipped_modules())?,
+            Dimension::Two,
+        )?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

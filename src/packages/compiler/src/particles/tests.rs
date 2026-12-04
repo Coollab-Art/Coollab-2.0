@@ -5,7 +5,6 @@ use slots::{Compose, Condition, ElementRole, SimulationRole};
 use std::collections::HashSet;
 use std::num::NonZeroU32;
 use std::sync::Arc;
-use strum::IntoEnumIterator;
 use utils::Result;
 
 /// A force reads the particle by role: each parameter named after its role, of its role's type.
@@ -13,7 +12,7 @@ use utils::Result;
 fn a_force_binds_position_and_velocity_by_role() {
     let rule = reflect(
         TestRule {
-        wgsl: "fn force(position: Vec, velocity: Vec) -> Vec { return -position * strength() - velocity; }",
+        wgsl: "fn force(position: Vector, velocity: Vector) -> Vector { return -position * strength() - velocity; }",
         declaration: r#"{"outputs": [{"role": "force", "type": {"parameters": [{"role": "position"}, {"role": "velocity"}]}}]}"#,
     },
         &[r#"{"id": "strength", "type": {"value_type": "Number"}, "default": 0.5}"#],
@@ -34,7 +33,7 @@ fn a_force_binds_position_and_velocity_by_role() {
     );
 
     let misnamed = TestRule {
-        wgsl: "fn force(p: Vec) -> Vec { return -p; }",
+        wgsl: "fn force(p: Vector) -> Vector { return -p; }",
         declaration: r#"{"outputs": [{"role": "force", "type": {"parameters": [{"role": "position"}]}}]}"#,
     };
     let error = reflect(misnamed, &[]).unwrap_err().to_string();
@@ -47,8 +46,8 @@ fn an_init_returns_a_bundle_composed_by_member() {
     let rule = reflect(
         TestRule {
         wgsl: r"
-struct Born { position: Vec, velocity: Vec }
-fn init() -> Born { return Born(Vec(), Vec(1.0)); }
+struct Born { position: Vector, velocity: Vector }
+fn init() -> Born { return Born(Vector(), Vector(1.0)); }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "position"}, {"role": "velocity", "compose": "add"}]}}}]}"#,
     },
@@ -75,8 +74,8 @@ fn init() -> Born { return Born(Vec(), Vec(1.0)); }
 
     let missing_member = TestRule {
         wgsl: r"
-struct Born { position: Vec }
-fn init() -> Born { return Born(Vec()); }
+struct Born { position: Vector }
+fn init() -> Born { return Born(Vector()); }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "position"}, {"role": "velocity"}]}}}]}"#,
     };
@@ -90,7 +89,7 @@ fn a_custom_attribute_is_read_and_written_by_its_id() {
         wgsl: r"
 struct InitOut { color: vec4<f32>, phase: f32 }
 fn init() -> InitOut { return InitOut(vec4<f32>(1.0), 0.0); }
-fn force(velocity: Vec, phase: f32) -> Vec { return velocity * -strength() * sin(phase); }
+fn force(velocity: Vector, phase: f32) -> Vector { return velocity * -strength() * sin(phase); }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"attribute": "phase"}]}}]}"#,
     },
@@ -108,37 +107,45 @@ fn force(velocity: Vec, phase: f32) -> Vec { return velocity * -strength() * sin
         force.own_fields().cloned().collect::<Vec<_>>(),
         vec![Field::Role(ElementRole::Velocity), custom("phase")]
     );
-    assert_eq!(rule.attributes[0].encodings.len(), 2);
 }
 
+/// A rule is reflected in the dimension asked, its code naming the families composed in it: one
+/// compiling in 3D only errs in 2D, which a holder reflects it in first.
 #[test]
-fn a_rule_supports_each_dimension_its_wgsl_compiles_in() {
+fn a_rule_reflects_in_the_dimension_asked() {
     let declaration =
         r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "velocity"}}}]}"#;
     let both = TestRule {
-        wgsl: "fn evolve() -> Vec { return Vec() + Vec(); }",
+        wgsl: "fn evolve() -> Vector { return Vector() + Vector(); }",
         declaration,
     };
-    let all: Vec<Dimension> = Dimension::iter().collect();
-    let dimensions = |rule| reflect(rule, &[]).unwrap().dimensions().collect::<Vec<_>>();
-    assert_eq!(dimensions(both), all);
+    let source = test_rule_source(both, &[]);
+    let rule = ParticleRule::new(source).unwrap();
+    assert_eq!(
+        rule.in_dimension(Dimension::Three).unwrap().dimension,
+        Dimension::Three
+    );
     let only_3d = TestRule {
-        wgsl: "fn evolve() -> Vec { return cross(Vec(), Vec()); }",
+        wgsl: "fn evolve() -> Vector { return cross(Vector(), Vector()); }",
         declaration,
     };
-    assert_eq!(dimensions(only_3d), vec![Dimension::Three]);
+    let source = test_rule_source(only_3d, &[]);
+    assert!(reflect_rule(&source, Dimension::Three).is_ok());
+    assert!(ParticleRule::new(source).is_err());
 }
 
 /// An attribute no declaration names is refused, the error naming it.
 #[test]
 fn an_undeclared_attribute_is_refused() {
     let rule = TestRule {
-        wgsl: "fn evolve() -> Vec { return Vec(); }",
+        wgsl: "fn evolve() -> Vector { return Vector(); }",
         declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"attribute": "velocty"}}}]}"#,
     };
     let mut source = test_rule_source(rule, &[]);
     source.attributes.clear();
-    let message = reflect_rule(&source).unwrap_err().to_string();
+    let message = reflect_rule(&source, Dimension::Two)
+        .unwrap_err()
+        .to_string();
     assert!(message.contains("velocty"), "{message}");
 }
 
@@ -157,7 +164,7 @@ fn evolve() -> vec2<f32> { return vec2<f32>(); }
 #[test]
 fn force_is_returned_by_a_force_only() {
     let rule = TestRule {
-        wgsl: "fn evolve() -> Vec { return Vec(); }",
+        wgsl: "fn evolve() -> Vector { return Vector(); }",
         declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "force"}}}]}"#,
     };
     assert!(reflect(rule, &[]).is_err());
@@ -176,35 +183,41 @@ fn a_rule_writing_element_id_is_refused() {
 #[test]
 fn a_rule_reads_size_but_writes_its_parts() {
     let reading = TestRule {
-        wgsl: "fn evolve(size: Vec) -> f32 { return size.x; }",
+        wgsl: "fn evolve(size: Vector) -> f32 { return size.x; }",
         declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "size"}], "returns": {"role": "opacity"}}}]}"#,
     };
     assert!(reflect(reading, &[]).is_ok());
     let writing = TestRule {
-        wgsl: "fn init() -> Vec { return Vec(0.1); }",
+        wgsl: "fn init() -> Vector { return Vector(0.1); }",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "size"}}}]}"#,
     };
     assert!(reflect(writing, &[]).is_err());
     let writing_its_parts = TestRule {
         wgsl: r"
-struct Out { base_size: Vec, scale: Vec }
-fn init() -> Out { return Out(Vec(0.1), Vec(2.0)); }
+struct Out { base_size: Vector, scale: Vector }
+fn init() -> Out { return Out(Vector(0.1), Vector(2.0)); }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "base_size"}, {"role": "scale"}]}}}]}"#,
     };
     assert!(reflect(writing_its_parts, &[]).is_ok());
 }
 
-/// Rules branch on the system's shape, whatever it is: the constant is declared to them, and a
-/// rule naming it says so, so that only the kernels composing it declare it.
+/// Rules branch on the system's shape through a parameter playing `particle_shape`, a `u32` the
+/// shipped module `coollab::particle_shape` names the values of.
 #[test]
 fn a_rule_reads_the_particles_shape() {
-    let naming = TestRule {
-        wgsl: "fn init() -> f32 { return select(1.0, 0.5, PARTICLE_SHAPE_IS_BOX); }",
-        declaration: OPACITY_INIT.declaration,
+    let reading = TestRule {
+        wgsl: "import coollab::particle_shape::BOX;\nfn init(shape: u32) -> f32 { return select(1.0, 0.5, shape == BOX); }",
+        declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"id": "shape", "role": "particle_shape"}], "returns": {"role": "opacity"}}}]}"#,
     };
-    assert!(reflect(naming, &[]).unwrap().names_shape);
-    assert!(!reflect(OPACITY_INIT, &[]).unwrap().names_shape);
+    let rule = reflect(reading, &[]).unwrap();
+    let init = rule.stage(SimulationRole::Init).unwrap();
+    assert_eq!(init.parameters, [StageParameter::ParticleShape]);
+    let not_an_index = TestRule {
+        wgsl: "fn init(shape: f32) -> f32 { return shape; }",
+        ..reading
+    };
+    assert!(reflect(not_an_index, &[]).is_err());
 }
 
 #[test]
@@ -300,47 +313,49 @@ fn a_spawner_may_end() {
     assert!(reflect(alone, &[]).is_err());
 }
 
-/// A rule reads the step's duration through `dt()`, which no input may be
-/// named like.
+/// A rule reads the step's duration through a parameter playing `frame_delta`, an `f32`.
 #[test]
-fn a_rule_reads_the_step_duration_through_dt() {
+fn a_rule_reads_the_step_duration_through_a_parameter() {
     let aging = TestRule {
-        wgsl: "fn evolve(age: f32) -> f32 { return age + dt(); }",
-        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "age"}}}]}"#,
+        wgsl: "fn evolve(age: f32, dt: f32) -> f32 { return age + dt; }",
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "age"}, {"id": "dt", "role": "frame_delta"}], "returns": {"role": "age"}}}]}"#,
     };
-    assert!(reflect(aging, &[]).is_ok());
-    let named_dt = r#"{"id": "dt", "type": {"value_type": "Number"}, "default": 0.5}"#;
-    assert!(reflect(aging, &[named_dt]).is_err());
+    let rule = reflect(aging, &[]).unwrap();
+    let evolve = rule.stage(SimulationRole::Evolve).unwrap();
+    assert!(evolve.parameters.contains(&StageParameter::FrameDelta));
+    let not_a_duration = TestRule {
+        wgsl: "fn evolve(age: f32, dt: u32) -> f32 { return age + f32(dt); }",
+        ..aging
+    };
+    assert!(reflect(not_a_duration, &[]).is_err());
 }
 
-/// The random built-ins work in both dimensions, an output drawing through a helper it passes its
-/// random state to; an output taking none draws nothing.
+/// The draws of `coollab::random` work in both dimensions, an output drawing through a helper it
+/// passes its random state to; an output taking none draws nothing.
 #[test]
 fn an_output_draws_through_the_random_state_it_takes() {
-    let rule = reflect(
-        TestRule {
-        wgsl: r"
-struct InitOut { position: Vec, velocity: Vec }
+    let drawing = TestRule {
+        wgsl: r"import coollab::random::{random, random_direction, random_in_ball, random_in_box, random_in_cone};
+import coollab::dimension::perpendicular;
+struct InitOut { position: Position, velocity: Displacement }
 fn init(rng: ptr<function, u32>) -> InitOut {
     return InitOut(random_in_ball(rng) + perpendicular(random_in_box(rng)), random_in_cone(rng, random_direction(rng), 0.5));
 }
 
-fn jitter(rng: ptr<function, u32>) -> Vec { return Vec(random(rng)); }
-fn force(rng: ptr<function, u32>) -> Vec { return jitter(rng); }
+fn jitter(rng: ptr<function, u32>) -> Vector { return Vector(random(rng)); }
+fn force(rng: ptr<function, u32>) -> Vector { return jitter(rng); }
 
-fn evolve(age: f32) -> f32 { return age + dt(); }
+fn evolve(age: f32) -> f32 { return age + 0.5; }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "rng"}], "returns": {"members": [{"role": "position"}, {"role": "velocity"}]}}}, {"role": "force", "type": {"parameters": [{"role": "rng"}]}}, {"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "age"}}}]}"#,
-    },
-        &[],
-    )
-    .unwrap();
-    assert_eq!(rule.dimensions().count(), 2);
-    let draws = |kind| rule.stage(kind).unwrap().takes_rng();
-    assert!(draws(SimulationRole::Init) && draws(SimulationRole::Force));
-    assert!(!draws(SimulationRole::Evolve));
-    let named_random = r#"{"id": "random", "type": {"value_type": "Number"}, "default": 0.5}"#;
-    assert!(reflect(OPACITY_INIT, &[named_random]).is_err());
+    };
+    let rule = ParticleRule::new(test_rule_source(drawing, &[])).unwrap();
+    for dimension in [Dimension::Two, Dimension::Three] {
+        let rule = rule.in_dimension(dimension).unwrap();
+        let draws = |kind| rule.stage(kind).unwrap().takes_rng();
+        assert!(draws(SimulationRole::Init) && draws(SimulationRole::Force));
+        assert!(!draws(SimulationRole::Evolve));
+    }
 }
 
 /// An output whose function takes a random state its declaration does not is refused, the fix
@@ -348,7 +363,8 @@ fn evolve(age: f32) -> f32 { return age + dt(); }
 #[test]
 fn an_output_drawing_without_an_rng_parameter_is_refused_with_its_fix() {
     let undeclared = TestRule {
-        wgsl: "fn init(rng: ptr<function, u32>) -> f32 { return random(rng); }",
+        wgsl: "import coollab::random::random;
+fn init(rng: ptr<function, u32>) -> f32 { return random(rng); }",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "opacity"}}}]}"#,
     };
     let error = reflect(undeclared, &[]).unwrap_err();
@@ -372,7 +388,7 @@ fn a_rule_naming_something_like_a_built_in_helper_is_refused() {
     let outputs = r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity"}}}]}"#;
     for own in [
         "fn random_mix(value: u32) -> u32 { return value; }",
-        "fn count_at_rate() -> u32 { return 1u; }",
+        "fn luminance(rgb: vec3<f32>) -> f32 { return rgb.x; }",
     ] {
         let wgsl = format!("{evolve}{own}");
         assert!(
@@ -411,13 +427,13 @@ fn a_rule_importing_a_dimension_free_module_compiles() {
         },
         &[],
     );
-    assert!(reflect_rule(&source).is_err());
+    assert!(reflect_rule(&source, Dimension::Two).is_err());
     source.modules = SharedModuleResolver::new(OneModule {
         path: "user::numbers",
         wgsl: "fn half(value: f32) -> f32 { return 0.5 * value; }",
     });
-    let rule = reflect_rule(&source).unwrap();
-    assert_eq!(rule.dimensions().count(), 2);
+    let rule = ParticleRule::new(source).unwrap();
+    assert!(rule.in_dimension(Dimension::Three).is_ok());
 }
 
 /// Resolves `path` alone, to `wgsl`.
@@ -427,7 +443,11 @@ struct OneModule {
 }
 
 impl ModuleResolver for OneModule {
-    fn resolve(&self, path: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
+    fn resolve(
+        &self,
+        path: &ModulePath,
+        _: Option<Dimension>,
+    ) -> Result<Option<ResolvedModule<'_>>> {
         Ok((path.to_string() == self.path).then(|| ResolvedModule {
             wgsl: Arc::from(self.wgsl),
             imports: Box::new(self),
@@ -442,8 +462,8 @@ fn a_stage_reads_the_inputs_it_calls_through_its_helpers() {
         TestRule {
         wgsl: r"
 fn launch() -> f32 { return speed(); }
-fn init() -> Vec { return Vec(launch()); }
-fn evolve(age: f32) -> f32 { return age + dt(); }
+fn init() -> Vector { return Vector(launch()); }
+fn evolve(age: f32) -> f32 { return age + 0.5; }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "velocity"}}}, {"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "age"}}}]}"#,
     },
@@ -465,12 +485,12 @@ fn a_toggle_is_generated_per_role_written() {
 struct InitOut { color: vec4<f32>, phase: f32 }
 fn init() -> InitOut { return InitOut(vec4<f32>(1.0), 0.0); }
 fn evolve() -> vec4<f32> { return vec4<f32>(0.5); }
-fn force() -> Vec { return Vec(); }
+fn force() -> Vector { return Vector(); }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "evolve", "type": {"returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}, {"role": "force"}]}"#,
     };
     let rule = reflect(rule, &[]).unwrap();
-    let toggles: Vec<&str> = (rule.inputs(Dimension::Two).unwrap().iter())
+    let toggles: Vec<&str> = (rule.inputs().iter())
         .filter(|input| input.contract.compile_time)
         .map(|input| input.contract.id.as_str())
         .collect();
@@ -578,7 +598,7 @@ const IMAGE: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position"
 fn a_stage_sampling_an_image_reads_it() {
     let rule = reflect(
         TestRule {
-        wgsl: "fn init(position: Vec) -> vec4<f32> { return sample_image(uv_in_image(position.xy)); }",
+        wgsl: "fn init(position: Vector) -> vec4<f32> { return sample_image(uv_in_image(position.xy)); }",
         declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "position"}], "returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
     },
         &[IMAGE],
@@ -726,7 +746,7 @@ fn evolve() -> Out { return Out(vec4<f32>(gain()), 1.0); }
     )
     .unwrap();
     assert_eq!(
-        rule.inputs(Dimension::Two).unwrap()[0].contract.used_when,
+        rule.inputs()[0].contract.used_when,
         Some(Condition::AllOf(vec![
             toggle("drive_opacity"),
             toggle("drive_color")
@@ -742,7 +762,7 @@ fn kill(age: f32) -> bool { return age > gain(); }
     };
     let rule = reflect(reaching_kill, &[gain]).unwrap();
     assert_eq!(
-        rule.inputs(Dimension::Two).unwrap()[0].contract.used_when,
+        rule.inputs()[0].contract.used_when,
         Some(toggle("drive_opacity")),
         "a slot always used keeps its hand-written condition alone"
     );
@@ -763,10 +783,7 @@ fn gain_used_when(wgsl: &str) -> Option<Condition> {
 /// The first input's derived condition.
 fn used_when(rule: TestRule, inputs: &[&str]) -> Option<Condition> {
     let rule = reflect(rule, inputs).unwrap();
-    rule.inputs(Dimension::Two).unwrap()[0]
-        .contract
-        .used_when
-        .clone()
+    rule.inputs()[0].contract.used_when.clone()
 }
 
 fn toggle(id: &str) -> Condition {
@@ -779,9 +796,9 @@ fn toggle(id: &str) -> Condition {
 fn members_compose_as_they_declare_and_never_a_force() {
     let rule = TestRule {
         wgsl: r"
-struct Out { scale: Vec, age: f32 }
-fn evolve() -> Out { return Out(Vec(0.99), 0.1); }
-fn force() -> Vec { return Vec(); }
+struct Out { scale: Vector, age: f32 }
+fn evolve() -> Out { return Out(Vector(0.99), 0.1); }
+fn force() -> Vector { return Vector(); }
 ",
         declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"members": [{"role": "scale", "compose": "multiply"}, {"role": "age", "compose": "add"}]}}}, {"role": "force"}]}"#,
     };
@@ -798,41 +815,41 @@ fn force() -> Vec { return Vec(); }
 
     let mut composed_force = test_rule_source(
         TestRule {
-            wgsl: "fn force() -> Vec { return Vec(); }",
+            wgsl: "fn force() -> Vector { return Vector(); }",
             declaration: r#"{"outputs": [{"role": "force", "type": {"returns": {"role": "force"}}}]}"#,
         },
         &[],
     );
-    assert!(reflect_rule(&composed_force).is_ok());
+    assert!(reflect_rule(&composed_force, Dimension::Two).is_ok());
     composed_force.compose("force", Compose::Multiply);
-    assert!(reflect_rule(&composed_force).is_err());
+    assert!(reflect_rule(&composed_force, Dimension::Two).is_err());
 }
 
 #[test]
 fn hard_is_a_constraint_s_option() {
     let mut wrap = test_rule_source(
         TestRule {
-            wgsl: "fn constraint(position: Vec) -> Vec { return fract(position); }",
+            wgsl: "fn constraint(position: Vector) -> Vector { return fract(position); }",
             declaration: r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
         },
         &[],
     );
     wrap.constraint_options_mut().hard = true;
-    assert!(reflect_rule(&wrap).unwrap().constraint.hard);
+    assert!(reflect_rule(&wrap, Dimension::Two).unwrap().constraint.hard);
 }
 
 #[test]
 fn a_minimum_rate_is_a_positive_frequency() {
     let mut rule = test_rule_source(
         TestRule {
-            wgsl: "fn force() -> Vec { return Vec(); }",
+            wgsl: "fn force() -> Vector { return Vector(); }",
             declaration: r#"{"outputs": [{"role": "force"}]}"#,
         },
         &[],
     );
     let mut with_rate = |rate| {
         rule.set_min_rate(SimulationRole::Force, FrequencyValue(rate));
-        reflect_rule(&rule)
+        reflect_rule(&rule, Dimension::Two)
     };
     for refused in [0.0, -60.0, f64::INFINITY, f64::NAN] {
         assert!(with_rate(refused).is_err(), "{refused}");
@@ -844,7 +861,7 @@ fn a_minimum_rate_is_a_positive_frequency() {
 }
 
 fn reflect(rule: TestRule, inputs: &[&str]) -> Result<ReflectedRule> {
-    reflect_rule(&test_rule_source(rule, inputs))
+    reflect_rule(&test_rule_source(rule, inputs), Dimension::Two)
 }
 
 fn id(id: &str) -> SlotId {
@@ -855,11 +872,11 @@ fn id(id: &str) -> SlotId {
 /// `force`.
 const NEIGHBORLY: TestRule = TestRule {
     wgsl: r"
-struct Neighborhood { offset: Vec, count: f32 }
-fn interact(position: Vec, other_position: Vec) -> Neighborhood {
+struct Neighborhood { offset: Vector, count: f32 }
+fn interact(position: Vector, other_position: Vector) -> Neighborhood {
     return Neighborhood(other_position - position, 1.0);
 }
-fn force(velocity: Vec, neighbors: Neighborhood) -> Vec {
+fn force(velocity: Vector, neighbors: Neighborhood) -> Vector {
     return neighbors.offset / max(neighbors.count, 1.0) - velocity;
 }
 ",
@@ -869,7 +886,7 @@ fn force(velocity: Vec, neighbors: Neighborhood) -> Vec {
 fn neighbor_rule(rule: TestRule) -> Result<ReflectedRule> {
     let mut source = test_rule_source(rule, &[RADIUS_INPUT]);
     source.read_neighbors_within_radius();
-    reflect_rule(&source)
+    reflect_rule(&source, Dimension::Two)
 }
 
 /// `interact` reads the particle's and the other's fields by role, its sum by name and fields
@@ -892,7 +909,7 @@ fn interact_s_sum_is_read_by_a_force() {
     let neighbors = rule.neighbors.as_ref().unwrap();
     assert_eq!(neighbors.sum_taker, SimulationRole::Force);
     assert_eq!(neighbors.sum.fields, ["offset", "count"]);
-    let radius = &rule.inputs(Dimension::Two).unwrap()[0];
+    let radius = &rule.inputs()[0];
     assert_eq!(radius.contract.used_when, None);
 }
 
@@ -905,7 +922,7 @@ fn neighbor_rules_that_disagree_with_themselves_are_refused() {
     let mut elsewhere = test_rule_source(NEIGHBORLY, &[RADIUS_INPUT]);
     elsewhere.output_mut(SimulationRole::Interact).options =
         RoleOptions::Interact(NeighborReach::Radius(id("speed")));
-    assert!(reflect_rule(&elsewhere).is_err());
+    assert!(reflect_rule(&elsewhere, Dimension::Two).is_err());
     let untaken_wgsl = NEIGHBORLY
         .wgsl
         .replace("neighbors: Neighborhood)", ")")
@@ -939,7 +956,7 @@ fn constraint(neighbors: Neighborhood) -> f32 {{ return neighbors.count; }}
     );
     let something_else = NEIGHBORLY
         .wgsl
-        .replace("neighbors: Neighborhood)", "neighbors: Vec)");
+        .replace("neighbors: Neighborhood)", "neighbors: Vector)");
     assert!(
         neighbor_rule(TestRule {
             wgsl: &something_else,
@@ -964,11 +981,11 @@ fn constraint(neighbors: Neighborhood) -> f32 {{ return neighbors.count; }}
 /// taken by `constraint`.
 const PUSHED_APART: TestRule = TestRule {
     wgsl: r"
-struct Push { push: Vec, count: f32 }
-fn interact(position: Vec, size: Vec, other_position: Vec, other_size: Vec) -> Push {
+struct Push { push: Vector, count: f32 }
+fn interact(position: Vector, size: Vector, other_position: Vector, other_size: Vector) -> Push {
     return Push(position - other_position, 1.0);
 }
-fn constraint(position: Vec, neighbors: Push) -> Vec {
+fn constraint(position: Vector, neighbors: Push) -> Vector {
     return position + neighbors.push / max(neighbors.count, 1.0);
 }
 ",
@@ -986,7 +1003,7 @@ fn a_constraint_takes_the_sum_over_the_neighbors_within_a_radius_or_touching() {
 
     let mut within_radius = test_rule_source(PUSHED_APART, &[RADIUS_INPUT]);
     within_radius.read_neighbors_within_radius();
-    let within_radius = reflect_rule(&within_radius).unwrap();
+    let within_radius = reflect_rule(&within_radius, Dimension::Two).unwrap();
     let neighbors = within_radius.neighbors.as_ref().unwrap();
     assert_eq!(neighbors.sum_taker, SimulationRole::Constraint);
     assert_eq!(neighbors.reach, NeighborReach::Radius(id("radius")));
@@ -998,11 +1015,14 @@ fn a_constraint_is_iterated_as_it_asks() {
     let mut iterated = test_rule_source(PUSHED_APART, &[]);
     iterated.constraint_options_mut().iterations = NonZeroU32::new(4);
     assert_eq!(
-        reflect_rule(&iterated).unwrap().constraint.iterations,
+        reflect_rule(&iterated, Dimension::Two)
+            .unwrap()
+            .constraint
+            .iterations,
         NonZeroU32::new(4)
     );
     iterated.constraint_options_mut().iterations = NonZeroU32::new(MAX_ITERATIONS + 1);
-    assert!(reflect_rule(&iterated).is_err());
+    assert!(reflect_rule(&iterated, Dimension::Two).is_err());
 }
 
 fn custom(id: &str) -> Field {
@@ -1034,11 +1054,11 @@ fn a_literal_write_is_known_at_compile_time() {
     let constant = TestRule {
         wgsl: r"
 struct InitOut { lifetime: f32, opacity: f32 }
-fn init() -> InitOut { return InitOut(3.4028235e38, 0.5 * dt()); }
+fn init() -> InitOut { return InitOut(3.4028235e38, 0.5 * gain()); }
 ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "lifetime"}, {"role": "opacity"}]}}}]}"#,
     };
-    let rule = reflect(constant, &[]).unwrap();
+    let rule = reflect(constant, &[GAIN]).unwrap();
     assert_eq!(
         rule.stage(SimulationRole::Init).unwrap().constant_writes,
         vec![(Field::Role(ElementRole::Lifetime), f64::from(f32::MAX))]

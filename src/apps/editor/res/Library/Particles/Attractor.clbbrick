@@ -21,7 +21,7 @@ Tip: with Drag, particles settle around the point instead of orbiting it forever
 ```
 
 ```wgsl
-fn force(position: Vec) -> Vec {
+fn force(position: Vector) -> Vector {
     let offset = center() - position;
     let distance_squared = dot(offset, offset) + softness() * softness();
     return strength() * offset / (distance_squared * sqrt(distance_squared));

@@ -1,5 +1,5 @@
 use crate::{CopySource, EntryLocation, EntrySpot, MODULES_FOLDER, SceneCopySource, entry_spots};
-use compiler::particles::ReflectedRule;
+use compiler::particles::ParticleRule;
 use compiler::{ModulePath, SharedModuleResolver};
 use coollab_formats::{BrickText, BuiltInScene, EntryToPlace, ModuleText};
 use isf::IsfSource;
@@ -24,7 +24,7 @@ pub struct LibraryEntry {
     source: CopySource<FileOnDisk>,
     /// A rule's reflection, made once as it is read, beside its interface: what the nodes menu
     /// tells of placing it in a particle scene.
-    rule: Option<Arc<ReflectedRule>>,
+    rule: Option<Arc<ParticleRule>>,
     /// `source`'s, hashed once as it is read, off the thread that owns the
     /// library. The metadata is not in it: editing a sidecar makes no new
     /// version.
@@ -100,6 +100,7 @@ impl LibraryEntry {
     pub fn of_module(location: &EntryLocation, text: &str) -> Result<Self> {
         let source = CopySource::Module(ModuleText {
             text: Arc::from(text),
+            dimension: location.module_variant(),
         });
         let (entry, _) = Self::from_source(location, source, &SharedModuleResolver::none())?;
         Ok(entry)
@@ -140,7 +141,11 @@ impl LibraryEntry {
         let rule = rule.map(Arc::new);
         let declared = parsed.declaration().map_err(invalid)?;
         let id = Self::derive_id(location, declared.id.as_ref()).map_err(invalid)?;
-        let spots = entry_spots(rule.as_deref(), &interface, &declared.metadata);
+        let spots = entry_spots(
+            rule.as_deref().map(|rule| &**rule.in_two_dimensions()),
+            &interface,
+            &declared.metadata,
+        );
         let source_hash = source.version_hash();
         let entry = Self {
             id,
@@ -178,8 +183,13 @@ impl LibraryEntry {
                 );
             }
             let path = location.module_path()?;
+            // The two files of a module written per dimension are entries apart.
+            let variant = (location.module_variant())
+                .and_then(|_| location.file_stem())
+                .map(EntryId::new);
             let ids = (path.segments().iter().skip(1))
                 .map(EntryId::new)
+                .chain(variant)
                 .collect::<Result<Vec<_>>>()?;
             return (LibraryEntryId::of_module(package, ids))
                 .with_internal_context(|| format!("the module '{location}' has an empty path"));
@@ -215,7 +225,7 @@ impl LibraryEntry {
     }
 
     /// The rule it is, reflected; `None` for a scene playing no simulation role.
-    pub fn rule(&self) -> Option<&Arc<ReflectedRule>> {
+    pub fn rule(&self) -> Option<&Arc<ParticleRule>> {
         self.rule.as_ref()
     }
 
@@ -271,18 +281,22 @@ impl LibraryEntry {
     pub(crate) fn set_sidecar(&mut self, sidecar: Option<EntryDeclaration>) -> Result<()> {
         let declaration = self.declared.merged_with(sidecar.as_ref());
         self.id = Self::derive_id(&self.location, declaration.id.as_ref())?;
-        self.spots = entry_spots(self.rule.as_deref(), &self.interface, &declaration.metadata);
+        self.spots = entry_spots(
+            self.rule.as_deref().map(|rule| &**rule.in_two_dimensions()),
+            &self.interface,
+            &declaration.metadata,
+        );
         self.declaration = declaration;
         self.sidecar = sidecar;
         Ok(())
     }
 
     /// For a module entry: its path as a module, and its text.
-    pub fn module(&self) -> Option<(&ModulePath, &Arc<str>)> {
+    pub fn module(&self) -> Option<(&ModulePath, &ModuleText)> {
         let (CopySource::Module(module), Some(path)) = (&self.source, &self.module_path) else {
             return None;
         };
-        Some((path, &module.text))
+        Some((path, module))
     }
 }
 

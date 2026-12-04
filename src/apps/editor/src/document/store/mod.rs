@@ -641,7 +641,10 @@ mod tests {
             name: "base".to_owned(),
             origin: None,
             metadata: EntryMetadata::default(),
-            source: CopySource::Module(coollab_formats::ModuleText { text: text.into() }),
+            source: CopySource::Module(coollab_formats::ModuleText {
+                text: text.into(),
+                dimension: None,
+            }),
             dependencies: Dependencies::default(),
         };
         let id = SceneId::from_raw(1);

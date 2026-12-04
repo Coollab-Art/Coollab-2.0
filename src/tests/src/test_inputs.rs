@@ -262,6 +262,7 @@ fn apply_json_to_value(
         | Value::Length(_)
         | Value::SignedDistance(_)
         | Value::Rotation2D(_)
+        | Value::Rotation3D(_)
         | Value::Frequency(_)
         | Value::Depth(_)
         | Value::RelativeDepth(_)

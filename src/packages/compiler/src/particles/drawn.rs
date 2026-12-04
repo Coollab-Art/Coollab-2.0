@@ -3,7 +3,6 @@
 //! as a sprite and as a glow), and a renderer stays a scene drawing a Table, knowing no index list
 //! (`285-Particle Filters and Several Renderers.md`).
 
-use super::aliases_wgsl;
 use super::bindings::{Access, Bindings, declare_and_connect_array, declare_elements};
 use super::filter::{CONDITION, source_test};
 use super::shape::{shape_member, shape_member_contract, shape_member_of};
@@ -231,11 +230,10 @@ fn drawn_kernel(
         bindings.array(Access::Read, &particles_binding(&id), wgsl_type);
         bindings.array(Access::ReadWrite, &drawn_binding(&id), wgsl_type);
     }
-    let prelude = format!("{}{}", aliases_wgsl(dimension), bindings.wgsl());
-    let mut composer = WgslComposer::new(&prelude)?;
+    let mut composer = WgslComposer::new(bindings.wgsl())?;
     let copied_columns = plan.copied_columns();
     let condition = match filter.condition_wgsl(&copied_columns, dimension)? {
-        Some(condition) => Some(composer.add_part(&condition, &[], &NoModules)?),
+        Some(condition) => Some(composer.add_part(&condition, &[], &NoModules, Some(dimension))?),
         None => None,
     };
     composer.finish(|written| {

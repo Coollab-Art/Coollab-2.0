@@ -6,10 +6,10 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
-use compiler::SharedModuleResolver;
 use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, ParticleFilter};
 use coollab_formats::ParticleSceneSettings;
+use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene,
@@ -107,10 +107,8 @@ fn root() -> Result<UiGraph> {
 /// the particle scene using them.
 fn scenes(particles: UiGraph) -> Result<Scenes> {
     let spray = BrickText::read(&beside_the_test("spray.clbbrick"))?;
-    let rules = ParticleRules::from([(
-        SPRAY,
-        Ok(Arc::new(spray.reflect_rule(&SharedModuleResolver::none())?)),
-    )]);
+    let rules =
+        ParticleRules::from([(SPRAY, Ok(Arc::new(spray.reflect_rule(&shipped_modules())?)))]);
     let mut scenes = Scenes::new();
     let sprites = SceneCopySource::BuiltIn(BuiltInSource {
         id: "particles.sprites".to_owned(),
@@ -120,7 +118,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         SPRITES,
         "Sprites",
         hashes,
-        sprites.with_modules(SharedModuleResolver::none()),
+        sprites.with_modules(shipped_modules()),
     ));
     let particles = ParticleScene::new(
         particles,

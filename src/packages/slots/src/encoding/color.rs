@@ -460,6 +460,7 @@ impl Encoding {
             | Encoding::Direction2D(_)
             | Encoding::Direction3D { .. }
             | Encoding::Rotation2D { .. }
+            | Encoding::Rotation3D(_)
             | Encoding::Frequency(_)
             | Encoding::Size2D { .. }
             | Encoding::ImageSize(_)

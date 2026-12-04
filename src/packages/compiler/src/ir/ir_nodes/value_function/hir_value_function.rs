@@ -7,8 +7,8 @@ use crate::wgsl_composer::{
     WgslComposer,
 };
 use slots::{
-    Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter, Parameters, SlotId,
-    ValueType, application_of_types, placed_output,
+    Application, AppliedInput, Dimension, Encoding, Form, InputKind, LeafType, Parameter,
+    Parameters, SlotId, ValueType, application_of_types, placed_output,
 };
 use std::sync::Arc;
 use utils::{
@@ -40,6 +40,10 @@ pub struct HirValueFunction {
     computed_type: ValueFunctionType,
     /// What its code's imports resolve through: its holder's modules.
     modules: SharedModuleResolver,
+    /// The dimension its code is composed in, which names the ValueType families
+    /// (`compiler::family_aliases_wgsl`) and resolves its imports: its Brick's placement's. `None`
+    /// for code of no dimension.
+    dimension: Option<Dimension>,
     #[hir_node(pin_in = "pin")]
     pub(crate) inputs: Vec<ValueFunctionInput>,
     /// The role inputs its code reads from its own arguments, in order: those of a ValueFunction
@@ -171,6 +175,7 @@ impl HirValueFunction {
         declared_type: ValueFunctionType,
         inputs: Vec<(SlotId, ValueFunctionType, InputKind)>,
         modules: SharedModuleResolver,
+        dimension: Option<Dimension>,
     ) -> Result<Self> {
         if let Some(id) = first_duplicate(inputs.iter().map(|(id, _, _)| id)) {
             return Err(internal_error!(
@@ -193,6 +198,7 @@ impl HirValueFunction {
             computed_type: declared_type.clone(),
             declared_type,
             modules,
+            dimension,
             inputs,
             role_arguments: Vec::new(),
         })
@@ -306,13 +312,13 @@ impl HirValueFunction {
                 let zero = format!("{}()", wgsl_type_of(&reads.encoding)?);
                 let stub = reads.wgsl_function_returning("stub", &zero)?;
                 let stub = composer
-                    .add_part(&stub, &[], &NoModules)?
+                    .add_part(&stub, &[], &NoModules, None)?
                     .function("stub")?;
                 Ok((id, stub))
             })
             .collect::<Result<Vec<_>>>()?;
         let part = composer
-            .add_part(&self.wgsl, &stubs, &self.modules)
+            .add_part(&self.wgsl, &stubs, &self.modules, self.dimension)
             .context("checking the ValueFunction")?;
         self.verify_signature(&composer, &part)?;
         Ok(())
@@ -362,6 +368,11 @@ impl HirValueFunction {
     /// What its code's imports resolve through.
     pub fn modules(&self) -> &SharedModuleResolver {
         &self.modules
+    }
+
+    /// The dimension its code is composed in; `None` for code of no dimension.
+    pub fn dimension(&self) -> Option<Dimension> {
+        self.dimension
     }
 
     /// Its input read by the domain rule, if any.

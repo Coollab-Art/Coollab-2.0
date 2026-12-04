@@ -9,7 +9,6 @@
 //! whose grid sorts by `element_id` too.
 
 use crate::Result;
-use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -17,6 +16,7 @@ use compiler::particles::{
     ParticleSources, ParticleTableSpawner, reflect_rule,
 };
 use coollab_formats::read_rule_source;
+use coollab_formats::shipped_modules;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
@@ -54,10 +54,10 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedHirNode>> {
     };
     let counter = ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-        rule: Arc::new(reflect_rule(&read_rule_source(
-            COUNTER,
-            &SharedModuleResolver::none(),
-        )?)?),
+        rule: Arc::new(reflect_rule(
+            &read_rule_source(COUNTER, &shipped_modules())?,
+            Dimension::Two,
+        )?),
         undriven: HashSet::new(),
         filter: Default::default(),
     };
@@ -132,11 +132,11 @@ Writes 1 into `opacity` where a particle has as many neighbours within Reach as 
 
 ```wgsl
 struct Found { count: f32 }
-fn interact(position: Vec, other_position: Vec) -> Found { return Found(1.0); }
+fn interact(position: Vector, other_position: Vector) -> Found { return Found(1.0); }
 
-struct Pushed { force: Vec, opacity: f32 }
+struct Pushed { force: Vector, opacity: f32 }
 fn force(rotation: f32, neighbors: Found) -> Pushed {
-    return Pushed(Vec(), select(0.0, 1.0, neighbors.count == rotation));
+    return Pushed(Vector(), select(0.0, 1.0, neighbors.count == rotation));
 }
 ```
 "#;

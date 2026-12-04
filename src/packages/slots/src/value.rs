@@ -37,6 +37,7 @@ use crate::val_radiance::*;
 use crate::val_relative_depth::*;
 use crate::val_rich_text::*;
 use crate::val_rotation2d::*;
+use crate::val_rotation3d::*;
 use crate::val_signed_distance::*;
 use crate::val_signed_normalized::*;
 use crate::val_size2d::*;
@@ -91,6 +92,7 @@ macro_rules! for_each_value_variant {
             Radiance => RadianceValue;
             RelativeDepth => RelativeDepthValue;
             Rotation2D => Rotation2DValue;
+            Rotation3D => Rotation3DValue;
             SignedNormalized => SignedNormalizedValue;
             Size2D => Size2DValue;
             TimePoint => TimePointValue;
@@ -204,7 +206,9 @@ impl Value {
             Value::Vector3(Vector3Value(vector))
             | Value::Position3D(Position3DValue(vector))
             | Value::Direction3D(Direction3DValue(vector)) => vector.as_ref(),
-            Value::Vector4(Vector4Value(vector)) => vector.as_ref(),
+            Value::Vector4(Vector4Value(vector)) | Value::Rotation3D(Rotation3DValue(vector)) => {
+                vector.as_ref()
+            }
             Value::Integer(_)
             | Value::Enum(_)
             | Value::Bool(_)
@@ -248,7 +252,9 @@ impl Value {
             Value::Vector3(Vector3Value(vector))
             | Value::Position3D(Position3DValue(vector))
             | Value::Direction3D(Direction3DValue(vector)) => vector.as_mut(),
-            Value::Vector4(Vector4Value(vector)) => vector.as_mut(),
+            Value::Vector4(Vector4Value(vector)) | Value::Rotation3D(Rotation3DValue(vector)) => {
+                vector.as_mut()
+            }
             Value::Integer(_)
             | Value::Enum(_)
             | Value::Bool(_)
@@ -388,6 +394,7 @@ impl Value {
             ValueType::Position3D => Value::Position3D(Position3DValue(glam::DVec3::ZERO)),
             ValueType::RelativeDepth => Value::RelativeDepth(RelativeDepthValue(0.0)),
             ValueType::Rotation2D => Value::Rotation2D(Rotation2DValue(0.0)),
+            ValueType::Rotation3D => Value::Rotation3D(Rotation3DValue::IDENTITY),
             ValueType::Radiance => Value::Radiance(RadianceValue::BLACK),
             ValueType::SignedNormalized => Value::SignedNormalized(SignedNormalizedValue(0.0)),
             ValueType::Size2D => Value::Size2D(Size2DValue(glam::DVec2::ZERO)),
@@ -465,6 +472,9 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         | ValueRef::Direction3D(Direction3DValue(vector)) => {
             hasher.write(bytemuck::bytes_of(vector))
         }
+        ValueRef::Rotation3D(Rotation3DValue(quaternion)) => {
+            hasher.write(bytemuck::bytes_of(quaternion))
+        }
         ValueRef::TimePoint(TimePointValue(nanoseconds))
         | ValueRef::Duration(DurationValue(nanoseconds)) => {
             hasher.write(bytemuck::bytes_of(nanoseconds))
@@ -524,6 +534,7 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         | ValueRef::Size2D(_)
         | ValueRef::Position3D(_)
         | ValueRef::Direction3D(_)
+        | ValueRef::Rotation3D(_)
         | ValueRef::ImageSize(_) => Err(not_a_number(
             "holds several numbers - pick a single component out of it first",
         )),

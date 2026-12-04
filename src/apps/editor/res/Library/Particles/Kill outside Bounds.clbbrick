@@ -19,7 +19,7 @@ Tip: make it a little bigger than the image, so a particle dies only once out of
 ```
 
 ```wgsl
-fn kill(position: Vec) -> bool {
+fn kill(position: Vector) -> bool {
     return any(abs(position - center()) > 0.5 * size());
 }
 ```

@@ -251,11 +251,11 @@ pub(super) struct DeclaredOutput {
 }
 
 impl DeclaredOutput {
-    /// What its function computes, in 2D until the dimension is generic: the 32-bit encoding its
-    /// code returns it in, as declared (`DeclaredEncoding::shader_encoding`).
-    pub(super) fn computed_type(&self) -> Result<ValueFunctionType> {
-        let encoding = (self.declared_type).encoding(self.encoding, Dimension::Two)?;
-        let leaf = (self.declared_type).leaf_type(&encoding, Dimension::Two)?;
+    /// What its function computes in `dimension`: the 32-bit encoding its code returns it in, as
+    /// declared (`DeclaredEncoding::shader_encoding`).
+    pub(super) fn computed_type(&self, dimension: Dimension) -> Result<ValueFunctionType> {
+        let encoding = (self.declared_type).encoding(self.encoding, dimension)?;
+        let leaf = (self.declared_type).leaf_type(&encoding, dimension)?;
         Ok(ValueFunctionType {
             encoding: encoding.shader_encoding(&leaf)?,
             form: leaf.form().clone(),

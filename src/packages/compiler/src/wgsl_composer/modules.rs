@@ -4,9 +4,10 @@
 use super::copy::{Item, copy_items};
 use super::imports::{Import, ModulePath, read_imports};
 use super::stubs::stubs_of;
-use super::{WgslComposer, verify_declares_no_interface};
+use super::{WgslComposer, family_aliases_wgsl, verify_declares_no_interface};
 use crate::parse_wgsl::parse_validated_wgsl;
 use naga::front::wgsl::parse_str;
+use slots::Dimension;
 use std::collections::HashMap;
 use std::sync::Arc;
 use utils::{Error, Result, ResultExt, user_error};
@@ -14,8 +15,14 @@ use utils::{Error, Result, ResultExt, user_error};
 /// Says what module a path names, as whoever holds a part or a module sees it: a library its
 /// packages, a project its copies.
 pub trait ModuleResolver {
-    /// `None` when `path` names no module.
-    fn resolve(&self, path: &ModulePath) -> Result<Option<ResolvedModule<'_>>>;
+    /// The module `path` names, for code of `dimension` (`None` for code of no dimension): a
+    /// module may differ from one dimension to the other (`coollab::dimension`), a user error
+    /// imported by code of none. `None` when `path` names no module.
+    fn resolve(
+        &self,
+        path: &ModulePath,
+        dimension: Option<Dimension>,
+    ) -> Result<Option<ResolvedModule<'_>>>;
 }
 
 pub struct ResolvedModule<'a> {
@@ -27,14 +34,22 @@ pub struct ResolvedModule<'a> {
 }
 
 impl<T: ModuleResolver + ?Sized> ModuleResolver for &T {
-    fn resolve(&self, path: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
-        (**self).resolve(path)
+    fn resolve(
+        &self,
+        path: &ModulePath,
+        dimension: Option<Dimension>,
+    ) -> Result<Option<ResolvedModule<'_>>> {
+        (**self).resolve(path, dimension)
     }
 }
 
 impl<T: ModuleResolver + ?Sized> ModuleResolver for Arc<T> {
-    fn resolve(&self, path: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
-        (**self).resolve(path)
+    fn resolve(
+        &self,
+        path: &ModulePath,
+        dimension: Option<Dimension>,
+    ) -> Result<Option<ResolvedModule<'_>>> {
+        (**self).resolve(path, dimension)
     }
 }
 
@@ -42,7 +57,7 @@ impl<T: ModuleResolver + ?Sized> ModuleResolver for Arc<T> {
 pub struct NoModules;
 
 impl ModuleResolver for NoModules {
-    fn resolve(&self, _: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
+    fn resolve(&self, _: &ModulePath, _: Option<Dimension>) -> Result<Option<ResolvedModule<'_>>> {
         Ok(None)
     }
 }
@@ -65,8 +80,12 @@ impl SharedModuleResolver {
 }
 
 impl ModuleResolver for SharedModuleResolver {
-    fn resolve(&self, path: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
-        self.0.resolve(path)
+    fn resolve(
+        &self,
+        path: &ModulePath,
+        dimension: Option<Dimension>,
+    ) -> Result<Option<ResolvedModule<'_>>> {
+        self.0.resolve(path, dimension)
     }
 }
 
@@ -84,14 +103,16 @@ pub(super) struct Modules {
     added: HashMap<ModuleIdentity, usize>,
 }
 
-/// A module is the same when its path, its WGSL and what its imports resolve to are: two versions
-/// of one module are two identities, two copies of one version (`user::a` imported by two parts)
-/// one. What its imports resolve to tells apart two copies of one text importing two versions of
-/// another module, as a project may hold (`310-Module Imports.md`).
+/// A module is the same when its path, its WGSL, its dimension and what its imports resolve to
+/// are: two versions of one module are two identities, two copies of one version (`user::a`
+/// imported by two parts) one, and one imported by code of two dimensions two, each naming the
+/// families as its dimension does. What its imports resolve to tells apart two copies of one text
+/// importing two versions of another module, as a project may hold (`310-Module Imports.md`).
 #[derive(PartialEq, Eq, Hash)]
 struct ModuleIdentity {
     path: ModulePath,
     wgsl: Arc<str>,
+    dimension: Option<Dimension>,
     imported: Vec<(String, Item)>,
 }
 
@@ -103,13 +124,14 @@ struct AddedModule {
 }
 
 impl WgslComposer {
-    /// The item each of `imports` names, under the name it is imported as, each module added once.
-    /// `importers` holds the modules whose imports are being resolved, the last one importing
-    /// these.
+    /// The item each of `imports` names, under the name it is imported as, each module added once
+    /// per `dimension`, the importing code's. `importers` holds the modules whose imports are
+    /// being resolved, the last one importing these.
     pub(super) fn resolve_imports(
         &mut self,
         imports: &[Import],
         resolver: &dyn ModuleResolver,
+        dimension: Option<Dimension>,
         importers: &mut Vec<(ModulePath, Arc<str>)>,
     ) -> Result<Vec<(String, Item)>> {
         let mut paths: Vec<&ModulePath> = Vec::new();
@@ -123,20 +145,22 @@ impl WgslComposer {
             let imported: Vec<&Import> = (imports.iter())
                 .filter(|import| import.module == *path)
                 .collect();
-            let Some(module) = resolver.resolve(path)? else {
+            let line = imported.first().map_or(0, |import| import.line);
+            let module = (resolver.resolve(path, dimension))
+                .with_context(|| format!("line {line}: importing `{path}`"))?;
+            let Some(module) = module else {
                 for import in &imported {
-                    verify_imports_no_module(import, resolver)?;
+                    verify_imports_no_module(import, resolver, dimension)?;
                 }
-                let line = imported.first().map_or(0, |import| import.line);
                 return Err(user_error!("line {line}: no module `{path}`").fix(
                     "name a module by its package, then its folders and its file: `package::folder::file`",
                 ));
             };
-            let index = self.add_module(path, &module, importers)?;
+            let index = self.add_module(path, &module, dimension, importers)?;
             for import in imported {
                 let module = &self.modules.added_modules[index];
                 let Some(item) = module.items.get(&import.item).copied() else {
-                    verify_imports_no_module(import, resolver)?;
+                    verify_imports_no_module(import, resolver, dimension)?;
                     return Err(module.no_item_error(import));
                 };
                 if bound.iter().any(|(name, _)| *name == import.name) {
@@ -160,6 +184,7 @@ impl WgslComposer {
         &mut self,
         path: &ModulePath,
         module: &ResolvedModule,
+        dimension: Option<Dimension>,
         importers: &mut Vec<(ModulePath, Arc<str>)>,
     ) -> Result<usize> {
         let importing = (path.clone(), module.wgsl.clone());
@@ -176,12 +201,13 @@ impl WgslComposer {
             .with_context(|| format!("reading the imports of `{path}`"))?;
         importers.push(importing);
         let imported = self
-            .resolve_imports(&imports, &*module.imports, importers)
+            .resolve_imports(&imports, &*module.imports, dimension, importers)
             .with_context(|| format!("importing into `{path}`"));
         importers.pop();
         let identity = ModuleIdentity {
             path: path.clone(),
             wgsl: module.wgsl.clone(),
+            dimension,
             imported: imported?,
         };
         if let Some(&index) = self.modules.added.get(&identity) {
@@ -189,7 +215,9 @@ impl WgslComposer {
         }
         let (stubs, bound_by_stubs) = stubs_of(&self.composed, &identity.imported, HashMap::new())?;
         let what = format!("the module `{path}`");
-        let parsed_source = format!("{body}\n{stubs}");
+        // After its body, so it keeps its own line numbers.
+        let aliases = dimension.map(family_aliases_wgsl).unwrap_or_default();
+        let parsed_source = format!("{body}\n{aliases}{stubs}");
         let (parsed, _) = parse_validated_wgsl(&parsed_source, &what)?;
         verify_declares_no_interface(&parsed, &what, &HashMap::new())?;
         let bound: HashMap<String, Item> = (identity.imported.iter().cloned())
@@ -237,9 +265,13 @@ impl AddedModule {
 
 /// Errs when `import`, which names no item, names a module: a path naga cannot parse would call
 /// its items.
-fn verify_imports_no_module(import: &Import, resolver: &dyn ModuleResolver) -> Result<()> {
+fn verify_imports_no_module(
+    import: &Import,
+    resolver: &dyn ModuleResolver,
+    dimension: Option<Dimension>,
+) -> Result<()> {
     let as_module = import.module.joined(&import.item);
-    if resolver.resolve(&as_module)?.is_some() {
+    if resolver.resolve(&as_module, dimension)?.is_some() {
         return Err(module_only_import(&as_module, import.line));
     }
     Ok(())

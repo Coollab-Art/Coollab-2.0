@@ -22,7 +22,7 @@ use crate::ui_graph::{
 };
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use compiler::particles::{Dimension, ParticleShape, ReflectedRule};
+use compiler::particles::{Dimension, ParticleRule, ParticleShape};
 use runtime::NodeId;
 use scene_format::{Loaded, SceneFormat, SceneId, Scenes};
 use serde::{Deserialize, Serialize};
@@ -36,7 +36,7 @@ use utils::{Error, Result};
 /// The particle rules a project holds, reflected - or why one does not
 /// load - by the id of their entry: what the Rule UiNodes of its particle
 /// scenes place.
-pub type ParticleRules = BTreeMap<RuleId, Result<Arc<ReflectedRule>>>;
+pub type ParticleRules = BTreeMap<RuleId, Result<Arc<ParticleRule>>>;
 
 /// The particle scenes a particle scene's UiNodes place, each a pack inlined into its system, by
 /// the id of their scene. A scene placed there that does not load is none of them, and its

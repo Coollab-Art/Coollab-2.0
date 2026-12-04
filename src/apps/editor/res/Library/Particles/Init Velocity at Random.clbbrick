@@ -17,7 +17,9 @@ Tip: with Init Position at Point, an explosion.
 ```
 
 ```wgsl
-fn init(rng: ptr<function, u32>) -> Vec {
+import coollab::random::{random, random_direction};
+
+fn init(rng: ptr<function, u32>) -> Vector {
     let launch = speed() * (1.0 - speed_variation() * random(rng));
     return launch * random_direction(rng);
 }

@@ -19,7 +19,9 @@ Tip: on its edge with Init Velocity at Random, a ring bursting outward or caving
 ```
 
 ```wgsl
-fn init(rng: ptr<function, u32>) -> Vec {
+import coollab::random::{random_direction, random_in_ball};
+
+fn init(rng: ptr<function, u32>) -> Vector {
     var offset = random_in_ball(rng);
     if on_edge() {
         offset = random_direction(rng);

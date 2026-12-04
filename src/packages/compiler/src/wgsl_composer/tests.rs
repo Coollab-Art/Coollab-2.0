@@ -74,7 +74,7 @@ fn a_part_redefining_a_prelude_name_is_refused() {
     assert!(
         WgslComposer::new(PRELUDE)
             .unwrap()
-            .add_part(part, &[], &NoModules)
+            .add_part(part, &[], &NoModules, None)
             .is_err()
     );
 }
@@ -89,7 +89,7 @@ fn a_part_declaring_shader_interface_is_refused() {
         assert!(
             WgslComposer::new(PRELUDE)
                 .unwrap()
-                .add_part(part, &[], &NoModules)
+                .add_part(part, &[], &NoModules, None)
                 .is_err(),
             "{part}"
         );
@@ -106,7 +106,7 @@ fn a_parse_error_names_the_line_in_the_part() {
     let part = "fn force() -> f32 {\n    return 1.;\n}\nfn broken( {}\n";
     let message = WgslComposer::new(PRELUDE)
         .unwrap()
-        .add_part(part, &[], &NoModules)
+        .add_part(part, &[], &NoModules, None)
         .err()
         .unwrap()
         .to_string();
@@ -123,7 +123,7 @@ fn swirl(p: vec2f) -> vec2f { return vec2f(noise2(p), noise2(p.yx)); }
 fn force_(p: In) -> Out { return Out(swirl(p.position)); }
 ";
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
-    let names = composer.add_part(part, &[], &NoModules).unwrap();
+    let names = composer.add_part(part, &[], &NoModules, None).unwrap();
     let wgsl = composer.finish(|written| {
         Ok(format!(
             "@compute @workgroup_size(1)\nfn main() {{ {speeds}[0] = {force}({input}(vec2f({noise}(vec2f(0.))))).{velocity}.y; }}",
@@ -145,7 +145,7 @@ struct Out { velocity: vec2f }
 fn force(heights: In) -> Out { var speeds = heights.position; return Out(speeds); }
 ";
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
-    let names = composer.add_part(part, &[], &NoModules).unwrap();
+    let names = composer.add_part(part, &[], &NoModules, None).unwrap();
     let composed = composer
         .finish(|written| entry_calling(written, &[names]))
         .unwrap();
@@ -183,7 +183,7 @@ struct Parameters { scale2: f32 }
 fn a_part_function_nothing_calls_is_compacted_away() {
     let part = format!("{GRAVITY}\nfn init(p: In) -> Out {{ return Out(vec2f(1.)); }}");
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
-    let names = composer.add_part(&part, &[], &NoModules).unwrap();
+    let names = composer.add_part(&part, &[], &NoModules, None).unwrap();
     let mut init = String::new();
     let wgsl = composer
         .finish(|written| {
@@ -198,7 +198,7 @@ fn a_part_function_nothing_calls_is_compacted_away() {
 #[test]
 fn an_item_the_part_does_not_declare_has_no_name() {
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
-    let names = composer.add_part(GRAVITY, &[], &NoModules).unwrap();
+    let names = composer.add_part(GRAVITY, &[], &NoModules, None).unwrap();
     let result = composer.finish(|written| {
         assert!(written.part_item(&names, "missing").is_err());
         assert!(written.part_item(&names, "scaled").is_err());
@@ -244,12 +244,13 @@ fn force(p: In) -> Out { return Out(vec2f(abs(shape(p.position)), 0.)); }
 #[test]
 fn a_part_calls_the_function_bound_to_a_name() {
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
-    let disk = composer.add_part(DISK, &[], &NoModules).unwrap();
+    let disk = composer.add_part(DISK, &[], &NoModules, None).unwrap();
     let outline = composer
         .add_part(
             OUTLINE,
             &[("shape", disk.function("distance").unwrap())],
             &NoModules,
+            None,
         )
         .unwrap();
     let mut distance = String::new();
@@ -267,14 +268,15 @@ fn a_part_calls_the_function_bound_to_a_name() {
 #[test]
 fn a_part_with_the_same_bindings_is_shared_and_with_others_copied() {
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
-    let disk = composer.add_part(DISK, &[], &NoModules).unwrap();
-    let square = composer.add_part(SQUARE, &[], &NoModules).unwrap();
+    let disk = composer.add_part(DISK, &[], &NoModules, None).unwrap();
+    let square = composer.add_part(SQUARE, &[], &NoModules, None).unwrap();
     let mut outline = |shape: &PartNames| {
         composer
             .add_part(
                 OUTLINE,
                 &[("shape", shape.function("distance").unwrap())],
                 &NoModules,
+                None,
             )
             .unwrap()
     };
@@ -291,14 +293,15 @@ fn a_part_with_the_same_bindings_is_shared_and_with_others_copied() {
 #[test]
 fn a_call_of_the_wrong_type_is_refused() {
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
-    let disk = composer.add_part(DISK, &[], &NoModules).unwrap();
+    let disk = composer.add_part(DISK, &[], &NoModules, None).unwrap();
     let part = "fn force() -> f32 { return shape(1.); }";
     assert!(
         composer
             .add_part(
                 part,
                 &[("shape", disk.function("distance").unwrap())],
-                &NoModules
+                &NoModules,
+                None
             )
             .is_err()
     );
@@ -309,14 +312,19 @@ fn a_call_of_the_wrong_type_is_refused() {
 fn a_part_calls_a_function_returning_another_part_s_struct() {
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
     let hit = "struct Hit { distance: f32 }\nfn hit(p: vec2f) -> Hit { return Hit(length(p)); }";
-    let hit = composer.add_part(hit, &[], &NoModules).unwrap();
+    let hit = composer.add_part(hit, &[], &NoModules, None).unwrap();
     let part = r"
 struct In { position: vec2f }
 struct Out { velocity: vec2f }
 fn force(p: In) -> Out { return Out(vec2f(shape(p.position).distance, 0.)); }
 ";
     let outline = composer
-        .add_part(part, &[("shape", hit.function("hit").unwrap())], &NoModules)
+        .add_part(
+            part,
+            &[("shape", hit.function("hit").unwrap())],
+            &NoModules,
+            None,
+        )
         .unwrap();
     let composed = composer.finish(|written| entry_calling(written, &[outline]));
     assert!(composed.is_ok(), "{:?}", composed.err());
@@ -337,7 +345,7 @@ fn compose_importing(parts: &[(&str, &dyn ModuleResolver)]) -> Result<String> {
     let mut composer = WgslComposer::new(PRELUDE)?;
     let names = parts
         .iter()
-        .map(|(part, modules)| composer.add_part(part, &[], *modules))
+        .map(|(part, modules)| composer.add_part(part, &[], *modules, None))
         .collect::<Result<Vec<_>>>()?;
     let wgsl = composer
         .finish(|written| entry_calling(written, &names))?
@@ -356,7 +364,11 @@ impl TestModules {
 }
 
 impl ModuleResolver for TestModules {
-    fn resolve(&self, path: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
+    fn resolve(
+        &self,
+        path: &ModulePath,
+        _: Option<Dimension>,
+    ) -> Result<Option<ResolvedModule<'_>>> {
         Ok(self
             .0
             .get(path.to_string().as_str())
@@ -465,7 +477,7 @@ fn a_part_keeps_its_line_numbers_below_its_imports() {
         "import user::shapes::{\n    circle,\n};\n\nfn force() -> f32 { return circle(1.); }\n";
     let message = WgslComposer::new(PRELUDE)
         .unwrap()
-        .add_part(part, &[], &modules)
+        .add_part(part, &[], &modules, None)
         .unwrap_err()
         .to_string();
     assert!(message.contains("wgsl:5:"), "{message}");
@@ -531,7 +543,7 @@ fn an_untyped_constant_is_refused_with_a_fix() {
     let part = "import user::numbers::TAU;\nfn f() -> f32 { return TAU; }";
     let error = WgslComposer::new(PRELUDE)
         .unwrap()
-        .add_part(part, &[], &modules)
+        .add_part(part, &[], &modules, None)
         .unwrap_err();
     assert!(
         error.fixes().iter().any(|fix| fix.contains("type")),
@@ -546,14 +558,14 @@ fn an_import_the_shader_already_declares_is_refused() {
         "fn scaled() -> f32 { return 1.; }\nfn shape() -> f32 { return 1.; }",
     )]);
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
-    let disk = composer.add_part(DISK, &[], &NoModules).unwrap();
+    let disk = composer.add_part(DISK, &[], &NoModules, None).unwrap();
     let bound = [("shape", disk.function("distance").unwrap())];
     for part in [
         "import user::m::scaled;\nfn f() -> f32 { return scaled(); }",
         "import user::m::shape;\nfn f() -> f32 { return shape(vec2f(1.)); }",
         "import user::m::{scaled as a, shape as a};\nfn f() -> f32 { return a(); }",
     ] {
-        let error = composer.add_part(part, &bound, &modules).unwrap_err();
+        let error = composer.add_part(part, &bound, &modules, None).unwrap_err();
         assert!(error.to_string().contains("line "), "{error}");
         assert!(!error.fixes().is_empty(), "{part}");
     }
@@ -569,7 +581,7 @@ fn an_import_resolving_to_nothing_is_refused_on_its_line() {
     ] {
         let error = WgslComposer::new(PRELUDE)
             .unwrap()
-            .add_part(part, &[], &modules)
+            .add_part(part, &[], &modules, None)
             .unwrap_err();
         assert!(error.to_string().contains("line 2:"), "{error}");
         assert!(!error.fixes().is_empty(), "{part}");
@@ -599,4 +611,66 @@ fn entry_calling(written: &WrittenNames, parts: &[PartNames]) -> Result<String> 
     Ok(format!(
         "@compute @workgroup_size(64)\nfn main(@builtin(global_invocation_id) id: vec3u) {{\n{calls}}}\n"
     ))
+}
+
+/// `user::turn`, of a file per dimension, as a library resolves it for the importing code's.
+struct DimensionModules;
+
+impl ModuleResolver for DimensionModules {
+    fn resolve(
+        &self,
+        path: &ModulePath,
+        dimension: Option<Dimension>,
+    ) -> Result<Option<ResolvedModule<'_>>> {
+        let wgsl = match (path.to_string().as_str(), dimension) {
+            ("user::turn", Some(Dimension::Two)) => {
+                "fn perpendicular(v: Vector) -> Vector { return Vector(-v.y, v.x); }"
+            }
+            ("user::turn", Some(Dimension::Three)) => {
+                "fn perpendicular(v: Vector) -> Vector { return Vector(-v.y, v.x, 0.0); }"
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(ResolvedModule {
+            wgsl: Arc::from(wgsl),
+            imports: Box::new(self),
+        }))
+    }
+}
+
+/// One part placed in 2D and in 3D composes twice, each copy naming the families as its
+/// dimension does and importing the module's file of its dimension - added once per dimension.
+#[test]
+fn a_part_placed_in_two_dimensions_composes_once_in_each() {
+    let part = "import user::turn::perpendicular;\nfn turned(v: Position) -> Displacement { return perpendicular(v); }";
+    let mut composer = WgslComposer::new("").unwrap();
+    let parts = [Dimension::Two, Dimension::Three, Dimension::Two]
+        .map(|dimension| composer.add_part(part, &[], &DimensionModules, Some(dimension)));
+    let [two, three, two_again] = parts.map(Result::unwrap);
+    let wgsl = composer
+        .finish(|written| {
+            let turned = |part: &PartNames| written.part_item(part, "turned").map(str::to_owned);
+            assert_eq!(turned(&two)?, turned(&two_again)?);
+            Ok(format!(
+                r"@group(0) @binding(0) var<storage, read_write> out: vec4f;
+@compute @workgroup_size(1)
+fn main() {{
+    out = vec4f({}(vec2f(1.0, 0.0)), {}(vec3f(1.0, 0.0, 0.0)).xy);
+}}
+",
+                turned(&two)?,
+                turned(&three)?
+            ))
+        })
+        .unwrap()
+        .wgsl;
+    parse_validated_wgsl(&wgsl, "the composed shader").unwrap();
+    assert_eq!(functions_named(&wgsl, "perpendicular"), 2, "{wgsl}");
+    let of_no_dimension = "fn turned(v: Position) -> Position { return v; }";
+    assert!(
+        WgslComposer::new("")
+            .unwrap()
+            .add_part(of_no_dimension, &[], &NoModules, None)
+            .is_err()
+    );
 }

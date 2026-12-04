@@ -15,6 +15,8 @@ Gives every newborn particle its opacity, on top of its colour's alpha.
 ```
 
 ```wgsl
+import coollab::random::random;
+
 fn init(rng: ptr<function, u32>) -> f32 {
     return opacity() * (1.0 - variation() * random(rng));
 }

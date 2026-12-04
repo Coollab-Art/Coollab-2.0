@@ -8,7 +8,8 @@ use crate::{
     OptionId, Role, SlotId, SlotType, TimeEncoding, ValueType, ValueTypeFamily,
 };
 use serde::{Deserialize, Serialize};
-use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
+use serde_json::Value as Json;
+use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -182,7 +183,7 @@ impl DeclaredEncoding {
                     _ => Encoding::Duration(seconds),
                 }
             }
-            ValueType::Radiance | ValueType::Position3D => {
+            ValueType::Radiance => {
                 return Err(unsupported_error!(
                     "a declared {} read by a shader",
                     value_type.label()
@@ -244,6 +245,32 @@ pub fn declared_input_slots(
     Ok(inputs)
 }
 
+/// [`declared_input_slots`] for a scene generic over the dimension, which a placement binds to
+/// the dimension of what is wired into it (a Brick in a graph): typed in 2D, each input naming a
+/// ValueType without its dimension following the dimension (`LeafInput::follows_dimension`), its
+/// default and identity held in their 3D form, so a flip of dimension loses nothing of them. A
+/// user error for an input that would be refused in 3D (a `Direction` declaring no `space`).
+pub fn dimension_generic_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
+    let mut slots = declared_input_slots(declared, Dimension::Two)?;
+    let in_three_dimensions =
+        declared_input_slots(declared, Dimension::Three).context("as a 3D placement reads them")?;
+    for ((slot, in_three_dimensions), input) in
+        (slots.iter_mut()).zip(in_three_dimensions).zip(declared)
+    {
+        let follows = (input.declared_type.follows_dimension())
+            .with_context(|| format!("in input `{}`", input.id))?;
+        if !follows {
+            continue;
+        }
+        if let Some(leaf) = slot.contract.leaf_mut() {
+            leaf.follows_dimension = true;
+        }
+        slot.default = in_three_dimensions.default;
+        slot.identity = in_three_dimensions.identity;
+    }
+    Ok(slots)
+}
+
 impl DeclaredInput {
     /// The 32-bit encoding its code reads it in, in `dimension`
     /// ([`DeclaredEncoding::shader_encoding`]).
@@ -299,17 +326,7 @@ impl DeclaredInput {
     }
 
     fn slot_without_role(&self, dimension: Dimension) -> Result<InputSlot> {
-        match self.declared_type.family() {
-            Some(ValueTypeFamily::Direction | ValueTypeFamily::Vector) | None => {}
-            // TODO(Slots) Accepted once a position and a displacement have a value an input
-            // holds, which waits for the unit of the space particles live in.
-            Some(family @ (ValueTypeFamily::Position | ValueTypeFamily::Displacement)) => {
-                return Err(
-                    unsupported_error!("a `{family}` input: no input holds one yet")
-                        .fix("declare it a `Vector` or a `Direction`"),
-                );
-            }
-        }
+        self.declared_type.follows_dimension()?;
         let slot_type = self.slot_type(dimension)?;
         match slot_type.form() {
             Form::Value => {}
@@ -430,34 +447,48 @@ impl DeclaredInput {
     }
 
     /// `payload` as a value of `value_type`; for a ValueType named without its dimension, written
-    /// as a 2D or a 3D value: a 2D one gets a z of 0 in 3D, a 3D one loses its z in 2D.
-    fn read_value(&self, value_type: ValueType, payload: &serde_json::Value) -> Result<Value> {
+    /// as a 2D or a 3D value - a rotation as an angle in radians or a quaternion `[x, y, z, w]` -
+    /// read in its 3D form (a 2D one gets a z of 0, an angle turns about the z axis), then as
+    /// `value_type` reads it (`Value::as_family_member`: a 3D one loses its z in 2D).
+    fn read_value(&self, value_type: ValueType, payload: &Json) -> Result<Value> {
         let Some(family) = self.declared_type.family() else {
             return Value::from_payload(value_type, payload);
         };
-        let written_in = match payload.as_array().map(Vec::len) {
-            Some(2) => Dimension::Two,
-            Some(3) => Dimension::Three,
-            _ => {
-                return Err(user_error!("a `{family}` written as {payload}")
-                    .fix("write it as a 2D or a 3D value, `[0, 1]` or `[0, 1, 0]`"));
+        let written_in = match (family, payload) {
+            (ValueTypeFamily::Rotation, Json::Number(_)) => Some(Dimension::Two),
+            (ValueTypeFamily::Rotation, Json::Array(components)) if components.len() == 4 => {
+                Some(Dimension::Three)
             }
+            (ValueTypeFamily::Rotation, _) => None,
+            (_, Json::Array(components)) if components.len() == 2 => Some(Dimension::Two),
+            (_, Json::Array(components)) if components.len() == 3 => Some(Dimension::Three),
+            (_, _) => None,
+        };
+        let Some(written_in) = written_in else {
+            let fix = match family {
+                ValueTypeFamily::Rotation => {
+                    "write it as an angle in radians, or a quaternion `[x, y, z, w]`"
+                }
+                ValueTypeFamily::Direction
+                | ValueTypeFamily::Vector
+                | ValueTypeFamily::Position
+                | ValueTypeFamily::Displacement => {
+                    "write it as a 2D or a 3D value, `[0, 1]` or `[0, 1, 0]`"
+                }
+            };
+            return Err(user_error!("a `{family}` written as {payload}").fix(fix));
         };
         let written = Value::from_payload(family.in_dimension(written_in), payload)?;
-        let mut value = (Value::default_of_value_type(value_type))
-            .with_internal_context(|| format!("a {value_type:?} has no default of its kind"))?;
-        let (Some(components), Some(written)) =
-            (value.float_components_mut(), written.float_components())
-        else {
-            return Err(internal_error!(
-                "a `{family}` of no float components, as a {value_type:?}"
-            ));
+        let in_three_dimensions = match written_in {
+            Dimension::Three => written,
+            Dimension::Two => {
+                let three = family.in_dimension(Dimension::Three);
+                (Value::default_of_value_type(three))
+                    .with_internal_context(|| format!("a {three:?} has no default of its kind"))?
+                    .with_family_member_set(&written)?
+            }
         };
-        let padded = written.iter().copied().chain(std::iter::repeat(0.0));
-        for (component, written) in components.iter_mut().zip(padded) {
-            *component = written;
-        }
-        Ok(value)
+        in_three_dimensions.as_family_member(value_type)
     }
 
     fn enum_default(
@@ -887,7 +918,29 @@ mod tests {
         let long = read(r#"[{"id": "toward", "type": "Vector", "default": [0, 0, 0, 1]}]"#);
         assert!(declared_input_slots(&long, Dimension::Two).is_err());
         let position = read(r#"[{"id": "center", "type": "Position"}]"#);
-        assert!(declared_input_slots(&position, Dimension::Two).is_err());
+        assert!(declared_input_slots(&position, Dimension::Two).is_ok());
+        assert!(declared_input_slots(&position, Dimension::Three).is_ok());
+    }
+
+    /// A Brick placed in a graph holds the defaults of its inputs following the dimension in
+    /// their 3D form, so a 3D default keeps its z while the Brick is placed in 2D.
+    #[test]
+    fn a_dimension_generic_input_holds_its_3d_default() {
+        let declared = read(
+            r#"[{"id": "offset", "type": "Displacement", "default": [1, 2, 3]}, {"id": "size", "type": "Number"}]"#,
+        );
+        let slots = dimension_generic_input_slots(&declared).unwrap();
+        let offset = &slots[0];
+        assert!(offset.contract.leaf().unwrap().follows_dimension);
+        assert_eq!(
+            offset.default.as_ref().unwrap().float_components().unwrap(),
+            [1.0, 2.0, 3.0]
+        );
+        assert!(!slots[1].contract.leaf().unwrap().follows_dimension);
+        let mixed = read(
+            r#"[{"id": "field", "type": {"parameters": [{"id": "p", "type": "Position"}], "returns": "Vector2"}}]"#,
+        );
+        assert!(dimension_generic_input_slots(&mixed).is_err());
     }
 
     fn read(json: &str) -> Vec<DeclaredInput> {

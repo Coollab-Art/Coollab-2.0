@@ -1,16 +1,15 @@
 //! Which particles a rule's stages run on, or a renderer draws.
 
-use super::aliases_wgsl;
-use super::dimension::ALIASES;
 use super::system_plan::source_hash;
 use super::{AttributeKey, Dimension, attribute_wgsl_type, role_encoding};
 use crate::parse_wgsl::parse_validated_wgsl;
+use crate::wgsl_composer::family_aliases_wgsl;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIERS, RESERVED};
 use naga::valid::FunctionInfo;
 use naga::{Expression, Function, Handle, Module, Statement};
 use runtime::UiNodePath;
 use serde::{Deserialize, Serialize};
-use slots::{ElementRole, Encoding, SimulationRole, SlotId};
+use slots::{ElementRole, Encoding, SimulationRole, SlotId, ValueTypeFamily};
 use strum::IntoEnumIterator;
 use utils::{Result, ResultExt, internal_error, user_error};
 
@@ -126,10 +125,11 @@ impl<Source: Clone + PartialEq> ParticleFilter<Source> {
                     .map(|(id, encoding)| (AttributeKey::Column(id.clone()), *encoding)),
             )
             .collect();
+        // The aliases after it, so its lines stay the condition's.
         let wgsl = format!(
-            "{}{}",
-            aliases_wgsl(dimension),
-            condition_function(condition, &readable)?
+            "{}\n{}",
+            condition_function(condition, &readable)?,
+            family_aliases_wgsl(dimension)
         );
         let (module, info) =
             parse_validated_wgsl(&wgsl, "the filter's condition").fix(WRITE_A_CONDITION)?;
@@ -176,9 +176,12 @@ pub(super) fn source_test(source: &str, sources: &[UiNodePath]) -> String {
 }
 
 /// Whether a condition naming `name` would read something other than a column of that name: a
-/// WGSL keyword or builtin (`length`), or an alias of the dimension (`Vec`).
+/// WGSL keyword or builtin (`length`), or a ValueType family, which the code of a dimension
+/// names (`Position`, `compiler::family_aliases_wgsl`).
 pub(super) fn is_named_like_a_wgsl_builtin(name: &str) -> bool {
-    RESERVED.contains(&name) || BUILTIN_IDENTIFIERS.contains(&name) || ALIASES.contains(&name)
+    RESERVED.contains(&name)
+        || BUILTIN_IDENTIFIERS.contains(&name)
+        || ValueTypeFamily::iter().any(|family| family.to_string() == name)
 }
 
 /// `condition` as the body of the function [`CONDITION`], taking `parameters` by name.

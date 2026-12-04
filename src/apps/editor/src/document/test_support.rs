@@ -156,7 +156,7 @@ pub const SPRAY: &str = r#"
 
 ```wgsl
 fn emit_count() -> u32 { return 2u; }
-fn spawn(element_id: u32) -> Vec { var up = Vec(); up.y = speed(); return up; }
+fn spawn(element_id: u32) -> Vector { var up = Vector(); up.y = speed(); return up; }
 ```
 "#;
 
@@ -176,9 +176,9 @@ pub const SPRAY_SIZED: &str = r#"
 ```
 
 ```wgsl
-struct Spawned { velocity: Vec, base_size: Vec }
+struct Spawned { velocity: Vector, base_size: Vector }
 fn emit_count() -> u32 { return 2u; }
-fn spawn(element_id: u32) -> Spawned { var up = Vec(); up.y = speed(); return Spawned(up, Vec(size())); }
+fn spawn(element_id: u32) -> Spawned { var up = Vector(); up.y = speed(); return Spawned(up, Vector(size())); }
 ```
 "#;
 
@@ -195,9 +195,9 @@ pub const SPRAY_POSITIONED: &str = r#"
 ```
 
 ```wgsl
-struct Spawned { position: Vec, velocity: Vec }
+struct Spawned { position: Vector, velocity: Vector }
 fn emit_count() -> u32 { return 2u; }
-fn spawn(element_id: u32) -> Spawned { var up = Vec(); up.y = speed(); return Spawned(Vec(), up); }
+fn spawn(element_id: u32) -> Spawned { var up = Vector(); up.y = speed(); return Spawned(Vector(), up); }
 ```
 "#;
 
@@ -216,7 +216,7 @@ Gives birth where the user *clicks*.
 
 ```wgsl
 fn emit_count() -> u32 { return 1u; }
-fn spawn() -> Vec { return Vec(); }
+fn spawn() -> Vector { return Vector(); }
 ```
 "#;
 
@@ -231,7 +231,7 @@ pub const SPHERE: &str = r#"
 ```
 
 ```wgsl
-fn init(element_id: u32) -> Vec { var at = Vec(); at.x = radius(); return at; }
+fn init(element_id: u32) -> Vector { var at = Vector(); at.x = radius(); return at; }
 ```
 "#;
 
@@ -274,7 +274,7 @@ pub const GRAVITY: &str = r#"
 ```
 
 ```wgsl
-fn force() -> Vec { var down = Vec(); down.y = -strength(); return down; }
+fn force() -> Vector { var down = Vector(); down.y = -strength(); return down; }
 ```
 "#;
 
@@ -288,7 +288,7 @@ pub const SPHERE_FARTHER: &str = r#"
 ```
 
 ```wgsl
-fn init(element_id: u32) -> Vec { var at = Vec(); at.x = 2.0 * radius(); return at; }
+fn init(element_id: u32) -> Vector { var at = Vector(); at.x = 2.0 * radius(); return at; }
 ```
 "#;
 

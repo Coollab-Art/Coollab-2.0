@@ -29,6 +29,7 @@ pub use crate::val_radiance::*;
 pub use crate::val_relative_depth::*;
 pub use crate::val_rich_text::*;
 pub use crate::val_rotation2d::*;
+pub use crate::val_rotation3d::*;
 pub use crate::val_signed_distance::*;
 pub use crate::val_signed_normalized::*;
 pub use crate::val_size2d::*;

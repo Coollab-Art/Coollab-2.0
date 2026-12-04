@@ -39,7 +39,9 @@ pub use default_function::{
 };
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;
-pub use module::ModuleText;
+#[cfg(any(test, feature = "test-support"))]
+pub use module::shipped_modules;
+pub use module::{ModuleText, module_variant};
 pub use particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 pub use ui_node_kind::{
     AuthoredSceneKind, EntryToPlace, GRAPH_UI_NODE_PIN, InheritedInputDeclaration,

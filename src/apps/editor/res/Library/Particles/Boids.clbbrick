@@ -30,9 +30,9 @@ Tip: throw the particles first (Init Velocity at Random), and keep the flock in 
 ```wgsl
 // Summed over the neighbours: where they are from the particle, how they move, how hard the
 // closest push it away, and how many there are.
-struct Flock { offset: Vec, velocity: Vec, away: Vec, count: f32 }
+struct Flock { offset: Vector, velocity: Vector, away: Vector, count: f32 }
 
-fn interact(position: Vec, velocity: Vec, other_position: Vec, other_velocity: Vec) -> Flock {
+fn interact(position: Vector, velocity: Vector, other_position: Vector, other_velocity: Vector) -> Flock {
     let offset = other_position - position;
     // Pushed away along the offset, as hard as the neighbour is close: 1 / distance, never
     // infinite.
@@ -42,9 +42,9 @@ fn interact(position: Vec, velocity: Vec, other_position: Vec, other_velocity: V
 
 // Accelerations, so the integration multiplies them by the step's duration: the flock moves
 // alike whatever the frame rate.
-fn force(velocity: Vec, neighbors: Flock) -> Vec {
+fn force(velocity: Vector, neighbors: Flock) -> Vector {
     let current = length(velocity);
-    let heading = select(Vec(), velocity / max(current, 1e-6), current > 1e-6);
+    let heading = select(Vector(), velocity / max(current, 1e-6), current > 1e-6);
     var steer = (speed() - current) * heading;
     if neighbors.count > 0.0 {
         let count = neighbors.count;

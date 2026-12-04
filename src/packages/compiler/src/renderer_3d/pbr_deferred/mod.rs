@@ -97,8 +97,6 @@ pub struct HirPbrDeferredRenderer {
     #[hir_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
     pub view_proj: InputPin<DtyMatrix4>,
-    // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
-    #[hir_node(accepts = Accepts::Any)]
     pub eye_pos: InputPin<DtyPosition3D>,
     pub inv_view_proj: InputPin<DtyMatrix4>,
     pub lighting: InputPin<DtyPath>,

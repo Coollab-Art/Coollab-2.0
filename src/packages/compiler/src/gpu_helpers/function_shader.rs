@@ -252,7 +252,7 @@ fn add_part(
                 }
                 .wgsl_function_returning("constant", "computed()")?;
                 composer
-                    .add_part(&wrapper, &[("computed", main)], &NoModules)?
+                    .add_part(&wrapper, &[("computed", main)], &NoModules, None)?
                     .function("constant")?
             };
             let (called, encoding) = read_as_value_type(composer, called, computed.encoding, read)?;
@@ -269,6 +269,7 @@ fn add_part(
                     &read.wgsl_function_returning("converted", &converted)?,
                     &[("computed", called)],
                     &NoModules,
+                    None,
                 )?
                 .function("converted")
         }
@@ -276,7 +277,7 @@ fn add_part(
             let constant =
                 read.wgsl_function_returning("constant", &format!("{UNIFORM_VARIABLE}.{field}"))?;
             composer
-                .add_part(&constant, &[], &NoModules)?
+                .add_part(&constant, &[], &NoModules, None)?
                 .function("constant")
         }
     }
@@ -296,7 +297,12 @@ fn add_placed_function(
     let is_applied = (function.inputs.iter()).any(|input| input.application != Application::Direct);
     if !is_applied && function.role_arguments.is_empty() {
         // Verified here, off the UI thread, by the composition that parses it anyway.
-        let part = composer.add_part(function.wgsl(), bound, function.modules())?;
+        let part = composer.add_part(
+            function.wgsl(),
+            bound,
+            function.modules(),
+            function.dimension(),
+        )?;
         return function.verify_signature(composer, &part);
     }
     let bound_to = |name: &str| {
@@ -345,7 +351,12 @@ fn add_placed_function(
             getter(index, &argument.reads, argument.id.as_str())?,
         ));
     }
-    let part = composer.add_part(function.wgsl(), &author_bound, function.modules())?;
+    let part = composer.add_part(
+        function.wgsl(),
+        &author_bound,
+        function.modules(),
+        function.dimension(),
+    )?;
     let main = function.verify_signature(composer, &part)?;
     add_entry(composer, function, main, &point, &parameters, bound_to)
 }
@@ -385,7 +396,7 @@ fn add_lifted_part(
         lifted_bound.push((name.as_str(), getter));
     }
     composer
-        .add_part(&lifted, &lifted_bound, &NoModules)?
+        .add_part(&lifted, &lifted_bound, &NoModules, None)?
         .function("lifted")
 }
 
@@ -420,7 +431,7 @@ fn add_entry(
         ),
     )?;
     composer
-        .add_part(&entry, &entry_bound, &NoModules)?
+        .add_part(&entry, &entry_bound, &NoModules, None)?
         .function("at")
 }
 
@@ -442,7 +453,7 @@ fn point_{index}() -> {ty} {{ return point_value_{index}; }}
         assignments += &format!("point_value_{index} = {argument}; ");
     }
     wgsl += &format!("fn set_point({}) {{ {assignments}}}", arguments.join(", "));
-    composer.add_part(&wgsl, &[], &NoModules)
+    composer.add_part(&wgsl, &[], &NoModules, None)
 }
 
 /// The index in `parameters`, those a node computes over, of each of `read`, those of a function
@@ -544,6 +555,7 @@ fn read_as_value_type(
             &format!("{coverage}\n{drawn}"),
             &[("computed", called)],
             &NoModules,
+            None,
         )?
         .function("drawn")?;
     Ok((drawn, encoding))
@@ -610,6 +622,7 @@ mod tests {
                 (SlotId::new("b").unwrap(), input_type, InputKind::Ordinary),
             ],
             SharedModuleResolver::none(),
+            None,
         )
         .unwrap();
         sum.input_pin("a").unwrap().connect(wired.clone()).unwrap();
@@ -641,6 +654,7 @@ mod tests {
                 single(),
                 vec![],
                 SharedModuleResolver::none(),
+                None,
             )
             .unwrap(),
         );

@@ -7,7 +7,6 @@
 //! population's 3D positions are no state yet.
 
 use crate::Result;
-use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -16,6 +15,7 @@ use compiler::particles::{
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_rule_source;
+use coollab_formats::shipped_modules;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
@@ -31,10 +31,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             ParticleSources {
                 rules: vec![ParticleRuleInstance {
                     id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                    rule: Arc::new(reflect_rule(&read_rule_source(
-                        CHECKS,
-                        &SharedModuleResolver::none(),
-                    )?)?),
+                    rule: Arc::new(reflect_rule(
+                        &read_rule_source(CHECKS, &shipped_modules())?,
+                        Dimension::Two,
+                    )?),
                     undriven: HashSet::new(),
                     filter: Default::default(),
                 }],
@@ -116,13 +116,15 @@ they should be, 0 where not.
 ```
 
 ```wgsl
+import coollab::random::{random_direction, random_in_ball, random_in_box};
+
 struct Checked { lifetime: f32, rotation: f32, opacity: f32 }
 
 fn init(rng: ptr<function, u32>) -> Checked {
     let draws = 2000.0;
     var ball_distance_squared = 0.0;
-    var box_sum = Vec();
-    var box_squares = Vec();
+    var box_sum = Vector();
+    var box_squares = Vector();
     var box_outside = false;
     var direction_off = 0.0;
     for (var i = 0; i < 2000; i += 1) {
@@ -131,14 +133,14 @@ fn init(rng: ptr<function, u32>) -> Checked {
         let in_box = random_in_box(rng);
         box_sum += in_box;
         box_squares += in_box * in_box;
-        box_outside = box_outside || any(abs(in_box) > Vec(1.0));
+        box_outside = box_outside || any(abs(in_box) > Vector(1.0));
         direction_off = max(direction_off, abs(length(random_direction(rng)) - 1.0));
     }
     // Uniform in the unit disk: a mean squared distance of 1/2. Uniform over [-1, 1]: a mean of 0
     // and a mean square of 1/3 on each axis. Each mean of 2000 draws is within 0.03 of its own.
     let ball = abs(ball_distance_squared / draws - 0.5) < 0.03;
-    let box = all(abs(box_sum / draws) < Vec(0.05))
-        && all(abs(box_squares / draws - 1.0 / 3.0) < Vec(0.03)) && !box_outside;
+    let box = all(abs(box_sum / draws) < Vector(0.05))
+        && all(abs(box_squares / draws - 1.0 / 3.0) < Vector(0.03)) && !box_outside;
     let direction = direction_off < 1e-4;
     return Checked(select(0.0, 1.0, ball), select(0.0, 1.0, box), select(0.0, 1.0, direction));
 }

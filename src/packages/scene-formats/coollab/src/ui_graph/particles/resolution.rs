@@ -257,7 +257,7 @@ fn kept(candidates: &[NodeId], winners: &BTreeSet<NodeId>) -> Option<NodeId> {
 mod tests {
     use super::*;
     use crate::ParticleSceneSettings;
-    use crate::ui_graph::tests::{PACK, reflected_rule, with_pack};
+    use crate::ui_graph::tests::{PACK, particle_rule, with_pack};
     use crate::{ParticleRules, ParticleScenes, RuleCall, RuleId, TableUse, UiNodeKind};
     use compiler::particles::Dimension;
     use compiler::particles::ParticleShape;
@@ -277,9 +277,9 @@ mod tests {
 {outputs: [{role: "emit_count"}, {role: "spawn", type: {returns: {members: [{role: "position"}, {role: "velocity"}]}}}]}
 ```
 ```wgsl
-struct Spawned { position: Vec, velocity: Vec }
+struct Spawned { position: Vector, velocity: Vector }
 fn emit_count() -> u32 { return 2u; }
-fn spawn() -> Spawned { return Spawned(Vec(), Vec()); }
+fn spawn() -> Spawned { return Spawned(Vector(), Vector()); }
 ```
 "#;
 
@@ -290,7 +290,7 @@ fn spawn() -> Spawned { return Spawned(Vec(), Vec()); }
 ```
 ```wgsl
 fn emit_count() -> u32 { return 1u; }
-fn spawn() -> Vec { return Vec(); }
+fn spawn() -> Vector { return Vector(); }
 ```
 "#;
 
@@ -300,7 +300,7 @@ fn spawn() -> Vec { return Vec(); }
 {outputs: [{role: "init", type: {returns: {role: "position"}}}]}
 ```
 ```wgsl
-fn init() -> Vec { return Vec(); }
+fn init() -> Vector { return Vector(); }
 ```
 "#;
 
@@ -320,7 +320,7 @@ fn kill(age: f32) -> bool { return age > 1.0; }
 ```
 ```wgsl
 fn emit_count() -> u32 { return 1u; }
-fn spawn() -> Vec { return Vec(); }
+fn spawn() -> Vector { return Vector(); }
 ```
 "#;
 
@@ -344,7 +344,7 @@ fn init() -> f32 { return 3.4028235e38; }
             (PUSH, PUSH_RULE),
         ]
         .into_iter()
-        .map(|(id, text)| (id, Ok(reflected_rule(text))))
+        .map(|(id, text)| (id, Ok(particle_rule(text))))
         .collect()
     }
 

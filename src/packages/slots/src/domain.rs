@@ -153,6 +153,7 @@ impl Domain {
             | ValueType::Direction2D
             | ValueType::Direction3D
             | ValueType::Rotation2D
+            | ValueType::Rotation3D
             | ValueType::Size2D
             | ValueType::ImageSize
             | ValueType::Date

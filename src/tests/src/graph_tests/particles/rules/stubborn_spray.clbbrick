@@ -21,7 +21,9 @@ Throws particles up from a point, a few each step, each in a direction of its ow
 ```
 
 ```wgsl
-struct SpawnOut { position: Vec, velocity: Vec, base_size: Vec }
+import coollab::random::random;
+
+struct SpawnOut { position: Vector, velocity: Vector, base_size: Vector }
 
 fn emit_count() -> u32 {
     return u32(count());
@@ -34,6 +36,6 @@ fn ended() -> bool {
 fn spawn(rng: ptr<function, u32>) -> SpawnOut {
     let sideways = spread() * (random(rng) - 0.5);
     let launch = speed() * (0.75 + 0.5 * random(rng));
-    return SpawnOut(origin(), launch * vec2<f32>(sideways, 1.0), Vec(size()));
+    return SpawnOut(origin(), launch * vec2<f32>(sideways, 1.0), Vector(size()));
 }
 ```

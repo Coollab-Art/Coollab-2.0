@@ -72,6 +72,7 @@ mod val_radiance;
 mod val_relative_depth;
 mod val_rich_text;
 mod val_rotation2d;
+mod val_rotation3d;
 mod val_signed_distance;
 mod val_signed_normalized;
 mod val_size2d;

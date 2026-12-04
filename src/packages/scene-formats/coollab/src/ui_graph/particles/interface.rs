@@ -9,7 +9,7 @@ use crate::ui_graph::place::is_wired;
 use crate::ui_graph::{UiGraph, UiNode, UiNodeIndex, at_node, node_at};
 use compiler::image::ADDED_LIGHT_ENCODING;
 use compiler::particles::{
-    AttributeKey, Conflict, Dimension, HirParticleSystem, MinRateFrom, ReflectedRule,
+    AttributeKey, Conflict, Dimension, HirParticleSystem, MinRateFrom, ParticleRule, ReflectedRule,
     compile_time_toggle, drive_toggle, drive_toggle_id,
 };
 use compiler::pin::InputPinGroup;
@@ -21,6 +21,7 @@ use slots::{
     InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputContent, OutputSlot,
     Produces, Role, SlotId, SlotType, Table, ValueType,
 };
+use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
@@ -55,13 +56,11 @@ pub(crate) fn pack_pins(
 /// The roles the system of `system_nodes` drives: those its enabled rules drive, its packs'
 /// included, each left on by its `drive_<role>` toggle.
 pub(crate) fn driven_roles(system_nodes: &ParticleSystemUiNodes) -> Vec<ElementRole> {
-    let dimension = system_nodes.parts.settings.dimension;
     let drives = |role: ElementRole| {
         let toggle = drive_toggle_id(role);
         system_nodes.rules().any(|instance| {
             !instance.undriven.contains(&role)
-                && (instance.rule.inputs(dimension))
-                    .is_some_and(|inputs| inputs.iter().any(|input| input.contract.id == toggle))
+                && (instance.rule.inputs().iter()).any(|input| input.contract.id == toggle)
         })
     };
     ElementRole::iter().filter(|role| drives(*role)).collect()
@@ -259,8 +258,7 @@ fn rules_roles(system_nodes: &ParticleSystemUiNodes) -> Result<Vec<InheritedRole
         let (Some(instance), parts, index) = (member.rule(), member.parts, member.index) else {
             continue;
         };
-        let node = node_at(parts.ui_graph, index)?;
-        let inputs = rule_inputs(&instance.rule, node, parts.settings.dimension)?;
+        let inputs = instance.rule.inputs();
         let unwired_image = inputs.iter().any(|input| {
             input.contract.slot_type().is_image()
                 && !is_wired(parts.ui_graph, index, &input.contract.id)
@@ -272,20 +270,21 @@ fn rules_roles(system_nodes: &ParticleSystemUiNodes) -> Result<Vec<InheritedRole
     Ok(Vec::new())
 }
 
-/// The inputs of `rule`, which `node` places, in a particle scene of
-/// `dimension`: a user error naming the UiNode where it does not compile.
-pub(super) fn rule_inputs<'a>(
-    rule: &'a ReflectedRule,
+/// `rule`, which `node` places, reflected in a particle scene of `dimension`: a user error naming
+/// the UiNode where it does not compile there.
+pub(super) fn rule_in_dimension<'a>(
+    rule: &'a ParticleRule,
     node: &UiNode,
     dimension: Dimension,
-) -> Result<&'a [InputSlot]> {
-    (rule.inputs(dimension))
-        .ok_or_else(|| {
-            user_error!(
-                "its rule does not compile in a {} particle scene",
-                dimension.label()
-            )
-            .fix("delete the node, or edit its rule to compile in it")
+) -> Result<&'a Arc<ReflectedRule>> {
+    (rule.in_dimension(dimension))
+        .map_err(|error| {
+            error
+                .context(format!(
+                    "its rule does not compile in a {} particle scene",
+                    dimension.label()
+                ))
+                .fix("delete the node, or edit its rule to compile in it")
         })
         .map_err(at_node(node))
 }

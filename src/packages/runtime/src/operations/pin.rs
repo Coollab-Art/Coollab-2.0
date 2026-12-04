@@ -110,7 +110,7 @@ macro_rules! declaration_of {
         DeclaresEncoding
     };
     (Position3D) => {
-        DeclaresEncoding
+        WidthOnly
     };
     (Radiance) => {
         DeclaresEncoding
@@ -149,6 +149,9 @@ macro_rules! declaration_of {
         WidthOnly
     };
     (Vector4) => {
+        WidthOnly
+    };
+    (Rotation3D) => {
         WidthOnly
     };
     (IntVector2) => {

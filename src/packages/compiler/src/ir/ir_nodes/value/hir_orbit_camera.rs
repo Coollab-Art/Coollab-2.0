@@ -3,7 +3,6 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin};
 use runtime::operations::prelude::*;
 use slots::InheritedRole;
-use slots::{Accepts, Produces};
 
 /// A view-projection matrix and world-space eye position, from spherical orbit
 /// parameters around a look-at target: `distance` away, turned `azimuth`
@@ -18,8 +17,6 @@ pub struct HirOrbitCamera {
     pub azimuth: InputPin<DtyAngle>,
     #[hir_node(accepts_cpu_value)]
     pub elevation: InputPin<DtyAngle>,
-    // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
-    #[hir_node(accepts = Accepts::Any)]
     pub target: InputPin<DtyPosition3D>,
     #[hir_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
@@ -37,8 +34,6 @@ impl HirOrbitCamera {
 #[derive(StaticOutputs)]
 pub struct OrbitCameraOutputs {
     pub view_proj: OutputPin<DtyMatrix4>,
-    // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
-    #[output(produces = Produces::AtRuntime)]
     pub eye_pos: OutputPin<DtyPosition3D>,
     pub inv_view_proj: OutputPin<DtyMatrix4>,
 }

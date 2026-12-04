@@ -11,12 +11,15 @@ Tip: without an Init rule writing it, every particle starts at the origin, at re
     inputs: [
         {id: "rate", label: "Rate", type: {value_type: "Number"}, default: 60, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
     ],
-    outputs: [{role: "emit_count", type: {parameters: [{role: "rng"}]}}],
+    outputs: [{role: "emit_count", type: {parameters: [{role: "rng"}, {id: "dt", role: "frame_delta"}]}}],
 }
 ```
 
 ```wgsl
-fn emit_count(rng: ptr<function, u32>) -> u32 {
-    return count_at_rate(rng, rate());
+import coollab::random::random_round;
+
+// `rate` a second on average, whatever the frame rate.
+fn emit_count(rng: ptr<function, u32>, dt: f32) -> u32 {
+    return random_round(rate() * dt, rng);
 }
 ```

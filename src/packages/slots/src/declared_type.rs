@@ -3,14 +3,15 @@
 //! function, `{parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}`, what it
 //! returns declared with the encoding its code computes it in when it has a choice
 //! (`returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`). A ValueType may be
-//! named without its dimension (`"Direction"`, a [`crate::ValueTypeFamily`]), which each dimension
-//! reads as its own.
+//! named without its dimension (`"Direction"`, a [`crate::ValueTypeFamily`]) - a single value's,
+//! a parameter's, what a function returns - which each dimension reads as its own.
 
 use crate::{
     AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredSpace, DeclaredValueType, Dimension, Form,
     LeafType, Parameter, Parameters, ValueType, ValueTypeFamily, Wrappers,
 };
 use serde::Deserialize;
+use std::borrow::Cow;
 use utils::{Result, ResultExt, user_error};
 
 /// A type a file declares ([`Self::leaf_type`]).
@@ -37,8 +38,34 @@ pub struct DeclaredLeaf {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeclaredFunction {
-    pub parameters: Vec<Parameter>,
+    pub parameters: Vec<DeclaredParameter>,
     pub returns: DeclaredValue,
+}
+
+/// A parameter of a function as a file declares it, its ValueType maybe named without its
+/// dimension: `{id: "p", type: "Position"}`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredParameter {
+    pub id: String,
+    #[serde(rename = "type", deserialize_with = "declared_value_type")]
+    pub value_type: DeclaredValueType,
+}
+
+impl DeclaredParameter {
+    fn in_dimension(&self, dimension: Dimension) -> Parameter {
+        Parameter {
+            id: Cow::Owned(self.id.clone()),
+            value_type: self.value_type.in_dimension(dimension),
+        }
+    }
+}
+
+fn declared_value_type<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<DeclaredValueType, D::Error> {
+    let name = String::deserialize(deserializer)?;
+    DeclaredValueType::from_name(&name).map_err(serde::de::Error::custom)
 }
 
 /// A value as a file declares it where it is no slot: what a function returns. Its encoding sits
@@ -60,8 +87,10 @@ impl DeclaredType {
                 Ok(encoding.with_implied_alpha(leaf.in_dimension(dimension)?))
             }
             DeclaredType::Function(function) => {
-                let parameters =
-                    Parameters::new(function.parameters.clone()).context("in its `parameters`")?;
+                let parameters = (function.parameters.iter())
+                    .map(|parameter| parameter.in_dimension(dimension))
+                    .collect();
+                let parameters = Parameters::new(parameters).context("in its `parameters`")?;
                 Ok((function.returns.leaf_type(dimension)?).in_form(Form::Function { parameters }))
             }
         }
@@ -103,6 +132,38 @@ impl DeclaredType {
             DeclaredType::Value(_) | DeclaredType::Function(_) => None,
         }
     }
+
+    /// Whether it names a ValueType without its dimension - its value's, a parameter's, what it
+    /// returns - which makes it differ from one dimension to the other. A user error for one
+    /// naming both a family and a member of a family with its dimension: in the other dimension,
+    /// the two would disagree.
+    pub fn follows_dimension(&self) -> Result<bool> {
+        let named: Vec<DeclaredValueType> = match self {
+            DeclaredType::Value(leaf) => vec![leaf.value_type],
+            DeclaredType::Function(function) => (function.parameters.iter())
+                .map(|parameter| parameter.value_type)
+                .chain([function.returns.declared_leaf.value_type])
+                .collect(),
+        };
+        let names_a_family =
+            |declared: &DeclaredValueType| matches!(declared, DeclaredValueType::Family(_));
+        let names_a_dimension = |declared: &DeclaredValueType| match declared {
+            DeclaredValueType::Exact(value_type) => value_type.family().is_some(),
+            DeclaredValueType::Family(_) => false,
+        };
+        let follows = named.iter().any(names_a_family);
+        if follows
+            && let Some(DeclaredValueType::Exact(exact)) =
+                named.iter().find(|declared| names_a_dimension(declared))
+        {
+            return Err(user_error!(
+                "it names a ValueType without its dimension beside a {}",
+                exact.label()
+            )
+            .fix("name every ValueType of a dimension without it, or all of them with it"));
+        }
+        Ok(follows)
+    }
 }
 
 impl DeclaredLeaf {
@@ -121,18 +182,23 @@ impl DeclaredLeaf {
     }
 
     /// `declared`, as it reads a value of it in `dimension`: a direction named without its
-    /// dimension declares the frame a 3D one is read in, which a 2D one has not.
+    /// dimension declares the frame a 3D one is read in, which a 2D one has not; a rotation the
+    /// unit a 2D one is read in, which a 3D one, a quaternion, has not.
     fn encoding_in(&self, declared: DeclaredEncoding, dimension: Dimension) -> DeclaredEncoding {
-        let is_flat_direction = self.value_type
-            == DeclaredValueType::Family(ValueTypeFamily::Direction)
-            && dimension == Dimension::Two;
-        if is_flat_direction {
-            DeclaredEncoding {
-                space: None,
-                ..declared
+        match (self.value_type, dimension) {
+            (DeclaredValueType::Family(ValueTypeFamily::Direction), Dimension::Two) => {
+                DeclaredEncoding {
+                    space: None,
+                    ..declared
+                }
             }
-        } else {
-            declared
+            (DeclaredValueType::Family(ValueTypeFamily::Rotation), Dimension::Three) => {
+                DeclaredEncoding {
+                    unit: None,
+                    ..declared
+                }
+            }
+            _ => declared,
         }
     }
 }

@@ -9,11 +9,11 @@ use super::{Document, EntryInProject, NodeId, SceneId, UiNode, input_id};
 use compiler::{ModulePath, ModuleResolver, ResolvedModule, SharedModuleResolver};
 use coollab_scenes::CopySource;
 use serde::{Deserialize, Serialize};
-use slots::{InputSlot, LibraryEntryId};
+use slots::{Dimension, InputSlot, LibraryEntryId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
-use utils::{Result, session_hash_with};
+use utils::{Result, session_hash_with, user_error};
 
 /// The copies a copy resolves its default functions and its imports to.
 #[derive(
@@ -24,22 +24,23 @@ pub struct Dependencies {
     /// The copy each default function its inputs name places, by the library entry they name
     /// (`slots::InputSlot::default_function`): `"coollab::Disk"`.
     pub default_functions: BTreeMap<LibraryEntryId, SceneId>,
-    /// The copy of each module its code imports, by its path: `"user::shapes"`.
-    #[schemars(with = "BTreeMap<String, SceneId>")]
-    pub modules: BTreeMap<ModulePath, SceneId>,
+    /// The copies of each module its code imports, by its path: `"user::shapes"` - one, or the
+    /// two files of a module written once per dimension.
+    #[schemars(with = "BTreeMap<String, Vec<SceneId>>")]
+    pub modules: BTreeMap<ModulePath, Vec<SceneId>>,
 }
 
 impl Dependencies {
     /// Every copy it names.
     pub fn ids(&self) -> impl Iterator<Item = SceneId> + '_ {
         (self.default_functions.values())
-            .chain(self.modules.values())
+            .chain(self.modules.values().flatten())
             .copied()
     }
 
     /// The same, each copy named through `rename`.
     pub fn renamed(mut self, rename: impl Fn(SceneId) -> SceneId) -> Self {
-        for id in (self.default_functions.values_mut()).chain(self.modules.values_mut()) {
+        for id in (self.default_functions.values_mut()).chain(self.modules.values_mut().flatten()) {
             *id = rename(*id);
         }
         self
@@ -53,8 +54,10 @@ pub(super) struct CopiedModules(BTreeMap<SceneId, CopiedModule>);
 
 struct CopiedModule {
     text: Arc<str>,
+    /// The dimension of the code reading it, for a file of a module written once per dimension.
+    dimension: Option<Dimension>,
     /// The copies its own imports resolve to, by path.
-    imports: BTreeMap<ModulePath, SceneId>,
+    imports: BTreeMap<ModulePath, Vec<SceneId>>,
 }
 
 impl CopiedModules {
@@ -67,6 +70,7 @@ impl CopiedModules {
                 };
                 let module = CopiedModule {
                     text: module.text.clone(),
+                    dimension: module.dimension,
                     imports: entry.dependencies.modules.clone(),
                 };
                 Some((*id, module))
@@ -77,22 +81,23 @@ impl CopiedModules {
 
     /// A hash of what code importing `imports` reads of them: each module it reaches, its text
     /// and what it imports in turn. Within a session only.
-    pub(super) fn hash_reached(&self, imports: &BTreeMap<ModulePath, SceneId>) -> u64 {
+    pub(super) fn hash_reached(&self, imports: &BTreeMap<ModulePath, Vec<SceneId>>) -> u64 {
         let mut reached = BTreeSet::new();
-        let mut to_visit: Vec<SceneId> = imports.values().copied().collect();
+        let mut to_visit: Vec<SceneId> = imports.values().flatten().copied().collect();
         while let Some(id) = to_visit.pop() {
             if !reached.insert(id) {
                 continue;
             }
             if let Some(module) = self.0.get(&id) {
-                to_visit.extend(module.imports.values().copied());
+                to_visit.extend(module.imports.values().flatten().copied());
             }
         }
         session_hash_with(|hasher| {
             imports.hash(hasher);
             for id in &reached {
                 let module = self.0.get(id);
-                (id, module.map(|module| (&module.text, &module.imports))).hash(hasher);
+                let module = module.map(|module| (&module.text, module.dimension, &module.imports));
+                (id, module).hash(hasher);
             }
         })
     }
@@ -101,12 +106,30 @@ impl CopiedModules {
 /// What the imports of one copy resolve through: the copies it stores, among the project's.
 struct CopyImports {
     modules: Arc<CopiedModules>,
-    imports: BTreeMap<ModulePath, SceneId>,
+    imports: BTreeMap<ModulePath, Vec<SceneId>>,
 }
 
 impl ModuleResolver for CopyImports {
-    fn resolve(&self, path: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
-        let module = (self.imports.get(path)).and_then(|id| self.modules.0.get(id));
+    fn resolve(
+        &self,
+        path: &ModulePath,
+        dimension: Option<Dimension>,
+    ) -> Result<Option<ResolvedModule<'_>>> {
+        let copies = || {
+            (self.imports.get(path).into_iter().flatten()).filter_map(|id| self.modules.0.get(id))
+        };
+        let of_one_file = copies().find(|module| module.dimension.is_none());
+        let module = match (of_one_file, dimension) {
+            (Some(module), _) => Some(module),
+            (None, Some(dimension)) => copies().find(|module| module.dimension == Some(dimension)),
+            (None, None) if copies().next().is_some() => {
+                return Err(user_error!(
+                    "`{path}`, written once per dimension, is imported by code of no dimension"
+                )
+                .fix("import it from code naming a ValueType without its dimension, which a placement binds to one"));
+            }
+            (None, None) => None,
+        };
         Ok(module.map(|module| ResolvedModule {
             wgsl: module.text.clone(),
             imports: Box::new(CopyImports {
@@ -120,7 +143,7 @@ impl ModuleResolver for CopyImports {
 /// What code importing `imports`, of the project's `modules`, resolves them through.
 pub(super) fn resolver_of(
     modules: &Arc<CopiedModules>,
-    imports: &BTreeMap<ModulePath, SceneId>,
+    imports: &BTreeMap<ModulePath, Vec<SceneId>>,
 ) -> SharedModuleResolver {
     SharedModuleResolver::new(CopyImports {
         modules: modules.clone(),
@@ -191,7 +214,7 @@ impl Document {
             let Some(dependencies) = self.dependencies(*entry) else {
                 continue;
             };
-            runs.extend(dependencies.modules.values());
+            runs.extend(dependencies.modules.values().flatten());
             runs.extend(
                 (unwired_defaults.iter())
                     .filter_map(|entry| dependencies.default_functions.get(*entry)),
@@ -360,7 +383,7 @@ fn main(p: vec2f) -> f32 {{
 
     /// The copy of `module` the copy `id` imports.
     fn module_of(document: &Document, id: SceneId, module: &str) -> SceneId {
-        document.dependencies(id).unwrap().modules[&module.parse().unwrap()]
+        document.dependencies(id).unwrap().modules[&module.parse().unwrap()][0]
     }
 
     /// The copy of `coollab::base` the copy `id` imports through `coollab::shapes`.
@@ -409,7 +432,7 @@ fn main(p: vec2f) -> f32 {{
         let shapes = "coollab::shapes".parse().unwrap();
         assert!(
             resolver_of(&modules, imports)
-                .resolve(&shapes)
+                .resolve(&shapes, None)
                 .unwrap()
                 .is_none()
         );

@@ -27,7 +27,7 @@ fn emit_count() -> u32 {
     return select(0u, u32(max(count(), 0)), burst());
 }
 
-fn spawn() -> Vec {
+fn spawn() -> Vector {
     return position();
 }
 ```

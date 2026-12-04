@@ -22,7 +22,7 @@ use crate::placeable::{self, DanglingWire, Fits, PlaceAt, WireToFit};
 use crate::theme::Theme;
 use crate::type_look::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
-use compiler::particles::{Dimension, ReflectedRule};
+use compiler::particles::{Dimension, ParticleRule};
 use coollab_formats::{AuthoredSceneKind, RuleId, intrinsic_ui_node_entry};
 use coollab_scenes::{
     EntrySpot, Format, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab,
@@ -967,7 +967,7 @@ fn rule_of(
     library: &SceneLibrary,
     document: &Document,
     placing: &Placing,
-) -> Option<(Arc<ReflectedRule>, u64)> {
+) -> Option<(Arc<ParticleRule>, u64)> {
     match placing {
         Placing::Scene(SceneToRun::Library(id)) => {
             let entry = library.find(id)?;
@@ -990,7 +990,7 @@ fn rule_placing_notes(
     ui: &mut egui::Ui,
     document: &Document,
     into: SceneId,
-    (rule, rule_key): (Arc<ReflectedRule>, u64),
+    (rule, rule_key): (Arc<ParticleRule>, u64),
 ) {
     let key = (rule_key, document.compiled_scene_key(into).ok());
     let id = egui::Id::new(("nodes_menu_rule_placing", rule_key));

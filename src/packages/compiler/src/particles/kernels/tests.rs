@@ -1,6 +1,5 @@
 use super::*;
 use crate::particles::ParticleShape;
-use crate::particles::shape::SHAPE_CONSTANT;
 use crate::particles::system::binding_of;
 use crate::particles::{Derived, ui_node_path};
 use crate::particles::{
@@ -13,13 +12,13 @@ use std::num::NonZeroU32;
 
 const GRAVITY: TestRule = TestRule {
     wgsl: r"
-fn force() -> Vec { var down = Vec(); down.y = -strength(); return down; }
+fn force() -> Vector { var down = Vector(); down.y = -strength(); return down; }
 ",
     declaration: r#"{"outputs": [{"role": "force"}]}"#,
 };
 const DRAG: TestRule = TestRule {
     wgsl: r"
-fn force(velocity: Vec) -> Vec { return -amount() * velocity; }
+fn force(velocity: Vector) -> Vector { return -amount() * velocity; }
 ",
     declaration: r#"{"outputs": [{"role": "force", "type": {"parameters": [{"role": "velocity"}]}}]}"#,
 };
@@ -31,16 +30,16 @@ fn evolve(opacity: f32) -> f32 { return 0.99; }
 };
 const INIT_VELOCITY: TestRule = TestRule {
     wgsl: r"
-fn init() -> Vec { var sideways = Vec(); sideways.x = speed(); return sideways; }
+fn init() -> Vector { var sideways = Vector(); sideways.x = speed(); return sideways; }
 ",
     declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "velocity"}}}]}"#,
 };
 /// Halves the opacity and keeps the position in a box.
 const BOX: TestRule = TestRule {
     wgsl: r"
-struct ConstraintOut { opacity: f32, position: Vec }
-fn constraint(opacity: f32, position: Vec) -> ConstraintOut {
-    return ConstraintOut(0.5 * opacity, clamp(position, Vec(-size()), Vec(size())));
+struct ConstraintOut { opacity: f32, position: Vector }
+fn constraint(opacity: f32, position: Vector) -> ConstraintOut {
+    return ConstraintOut(0.5 * opacity, clamp(position, Vector(-size()), Vector(size())));
 }
 ",
     declaration: r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "opacity"}, {"role": "position"}], "returns": {"members": [{"role": "opacity"}, {"role": "position"}]}}}]}"#,
@@ -134,7 +133,7 @@ fn evolve() -> f32 { return amount(); }
     let size_by_opacity = rule(
         TestRule {
             wgsl: r"
-fn evolve(opacity: f32) -> Vec { return Vec(opacity * amount()); }
+fn evolve(opacity: f32) -> Vector { return Vector(opacity * amount()); }
 ",
             declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "opacity"}], "returns": {"role": "scale"}}}]}"#,
         },
@@ -168,7 +167,7 @@ fn the_stored_size_is_the_product_of_its_parts_after_the_step() {
     let reader = rule(
         TestRule {
             wgsl: r"
-fn evolve(size: Vec) -> f32 { return size.x * amount(); }
+fn evolve(size: Vector) -> f32 { return size.x * amount(); }
 ",
             declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "size"}], "returns": {"role": "opacity"}}}]}"#,
         },
@@ -177,7 +176,7 @@ fn evolve(size: Vec) -> f32 { return size.x * amount(); }
     let shrink = rule(
         TestRule {
             wgsl: r"
-fn evolve(normalized_age: f32) -> Vec { return Vec(amount() * normalized_age); }
+fn evolve(normalized_age: f32) -> Vector { return Vector(amount() * normalized_age); }
 ",
             declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "normalized_age"}], "returns": {"role": "scale"}}}]}"#,
         },
@@ -225,15 +224,14 @@ fn evolve(normalized_age: f32) -> Vec { return Vec(amount() * normalized_age); }
     );
 }
 
-/// `size` equal to `base_size` while `scale` folds is bound by no kernel; and only a kernel
-/// composing a rule naming `PARTICLE_SHAPE_IS_BOX` declares it, so that the others stay as
-/// they are whatever the shape.
+/// `size` equal to `base_size` while `scale` folds is bound by no kernel; and a stage taking the
+/// particles' shape is passed it as a literal, which binds nothing.
 #[test]
 fn a_kernel_binds_and_declares_only_what_its_rules_need() {
     let grow = rule(
         TestRule {
             wgsl: r"
-fn evolve() -> Vec { return Vec(amount()); }
+fn evolve() -> Vector { return Vector(amount()); }
 ",
             declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "base_size"}}}]}"#,
         },
@@ -241,18 +239,17 @@ fn evolve() -> Vec { return Vec(amount()); }
     );
     let kernel = update_kernel_of(vec![instance(1, &grow)]);
     assert!(binding_of(&kernel, &AttributeKey::Derived(Derived::Size)).is_err());
-    assert!(!kernel.wgsl.contains(SHAPE_CONSTANT), "{}", kernel.wgsl);
     let boxed = rule(
         TestRule {
             wgsl: r"
-fn evolve() -> f32 { return select(amount(), 1.0, PARTICLE_SHAPE_IS_BOX); }
+import coollab::particle_shape::BOX;
+fn evolve(shape: u32) -> f32 { return select(amount(), 1.0, shape == BOX); }
 ",
-            declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity"}}}]}"#,
+            declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"id": "shape", "role": "particle_shape"}], "returns": {"role": "opacity"}}}]}"#,
         },
         "amount",
     );
-    let kernel = update_kernel_of(vec![instance(1, &boxed)]);
-    assert!(kernel.wgsl.contains(SHAPE_CONSTANT), "{}", kernel.wgsl);
+    update_kernel_of(vec![instance(1, &boxed)]);
 }
 
 /// The name of the local variable `pointer` points to, if it does.
@@ -331,15 +328,15 @@ const SPRAY: TestRule = TestRule {
     wgsl: r"
 fn emit_count() -> u32 { return 3u; }
 fn ended() -> bool { return speed() < 0.0; }
-fn spawn(element_id: u32) -> Vec { var up = Vec(); up.y = speed() * f32(element_id % 3u); return up; }
+fn spawn(element_id: u32) -> Vector { var up = Vector(); up.y = speed() * f32(element_id % 3u); return up; }
 ",
     declaration: r#"{"outputs": [{"role": "emit_count"}, {"role": "ended"}, {"role": "spawn", "type": {"parameters": [{"role": "element_id"}], "returns": {"role": "velocity"}}}]}"#,
 };
 const AGE: TestRule = TestRule {
     wgsl: r"
-fn evolve(age: f32) -> f32 { return age + dt(); }
+fn evolve(age: f32, dt: f32) -> f32 { return age + dt; }
 ",
-    declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "age"}}}]}"#,
+    declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "age"}, {"id": "dt", "role": "frame_delta"}], "returns": {"role": "age"}}}]}"#,
 };
 const KILL_OLD: TestRule = TestRule {
     wgsl: r"
@@ -481,20 +478,23 @@ fn a_pools_kernels_validate_with_a_table_spawner() {
 
 const JITTER: TestRule = TestRule {
     wgsl: r"
-fn force(rng: ptr<function, u32>) -> Vec { return amount() * random_direction(rng); }
+import coollab::random::random_direction;
+fn force(rng: ptr<function, u32>) -> Vector { return amount() * random_direction(rng); }
 ",
     declaration: r#"{"outputs": [{"role": "force", "type": {"parameters": [{"role": "rng"}]}}]}"#,
 };
 const INIT_RANDOM_VELOCITY: TestRule = TestRule {
     wgsl: r"
-fn init(rng: ptr<function, u32>) -> Vec { return speed() * random_in_ball(rng); }
+import coollab::random::random_in_ball;
+fn init(rng: ptr<function, u32>) -> Vector { return speed() * random_in_ball(rng); }
 ",
     declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "rng"}], "returns": {"role": "velocity"}}}]}"#,
 };
 const RANDOM_SPRAY: TestRule = TestRule {
     wgsl: r"
+import coollab::random::{random, random_direction};
 fn emit_count(rng: ptr<function, u32>) -> u32 { return u32(speed() * random(rng)); }
-fn spawn(rng: ptr<function, u32>) -> Vec { return random_direction(rng); }
+fn spawn(rng: ptr<function, u32>) -> Vector { return random_direction(rng); }
 ",
     declaration: r#"{"outputs": [{"role": "emit_count", "type": {"parameters": [{"role": "rng"}]}}, {"role": "spawn", "type": {"parameters": [{"role": "rng"}], "returns": {"role": "velocity"}}}]}"#,
 };
@@ -517,9 +517,10 @@ fn a_kernel_takes_the_step_index_when_it_draws_random_numbers_in_a_step() {
     assert!(takes_step(&update_kernel_of(vec![instance(1, &jitter)])));
     assert!(!takes_step(&update_kernel_of(vec![instance(1, &gravity)])));
 
-    let init_velocity = rule(INIT_RANDOM_VELOCITY, "speed");
     let velocity = AttributeKey::Role(ElementRole::Velocity);
     for dimension in [Dimension::Two, Dimension::Three] {
+        let init_velocity = rule_in(INIT_RANDOM_VELOCITY, "speed", dimension, |_| {});
+        let jitter = rule_in(JITTER, "amount", dimension, |_| {});
         let source = SystemSource {
             dimension,
             shape: ParticleShape::Disk,
@@ -573,16 +574,17 @@ fn a_kernel_takes_only_what_the_stages_it_calls_need() {
     let born_moving = reflect_rule(&test_rule_source(
         TestRule {
         wgsl: r"
-fn init(rng: ptr<function, u32>) -> Vec { return speed() * random_direction(rng); }
-fn evolve() -> f32 { return fade(); }
-",
+    import coollab::random::random_direction;
+    fn init(rng: ptr<function, u32>) -> Vector { return speed() * random_direction(rng); }
+    fn evolve() -> f32 { return fade(); }
+    ",
         declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "rng"}], "returns": {"role": "velocity"}}}, {"role": "evolve", "type": {"returns": {"role": "opacity"}}}]}"#,
     },
         &[
             r#"{"id": "speed", "type": {"value_type": "Number"}, "default": 1.0}"#,
             r#"{"id": "fade", "type": {"value_type": "Number"}, "default": 0.5}"#,
         ],
-    ))
+    ), Dimension::Two)
     .unwrap();
     let update = update_kernel_of(vec![instance(1, &born_moving)]);
     let taken = names(&update);
@@ -595,7 +597,7 @@ fn evolve() -> f32 { return fade(); }
         TestRule {
             wgsl: r"
 fn emit_count() -> u32 { return u32(speed()); }
-fn spawn() -> Vec { return Vec(); }
+fn spawn() -> Vector { return Vector(); }
 ",
             declaration: r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"returns": {"role": "velocity"}}}]}"#,
         },
@@ -670,11 +672,12 @@ fn evolve(normalized_age: f32) -> f32 { return amount() * normalized_age; }
 /// A neighbour rule drawing random numbers as it meets its neighbours.
 const JOSTLE: TestRule = TestRule {
     wgsl: r"
-struct Jostle { push: Vec, count: f32 }
-fn interact(rng: ptr<function, u32>, position: Vec, opacity: f32, other_position: Vec, other_opacity: f32) -> Jostle {
+import coollab::random::random_direction;
+struct Jostle { push: Vector, count: f32 }
+fn interact(rng: ptr<function, u32>, position: Vector, opacity: f32, other_position: Vector, other_opacity: f32) -> Jostle {
     return Jostle((position - other_position) * other_opacity + random_direction(rng), 1.0);
 }
-fn force(velocity: Vec, neighbors: Jostle) -> Vec { return neighbors.push - velocity; }
+fn force(velocity: Vector, neighbors: Jostle) -> Vector { return neighbors.push - velocity; }
 ",
     declaration: r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "rng"}, {"role": "position"}, {"role": "opacity"}, {"id": "other_position", "role": "position", "of": "other"}, {"id": "other_opacity", "role": "opacity", "of": "other"}]}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"id": "neighbors", "role": "interact"}]}}]}"#,
 };
@@ -684,10 +687,10 @@ fn force(velocity: Vec, neighbors: Jostle) -> Vec { return neighbors.push - velo
 /// neighbours' `position`, their `opacity` folded.
 #[test]
 fn the_update_traverses_the_grid_in_both_dimensions() {
-    let jostle = rule_with(JOSTLE, "radius", |source| {
-        source.read_neighbors_within_radius();
-    });
     for dimension in [Dimension::Two, Dimension::Three] {
+        let jostle = rule_in(JOSTLE, "radius", dimension, |source| {
+            source.read_neighbors_within_radius();
+        });
         let source = SystemSource {
             dimension,
             shape: ParticleShape::Disk,
@@ -713,13 +716,14 @@ fn the_update_traverses_the_grid_in_both_dimensions() {
 /// Collision: each particle pushed out of the neighbours it touches.
 const COLLIDE: TestRule = TestRule {
     wgsl: r"
-struct Push { away: Vec, count: f32 }
-fn interact(position: Vec, size: Vec, other_position: Vec, other_size: Vec) -> Push {
+import coollab::dimension::largest_side;
+struct Push { away: Vector, count: f32 }
+fn interact(position: Vector, size: Vector, other_position: Vector, other_size: Vector) -> Push {
     let offset = position - other_position;
     let overlap = 0.5 * (largest_side(size) + largest_side(other_size)) - length(offset);
-    return Push(select(Vec(), 0.5 * overlap * normalize(offset), overlap > 0.0), 1.0);
+    return Push(select(Vector(), 0.5 * overlap * normalize(offset), overlap > 0.0), 1.0);
 }
-fn constraint(position: Vec, neighbors: Push) -> Vec {
+fn constraint(position: Vector, neighbors: Push) -> Vector {
     return position + neighbors.away / max(neighbors.count, 1.0);
 }
 ",
@@ -732,14 +736,14 @@ fn constraint(position: Vec, neighbors: Push) -> Vec {
 /// a pool's kills.
 #[test]
 fn a_neighbor_constraint_cuts_the_update_into_valid_kernels() {
-    let collide = rule_with(COLLIDE, "unused", |source| {
-        source.read_touching_neighbors();
-        source.constraint_options_mut().iterations = NonZeroU32::new(3);
-    });
-    let gravity = rule(GRAVITY, "strength");
-    let spray = rule(SPRAY, "speed");
     let position = AttributeKey::Role(ElementRole::Position);
     for dimension in [Dimension::Two, Dimension::Three] {
+        let collide = rule_in(COLLIDE, "unused", dimension, |source| {
+            source.read_touching_neighbors();
+            source.constraint_options_mut().iterations = NonZeroU32::new(3);
+        });
+        let gravity = rule_in(GRAVITY, "strength", dimension, |_| {});
+        let spray = rule_in(SPRAY, "speed", dimension, |_| {});
         let system = |rules, populations| SystemSource {
             dimension,
             shape: ParticleShape::Box,
@@ -877,9 +881,10 @@ fn a_helper_drawing_through_the_rng_it_is_passed_continues_the_output_s_sequence
     let jitter = rule(
         TestRule {
             wgsl: r"
+import coollab::random::{random, random_direction};
 fn jitter(rng: ptr<function, u32>) -> f32 { return random(rng) * amount(); }
 fn evolve(rng: ptr<function, u32>) -> f32 { return random(rng) + jitter(rng); }
-fn force(rng: ptr<function, u32>) -> Vec { return random_direction(rng); }
+fn force(rng: ptr<function, u32>) -> Vector { return random_direction(rng); }
 ",
             declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "rng"}], "returns": {"role": "opacity"}}}, {"role": "force", "type": {"parameters": [{"role": "rng"}]}}]}"#,
         },
@@ -1063,18 +1068,18 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
     let phased = reflect_rule(&test_rule_source(
         TestRule {
         wgsl: r"
-struct EvolveOut { phase2: f32, color: vec4<f32> }
-fn evolve(position: Vec, phase2: f32) -> EvolveOut {
+    struct EvolveOut { phase2: f32, color: vec4<f32> }
+    fn evolve(position: Vector, phase2: f32) -> EvolveOut {
     return EvolveOut(phase2 + scale2(), sample_texture2(position));
-}
-",
+    }
+    ",
         declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}, {"attribute": "phase2"}], "returns": {"members": [{"attribute": "phase2"}, {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}]}}}]}"#,
     },
         &[
             r#"{"id": "scale2", "type": {"value_type": "Number"}, "default": 1.0}"#,
             r#"{"id": "texture2", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#,
         ],
-    ))
+    ), Dimension::Two)
     .unwrap();
     let source = SystemSource {
         dimension: Dimension::Two,
@@ -1113,11 +1118,21 @@ fn rule_with(
     input: &str,
     edit: impl FnOnce(&mut ParticleRuleSource),
 ) -> ReflectedRule {
+    rule_in(rule, input, Dimension::Two, edit)
+}
+
+/// [`rule_with`], reflected in `dimension`.
+fn rule_in(
+    rule: TestRule,
+    input: &str,
+    dimension: Dimension,
+    edit: impl FnOnce(&mut ParticleRuleSource),
+) -> ReflectedRule {
     let declared =
         format!(r#"{{"id": "{input}", "type": {{"value_type": "Number"}}, "default": 1.0}}"#);
     let mut source = test_rule_source(rule, &[&declared]);
     edit(&mut source);
-    reflect_rule(&source).unwrap()
+    reflect_rule(&source, dimension).unwrap()
 }
 
 fn instance(counter: u64, rule: &ReflectedRule) -> RuleInstance<'_> {
@@ -1127,4 +1142,71 @@ fn instance(counter: u64, rule: &ReflectedRule) -> RuleInstance<'_> {
         undriven: HashSet::new(),
         filter: ParticleFilter::default(),
     }
+}
+
+/// A stage's parameter playing `frame_delta` is passed the `dt` the system writes for each step it
+/// runs - a substep's when it substeps, as the integration reads it - and one playing
+/// `particle_shape` the system's shape, a literal.
+#[test]
+fn a_stage_is_passed_the_step_s_duration_and_the_system_s_shape() {
+    let aging = rule(
+        TestRule {
+            wgsl: r"
+fn evolve(age: f32, dt: f32, shape: u32) -> f32 { return age + dt * f32(shape) * amount(); }
+",
+            declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "age"}, {"id": "dt", "role": "frame_delta"}, {"id": "shape", "role": "particle_shape"}], "returns": {"role": "age"}}}]}"#,
+        },
+        "amount",
+    );
+    let source = SystemSource {
+        dimension: Dimension::Two,
+        shape: ParticleShape::Box,
+        rules: vec![instance(1, &aging)],
+        populations: vec![Population {
+            id: ui_node_path(0, 99),
+            seeded: Vec::new(),
+        }],
+        table_spawners: Vec::new(),
+        external_reads: Vec::new(),
+    };
+    let plan = plan_particle_system(&source).unwrap();
+    let kernel = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();
+    verify_valid(&kernel);
+    let module = naga::front::wgsl::parse_str(&kernel.wgsl).unwrap();
+    let entry = &module.entry_points[0].function;
+    let arguments = (entry.body.iter())
+        .find_map(|statement| match statement {
+            naga::Statement::Call {
+                function,
+                arguments,
+                ..
+            } if takes_argument(&module.functions[*function], "shape") => Some(arguments),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the stage is never called in\n{}", kernel.wgsl));
+    let [_, dt, shape] = arguments.as_slice() else {
+        panic!("{arguments:?}");
+    };
+    assert!(
+        matches!(
+            entry.expressions[*shape],
+            naga::Expression::Literal(naga::Literal::U32(1))
+        ),
+        "{}",
+        kernel.wgsl
+    );
+    // The uniform's `dt`, which the integration multiplies the velocity by too.
+    let naga::Expression::Load { pointer } = entry.expressions[*dt] else {
+        panic!("{}", kernel.wgsl);
+    };
+    let naga::Expression::AccessIndex { base, .. } = entry.expressions[pointer] else {
+        panic!("{}", kernel.wgsl);
+    };
+    let naga::Expression::GlobalVariable(global) = entry.expressions[base] else {
+        panic!("{}", kernel.wgsl);
+    };
+    assert_eq!(
+        module.global_variables[global].space,
+        naga::AddressSpace::Uniform
+    );
 }

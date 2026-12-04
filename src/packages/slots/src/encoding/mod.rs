@@ -70,6 +70,8 @@ pub enum Encoding {
         width: FloatWidth,
         unit: AngleUnit,
     },
+    /// A unit quaternion, `x, y, z, w`: a `vec4f` in a shader.
+    Rotation3D(FloatWidth),
     /// In hertz.
     Frequency(FloatWidth),
     Size2D {
@@ -245,6 +247,7 @@ impl Encoding {
             | Encoding::Event(_)
             | Encoding::SignedDistance(_)
             | Encoding::Direction2D(_)
+            | Encoding::Rotation3D(_)
             | Encoding::Frequency(_)
             | Encoding::ImageSize(_)
             | Encoding::Date
@@ -347,6 +350,7 @@ impl Encoding {
             | Encoding::Direction2D(_)
             | Encoding::Direction3D { .. }
             | Encoding::Rotation2D { .. }
+            | Encoding::Rotation3D(_)
             | Encoding::Frequency(_)
             | Encoding::Size2D { .. }
             | Encoding::TimePoint(_)
@@ -399,6 +403,7 @@ impl Encoding {
             Encoding::Direction2D(_) => ValueType::Direction2D,
             Encoding::Direction3D { .. } => ValueType::Direction3D,
             Encoding::Rotation2D { .. } => ValueType::Rotation2D,
+            Encoding::Rotation3D(_) => ValueType::Rotation3D,
             Encoding::Frequency(_) => ValueType::Frequency,
             Encoding::Size2D { .. } => ValueType::Size2D,
             Encoding::ImageSize(_) => ValueType::ImageSize,
@@ -448,6 +453,7 @@ impl Encoding {
                 width: FloatWidth::F64,
                 unit: AngleUnit::Radians,
             },
+            ValueType::Rotation3D => Encoding::Rotation3D(FloatWidth::F64),
             ValueType::Length => Encoding::Length {
                 width: FloatWidth::F64,
                 unit: LengthUnit::SceneUnits,
@@ -464,9 +470,11 @@ impl Encoding {
                 width: FloatWidth::F64,
                 unit: LengthUnit::SceneUnits,
             },
-            // TODO(Slots) the unit a 3D position holds, once step 5b designs the length units
-            // (`LengthUnit`).
-            ValueType::Position3D => return None,
+            ValueType::Position3D => Encoding::Position3D {
+                width: FloatWidth::F64,
+                unit: LengthUnit::SceneUnits,
+                space: CoordinateSpace::World,
+            },
             ValueType::SignedDistance => Encoding::SignedDistance(FloatWidth::F64),
             ValueType::Direction2D => Encoding::Direction2D(FloatWidth::F64),
             // A value set on an input is in the scene's frame.
@@ -516,6 +524,7 @@ impl Encoding {
             ValueType::Vector2 => Encoding::Vector2(F32),
             ValueType::Vector3 => Encoding::Vector3(F32),
             ValueType::Vector4 => Encoding::Vector4(F32),
+            ValueType::Rotation3D => Encoding::Rotation3D(F32),
             ValueType::IntVector2 => Encoding::IntVector2(IntWidth::I32),
             ValueType::IntVector3 => Encoding::IntVector3(IntWidth::I32),
             ValueType::IntVector4 => Encoding::IntVector4(IntWidth::I32),
@@ -527,10 +536,14 @@ impl Encoding {
             | ValueType::Rotation2D
             | ValueType::TimePoint
             | ValueType::Duration
-            | ValueType::Direction3D
-            | ValueType::Position3D => return None,
+            | ValueType::Direction3D => return None,
             // TODO(Slots) in the unit each declares, once step 5b designs the length units
             // (`LengthUnit`): all in `LengthUnit::SceneUnits` until then, as their values are.
+            ValueType::Position3D => Encoding::Position3D {
+                width: F32,
+                unit: LengthUnit::SceneUnits,
+                space: CoordinateSpace::World,
+            },
             ValueType::Length => Encoding::Length {
                 width: F32,
                 unit: LengthUnit::SceneUnits,

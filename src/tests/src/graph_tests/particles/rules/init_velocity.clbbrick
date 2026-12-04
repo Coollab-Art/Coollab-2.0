@@ -10,8 +10,8 @@ Gives every newborn particle a sideways speed.
 ```
 
 ```wgsl
-fn init() -> Vec {
-    var sideways = Vec();
+fn init() -> Vector {
+    var sideways = Vector();
     sideways.x = speed();
     return sideways;
 }

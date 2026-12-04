@@ -583,7 +583,11 @@ fn a_batch_derives_the_versions_of_all_its_changes() {
     ]);
     let version = |lib: &SceneLibrary| lib.entry_at(&brick).unwrap().version_hash();
     assert_eq!(version(&lib), version(&expected));
-    assert!(lib.module_entry(&module_path("coollab::base")).is_some());
+    assert!(
+        lib.module_entries(&module_path("coollab::base"))
+            .next()
+            .is_some()
+    );
 }
 
 /// A module is named by its path in its library's `Modules/`, in snake_case, its package its
@@ -602,11 +606,36 @@ fn a_module_is_named_from_its_librarys_modules_folder() {
         ("coollab::noise::value", BASE),
         ("user::random", COLORS),
     ] {
-        let resolved = lib.modules().resolve(&module_path(path)).unwrap();
+        let resolved = lib.modules().resolve(&module_path(path), None).unwrap();
         assert_eq!(resolved.map(|module| module.wgsl).as_deref(), Some(text));
-        let entry = lib.module_entry(&module_path(path)).unwrap();
+        let entry = lib.module_entries(&module_path(path)).next().unwrap();
         assert_eq!(entry.id().to_string(), path);
     }
+}
+
+/// A module written once per dimension, a folder of `2d.wgsl` and `3d.wgsl`, is one module,
+/// resolved to the file of its importer's dimension, refused to code of no dimension; its two
+/// files are entries apart, and an edit to either is a new version of its importers.
+#[test]
+fn a_module_written_per_dimension_resolves_to_its_importer_s_dimension() {
+    let mut lib = library();
+    add_module(&mut lib, &shipped("Modules/dimension/2d.wgsl"), BASE);
+    add_module(&mut lib, &shipped("Modules/dimension/3d.wgsl"), COLORS);
+    let path = module_path("coollab::dimension");
+    let resolved = |dimension| {
+        let module = lib.modules().resolve(&path, dimension).unwrap().unwrap();
+        module.wgsl.to_string()
+    };
+    assert_eq!(resolved(Some(Dimension::Two)), BASE);
+    assert_eq!(resolved(Some(Dimension::Three)), COLORS);
+    assert!(lib.modules().resolve(&path, None).is_err());
+    let ids: Vec<String> = (lib.module_entries(&path))
+        .map(|entry| entry.id().to_string())
+        .collect();
+    assert_eq!(ids, ["coollab::dimension::2d", "coollab::dimension::3d"]);
+    let version = lib.module_version(&path).unwrap();
+    add_module(&mut lib, &shipped("Modules/dimension/3d.wgsl"), BASE);
+    assert_ne!(lib.module_version(&path).unwrap(), version);
 }
 
 /// A Brick playing simulation roles is a rule: a scene, whose pins in a particle scene are its
@@ -624,7 +653,7 @@ fn a_brick_playing_simulation_roles_is_a_rule_entry() {
 ```
 
 ```wgsl
-fn evolve(velocity: Vec) -> Vec { return velocity * strength(); }
+fn evolve(velocity: Vector) -> Vector { return velocity * strength(); }
 ```
 "#;
     std::fs::write(folder.join("damp.clbbrick"), rule).unwrap();
@@ -635,7 +664,7 @@ fn evolve(velocity: Vec) -> Vec { return velocity * strength(); }
     assert!(to_place.is_rule());
     assert!(!to_place.can_be_placed_as_scene());
     let rule = entry.rule().unwrap();
-    let pins = rule.interface(Dimension::Two).unwrap();
+    let pins = &rule.in_two_dimensions().interface;
     let inputs: Vec<&str> = (pins.inputs.iter())
         .map(|input| input.contract.id.as_str())
         .collect();

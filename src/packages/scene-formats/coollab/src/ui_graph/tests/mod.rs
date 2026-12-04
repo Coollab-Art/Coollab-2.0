@@ -2,12 +2,11 @@ use super::*;
 use crate::{
     BrickText, BuiltInSource, ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes,
 };
-use crate::{PlacedScene, own_ui_node_value_key};
-use compiler::SharedModuleResolver;
+use crate::{PlacedScene, own_ui_node_value_key, shipped_modules};
 use compiler::compile_root;
 use compiler::hir_graph::HirNode;
 use compiler::ir::{HirBundle, HirBundleMember};
-use compiler::particles::{Dimension, ParticleShape, ReflectedRule};
+use compiler::particles::{Dimension, ParticleRule, ParticleShape};
 use isf::IsfSource;
 use runtime::operations::Executable;
 use runtime::{UiNodePath, ValueKey};
@@ -18,10 +17,10 @@ use std::path::Path;
 use std::sync::Arc;
 use tasks::{Config, Tasks};
 
-/// The rule the Brick `text` plays, reflected.
-pub(super) fn reflected_rule(text: &str) -> Arc<ReflectedRule> {
+/// The rule the Brick `text` plays, reflected in 2D.
+pub(super) fn particle_rule(text: &str) -> Arc<ParticleRule> {
     let brick = BrickText::new(text.to_owned());
-    Arc::new(brick.reflect_rule(&SharedModuleResolver::none()).unwrap())
+    Arc::new(brick.reflect_rule(&shipped_modules()).unwrap())
 }
 
 /// The scene of the particle scene [`with_pack`] makes.

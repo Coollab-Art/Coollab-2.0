@@ -94,7 +94,9 @@ impl ShaderType {
                 DirectionStorage::Float(width) => float(width, ShaderType::Vec3F32),
                 DirectionStorage::Mapped(_) => None,
             },
-            Encoding::Vector4(width) => float(width, ShaderType::Vec4F32),
+            Encoding::Vector4(width) | Encoding::Rotation3D(width) => {
+                float(width, ShaderType::Vec4F32)
+            }
             Encoding::IntVector2(width) => int(width, ShaderType::Vec2I32, ShaderType::Vec2U32),
             Encoding::IntVector3(width) => int(width, ShaderType::Vec3I32, ShaderType::Vec3U32),
             Encoding::IntVector4(width) => int(width, ShaderType::Vec4I32, ShaderType::Vec4U32),

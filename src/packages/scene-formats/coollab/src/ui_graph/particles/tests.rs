@@ -2,7 +2,7 @@ use super::*;
 use crate::built_in_scenes;
 use crate::particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 use crate::ui_graph::UiConnection;
-use crate::ui_graph::tests::{PACK, reflected_rule, with_pack, with_pack_of};
+use crate::ui_graph::tests::{PACK, particle_rule, with_pack, with_pack_of};
 use crate::ui_graph::{UiGraph, UiNodeIndex};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{BuiltInScene, PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind};
@@ -41,13 +41,13 @@ const SPRAY_RULE: &str = r#"
 
 ```wgsl
 fn emit_count() -> u32 { return 2u; }
-fn spawn(element_id: u32) -> Vec { var up = Vec(); up.y = speed(); return up; }
-fn force() -> Vec { return Vec(); }
+fn spawn(element_id: u32) -> Vector { var up = Vector(); up.y = speed(); return up; }
+fn force() -> Vector { return Vector(); }
 ```
 "#;
 
 fn rules() -> ParticleRules {
-    ParticleRules::from([(SPRAY, Ok(reflected_rule(SPRAY_RULE)))])
+    ParticleRules::from([(SPRAY, Ok(particle_rule(SPRAY_RULE)))])
 }
 
 fn scenes() -> Scenes {
@@ -435,7 +435,7 @@ const INIT_POSITION_RULE: &str = r#"
 {outputs: [{role: "init", type: {returns: {role: "position"}}}]}
 ```
 ```wgsl
-fn init() -> Vec { return Vec(); }
+fn init() -> Vector { return Vector(); }
 ```
 "#;
 
@@ -469,7 +469,7 @@ const INIT_VELOCITY_RULE: &str = r#"
 {outputs: [{role: "init", type: {returns: {role: "velocity"}}}]}
 ```
 ```wgsl
-fn init() -> Vec { return Vec(); }
+fn init() -> Vector { return Vector(); }
 ```
 "#;
 
@@ -479,14 +479,14 @@ const PUSH_RULE: &str = r#"
 {outputs: [{role: "force"}]}
 ```
 ```wgsl
-fn force() -> Vec { return Vec(); }
+fn force() -> Vector { return Vector(); }
 ```
 "#;
 
 /// `rules()` and the rule of `text`, by `id`.
 fn rules_with(id: RuleId, text: &str) -> ParticleRules {
     let mut rules = rules();
-    rules.insert(id, Ok(reflected_rule(text)));
+    rules.insert(id, Ok(particle_rule(text)));
     rules
 }
 
