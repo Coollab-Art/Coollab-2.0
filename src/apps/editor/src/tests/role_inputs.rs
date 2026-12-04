@@ -61,19 +61,19 @@ fn listed(editor: &TestEditor, node: NodeId, slot: &str) -> Vec<String> {
         .collect()
 }
 
-/// Picks the test library's Brick `name` for the input `slot` of `node`: what the command
-/// answered.
-fn pick(editor: &mut TestEditor, node: NodeId, slot: &str, name: &str) -> CommandCompletion {
-    let scene = SceneToRun::Library(entry_id(&format!("Bricks/{name}.clbbrick")));
-    let completion = editor
-        .run_command(PickScene {
-            node,
-            slot: slot.to_owned(),
-            scene,
-        })
-        .unwrap();
+/// Picks the test library's Brick `name` for the input `slot` of `node`.
+fn pick(editor: &mut TestEditor, node: NodeId, slot: &str, name: &str) {
+    editor.run_command(pick_brick(node, slot, name)).unwrap();
     editor.settle();
-    completion
+}
+
+/// The command picking the test library's Brick `name` for the input `slot` of `node`.
+fn pick_brick(node: NodeId, slot: &str, name: &str) -> PickScene {
+    PickScene {
+        node,
+        slot: slot.to_owned(),
+        scene: SceneToRun::Library(entry_id(&format!("Bricks/{name}.clbbrick"))),
+    }
 }
 
 /// The name of what the input `slot` of `node` places: the scene picked, else its default.
@@ -111,7 +111,9 @@ fn an_unwired_role_input_places_its_default_until_another_is_picked() {
     assert!(!listed.contains(&"Sine".to_owned()), "{listed:?}");
     render(&mut editor, outline);
 
-    let refused = pick(&mut editor, outline, "shape", "Sine");
+    let refused = editor
+        .try_run_command(pick_brick(outline, "shape", "Sine"))
+        .unwrap();
     assert!(matches!(refused, CommandCompletion::Unavailable { .. }));
     let compiles = editor.compiles_ended();
     pick(&mut editor, outline, "shape", "Square");

@@ -40,7 +40,7 @@ fn the_counters_answer_every_counter_with_its_op_kinds() {
 fn capturing_frames_needs_a_graphics_debugger() {
     let mut editor = TestEditor::new();
     let completion = editor
-        .run_command(CaptureFrames {
+        .try_run_command(CaptureFrames {
             frames_from_now: 0,
             count: std::num::NonZeroU32::MIN,
         })

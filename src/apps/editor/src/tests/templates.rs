@@ -119,13 +119,13 @@ fn delete_and_cut_leave_the_nodes_playing_parts() {
     assert_eq!(graph.wires(), [bridge]);
 
     // A client's delete naming it is refused: its bridges would be wrong.
-    let delete = editor.run_command(Delete {
+    let delete = editor.try_run_command(Delete {
         nodes: vec![input],
         wires: Vec::new(),
         bridges: Vec::new(),
     });
     assert!(matches!(delete, Ok(CommandCompletion::Unavailable { .. })));
-    let cut = editor.run_command(Cut {
+    let cut = editor.try_run_command(Cut {
         nodes: BTreeSet::from([input, output]),
     });
     assert!(matches!(cut, Ok(CommandCompletion::Unavailable { .. })));
@@ -161,7 +161,7 @@ fn converting_an_input_playing_a_part_is_unavailable() {
     let mut editor = TestEditor::new();
     let scene = add_scene(&mut editor, GraphTemplate::ImageTransition);
     let progress = playing(&editor, scene, ArchetypePart::TransitionProgress);
-    let converted = editor.run_command(ConvertToLocalValue {
+    let converted = editor.try_run_command(ConvertToLocalValue {
         node: Some(progress),
     });
     assert!(matches!(

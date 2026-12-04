@@ -30,7 +30,7 @@ fn a_recording_answers_the_frames_it_timed() {
         "{report}"
     );
     assert!(is_unavailable(
-        editor.run_command(ReadScopeTimings).unwrap()
+        editor.try_run_command(ReadScopeTimings).unwrap()
     ));
 }
 
@@ -43,7 +43,7 @@ fn a_second_start_is_refused_while_one_records() {
         .unwrap();
     assert!(is_unavailable(
         editor
-            .run_command(StartRecording { with_trace: false })
+            .try_run_command(StartRecording { with_trace: false })
             .unwrap()
     ));
 }
@@ -57,7 +57,7 @@ fn a_trace_is_written_only_for_a_recording_that_kept_one() {
         .run_command(StartRecording { with_trace: false })
         .unwrap();
     let without_trace = editor
-        .run_command(StopRecordingAndWriteTrace {
+        .try_run_command(StopRecordingAndWriteTrace {
             trace_out: trace_out.clone(),
         })
         .unwrap();
@@ -96,9 +96,7 @@ fn closing_the_window_leaves_the_commands_recording_running() {
         .run_command(StartRecording { with_trace: false })
         .unwrap();
     switch(&mut editor, false);
-    assert!(!is_unavailable(
-        editor.run_command(ReadScopeTimings).unwrap()
-    ));
+    editor.run_command(ReadScopeTimings).unwrap();
 }
 
 /// The preview is profiled every frame: its ops, and each UiNode's time.

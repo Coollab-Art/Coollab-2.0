@@ -267,7 +267,7 @@ fn a_node_graph_refuses_a_rule_it_wires_no_output_of() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let graph = editor.shown_scene();
-    let placed = editor.run_command(AddNode {
+    let placed = editor.try_run_command(AddNode {
         placing: entry_id(SPRAY).into(),
         place_at: PlaceAt::Free {
             scene: graph,
@@ -302,8 +302,9 @@ fn an_edited_rule_file_updates_its_copy() {
         panic!("a rule");
     };
     let copy = rule.entry.entry();
-    let updated = editor.run_command(scene::UpdateFromOrigin { scene: copy });
-    assert!(matches!(updated, Ok(CommandCompletion::Done(_))));
+    editor
+        .run_command(scene::UpdateFromOrigin { scene: copy })
+        .unwrap();
     editor.settle();
     assert_eq!(
         input_names(&editor, spray),
@@ -407,7 +408,7 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
         .iter()
         .find(|pin| pin.path.slot.as_str() == "particles");
     assert_eq!(drawn.map(|pin| pin.kind), Some(PinKind::Inherited));
-    let refused = editor.run_command(graph::Connect {
+    let refused = editor.try_run_command(graph::Connect {
         from: OutPin {
             node: number,
             output: output_id(GRAPH_UI_NODE_PIN),
@@ -459,8 +460,7 @@ fn a_wire_into_a_renderer_s_particles_input_is_accepted() {
         },
         quick_fix: None,
     };
-    let completion = editor.run_command(wire).unwrap();
-    assert!(!matches!(completion, CommandCompletion::Unavailable { .. }));
+    editor.run_command(wire).unwrap();
     let wired = (editor
         .document()
         .scene_graph(particles)
@@ -501,7 +501,7 @@ fn a_pool_exports_and_renders() {
         editor.step();
     }
     assert_eq!(export(&mut editor, 8, 6).dimensions(), (8, 6));
-    let CommandCompletion::Done(CommandOutput::Image(png)) = editor
+    let CommandOutput::Image(png) = editor
         .run_command(render::Image {
             size: RequestedSize {
                 width: 5,
@@ -606,7 +606,7 @@ fn a_particle_scene_is_placed_in_another_as_a_scene_or_a_pack_but_never_in_one_i
     ));
     assert!(!offered(&editor, as_scene(second), first));
     assert!(!offered(&editor, Placing::Pack(second), first));
-    let placed = editor.run_command(AddNode {
+    let placed = editor.try_run_command(AddNode {
         placing: Placing::Pack(second),
         place_at: PlaceAt::Free {
             scene: first,
@@ -1131,7 +1131,7 @@ fn table_into_a_population(editor: &mut TestEditor, particles: SceneId) {
 /// The UiNode of a new table in `particles`, of one row whose column `at`
 /// plays the particles' position.
 fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId {
-    let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
+    let CommandOutput::Json(answer) = editor
         .run_command(table::New {
             place_at: Some(PlaceAt::Free {
                 scene: particles,
@@ -1218,7 +1218,7 @@ fn a_particle_scene_switches_between_an_image_generator_and_a_pack() {
         },
         input: None,
     });
-    let packed_there = editor.run_command(graph::SetPlacedAs {
+    let packed_there = editor.try_run_command(graph::SetPlacedAs {
         node: in_the_graph,
         placed_as: PlacedAs::Pack,
     });

@@ -116,7 +116,7 @@ fn selecting_and_previewing_a_node_leave_no_undo_entry() {
 #[test]
 fn a_cancelled_task_ends_cancelled() {
     let mut editor = TestEditor::new();
-    let CommandCompletion::Done(CommandOutput::Json(started)) = editor
+    let CommandOutput::Json(started) = editor
         .run_command(tasks::StartDummy {
             seconds: 60.0,
             fail: false,
@@ -129,9 +129,7 @@ fn a_cancelled_task_ends_cancelled() {
 
     editor.run_command(tasks::Cancel { id }).unwrap();
     editor.settle();
-    let CommandCompletion::Done(CommandOutput::Json(info)) =
-        editor.run_command(tasks::Get { id }).unwrap()
-    else {
+    let CommandOutput::Json(info) = editor.run_command(tasks::Get { id }).unwrap() else {
         panic!("a task is described as JSON");
     };
     assert_eq!(info["state"], "Cancelled");
@@ -166,7 +164,7 @@ fn a_command_spelled_as_json_runs_like_the_typed_one() {
 fn an_unavailable_command_is_refused_with_a_reason() {
     let mut editor = TestEditor::new();
     let a = place(&mut editor, "generator.fs", Pos2::ZERO);
-    let outcome = editor.run_command(graph::Connect {
+    let outcome = editor.try_run_command(graph::Connect {
         from: image_output(a),
         to: crate::document::test_support::input(a, "input_image"),
         quick_fix: None,
@@ -181,8 +179,8 @@ fn an_unavailable_command_is_refused_with_a_reason() {
 fn undo_and_an_empty_duplicate_have_nothing_to_do() {
     let mut editor = TestEditor::new();
     for outcome in [
-        editor.run_command(history::Undo),
-        editor.run_command(graph::Duplicate::default()),
+        editor.try_run_command(history::Undo),
+        editor.try_run_command(graph::Duplicate::default()),
     ] {
         assert!(matches!(
             outcome,

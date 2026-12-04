@@ -19,7 +19,7 @@ use slots::{Side, SlotPath};
 /// the columns `x` and `y`.
 fn table_node(editor: &mut TestEditor) -> NodeId {
     let scene = editor.shown_scene();
-    let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
+    let CommandOutput::Json(answer) = editor
         .run_command(table::New {
             place_at: Some(PlaceAt::Free {
                 scene,
@@ -128,7 +128,7 @@ fn only_a_drawn_bundle_pin_splits() {
     let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
     let split = |editor: &mut TestEditor, node, side, pin: &str| {
         editor
-            .run_command(SplitPin {
+            .try_run_command(SplitPin {
                 node,
                 side,
                 pin: path(pin),

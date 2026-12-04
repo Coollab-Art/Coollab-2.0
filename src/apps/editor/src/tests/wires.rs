@@ -218,7 +218,7 @@ fn a_conversion_of_other_types_is_refused() {
         ..Conversion::default()
     };
     let answer = editor
-        .run_command(SetWireConversion {
+        .try_run_command(SetWireConversion {
             wire: Some(wire),
             conversion: tonemap,
         })
@@ -244,7 +244,7 @@ fn connecting_an_image_into_a_number_is_refused_with_its_fixes() {
     assert!(plug.may_connect(), "the canvas offers what bridges it");
 
     let answer = editor
-        .run_command(Connect {
+        .try_run_command(Connect {
             from,
             to,
             quick_fix: None,

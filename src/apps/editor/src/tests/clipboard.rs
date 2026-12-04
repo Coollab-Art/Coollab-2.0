@@ -2,7 +2,6 @@
 //! wires between them, here or in another project, in one undo step.
 
 use super::{add_intrinsic, connect, nodes, place, reload_entries, selection, undo, wires};
-use crate::command::CommandCompletion;
 use crate::command::commands::{graph, project};
 use crate::document::test_support::{DISK_BRICK, brick_entry, entry_id};
 use crate::document::{NodeId, input_id, output_id};
@@ -18,7 +17,7 @@ fn text_of(editor: &mut TestEditor, nodes: &[NodeId]) -> String {
     editor.portable_text(nodes.iter().copied().collect())
 }
 
-fn paste(editor: &mut TestEditor, text: &str, at: Pos2) -> CommandCompletion {
+fn paste(editor: &mut TestEditor, text: &str, at: Pos2) {
     let scene = editor.shown_scene();
     editor
         .run_command(graph::Paste {
@@ -26,7 +25,7 @@ fn paste(editor: &mut TestEditor, text: &str, at: Pos2) -> CommandCompletion {
             at,
             text: text.to_owned(),
         })
-        .unwrap()
+        .unwrap();
 }
 
 /// A generator feeding a post-process.

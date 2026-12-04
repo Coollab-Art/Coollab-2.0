@@ -397,7 +397,7 @@ fn a_particle_scene_of_another_dimension_is_no_pack() {
         .unwrap();
     let three = editor.shown_scene();
     let host = add_particle_scene(&mut editor);
-    let refused = editor.run_command(AddNode {
+    let refused = editor.try_run_command(AddNode {
         placing: Placing::Pack(three),
         place_at: PlaceAt::Free {
             scene: host,
@@ -752,7 +752,7 @@ fn a_rule_completing_a_wire_turns_off_what_conflicts() {
 /// A new table in `particles`, its column `at` a Vector2 playing the
 /// particles' position, wired into a population: answers the population.
 fn positioned_table_into_a_population(editor: &mut TestEditor, particles: SceneId) -> NodeId {
-    let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
+    let CommandOutput::Json(answer) = editor
         .run_command(table::New {
             place_at: Some(PlaceAt::Free {
                 scene: particles,

@@ -60,7 +60,7 @@ fn every_palette_command_judges_its_availability() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     for command in commands::palette_commands() {
-        assert!(editor.run_boxed_command(command).is_ok());
+        assert!(editor.try_run_boxed_command(command).is_ok());
     }
     // What the `fault.*` rows pretend; `every_fault_surfaces_an_error` counts it.
     while editor.take_error().is_some() {}

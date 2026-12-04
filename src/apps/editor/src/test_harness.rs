@@ -422,8 +422,10 @@ impl TestEditor {
     }
 
     /// Runs one command as a client would, and waits for its answer, a
-    /// pending one included.
-    pub fn run_command(&mut self, command: impl Command + 'static) -> Result<CommandCompletion> {
+    /// pending one included. Panics, with its reason, when the command is
+    /// unavailable: a test whose command silently does nothing would pass. A
+    /// test meaning to check a refusal calls [`Self::try_run_command`].
+    pub fn run_command(&mut self, command: impl Command + 'static) -> Result<CommandOutput> {
         self.run_boxed_command(Box::new(command))
     }
 
@@ -438,7 +440,7 @@ impl TestEditor {
         &mut self,
         id: &str,
         args: serde_json::Value,
-    ) -> Result<CommandCompletion> {
+    ) -> Result<CommandOutput> {
         let command = registry::parse(CommandCall {
             id: id.to_owned(),
             args: Some(args),
@@ -446,7 +448,45 @@ impl TestEditor {
         self.run_boxed_command(command)
     }
 
-    pub fn run_boxed_command(&mut self, command: Box<dyn Command>) -> Result<CommandCompletion> {
+    pub fn run_boxed_command(&mut self, command: Box<dyn Command>) -> Result<CommandOutput> {
+        let name = command.display_name();
+        match self.try_run_boxed_command(command)? {
+            CommandCompletion::Done(output) => Ok(output),
+            CommandCompletion::Unavailable { reason, .. } => {
+                panic!("the command `{name}` is unavailable: {reason}")
+            }
+            CommandCompletion::Pending(_) => {
+                unreachable!("`try_run_boxed_command` waits for a pending answer")
+            }
+        }
+    }
+
+    /// Runs one command as [`Self::run_command`] does, but answers its
+    /// refusal instead of panicking: `Done` or `Unavailable`, never `Pending`.
+    pub fn try_run_command(
+        &mut self,
+        command: impl Command + 'static,
+    ) -> Result<CommandCompletion> {
+        self.try_run_boxed_command(Box::new(command))
+    }
+
+    /// [`Self::try_run_command`], with the command spelled as JSON.
+    pub fn try_run_command_from_json(
+        &mut self,
+        id: &str,
+        args: serde_json::Value,
+    ) -> Result<CommandCompletion> {
+        let command = registry::parse(CommandCall {
+            id: id.to_owned(),
+            args: Some(args),
+        })?;
+        self.try_run_boxed_command(command)
+    }
+
+    pub fn try_run_boxed_command(
+        &mut self,
+        command: Box<dyn Command>,
+    ) -> Result<CommandCompletion> {
         let mut answer = self.harness.state_mut().as_mut().unwrap().request(command);
         self.step();
         let completion = answer.try_recv().expect("the command ran in that frame")?;
@@ -471,7 +511,7 @@ impl TestEditor {
     /// Runs a command that must succeed and hand back a UiNode.
     pub fn node(&mut self, command: impl Command + 'static) -> NodeId {
         match self.run_command(command).unwrap() {
-            CommandCompletion::Done(CommandOutput::Node(id)) => id,
+            CommandOutput::Node(id) => id,
             other => panic!("expected a node, got {other:?}"),
         }
     }
@@ -580,9 +620,9 @@ pub(crate) fn primary_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
 }
 
 /// The JSON a command answered; panics on any other answer, saying which.
-pub fn json_answer(completion: Result<CommandCompletion>) -> serde_json::Value {
-    match completion {
-        Ok(CommandCompletion::Done(CommandOutput::Json(json))) => json,
+pub fn json_answer(output: Result<CommandOutput>) -> serde_json::Value {
+    match output {
+        Ok(CommandOutput::Json(json)) => json,
         other => panic!("expected a JSON answer, got {other:?}"),
     }
 }

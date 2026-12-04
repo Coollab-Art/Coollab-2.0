@@ -1,8 +1,8 @@
 //! `window.ui_tree` and `window.click`, as an agent sends them.
 
 use super::is_shown;
+use crate::command::CommandOutput;
 use crate::command::commands::image_export_dialog;
-use crate::command::{CommandCompletion, CommandOutput};
 use crate::debug_options::{TASKS_MONITOR, label};
 use crate::test_harness::TestEditor;
 use serde_json::json;
@@ -21,7 +21,7 @@ fn the_tree_describes_what_is_on_screen() {
     let mut editor = TestEditor::new();
     editor.run_command(image_export_dialog::Open).unwrap();
 
-    let CommandCompletion::Done(CommandOutput::Json(tree)) = editor
+    let CommandOutput::Json(tree) = editor
         .run_command_from_json("window.ui_tree", json!({}))
         .unwrap()
     else {

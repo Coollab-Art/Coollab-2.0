@@ -5,7 +5,7 @@ use super::{
     selection, undo, wires,
 };
 use crate::command::commands;
-use crate::command::{Command, CommandCompletion, CommandOutput};
+use crate::command::{Command, CommandOutput};
 use crate::document::NodeId;
 use crate::document::test_support::{GENERATOR, entry_id, image_output, input, wire};
 use crate::placeable::PlaceAt;
@@ -317,7 +317,7 @@ fn a_batch_answers_one_output_per_step() {
             ],
         })
         .unwrap();
-    let CommandCompletion::Done(CommandOutput::Batch(outputs)) = outcome else {
+    let CommandOutput::Batch(outputs) = outcome else {
         panic!("expected a batch's outputs, got {outcome:?}");
     };
     let [CommandOutput::Node(first), CommandOutput::Node(second)] = outputs.as_slice() else {

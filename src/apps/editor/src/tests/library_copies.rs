@@ -160,7 +160,7 @@ fn a_library_change_found_on_opening_applies_only_once_accepted() {
     editor.run_command(scene::UpdateAllFromOrigin).unwrap();
     assert!(input_names(&editor, node).contains(&"strength".to_owned()));
     assert!(matches!(
-        editor.run_command(scene::UpdateAllFromOrigin).unwrap(),
+        editor.try_run_command(scene::UpdateAllFromOrigin).unwrap(),
         CommandCompletion::Unavailable { .. }
     ));
 
@@ -189,7 +189,7 @@ fn a_library_change_while_open_is_hot_reloaded_off_the_undo_history() {
 /// The 4x4 render of what the UiNode `node` shows: what the preview would.
 pub(super) fn render(editor: &mut TestEditor, node: NodeId) -> image::RgbaImage {
     preview(editor, node);
-    let CommandCompletion::Done(CommandOutput::Image(png)) = editor
+    let CommandOutput::Image(png) = editor
         .run_command(render::Image {
             size: render::RequestedSize {
                 width: 4,
@@ -412,7 +412,9 @@ fn updating_only_one_node_leaves_the_others_offered_the_update() {
     assert_eq!(default_disk_of(&editor, second), old_disk);
     let available = |editor: &mut TestEditor, node: NodeId| {
         !matches!(
-            (editor.run_command(graph::UpdateOnlyNode { node })).unwrap(),
+            editor
+                .try_run_command(graph::UpdateOnlyNode { node })
+                .unwrap(),
             CommandCompletion::Unavailable { .. }
         )
     };

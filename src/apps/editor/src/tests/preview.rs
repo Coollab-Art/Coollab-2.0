@@ -158,7 +158,7 @@ fn reopening_the_open_project_compiles_its_preview_again() {
         .unwrap();
     editor.settle();
     assert!(matches!(
-        editor.run_command(commands::preview::Screenshot),
+        editor.try_run_command(commands::preview::Screenshot),
         Ok(CommandCompletion::Unavailable { .. })
     ));
     trail_red(&mut editor, trail);
@@ -169,7 +169,7 @@ fn reopening_the_open_project_compiles_its_preview_again() {
 fn restarting_before_anything_compiled_is_unavailable() {
     let mut editor = TestEditor::new();
     assert!(matches!(
-        editor.run_command(commands::preview::Restart),
+        editor.try_run_command(commands::preview::Restart),
         Ok(CommandCompletion::Unavailable { .. })
     ));
 }
@@ -224,8 +224,8 @@ fn trail_red(editor: &mut TestEditor, trail: NodeId) -> u8 {
     render(editor, trail).get_pixel(0, 0).0[0]
 }
 
-fn png_dimensions(completion: utils::Result<CommandCompletion>) -> (u32, u32) {
-    let CommandCompletion::Done(CommandOutput::Image(png)) = completion.unwrap() else {
+fn png_dimensions(output: utils::Result<CommandOutput>) -> (u32, u32) {
+    let CommandOutput::Image(png) = output.unwrap() else {
         panic!("a screenshot answers an image");
     };
     image::load_from_memory(&png).unwrap().dimensions()

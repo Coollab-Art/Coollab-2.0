@@ -25,7 +25,7 @@ use utils::AlreadyExists;
 /// Makes a table, its UiNode placed and selected, and answers its scene.
 pub(super) fn new_table(editor: &mut TestEditor) -> SceneId {
     let scene = editor.shown_scene();
-    let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
+    let CommandOutput::Json(answer) = editor
         .run_command(table::New {
             place_at: Some(PlaceAt::Free {
                 scene,
@@ -172,7 +172,7 @@ fn rows_are_added_and_removed() {
     assert_eq!(authored(&editor, scene).rows.len(), count);
     assert!(matches!(
         editor
-            .run_command(table::RemoveRow { scene, row: count })
+            .try_run_command(table::RemoveRow { scene, row: count })
             .unwrap(),
         CommandCompletion::Unavailable { .. }
     ));
@@ -293,7 +293,7 @@ fn an_imported_csv_is_made_editable() {
     assert!(editor.document().scene(scene).unwrap().table().is_none());
     assert!(matches!(
         editor
-            .run_command(table::SetCell {
+            .try_run_command(table::SetCell {
                 scene,
                 row: 0,
                 column: id("weight"),
@@ -474,7 +474,7 @@ fn a_colour_column_keeps_its_alpha_and_only_a_colour_has_one() {
         })
         .unwrap();
     assert!(matches!(
-        editor.run_command(table::AddColumn {
+        editor.try_run_command(table::AddColumn {
             scene: Some(scene),
             name: "size".to_owned(),
             value_type: ValueType::Number,
@@ -552,14 +552,16 @@ fn the_shown_imported_table_is_made_editable_without_arguments() {
     };
     let scene = import_csv_placed(&mut editor, "word,weight\nstar,3\n", Some(place_at));
     assert!(matches!(
-        editor.run_command(table::AddRow::default()).unwrap(),
+        editor.try_run_command(table::AddRow::default()).unwrap(),
         CommandCompletion::Unavailable { .. }
     ));
 
     editor.run_command(table::MakeEditable::default()).unwrap();
     assert_eq!(cell(&editor, scene, 0, "word"), "star");
     assert!(matches!(
-        editor.run_command(table::MakeEditable::default()).unwrap(),
+        editor
+            .try_run_command(table::MakeEditable::default())
+            .unwrap(),
         CommandCompletion::Unavailable { .. }
     ));
 }
@@ -569,7 +571,7 @@ fn argument_less_commands_are_unavailable_with_no_table_shown() {
     let mut editor = TestEditor::new();
     let mut is_unavailable = |command: Box<dyn Command>| {
         matches!(
-            editor.run_boxed_command(command).unwrap(),
+            editor.try_run_boxed_command(command).unwrap(),
             CommandCompletion::Unavailable { .. }
         )
     };

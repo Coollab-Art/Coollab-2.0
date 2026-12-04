@@ -9,13 +9,15 @@ use crate::theme::Theme;
 use serde_json::json;
 use std::path::Path;
 
-fn set_user(editor: &mut TestEditor, id: &str, value: serde_json::Value) -> CommandCompletion {
-    editor
-        .run_command(user_settings::Set {
-            id: id.to_owned(),
-            value,
-        })
-        .unwrap()
+fn set_user(editor: &mut TestEditor, id: &str, value: serde_json::Value) {
+    editor.run_command(set_user_command(id, value)).unwrap();
+}
+
+fn set_user_command(id: &str, value: serde_json::Value) -> user_settings::Set {
+    user_settings::Set {
+        id: id.to_owned(),
+        value,
+    }
 }
 
 #[test]
@@ -48,14 +50,14 @@ fn a_setting_that_does_not_exist_or_does_not_fit_is_refused() {
     let mut editor = TestEditor::new();
     for (id, value) in [("user_nam", json!("Jules")), ("user_name", json!(3))] {
         assert!(matches!(
-            set_user(&mut editor, id, value),
+            editor.try_run_command(set_user_command(id, value)).unwrap(),
             CommandCompletion::Unavailable { .. }
         ));
     }
     // The machine's id is not a setting.
     assert!(matches!(
         editor
-            .run_command(machine_settings::Set {
+            .try_run_command(machine_settings::Set {
                 id: "id".to_owned(),
                 value: json!("chosen"),
             })

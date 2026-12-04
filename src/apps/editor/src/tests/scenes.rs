@@ -73,7 +73,7 @@ fn undoing_the_deletion_of_a_scene_brings_back_its_nodes_and_wires() {
 fn the_last_scene_cannot_be_deleted() {
     let mut editor = TestEditor::new();
     let scene = editor.shown_scene();
-    let completion = editor.run_command(scene::Delete { scene }).unwrap();
+    let completion = editor.try_run_command(scene::Delete { scene }).unwrap();
     assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
 }
 

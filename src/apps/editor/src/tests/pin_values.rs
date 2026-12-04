@@ -88,7 +88,7 @@ fn a_value_that_does_not_fit_the_pin_is_refused() {
         set("input_image", Value::Number(NumberValue(1.0))),
     ] {
         assert!(matches!(
-            editor.run_command(command),
+            editor.try_run_command(command),
             Ok(CommandCompletion::Unavailable { .. })
         ));
     }

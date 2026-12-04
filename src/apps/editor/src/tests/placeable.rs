@@ -1,6 +1,7 @@
 //! One list of what a UiNode can be placed from (`crate::placeable`): a
 //! library entry at its current version, never a project's copy of it.
 
+use super::particles::place_spray;
 use super::{load_library_file_after_opening, place};
 use crate::command::commands::scene::{self, NewScene};
 use crate::command::commands::{Placing, SceneToRun};
@@ -114,7 +115,7 @@ fn a_particle_scene_is_listed_as_an_image_generator_and_a_pack() {
         .unwrap();
     let particles = editor.shown_scene();
     // A spawner, without which it makes nothing and has no interface.
-    place(&mut editor, "spray.clbbrick", Pos2::ZERO);
+    place_spray(&mut editor, particles);
     let entries = placeable::entries(editor.document(), editor.scene_library(), particles);
     let spots_of = |placing: Placing| {
         (entries.iter())

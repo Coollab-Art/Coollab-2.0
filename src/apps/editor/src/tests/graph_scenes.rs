@@ -162,7 +162,7 @@ fn a_graph_scene_is_not_placed_in_itself() {
     let mut editor = TestEditor::new();
     let doubling = doubling_scene(&mut editor);
     let placed = editor
-        .run_command(AddNode {
+        .try_run_command(AddNode {
             placing: Placing::Scene(SceneToRun::Scene(doubling)),
             place_at: PlaceAt::Free {
                 scene: doubling,
@@ -521,7 +521,7 @@ fn a_wire_into_a_value_s_own_input_is_refused() {
     let from = add_intrinsic(&mut editor, scene, "value.number", Pos2::ZERO);
     let into = add_intrinsic(&mut editor, scene, "value.number", Pos2::new(200.0, 0.0));
     let outcome = editor
-        .run_command(Connect {
+        .try_run_command(Connect {
             from: OutPin {
                 node: from,
                 output: output_id(GRAPH_UI_NODE_PIN),

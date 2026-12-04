@@ -218,7 +218,7 @@ fn completing_a_wire_an_entry_does_not_take_is_refused() {
         completing("generator.fs", None),
         completing("post.fs", Some("nowhere")),
     ] {
-        let completion = editor.run_command(refused).unwrap();
+        let completion = editor.try_run_command(refused).unwrap();
         assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
     }
     assert_eq!(nodes(&editor).len(), 1);
@@ -243,7 +243,7 @@ fn moving_a_node_into_a_wire_it_does_not_take_is_refused() {
         input: None,
     });
     let completion = editor
-        .run_command(MoveNodeIntoWire {
+        .try_run_command(MoveNodeIntoWire {
             node: compare,
             wire,
             input: input_id("x"),

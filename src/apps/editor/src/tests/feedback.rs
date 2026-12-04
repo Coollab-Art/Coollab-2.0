@@ -89,7 +89,7 @@ fn a_bug_report_s_project_opens_and_is_edited() {
 fn an_empty_report_is_not_sent() {
     let mut editor = TestEditor::new();
     let completion = editor
-        .run_command_from_json("feedback.send", json!({ "message": "  " }))
+        .try_run_command_from_json("feedback.send", json!({ "message": "  " }))
         .unwrap();
     assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
 }

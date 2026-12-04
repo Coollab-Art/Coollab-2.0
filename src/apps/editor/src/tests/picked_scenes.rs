@@ -87,16 +87,20 @@ fn listed(editor: &TestEditor, node: NodeId) -> Vec<String> {
         .collect()
 }
 
-/// Picks `scene` for the function slot of `node`: what the command
-/// answered.
-fn pick(editor: &mut TestEditor, node: NodeId, scene: SceneToRun) -> CommandCompletion {
+/// Picks `scene` for the function slot of `node`.
+fn pick(editor: &mut TestEditor, node: NodeId, scene: SceneToRun) {
+    let pick = pick_scene(editor, node, scene);
+    editor.run_command(pick).unwrap();
+    editor.settle();
+}
+
+/// The command picking `scene` for the function slot of `node`.
+fn pick_scene(editor: &TestEditor, node: NodeId, scene: SceneToRun) -> PickScene {
     let slot = {
         let node = editor.document().node(node).unwrap();
         node.payload.function_slots().next().unwrap().id.to_string()
     };
-    let completion = editor.run_command(PickScene { node, slot, scene }).unwrap();
-    editor.settle();
-    completion
+    PickScene { node, slot, scene }
 }
 
 /// The numbers the preview's output column holds.
@@ -155,7 +159,8 @@ fn the_dropdown_lists_only_the_scenes_fitting_the_slot() {
         ["Double x", "x greater than y"]
     );
     // A scene that does not fit is refused, whoever asks.
-    let refused = pick(&mut editor, on_each_row, built_in("test.double_z").into());
+    let pick = pick_scene(&editor, on_each_row, built_in("test.double_z").into());
+    let refused = editor.try_run_command(pick).unwrap();
     assert!(matches!(refused, CommandCompletion::Unavailable { .. }));
 }
 

@@ -112,7 +112,7 @@ fn the_dialog_exports_its_settings_while_closed() {
     let path = folder.path().join("image.png");
 
     let completion = editor
-        .run_command(commands::image_export_dialog::Export)
+        .try_run_command(commands::image_export_dialog::Export)
         .unwrap();
     assert!(is_unavailable(completion), "no path is set yet");
 
