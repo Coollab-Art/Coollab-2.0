@@ -146,9 +146,7 @@ fn step_row(ui: &mut Ui, step: &mut Option<Step>, shown: Shown, released: &mut b
             .width(72.0),
     );
     ui.label("from");
-    let origin_response = ui.add(
-        NumberWidget::new(&mut origin).shown(shown).width(72.0),
-    );
+    let origin_response = ui.add(NumberWidget::new(&mut origin).shown(shown).width(72.0));
     if let Ok(changed) = Step::new(size, origin) {
         *current = changed;
     }

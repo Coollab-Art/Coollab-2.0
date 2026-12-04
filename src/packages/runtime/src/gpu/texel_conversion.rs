@@ -3,8 +3,8 @@ use crate::operations::aces_fitted;
 use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
     ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, REC_709_LUMINANCE_WEIGHTS,
-    REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, ResolvedFit,
-    ResolvedValueConversion, Rounding, ValueType, ValueTypeStep, WireReading,
+    REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, ResolvedFit, ResolvedValueConversion,
+    Rounding, ValueType, ValueTypeStep, WireReading,
 };
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;
@@ -258,9 +258,7 @@ impl TexelValueConversion {
     fn fit_params(self) -> [f32; 4] {
         match self.fit {
             Some(ResolvedFit::Clamp { min, max }) => [min.0 as f32, max.0 as f32, 0., 0.],
-            Some(ResolvedFit::Wrap { start, period }) => {
-                [start.0 as f32, period.0 as f32, 0., 0.]
-            }
+            Some(ResolvedFit::Wrap { start, period }) => [start.0 as f32, period.0 as f32, 0., 0.],
             Some(ResolvedFit::Remap(affine)) => affine_params(affine),
             None => [0.; 4],
         }
@@ -916,7 +914,7 @@ pub fn luminance_wgsl() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{CoordinateSpace, ChannelWidth};
+    use slots::{ChannelWidth, CoordinateSpace};
     use utils::FloatBits;
 
     /// Each fit a ValueFunction's conversion writes fits a number on the GPU as

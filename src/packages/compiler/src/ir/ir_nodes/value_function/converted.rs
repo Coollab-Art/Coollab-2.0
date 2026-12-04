@@ -10,8 +10,8 @@ use crate::wgsl_composer::CodeEnvironment;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::gpu::texel_conversion::{TexelConversion, affine_wgsl, fit_wgsl, wgsl_float_literal};
 use slots::{
-    AlphaEncoding, ColorLosses, ColorToNumber, Encoding, InputKind, ResolvedConversion,
-    Rounding, SlotId, ValueTypeStep, WireReading,
+    AlphaEncoding, ColorLosses, ColorToNumber, Encoding, InputKind, ResolvedConversion, Rounding,
+    SlotId, ValueTypeStep, WireReading,
 };
 use utils::{Result, internal_error, unsupported_error};
 
@@ -53,9 +53,7 @@ impl HirValueFunction {
             "computed",
         )?;
         let fitted = match conversion.value.fit {
-            Some(fit) => {
-                scalar_wgsl(to_type, "fitting", "stepped", |value| fit_wgsl(fit, value))?
-            }
+            Some(fit) => scalar_wgsl(to_type, "fitting", "stepped", |value| fit_wgsl(fit, value))?,
             None => "stepped".to_owned(),
         };
         let wgsl = format!(
@@ -96,9 +94,7 @@ fn value_type_step_wgsl(
     };
     let reading = match step {
         None
-        | Some(
-            ValueTypeStep::Subtype | ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength,
-        ) => {
+        | Some(ValueTypeStep::Subtype | ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength) => {
             return the_same_number();
         }
         Some(ValueTypeStep::Remap(affine)) => {

@@ -354,10 +354,10 @@ mod tests {
     };
     use slots::prelude::PathValue;
     use slots::{
-        AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract, ClampReason,
-        ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, FloatWidth, InputSlot,
-        InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Part,
-        ChannelWidth, Produces, RadianceToColor, SlotId,
+        AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract, ChannelWidth,
+        ClampReason, ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, FloatWidth,
+        InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Part,
+        Produces, RadianceToColor, SlotId,
     };
     use slots::{
         Accepts, Encoding, RadianceUnit, ResolvedConversion, ResolvedValueConversion, SlotType,

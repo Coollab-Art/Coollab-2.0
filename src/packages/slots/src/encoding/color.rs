@@ -1,4 +1,4 @@
-use super::{Encoding, FloatWidth, ChannelWidth};
+use super::{ChannelWidth, Encoding, FloatWidth};
 use crate::RadianceToColor;
 use serde::{Deserialize, Serialize};
 use utils::{FloatBits, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -600,9 +600,9 @@ mod tests {
     /// past 1.
     #[test]
     fn a_join_is_the_widest_storage_and_a_float_one_overshoots() {
+        use ChannelWidth::{F16, F32, U8, U16};
         use ColorRange::{InRange, Overshoot};
         use ColorSpace::Srgb;
-        use ChannelWidth::{F16, F32, U8, U16};
         let srgb = |width, range| color(Srgb, width, range).unwrap();
         let joined = |encodings: &[Encoding]| Encoding::join(encodings.iter().copied()).unwrap();
         assert_eq!(
@@ -644,9 +644,9 @@ mod tests {
     /// A linear `Color` in 8 bits would band: it is refused.
     #[test]
     fn a_colour_encoding_refuses_what_cannot_hold_it() {
+        use ChannelWidth::{U8, U16};
         use ColorRange::Overshoot;
         use ColorSpace::{LinearSrgb, Srgb};
-        use ChannelWidth::{U8, U16};
         assert!(color(LinearSrgb, U8, Overshoot).is_err());
         assert!(color(LinearSrgb, U16, Overshoot).is_ok());
         assert!(color(Srgb, U8, Overshoot).is_ok());
@@ -657,8 +657,7 @@ mod tests {
     #[test]
     fn a_colour_is_in_range_as_its_storage_says_and_radiance_never_is() {
         use ColorSpace::Srgb;
-        let u8_asked_to_overshoot =
-            color(Srgb, ChannelWidth::U8, ColorRange::Overshoot).unwrap();
+        let u8_asked_to_overshoot = color(Srgb, ChannelWidth::U8, ColorRange::Overshoot).unwrap();
         assert!(u8_asked_to_overshoot.is_in_range());
         let float = |range| color(Srgb, ChannelWidth::F16, range).unwrap();
         assert!(float(ColorRange::InRange).is_in_range());

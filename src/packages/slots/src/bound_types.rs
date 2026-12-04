@@ -387,9 +387,9 @@ impl OutputSlotContract {
 mod tests {
     use super::*;
     use crate::{
-        AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ColorAccepts, ColorParts,
-        ColorSpace, ElementRole, Encoding, FloatWidth, InputSlot, LeafType, OutputSlot, Part,
-        ChannelWidth, RadianceParts, RadianceToColor, Role, Signature, ValueType,
+        AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ChannelWidth, ColorAccepts,
+        ColorParts, ColorSpace, ElementRole, Encoding, FloatWidth, InputSlot, LeafType, OutputSlot,
+        Part, RadianceParts, RadianceToColor, Role, Signature, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -576,11 +576,7 @@ mod tests {
             color: Some(ColorParts {
                 spaces: Part::List(vec![ColorSpace::Srgb]),
                 alphas: Part::List(vec![AlphaEncoding::Straight]),
-                widths: Part::List(vec![
-                    ChannelWidth::U8,
-                    ChannelWidth::F16,
-                    ChannelWidth::F32,
-                ]),
+                widths: Part::List(vec![ChannelWidth::U8, ChannelWidth::F16, ChannelWidth::F32]),
                 range: AcceptedRange::Overshoot,
             }),
             radiance: Some(RadianceParts {

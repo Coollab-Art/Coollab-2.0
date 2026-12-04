@@ -243,10 +243,8 @@ fn two_inputs_called_by_the_domain_rule_are_refused() {
 /// remap among them - then each fit.
 #[test]
 fn a_function_converted_on_its_wire_compiles_into_its_reader() {
-    let clamp =
-        ResolvedFit::new(Fit::Clamp, &Domain::NON_NEGATIVE, ValueType::Length).unwrap();
-    let wrap =
-        ResolvedFit::new(Fit::Wrap, &Domain::UNIT, ValueType::Percentage).unwrap();
+    let clamp = ResolvedFit::new(Fit::Clamp, &Domain::NON_NEGATIVE, ValueType::Length).unwrap();
+    let wrap = ResolvedFit::new(Fit::Wrap, &Domain::UNIT, ValueType::Percentage).unwrap();
     let remap = ResolvedFit::Remap(Affine::new(-0.5, 1.));
     let conversions = [
         (

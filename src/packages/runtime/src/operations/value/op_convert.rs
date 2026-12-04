@@ -536,8 +536,7 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 mod tests {
     use super::*;
     use slots::{
-        Affine, Backdrop, Domain, Fit, ResolvedFit, ResolvedValueConversion, Tempo,
-        TruthThreshold,
+        Affine, Backdrop, Domain, Fit, ResolvedFit, ResolvedValueConversion, Tempo, TruthThreshold,
     };
     use strum::IntoEnumIterator;
 
@@ -720,9 +719,8 @@ mod tests {
             Value::Percentage(PercentageValue(1.2)),
             "120% of its range"
         );
-        as_percentage.conversion.value.fit = Some(
-            ResolvedFit::new(Fit::Clamp, &Domain::UNIT, ValueType::Percentage).unwrap(),
-        );
+        as_percentage.conversion.value.fit =
+            Some(ResolvedFit::new(Fit::Clamp, &Domain::UNIT, ValueType::Percentage).unwrap());
         assert_eq!(
             as_percentage
                 .converted(&Value::Number(NumberValue(3.)))

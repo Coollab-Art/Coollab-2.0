@@ -13,9 +13,9 @@ use scene_format::SceneId;
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    Accepts, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec, Encoding,
-    FloatWidth, Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
-    OutputSlotContract, Part, ChannelWidth, Produces, RadianceParts, Role, SlotId, SlotPath,
+    Accepts, ArchetypePart, BundleContract, ChannelWidth, ClockRole, ColorAccepts, EditingSpec,
+    Encoding, FloatWidth, Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
+    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, SlotId, SlotPath,
     SlotType, ValueType,
 };
 use std::collections::BTreeMap;

@@ -27,9 +27,9 @@ use scene_format::{EntryDeclaration, EntryMetadata, Loaded, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
-    Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth, Form,
-    FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType,
-    OutputSlot, OutputSlotContract, ChannelWidth, Produces, QuickFix, Role, SlotId, Table,
+    Accepts, ArchetypePart, BoolWidth, BundleContract, ChannelWidth, Encoding, EnumValueBridge,
+    FloatWidth, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth,
+    Interface, LeafType, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, SlotId, Table,
     ValueType,
 };
 use slots::{EditingSpec, EntryId, LibraryEntryId};

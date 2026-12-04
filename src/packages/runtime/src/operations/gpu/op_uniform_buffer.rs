@@ -2,8 +2,8 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    AngleUnit, BoolWidth, CoordinateSpace, DirectionStorage, Encoding, FloatWidth, IntWidth,
-    LengthUnit, Narrowing, ChannelWidth, TimeEncoding,
+    AngleUnit, BoolWidth, ChannelWidth, CoordinateSpace, DirectionStorage, Encoding, FloatWidth,
+    IntWidth, LengthUnit, Narrowing, TimeEncoding,
 };
 
 /// One field of a uniform buffer: where its value comes from and the byte

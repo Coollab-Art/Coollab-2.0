@@ -632,8 +632,8 @@ mod tests {
     use super::*;
     use crate::signature::tests::{id, image_output, number, signature};
     use crate::{
-        AcceptedRange, ArchetypePart, BoolWidth, ClockRole, ColorAccepts, ColorParts, ColorSpace,
-        ColorStorage, ElementRole, FloatWidth, IntWidth, Part, ChannelWidth, RadianceToColor,
+        AcceptedRange, ArchetypePart, BoolWidth, ChannelWidth, ClockRole, ColorAccepts, ColorParts,
+        ColorSpace, ColorStorage, ElementRole, FloatWidth, IntWidth, Part, RadianceToColor,
         RadianceUnit,
     };
 

@@ -419,7 +419,12 @@ fn a_percentage_is_remapped_onto_the_range_the_input_showed_when_connected() {
         },
         input: None,
     });
-    let level = add_intrinsic(&mut editor, parent, "value.percentage", Pos2::new(0.0, 200.0));
+    let level = add_intrinsic(
+        &mut editor,
+        parent,
+        "value.percentage",
+        Pos2::new(0.0, 200.0),
+    );
     editor
         .run_command(SetPinValue {
             node: level,

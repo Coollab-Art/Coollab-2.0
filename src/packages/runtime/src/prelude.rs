@@ -16,8 +16,8 @@ pub use crate::operations::input_pin::InputPin;
 pub use crate::operations::prelude::*;
 pub use crate::text_data::*;
 pub use slots::{
-    AlphaEncoding, AlphaRemoval, ColorLosses, ColorRange, ColorSpace, ColorStorage, DepthWidth,
-    Encoding, FloatWidth, ChannelWidth, RadianceUnit,
+    AlphaEncoding, AlphaRemoval, ChannelWidth, ColorLosses, ColorRange, ColorSpace, ColorStorage,
+    DepthWidth, Encoding, FloatWidth, RadianceUnit,
 };
 pub use std::collections::HashMap;
 pub use std::path::PathBuf;

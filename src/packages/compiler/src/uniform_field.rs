@@ -49,7 +49,7 @@ pub(crate) fn value_type_of(taken_value_type: ValueType, encoding: Encoding) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{BoolWidth, DirectionStorage, FloatWidth, IntWidth, ChannelWidth, ValueType};
+    use slots::{BoolWidth, ChannelWidth, DirectionStorage, FloatWidth, IntWidth, ValueType};
 
     /// A shader's `uint` field is fed by the same signed `Integer` as its
     /// `int` field: being unsigned is a domain, not a type.

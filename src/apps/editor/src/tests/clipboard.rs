@@ -4,8 +4,8 @@
 use super::{add_intrinsic, connect, nodes, place, reload_entries, selection, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::{graph, project};
-use crate::document::{NodeId, input_id, output_id};
 use crate::document::test_support::{DISK_BRICK, brick_entry, entry_id};
+use crate::document::{NodeId, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use coollab_formats::GRAPH_UI_NODE_PIN;

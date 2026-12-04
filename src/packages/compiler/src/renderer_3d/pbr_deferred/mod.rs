@@ -30,9 +30,9 @@ use slots::prelude::{
 };
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop, BoolWidth,
-    ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
-    DirectionStorage, Encoding, FloatWidth, Form, InheritedRole, LeafType, Part, ChannelWidth,
-    RadianceParts, RadianceToColor, RadianceUnit, SlotType, ValueType,
+    ChannelWidth, ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
+    DirectionStorage, Encoding, FloatWidth, Form, InheritedRole, LeafType, Part, RadianceParts,
+    RadianceToColor, RadianceUnit, SlotType, ValueType,
 };
 use utils::OptionExt;
 use utils::Result;

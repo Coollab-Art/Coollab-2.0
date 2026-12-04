@@ -11,9 +11,9 @@ use runtime::operations::prelude::{
     DataType, DtyImageEncoding, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
-    ColorParts, ColorSpace, Encoding, InheritedRole, LeafType, Part, ChannelWidth,
-    RadianceToColor, SlotType, ValueType,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ChannelWidth, ClampReason, ColorAccepts,
+    ColorLosses, ColorParts, ColorSpace, Encoding, InheritedRole, LeafType, Part, RadianceToColor,
+    SlotType, ValueType,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};

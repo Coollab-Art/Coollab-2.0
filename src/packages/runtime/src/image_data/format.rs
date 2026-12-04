@@ -8,7 +8,7 @@ use crate::prelude::*;
 /// Errs for an encoding no texture stores: a width no format has, a ValueType no
 /// image holds.
 pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
-    use slots::{DepthWidth, DirectionStorage, FloatWidth, ChannelWidth};
+    use slots::{ChannelWidth, DepthWidth, DirectionStorage, FloatWidth};
     use wgpu::TextureFormat;
     let four_channels = |width: ChannelWidth| match width {
         ChannelWidth::U8 => Some(TextureFormat::Rgba8Unorm),

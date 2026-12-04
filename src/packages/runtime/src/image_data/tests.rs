@@ -595,13 +595,11 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
         ColorValue, IntegerValue, NumberValue, PercentageValue, RadianceValue, Value,
     };
     use slots::{
-        Bound, ColorToNumber, Domain, Fit, RadianceToColor,
-        ResolvedConversion, ResolvedFit, ResolvedValueConversion, Rounding, ValueRange,
-        ValueType, ValueTypeStep, WireReading,
+        Bound, ColorToNumber, Domain, Fit, RadianceToColor, ResolvedConversion, ResolvedFit,
+        ResolvedValueConversion, Rounding, ValueRange, ValueType, ValueTypeStep, WireReading,
     };
-    let fit = |fit, domain: Domain, value_type| {
-        Some(ResolvedFit::new(fit, &domain, value_type).unwrap())
-    };
+    let fit =
+        |fit, domain: Domain, value_type| Some(ResolvedFit::new(fit, &domain, value_type).unwrap());
     let half_open = Domain::new(Bound::inclusive(0.2), Bound::exclusive(0.6)).unwrap();
     let middle = Domain::inclusive(0.25, 0.75).unwrap();
     let reading = |reading| Some(ValueTypeStep::Reading(reading));

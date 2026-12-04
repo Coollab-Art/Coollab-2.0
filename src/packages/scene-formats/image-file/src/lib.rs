@@ -118,9 +118,9 @@ fn pixels_of_format(path: &Path) -> FilePixels {
 mod tests {
     use super::*;
     use slots::{
-        AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
-        FloatWidth, InputSlot, InputSlotContract, LeafType, OutputSlot, OutputSlotContract, Part,
-        ChannelWidth, RadianceParts, RadianceToColor, SlotId, ValueType,
+        AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ChannelWidth, ColorAccepts,
+        ColorParts, ColorSpace, FloatWidth, InputSlot, InputSlotContract, LeafType, OutputSlot,
+        OutputSlotContract, Part, RadianceParts, RadianceToColor, SlotId, ValueType,
     };
 
     #[test]

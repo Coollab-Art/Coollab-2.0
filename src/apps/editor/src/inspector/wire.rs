@@ -316,7 +316,13 @@ fn reset_range_button(
     }
 }
 
-fn range_editor(ui: &mut Ui, label: &str, range: &mut ValueRange, shown: Shown, released: &mut bool) {
+fn range_editor(
+    ui: &mut Ui,
+    label: &str,
+    range: &mut ValueRange,
+    shown: Shown,
+    released: &mut bool,
+) {
     ui.horizontal(|ui| {
         ui.label(label);
         range_drags(ui, range, shown, released);

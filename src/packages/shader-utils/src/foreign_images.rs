@@ -7,8 +7,8 @@ use crate::{InitializerScope, rewrite_unshadowed_variables};
 use runtime::encoding_of_format;
 use runtime::operations::wgpu;
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
-    Part, ChannelWidth, Produces, RadianceToColor, SlotId,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ChannelWidth, ColorAccepts, ColorParts,
+    ColorSpace, Part, Produces, RadianceToColor, SlotId,
 };
 use utils::Result;
 

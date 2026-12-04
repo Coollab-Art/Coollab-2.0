@@ -1,9 +1,9 @@
 use crate::conversion::WireValueTypes;
 use crate::{
-    AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, FitTarget, Form,
-    InputKind, InputSlotContract, LeafType, NotPassable, Offer, OptionId, OutputSlotContract,
-    RadianceToColor, SlotId, SlotType, ValueType, ValueTypeStep, WireReading,
-    fits_the_domain_of, lifted_type, refused_wire_into_value_only,
+    AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, FitTarget, Form, InputKind,
+    InputSlotContract, LeafType, NotPassable, Offer, OptionId, OutputSlotContract, RadianceToColor,
+    SlotId, SlotType, ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
+    refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
 use utils::{Error, user_error};
@@ -575,10 +575,7 @@ mod tests {
             "until connecting copies the input's range onto the wire"
         );
         let as_percentage = plugged(ValueType::Number, ValueType::Percentage);
-        assert_eq!(
-            kind_of(as_percentage.clone()),
-            Some(ValueTypeStep::Relabel)
-        );
+        assert_eq!(kind_of(as_percentage.clone()), Some(ValueTypeStep::Relabel));
         assert_eq!(fit_of(as_percentage), into_percentage_range());
         assert_eq!(
             kind_of(plugged(ValueType::Number, ValueType::Integer)),
@@ -593,7 +590,11 @@ mod tests {
             kind_of(luminance.clone()),
             reading(WireReading::ColorToNumber(ColorToNumber::Luminance))
         );
-        assert_eq!(fit_of(luminance), into_percentage_range(), "a Color can overshoot");
+        assert_eq!(
+            fit_of(luminance),
+            into_percentage_range(),
+            "a Color can overshoot"
+        );
         assert_eq!(
             fit_of(plugged(ValueType::Radiance, ValueType::Percentage)),
             into_percentage_range(),
@@ -717,14 +718,11 @@ mod tests {
         assert!(offer.admits(&plugged_choice));
         assert_eq!(resolved_remap(&offer, &plugged_choice).applied(0.5), 6.);
         let signed = allowed(plugged(ValueType::SignedPercentage, ValueType::Number));
-        let onto_zero_to_ten = signed
-            .choice_on_plugging(ValueRange::new(0., 10.))
-            .unwrap();
+        let onto_zero_to_ten = signed.choice_on_plugging(ValueRange::new(0., 10.)).unwrap();
         let remap = resolved_remap(&signed, &onto_zero_to_ten);
         assert_eq!((remap.applied(-1.), remap.applied(1.)), (0., 10.));
         assert_eq!(
-            allowed(plugged(ValueType::Number, ValueType::Integer))
-                .choice_on_plugging(two_to_ten),
+            allowed(plugged(ValueType::Number, ValueType::Integer)).choice_on_plugging(two_to_ten),
             None,
             "nothing to copy onto a wire reading no percentage"
         );
@@ -749,11 +747,7 @@ mod tests {
             let default = offer.default_choice();
             assert_eq!(default.fit, Some(Fit::AsIs), "into {to:?}");
             assert_eq!(offer.resolved(&default).unwrap().value.fit, None);
-            for fit in [
-                Fit::Clamp,
-                Fit::Wrap,
-                Fit::Remap(ValueRange::new(0., 5.)),
-            ] {
+            for fit in [Fit::Clamp, Fit::Wrap, Fit::Remap(ValueRange::new(0., 5.))] {
                 let chosen = Conversion {
                     fit: Some(fit),
                     ..default
@@ -790,10 +784,7 @@ mod tests {
                 ..default
             };
             assert!(offer.admits(&as_is));
-            assert_eq!(
-                resolved_step(&offer, &as_is),
-                Some(ValueTypeStep::Relabel)
-            );
+            assert_eq!(resolved_step(&offer, &as_is), Some(ValueTypeStep::Relabel));
             resolved_remap(&offer, &default)
         };
         let into_percentage = remapped(ValueType::SignedPercentage, ValueType::Percentage);
@@ -840,9 +831,7 @@ mod tests {
             resolved_remap(&offer, &offer.default_choice()).applied(-1.),
             0.
         );
-        assert!(
-            (offer.resolved(&offer.default_choice()).unwrap().value.fit).is_some()
-        );
+        assert!((offer.resolved(&offer.default_choice()).unwrap().value.fit).is_some());
     }
 
     /// A shape into an image input is drawn, without asking; a single distance, which no pixel

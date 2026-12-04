@@ -1,6 +1,6 @@
 use crate::{
-    AlphaEncoding, AlphaRemoval, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
-    ChannelWidth, RadianceToColor, RadianceUnit, SlotId, ValueType,
+    AlphaEncoding, AlphaRemoval, ChannelWidth, ColorRange, ColorSpace, ColorStorage, Encoding,
+    FloatWidth, RadianceToColor, RadianceUnit, SlotId, ValueType,
 };
 use serde::{Deserialize, Serialize};
 

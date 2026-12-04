@@ -1,5 +1,5 @@
 use crate::{
-    BoolWidth, Encoding, FloatWidth, Form, IntWidth, LeafType, ChannelWidth, SimulationRole,
+    BoolWidth, ChannelWidth, Encoding, FloatWidth, Form, IntWidth, LeafType, SimulationRole,
     SlotId, SlotType, TimeEncoding, ValueType, parse_one_of,
 };
 use serde::{Deserialize, Serialize};

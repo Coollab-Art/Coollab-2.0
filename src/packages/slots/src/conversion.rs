@@ -456,9 +456,7 @@ impl Offer {
     /// Whether it converts nothing at all, whatever is chosen: no ValueType step, no alpha
     /// removed, nothing fitted.
     pub fn converts_nothing(&self) -> bool {
-        self.value_type_step.is_none()
-            && self.alpha_removal.is_none()
-            && self.fit_into.is_none()
+        self.value_type_step.is_none() && self.alpha_removal.is_none() && self.fit_into.is_none()
     }
 
     /// Whether there is anything to choose.
@@ -859,9 +857,7 @@ impl ResolvedFit {
     pub fn fitted(self, value: f64) -> f64 {
         match self {
             ResolvedFit::Clamp { min, max } => value.max(min.0).min(max.0),
-            ResolvedFit::Wrap { start, period } => {
-                start.0 + (value - start.0).rem_euclid(period.0)
-            }
+            ResolvedFit::Wrap { start, period } => start.0 + (value - start.0).rem_euclid(period.0),
             ResolvedFit::Remap(affine) => affine.applied(value),
         }
     }
@@ -1041,10 +1037,7 @@ mod tests {
 
     #[test]
     fn a_wrap_into_a_domain_open_at_one_end_is_refused() {
-        assert!(
-            ResolvedFit::new(Fit::Wrap, &Domain::NON_NEGATIVE, ValueType::Number)
-                .is_err()
-        );
+        assert!(ResolvedFit::new(Fit::Wrap, &Domain::NON_NEGATIVE, ValueType::Number).is_err());
     }
 
     fn value_types(from: ValueType, to: ValueType, into: ConvertedInto) -> WireValueTypes {

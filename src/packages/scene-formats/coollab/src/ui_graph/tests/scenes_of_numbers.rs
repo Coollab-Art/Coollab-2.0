@@ -10,10 +10,10 @@ use runtime::operations::{OpCall, OpConvert, OpForEachRow, RowArgument};
 use scene_format::{Loaded, SceneFormat};
 use slots::prelude::{IntegerValue, NumberValue, PathValue};
 use slots::{
-    Accepts, BundleContract, EditingSpec, Encoding, FloatWidth, InputSlot,
+    Accepts, BundleContract, ChannelWidth, EditingSpec, Encoding, Fit, FloatWidth, InputSlot,
     InputSlotContract, IntWidth, Interface, LeafType, OutputSlot, OutputSlotContract,
-    Fit, PercentageToNumber, ChannelWidth, Produces, ResolvedFit, SlotId, ValueRange,
-    ValueType, ValueTypeStep, WireReading,
+    PercentageToNumber, Produces, ResolvedFit, SlotId, ValueRange, ValueType, ValueTypeStep,
+    WireReading,
 };
 use tasks::TaskContext;
 

@@ -25,7 +25,7 @@ use runtime::operations::prelude::{
 };
 use runtime::operations::wgpu;
 use slots::prelude::*;
-use slots::{Accepts, CoordinateSpace, DirectionStorage, Encoding, FloatWidth, ChannelWidth};
+use slots::{Accepts, ChannelWidth, CoordinateSpace, DirectionStorage, Encoding, FloatWidth};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();

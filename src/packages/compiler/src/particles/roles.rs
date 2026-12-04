@@ -7,8 +7,8 @@ use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
 use slots::ValueTypeFamily;
 use slots::{
-    AlphaEncoding, DeclaredEncoding, ElementRole, Encoding, FloatWidth, Form, IntWidth, LeafType,
-    Member, ChannelWidth, Table, TimeEncoding, ValueType,
+    AlphaEncoding, ChannelWidth, DeclaredEncoding, ElementRole, Encoding, FloatWidth, Form,
+    IntWidth, LeafType, Member, Table, TimeEncoding, ValueType,
 };
 use utils::{Result, unsupported_error, user_error};
 

@@ -54,11 +54,7 @@ fn short_label(conversion: &Conversion, offer: &Offer) -> Option<String> {
 }
 
 /// `reading`, from a value of `from` into one of `to`.
-fn reading_label(
-    reading: &WireReading,
-    from: Option<ValueType>,
-    to: Option<ValueType>,
-) -> String {
+fn reading_label(reading: &WireReading, from: Option<ValueType>, to: Option<ValueType>) -> String {
     let percentage_range = |value_type: Option<ValueType>| value_type?.percentage_range();
     match reading {
         WireReading::NumberToInteger(rounding) | WireReading::Size2DToImageSize(rounding) => {
@@ -117,7 +113,11 @@ fn remap_label(
 
 /// `range`'s ends as `shown` shows them (0.9 as 90% in percent).
 pub fn range_label(range: ValueRange, shown: Shown) -> String {
-    format!("{} to {}", shown.format(range.min.0), shown.format(range.max.0))
+    format!(
+        "{} to {}",
+        shown.format(range.min.0),
+        shown.format(range.max.0)
+    )
 }
 
 impl ChoiceLabel for Rounding {
@@ -228,7 +228,11 @@ mod tests {
             wire_reading: Some(WireReading::NumberToInteger(Rounding::Floor)),
             ..Conversion::default()
         };
-        assert!(short_label(&rounding, &into_integer).unwrap().contains("floor"));
+        assert!(
+            short_label(&rounding, &into_integer)
+                .unwrap()
+                .contains("floor")
+        );
         let into_number = offer(ValueType::Percentage, ValueType::Number);
         let remap = Conversion {
             wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::Remap(
