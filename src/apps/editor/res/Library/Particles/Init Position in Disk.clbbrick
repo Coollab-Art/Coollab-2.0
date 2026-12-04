@@ -11,7 +11,7 @@ Tip: on its edge with Init Velocity at Random, a ring bursting outward or caving
 {
     inputs: [
         {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
-        {id: "radius", label: "Radius", type: {value_type: "Number"}, default: 0.5, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "radius", label: "Radius", type: {value_type: "Number"}, default: 0.5, editing: {soft_range: {min: 0}}},
         {id: "on_edge", label: "On Edge", type: {value_type: "Bool"}, default: false},
     ],
     outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "position"}}}],

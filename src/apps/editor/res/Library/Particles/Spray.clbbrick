@@ -17,7 +17,7 @@ Tip: add Gravity and Init Lifetime for a fountain.
         {id: "origin", label: "Origin", type: {value_type: "Vector"}, default: [0, -0.8]},
         {id: "direction", label: "Direction", type: {value_type: "Direction"}, default: [0, 1], space: "World"},
         // TODO(Particles) an exact cone, its spread an `Angle` input: `random_in_cone` scatters the direction within a ball, so `spread` is no angle yet.
-        {id: "spread", label: "Spread", type: {value_type: "Number"}, default: 0.3, domain: {min: {Inclusive: 0}, max: {Inclusive: 1}}},
+        {id: "spread", label: "Spread", type: {value_type: "Number"}, default: 0.3, editing: {soft_range: {min: 0, max: 1}}},
         {id: "speed", label: "Speed", type: {value_type: "Number"}, default: 1.5},
         {id: "speed_variation", label: "Speed Variation", type: {value_type: "Normalized"}, default: 0.25},
     ],

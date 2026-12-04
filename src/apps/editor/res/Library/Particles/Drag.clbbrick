@@ -9,7 +9,7 @@ Tip: drag keeps a fountain's particles from flying too far, and a swirl from spi
 ```json5
 {
     inputs: [
-        {id: "amount", label: "Amount", type: {value_type: "Number"}, default: 0.5, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "amount", label: "Amount", type: {value_type: "Number"}, default: 0.5, editing: {soft_range: {min: 0}}},
     ],
     outputs: [{role: "force", type: {parameters: [{role: "velocity"}, {id: "dt", role: "frame_delta"}]}}],
 }

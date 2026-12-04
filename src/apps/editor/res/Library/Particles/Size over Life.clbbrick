@@ -10,8 +10,8 @@ Tip: Init Size gives the size it is born with, and Init Lifetime how long its li
 {
     keywords: ["grow", "shrink", "radius", "scale"],
     inputs: [
-        {id: "start", label: "Start", type: {value_type: "Number"}, default: 1, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
-        {id: "end", label: "End", type: {value_type: "Number"}, default: 0, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "start", label: "Start", type: {value_type: "Number"}, default: 1, editing: {soft_range: {min: 0}}},
+        {id: "end", label: "End", type: {value_type: "Number"}, default: 0, editing: {soft_range: {min: 0}}},
     ],
     outputs: [{role: "evolve", type: {parameters: [{role: "normalized_age"}], returns: {role: "scale"}}}],
 }
