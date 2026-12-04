@@ -23,7 +23,7 @@ use crate::theme::Theme;
 use crate::type_look::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::{Dimension, ReflectedRule};
-use coollab_formats::{AuthoredSceneKind, EntryKind, RuleId, intrinsic_ui_node_entry};
+use coollab_formats::{AuthoredSceneKind, RuleId, intrinsic_ui_node_entry};
 use coollab_scenes::{
     EntrySpot, Format, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab,
     SpotPlace, TypeColumn, scene_spots,
@@ -359,7 +359,7 @@ fn import_image_files_entry(
         .map(|interface| scene_spots(interface, &metadata))
         .unwrap_or_default();
     let fit = document
-        .verify_may_place_entry_of_kind(into, EntryKind::Scene)
+        .verify_may_place_entry_in(into)
         // Pins that don't load refuse it everywhere: they are all it places.
         .and_then(|()| interface.as_ref().map_err(Clone::clone))
         .and_then(|interface| match wire {

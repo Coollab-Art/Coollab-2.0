@@ -108,11 +108,11 @@ fn last_notice(editor: &TestEditor) -> String {
 fn placing_an_init_rule_turns_the_spawners_toggles_off_in_its_undo_entry() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let first = place(&mut editor, particles, "click.clbparticlerule");
-    let second = place(&mut editor, particles, "click.clbparticlerule");
+    let first = place(&mut editor, particles, "click.clbbrick");
+    let second = place(&mut editor, particles, "click.clbbrick");
     assert!(editor.notices().is_empty());
 
-    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    let sphere = place(&mut editor, particles, "sphere.clbbrick");
     assert!(!drives_position(&editor, first));
     assert!(!drives_position(&editor, second));
     assert!(drives_position(&editor, sphere));
@@ -147,9 +147,9 @@ fn placing_an_init_rule_turns_the_spawners_toggles_off_in_its_undo_entry() {
 fn an_init_rule_filtered_to_one_spawner_conflicts_with_it_alone() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let first = place(&mut editor, particles, "click.clbparticlerule");
-    let second = place(&mut editor, particles, "click.clbparticlerule");
-    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    let first = place(&mut editor, particles, "click.clbbrick");
+    let second = place(&mut editor, particles, "click.clbbrick");
+    let sphere = place(&mut editor, particles, "sphere.clbbrick");
     assert!(!drives_position(&editor, first) && !drives_position(&editor, second));
 
     editor
@@ -199,9 +199,9 @@ fn an_init_rule_filtered_to_one_spawner_conflicts_with_it_alone() {
 fn a_filter_names_only_sources_of_its_scene() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let first = place(&mut editor, particles, "click.clbparticlerule");
-    let second = place(&mut editor, particles, "click.clbparticlerule");
-    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    let first = place(&mut editor, particles, "click.clbbrick");
+    let second = place(&mut editor, particles, "click.clbbrick");
+    let sphere = place(&mut editor, particles, "sphere.clbbrick");
     editor
         .run_command(SetFilter {
             node: sphere,
@@ -263,8 +263,8 @@ fn a_filter_names_only_sources_of_its_scene() {
 fn a_toggle_turned_on_turns_the_others_off() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let click = place(&mut editor, particles, "click.clbparticlerule");
-    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    let click = place(&mut editor, particles, "click.clbbrick");
+    let sphere = place(&mut editor, particles, "sphere.clbbrick");
     assert!(!drives_position(&editor, click));
 
     editor
@@ -288,7 +288,7 @@ fn a_population_and_a_spawner_resolve_on_enabled() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     let population = place_population(&mut editor, particles);
-    let click = place(&mut editor, particles, "click.clbparticlerule");
+    let click = place(&mut editor, particles, "click.clbbrick");
     assert!(!enabled(&editor, population));
     assert!(enabled(&editor, click));
 
@@ -309,7 +309,7 @@ fn a_population_and_a_spawner_resolve_on_enabled() {
 /// another placing it: the pack, the spawner in its scene, and its host.
 fn add_pack(editor: &mut TestEditor) -> (NodeId, NodeId, SceneId) {
     let packed = add_particle_scene(editor);
-    let click = place(editor, packed, "click.clbparticlerule");
+    let click = place(editor, packed, "click.clbbrick");
     let host = add_particle_scene(editor);
     let pack = editor.node(AddNode {
         placing: Placing::Pack(packed),
@@ -339,7 +339,7 @@ fn placing_an_init_rule_beside_a_pack_turns_the_pack_s_toggle_off() {
     assert_eq!(pins, [SlotId::new("drive_position").unwrap()]);
     assert!(drives_position(&editor, pack));
 
-    let sphere = place(&mut editor, host, "sphere.clbparticlerule");
+    let sphere = place(&mut editor, host, "sphere.clbbrick");
     assert!(!drives_position(&editor, pack));
     assert!(drives_position(&editor, sphere));
     let label = (editor
@@ -422,12 +422,12 @@ fn a_particle_scene_of_another_dimension_is_no_pack() {
 fn a_rule_file_update_introducing_a_conflict_resolves_it() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let spray = place(&mut editor, particles, "spray.clbparticlerule");
-    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    let spray = place(&mut editor, particles, "spray.clbbrick");
+    let sphere = place(&mut editor, particles, "sphere.clbbrick");
     let changes_before = editor.document().own_change_count();
     let notices = editor.notices().len();
 
-    let (entry, warnings) = rule_entry("spray.clbparticlerule", SPRAY_POSITIONED);
+    let (entry, warnings) = rule_entry("spray.clbbrick", SPRAY_POSITIONED);
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
             entry: Box::new(entry),
@@ -451,7 +451,7 @@ fn a_rule_file_update_introducing_a_conflict_resolves_it() {
 fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    let sphere = place(&mut editor, particles, "sphere.clbbrick");
     editor
         .run_command(SetFilter {
             node: sphere,
@@ -467,7 +467,7 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
     let notices = editor.notices().len();
 
     // Found when the project opens, the entry new to the library: offered, not taken.
-    let (entry, warnings) = rule_entry("sphere.clbparticlerule", SPRAY);
+    let (entry, warnings) = rule_entry("sphere.clbbrick", SPRAY);
     forget_library_files(&mut editor, [entry.location().clone()]);
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
@@ -506,7 +506,7 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
 fn a_toggle_recompiles_and_a_value_does_not() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let spray = place(&mut editor, particles, "spray.clbparticlerule");
+    let spray = place(&mut editor, particles, "spray.clbbrick");
     let key = |editor: &TestEditor| editor.document().compiled_scene_key(particles).unwrap();
     let before = key(&editor);
 
@@ -545,9 +545,9 @@ fn a_toggle_recompiles_and_a_value_does_not() {
 fn placing_a_rule_says_what_it_would_turn_off() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let click = place(&mut editor, particles, "click.clbparticlerule");
+    let click = place(&mut editor, particles, "click.clbbrick");
     let sphere = (editor.scene_library())
-        .find(&entry_id("sphere.clbparticlerule"))
+        .find(&entry_id("sphere.clbbrick"))
         .and_then(|entry| entry.rule().cloned())
         .unwrap();
     let turns_off = editor
@@ -558,7 +558,7 @@ fn placing_a_rule_says_what_it_would_turn_off() {
     assert_eq!(turns_off.len(), 1);
     assert!(drives_position(&editor, click), "nothing turned off yet");
     let kill = (editor.scene_library())
-        .find(&entry_id("kill_old.clbparticlerule"))
+        .find(&entry_id("kill_old.clbbrick"))
         .and_then(|entry| entry.rule().cloned())
         .unwrap();
     assert_eq!(
@@ -602,7 +602,7 @@ fn disabled_spin_buttons(editor: &TestEditor) -> usize {
 fn an_input_is_greyed_while_what_it_reaches_is_not_driven() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let sized = place(&mut editor, particles, "sized.clbparticlerule");
+    let sized = place(&mut editor, particles, "sized.clbbrick");
     assert_eq!(disabled_spin_buttons(&editor), 0);
 
     editor
@@ -632,9 +632,9 @@ fn hints(editor: &TestEditor) -> Vec<ParticleHint> {
 fn the_hints_appear_and_clear() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    place(&mut editor, particles, "spray.clbparticlerule");
+    place(&mut editor, particles, "spray.clbbrick");
     assert_eq!(hints(&editor), [ParticleHint::NothingInitializesPosition]);
-    place(&mut editor, particles, "never_die.clbparticlerule");
+    place(&mut editor, particles, "never_die.clbbrick");
     assert_eq!(
         hints(&editor),
         [
@@ -643,9 +643,9 @@ fn the_hints_appear_and_clear() {
         ]
     );
 
-    place(&mut editor, particles, "sphere.clbparticlerule");
+    place(&mut editor, particles, "sphere.clbbrick");
     assert_eq!(hints(&editor), [ParticleHint::ParticlesNeverDie]);
-    place(&mut editor, particles, "kill_old.clbparticlerule");
+    place(&mut editor, particles, "kill_old.clbbrick");
     assert_eq!(hints(&editor), []);
     drain_errors(&mut editor);
 }
@@ -656,9 +656,9 @@ fn the_hints_appear_and_clear() {
 fn a_rule_file_dropped_on_the_canvas_turns_off_what_conflicts() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    let sphere = place(&mut editor, particles, "sphere.clbbrick");
     let picked = tempfile::tempdir().unwrap();
-    let path = picked.path().join("click.clbparticlerule");
+    let path = picked.path().join("click.clbbrick");
     std::fs::write(&path, CLICK).unwrap();
     editor
         .run_command(project::Import {
@@ -682,7 +682,7 @@ fn a_rule_file_dropped_on_the_canvas_turns_off_what_conflicts() {
 fn a_rule_completing_a_wire_turns_off_what_conflicts() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let click = place(&mut editor, particles, "click.clbparticlerule");
+    let click = place(&mut editor, particles, "click.clbbrick");
     let value = editor.node(AddNode {
         placing: Placing::Intrinsic("value.number".to_owned()),
         place_at: PlaceAt::Free {
@@ -692,7 +692,7 @@ fn a_rule_completing_a_wire_turns_off_what_conflicts() {
         input: None,
     });
     editor.node(AddNode {
-        placing: entry_id("sphere.clbparticlerule").into(),
+        placing: entry_id("sphere.clbbrick").into(),
         place_at: PlaceAt::CompletingWire {
             dangling: DanglingWire::FromOutput(OutPin {
                 node: value,
@@ -771,7 +771,7 @@ fn an_init_rule_overrides_the_table_s_column_and_says_so() {
     let particles = add_particle_scene(&mut editor);
     let population = positioned_table_into_a_population(&mut editor, particles);
     let sphere_rule = (editor.scene_library())
-        .find(&entry_id("sphere.clbparticlerule"))
+        .find(&entry_id("sphere.clbbrick"))
         .and_then(|entry| entry.rule().cloned())
         .unwrap();
     let placing = editor
@@ -783,7 +783,7 @@ fn an_init_rule_overrides_the_table_s_column_and_says_so() {
     assert!(placing.overrides[0].contains("at"));
 
     let notices = editor.notices().len();
-    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    let sphere = place(&mut editor, particles, "sphere.clbbrick");
     assert_eq!(editor.notices().len(), notices, "nothing turned off");
     assert!(enabled(&editor, population) && drives_position(&editor, sphere));
     let overridden = editor.document().overridden_columns(particles);
@@ -802,7 +802,7 @@ fn the_inspector_says_an_override_without_projecting_the_scene_every_frame() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     let population = positioned_table_into_a_population(&mut editor, particles);
-    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    let sphere = place(&mut editor, particles, "sphere.clbbrick");
     editor
         .run_command(canvas::Select {
             nodes: BTreeSet::from([population]),
@@ -839,7 +839,7 @@ fn the_inspector_says_an_override_without_projecting_the_scene_every_frame() {
 fn a_toggle_recompiles_the_shown_particle_scene() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let spray = place(&mut editor, particles, "spray.clbparticlerule");
+    let spray = place(&mut editor, particles, "spray.clbbrick");
     editor.settle();
     let before = editor.last_compiled_scene_key();
     assert!(before.is_some());
@@ -873,8 +873,8 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     positioned_table_into_a_population(&mut editor, particles);
-    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
-    let gravity = place(&mut editor, particles, "gravity.clbparticlerule");
+    let sphere = place(&mut editor, particles, "sphere.clbbrick");
+    let gravity = place(&mut editor, particles, "gravity.clbbrick");
     let strength = editor.node(AddNode {
         placing: Placing::Intrinsic("value.number".to_owned()),
         place_at: PlaceAt::Free {
@@ -920,7 +920,7 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
     editor.settle();
     assert_eq!(runs_after(&mut editor, 2), running, "moved");
 
-    let (entry, warnings) = rule_entry("sphere.clbparticlerule", SPHERE_FARTHER);
+    let (entry, warnings) = rule_entry("sphere.clbbrick", SPHERE_FARTHER);
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
             entry: Box::new(entry),
@@ -939,7 +939,7 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
 fn a_rule_s_icons_toggle_what_it_drives_and_whether_it_takes_part() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let rule = place(&mut editor, particles, "sphere.clbparticlerule");
+    let rule = place(&mut editor, particles, "sphere.clbbrick");
     assert!(drives_position(&editor, rule) && enabled(&editor, rule));
     let payload = &editor.document().node(rule).unwrap().payload;
     assert_eq!(Family::of_node(payload), Family::Particles);
@@ -969,7 +969,7 @@ fn a_particle_scene_in_a_graph_scene_shows_what_its_system_drives_read_only() {
     let mut editor = TestEditor::new();
     let graph = editor.shown_scene();
     let particles = add_particle_scene(&mut editor);
-    let click = place(&mut editor, particles, "click.clbparticlerule");
+    let click = place(&mut editor, particles, "click.clbbrick");
     editor.run_command(scene::Show { scene: graph }).unwrap();
     let system = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(particles)),

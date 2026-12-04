@@ -1,11 +1,12 @@
 //! A pool of particles: a spray throwing three particles up from the bottom of the image each
-//! step, each in a direction of its own (`rules/spray.clbparticlerule`), pulled down by gravity,
+//! step, each in a direction of its own (`rules/spray.clbbrick`), pulled down by gravity,
 //! killed once older than 1.2 seconds (`kill_old`), drawn as sprites. Frame 0 shows the
 //! first three at the spray's origin - its one step lasts no time - frame 1 a step later, those
 //! three barely moved and three more at the origin, and frame 60 a fountain at its steady state:
 //! the particles born over the last 1.2 seconds, the oldest falling back, none older.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -13,7 +14,7 @@ use compiler::particles::{
     ParticleSources, reflect_rule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::SlotId;
@@ -38,9 +39,9 @@ fn spray() -> Result<Box<dyn ErasedHirNode>> {
             Dimension::Two,
             ParticleSources {
                 rules: vec![
-                    rule(1, include_str!("../rules/spray.clbparticlerule"))?,
-                    rule(2, include_str!("../rules/gravity.clbparticlerule"))?,
-                    rule(4, include_str!("../rules/kill_old.clbparticlerule"))?,
+                    rule(1, include_str!("../rules/spray.clbbrick"))?,
+                    rule(2, include_str!("../rules/gravity.clbbrick"))?,
+                    rule(4, include_str!("../rules/kill_old.clbbrick"))?,
                 ],
                 ..ParticleSources::default()
             },
@@ -90,7 +91,10 @@ fn spray() -> Result<Box<dyn ErasedHirNode>> {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
+        rule: Arc::new(reflect_rule(&read_rule_source(
+            text,
+            &SharedModuleResolver::none(),
+        )?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

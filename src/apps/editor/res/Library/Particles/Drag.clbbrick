@@ -1,0 +1,27 @@
+```md
+Slows every particle down, the faster it goes the harder, as the air does.
+
+- **Amount**: how hard: a particle loses about 63% of its speed in 1/Amount seconds - with an Amount of 2, in half a second - whatever the frame rate.
+
+Tip: drag keeps a fountain's particles from flying too far, and a swirl from spinning ever faster.
+```
+
+```json5
+{
+    inputs: [
+        {id: "amount", label: "Amount", type: {value_type: "Number"}, default: 0.5, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+    ],
+    outputs: [{role: "force", type: {parameters: [{role: "velocity"}]}}],
+}
+```
+
+```wgsl
+// The force taking the speed down by `exp(-amount * dt)` over the step, exactly, however long the
+// step - what `-amount * velocity` only approaches, and overshoots past `dt = 1 / amount`. As
+// `dt` goes to 0 it becomes that.
+fn force(velocity: Vec) -> Vec {
+    let rate = max(amount(), 0.0);
+    let per_second = select(rate, (1.0 - exp(-rate * dt())) / dt(), dt() > 0.0);
+    return -per_second * velocity;
+}
+```

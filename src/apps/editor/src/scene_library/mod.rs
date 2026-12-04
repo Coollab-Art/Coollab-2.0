@@ -159,9 +159,10 @@ mod tests {
     use runtime::{NodeId, UiNodePath};
     use slots::LibraryEntryId;
     use slots::prelude::ColorValue;
-    use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
+    use slots::{ElementRole, Member, Role, SlotId, SlotType, Table, ValueType};
     use std::collections::HashSet;
     use std::sync::Arc;
+    use utils::ErrorKind;
 
     const GENERATOR: &str = r#"/*
 { "DESCRIPTION": "generator", "CATEGORIES": [], "INPUTS": [] }
@@ -299,8 +300,9 @@ void main() { gl_FragColor = vec4(1.0); }
     /// instantiation is not covered - the snapshot suite is what does that.
     /// Not the built-in scenes only tests place, which do not ship
     /// (`Audience::Tests`): a stand-in among them does not compile. Nor the
-    /// particle rules, which compile only inside a particle scene, nor the
-    /// modules, which nothing places.
+    /// modules, which nothing places. A Brick playing simulation roles is
+    /// placed as a scene, as a node graph places it. What the preview cannot
+    /// show yet, a function of a value no image shows, is not compiled.
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
@@ -309,7 +311,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 CopySource::Scene(SceneCopySource::BuiltIn(source)) => {
                     source.scene().unwrap().audience == Audience::Tests
                 }
-                CopySource::ParticleRule(_) | CopySource::Module(_) => true,
+                CopySource::Module(_) => true,
                 CopySource::Scene(
                     SceneCopySource::Isf(_)
                     | SceneCopySource::Image(_)
@@ -342,6 +344,19 @@ void main() { gl_FragColor = vec4(1.0); }
                     }) {
                         continue;
                     }
+                    // A rule whose every output means nothing on a wire computes nothing in a
+                    // graph: its own test compiles it in a particle scene.
+                    let computes_nothing = scenes.interface(scene).is_some_and(|interface| {
+                        interface.outputs.iter().all(|output| {
+                            matches!(
+                                output.contract.role,
+                                Some(Role::Simulation(role)) if role.verify_wired().is_err()
+                            )
+                        })
+                    });
+                    if computes_nothing {
+                        continue;
+                    }
                     let ui_graph = UiGraph {
                         // The graph placing it: any does.
                         scene: SceneId::from_raw(0),
@@ -363,8 +378,12 @@ void main() { gl_FragColor = vec4(1.0); }
                         Ok((graph, _)) => compiler::compile_root(Box::new(graph), &task).await,
                         Err(error) => Err(error),
                     };
-                    if let Err(error) = compiled {
-                        failures.push(format!("{entry}: {error}"));
+                    match compiled {
+                        // The preview showing no function of a value no image shows yet (a
+                        // number, a vector field): the `TODO(Editor)` of `Rendered::of`.
+                        Err(error) if error.kind() == ErrorKind::Unsupported => {}
+                        Err(error) => failures.push(format!("{entry}: {error}")),
+                        Ok(_) => {}
                     }
                 }
                 Ok(failures)

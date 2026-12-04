@@ -25,7 +25,7 @@ use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
 use coollab_formats::{
-    AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs, built_in_scenes,
+    AuthoredSceneKind, EntryKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs, built_in_scenes,
 };
 use coollab_scenes::LibraryFileChange;
 use coollab_scenes::{EntryLocation, LibraryEntry};
@@ -39,7 +39,7 @@ use slots::{EditingSpec, ElementRole, SlotId, SlotType, ValueType};
 use slots::{LibraryEntryId, Package};
 use std::collections::BTreeSet;
 
-const SPRAY: &str = "spray.clbparticlerule";
+const SPRAY: &str = "spray.clbbrick";
 
 /// A particle scene shown, its hints expected whenever they come.
 fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
@@ -236,13 +236,16 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryE
         if file
             .path()
             .extension()
-            .is_none_or(|extension| extension != "clbparticlerule")
+            .is_none_or(|extension| extension != "clbbrick")
         {
             continue;
         }
         let location = EntryLocation::from_path(file.path(), Package::Coollab, &root).unwrap();
         let (entry, warnings) =
             LibraryEntry::read(&root, &location, &SharedModuleResolver::none()).unwrap();
+        if entry.source().entry_kind() != Some(EntryKind::Rule) {
+            continue;
+        }
         ids.push((entry.display_name().to_owned(), entry.id().clone()));
         changes.push(LibraryFileChange::Upsert {
             entry: Box::new(entry),
@@ -253,10 +256,10 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryE
     ids
 }
 
-/// What the menu does not offer, a command placing it is unavailable for,
-/// saying why.
+/// A node graph places a rule's Brick as a scene: its outputs pins, its lifecycle ones refused
+/// on a wire, naming their role.
 #[test]
-fn a_node_graph_refuses_a_rule() {
+fn a_node_graph_places_a_rule_as_a_scene() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let graph = editor.shown_scene();
@@ -268,8 +271,12 @@ fn a_node_graph_refuses_a_rule() {
         },
         input: None,
     });
-    assert!(matches!(placed, Ok(CommandCompletion::Unavailable { .. })));
-    assert!(editor.shown_graph().nodes().next().is_none());
+    assert!(
+        matches!(placed, Ok(CommandCompletion::Done(_))),
+        "{placed:?}"
+    );
+    let (_, node) = editor.shown_graph().nodes().next().unwrap();
+    assert!(matches!(node.payload.kind(), UiNodeKind::Scene(_)));
 }
 
 /// A rule file found edited in the library when the project opens is offered
@@ -307,7 +314,7 @@ fn an_edited_rule_file_updates_its_copy() {
     );
 }
 
-/// Drops the rule file `spray.clbparticlerule` on the canvas of `scene`.
+/// Drops the rule file `spray.clbbrick` on the canvas of `scene`.
 fn drop_spray_file(editor: &mut TestEditor, scene: SceneId) {
     let picked = tempfile::tempdir().unwrap();
     let path = picked.path().join(SPRAY);
@@ -343,16 +350,16 @@ fn a_rule_file_dropped_on_a_particle_scene_places_a_rule() {
     assert_eq!(input_names(&editor, rule), ["speed", "drive_velocity"]);
 }
 
-/// Dropped on a node graph, which holds no rule, it is refused.
+/// Dropped on a node graph, which holds no rule, it is placed as a scene.
 #[test]
-fn a_rule_file_dropped_on_a_node_graph_is_refused() {
+fn a_rule_file_dropped_on_a_node_graph_places_a_scene() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let graph = editor.shown_scene();
     drop_spray_file(&mut editor, graph);
-    let error = editor.take_error().unwrap();
-    assert_eq!(error.kind(), utils::ErrorKind::User);
-    assert!(editor.shown_graph().nodes().next().is_none());
+    assert!(editor.take_error().is_none());
+    let (_, node) = editor.shown_graph().nodes().next().unwrap();
+    assert!(matches!(node.payload.kind(), UiNodeKind::Scene(_)));
 }
 
 /// A fresh particle scene makes no particles yet: the preview shows a hint,

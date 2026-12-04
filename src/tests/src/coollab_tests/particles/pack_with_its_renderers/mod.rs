@@ -15,7 +15,7 @@ use compiler::particles::ParticleShape;
 use coollab_formats::ParticleSceneSettings;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, include_renderers_id};
 use coollab_formats::{
-    BuiltInSource, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, ParticleRuleText,
+    BrickText, BuiltInSource, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration,
     ParticleRules, ParticleScene, ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
@@ -154,8 +154,11 @@ fn scenes(host: UiGraph) -> Result<Scenes> {
         (GRAVITY, "gravity"),
         (INIT_SIZE, "init_size"),
     ] {
-        let text = ParticleRuleText::read(&beside_the_test(&format!("{file}.clbparticlerule")))?;
-        rules.insert(id, Ok(Arc::new(text.reflect()?)));
+        let text = BrickText::read(&beside_the_test(&format!("{file}.clbbrick")))?;
+        rules.insert(
+            id,
+            Ok(Arc::new(text.reflect_rule(&SharedModuleResolver::none())?)),
+        );
     }
     let mut scenes = Scenes::new();
     let sprites = SceneCopySource::BuiltIn(BuiltInSource {

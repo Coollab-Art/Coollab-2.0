@@ -176,8 +176,7 @@ fn import_content(
     let file = match (candidate.format, mode) {
         // TODO(Tables) a large CSV linked or moved in as an image is, and a
         // linked one followed by its version (no hash) rather than copied.
-        (Format::Isf | Format::Table | Format::Brick | Format::ParticleRule, _)
-        | (Format::Image, ImportMode::Copy) => {
+        (Format::Isf | Format::Table | Format::Brick, _) | (Format::Image, ImportMode::Copy) => {
             return Ok(ImportedContent::Copied {
                 path: path.clone(),
                 source: CopySource::read(path)?,

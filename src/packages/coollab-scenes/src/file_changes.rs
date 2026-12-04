@@ -530,10 +530,10 @@ fn shade(x: f32) -> vec4f { return base() * x; }";
             events_with_readers(events, &roots).into_keys().collect()
         };
         assert_eq!(reloaded("a.vs"), [folder.join("a.fs")]);
-        // A format's own file: a particle rule's, which no other reads.
+        // A format's own file: a Brick's, which no other reads.
         assert_eq!(
-            reloaded("gravity.clbparticlerule"),
-            [folder.join("gravity.clbparticlerule")]
+            reloaded("gravity.clbbrick"),
+            [folder.join("gravity.clbbrick")]
         );
         assert_eq!(
             reloaded("noise.png"),

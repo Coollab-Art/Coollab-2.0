@@ -1,0 +1,21 @@
+```md
+Colours every newborn particle.
+
+- **Color**: their colour.
+```
+
+```json5
+{
+    inputs: [
+        {id: "color", label: "Color", type: {value_type: "Color", with_alpha: true}, default: {r: 1, g: 0.6, b: 0.2, a: 1}, space: "LinearSrgb", alpha: "Straight"},
+    ],
+    // The colour read and written in linear light, where colours blend as light does.
+    outputs: [{role: "init", type: {returns: {role: "color", space: "LinearSrgb", alpha: "Straight"}}}],
+}
+```
+
+```wgsl
+fn init() -> vec4<f32> {
+    return color();
+}
+```

@@ -1,0 +1,18 @@
+```md
+Gives every newborn particle a sideways speed.
+```
+
+```json5
+{
+    inputs: [{id: "speed", label: "Speed", type: {value_type: "Number"}, default: 0.3}],
+    outputs: [{role: "init", type: {returns: {role: "velocity"}}}],
+}
+```
+
+```wgsl
+fn init() -> Vec {
+    var sideways = Vec();
+    sideways.x = speed();
+    return sideways;
+}
+```

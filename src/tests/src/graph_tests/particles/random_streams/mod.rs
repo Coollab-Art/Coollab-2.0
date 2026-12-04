@@ -1,4 +1,4 @@
-//! `random()` in rule code: each stage of each rule instance draws from a stream of its own, per
+//! `random(rng)` in rule code: each output of each rule instance draws from a stream of its own, per
 //! particle, seeded anew each step. Two instances of one rule draw at birth, each writing its
 //! first draw into a column of its own - `lifetime` for the first, `rotation` for the second, each
 //! leaving the other's undriven - and the first draws again each step into `opacity`, from its
@@ -9,6 +9,7 @@
 //! and a second run of the same graph draws the same.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -16,7 +17,7 @@ use compiler::particles::{
     ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
@@ -117,7 +118,10 @@ fn empty(table: Table) -> Result<HirGraph> {
 fn rule(counter: u64, undriven: HashSet<ElementRole>) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(&read_particle_rule(DRAWS)?.source)?),
+        rule: Arc::new(reflect_rule(&read_rule_source(
+            DRAWS,
+            &SharedModuleResolver::none(),
+        )?)?),
         undriven,
         filter: Default::default(),
     })
@@ -128,20 +132,24 @@ Draws a number at birth into `lifetime` and `rotation`, and one each step into `
 ```
 
 ```json5
-{attributes: [{id: 'rotation', unit: 'Radians'}]}
+{
+    outputs: [
+        {role: 'init', type: {parameters: [{role: 'rng'}], returns: {members: [{role: 'lifetime'}, {role: 'rotation', unit: 'Radians'}]}}},
+        {role: 'evolve', type: {parameters: [{role: 'rng'}], returns: {role: 'opacity'}}},
+    ],
+}
 ```
 
 ```wgsl
-struct InitOut { lifetime: f32, rotation: f32 }
-struct EvolveOut { opacity: f32 }
+struct Born { lifetime: f32, rotation: f32 }
 
-fn init() -> InitOut {
-    let drawn = random();
-    return InitOut(drawn, drawn);
+fn init(rng: ptr<function, u32>) -> Born {
+    let drawn = random(rng);
+    return Born(drawn, drawn);
 }
 
-fn evolve() -> EvolveOut {
-    return EvolveOut(random());
+fn evolve(rng: ptr<function, u32>) -> f32 {
+    return random(rng);
 }
 ```
 ";

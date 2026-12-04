@@ -1,0 +1,29 @@
+```md
+Pulls every particle toward a point, the closer the harder - or pushes it away, with a negative strength.
+
+- **Center**: the point.
+- **Strength**: how hard; negative, it repels.
+- **Softness**: how close the pull stops growing, so a particle passing through the point is not flung away.
+
+Tip: with Drag, particles settle around the point instead of orbiting it forever.
+```
+
+```json5
+{
+    inputs: [
+        {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
+        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 0.5},
+        {id: "softness", label: "Softness", type: {value_type: "Number"}, default: 0.1, domain: {min: {Exclusive: 0}, max: "Unbounded"}},
+    ],
+    // `min_rate_hz`: close to the point the pull changes fast, longer steps would fling particles away.
+    outputs: [{role: "force", type: {parameters: [{role: "position"}]}, force: {min_rate_hz: 60}}],
+}
+```
+
+```wgsl
+fn force(position: Vec) -> Vec {
+    let offset = center() - position;
+    let distance_squared = dot(offset, offset) + softness() * softness();
+    return strength() * offset / (distance_squared * sqrt(distance_squared));
+}
+```

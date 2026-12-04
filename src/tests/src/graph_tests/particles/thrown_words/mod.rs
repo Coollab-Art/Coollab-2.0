@@ -5,6 +5,7 @@
 //! without the Init rule, the words would fall straight down.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -13,7 +14,7 @@ use compiler::particles::{
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
@@ -24,8 +25,8 @@ use std::sync::Arc;
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let (words, table) = words(&mut graph)?;
-    let gravity = rule(1, include_str!("../rules/gravity.clbparticlerule"))?;
-    let init_velocity = rule(2, include_str!("../rules/init_velocity.clbparticlerule"))?;
+    let gravity = rule(1, include_str!("../rules/gravity.clbbrick"))?;
+    let init_velocity = rule(2, include_str!("../rules/init_velocity.clbbrick"))?;
     let particles = {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
@@ -81,7 +82,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
+        rule: Arc::new(reflect_rule(&read_rule_source(
+            text,
+            &SharedModuleResolver::none(),
+        )?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

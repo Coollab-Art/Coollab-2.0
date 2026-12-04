@@ -7,13 +7,14 @@
 
 use crate::Result;
 use compiler::Callee;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::{
@@ -107,7 +108,10 @@ fn scene() -> Result<(HirGraph, Interface, Table)> {
         ParticleSources {
             rules: vec![ParticleRuleInstance {
                 id: UiNodePath::of_ui_node(NodeId::new(0, 3)),
-                rule: Arc::new(reflect_rule(&read_particle_rule(DRAWS)?.source)?),
+                rule: Arc::new(reflect_rule(&read_rule_source(
+                    DRAWS,
+                    &SharedModuleResolver::none(),
+                )?)?),
                 undriven: HashSet::new(),
                 filter: Default::default(),
             }],
@@ -148,22 +152,20 @@ fn empty(table: Table) -> Result<HirGraph> {
     super::no_rows(&table)
 }
 
-const DRAWS: &str = r"```md
+const DRAWS: &str = r#"```md
 Draws each particle's lifetime at its birth.
 ```
 
 ```json5
-{}
+{outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "lifetime"}}}]}
 ```
 
 ```wgsl
-struct InitOut { lifetime: f32 }
-
-fn init() -> InitOut {
-    return InitOut(random());
+fn init(rng: ptr<function, u32>) -> f32 {
+    return random(rng);
 }
 ```
-";
+"#;
 
 /// Four points, parsed from a CSV, and their Table's type.
 fn points(

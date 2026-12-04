@@ -1,0 +1,24 @@
+```md
+Gives every newborn particle its size: the sides of the box it fits in, a disk's diameter.
+
+- **Size**: their size (the image is 2 units tall), and **Variation** how much smaller some are, from 0 (all alike) to 1 (some not drawn at all).
+
+Tip: Size over Life grows or shrinks them from that size over their life.
+```
+
+```json5
+{
+    keywords: ["radius", "diameter", "scale"],
+    inputs: [
+        {id: "size", label: "Size", type: {value_type: "Number"}, default: 0.04, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "variation", label: "Variation", type: {value_type: "Normalized"}, default: 0},
+    ],
+    outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "base_size"}}}],
+}
+```
+
+```wgsl
+fn init(rng: ptr<function, u32>) -> Vec {
+    return Vec(size() * (1.0 - variation() * random(rng)));
+}
+```

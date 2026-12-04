@@ -128,15 +128,16 @@ impl AuthoredSceneKind {
     }
 }
 
-/// A particle rule placed in a particle scene, by the project's entry
-/// holding it.
+/// A Brick playing simulation roles placed in a particle scene as a rule, by
+/// the project's entry holding it.
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
 pub struct RuleCall {
     pub entry: RuleId,
 }
 
-/// What an entry of a project or a library is placed as: a scene, run by a
-/// [`PlacedScene`], or a particle rule, placed by a [`RuleCall`].
+/// What an entry of a project or a library is: a scene, run by a
+/// [`PlacedScene`], or a Brick playing simulation roles - a rule, which a
+/// particle scene places by a [`RuleCall`], and any other scene as a scene.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryKind {
     Scene,
@@ -144,23 +145,24 @@ pub enum EntryKind {
 }
 
 impl EntryKind {
-    /// The UiNode placing the project's entry `entry`, of this kind.
-    pub fn placed_as(self, entry: SceneId) -> UiNodeKind {
-        match self {
-            EntryKind::Scene => UiNodeKind::Scene(PlacedScene::new(entry)),
-            EntryKind::Rule => UiNodeKind::Rule(RuleCall {
+    /// The UiNode placing the project's entry `entry`, of this kind, in a scene of `kind`.
+    pub fn placed_as(self, entry: SceneId, kind: AuthoredSceneKind) -> UiNodeKind {
+        match (self, kind) {
+            (EntryKind::Rule, AuthoredSceneKind::Particles) => UiNodeKind::Rule(RuleCall {
                 entry: RuleId::of_entry(entry),
             }),
+            (EntryKind::Scene, _) | (EntryKind::Rule, AuthoredSceneKind::Graph) => {
+                UiNodeKind::Scene(PlacedScene::new(entry))
+            }
         }
     }
 
-    /// Whether a scene of `kind` may hold a UiNode placing an entry of this
-    /// kind - a rule only a particle scene: what
-    /// [`UiNodeKind::may_be_placed_in`] answers for one.
-    pub fn may_be_placed_in(self, kind: AuthoredSceneKind) -> bool {
+    /// Whether an entry of this kind may be placed as `placed_as`: a scene's as a scene only, a
+    /// rule's also as a scene.
+    pub fn may_be_placed_as(self, placed_as: EntryKind) -> bool {
         match self {
-            EntryKind::Scene => true,
-            EntryKind::Rule => kind == AuthoredSceneKind::Particles,
+            EntryKind::Scene => placed_as == EntryKind::Scene,
+            EntryKind::Rule => true,
         }
     }
 }
@@ -288,8 +290,8 @@ impl UiNodeKind {
     /// outputs are its Output UiNodes.
     pub fn may_be_placed_in(&self, kind: AuthoredSceneKind) -> bool {
         match self {
-            UiNodeKind::Scene(_) => EntryKind::Scene.may_be_placed_in(kind),
-            UiNodeKind::Rule(_) => EntryKind::Rule.may_be_placed_in(kind),
+            UiNodeKind::Scene(_) => true,
+            UiNodeKind::Rule(_) => kind == AuthoredSceneKind::Particles,
             UiNodeKind::TableOfParticles(_) => kind == AuthoredSceneKind::Particles,
             UiNodeKind::Output(_) => kind == AuthoredSceneKind::Graph,
             UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Value(_) => true,

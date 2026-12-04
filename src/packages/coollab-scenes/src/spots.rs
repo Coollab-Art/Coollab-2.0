@@ -245,18 +245,21 @@ impl SpotPlace {
     }
 }
 
-/// Every place the menu lists an entry at: a particle rule (`rule`) by what
-/// it does, a scene by its pins and its metadata - a particle scene placed
-/// as a scene among the Image Generators.
+/// Every place the menu lists an entry at: a scene by its pins and its metadata - a particle
+/// scene placed as a scene among the Image Generators - and a rule (`rule`) also by what it does
+/// in a particle scene.
 pub fn entry_spots(
     rule: Option<&ReflectedRule>,
     interface: &Interface,
     metadata: &EntryMetadata,
 ) -> Vec<EntrySpot> {
-    match rule {
-        Some(rule) => rule_spots(rule),
-        None => scene_spots(interface, metadata),
+    let mut spots = scene_spots(interface, metadata);
+    if let Some(rule) = rule {
+        spots.extend(rule_spots(rule));
+        spots.sort();
+        spots.dedup();
     }
+    spots
 }
 
 /// Where the menu lists a particle scene placed as a pack: with the partial
@@ -433,8 +436,8 @@ fn particle_boxes(rule: &ReflectedRule) -> Vec<ParticleBox> {
     }
     let mut boxes: Vec<ParticleBox> = (rule.stages.iter())
         .filter_map(|stage| stage.output.as_ref())
-        .flat_map(|output| output.fields.iter())
-        .filter_map(box_of_field)
+        .flat_map(|output| output.members.iter())
+        .filter_map(|member| box_of_field(&member.field))
         .collect();
     if has_stage(StageKind::Force) || has_stage(StageKind::Constrain) {
         boxes.push(ParticleBox::Motion);
@@ -474,15 +477,16 @@ fn box_of_role(role: ElementRole) -> Option<ParticleBox> {
 mod tests {
     use super::*;
     use crate::{EntryLocation, LibraryEntry};
-    use coollab_formats::{ParticleRuleText, built_in_scenes, intrinsic_ui_node_entry};
+    use compiler::SharedModuleResolver;
+    use coollab_formats::{BrickText, built_in_scenes, intrinsic_ui_node_entry};
     use slots::{LeafType, Package};
     use std::path::Path;
 
     fn particle_boxes_of(text: &str) -> Vec<ParticleBox> {
-        let rule = ParticleRuleText {
+        let rule = BrickText {
             text: text.to_owned(),
         }
-        .reflect()
+        .reflect_rule(&SharedModuleResolver::none())
         .unwrap();
         (rule_spots(&rule).into_iter())
             .map(|spot| match spot.place {
@@ -492,14 +496,9 @@ mod tests {
             .collect()
     }
 
-    /// A rule of `stages`, declaring the colour linear and straight when they name it.
-    fn rule_of(stages: &str) -> String {
-        let declaration = if stages.contains("color: ") {
-            r#"{ attributes: [{id: "color", space: "LinearSrgb", alpha: "Straight"}] }"#
-        } else {
-            "{}"
-        };
-        format!("```json5\n{declaration}\n```\n\n```wgsl\n{stages}\n```\n")
+    /// A Brick of the outputs `outputs`, computed by `wgsl`.
+    fn rule_of(outputs: &str, wgsl: &str) -> String {
+        format!("```json5\n{{outputs: {outputs}}}\n```\n\n```wgsl\n{wgsl}\n```\n")
     }
 
     fn built_in(id: &str) -> LibraryEntry {
@@ -539,25 +538,25 @@ void main() { gl_FragColor = vec4(1.0); }"#;
     #[test]
     fn a_rule_is_listed_by_what_it_does() {
         let spawner = rule_of(
+            r#"[{role: "emit_count"}, {role: "spawn", type: {returns: {members: [{role: "position"}, {role: "color", space: "LinearSrgb", alpha: "Straight"}]}}}]"#,
             "fn emit_count() -> u32 { return 1u; }\n\
-             struct SpawnOut { position: Vec, color: vec4<f32> }\n\
-             fn spawn() -> SpawnOut { return SpawnOut(Vec(0.0), vec4(1.0)); }",
+             struct Spawned { position: Vec, color: vec4<f32> }\n\
+             fn spawn() -> Spawned { return Spawned(Vec(0.0), vec4(1.0)); }",
         );
         assert_eq!(particle_boxes_of(&spawner), [ParticleBox::Spawn]);
         let placed = rule_of(
-            "struct InitOut { position: Vec }\n\
-             fn init() -> InitOut { return InitOut(Vec(0.0)); }",
+            r#"[{role: "init", type: {returns: {role: "position"}}}]"#,
+            "fn init() -> Vec { return Vec(0.0); }",
         );
         assert_eq!(particle_boxes_of(&placed), [ParticleBox::Motion]);
         let fading = rule_of(
-            "struct EvolveIn { opacity: f32 }\n\
-             struct EvolveOut { opacity: f32 }\n\
-             fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.opacity * 0.9); }",
+            r#"[{role: "evolve", type: {parameters: [{role: "opacity"}], returns: {role: "opacity"}}}]"#,
+            "fn evolve(opacity: f32) -> f32 { return opacity * 0.9; }",
         );
         assert_eq!(particle_boxes_of(&fading), [ParticleBox::Color]);
         let killing = rule_of(
-            "struct KillIn { position: Vec }\n\
-             fn kill(p: KillIn) -> bool { return length(p.position) > 1.0; }",
+            r#"[{role: "kill", type: {parameters: [{role: "position"}]}}]"#,
+            "fn kill(position: Vec) -> bool { return length(position) > 1.0; }",
         );
         assert_eq!(particle_boxes_of(&killing), [ParticleBox::Lifetime]);
     }
@@ -566,12 +565,15 @@ void main() { gl_FragColor = vec4(1.0); }"#;
     fn a_rule_writing_colour_size_and_an_attribute_of_its_own_is_in_each_box() {
         let rule = r#"
 ```json5
-{ attributes: [{id: "heat"}, {id: "color", space: "LinearSrgb", alpha: "Straight"}] }
+{
+    attributes: [{id: "heat", type: "Number"}],
+    outputs: [{role: "init", type: {returns: {members: [{role: "color", space: "LinearSrgb", alpha: "Straight"}, {role: "base_size"}, {attribute: "heat"}]}}}],
+}
 ```
 
 ```wgsl
-struct InitOut { color: vec4<f32>, base_size: Vec, heat: f32 }
-fn init() -> InitOut { return InitOut(vec4(1.0), Vec(0.1), 0.0); }
+struct Born { color: vec4<f32>, base_size: Vec, heat: f32 }
+fn init() -> Born { return Born(vec4(1.0), Vec(0.1), 0.0); }
 ```
 "#;
         assert_eq!(

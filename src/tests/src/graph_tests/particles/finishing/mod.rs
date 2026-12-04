@@ -1,18 +1,19 @@
 //! A pool's `finished` event, read as whether it fired that frame. A spray throws three
 //! particles a step and is told to stop from frame 1 on, while it still asks for its three
-//! (`rules/stubborn_spray.clbparticlerule`): its end is sticky, so frame 1 still gives birth, and
+//! (`rules/stubborn_spray.clbbrick`): its end is sticky, so frame 1 still gives birth, and
 //! no step after it does. Each particle dies once older than 0.11 seconds: those of frames 0 and
 //! 1 are both 7/60 seconds old at frame 7, whose update kills the last of them. Frame 8's step
 //! counts no particle, no birth and every spawner ended, which its counters read back say: its
 //! event fires then, and on no other frame.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
 };
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use glam::DVec2;
 use runtime::operations::prelude::Comparison;
 use runtime::{NodeId, UiNodePath};
@@ -52,17 +53,15 @@ pub(super) fn stopping_spray(
             .connect(graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex)))?;
         graph.add_node(after_frame_0)
     };
-    let mut spray = rule(1, include_str!("../rules/stubborn_spray.clbparticlerule"))?;
+    let mut spray = rule(1, include_str!("../rules/stubborn_spray.clbbrick"))?;
     Arc::make_mut(&mut spray.rule).min_rate = min_rate;
     let mut rules = vec![spray];
     match death {
-        Death::KillRule => rules.push(rule(3, include_str!("../rules/kill_old.clbparticlerule"))?),
+        Death::KillRule => rules.push(rule(3, include_str!("../rules/kill_old.clbbrick"))?),
         Death::OfAge => {}
         Death::Never => rules.push(rule(
             3,
-            include_str!(
-                "../../../../../apps/editor/res/Library/Particles/Never Die.clbparticlerule"
-            ),
+            include_str!("../../../../../apps/editor/res/Library/Particles/Never Die.clbbrick"),
         )?),
     }
     let mut system = HirParticleSystem::new(
@@ -114,7 +113,10 @@ pub(super) fn stopping_spray(
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
+        rule: Arc::new(reflect_rule(&read_rule_source(
+            text,
+            &SharedModuleResolver::none(),
+        )?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

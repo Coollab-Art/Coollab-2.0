@@ -5,6 +5,7 @@
 //! first: the two fountains show, side by side, each as dense as its count.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -12,7 +13,7 @@ use compiler::particles::{
     ParticleSources, reflect_rule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::SlotId;
@@ -22,7 +23,7 @@ use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
-    let spray = include_str!("../rules/spray.clbparticlerule");
+    let spray = include_str!("../rules/spray.clbbrick");
     let particles = {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
@@ -30,8 +31,8 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
                 rules: vec![
                     rule(1, spray)?,
                     rule(2, spray)?,
-                    rule(3, include_str!("../rules/gravity.clbparticlerule"))?,
-                    rule(5, include_str!("../rules/kill_old.clbparticlerule"))?,
+                    rule(3, include_str!("../rules/gravity.clbbrick"))?,
+                    rule(5, include_str!("../rules/kill_old.clbbrick"))?,
                 ],
                 ..ParticleSources::default()
             },
@@ -85,7 +86,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
+        rule: Arc::new(reflect_rule(&read_rule_source(
+            text,
+            &SharedModuleResolver::none(),
+        )?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

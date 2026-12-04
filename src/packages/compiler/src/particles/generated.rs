@@ -3,9 +3,9 @@
 //! aliases come after it too, apart, since a system's kernel declares them once for all its
 //! rules, with the built-in functions.
 
+use super::Dimension;
 use super::ParticleShape;
 use super::shape::shape_declaration_wgsl;
-use super::{Dimension, StageKind};
 use crate::image::uv_of_position_wgsl;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
 use runtime::UiNodePath;
@@ -18,51 +18,49 @@ use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
 };
 
-/// The built-in every random draw of rule code goes through, itself or through another built-in
-/// or a helper: a stage calling it draws from its random stream.
-pub(super) const RANDOM: &str = "random";
-
 /// The built-in functions every rule may call besides its inputs', as a kernel's prelude declares
 /// them in `dimension`, `dt_wgsl` being an expression of the step's duration - and as reflection
 /// compiles a rule with them, `dt_wgsl` then `0.0`: a rule naming a function of its own like a
-/// built-in or one of their helpers is refused where it wrote it, and the stages drawing random
-/// numbers are found through the very functions a kernel calls.
+/// built-in or one of their helpers is refused where it wrote it.
 /// - `dt()`: the duration of the step, in seconds.
-/// - `random()`: the next number of the stage's random stream, in [0, 1): integer arithmetic (a
-///   PCG) turned into a float by a product by a power of two, so it draws alike on every GPU. The
-///   stream is `random_state`, one per invocation, which the entry point seeds before it calls a
-///   stage drawing from it (`random_seed_wgsl`).
-/// - Drawing from it: `random_in_ball()`, a point uniformly inside the unit disk in 2D (a 2D
-///   ball), the unit ball in 3D; `random_direction()`, a point uniformly on its edge;
-///   `random_in_box()`, a point uniformly inside the square from -1 to 1 in 2D, the cube in 3D;
-///   `random_in_cone(direction, spread)`, the unit vector `direction` scattered by about `spread`,
-///   from 0 (along it) to 1 (over the whole half-circle facing it, the half-sphere in 3D);
-///   `count_at_rate(rate)`, `rate` times the step's duration, rounded up or down at random: `rate`
-///   per second on average, whatever the frame rate.
+/// - `random(rng)`: the next number of the random state `rng`, a `ptr<function, u32>`, in [0, 1):
+///   integer arithmetic (a PCG) turned into a float by a product by a power of two, so it draws
+///   alike on every GPU. A stage takes its state as a parameter of role `rng`, which the kernel
+///   seeds before each call (`random_seed_wgsl`), and passes it on to the helpers drawing for it.
+/// - Drawing from it: `random_in_ball(rng)`, a point uniformly inside the unit disk in 2D (a 2D
+///   ball), the unit ball in 3D; `random_direction(rng)`, a point uniformly on its edge;
+///   `random_in_box(rng)`, a point uniformly inside the square from -1 to 1 in 2D, the cube in
+///   3D; `random_in_cone(rng, direction, spread)`, the unit vector `direction` scattered by about
+///   `spread`, from 0 (along it) to 1 (over the whole half-circle facing it, the half-sphere in
+///   3D); `count_at_rate(rng, rate)`, `rate` times the step's duration, rounded up or down at
+///   random: `rate` per second on average, whatever the frame rate.
 /// - `hashed_direction(a, b)`: a unit vector the two numbers alone pick, uniformly over the
 ///   circle (the sphere in 3D): the same wherever it is called with them, on every GPU, and
 ///   drawing from no stream.
 /// - `perpendicular(v)`: `v` turned a quarter turn counterclockwise, around the z axis in 3D.
 /// - `largest_side(v)`: the largest component of `v`: of a `size`, the diameter of the circle a
 ///   Disk collides as; `smallest_side(v)`, the smallest.
-/// - `luminance(rgb)`: the luminance of a linear colour, Rec. 709's, as the runtime reads it.
+///
+/// Besides them, a rule calls `luminance(rgb)`, the luminance of a linear colour, Rec. 709's, as
+/// the runtime reads it: declared by whatever composes the rule (`luminance_wgsl`), a kernel or a
+/// ValueFunction's shader, which declares it already.
 ///
 /// A kernel whose stages call none of them keeps none: the composed shader is compacted. See
 /// `280-Particle Random Draws.md`.
 pub(super) fn built_in_functions_wgsl(dt_wgsl: &str, dimension: Dimension) -> String {
     let in_dimension = match dimension {
         Dimension::Two => {
-            r"fn random_direction() -> Vec {
-    let angle = 6.2831855 * random();
+            r"fn random_direction(rng: ptr<function, u32>) -> Vec {
+    let angle = 6.2831855 * random(rng);
     return Vec(cos(angle), sin(angle));
 }
-fn random_in_ball() -> Vec {
-    let distance = sqrt(random());
-    return distance * random_direction();
+fn random_in_ball(rng: ptr<function, u32>) -> Vec {
+    let distance = sqrt(random(rng));
+    return distance * random_direction(rng);
 }
-fn random_in_box() -> Vec {
-    let x = random();
-    let y = random();
+fn random_in_box(rng: ptr<function, u32>) -> Vec {
+    let x = random(rng);
+    let y = random(rng);
     return 2.0 * Vec(x, y) - 1.0;
 }
 fn hashed_direction(a: u32, b: u32) -> Vec {
@@ -75,20 +73,20 @@ fn perpendicular(v: Vec) -> Vec {
 "
         }
         Dimension::Three => {
-            r"fn random_direction() -> Vec {
-    let z = 1.0 - 2.0 * random();
-    let angle = 6.2831855 * random();
+            r"fn random_direction(rng: ptr<function, u32>) -> Vec {
+    let z = 1.0 - 2.0 * random(rng);
+    let angle = 6.2831855 * random(rng);
     let radius = sqrt(max(0.0, 1.0 - z * z));
     return Vec(radius * cos(angle), radius * sin(angle), z);
 }
-fn random_in_ball() -> Vec {
-    let distance = pow(random(), 1.0 / 3.0);
-    return distance * random_direction();
+fn random_in_ball(rng: ptr<function, u32>) -> Vec {
+    let distance = pow(random(rng), 1.0 / 3.0);
+    return distance * random_direction(rng);
 }
-fn random_in_box() -> Vec {
-    let x = random();
-    let y = random();
-    let z = random();
+fn random_in_box(rng: ptr<function, u32>) -> Vec {
+    let x = random(rng);
+    let y = random(rng);
+    let z = random(rng);
     return 2.0 * Vec(x, y, z) - 1.0;
 }
 fn hashed_direction(a: u32, b: u32) -> Vec {
@@ -105,7 +103,6 @@ fn perpendicular(v: Vec) -> Vec {
     };
     format!(
         r"fn dt() -> f32 {{ return {dt_wgsl}; }}
-var<private> random_state: u32;
 // pcg4d (Jarzynski and Olano, Hash Functions for GPU Rendering, 2020): every input moves every
 // bit of the stream's first state.
 fn random_mix(element_id: u32, stream: u32, step: u32, placement: u32) -> u32 {{
@@ -125,22 +122,21 @@ fn random_mix(element_id: u32, stream: u32, step: u32, placement: u32) -> u32 {{
 fn hashed_unit(a: u32, b: u32, draw: u32) -> f32 {{
     return f32(random_mix(a, b, draw, 0u) >> 8u) * (1.0 / 16777216.0);
 }}
-fn {RANDOM}() -> f32 {{
-    random_state = random_state * 747796405u + 2891336453u;
-    let state = random_state;
+fn random(rng: ptr<function, u32>) -> f32 {{
+    *rng = *rng * 747796405u + 2891336453u;
+    let state = *rng;
     let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
     return f32(((word >> 22u) ^ word) >> 8u) * (1.0 / 16777216.0);
 }}
-{in_dimension}{sides}fn random_in_cone(direction: Vec, spread: f32) -> Vec {{
-    let scattered = direction + spread * random_in_ball();
+{in_dimension}{sides}fn random_in_cone(rng: ptr<function, u32>, direction: Vec, spread: f32) -> Vec {{
+    let scattered = direction + spread * random_in_ball(rng);
     return select(direction, normalize(scattered), length(scattered) > 1e-6);
 }}
-fn count_at_rate(rate: f32) -> u32 {{
-    return u32(floor(max(rate, 0.0) * dt() + random()));
+fn count_at_rate(rng: ptr<function, u32>, rate: f32) -> u32 {{
+    return u32(floor(max(rate, 0.0) * dt() + random(rng)));
 }}
-{luminance}",
+",
         sides = sides_wgsl(dimension),
-        luminance = luminance_wgsl()
     )
 }
 
@@ -165,6 +161,21 @@ fn smallest_side(v: Vec) -> f32 { return min(min(v.x, v.y), v.z); }
 /// functions, the dimension's aliases and, unless `shape` is `None`, `PARTICLE_SHAPE_IS_BOX` - of
 /// any shape, since a rule only branches on it.
 pub(super) fn rule_prelude_wgsl(dimension: Dimension, shape: Option<ParticleShape>) -> String {
+    rule_built_ins_in(dimension, shape) + &luminance_wgsl()
+}
+
+/// What a rule's code calls besides its inputs, in `dimension`, outside a particle system: the
+/// built-ins, `dt()` 0, the dimension's aliases and `PARTICLE_SHAPE_IS_BOX` false - for a Brick's
+/// output playing a simulation role placed in a graph, as the function it is, whose shader
+/// declares `luminance` already.
+// TODO(Particles) Gone once the dimension is generic and the draws a module (step 4b).
+pub fn rule_built_ins_wgsl(dimension: Dimension) -> String {
+    rule_built_ins_in(dimension, Some(ParticleShape::default()))
+}
+
+/// The built-in functions in `dimension`, `dt()` 0, its aliases and, unless `shape` is `None`,
+/// `PARTICLE_SHAPE_IS_BOX`.
+fn rule_built_ins_in(dimension: Dimension, shape: Option<ParticleShape>) -> String {
     format!(
         "{}{}{}",
         built_in_functions_wgsl("0.0", dimension),
@@ -184,14 +195,19 @@ pub(super) fn built_in_names(dimension: Dimension) -> Result<Vec<String>> {
     Ok(functions.chain(globals).chain(constants).collect())
 }
 
-/// The statement an entry point runs before it calls the stage `stage` of the rule placed by
-/// `rule`, when the stage draws from its random stream: the stream seeded from `seed`'s
-/// expressions.
-pub(super) fn random_seed_wgsl(rule: &UiNodePath, stage: StageKind, seed: &RandomSeed) -> String {
+/// The statement an entry point runs before it calls the output `output` of the rule placed by
+/// `rule`, when it takes a random state: `variable` declared, the state seeded from `seed`'s
+/// expressions, which the call is given a pointer to.
+pub(super) fn random_seed_wgsl(
+    rule: &UiNodePath,
+    output: &str,
+    variable: &str,
+    seed: &RandomSeed,
+) -> String {
     format!(
-        "    random_state = random_mix({}, {}u, {}, {});\n",
+        "    var {variable} = random_mix({}, {}u, {}, {});\n",
         seed.element_id,
-        random_stream(rule, stage),
+        random_stream(rule, output),
         seed.step,
         seed.placement
     )
@@ -207,12 +223,12 @@ pub(super) struct RandomSeed {
     pub placement: String,
 }
 
-/// What tells the random stream of the stage `stage` of the rule placed by `rule` apart from
-/// every other stage's, so two instances of one rule, and two stages of one, draw apart. Stable
+/// What tells the random stream of the output `output` of the rule placed by `rule` apart from
+/// every other output's, so two instances of one rule, and two outputs of one, draw apart. Stable
 /// across runs and versions: an export draws as the last one did. Two placements of one scene
 /// inlined into one system are two sets of members, which draw apart too.
-fn random_stream(rule: &UiNodePath, stage: StageKind) -> u32 {
-    let hash = stable_hash(&format!("{rule}/{}", stage.function_name()));
+fn random_stream(rule: &UiNodePath, output: &str) -> u32 {
+    let hash = stable_hash(&format!("{rule}/{output}"));
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the high half is mixed into the low one first"
@@ -490,23 +506,17 @@ mod tests {
     use slots::prelude::{IntegerValue, NumberValue, Vector2Value};
 
     #[test]
-    fn two_instances_and_two_stages_draw_from_streams_apart() {
+    fn two_instances_and_two_outputs_draw_from_streams_apart() {
         let (one, two) = (ui_node_path(0, 1), ui_node_path(0, 2));
-        assert_ne!(
-            random_stream(&one, StageKind::Init),
-            random_stream(&two, StageKind::Init)
-        );
-        assert_ne!(
-            random_stream(&one, StageKind::Init),
-            random_stream(&one, StageKind::Evolve)
-        );
+        assert_ne!(random_stream(&one, "init"), random_stream(&two, "init"));
+        assert_ne!(random_stream(&one, "init"), random_stream(&one, "evolve"));
     }
 
     /// Pinned: the same project must draw the same particles in every version.
     #[test]
     fn a_random_stream_is_stable() {
         assert_eq!(
-            random_stream(&ui_node_path(0x1f, 3), StageKind::Spawn),
+            random_stream(&ui_node_path(0x1f, 3), "spawn"),
             3_907_671_384
         );
     }

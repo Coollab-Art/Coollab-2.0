@@ -4,11 +4,11 @@
 //! Value UiNodes values local to it), the scenes
 //! defined in Rust (`built_in`: a HirNode of `compiler` built against what
 //! its placement binds - its generic inputs' types, the scenes picked for
-//! its function slots), the particle rule files (`particle_rule`: a json5
-//! and a wgsl block, read into what `compiler::particles` reflects), the
-//! Brick files (`brick`: a json5 and a wgsl block, a scene placed as the
-//! ValueFunction its code computes), the modules Bricks import (`module`), the
-//! particle scene (`particle_scene`: a UiGraph whose Rule UiNodes and
+//! its function slots), the Brick files (`brick`: a json5 and a wgsl block,
+//! a scene placed as the ValueFunctions its code computes, whose outputs
+//! playing simulation roles a particle scene places as a rule, read into
+//! what `compiler::particles` reflects), the modules Bricks import
+//! (`module`), the particle scene (`particle_scene`: a UiGraph whose Rule UiNodes and
 //! population make one particle system, its renderers drawing it), one day
 //! the layer stack, the timeline, the mixer. The two scenes authored as a
 //! graph of UiNodes (`AuthoredSceneKind`) decide which UiNodes each holds
@@ -25,12 +25,14 @@ mod default_function;
 mod graph_scene;
 mod graph_template;
 mod module;
-mod particle_rule;
 mod particle_scene;
 pub mod ui_graph;
 mod ui_node_kind;
 
-pub use brick::{Brick, BrickSource, BrickText, ParsedBrick, read_brick};
+pub use brick::{
+    Brick, BrickOutput, BrickSource, BrickText, ParsedBrick, RuleId, read_brick, read_rule_source,
+    rule_pins,
+};
 pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
 pub use default_function::{
     DefaultFunctions, fits_in_place_of_default, places_a_function, role_default_types,
@@ -39,9 +41,6 @@ pub use default_function::{
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;
 pub use module::ModuleText;
-pub use particle_rule::{
-    ParticleRuleFile, ParticleRuleText, RuleId, read_particle_rule, rule_pins,
-};
 pub use particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 pub use ui_node_kind::{
     AuthoredSceneKind, EntryKind, GRAPH_UI_NODE_PIN, InheritedInputDeclaration, InputDeclaration,

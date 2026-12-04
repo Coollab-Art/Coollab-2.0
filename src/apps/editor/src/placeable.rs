@@ -296,14 +296,14 @@ pub fn entries<'a>(
     // A module is imported, never placed.
     let mut entries: Vec<PlaceableEntry> = (library.listed_entries())
         .filter_map(|entry| {
-            let kind = entry.source().entry_kind()?;
+            entry.source().scene()?;
             Some(PlaceableEntry {
                 placing: Placing::from(entry.id().clone()),
                 name: entry.display_name(),
                 interface: Some(entry.interface().clone()),
                 metadata: entry.metadata(),
                 spots: Cow::Borrowed(entry.spots()),
-                placeable_here: document.verify_may_place_entry_of_kind(into, kind),
+                placeable_here: document.verify_may_place_entry_in(into),
             })
         })
         .collect();
@@ -342,7 +342,9 @@ fn project_entries(document: &Document, into: SceneId) -> Vec<PlaceableEntry<'_>
             metadata: scene.metadata(),
             spots: (document.entries().spots.get(&id))
                 .map_or(Cow::Owned(Vec::new()), |spots| Cow::Borrowed(spots)),
-            placeable_here: document.kind_placing(id).and_then(verify_placeable_here),
+            placeable_here: document
+                .kind_placing(id, into)
+                .and_then(verify_placeable_here),
         });
         // A particle scene runs as a scene of its own, or joins a particle
         // scene's system as a pack: one entry each, in their own places.

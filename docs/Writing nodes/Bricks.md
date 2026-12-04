@@ -1,6 +1,6 @@
 # Bricks
 
-A Brick is a node written as a small file of WGSL code: a shape, a pattern, an effect on an image, a colour, a curve. Its file has the extension `.clbbrick`. Placed on the canvas, it is a node like any other: its inputs are pins (or sliders while nothing is wired into them), its output a pin. Under the hood, a Brick is not run on its own: its code is pasted into the shader of whatever reads it, so a chain of Bricks compiles into a single shader, and moving a slider never recompiles anything.
+A Brick is a node written as a small file of WGSL code: a shape, a pattern, an effect on an image, a colour, a curve, a rule of a particle system (see *Simulation roles*). Its file has the extension `.clbbrick`. Placed on the canvas, it is a node like any other: its inputs are pins (or sliders while nothing is wired into them), its output a pin. Under the hood, a Brick is not run on its own: its code is pasted into the shader of whatever reads it, so a chain of Bricks compiles into a single shader, and moving a slider never recompiles anything.
 
 This page is the complete reference: it is meant to be enough, on its own, for a person or an LLM to write a Brick.
 
@@ -48,7 +48,8 @@ The json5 block refuses keys it does not know, so a misspelt key is an error rat
 | Key          | Required | What it is                                                                                         |
 | ------------ | -------- | -------------------------------------------------------------------------------------------------- |
 | `inputs`     | no       | The inputs, in the order the node shows them (see *Inputs*).                                       |
-| `outputs`    | yes      | The outputs. Exactly one today (see *Outputs*).                                                    |
+| `outputs`    | yes      | The outputs: one playing no simulation role (see *Outputs*), and any number playing one (see *Simulation roles*). |
+| `attributes` | no       | For a Brick playing simulation roles: what it keeps of each particle besides its roles (see *Simulation roles*). |
 | `id`         | no       | What references name it by in its package, `"Disk"` for `coollab::Disk`: by default its file's name without the extension. Declare it to keep every reference to it working once its file is renamed or moved. Two entries of one id in one library are both refused. |
 | `name`       | no       | What the menus show it as: by default its file's name without the extension.                     |
 | `categories` | no       | Where the library files it, `["Shapes"]`.                                                          |
@@ -146,6 +147,52 @@ When both fit, the function is lifted. Either way, the Brick's code is unchanged
 ### A Brick passed as a function
 
 A Brick computing a single value, its role inputs nothing is wired into, is also the function of them: Sine, a `Number` of its `x`, is the curve `x -> sin(x)` to whatever reads a function of a `Number`. Its output is wired as usual; the wire then reads "function", and its `x` pin says "<- argument". Wiring a value into its `x` makes it a single value again, and wiring it as a function is then refused, with the fix "unplug `x`": a button on the refused wire in the Inspector, and an item of the menu opening where such a wire is dropped.
+
+## Simulation roles
+
+An output may instead play a role of a simulation, `role: "force"`: a particle scene places the Brick as a rule, and calls each such output where its step calls that role. The roles:
+
+| Role          | What it is                                                                         | Returns                                  |
+| ------------- | ---------------------------------------------------------------------------------- | ---------------------------------------- |
+| `emit_count`  | How many particles a spawner creates this step.                                    | its count, `u32`                         |
+| `ended`       | Whether a spawner ended: it creates no more.                                       | `bool`                                   |
+| `spawn`       | What a spawner gives each particle it creates.                                     | the members it writes                    |
+| `init`        | What every particle gets at its birth.                                             | the members it writes                    |
+| `interact`    | What a particle takes of one of its neighbours, summed over them all.             | a struct of numbers of its own           |
+| `force`       | A push, summed over every force, then integrated.                                  | the force, `Vec`                         |
+| `constraint`  | A correction of the integrated state.                                              | the members it writes                    |
+| `evolve`      | A change once the step moved the particles.                                        | the members it writes                    |
+| `kill`        | Whether a particle dies.                                                           | `bool`                                   |
+
+Its `type` declares, by role, what its function reads and writes - the role implies each one's name in the code and its type, so a name is written only where it must differ:
+
+- `parameters`: what it reads, each an argument of its function in order: a part of the particle (`{role: "position"}`, `velocity`, `color`, `opacity`, `rotation`, `age`, `lifetime`, `size`, `element_id`), a derived one (`normalized_age`, `base_size`, `scale`), its own attribute (`{attribute: "phase"}`), the random state it draws from (`{role: "rng"}`, a `ptr<function, u32>`), the neighbours' sum of an `interact` (`{id: "neighbors", role: "interact"}`, in a force or a constraint), or in an `interact`, the neighbour's (`{id: "other_position", role: "position", of: "other"}`).
+- `returns`: what it writes - one member, the value its function returns (`returns: {role: "velocity"}`), or several, a struct whose fields are named after them (`returns: {members: [{role: "position"}, {role: "velocity"}]}`). A member sets its value by default; `compose: "multiply"` or `compose: "add"` combines it with the other rules' writes. A force, a count or a verdict declares no `returns`: its role says it.
+
+A colour or an angle declares its encoding beside its role (`{role: "color", space: "LinearSrgb", alpha: "Straight"}`), converted from and into how the particle stores it around each call. Each role's options sit in an object named after it: `force: {min_rate_hz: 60}`, `constraint: {hard: true, iterations: 4, min_rate_hz: 60}`, `interact: {needs: {neighbors: {reach: {radius: "reach"}}}}` (or `{reach: "touching"}`). An input of such a Brick may name a ValueType without its dimension, `"Vector"`, `"Direction"`, which a 2D and a 3D particle scene each read as their own; `Vec` in the code is the dimension's vector.
+
+Random numbers come from the random state the output takes, passed on to each draw: `random(rng)`, `random_direction(rng)`, `random_in_ball(rng)`, `random_in_box(rng)`, `random_in_cone(rng, direction, spread)`, `count_at_rate(rng, rate)`. Each output of each placed Brick draws from a stream of its own, per particle and per step; a helper of the file drawing through the state it is passed continues the output's sequence.
+
+Gravity, the whole file:
+
+````
+```json5
+{
+    inputs: [{id: "strength", type: "Number", default: 1}],
+    outputs: [{role: "force"}],
+}
+```
+
+```wgsl
+fn force() -> Vec {
+    var down = Vec();
+    down.y = -strength();
+    return down;
+}
+```
+````
+
+In a node graph, the same Brick is placed as a scene: an output computing one value a graph holds, of nothing or of the position, is a function there - a force a `Position2D -> Displacement2D` vector field, an `init` setting the position a `Position2D`. An output whose role means nothing on a wire (`emit_count`, `ended`, `kill`) is a pin no wire takes, saying its role; the others are no pin yet.
 
 ## Lengths and positions: the scene frame
 
@@ -320,4 +367,4 @@ fn main(p: vec2f) -> f32 {
 
 ## Not yet
 
-A Brick has a single output; several outputs and generic types come later.
+A Brick has a single output playing no simulation role; several outputs and generic types come later. In a node graph, a Brick playing simulation roles shows only its outputs of the 2D roles a graph holds, and none of a Brick reading an image.

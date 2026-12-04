@@ -1,6 +1,6 @@
 //! A pool's deaths Table: the particles that died over a frame's steps, every step's deaths once.
-//! A spawner gives birth to three particles a step (`rules/three_a_step.clbparticlerule`), each
-//! killed once older than 0.011 seconds (`rules/kill_old.clbparticlerule`), stepped at 240 Hz:
+//! A spawner gives birth to three particles a step (`rules/three_a_step.clbbrick`), each
+//! killed once older than 0.011 seconds (`rules/kill_old.clbbrick`), stepped at 240 Hz:
 //! four substeps a frame of 1/60 s, frame 0 one step of no duration. A particle ages a step's
 //! duration in each update, its birth's step's included, so one born in a step of 1/240 s dies two
 //! steps later. Frame 0 kills none, its three newborns, `element_id`s 0 to 2, not aged; frame 1's
@@ -10,13 +10,14 @@
 //! `element_id`, since the GPU appends them in no fixed order.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::table::HirSortRows;
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
@@ -26,8 +27,8 @@ use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
-    let spawner = rule(1, include_str!("../rules/three_a_step.clbparticlerule"))?;
-    let kill = rule(2, include_str!("../rules/kill_old.clbparticlerule"))?;
+    let spawner = rule(1, include_str!("../rules/three_a_step.clbbrick"))?;
+    let kill = rule(2, include_str!("../rules/kill_old.clbbrick"))?;
     let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
@@ -70,7 +71,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
+        rule: Arc::new(reflect_rule(&read_rule_source(
+            text,
+            &SharedModuleResolver::none(),
+        )?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

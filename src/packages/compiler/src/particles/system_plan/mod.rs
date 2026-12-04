@@ -9,7 +9,7 @@ mod tests;
 use super::ParticleShape;
 use super::{
     CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, ReflectedRule,
-    SizePart, Stage, StageKind, WriteMode, role_encoding,
+    SizePart, Stage, StageKind, StageMember, WriteMode, role_encoding,
 };
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::UiNodePath;
@@ -348,7 +348,7 @@ impl GridKind {
             | StageKind::Evolve
             | StageKind::Kill => Err(internal_error!(
                 "a neighbour sum taken by `{}`",
-                sum_taker.function_name()
+                sum_taker.role()
             )),
         }
     }
@@ -997,9 +997,9 @@ fn add_stage_writers(
     kind: StageKind,
     compositions: &mut BTreeMap<AttributeKey, PendingComposition>,
 ) {
-    for (key, field) in stage_written_fields(rule, kind) {
+    for (key, member) in stage_written_fields(rule, kind) {
         let composition = compositions.entry(key).or_default();
-        match rule.rule.write_mode(&field) {
+        match member.write_mode {
             WriteMode::Set => composition
                 .set_writers
                 .push(Writer::Rule(rule.id.clone(), kind)),
@@ -1069,11 +1069,12 @@ fn stage_writes(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
 }
 
 /// What `rule` writes in its stage `kind`, its undriven roles dropped - `base_size` and `scale`
-/// with `size`'s. `force` is no attribute, and a derived attribute no stage writes.
+/// with `size`'s, each with the member writing it. `force` is no attribute, and a derived
+/// attribute no stage writes.
 pub(super) fn stage_written_fields(
     rule: &RuleInstance,
     kind: StageKind,
-) -> Vec<(AttributeKey, Field)> {
+) -> Vec<(AttributeKey, StageMember)> {
     let Some(output) = rule
         .rule
         .stage(kind)
@@ -1081,8 +1082,8 @@ pub(super) fn stage_written_fields(
     else {
         return Vec::new();
     };
-    (output.fields.iter())
-        .filter_map(|field| Some((attribute_key(rule, field)?, field.clone())))
+    (output.members.iter())
+        .filter_map(|member| Some((attribute_key(rule, &member.field)?, member.clone())))
         .filter(|(key, _)| {
             key.driven_by()
                 .is_none_or(|role| !rule.undriven.contains(&role))
@@ -1119,14 +1120,18 @@ fn stage_reads(
         .collect())
 }
 
-/// The attributes `stage` of `rule` reads through its input struct, a derived attribute as itself.
+/// The attributes `stage` of `rule` reads through its parameters, the particle's and an
+/// `interact`'s neighbour's, a derived attribute as itself.
 fn input_reads(rule: &RuleInstance, stage: &Stage) -> Vec<AttributeKey> {
-    let Some(input) = &stage.input else {
-        return Vec::new();
-    };
-    (input.fields.iter())
+    let mut reads = Vec::new();
+    for key in (stage.own_fields().chain(stage.other_fields()))
         .filter_map(|field| attribute_key(rule, field))
-        .collect()
+    {
+        if !reads.contains(&key) {
+            reads.push(key);
+        }
+    }
+    reads
 }
 
 /// Where a filter's sources are tested.

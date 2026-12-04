@@ -114,7 +114,7 @@ fn a_particle_scene_is_listed_as_an_image_generator_and_a_pack() {
         .unwrap();
     let particles = editor.shown_scene();
     // A spawner, without which it makes nothing and has no interface.
-    place(&mut editor, "spray.clbparticlerule", Pos2::ZERO);
+    place(&mut editor, "spray.clbbrick", Pos2::ZERO);
     let entries = placeable::entries(editor.document(), editor.scene_library(), particles);
     let spots_of = |placing: Placing| {
         (entries.iter())

@@ -6,13 +6,14 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
+use compiler::SharedModuleResolver;
 use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, ParticleFilter};
 use coollab_formats::ParticleSceneSettings;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene,
-    ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
+    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleScenes,
+    PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
@@ -101,8 +102,11 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         (INIT_COLOR, "init_color"),
         (COLOR_OVER_LIFE, "color_over_life"),
     ] {
-        let text = ParticleRuleText::read(&beside_the_test(&format!("{file}.clbparticlerule")))?;
-        rules.insert(id, Ok(Arc::new(text.reflect()?)));
+        let text = BrickText::read(&beside_the_test(&format!("{file}.clbbrick")))?;
+        rules.insert(
+            id,
+            Ok(Arc::new(text.reflect_rule(&SharedModuleResolver::none())?)),
+        );
     }
     let mut scenes = Scenes::new();
     let particles = ParticleScene::new(

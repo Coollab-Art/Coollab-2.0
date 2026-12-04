@@ -257,15 +257,12 @@ fn kept(candidates: &[NodeId], winners: &BTreeSet<NodeId>) -> Option<NodeId> {
 mod tests {
     use super::*;
     use crate::ParticleSceneSettings;
-    use crate::ui_graph::tests::{PACK, with_pack};
-    use crate::{
-        ParticleRuleText, ParticleRules, ParticleScenes, RuleCall, RuleId, TableUse, UiNodeKind,
-    };
+    use crate::ui_graph::tests::{PACK, reflected_rule, with_pack};
+    use crate::{ParticleRules, ParticleScenes, RuleCall, RuleId, TableUse, UiNodeKind};
     use compiler::particles::Dimension;
     use compiler::particles::ParticleShape;
     use scene_format::SceneId;
     use scene_format::Scenes;
-    use std::sync::Arc;
 
     const SPRAY: RuleId = RuleId::from_raw(1);
     const CLICK: RuleId = RuleId::from_raw(2);
@@ -276,51 +273,64 @@ mod tests {
 
     /// A spawner setting the position and velocity of its births.
     const SPRAY_RULE: &str = r#"
+```json5
+{outputs: [{role: "emit_count"}, {role: "spawn", type: {returns: {members: [{role: "position"}, {role: "velocity"}]}}}]}
+```
 ```wgsl
-struct SpawnOut { position: Vec, velocity: Vec }
+struct Spawned { position: Vec, velocity: Vec }
 fn emit_count() -> u32 { return 2u; }
-fn spawn() -> SpawnOut { return SpawnOut(Vec(), Vec()); }
+fn spawn() -> Spawned { return Spawned(Vec(), Vec()); }
 ```
 "#;
 
     /// A spawner setting the position of its births.
     const CLICK_RULE: &str = r#"
+```json5
+{outputs: [{role: "emit_count"}, {role: "spawn", type: {returns: {role: "position"}}}]}
+```
 ```wgsl
-struct SpawnOut { position: Vec }
 fn emit_count() -> u32 { return 1u; }
-fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
+fn spawn() -> Vec { return Vec(); }
 ```
 "#;
 
     /// Sets the position of every newborn.
     const SPHERE_RULE: &str = r#"
+```json5
+{outputs: [{role: "init", type: {returns: {role: "position"}}}]}
+```
 ```wgsl
-struct InitOut { position: Vec }
-fn init() -> InitOut { return InitOut(Vec()); }
+fn init() -> Vec { return Vec(); }
 ```
 "#;
 
     const KILL_RULE: &str = r#"
+```json5
+{outputs: [{role: "kill", type: {parameters: [{role: "age"}]}}]}
+```
 ```wgsl
-struct KillIn { age: f32 }
-fn kill(p: KillIn) -> bool { return p.age > 1.0; }
+fn kill(age: f32) -> bool { return age > 1.0; }
 ```
 "#;
 
     /// A spawner setting only the velocity of its births.
     const PUSH_RULE: &str = r#"
+```json5
+{outputs: [{role: "emit_count"}, {role: "spawn", type: {returns: {role: "velocity"}}}]}
+```
 ```wgsl
-struct SpawnOut { velocity: Vec }
 fn emit_count() -> u32 { return 1u; }
-fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
+fn spawn() -> Vec { return Vec(); }
 ```
 "#;
 
     /// Its newborns live forever.
     const NEVER_DIE_RULE: &str = r#"
+```json5
+{outputs: [{role: "init", type: {returns: {role: "lifetime"}}}]}
+```
 ```wgsl
-struct InitOut { lifetime: f32 }
-fn init() -> InitOut { return InitOut(3.4028235e38); }
+fn init() -> f32 { return 3.4028235e38; }
 ```
 "#;
 
@@ -334,12 +344,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
             (PUSH, PUSH_RULE),
         ]
         .into_iter()
-        .map(|(id, text)| {
-            let text = ParticleRuleText {
-                text: format!("```json5\n{{}}\n```\n{text}"),
-            };
-            (id, Ok(Arc::new(text.reflect().unwrap())))
-        })
+        .map(|(id, text)| (id, Ok(reflected_rule(text))))
         .collect()
     }
 

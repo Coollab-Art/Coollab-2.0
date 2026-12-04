@@ -1,0 +1,16 @@
+```md
+Kills each particle once it is older than the lifetime.
+```
+
+```json5
+{
+    inputs: [{id: "lifetime", label: "Lifetime", type: {value_type: "Number"}, default: 1}],
+    outputs: [{role: "kill", type: {parameters: [{role: "age"}]}}],
+}
+```
+
+```wgsl
+fn kill(age: f32) -> bool {
+    return age > lifetime();
+}
+```

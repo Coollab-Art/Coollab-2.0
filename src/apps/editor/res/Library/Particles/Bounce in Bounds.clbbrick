@@ -1,0 +1,38 @@
+```md
+Keeps every particle in a box: one hitting a side bounces back off it.
+
+- **Center** and **Size**: the box, by default as big as a 16:9 image.
+- **Bounciness**: how much of its speed a particle keeps as it bounces, from 0 (none: it stops against the side) to 1 (all of it).
+
+Tip: with Gravity, balls bouncing on a floor.
+```
+
+```json5
+{
+    inputs: [
+        {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
+        // TODO(Particles) as big as the image whatever its aspect, once a default can read the
+        // render size.
+        {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2]},
+        {id: "bounciness", label: "Bounciness", type: {value_type: "Normalized"}, default: 0.8},
+    ],
+    outputs: [{role: "constraint", type: {parameters: [{role: "position"}, {role: "velocity"}], returns: {members: [{role: "position"}, {role: "velocity"}]}}, constraint: {hard: true}}],
+}
+```
+
+```wgsl
+struct ConstrainOut { position: Vec, velocity: Vec }
+
+fn constraint(position: Vec, velocity: Vec) -> ConstrainOut {
+    let low = center() - 0.5 * size();
+    let high = center() + 0.5 * size();
+    let below = position < low;
+    let above = position > high;
+    // Mirrored back in by how far it went out, then kept in, should it have gone out further than
+    // the box is wide.
+    var kept = select(position, 2.0 * low - position, below);
+    kept = clamp(select(kept, 2.0 * high - kept, above), low, high);
+    let outward = (below & (velocity < Vec())) | (above & (velocity > Vec()));
+    return ConstrainOut(kept, select(velocity, -bounciness() * velocity, outward));
+}
+```

@@ -1,0 +1,16 @@
+```md
+Pulls every particle back to the centre, the further the harder: stiff enough to need more than 30 steps a second.
+```
+
+```json5
+{
+    inputs: [{id: "stiffness", label: "Stiffness", type: {value_type: "Number"}, default: 5000}],
+    outputs: [{role: "force", type: {parameters: [{role: "position"}]}, force: {min_rate_hz: 60}}],
+}
+```
+
+```wgsl
+fn force(position: Vec) -> Vec {
+    return -stiffness() * position;
+}
+```

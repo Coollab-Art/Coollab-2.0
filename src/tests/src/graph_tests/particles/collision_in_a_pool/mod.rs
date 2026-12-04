@@ -7,6 +7,7 @@
 //! The second run draws the same images.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -14,7 +15,7 @@ use compiler::particles::{
     ParticleShape, ParticleSources, reflect_rule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
@@ -28,7 +29,7 @@ macro_rules! shipped {
         include_str!(concat!(
             "../../../../../apps/editor/res/Library/Particles/",
             $path,
-            ".clbparticlerule"
+            ".clbbrick"
         ))
     };
 }
@@ -97,7 +98,10 @@ fn ui_node_path(counter: u64) -> UiNodePath {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: ui_node_path(counter),
-        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
+        rule: Arc::new(reflect_rule(&read_rule_source(
+            text,
+            &SharedModuleResolver::none(),
+        )?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

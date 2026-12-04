@@ -1,0 +1,22 @@
+```md
+Pulls every particle in one direction, by the same force whatever its size: down, unless told otherwise.
+
+- **Strength**: how hard, in units per second per second (the image is 2 units tall).
+- **Direction**: where it pulls.
+```
+
+```json5
+{
+    inputs: [
+        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 1},
+        {id: "direction", label: "Direction", type: {value_type: "Direction"}, default: [0, -1], space: "World"},
+    ],
+    outputs: [{role: "force"}],
+}
+```
+
+```wgsl
+fn force() -> Vec {
+    return strength() * direction();
+}
+```

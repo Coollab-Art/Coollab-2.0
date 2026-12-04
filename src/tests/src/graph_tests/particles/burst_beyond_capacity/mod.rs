@@ -9,13 +9,14 @@
 //! as much, since a particle is updated in the step it is born.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::table::HirSortRows;
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use glam::DVec2;
 use runtime::operations::prelude::{Comparison, DataType};
 use runtime::{NodeId, UiNodePath};
@@ -51,7 +52,7 @@ fn burst() -> Result<Box<dyn ErasedHirNode>> {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                rules: vec![rule(1, include_str!("../rules/spray.clbparticlerule"))?],
+                rules: vec![rule(1, include_str!("../rules/spray.clbbrick"))?],
                 ..ParticleSources::default()
             },
             MinRateFrom::Rules,
@@ -154,7 +155,10 @@ fn empty(table: Table) -> Result<HirGraph> {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
+        rule: Arc::new(reflect_rule(&read_rule_source(
+            text,
+            &SharedModuleResolver::none(),
+        )?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

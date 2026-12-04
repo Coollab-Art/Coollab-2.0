@@ -1,0 +1,22 @@
+```md
+Colours every newborn particle with a colour of its own, picked at random between two.
+
+- **First** and **Second**: the two colours, and every blend of them.
+```
+
+```json5
+{
+    inputs: [
+        {id: "first", label: "First", type: {value_type: "Color", with_alpha: true}, default: {r: 1, g: 0.8, b: 0.2, a: 1}, space: "LinearSrgb", alpha: "Straight"},
+        {id: "second", label: "Second", type: {value_type: "Color", with_alpha: true}, default: {r: 0.9, g: 0.1, b: 0.3, a: 1}, space: "LinearSrgb", alpha: "Straight"},
+    ],
+    // The colour read and written in linear light, where colours blend as light does.
+    outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "color", space: "LinearSrgb", alpha: "Straight"}}}],
+}
+```
+
+```wgsl
+fn init(rng: ptr<function, u32>) -> vec4<f32> {
+    return mix(first(), second(), random(rng));
+}
+```

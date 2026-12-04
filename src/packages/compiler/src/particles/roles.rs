@@ -1,13 +1,13 @@
 //! What a particle attribute is on the GPU: the encoding each canonical role is stored in, in each
 //! dimension, its default, and which Table columns can play it, written once for every reader.
 
-use super::{DeclaredAttribute, Derived, Dimension};
+use super::{Derived, Dimension};
 use crate::shader_interface::encoding_of_value_type;
 use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
 use slots::{
-    AlphaEncoding, ElementRole, Encoding, FloatWidth, Form, IntWidth, LeafType, Member,
-    NormalizedWidth, Table, TimeEncoding, ValueType,
+    AlphaEncoding, DeclaredEncoding, ElementRole, Encoding, FloatWidth, Form, IntWidth, LeafType,
+    Member, NormalizedWidth, Table, TimeEncoding, ValueType,
 };
 use utils::{Result, unsupported_error, user_error};
 
@@ -117,42 +117,36 @@ pub(super) fn read_encoding_of_column(
         .then_some(Encoding::Number(FloatWidth::F32))
 }
 
-/// The encoding a rule declaring `declared` reads and writes `role` in, in `dimension`: the one it
-/// declares, for a role whose encoding has a choice beyond its WGSL type - `color`'s space and
-/// alpha, a 2D `rotation`'s unit - which it must; else the role's storage, which it may not
-/// declare otherwise. A 3D `rotation` is a quaternion, of no unit: what a rule declares of it is
-/// its 2D one's.
+/// The encoding a Brick's parameter or member of `role` declaring `declared` beside it reads or
+/// writes it in, in `dimension`: the one it declares, for a role whose encoding has a choice
+/// beyond its WGSL type - `color`'s space and alpha, a 2D `rotation`'s unit - which it must; else
+/// the role's storage, which it may not declare otherwise. A 3D `rotation` is a quaternion, of no
+/// unit: what it declares of it is its 2D one's.
 pub fn role_encoding_in_rule(
     role: ElementRole,
     dimension: Dimension,
-    declared: &[DeclaredAttribute],
+    declared: &DeclaredEncoding,
 ) -> Result<Encoding> {
     let stored = role_encoding(role, dimension);
     if (role, dimension) == (ElementRole::Rotation, Dimension::Three) {
         return Ok(stored);
     }
-    let declaration = (declared.iter()).find(|attribute| attribute.role() == Some(role));
     let slot_type = LeafType::holding(&stored, Form::Value);
-    let parts = declaration
-        .map(DeclaredAttribute::declared_encoding)
-        .unwrap_or_default();
-    match (parts.chosen_shader_encoding(&slot_type), declaration) {
-        (Ok(view), _) => Ok(view.unwrap_or(stored)),
-        (Err(_), None) => {
+    match declared.chosen_shader_encoding(&slot_type) {
+        Ok(view) => Ok(view.unwrap_or(stored)),
+        Err(_) if *declared == DeclaredEncoding::default() => {
             let example = match role {
-                ElementRole::Color => r#"{id: "color", space: "LinearSrgb", alpha: "Straight"}"#,
-                _ => r#"{id: "rotation", unit: "Radians"}"#,
+                ElementRole::Color => r#"{role: "color", space: "LinearSrgb", alpha: "Straight"}"#,
+                _ => r#"{role: "rotation", unit: "Radians"}"#,
             };
             Err(user_error!(
-                "the rule declares no encoding it reads and writes `{}` in, a {}",
+                "no encoding is declared to read or write `{}` in, a {}",
                 role.slot_id(),
                 stored.value_type().label()
             )
-            .fix(format!("declare it in its `attributes`: {example}")))
+            .fix(format!("declare it beside its role: {example}")))
         }
-        (Err(error), Some(_)) => {
-            Err(error.context(format!("in the attribute `{}`", role.slot_id())))
-        }
+        Err(error) => Err(error.context(format!("in `{}`", role.slot_id()))),
     }
 }
 

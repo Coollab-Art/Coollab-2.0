@@ -607,32 +607,35 @@ fn a_module_is_named_from_its_librarys_modules_folder() {
     }
 }
 
-/// A particle rule file is an entry like a scene's, its pins its inputs
-/// and its `drive_<role>` toggles.
+/// A Brick playing simulation roles is a rule: a scene, whose pins in a particle scene are its
+/// inputs and its `drive_<role>` toggles.
 #[test]
-fn a_particle_rule_file_is_an_entry() {
+fn a_brick_playing_simulation_roles_is_a_rule_entry() {
     let root = tempfile::tempdir().unwrap();
     let folder = root.path();
     let rule = r#"
 ```json5
-{ inputs: [{id: "strength", type: {value_type: "Number"}, default: 1}] }
+{
+    inputs: [{id: "strength", type: "Number", default: 1}],
+    outputs: [{role: "evolve", type: {parameters: [{role: "velocity"}], returns: {role: "velocity"}}}],
+}
 ```
 
 ```wgsl
-struct EvolveIn { velocity: Vec }
-struct EvolveOut { velocity: Vec }
-fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.velocity * strength()); }
+fn evolve(velocity: Vec) -> Vec { return velocity * strength(); }
 ```
 "#;
-    std::fs::write(folder.join("damp.clbparticlerule"), rule).unwrap();
-    let location = shipped("damp.clbparticlerule");
+    std::fs::write(folder.join("damp.clbbrick"), rule).unwrap();
+    let location = shipped("damp.clbbrick");
     let (entry, _) =
         LibraryEntry::read(root.path(), &location, &SharedModuleResolver::none()).unwrap();
     assert_eq!(
         entry.source().entry_kind(),
         Some(coollab_formats::EntryKind::Rule)
     );
-    let inputs: Vec<&str> = (entry.interface().inputs.iter())
+    let rule = entry.rule().unwrap();
+    let pins = coollab_formats::rule_pins(rule, compiler::particles::Dimension::Two).unwrap();
+    let inputs: Vec<&str> = (pins.inputs.iter())
         .map(|input| input.contract.id.as_str())
         .collect();
     assert_eq!(inputs, ["strength", "drive_velocity"]);

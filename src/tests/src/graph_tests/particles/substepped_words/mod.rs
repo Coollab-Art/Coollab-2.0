@@ -7,6 +7,7 @@
 //! half: it shows each word mirrored through the centre from where it started.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -15,7 +16,7 @@ use compiler::particles::{
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
@@ -25,7 +26,7 @@ use std::sync::Arc;
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let (words, table) = words(&mut graph)?;
-    let spring = rule(1, include_str!("../rules/spring_to_center.clbparticlerule"))?;
+    let spring = rule(1, include_str!("../rules/spring_to_center.clbbrick"))?;
     let particles = {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
@@ -67,7 +68,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
+        rule: Arc::new(reflect_rule(&read_rule_source(
+            text,
+            &SharedModuleResolver::none(),
+        )?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

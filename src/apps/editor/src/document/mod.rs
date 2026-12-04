@@ -66,7 +66,7 @@ use slots::{InputSlot, Interface, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
-use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// What a commit under an origin starting with this is: off the undo
 /// history, which excludes it (`command::History`).
@@ -390,17 +390,21 @@ impl Document {
         imported
     }
 
-    /// The UiNode placing the project's entry `entry`: the call of a scene,
-    /// or the placing of a particle rule. An internal error when the project
-    /// holds no such entry.
-    pub fn kind_placing(&self, entry: SceneId) -> Result<UiNodeKind> {
+    /// The UiNode placing the project's entry `entry` in the authored scene `into`: the call of a
+    /// scene, or in a particle scene, the placing of a rule. An internal error when the project
+    /// holds no such entry, or `into` is no authored scene.
+    pub fn kind_placing(&self, entry: SceneId, into: SceneId) -> Result<UiNodeKind> {
         let held = self.scene(entry).with_internal_context(|| {
             format!("placing the entry {entry}, which the project does not hold")
         })?;
         let kind = (held.entry_kind()).with_internal_context(|| {
             format!("placing the module {entry}, which nothing places")
         })?;
-        Ok(kind.placed_as(entry))
+        let scene_kind = (self.scene(into).and_then(EntryInProject::authored_kind))
+            .with_internal_context(|| {
+                format!("placing a node in scene {into}, which holds none")
+            })?;
+        Ok(kind.placed_as(entry, scene_kind))
     }
 
     /// Whether the authored scene `into` may hold a UiNode of `kind`, placing
@@ -417,27 +421,23 @@ impl Document {
         self.verify_places_no_cycle_in(placements, into, &kind.scenes())
     }
 
-    /// Whether the authored scene `into` may hold a UiNode placing an entry
-    /// of `entry_kind` - a library entry's, copied or not - the reason why
-    /// not otherwise.
-    pub fn verify_may_place_entry_of_kind(
-        &self,
-        into: SceneId,
-        entry_kind: EntryKind,
-    ) -> Result<()> {
-        let Some(scene_kind) = self.scene(into).and_then(EntryInProject::authored_kind) else {
-            return Err(internal_error!(
+    /// Whether `into` may hold a UiNode placing a library entry, copied or not: any authored
+    /// scene does - a rule's placed as a scene outside a particle scene - the reason why not
+    /// otherwise.
+    pub fn verify_may_place_entry_in(&self, into: SceneId) -> Result<()> {
+        match self.scene(into).and_then(EntryInProject::authored_kind) {
+            Some(_) => Ok(()),
+            None => Err(internal_error!(
                 "placing a node in scene {into}, which holds none"
-            ));
-        };
-        verify_kind_may_be_in(scene_kind, entry_kind)
+            )),
+        }
     }
 
     /// Errs, as the user's, when the authored scene `scene` may not hold a
     /// UiNode of `kind`: a rule, a Table of particles or a pack outside a
     /// particle scene, a pack of another dimension, an Output in one. Errs as
-    /// ours when `kind` calls a rule's entry as a scene, places a scene's as
-    /// a rule, or packs what is no particle scene.
+    /// ours when `kind` places a scene's entry as a rule, or packs what is no
+    /// particle scene.
     pub fn verify_may_hold(&self, scene: SceneId, kind: &UiNodeKind) -> Result<()> {
         let Some(scene_kind) = self.scene(scene).and_then(EntryInProject::authored_kind) else {
             return Err(internal_error!(
@@ -451,7 +451,10 @@ impl Document {
         .chain(kind.rule().map(|rule| (rule.entry(), EntryKind::Rule)));
         for (entry, placed_as) in placed {
             let held = self.scene(entry);
-            if held.is_some_and(|held| held.entry_kind() != Some(placed_as)) {
+            let is_held_as = |held: &EntryInProject| {
+                (held.entry_kind()).is_some_and(|kind| kind.may_be_placed_as(placed_as))
+            };
+            if held.is_some_and(|held| !is_held_as(held)) {
                 return Err(internal_error!(
                     "placing the entry {entry} as a {placed_as:?}, which it is not"
                 ));
@@ -470,7 +473,8 @@ impl Document {
                 user_error!("a node graph holds no '{}'", table.table_use.name())
                     .fix("place it in a particle scene")
             }
-            (AuthoredSceneKind::Graph, _) => no_rule_in_a_node_graph(),
+            (AuthoredSceneKind::Graph, _) => user_error!("a node graph holds no particle rule")
+                .fix("place it in a particle scene, or place its Brick as a scene"),
             (AuthoredSceneKind::Particles, _) => {
                 user_error!("a particle scene has no Output node: its outputs are its particles")
                     .fix("place it in a node graph")
@@ -876,23 +880,6 @@ impl Document {
         self.authored_scenes()
             .map(|(_, _, scene)| scene.order + 1.0)
             .fold(0.0, f64::max)
-    }
-}
-
-/// Why a node graph refuses a particle rule: only a particle scene holds
-/// one.
-fn no_rule_in_a_node_graph() -> Error {
-    user_error!("a node graph holds no particle rule").fix("place it in a particle scene")
-}
-
-/// Whether a scene of `scene_kind` may hold a UiNode placing an entry of
-/// `entry_kind`, the reason why not otherwise.
-fn verify_kind_may_be_in(scene_kind: AuthoredSceneKind, entry_kind: EntryKind) -> Result<()> {
-    if entry_kind.may_be_placed_in(scene_kind) {
-        Ok(())
-    } else {
-        // A rule is the one entry a scene of some kind refuses.
-        Err(no_rule_in_a_node_graph())
     }
 }
 

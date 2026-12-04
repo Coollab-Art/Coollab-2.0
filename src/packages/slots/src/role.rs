@@ -1,6 +1,6 @@
 use crate::{
-    BoolWidth, Encoding, FloatWidth, Form, IntWidth, LeafType, NormalizedWidth, SlotId, SlotType,
-    TimeEncoding, ValueType,
+    BoolWidth, Encoding, FloatWidth, Form, IntWidth, LeafType, NormalizedWidth, SimulationRole,
+    SlotId, SlotType, TimeEncoding, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -29,6 +29,8 @@ pub enum Role {
     /// The speaker a column of an audio Table feeds, or what is computed
     /// per column (a channel's volume).
     Channel(ChannelRole),
+    /// What an output's function is to a simulation, which calls it where its step calls the role.
+    Simulation(SimulationRole),
 }
 
 /// The canonical parts of an element, which HirNodes find a Table's columns by.
@@ -231,7 +233,8 @@ impl Role {
             | Role::MotionVectors
             | Role::Archetype(_)
             | Role::Element(_)
-            | Role::Channel(_) => None,
+            | Role::Channel(_)
+            | Role::Simulation(_) => None,
         }
     }
 
@@ -241,7 +244,7 @@ impl Role {
             Role::Inherited(_) | Role::Seed | Role::Mask | Role::Intensity | Role::RequestExit => {
                 Some(Side::Input)
             }
-            Role::Finished => Some(Side::Output),
+            Role::Finished | Role::Simulation(_) => Some(Side::Output),
             Role::SurfaceNormal | Role::MotionVectors | Role::Element(_) | Role::Channel(_) => None,
             Role::Archetype(part) => Some(part.side()),
         }
@@ -251,7 +254,7 @@ impl Role {
     /// takes any type: a transition between Numbers is a transition. So does
     /// an element part: a Table column or an Entity's member alike.
     pub fn accepts(&self, slot_type: &SlotType) -> bool {
-        if let Role::Archetype(_) | Role::Element(_) = self {
+        if let Role::Archetype(_) | Role::Element(_) | Role::Simulation(_) = self {
             return true;
         }
         let Some(leaf) = slot_type.as_leaf() else {
@@ -277,7 +280,7 @@ impl Role {
                 matches!(leaf.form(), Form::List | Form::Value)
                     && *leaf.value_type() == ValueType::Number
             }
-            Role::Archetype(_) | Role::Element(_) => true,
+            Role::Archetype(_) | Role::Element(_) | Role::Simulation(_) => true,
         }
     }
 }
@@ -425,6 +428,7 @@ impl fmt::Display for Role {
             Role::Archetype(part) => part.fmt(formatter),
             Role::Element(part) => write!(formatter, "element.{}", part.slot_id()),
             Role::Channel(channel) => write!(formatter, "channel.{}", channel.slot_id()),
+            Role::Simulation(role) => write!(formatter, "simulation.{role}"),
         }
     }
 }

@@ -1,0 +1,16 @@
+```md
+Slows every particle down, the faster it goes the harder.
+```
+
+```json5
+{
+    inputs: [{id: "amount", label: "Amount", type: {value_type: "Number"}, default: 0.5}],
+    outputs: [{role: "force", type: {parameters: [{role: "velocity"}]}}],
+}
+```
+
+```wgsl
+fn force(velocity: Vec) -> Vec {
+    return -amount() * velocity;
+}
+```

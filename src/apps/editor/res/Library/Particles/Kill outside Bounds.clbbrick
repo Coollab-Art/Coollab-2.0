@@ -1,0 +1,25 @@
+```md
+Kills every particle once it leaves a box.
+
+- **Center** and **Size**: the box, by default as big as a 16:9 image.
+
+Tip: make it a little bigger than the image, so a particle dies only once out of sight.
+```
+
+```json5
+{
+    inputs: [
+        {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
+        // TODO(Particles) as big as the image whatever its aspect, once a default can read the
+        // render size.
+        {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2]},
+    ],
+    outputs: [{role: "kill", type: {parameters: [{role: "position"}]}}],
+}
+```
+
+```wgsl
+fn kill(position: Vec) -> bool {
+    return any(abs(position - center()) > 0.5 * size());
+}
+```

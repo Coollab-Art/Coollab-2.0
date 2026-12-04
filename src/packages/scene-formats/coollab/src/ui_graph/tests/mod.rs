@@ -12,6 +12,18 @@ use std::path::Path;
 use std::sync::Arc;
 use tasks::{Config, Tasks};
 
+/// The rule the Brick `text` plays, reflected.
+pub(super) fn reflected_rule(text: &str) -> Arc<compiler::particles::ReflectedRule> {
+    let brick = crate::BrickText {
+        text: text.to_owned(),
+    };
+    Arc::new(
+        brick
+            .reflect_rule(&compiler::SharedModuleResolver::none())
+            .unwrap(),
+    )
+}
+
 /// The scene of the particle scene [`with_pack`] makes.
 pub(super) const PACK: SceneId = SceneId::from_raw(20);
 

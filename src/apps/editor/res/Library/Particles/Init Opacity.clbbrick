@@ -1,0 +1,21 @@
+```md
+Gives every newborn particle its opacity, on top of its colour's alpha.
+
+- **Opacity**: their opacity, from 0 (invisible) to 1, and **Variation** how much fainter some are, from 0 (all alike) to 1 (some invisible).
+```
+
+```json5
+{
+    inputs: [
+        {id: "opacity", label: "Opacity", type: {value_type: "Normalized"}, default: 1},
+        {id: "variation", label: "Variation", type: {value_type: "Normalized"}, default: 0},
+    ],
+    outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "opacity"}}}],
+}
+```
+
+```wgsl
+fn init(rng: ptr<function, u32>) -> f32 {
+    return opacity() * (1.0 - variation() * random(rng));
+}
+```

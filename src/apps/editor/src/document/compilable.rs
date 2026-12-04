@@ -1,7 +1,7 @@
 //! What is derived of each entry of the project, never stored: the
-//! `Scene` of each scene, which the UiNodes placing it call, and each
-//! particle rule reflected, which a particle scene compiles and whose pins
-//! the Rule UiNodes placing it draw. One read from a file, built in, or an
+//! `Scene` of each scene, which the UiNodes placing it call, and the rule
+//! of each Brick playing simulation roles reflected, which a particle scene
+//! compiles and whose pins the Rule UiNodes placing it draw. One read from a file, built in, or an
 //! authored table is derived from its source and the assets it reads (a
 //! table's columns, never its cells), again when either changes, so an image
 //! relinked under an ISF is read anew, and the scene compiles again the next
@@ -14,10 +14,11 @@ use super::store::StoredScene;
 use super::{
     Asset, AssetId, AuthoredSceneSpec, Dependencies, Document, EntrySource, NodeId, SceneId,
 };
+use compiler::SharedModuleResolver;
 use compiler::particles::ReflectedRule;
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
-    GraphScene, ParticleRuleText, ParticleRules, ParticleScene, ParticleScenes, RuleId, UiNodeKind,
+    BrickText, GraphScene, ParticleRules, ParticleScene, ParticleScenes, RuleId, UiNodeKind,
     rule_pins,
 };
 use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
@@ -152,7 +153,10 @@ impl Document {
             };
             let rule = (self.entries.rules.get(&RuleId::of_entry(id)))
                 .and_then(|rule| rule.reflected.as_deref().ok());
-            let spots = (self.placed_interface(id))
+            // A rule's scene interface, which a node graph places, when it loads.
+            let interface =
+                (self.entries.scenes.interface(id)).or_else(|| self.placed_interface(id));
+            let spots = interface
                 .map(|interface| entry_spots(rule, interface, &scene.metadata))
                 .unwrap_or_default();
             self.entries.spots.insert(id, spots);
@@ -219,21 +223,24 @@ pub(super) fn refresh_derived_entries(
                 table = SceneCopySource::Table(authored.source(table_id(id)));
                 &table
             }
-            EntrySource::Copy(CopySource::ParticleRule(rule)) => {
-                if refresh_rule(derived, RuleId::of_entry(id), &entry.name, rule) {
-                    changed.insert(id);
-                }
-                continue;
-            }
             // No scene: the code importing it compiles it.
             EntrySource::Copy(CopySource::Module(_))
             | EntrySource::Graph(_)
             | EntrySource::Particles { .. } => continue,
         };
-        let files = scene.files_by_name().map(|(_, asset)| *asset);
         let dependencies = &entry.dependencies;
         // The modules it reads are part of what it is derived from.
         let imported = modules.hash_reached(&dependencies.modules);
+        if let SceneCopySource::Brick(brick) = scene
+            && brick.plays_simulation_roles()
+        {
+            let resolver = resolver_of(&modules, &dependencies.modules);
+            let rule = (RuleId::of_entry(id), entry.name.as_str());
+            if refresh_rule(derived, rule, (brick, imported), &resolver) {
+                changed.insert(id);
+            }
+        }
+        let files = scene.files_by_name().map(|(_, asset)| *asset);
         let derived_from = (scene, dependencies, imported);
         let source_hash = source_hash(&entry.name, &derived_from, files, assets);
         if (derived.scenes.get(id)).is_ok_and(|known| known.source_hash() == source_hash) {
@@ -252,20 +259,25 @@ pub(super) fn refresh_derived_entries(
     changed
 }
 
-/// Reflects the rule `rule` named `name` into `derived` as `id`, unless it
-/// was from the same already: whether it was reflected. Slow-ish, naga
-/// validating its WGSL once per dimension.
+/// Reflects the rule of the Brick `brick` named `name`, which imports modules of the hash
+/// `imported`, resolved through `modules`, into `derived` as `id`, unless it was from the same
+/// already: whether it was reflected. Slow-ish, naga validating its WGSL once per dimension.
 fn refresh_rule(
     derived: &mut DerivedEntries,
-    id: RuleId,
-    name: &str,
-    rule: &ParticleRuleText,
+    (id, name): (RuleId, &str),
+    (brick, imported): (&BrickText, u64),
+    modules: &SharedModuleResolver,
 ) -> bool {
-    let source_hash = source_hash(name, rule, std::iter::empty(), &BTreeMap::new());
+    let source_hash = source_hash(
+        name,
+        &(brick, imported),
+        std::iter::empty(),
+        &BTreeMap::new(),
+    );
     if (derived.rules.get(&id)).is_some_and(|known| known.source_hash == source_hash) {
         return false;
     }
-    let reflected = rule.reflect().map(Arc::new).map_err(|error| {
+    let reflected = brick.reflect_rule(modules).map(Arc::new).map_err(|error| {
         error
             .context(format!("the rule '{name}' does not load"))
             .fix("fix its file, then update the rule from it, or import the file again")
@@ -285,7 +297,7 @@ fn refresh_rule(
 }
 
 /// Removes from `derived` the scenes and the rules `stored` no longer holds
-/// as such - an entry turned from one into the other included - and returns
+/// as such - a Brick no longer playing a simulation role included - and returns
 /// their ids. Only copies and tables: an authored scene's `Scene`
 /// goes only with the scene.
 fn remove_gone_entries(
@@ -293,12 +305,15 @@ fn remove_gone_entries(
     stored: &BTreeMap<SceneId, StoredScene>,
 ) -> BTreeSet<SceneId> {
     let is_rule = |id: SceneId| {
-        (stored.get(&id)).is_some_and(|entry| {
-            matches!(entry.source, EntrySource::Copy(CopySource::ParticleRule(_)))
+        (stored.get(&id)).is_some_and(|entry| match &entry.source {
+            EntrySource::Copy(CopySource::Scene(SceneCopySource::Brick(brick))) => {
+                brick.plays_simulation_roles()
+            }
+            _ => false,
         })
     };
     let gone_scenes: BTreeSet<SceneId> = (derived.scenes.ids())
-        .filter(|id| !stored.contains_key(id) || is_rule(*id))
+        .filter(|id| !stored.contains_key(id))
         .collect();
     for id in &gone_scenes {
         derived.scenes.remove(*id);

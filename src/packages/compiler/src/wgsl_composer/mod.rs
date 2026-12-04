@@ -142,6 +142,11 @@ impl WgslComposer {
         Ok(names)
     }
 
+    /// The module composed so far: the prelude and the parts, each part's items named apart.
+    pub(crate) fn module(&self) -> &Module {
+        &self.composed
+    }
+
     /// The names and WGSL types of `function`'s arguments and the WGSL type of its result, as
     /// `part`, the part declaring it, wrote them, and the 1-based line it is declared on in its
     /// WGSL, `part_wgsl`, when known. An internal error on an argument its copy did not name.
@@ -316,7 +321,31 @@ pub struct SignatureArgument {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct PartFunction(Handle<Function>);
 
+impl PartFunction {
+    /// The function in the module composed ([`WgslComposer::module`]).
+    pub(crate) fn handle(self) -> Handle<Function> {
+        self.0
+    }
+}
+
 impl PartNames {
+    /// The name the part wrote a name its copy gives `copied` with - an argument's, a local's.
+    pub(crate) fn written_name<'a>(&self, copied: &'a str) -> Option<&'a str> {
+        copied.strip_prefix(&self.prefix)
+    }
+
+    /// The name the part wrote the type `ty` with, if it declares it.
+    pub(crate) fn name_of_type(&self, ty: Handle<naga::Type>) -> Option<&str> {
+        self.items.iter().find_map(|(name, item)| match item {
+            Item::Type(declared) if *declared == ty => Some(name.as_str()),
+            Item::Type(_)
+            | Item::Constant(_)
+            | Item::Override(_)
+            | Item::Global(_)
+            | Item::Function(_) => None,
+        })
+    }
+
     pub fn function(&self, name: &str) -> Result<PartFunction> {
         match self.item(name)? {
             Item::Function(function) => Ok(PartFunction(function)),

@@ -1,0 +1,27 @@
+```md
+Keeps every particle in a box: one leaving it by a side comes back in by the opposite side, moving on as it was.
+
+- **Center** and **Size**: the box, by default as big as a 16:9 image.
+
+Tip: at its default size, a field of particles that never runs out.
+```
+
+```json5
+{
+    inputs: [
+        {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
+        // TODO(Particles) as big as the image whatever its aspect, once a default can read the
+        // render size.
+        {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2]},
+    ],
+    outputs: [{role: "constraint", type: {parameters: [{role: "position"}], returns: {role: "position"}}, constraint: {hard: true}}],
+}
+```
+
+```wgsl
+fn constraint(position: Vec) -> Vec {
+    let size = max(size(), Vec(1e-6));
+    let across = (position - center()) / size + 0.5;
+    return center() + (across - floor(across) - 0.5) * size;
+}
+```

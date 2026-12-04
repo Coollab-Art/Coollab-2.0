@@ -290,13 +290,13 @@ fn require_placeable_in(placing: &Placing, ctx: &CommandContext, into: SceneId) 
     let placeable = match placing {
         Placing::Scene(SceneToRun::Library(entry)) => {
             (ctx.library.find(entry)).map_or(Ok(()), |entry| {
-                let kind = (entry.source().entry_kind()).with_internal_context(|| {
+                (entry.source().scene()).with_internal_context(|| {
                     format!("placing the module '{}', which nothing places", entry.id())
                 })?;
-                document.verify_may_place_entry_of_kind(into, kind)
+                document.verify_may_place_entry_in(into)
             })
         }
-        Placing::Scene(SceneToRun::Scene(entry)) => (document.kind_placing(*entry))
+        Placing::Scene(SceneToRun::Scene(entry)) => (document.kind_placing(*entry, into))
             .and_then(|kind| document.verify_may_place(into, &kind, &document.placements())),
         Placing::Pack(packed) => {
             document.verify_may_place(into, &UiNodeKind::pack(*packed), &document.placements())
@@ -366,7 +366,7 @@ fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> R
                 return Err(user_error!("{} is gone", to_run.name()).fix("place another scene"));
             }
             let entry = to_run.scene(ctx)?;
-            ctx.document.kind_placing(entry)?
+            ctx.document.kind_placing(entry, scene)?
         }
         Placing::Pack(packed) => {
             if placing.interface(ctx).is_none() {

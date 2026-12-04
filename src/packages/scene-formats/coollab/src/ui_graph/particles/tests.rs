@@ -2,10 +2,10 @@ use super::*;
 use crate::built_in_scenes;
 use crate::particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 use crate::ui_graph::UiConnection;
-use crate::ui_graph::tests::{PACK, with_pack, with_pack_of};
+use crate::ui_graph::tests::{PACK, reflected_rule, with_pack, with_pack_of};
 use crate::ui_graph::{UiGraph, UiNodeIndex};
 use crate::ui_node_kind::graph_ui_node_pin_id;
-use crate::{BuiltInScene, ParticleRuleText, PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind};
+use crate::{BuiltInScene, PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind};
 use compiler::hir_graph::HirGraph;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
@@ -26,28 +26,28 @@ const SPRAY: RuleId = RuleId::from_raw(11);
 const SPRITES: SceneId = SceneId::from_raw(12);
 const WORDS: SceneId = SceneId::from_raw(13);
 
-/// A spawner asking for at least 60 steps a second.
+/// A spawner, its force asking for at least 60 steps a second.
 const SPRAY_RULE: &str = r#"
 ```json5
 {
-    inputs: [{id: "speed", type: {value_type: "Number"}, default: 1.5}],
-    min_rate_hz: 60,
+    inputs: [{id: "speed", type: "Number", default: 1.5}],
+    outputs: [
+        {role: "emit_count"},
+        {role: "spawn", type: {parameters: [{role: "element_id"}], returns: {role: "velocity"}}},
+        {role: "force", force: {min_rate_hz: 60}},
+    ],
 }
 ```
 
 ```wgsl
-struct SpawnIn { element_id: u32 }
-struct SpawnOut { velocity: Vec }
 fn emit_count() -> u32 { return 2u; }
-fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnOut(up); }
+fn spawn(element_id: u32) -> Vec { var up = Vec(); up.y = speed(); return up; }
+fn force() -> Vec { return Vec(); }
 ```
 "#;
 
 fn rules() -> ParticleRules {
-    let rule = ParticleRuleText {
-        text: SPRAY_RULE.to_owned(),
-    };
-    ParticleRules::from([(SPRAY, Ok(Arc::new(rule.reflect().unwrap())))])
+    ParticleRules::from([(SPRAY, Ok(reflected_rule(SPRAY_RULE)))])
 }
 
 fn scenes() -> Scenes {
@@ -430,15 +430,14 @@ fn table_spawner() -> UiNodeKind {
 }
 
 /// Sets where every newborn starts.
-const INIT_POSITION_RULE: &str = r"
+const INIT_POSITION_RULE: &str = r#"
 ```json5
-{}
+{outputs: [{role: "init", type: {returns: {role: "position"}}}]}
 ```
 ```wgsl
-struct InitOut { position: Vec }
-fn init() -> InitOut { return InitOut(Vec()); }
+fn init() -> Vec { return Vec(); }
 ```
-";
+"#;
 
 /// An Init rule setting where particles start writes over the Table's
 /// column of their position: no conflict, and said, never silent.
@@ -465,34 +464,29 @@ fn an_init_rule_overrides_the_population_s_column_and_says_so() {
 }
 
 /// Sets the velocity of every newborn.
-const INIT_VELOCITY_RULE: &str = r"
+const INIT_VELOCITY_RULE: &str = r#"
 ```json5
-{}
+{outputs: [{role: "init", type: {returns: {role: "velocity"}}}]}
 ```
 ```wgsl
-struct InitOut { velocity: Vec }
-fn init() -> InitOut { return InitOut(Vec()); }
+fn init() -> Vec { return Vec(); }
 ```
-";
+"#;
 
 /// Pushes every particle.
-const PUSH_RULE: &str = r"
+const PUSH_RULE: &str = r#"
 ```json5
-{}
+{outputs: [{role: "force"}]}
 ```
 ```wgsl
-struct ForceOut { force: Vec }
-fn force() -> ForceOut { return ForceOut(Vec()); }
+fn force() -> Vec { return Vec(); }
 ```
-";
+"#;
 
 /// `rules()` and the rule of `text`, by `id`.
 fn rules_with(id: RuleId, text: &str) -> ParticleRules {
     let mut rules = rules();
-    let rule = ParticleRuleText {
-        text: text.to_owned(),
-    };
-    rules.insert(id, Ok(Arc::new(rule.reflect().unwrap())));
+    rules.insert(id, Ok(reflected_rule(text)));
     rules
 }
 

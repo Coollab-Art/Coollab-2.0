@@ -5,6 +5,7 @@
 //! is bound with was read as a row.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -13,7 +14,7 @@ use compiler::particles::{
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, LeafType, Member, Role, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
@@ -26,7 +27,7 @@ macro_rules! shipped {
         include_str!(concat!(
             "../../../../../apps/editor/res/Library/Particles/",
             $path,
-            ".clbparticlerule"
+            ".clbbrick"
         ))
     };
 }
@@ -88,9 +89,10 @@ fn draw(mut graph: HirGraph, mut system: HirParticleSystem) -> Result<Box<dyn Er
 fn lifetime() -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-        rule: Arc::new(reflect_rule(
-            &read_particle_rule(shipped!("Init Lifetime"))?.source,
-        )?),
+        rule: Arc::new(reflect_rule(&read_rule_source(
+            shipped!("Init Lifetime"),
+            &SharedModuleResolver::none(),
+        )?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

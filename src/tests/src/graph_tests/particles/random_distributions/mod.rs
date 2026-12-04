@@ -1,12 +1,13 @@
 //! The random built-ins draw what their names say: each of four particles draws 2000 points of
-//! each at its birth and checks how they spread - `random_in_ball()` uniform in the unit disk, its
-//! mean squared distance 1/2; `random_in_box()` uniform over [-1, 1], its mean 0 and its mean square
-//! 1/3 on each axis, never outside; `random_direction()` of length 1 - writing 1 into a column where
+//! each at its birth and checks how they spread - `random_in_ball(rng)` uniform in the unit disk, its
+//! mean squared distance 1/2; `random_in_box(rng)` uniform over [-1, 1], its mean 0 and its mean square
+//! 1/3 on each axis, never outside; `random_direction(rng)` of length 1 - writing 1 into a column where
 //! they do, 0 where not. Read back as a CSV: every flag 1. The flags, not the means, are read back,
 //! so the CSV compares exactly on every GPU, whose `sqrt` and `cos` round apart. 2D only: a fixed
 //! population's 3D positions are no state yet.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -14,7 +15,7 @@ use compiler::particles::{
     ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
@@ -30,7 +31,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             ParticleSources {
                 rules: vec![ParticleRuleInstance {
                     id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                    rule: Arc::new(reflect_rule(&read_particle_rule(CHECKS)?.source)?),
+                    rule: Arc::new(reflect_rule(&read_rule_source(
+                        CHECKS,
+                        &SharedModuleResolver::none(),
+                    )?)?),
                     undriven: HashSet::new(),
                     filter: Default::default(),
                 }],
@@ -49,8 +53,8 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let particles_type = particles.pin_type().into_data_type()?;
     let read_back = graph.add_node(HirReadBack::of(particles)?);
-    // `lifetime` says whether `random_in_ball()` is uniform, `rotation` `random_in_box()`,
-    // `opacity` whether `random_direction()` is of length 1.
+    // `lifetime` says whether `random_in_ball(rng)` is uniform, `rotation` `random_in_box(rng)`,
+    // `opacity` whether `random_direction(rng)` is of length 1.
     let columns: Vec<Member> = [
         ElementRole::Id,
         ElementRole::Lifetime,
@@ -108,13 +112,13 @@ they should be, 0 where not.
 ```
 
 ```json5
-{attributes: [{id: 'rotation', unit: 'Radians'}]}
+{outputs: [{role: 'init', type: {parameters: [{role: 'rng'}], returns: {members: [{role: 'lifetime'}, {role: 'rotation', unit: 'Radians'}, {role: 'opacity'}]}}}]}
 ```
 
 ```wgsl
-struct InitOut { lifetime: f32, rotation: f32, opacity: f32 }
+struct Checked { lifetime: f32, rotation: f32, opacity: f32 }
 
-fn init() -> InitOut {
+fn init(rng: ptr<function, u32>) -> Checked {
     let draws = 2000.0;
     var ball_distance_squared = 0.0;
     var box_sum = Vec();
@@ -122,13 +126,13 @@ fn init() -> InitOut {
     var box_outside = false;
     var direction_off = 0.0;
     for (var i = 0; i < 2000; i += 1) {
-        let in_ball = random_in_ball();
+        let in_ball = random_in_ball(rng);
         ball_distance_squared += dot(in_ball, in_ball);
-        let in_box = random_in_box();
+        let in_box = random_in_box(rng);
         box_sum += in_box;
         box_squares += in_box * in_box;
         box_outside = box_outside || any(abs(in_box) > Vec(1.0));
-        direction_off = max(direction_off, abs(length(random_direction()) - 1.0));
+        direction_off = max(direction_off, abs(length(random_direction(rng)) - 1.0));
     }
     // Uniform in the unit disk: a mean squared distance of 1/2. Uniform over [-1, 1]: a mean of 0
     // and a mean square of 1/3 on each axis. Each mean of 2000 draws is within 0.03 of its own.
@@ -136,7 +140,7 @@ fn init() -> InitOut {
     let box = all(abs(box_sum / draws) < Vec(0.05))
         && all(abs(box_squares / draws - 1.0 / 3.0) < Vec(0.03)) && !box_outside;
     let direction = direction_off < 1e-4;
-    return InitOut(select(0.0, 1.0, ball), select(0.0, 1.0, box), select(0.0, 1.0, direction));
+    return Checked(select(0.0, 1.0, ball), select(0.0, 1.0, box), select(0.0, 1.0, direction));
 }
 ```
 ";

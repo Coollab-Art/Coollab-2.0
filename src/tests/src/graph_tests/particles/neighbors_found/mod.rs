@@ -9,13 +9,14 @@
 //! whose grid sorts by `element_id` too.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, ParticleTableSpawner, reflect_rule,
 };
-use coollab_formats::read_particle_rule;
+use coollab_formats::read_rule_source;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
@@ -53,7 +54,10 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedHirNode>> {
     };
     let counter = ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-        rule: Arc::new(reflect_rule(&read_particle_rule(COUNTER)?.source)?),
+        rule: Arc::new(reflect_rule(&read_rule_source(
+            COUNTER,
+            &SharedModuleResolver::none(),
+        )?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     };
@@ -119,20 +123,20 @@ Writes 1 into `opacity` where a particle has as many neighbours within Reach as 
 ```json5
 {
     inputs: [{id: "reach", type: {value_type: "Number"}, default: 0.0625}],
-    needs: [{neighbors: {reach: {radius: "reach"}}}],
-    attributes: [{id: "rotation", unit: "Radians"}],
+    outputs: [
+        {role: "interact", type: {parameters: [{role: "position"}, {id: "other_position", role: "position", of: "other"}]}, interact: {needs: {neighbors: {reach: {radius: "reach"}}}}},
+        {role: "force", type: {parameters: [{role: "rotation", unit: "Radians"}, {id: "neighbors", role: "interact"}], returns: {members: [{role: "force"}, {role: "opacity"}]}}},
+    ],
 }
 ```
 
 ```wgsl
-struct InteractIn { position: Vec }
 struct Found { count: f32 }
-fn interact(p: InteractIn, other: InteractIn) -> Found { return Found(1.0); }
+fn interact(position: Vec, other_position: Vec) -> Found { return Found(1.0); }
 
-struct ForceIn { rotation: f32 }
-struct ForceOut { force: Vec, opacity: f32 }
-fn force(p: ForceIn, neighbors: Found) -> ForceOut {
-    return ForceOut(Vec(), select(0.0, 1.0, neighbors.count == p.rotation));
+struct Pushed { force: Vec, opacity: f32 }
+fn force(rotation: f32, neighbors: Found) -> Pushed {
+    return Pushed(Vec(), select(0.0, 1.0, neighbors.count == rotation));
 }
 ```
 "#;

@@ -1,0 +1,19 @@
+```md
+Pulls every particle toward a direction, by the same force whatever its mass: down, unless told otherwise.
+```
+
+```json5
+{
+    inputs: [
+        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 9.81},
+        {id: "direction", label: "Direction", type: {value_type: "Direction"}, default: [0, -1], space: "World"},
+    ],
+    outputs: [{role: "force"}],
+}
+```
+
+```wgsl
+fn force() -> Vec {
+    return strength() * direction();
+}
+```

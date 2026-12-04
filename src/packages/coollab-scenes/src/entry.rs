@@ -1,7 +1,7 @@
 use crate::{CopySource, EntryLocation, EntrySpot, MODULES_FOLDER, SceneCopySource, entry_spots};
 use compiler::particles::ReflectedRule;
 use compiler::{ModulePath, SharedModuleResolver};
-use coollab_formats::{BrickText, BuiltInScene, ModuleText, ParticleRuleText};
+use coollab_formats::{BrickText, BuiltInScene, ModuleText};
 use isf::IsfSource;
 use scene_format::{EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk};
 use slots::{EntryId, Interface, LibraryEntryId};
@@ -9,8 +9,8 @@ use std::path::Path;
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
-/// A scene, a particle rule or a module read from a library: what a project
-/// copies of it, its pins, which the menus show, and its metadata.
+/// A scene - a Brick playing simulation roles also a rule - or a module read from a library: what
+/// a project copies of it, its pins, which the menus show, and its metadata.
 #[derive(Debug, Clone)]
 pub struct LibraryEntry {
     /// Where it was read from: only what maps its file's events to it.
@@ -22,8 +22,8 @@ pub struct LibraryEntry {
     interface: Arc<Interface>,
     /// What the library read it from: what a project copies.
     source: CopySource<FileOnDisk>,
-    /// A particle rule's reflection, made once as it is read, beside its
-    /// interface: what the nodes menu tells of placing it.
+    /// A rule's reflection, made once as it is read, beside its interface: what the nodes menu
+    /// tells of placing it in a particle scene.
     rule: Option<Arc<ReflectedRule>>,
     /// `source`'s, hashed once as it is read, off the thread that owns the
     /// library. The metadata is not in it: editing a sidecar makes no new
@@ -83,19 +83,6 @@ impl LibraryEntry {
         )?)
     }
 
-    /// The particle rule `text` at `location`, as reading its file gives it, for a caller holding
-    /// the text; an error if it does not load.
-    pub fn of_particle_rule(location: &EntryLocation, text: &str) -> Result<(Self, Vec<Error>)> {
-        let source = CopySource::ParticleRule(ParticleRuleText {
-            text: text.to_owned(),
-        });
-        Ok(Self::from_source(
-            location,
-            source,
-            &SharedModuleResolver::none(),
-        )?)
-    }
-
     /// The Brick `text` at `location`, as reading its file gives it, for a
     /// caller holding the text, its imports resolved through `modules`; an
     /// error if it does not load, with its imports once known.
@@ -143,7 +130,7 @@ impl LibraryEntry {
             CopySource::Module(_) => {
                 Some((location.module_path()).map_err(InvalidEntry::before_its_imports)?)
             }
-            CopySource::Scene(_) | CopySource::ParticleRule(_) => None,
+            CopySource::Scene(_) => None,
         };
         let parsed = source.parsed().map_err(InvalidEntry::before_its_imports)?;
         let imports = (parsed.imported_modules()).map_err(InvalidEntry::before_its_imports)?;
@@ -151,16 +138,8 @@ impl LibraryEntry {
             error,
             imports: Some(imports.clone()),
         };
-        let (interface, warnings, rule) = match &source {
-            CopySource::ParticleRule(text) => {
-                let (rule, interface) = text.reflect_with_interface().map_err(invalid)?;
-                (interface, Vec::new(), Some(Arc::new(rule)))
-            }
-            CopySource::Scene(_) | CopySource::Module(_) => {
-                let (interface, warnings) = parsed.interface(modules).map_err(invalid)?;
-                (interface, warnings, None)
-            }
-        };
+        let (interface, warnings, rule) = parsed.interface_and_rule(modules).map_err(invalid)?;
+        let rule = rule.map(Arc::new);
         let declared = parsed.declaration().map_err(invalid)?;
         let id = Self::derive_id(location, declared.id.as_ref()).map_err(invalid)?;
         let spots = entry_spots(rule.as_deref(), &interface, &declared.metadata);
@@ -237,7 +216,7 @@ impl LibraryEntry {
             .unwrap_or_default()
     }
 
-    /// The rule it holds, reflected; `None` for a scene.
+    /// The rule it is, reflected; `None` for a scene playing no simulation role.
     pub fn rule(&self) -> Option<&Arc<ReflectedRule>> {
         self.rule.as_ref()
     }

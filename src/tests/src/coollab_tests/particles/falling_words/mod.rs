@@ -19,8 +19,8 @@ use compiler::particles::ParticleShape;
 use coollab_formats::ParticleSceneSettings;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene,
-    ParticleScenes, PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind,
+    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleScenes,
+    PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
@@ -85,8 +85,13 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         hashes,
         words.with_modules(SharedModuleResolver::none()),
     ));
-    let gravity = ParticleRuleText::read(&beside_the_test("gravity.clbparticlerule"))?;
-    let rules = ParticleRules::from([(GRAVITY, Ok(Arc::new(gravity.reflect()?)))]);
+    let gravity = BrickText::read(&beside_the_test("gravity.clbbrick"))?;
+    let rules = ParticleRules::from([(
+        GRAVITY,
+        Ok(Arc::new(
+            gravity.reflect_rule(&SharedModuleResolver::none())?,
+        )),
+    )]);
     let particles = ParticleScene::new(
         particles,
         ParticleSceneSettings {

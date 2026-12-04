@@ -1,0 +1,20 @@
+```md
+Starts every newborn particle at one point.
+
+- **Point**: where they start.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", label: "Point", type: {value_type: "Vector"}, default: [0, 0]},
+    ],
+    outputs: [{role: "init", type: {returns: {role: "position"}}}],
+}
+```
+
+```wgsl
+fn init() -> Vec {
+    return point();
+}
+```

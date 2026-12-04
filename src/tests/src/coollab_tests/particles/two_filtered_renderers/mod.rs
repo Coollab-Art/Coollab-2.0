@@ -12,8 +12,8 @@ use compiler::particles::{Dimension, ParticleFilter};
 use coollab_formats::ParticleSceneSettings;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules,
-    ParticleScene, ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
+    BrickText, BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene,
+    ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use glam::DVec2;
@@ -106,8 +106,11 @@ fn root() -> Result<UiGraph> {
 /// The Spray beside the test, as a project copies it from the library, the built-in Sprites, and
 /// the particle scene using them.
 fn scenes(particles: UiGraph) -> Result<Scenes> {
-    let spray = ParticleRuleText::read(&beside_the_test("spray.clbparticlerule"))?;
-    let rules = ParticleRules::from([(SPRAY, Ok(Arc::new(spray.reflect()?)))]);
+    let spray = BrickText::read(&beside_the_test("spray.clbbrick"))?;
+    let rules = ParticleRules::from([(
+        SPRAY,
+        Ok(Arc::new(spray.reflect_rule(&SharedModuleResolver::none())?)),
+    )]);
     let mut scenes = Scenes::new();
     let sprites = SceneCopySource::BuiltIn(BuiltInSource {
         id: "particles.sprites".to_owned(),

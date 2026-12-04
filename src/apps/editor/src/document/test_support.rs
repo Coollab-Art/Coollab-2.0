@@ -142,19 +142,21 @@ pub fn entry_id(path: &str) -> LibraryEntryId {
 }
 
 /// A spawner throwing particles up, `speed` fast: the library's
-/// `spray.clbparticlerule`.
+/// `spray.clbbrick`.
 pub const SPRAY: &str = r#"
 ```json5
 {
-    inputs: [{id: "speed", type: {value_type: "Number"}, default: 1.5}],
+    inputs: [{id: "speed", type: "Number", default: 1.5}],
+    outputs: [
+        {role: "emit_count"},
+        {role: "spawn", type: {parameters: [{role: "element_id"}], returns: {role: "velocity"}}},
+    ],
 }
 ```
 
 ```wgsl
-struct SpawnIn { element_id: u32 }
-struct SpawnOut { velocity: Vec }
 fn emit_count() -> u32 { return 2u; }
-fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnOut(up); }
+fn spawn(element_id: u32) -> Vec { var up = Vec(); up.y = speed(); return up; }
 ```
 "#;
 
@@ -163,17 +165,20 @@ pub const SPRAY_SIZED: &str = r#"
 ```json5
 {
     inputs: [
-        {id: "speed", type: {value_type: "Number"}, default: 1.5},
-        {id: "size", type: {value_type: "Number"}, default: 0.05},
+        {id: "speed", type: "Number", default: 1.5},
+        {id: "size", type: "Number", default: 0.05},
+    ],
+    outputs: [
+        {role: "emit_count"},
+        {role: "spawn", type: {parameters: [{role: "element_id"}], returns: {members: [{role: "velocity"}, {role: "base_size"}]}}},
     ],
 }
 ```
 
 ```wgsl
-struct SpawnIn { element_id: u32 }
-struct SpawnOut { velocity: Vec, base_size: Vec }
+struct Spawned { velocity: Vec, base_size: Vec }
 fn emit_count() -> u32 { return 2u; }
-fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnOut(up, Vec(size())); }
+fn spawn(element_id: u32) -> Spawned { var up = Vec(); up.y = speed(); return Spawned(up, Vec(size())); }
 ```
 "#;
 
@@ -181,90 +186,95 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
 pub const SPRAY_POSITIONED: &str = r#"
 ```json5
 {
-    inputs: [{id: "speed", type: {value_type: "Number"}, default: 1.5}],
+    inputs: [{id: "speed", type: "Number", default: 1.5}],
+    outputs: [
+        {role: "emit_count"},
+        {role: "spawn", type: {parameters: [{role: "element_id"}], returns: {members: [{role: "position"}, {role: "velocity"}]}}},
+    ],
 }
 ```
 
 ```wgsl
-struct SpawnIn { element_id: u32 }
-struct SpawnOut { position: Vec, velocity: Vec }
+struct Spawned { position: Vec, velocity: Vec }
 fn emit_count() -> u32 { return 2u; }
-fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnOut(Vec(), up); }
+fn spawn(element_id: u32) -> Spawned { var up = Vec(); up.y = speed(); return Spawned(Vec(), up); }
 ```
 "#;
 
 /// A spawner giving birth where the user clicks, here at the origin: the
-/// library's `click.clbparticlerule`, its doc saying so.
+/// library's `click.clbbrick`, its doc saying so.
 pub const CLICK: &str = r#"
 ```md
 Gives birth where the user *clicks*.
 ```
 
 ```json5
-{}
+{
+    outputs: [{role: "emit_count"}, {role: "spawn", type: {returns: {role: "position"}}}],
+}
 ```
 
 ```wgsl
-struct SpawnOut { position: Vec }
 fn emit_count() -> u32 { return 1u; }
-fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
+fn spawn() -> Vec { return Vec(); }
 ```
 "#;
 
 /// Sets where every newborn starts: the library's
-/// `sphere.clbparticlerule`.
+/// `sphere.clbbrick`.
 pub const SPHERE: &str = r#"
 ```json5
 {
-    inputs: [{id: "radius", type: {value_type: "Number"}, default: 0.5}],
+    inputs: [{id: "radius", type: "Number", default: 0.5}],
+    outputs: [{role: "init", type: {parameters: [{role: "element_id"}], returns: {role: "position"}}}],
 }
 ```
 
 ```wgsl
-struct InitIn { element_id: u32 }
-struct InitOut { position: Vec }
-fn init(p: InitIn) -> InitOut { var at = Vec(); at.x = radius(); return InitOut(at); }
+fn init(element_id: u32) -> Vec { var at = Vec(); at.x = radius(); return at; }
 ```
 "#;
 
 /// Kills the particles older than a second: the library's
-/// `kill_old.clbparticlerule`.
+/// `kill_old.clbbrick`.
 pub const KILL_OLD: &str = r#"
 ```json5
-{}
-```
-
-```wgsl
-struct KillIn { age: f32 }
-fn kill(p: KillIn) -> bool { return p.age > 1.0; }
-```
-"#;
-
-/// Makes every newborn live forever: the library's
-/// `never_die.clbparticlerule`.
-pub const NEVER_DIE: &str = r#"
-```json5
-{}
-```
-
-```wgsl
-struct InitOut { lifetime: f32 }
-fn init() -> InitOut { return InitOut(3.4028235e38); }
-```
-"#;
-
-/// Pulls every particle down, `strength` hard: the library's
-/// `gravity.clbparticlerule`.
-pub const GRAVITY: &str = r#"
-```json5
 {
-    inputs: [{id: "strength", type: {value_type: "Number"}, default: 1.0}],
+    outputs: [{role: "kill", type: {parameters: [{role: "age"}]}}],
 }
 ```
 
 ```wgsl
-struct ForceOut { force: Vec }
-fn force() -> ForceOut { var down = Vec(); down.y = -strength(); return ForceOut(down); }
+fn kill(age: f32) -> bool { return age > 1.0; }
+```
+"#;
+
+/// Makes every newborn live forever: the library's
+/// `never_die.clbbrick`.
+pub const NEVER_DIE: &str = r#"
+```json5
+{
+    outputs: [{role: "init", type: {returns: {role: "lifetime"}}}],
+}
+```
+
+```wgsl
+fn init() -> f32 { return 3.4028235e38; }
+```
+"#;
+
+/// Pulls every particle down, `strength` hard: the library's
+/// `gravity.clbbrick`.
+pub const GRAVITY: &str = r#"
+```json5
+{
+    inputs: [{id: "strength", type: "Number", default: 1.0}],
+    outputs: [{role: "force"}],
+}
+```
+
+```wgsl
+fn force() -> Vec { var down = Vec(); down.y = -strength(); return down; }
 ```
 "#;
 
@@ -272,14 +282,13 @@ fn force() -> ForceOut { var down = Vec(); down.y = -strength(); return ForceOut
 pub const SPHERE_FARTHER: &str = r#"
 ```json5
 {
-    inputs: [{id: "radius", type: {value_type: "Number"}, default: 0.5}],
+    inputs: [{id: "radius", type: "Number", default: 0.5}],
+    outputs: [{role: "init", type: {parameters: [{role: "element_id"}], returns: {role: "position"}}}],
 }
 ```
 
 ```wgsl
-struct InitIn { element_id: u32 }
-struct InitOut { position: Vec }
-fn init(p: InitIn) -> InitOut { var at = Vec(); at.x = 2.0 * radius(); return InitOut(at); }
+fn init(element_id: u32) -> Vec { var at = Vec(); at.x = 2.0 * radius(); return at; }
 ```
 "#;
 
@@ -394,9 +403,9 @@ pub fn brick_entry(path: &str, text: &str) -> LibraryEntry {
         .0
 }
 
-/// The library entry of the particle rule `text`, its file at `path`.
+/// The library entry of the Brick playing simulation roles `text`, its file at `path`.
 pub fn rule_entry(path: &str, text: &str) -> (LibraryEntry, Vec<Error>) {
-    LibraryEntry::of_particle_rule(&location(path), text).unwrap()
+    LibraryEntry::of_brick(&location(path), text, &SharedModuleResolver::none()).unwrap()
 }
 
 /// The library file at `path` holding the ISF `source`, and its warnings.
@@ -430,13 +439,13 @@ pub fn library() -> SceneLibrary {
     library
         .add_or_replace_isf(&location("modes.fs"), MODES.into())
         .unwrap();
-    library.add_or_replace_entry(rule_entry("spray.clbparticlerule", SPRAY).0);
-    library.add_or_replace_entry(rule_entry("sized.clbparticlerule", SPRAY_SIZED).0);
-    library.add_or_replace_entry(rule_entry("click.clbparticlerule", CLICK).0);
-    library.add_or_replace_entry(rule_entry("sphere.clbparticlerule", SPHERE).0);
-    library.add_or_replace_entry(rule_entry("kill_old.clbparticlerule", KILL_OLD).0);
-    library.add_or_replace_entry(rule_entry("never_die.clbparticlerule", NEVER_DIE).0);
-    library.add_or_replace_entry(rule_entry("gravity.clbparticlerule", GRAVITY).0);
+    library.add_or_replace_entry(rule_entry("spray.clbbrick", SPRAY).0);
+    library.add_or_replace_entry(rule_entry("sized.clbbrick", SPRAY_SIZED).0);
+    library.add_or_replace_entry(rule_entry("click.clbbrick", CLICK).0);
+    library.add_or_replace_entry(rule_entry("sphere.clbbrick", SPHERE).0);
+    library.add_or_replace_entry(rule_entry("kill_old.clbbrick", KILL_OLD).0);
+    library.add_or_replace_entry(rule_entry("never_die.clbbrick", NEVER_DIE).0);
+    library.add_or_replace_entry(rule_entry("gravity.clbbrick", GRAVITY).0);
     library.add_or_replace_entry(brick_entry("Bricks/Disk.clbbrick", DISK_BRICK));
     library.add_or_replace_entry(brick_entry("Bricks/Outline.clbbrick", OUTLINE_BRICK));
     for (path, text) in [

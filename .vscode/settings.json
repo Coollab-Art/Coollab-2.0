@@ -3,7 +3,7 @@
   "files.associations": {
     "*.fs": "isf",
     "*.vs": "isf",
-    "*.clbparticlerule": "markdown"
+    "*.clbbrick": "markdown"
   },
   "json5.schemas": [
     {

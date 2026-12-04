@@ -1,0 +1,39 @@
+```md
+Throws particles up from a point, a few each step, each in a direction of its own, never stopping by itself: it ends once told to, still asking for its count.
+```
+
+```json5
+{
+    inputs: [
+        {id: "count", label: "Count", type: {value_type: "Integer"}, default: 3},
+        {id: "origin", label: "Origin", type: {value_type: "Vector2"}, default: [0, -0.8]},
+        {id: "speed", label: "Speed", type: {value_type: "Number"}, default: 1.5},
+        {id: "spread", label: "Spread", type: {value_type: "Number"}, default: 0.8},
+        {id: "size", label: "Size", type: {value_type: "Number"}, default: 0.06},
+        {id: "stopped", label: "Stopped", type: {value_type: "Bool"}, default: false},
+    ],
+    outputs: [
+        {role: "emit_count"},
+        {role: "ended"},
+        {role: "spawn", type: {parameters: [{role: "rng"}], returns: {members: [{role: "position"}, {role: "velocity"}, {role: "base_size"}]}}},
+    ],
+}
+```
+
+```wgsl
+struct SpawnOut { position: Vec, velocity: Vec, base_size: Vec }
+
+fn emit_count() -> u32 {
+    return u32(count());
+}
+
+fn ended() -> bool {
+    return stopped();
+}
+
+fn spawn(rng: ptr<function, u32>) -> SpawnOut {
+    let sideways = spread() * (random(rng) - 0.5);
+    let launch = speed() * (0.75 + 0.5 * random(rng));
+    return SpawnOut(origin(), launch * vec2<f32>(sideways, 1.0), Vec(size()));
+}
+```

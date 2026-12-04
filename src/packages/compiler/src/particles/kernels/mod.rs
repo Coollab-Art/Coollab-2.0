@@ -17,17 +17,18 @@ use super::shape::shape_declaration_wgsl;
 use super::system_plan::{attribute_key, sorted, source_hash, stage_written_fields};
 use super::{
     AttributeKey, Birth, Composition, Derived, Dimension, Field, GridKind, GridPlan, Mode,
-    NeighborReach, ParticleSystemPlan, RuleInstance, SpawnSource, Stage, StageKind, StageStruct,
-    Storage, SystemSource, WriteMode, Writer, attribute_wgsl_type, force_encoding, role_encoding,
+    NeighborReach, ParticleSystemPlan, RuleInstance, SpawnSource, Stage, StageKind, StageMember,
+    StageParameter, Storage, SystemSource, WriteMode, Writer, attribute_wgsl_type, force_encoding,
+    role_encoding, role_encoding_in_rule,
 };
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::{NoModules, PartNames, WgslComposer, WrittenNames};
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
-use runtime::gpu::texel_conversion::encoding_conversion_wgsl;
+use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, luminance_wgsl};
 use runtime::operations::prelude::DtyCount;
-use slots::{Accepts, ElementRole, Encoding, InputSlot, SlotId};
+use slots::{Accepts, DeclaredEncoding, ElementRole, Encoding, InputSlot, SlotId};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
@@ -478,12 +479,10 @@ fn compose_kernel(
                 .any(|parameter| parameter.rule == rule.id && parameter.slot == *slot)
                 .then(|| rule_input_name(index, slot))
         })?;
-        // TODO(Particles) a rule's imports resolve through its holder, once a rule carries its
-        // resolver.
         let part = composer.add_part(
             &format!("{}\n{slot_functions}", rule.rule.wgsl),
             &[],
-            &NoModules,
+            &rule.rule.modules,
         )?;
         parts.insert(rule.id.clone(), (index, part));
         let filters_a_called_stage =
@@ -616,6 +615,7 @@ fn kernel_interface(
         Purpose::Seed { .. } => (String::new(), "0.0"),
     };
     wgsl += &built_in_functions_wgsl(dt, source.dimension);
+    wgsl += &luminance_wgsl();
     // What converts an attribute between its storage and a rule's view of it (`converted_wgsl`).
     wgsl += &encoding_conversion_wgsl();
     let part = purpose.update_part();
@@ -993,11 +993,8 @@ impl Entry<'_> {
         let mut force_outputs = Vec::new();
         for id in &self.plan.forces {
             let output = self.call(id, StageKind::Force, &mut body)?;
-            body += &output.when_passed(format!(
-                "force += {}.{};",
-                output.result,
-                self.member(id, StageKind::Force, "force")?
-            ));
+            let (force, _) = self.written_value(id, StageKind::Force, &Field::Force, &output)?;
+            body += &output.when_passed(format!("force += {force};"));
             force_outputs.push((id.clone(), output));
         }
         body += &self.compose_all(
@@ -1206,8 +1203,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         let (neighbor_rule, reflected) = (rule.rule.neighbors.as_ref())
             .zip(rule.rule.stage(stage))
             .with_internal_context(|| format!("{id} reads no neighbours"))?;
-        let input = (reflected.input.as_ref())
-            .with_internal_context(|| format!("an `{}` with no input", stage.function_name()))?;
         let reach = match &neighbor_rule.reach {
             NeighborReach::Radius(radius) => {
                 format!(
@@ -1224,12 +1219,24 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             self.written.part_item(part, &neighbor_rule.sum.name)?,
         );
         // One stream over every neighbour, in the grid's order, which is the same each run.
+        let rng = format!("rng{index}_{}", reflected.function);
         if reflected.draws_random {
-            declaration.push_str(&random_seed_wgsl(id, stage, self.random_seed));
+            declaration.push_str(&random_seed_wgsl(
+                id,
+                &reflected.function,
+                &rng,
+                self.random_seed,
+            ));
         }
-        let input_struct = self.written.part_item(part, &input.name)?;
-        let others = (input.fields.iter())
-            .map(|field| self.neighbor_field_wgsl(rule, field, neighbors))
+        let arguments = (reflected.parameters.iter())
+            .map(|parameter| match parameter {
+                StageParameter::Own(field, declared) => self.own_field_wgsl(rule, field, declared),
+                StageParameter::Other(field, declared) => {
+                    self.neighbor_field_wgsl(rule, field, declared, neighbors)
+                }
+                StageParameter::Rng => Ok(format!("&{rng}")),
+                StageParameter::Sum => Err(internal_error!("an `interact` taking its own sum")),
+            })
             .collect::<Result<Vec<_>>>()?;
         let mut sums = String::new();
         for field in &neighbor_rule.sum.fields {
@@ -1242,12 +1249,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         }
         let block = format!(
             "                if distance_squared < reach{index} * reach{index} {{
-                    let interacted{index} = {function}({input_struct}({mine}), {input_struct}({others}));
+                    let interacted{index} = {function}({arguments});
 {sums}                }}
 ",
-            function = self.written.part_item(part, stage.function_name())?,
-            mine = self.input_values(rule, input)?.join(", "),
-            others = others.join(", "),
+            function = self.written.part_item(part, &reflected.function)?,
+            arguments = arguments.join(", "),
         );
         Ok((declaration, block))
     }
@@ -1299,11 +1305,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         ))
     }
 
-    /// The value of `field` of `rule`'s input at a neighbour, read as `neighbors` says.
+    /// The value of `field` at a neighbour, read as `neighbors` says, in the encoding `declared`
+    /// says `rule` reads it in.
     fn neighbor_field_wgsl(
         &self,
         rule: &RuleInstance,
         field: &Field,
+        declared: &DeclaredEncoding,
         neighbors: &NeighborReads,
     ) -> Result<String> {
         match field {
@@ -1318,7 +1326,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 let key = (attribute_key(rule, field))
                     .internal_context("every field but `force` is an attribute")?;
                 let read = self.neighbor_attribute_wgsl(&key, neighbors)?;
-                self.as_rule_reads(rule, &key, &read)
+                self.as_rule_reads(&key, declared, &read)
             }
             Field::Force => Err(internal_error!("a neighbour's `force` read")),
         }
@@ -1413,12 +1421,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 .find(|(writer, _)| writer == id)
                 .map(|(_, output)| output)
                 .with_internal_context(|| format!("no output of {id} to compose {key:?}"))?;
-            let written = format!(
-                "{}.{}",
-                output.result,
-                self.member(id, kind, &field_label(key))?
-            );
-            Ok(output.when_passed(self.write_statement(self.rule(id)?, key, mode, &written)?))
+            let field = self.written_field(id, kind, key)?;
+            let (written, member) = self.written_value(id, kind, &field, output)?;
+            Ok(output.when_passed(self.write_statement(key, &member.encoding, mode, &written)?))
         };
         let mut body = String::new();
         if let Some(Writer::Rule(id, _)) = &composition.set {
@@ -1433,14 +1438,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         Ok(body)
     }
 
-    /// The statement composing `written`, what `rule` wrote of `key`, onto `key`'s local as `mode`
-    /// says, in the encoding `rule` writes it in: a local in another (`Entry::stored_and_rule_encodings`) is
-    /// converted into it, combined, and converted back, so a rule's Multiply means what its
-    /// author wrote.
+    /// The statement composing `written`, what a rule wrote of `key` in the encoding `declared`
+    /// says, onto `key`'s local as `mode` says: a local in another encoding
+    /// (`Entry::stored_and_view_encodings`) is converted into it, combined, and converted back, so
+    /// a rule's Multiply means what its author wrote.
     fn write_statement(
         &self,
-        rule: &RuleInstance,
         key: &AttributeKey,
+        declared: &DeclaredEncoding,
         mode: WriteMode,
         written: &str,
     ) -> Result<String> {
@@ -1451,7 +1456,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             WriteMode::Add => Some("+"),
         };
         Ok(
-            match (self.stored_and_rule_encodings(rule, key)?, operator) {
+            match (self.stored_and_view_encodings(key, declared)?, operator) {
                 (None, None) => format!("{local} = {written};"),
                 (None, Some(operator)) => format!("{local} {operator}= {written};"),
                 (Some((stored, view)), None) => {
@@ -1468,27 +1473,34 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         )
     }
 
-    /// `read`, a WGSL expression of `key` as it is stored, in the encoding `rule` reads it in.
-    fn as_rule_reads(&self, rule: &RuleInstance, key: &AttributeKey, read: &str) -> Result<String> {
-        match self.stored_and_rule_encodings(rule, key)? {
+    /// `read`, a WGSL expression of `key` as it is stored, in the encoding `declared` says a rule
+    /// reads it in.
+    fn as_rule_reads(
+        &self,
+        key: &AttributeKey,
+        declared: &DeclaredEncoding,
+        read: &str,
+    ) -> Result<String> {
+        match self.stored_and_view_encodings(key, declared)? {
             Some((stored, in_rule)) => converted_wgsl(read, &stored, &in_rule),
             None => Ok(read.to_owned()),
         }
     }
 
-    /// The encodings `key` is stored in and `rule` reads and writes it in, when they differ: a role
-    /// it declares another encoding of (`ReflectedRule::role_encoding_in_rule`). `None` where they are one.
-    /// Per rule, never one hidden working encoding: see `305-Every Encoding Declared.md`.
-    fn stored_and_rule_encodings(
+    /// The encodings `key` is stored in and a parameter or a member declaring `declared` reads or
+    /// writes it in, when they differ: a role it declares another encoding of
+    /// (`role_encoding_in_rule`). `None` where they are one. Per parameter, never one hidden
+    /// working encoding: see `305-Every Encoding Declared.md`.
+    fn stored_and_view_encodings(
         &self,
-        rule: &RuleInstance,
         key: &AttributeKey,
+        declared: &DeclaredEncoding,
     ) -> Result<Option<(Encoding, Encoding)>> {
         let AttributeKey::Role(role) = key else {
             return Ok(None);
         };
         let stored = role_encoding(*role, self.dimension);
-        let view = rule.rule.role_encoding_in_rule(*role, self.dimension)?;
+        let view = role_encoding_in_rule(*role, self.dimension, declared)?;
         Ok((stored != view).then_some((stored, view)))
     }
 
@@ -1503,58 +1515,56 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         let rule = self.rule(id)?;
         let mut body = String::new();
         let mut written = Vec::new();
-        for (key, field) in stage_written_fields(rule, kind) {
+        for (key, member) in stage_written_fields(rule, kind) {
             if self.plan.attribute(&key).is_err() {
                 continue;
             }
-            let member = format!(
-                "{}.{}",
-                output.result,
-                self.member(id, kind, &field_label(&key))?
-            );
+            let (value, _) = self.written_value(id, kind, &member.field, output)?;
             body += &output.when_passed(self.write_statement(
-                rule,
                 &key,
-                rule.rule.write_mode(&field),
-                &member,
+                &member.encoding,
+                member.write_mode,
+                &value,
             )?);
             written.push(key);
         }
         Ok((body, written))
     }
 
-    /// Calls `id`'s stage `kind` with its input struct built from the locals, binds its result,
-    /// and for a stage its rule's filter decides, whether the particle passed it.
+    /// Calls `id`'s stage `kind` with its parameters read from the locals, binds its result, and
+    /// for a stage its rule's filter decides, whether the particle passed it.
     fn call(&self, id: &UiNodePath, kind: StageKind, body: &mut String) -> Result<Called> {
         let rule = self.rule(id)?;
         let (index, part) = self.part(id)?;
         let stage = rule
             .rule
             .stage(kind)
-            .with_internal_context(|| format!("{id} has no stage {}", kind.function_name()))?;
-        let mut arguments = match &stage.input {
-            Some(input) => format!(
-                "{}({})",
-                self.written.part_item(part, &input.name)?,
-                self.input_values(rule, input)?.join(", ")
-            ),
-            None => String::new(),
-        };
-        // The stage taking its neighbours' sum, which the traversal summed.
-        if (rule.rule.neighbors.as_ref()).is_some_and(|neighbors| neighbors.sum_taker == kind) {
-            arguments += &format!(", neighbors{index}");
-        }
-        let output = format!("result{index}_{}", kind.function_name());
+            .with_internal_context(|| format!("{id} has no stage {}", kind.role()))?;
+        let function = &stage.function;
+        let rng = format!("rng{index}_{function}");
+        let arguments = (stage.parameters.iter())
+            .map(|parameter| match parameter {
+                StageParameter::Own(field, declared) => self.own_field_wgsl(rule, field, declared),
+                StageParameter::Rng => Ok(format!("&{rng}")),
+                // Its neighbours' sum, which the traversal summed.
+                StageParameter::Sum => Ok(format!("neighbors{index}")),
+                StageParameter::Other(..) => Err(internal_error!(
+                    "a neighbour's field read outside a traversal"
+                )),
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let output = format!("result{index}_{function}");
         if stage.draws_random {
-            body.push_str(&random_seed_wgsl(id, kind, self.random_seed));
+            body.push_str(&random_seed_wgsl(id, function, &rng, self.random_seed));
         }
         body.push_str(&format!(
-            "    let {output} = {}({arguments});\n",
-            self.written.part_item(part, kind.function_name())?
+            "    let {output} = {}({});\n",
+            self.written.part_item(part, function)?,
+            arguments.join(", ")
         ));
         let passes = match self.filter_test(rule, kind)? {
             Some(test) => {
-                let passes = format!("passes{index}_{}", kind.function_name());
+                let passes = format!("passes{index}_{function}");
                 body.push_str(&format!("    let {passes} = {test};\n"));
                 Some(passes)
             }
@@ -1593,30 +1603,59 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         Ok((!tests.is_empty()).then(|| tests.join(" && ")))
     }
 
-    fn input_values(&self, rule: &RuleInstance, input: &StageStruct) -> Result<Vec<String>> {
-        (input.fields.iter())
-            .map(|field| match field {
-                Field::Force => Ok("force".to_owned()),
-                Field::Role(_) | Field::Derived(_) | Field::SizePart(_) | Field::Custom(_) => {
-                    let key = (attribute_key(rule, field))
-                        .internal_context("every field but `force` is an attribute")?;
-                    let read = self.attribute_read_wgsl(&key)?;
-                    self.as_rule_reads(rule, &key, &read)
-                }
-            })
-            .collect()
+    /// The particle's `field`, read from its local, in the encoding `declared` says `rule` reads
+    /// it in.
+    fn own_field_wgsl(
+        &self,
+        rule: &RuleInstance,
+        field: &Field,
+        declared: &DeclaredEncoding,
+    ) -> Result<String> {
+        match field {
+            Field::Force => Ok("force".to_owned()),
+            Field::Role(_) | Field::Derived(_) | Field::SizePart(_) | Field::Custom(_) => {
+                let key = (attribute_key(rule, field))
+                    .internal_context("every field but `force` is an attribute")?;
+                let read = self.attribute_read_wgsl(&key)?;
+                self.as_rule_reads(&key, declared, &read)
+            }
+        }
     }
 
-    fn member(&self, id: &UiNodePath, kind: StageKind, field: &str) -> Result<String> {
+    /// The field of `id`'s stage `kind` writing `key`.
+    fn written_field(&self, id: &UiNodePath, kind: StageKind, key: &AttributeKey) -> Result<Field> {
+        let rule = self.rule(id)?;
+        (stage_written_fields(rule, kind).into_iter())
+            .find(|(written, _)| written == key)
+            .map(|(_, member)| member.field)
+            .with_internal_context(|| format!("{id}'s {} writes no {key:?}", kind.role()))
+    }
+
+    /// What `id`'s stage `kind`, called as `output`, wrote of `field`, as a WGSL expression, and
+    /// the member writing it: its result, or a member of the struct it returned.
+    fn written_value(
+        &self,
+        id: &UiNodePath,
+        kind: StageKind,
+        field: &Field,
+        output: &Called,
+    ) -> Result<(String, StageMember)> {
         let rule = self.rule(id)?;
         let (_, part) = self.part(id)?;
-        let output = (rule.rule.stage(kind))
+        let written = (rule.rule.stage(kind))
             .and_then(|stage| stage.output.as_ref())
-            .with_internal_context(|| format!("{id}'s {} returns nothing", kind.function_name()))?;
-        Ok(self
-            .written
-            .part_member(part, &output.name, field)?
-            .to_owned())
+            .with_internal_context(|| format!("{id}'s {} returns nothing", kind.role()))?;
+        let member = (written.member(field))
+            .with_internal_context(|| format!("{id}'s {} writes no {field:?}", kind.role()))?;
+        let value = match &written.struct_name {
+            None => output.result.clone(),
+            Some(struct_name) => format!(
+                "{}.{}",
+                output.result,
+                self.written.part_member(part, struct_name, &member.name)?
+            ),
+        };
+        Ok((value, member.clone()))
     }
 
     fn rule(&self, id: &UiNodePath) -> Result<&RuleInstance<'_>> {
@@ -1704,18 +1743,6 @@ fn writer_ids(composition: &Composition, kind: StageKind) -> Vec<UiNodePath> {
         .chain(&composition.add)
         .cloned()
         .collect()
-}
-
-/// The name a rule's struct gives the field for `key`.
-fn field_label(key: &AttributeKey) -> String {
-    match key {
-        AttributeKey::Role(role) => role.slot_id().to_string(),
-        AttributeKey::Custom(_, attribute) => attribute.to_string(),
-        AttributeKey::Column(id) => id.to_string(),
-        AttributeKey::Source => "source".to_owned(),
-        AttributeKey::SizePart(part) => part.name().to_string(),
-        AttributeKey::Derived(derived) => derived.name().to_string(),
-    }
 }
 
 /// Whether a kernel holds `attribute` in a local while it runs: every attribute but a derived
