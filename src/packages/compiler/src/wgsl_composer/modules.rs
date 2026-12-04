@@ -16,8 +16,9 @@ use utils::{Error, Result, ResultExt, user_error};
 /// packages, a project its copies.
 pub trait ModuleResolver {
     /// The module `path` names, for code of `dimension` (`None` for code of no dimension): a
-    /// module may differ from one dimension to the other (`coollab::dimension`), a user error
-    /// imported by code of none. `None` when `path` names no module.
+    /// module may differ from one dimension to the other (`coollab::dimension`) - a user error
+    /// for a module written per dimension imported by code of no dimension
+    /// ([`module_file_read_by`]). `None` when `path` names no module.
     fn resolve(
         &self,
         path: &ModulePath,
@@ -51,6 +52,35 @@ impl<T: ModuleResolver + ?Sized> ModuleResolver for Arc<T> {
     ) -> Result<Option<ResolvedModule<'_>>> {
         (**self).resolve(path, dimension)
     }
+}
+
+/// The file of the module `path` that code of `dimension` reads, among its `files`, each with the
+/// dimension it is written for - `None` for a module of one file. A user error for a module written
+/// once per dimension imported by code of no dimension, and for a module of one file beside the
+/// files of one written per dimension, two modules of one path. `None` when it has no file.
+pub fn module_file_read_by<T>(
+    path: &ModulePath,
+    files: impl IntoIterator<Item = (Option<Dimension>, T)>,
+    dimension: Option<Dimension>,
+) -> Result<Option<T>> {
+    let files: Vec<(Option<Dimension>, T)> = files.into_iter().collect();
+    let is_of_one_file = files.iter().any(|(written_for, _)| written_for.is_none());
+    let is_per_dimension = files.iter().any(|(written_for, _)| written_for.is_some());
+    if is_of_one_file && is_per_dimension {
+        return Err(user_error!(
+            "two modules are `{path}`: a file, and a folder of one file per dimension"
+        )
+        .fix("rename one of them"));
+    }
+    if is_per_dimension && dimension.is_none() {
+        return Err(user_error!(
+            "`{path}`, written once per dimension, is imported by code of no dimension"
+        )
+        .fix("import it from code naming a ValueType without its dimension, which a placement binds to one"));
+    }
+    Ok((files.into_iter())
+        .find(|(written_for, _)| written_for.is_none() || *written_for == dimension)
+        .map(|(_, file)| file))
 }
 
 /// Resolves no path: for a part that imports nothing.

@@ -6,14 +6,16 @@
 //! and `312-Project Copy Dependencies.md`.
 
 use super::{Document, EntryInProject, NodeId, SceneId, UiNode, input_id};
-use compiler::{ModulePath, ModuleResolver, ResolvedModule, SharedModuleResolver};
+use compiler::{
+    ModulePath, ModuleResolver, ResolvedModule, SharedModuleResolver, module_file_read_by,
+};
 use coollab_scenes::CopySource;
 use serde::{Deserialize, Serialize};
 use slots::{Dimension, InputSlot, LibraryEntryId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
-use utils::{Result, session_hash_with, user_error};
+use utils::{Result, session_hash_with};
 
 /// The copies a copy resolves its default functions and its imports to.
 #[derive(
@@ -115,21 +117,10 @@ impl ModuleResolver for CopyImports {
         path: &ModulePath,
         dimension: Option<Dimension>,
     ) -> Result<Option<ResolvedModule<'_>>> {
-        let copies = || {
-            (self.imports.get(path).into_iter().flatten()).filter_map(|id| self.modules.0.get(id))
-        };
-        let of_one_file = copies().find(|module| module.dimension.is_none());
-        let module = match (of_one_file, dimension) {
-            (Some(module), _) => Some(module),
-            (None, Some(dimension)) => copies().find(|module| module.dimension == Some(dimension)),
-            (None, None) if copies().next().is_some() => {
-                return Err(user_error!(
-                    "`{path}`, written once per dimension, is imported by code of no dimension"
-                )
-                .fix("import it from code naming a ValueType without its dimension, which a placement binds to one"));
-            }
-            (None, None) => None,
-        };
+        let copies = (self.imports.get(path).into_iter().flatten())
+            .filter_map(|id| self.modules.0.get(id))
+            .map(|module| (module.dimension, module));
+        let module = module_file_read_by(path, copies, dimension)?;
         Ok(module.map(|module| ResolvedModule {
             wgsl: module.text.clone(),
             imports: Box::new(CopyImports {

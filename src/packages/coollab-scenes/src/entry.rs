@@ -100,7 +100,7 @@ impl LibraryEntry {
     pub fn of_module(location: &EntryLocation, text: &str) -> Result<Self> {
         let source = CopySource::Module(ModuleText {
             text: Arc::from(text),
-            dimension: location.module_variant(),
+            dimension: location.written_for_dimension(),
         });
         let (entry, _) = Self::from_source(location, source, &SharedModuleResolver::none())?;
         Ok(entry)
@@ -184,12 +184,12 @@ impl LibraryEntry {
             }
             let path = location.module_path()?;
             // The two files of a module written per dimension are entries apart.
-            let variant = (location.module_variant())
+            let file_of_a_dimension = (location.written_for_dimension())
                 .and_then(|_| location.file_stem())
                 .map(EntryId::new);
             let ids = (path.segments().iter().skip(1))
                 .map(EntryId::new)
-                .chain(variant)
+                .chain(file_of_a_dimension)
                 .collect::<Result<Vec<_>>>()?;
             return (LibraryEntryId::of_module(package, ids))
                 .with_internal_context(|| format!("the module '{location}' has an empty path"));

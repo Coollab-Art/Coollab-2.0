@@ -8,10 +8,10 @@
 
 use crate::LibraryEntry;
 use compiler::particles::Dimension;
-use compiler::{ModulePath, ModuleResolver, ResolvedModule};
-use std::collections::HashMap;
+use compiler::{ModulePath, ModuleResolver, ResolvedModule, module_file_read_by};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use utils::{Result, user_error};
+use utils::Result;
 
 /// The folder of a library holding its modules.
 pub const MODULES_FOLDER: &str = "Modules";
@@ -20,9 +20,9 @@ pub const MODULES_FOLDER: &str = "Modules";
 /// its thread, and what that code keeps until it is composed.
 #[derive(Debug, Clone, Default)]
 pub struct LibraryModules {
-    /// Each module's text, shared with its entry's source: never copied. By its path and the
-    /// dimension of its file, for a module written once per dimension.
-    texts: HashMap<(ModulePath, Option<Dimension>), Arc<str>>,
+    /// Each module's text, shared with its entry's source: never copied. By its path, then by the
+    /// dimension its file is written for, `None` for a module of one file.
+    texts: HashMap<ModulePath, BTreeMap<Option<Dimension>, Arc<str>>>,
 }
 
 impl LibraryModules {
@@ -38,14 +38,20 @@ impl LibraryModules {
     /// Adds the module entry `entry`, or replaces its text; nothing for another kind of entry.
     pub fn insert(&mut self, entry: &LibraryEntry) {
         if let Some((path, module)) = entry.module() {
-            (self.texts).insert((path.clone(), module.dimension), module.text.clone());
+            (self.texts.entry(path.clone()).or_default())
+                .insert(module.dimension, module.text.clone());
         }
     }
 
     /// Removes the module at `path`, the file of `dimension` of one written once per dimension,
     /// if it has it.
     pub fn remove(&mut self, path: &ModulePath, dimension: Option<Dimension>) {
-        self.texts.remove(&(path.clone(), dimension));
+        if let Some(files) = self.texts.get_mut(path) {
+            files.remove(&dimension);
+            if files.is_empty() {
+                self.texts.remove(path);
+            }
+        }
     }
 }
 
@@ -56,19 +62,9 @@ impl ModuleResolver for LibraryModules {
         path: &ModulePath,
         dimension: Option<Dimension>,
     ) -> Result<Option<ResolvedModule<'_>>> {
-        let text = match self.texts.get(&(path.clone(), None)) {
-            Some(text) => Some(text),
-            None => match dimension {
-                Some(dimension) => self.texts.get(&(path.clone(), Some(dimension))),
-                None if (self.texts.keys()).any(|(written, _)| written == path) => {
-                    return Err(user_error!(
-                        "`{path}`, written once per dimension, is imported by code of no dimension"
-                    )
-                    .fix("import it from code naming a ValueType without its dimension, which a placement binds to one"));
-                }
-                None => None,
-            },
-        };
+        let files = (self.texts.get(path).into_iter().flatten())
+            .map(|(written_for, text)| (*written_for, text));
+        let text = module_file_read_by(path, files, dimension)?;
         Ok(text.map(|text| ResolvedModule {
             wgsl: text.clone(),
             imports: Box::new(self),

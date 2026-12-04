@@ -3,7 +3,7 @@
 //! syntax (`compiler::imported_modules`).
 //!
 //! A module may be written once per dimension, as a folder of two files, `2d.wgsl` and `3d.wgsl`
-//! ([`module_variant`]): `Modules/dimension/2d.wgsl` and `3d.wgsl` are the one module
+//! ([`written_for_dimension`]): `Modules/dimension/2d.wgsl` and `3d.wgsl` are the one module
 //! `coollab::dimension`, whose importer reads the file of its own dimension.
 
 use compiler::particles::Dimension;
@@ -27,7 +27,7 @@ pub struct ModuleText {
 
 /// The dimension a module's file is written for, by its name without the extension: `2d`, `3d`;
 /// `None` for a module of one file (`317-Dimension Generic.md`).
-pub fn module_variant(file_stem: &str) -> Option<Dimension> {
+pub fn written_for_dimension(file_stem: &str) -> Option<Dimension> {
     match file_stem {
         "2d" => Some(Dimension::Two),
         "3d" => Some(Dimension::Three),
@@ -65,7 +65,7 @@ impl FileFormat for ModuleText {
             .with_context(|| format!("could not read '{}'", path.display()))?;
         Ok(Self {
             text: Arc::from(without_bom(&text)),
-            dimension: (path.file_stem().and_then(|stem| stem.to_str())).and_then(module_variant),
+            dimension: (path.file_stem().and_then(|stem| stem.to_str())).and_then(written_for_dimension),
         })
     }
 

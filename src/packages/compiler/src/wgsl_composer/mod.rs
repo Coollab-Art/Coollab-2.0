@@ -23,7 +23,10 @@ use copy::{Item, PreludeItems, copy_items};
 use imports::read_imports;
 pub use imports::{ModulePath, imported_modules};
 use modules::Modules;
-pub use modules::{CodeEnvironment, ModuleResolver, NoModules, ResolvedModule, SharedModuleResolver};
+pub use modules::{
+    CodeEnvironment, ModuleResolver, NoModules, ResolvedModule, SharedModuleResolver,
+    module_file_read_by,
+};
 use naga::common::wgsl::TypeContext;
 use naga::compact::{KeepUnused, compact};
 use naga::front::wgsl::parse_str;

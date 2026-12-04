@@ -651,3 +651,20 @@ fn main() {{
             .is_err()
     );
 }
+
+/// Code reads the file of its dimension of a module written once per dimension, and refuses one of
+/// no dimension, and a module of one file beside the files of one written per dimension.
+#[test]
+fn a_module_s_file_is_the_one_of_its_importer_s_dimension() {
+    let path: ModulePath = "user::shapes".parse().unwrap();
+    let per_dimension = [(Some(Dimension::Two), "2d"), (Some(Dimension::Three), "3d")];
+    let read_by = |dimension| module_file_read_by(&path, per_dimension, dimension);
+    assert_eq!(read_by(Some(Dimension::Three)).unwrap(), Some("3d"));
+    assert!(read_by(None).is_err());
+    assert_eq!(
+        module_file_read_by(&path, [(None, "one")], Some(Dimension::Two)).unwrap(),
+        Some("one")
+    );
+    let both = [(None, "one"), (Some(Dimension::Two), "2d")];
+    assert!(module_file_read_by(&path, both, Some(Dimension::Two)).is_err());
+}

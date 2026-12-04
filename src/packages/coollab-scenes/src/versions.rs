@@ -86,9 +86,9 @@ pub(crate) fn combined_version(source_hash: u64, imported: Vec<Option<u64>>) -> 
     }
 }
 
-/// The version of a module whose files are of versions `variants`: its one file's, else theirs
+/// The version of a module whose files are of versions `files`: its one file's, else theirs
 /// combined - the two files of one written once per dimension. `None` for no file.
-pub(crate) fn version_of_variants(mut variants: impl Iterator<Item = u64>) -> Option<u64> {
-    let first = variants.next()?;
-    Some(combined_version(first, variants.map(Some).collect()))
+pub(crate) fn version_of_module_files(mut files: impl Iterator<Item = u64>) -> Option<u64> {
+    let first = files.next()?;
+    Some(combined_version(first, files.map(Some).collect()))
 }

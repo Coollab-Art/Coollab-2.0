@@ -6,7 +6,7 @@
 use crate::{Format, MODULES_FOLDER};
 use compiler::ModulePath;
 use compiler::particles::Dimension;
-use coollab_formats::{BuiltInScene, module_variant};
+use coollab_formats::{BuiltInScene, written_for_dimension};
 use slots::Package;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -72,7 +72,7 @@ impl EntryLocation {
     /// Its path as a module: its file's under its library's `Modules/`, its package its
     /// library's (`Modules/noise/value.wgsl` of the shipped library is `coollab::noise::value`),
     /// a file of a module written once per dimension named by its folder
-    /// (`Modules/dimension/2d.wgsl` is `coollab::dimension`, [`Self::module_variant`]). A user
+    /// (`Modules/dimension/2d.wgsl` is `coollab::dimension`, [`Self::written_for_dimension`]). A user
     /// error for a file outside `Modules/`, or of a name an import cannot spell.
     pub fn module_path(&self) -> Result<ModulePath> {
         let Self::File { path, package } = self else {
@@ -92,7 +92,7 @@ impl EntryLocation {
         }
         let stem =
             (self.file_stem()).with_context(|| format!("the module '{self}' has no name"))?;
-        if self.module_variant().is_none() {
+        if self.written_for_dimension().is_none() {
             segments.push(stem.to_owned());
         } else if segments.len() == 1 {
             return Err(user_error!(
@@ -106,12 +106,12 @@ impl EntryLocation {
     }
 
     /// The dimension its file is written for, for a file of a module written once per dimension
-    /// (`2d.wgsl`, `3d.wgsl`, `coollab_formats::module_variant`); `None` for any other file.
-    pub fn module_variant(&self) -> Option<Dimension> {
+    /// (`2d.wgsl`, `3d.wgsl`, `coollab_formats::written_for_dimension`); `None` for any other file.
+    pub fn written_for_dimension(&self) -> Option<Dimension> {
         if !self.is_module() {
             return None;
         }
-        module_variant(self.file_stem()?)
+        written_for_dimension(self.file_stem()?)
     }
 
     /// Its path as a module ([`Self::module_path`]) for a module's file; `None` for another
@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(two.module_path().unwrap().to_string(), "coollab::dimension");
         assert_eq!(two.module_path().unwrap(), three.module_path().unwrap());
         assert_eq!(
-            (two.module_variant(), three.module_variant()),
+            (two.written_for_dimension(), three.written_for_dimension()),
             (Some(Dimension::Two), Some(Dimension::Three))
         );
         assert!(shipped("Modules/2d.wgsl").module_path().is_err());

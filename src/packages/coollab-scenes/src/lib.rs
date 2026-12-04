@@ -54,7 +54,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, producers_first, user_error};
-use versions::{Versions, combined_version, version_of_variants};
+use versions::{Versions, combined_version, version_of_module_files};
 
 /// The entries of the libraries' folders - the ones we ship, and the user's -
 /// and the built-in scenes, each found by its id ([`Self::find`]), the ids of
@@ -357,13 +357,13 @@ impl SceneLibrary {
         let (order, _) = producers_first(self.module_locations.keys(), imports_of);
         let mut versions = HashMap::new();
         for path in order {
-            let variants = (self.module_entries(path)).map(|module| {
+            let files = (self.module_entries(path)).map(|module| {
                 let imported = (module.imports.iter())
                     .map(|imported| versions.get(imported).copied())
                     .collect();
                 combined_version(module.source_hash, imported)
             });
-            if let Some(version) = version_of_variants(variants) {
+            if let Some(version) = version_of_module_files(files) {
                 versions.insert(path.clone(), version);
             }
         }
@@ -405,7 +405,7 @@ impl SceneLibrary {
     /// dimension, so that an edit to either is a new version of its importers; `None` when no
     /// library holds it.
     pub fn module_version(&self, path: &ModulePath) -> Option<u64> {
-        version_of_variants(self.module_entries(path).map(LibraryEntry::version_hash))
+        version_of_module_files(self.module_entries(path).map(LibraryEntry::version_hash))
     }
 
     /// The version of code outside the library - a file of the user's - whose source hashes to
