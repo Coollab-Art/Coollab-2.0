@@ -9,6 +9,7 @@
 //! `guidelines/editor.md`.
 
 mod asset;
+mod authored_scenes;
 mod compilable;
 mod conflicts;
 mod copy;
@@ -37,7 +38,7 @@ pub(crate) mod test_support;
 mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
-use compilable::Placements;
+use authored_scenes::Placements;
 pub use compilable::{DerivedEntries, ReflectionLanded, RuleToReflect, derive_entries, table_id};
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
