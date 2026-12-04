@@ -2,6 +2,8 @@
 //! `runtime` operation: it exists only until its consumer expands, and nothing lowers it.
 
 mod hir_value_function;
+#[cfg(test)]
+mod tests;
 mod unit_boundary;
 
 pub use hir_value_function::*;

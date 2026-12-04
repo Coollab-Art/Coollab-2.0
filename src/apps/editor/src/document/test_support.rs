@@ -289,8 +289,7 @@ pub const DISK_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "radius", type: {value_type: "Length"}, default: 0.5}],
-    parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
 }
 ```
 
@@ -308,11 +307,10 @@ pub const OUTLINE_BRICK: &str = r#"
 ```json5
 {
     inputs: [
-        {id: "shape", type: {value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}},
+        {id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}},
         {id: "thickness", type: {value_type: "Length"}, default: 0.05},
     ],
-    parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
 }
 ```
 

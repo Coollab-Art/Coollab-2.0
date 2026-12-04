@@ -1,0 +1,29 @@
+```md
+Blends a colour over another by screening them: as two slides projected on one wall, the result is never darker than either. Black leaves the other colour unchanged, white gives white. Wired images, it blends each of their colours.
+
+- **Over**: the colour blended in.
+- **Under**: the colour it is blended over.
+- **Opacity**: how much of the blend shows, 0 leaving the colour under it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "over", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.over"},
+        {id: "under", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.under"},
+        {id: "opacity", type: "Normalized", default: 1},
+    ],
+    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.output"}],
+    categories: ["Blend"],
+    keywords: ["lighten"],
+}
+```
+
+```wgsl
+fn main() -> vec4f {
+    let below = under();
+    let above = over();
+    let screened = above + below - above * below;
+    return mix(below, screened, opacity());
+}
+```

@@ -1,5 +1,6 @@
 use super::wiring::{
-    NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image, wired_slot_type,
+    NodeWires, Target, Wire, connect_and_plug, connect_inputs, converted_producer, plug_unwired,
+    unwired_image, wired_slot_type,
 };
 use super::{
     InputsFrom, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at, renderer_table_input,
@@ -22,7 +23,9 @@ use compiler::{
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Linkage, Scene, SceneId, Scenes};
-use slots::{Accepts, BoundTypes, Form, InputSlot, Interface, Placement, SlotId, SlotPath};
+use slots::{
+    Accepts, BoundTypes, Form, InputSlot, Interface, Placement, SlotId, SlotPath, SlotType,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
 
@@ -278,9 +281,14 @@ impl<'a> SceneLowering<'a> {
         let placed_scene = (ui_node.kind.as_placed_scene()).internal_context("placing no scene")?;
         let scene = self.scenes.get(placed_scene.scene)?;
         let interface = scene.interface()?;
+        let role_defaults = self.role_default_types(
+            scene,
+            &|input| is_wired(self.ui_graph, index, input),
+            &mut Vec::new(),
+        )?;
         // No UiNode name in these errors: `lower` adds it.
         let (wired, placement) = self
-            .wired_placement(graph, index, interface, implicit.as_ref())
+            .wired_placement(graph, index, interface, implicit.as_ref(), &role_defaults)
             .map_err(|error| {
                 // A renderer draws its particle scene's particles while nothing is wired into
                 // it - here, in a graph, it draws nothing.
@@ -337,19 +345,23 @@ impl<'a> SceneLowering<'a> {
                         .input_pin(implicit.id.as_str())?
                         .connect(implicit.producer)?;
                 }
-                warnings.extend(connect_and_plug(graph, &mut inlined, &wiring)?);
+                // The defaults before the values: a role input of a single value places a
+                // function too.
+                warnings.extend(connect_inputs(graph, &mut inlined, &wiring)?);
                 self.plug_default_functions(graph, &mut inlined, scene, &mut Vec::new())?;
+                plug_unwired(graph, &mut inlined, &wiring)?;
                 graph.add_node(inlined)
             }
         };
         Ok((outputs, warnings))
     }
 
-    /// Plugs each function input of `inlined`, of `scene`, nothing is wired into with the
-    /// default function it names ([`slots::InputSlot::default_function`]), the scene its holder
-    /// resolved it to inlined there ([`Scene::default_function`]); a user error naming one that
-    /// names none, a function of a type no function stands in for. `placing` are the defaults
-    /// being placed, the outermost first, to refuse one placing itself.
+    /// Plugs each function input of `inlined`, of `scene`, nothing is wired into, and each role
+    /// input of a single value naming one, with the default function it names
+    /// ([`slots::InputSlot::default_function`]), the scene its holder resolved it to inlined
+    /// there ([`Scene::default_function`]); a user error naming one that names none, a function
+    /// of a type no function stands in for. `placing` are the defaults being placed, the
+    /// outermost first, to refuse one placing itself.
     fn plug_default_functions(
         &self,
         graph: &mut HirGraph,
@@ -361,9 +373,10 @@ impl<'a> SceneLowering<'a> {
         let unwired: Vec<(&InputSlot, String)> = (inlined.input_pins().iter())
             .filter(|pin| pin.from().is_none())
             .filter_map(|pin| Some((interface.input(pin.name())?, pin.name().to_owned())))
-            // A single value is plugged with its value.
+            // Any other single value is plugged with its value.
             .filter(|(slot, _)| {
                 (slot.contract.leaf()).is_some_and(|leaf| *leaf.slot_type.form() != Form::Value)
+                    || places_a_role_default(slot)
             })
             .collect();
         for (slot, input) in unwired {
@@ -410,15 +423,21 @@ impl<'a> SceneLowering<'a> {
                 scene.name()
             )));
         }
-        let (placed, _) =
-            scene.place(scene.name(), &BoundSlots::default(), UpdateRate::EveryFrame)?;
+        placing.push(id);
+        let role_defaults = self.role_default_types(scene, &|_| false, placing)?;
+        let bound = BoundSlots {
+            types: (scene.interface()?)
+                .placement(|input| role_defaults.get(input).cloned())?
+                .bound_types,
+            functions: BTreeMap::new(),
+        };
+        let (placed, _) = scene.place(scene.name(), &bound, UpdateRate::EveryFrame)?;
         let Linkage::Inlined(mut inlined) = placed else {
             return Err(unsupported_error!(
                 "the default function '{}', which is not a Brick",
                 scene.name()
             ));
         };
-        placing.push(id);
         self.plug_default_functions(graph, &mut inlined, scene, placing)?;
         placing.pop();
         // Nothing edits them: no UiNode shows the default (`309-Default Functions.md`).
@@ -426,16 +445,53 @@ impl<'a> SceneLowering<'a> {
         graph.add_node(inlined).output_pin()
     }
 
+    /// The type of the default function each role input of a single value of `scene` places, by
+    /// input, where `is_wired` says nothing is wired into it: what its placement lifts, or reads
+    /// by the domain rule. `placing` are the defaults being placed: one placing itself is left
+    /// out, for [`Self::placed_default_function`] to refuse.
+    fn role_default_types(
+        &self,
+        scene: &Scene,
+        is_wired: &dyn Fn(&SlotId) -> bool,
+        placing: &mut Vec<SceneId>,
+    ) -> Result<BTreeMap<SlotId, SlotType>> {
+        let Ok(interface) = scene.interface() else {
+            return Ok(BTreeMap::new());
+        };
+        let mut types = BTreeMap::new();
+        for slot in (interface.inputs.iter()).filter(|slot| places_a_role_default(slot)) {
+            let id = &slot.contract.id;
+            let Some(default) = scene.default_function(id) else {
+                continue;
+            };
+            if is_wired(id) || placing.contains(&default) {
+                continue;
+            }
+            let default_scene = self.scenes.get(default)?;
+            placing.push(default);
+            let its_defaults = self.role_default_types(default_scene, &|_| false, placing)?;
+            placing.pop();
+            let placement =
+                (default_scene.interface()?).placement(|input| its_defaults.get(input).cloned())?;
+            if let Some(Some(output)) = placement.output_types.first() {
+                types.insert(id.clone(), output.clone());
+            }
+        }
+        Ok(types)
+    }
+
     /// What is wired into the UiNode at `index`, placing a scene of `interface`, and its
     /// placement: each generic input bound to the type of what is wired into it whole - an
     /// output of a UiNode placed before it, and so already bound - or what `implicit` feeds into
-    /// it.
+    /// it, or for an input nothing is wired into, the type of the default function `role_defaults`
+    /// says it places.
     pub(super) fn wired_placement(
         &self,
         graph: &mut HirGraph,
         index: UiNodeIndex,
         interface: &Interface,
         implicit: Option<&ImplicitInput>,
+        role_defaults: &BTreeMap<SlotId, SlotType>,
     ) -> Result<(BTreeMap<SlotPath, Wire>, Placement)> {
         let wired = self.wires_into(graph, index)?;
         let implicit_type = match implicit {
@@ -448,10 +504,18 @@ impl<'a> SceneLowering<'a> {
         };
         let placement = interface.placement(|input| match &implicit_type {
             Some((id, slot_type)) if *id == input => Some(slot_type.clone()),
-            _ => wired_slot_type(&wired, input),
+            _ => wired_slot_type(&wired, input).or_else(|| role_defaults.get(input).cloned()),
         })?;
         Ok((wired, placement))
     }
+}
+
+/// Whether `slot` is a role input of a single value placing a default function while nothing is
+/// wired into it: what its code then lifts, or reads by the domain rule.
+fn places_a_role_default(slot: &InputSlot) -> bool {
+    slot.default_function.is_some()
+        && slot.contract.plays_an_input_part()
+        && (slot.contract.leaf()).is_some_and(|leaf| *leaf.slot_type.form() == Form::Value)
 }
 
 /// Whether a wire goes into the input `slot` of the UiNode at `index` of `ui_graph`, whole or

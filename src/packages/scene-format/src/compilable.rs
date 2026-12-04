@@ -1,5 +1,5 @@
-use crate::{Linkage, Loaded, SceneFormat, SceneId};
-use compiler::hir_graph::{ErasedHirNode, HirGraph};
+use crate::{InlinedGraph, Linkage, Loaded, SceneFormat, SceneId};
+use compiler::hir_graph::ErasedHirNode;
 use compiler::ir::HirCall;
 use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee};
@@ -14,8 +14,8 @@ use utils::{Error, OptionExt, Result, session_hash, unsupported_error};
 /// (the types its generic inputs are bound to, the scenes picked for its function slots; one
 /// for a scene with neither), each compiled once, in a task of its own, by the
 /// first compile of a graph placing it so, and shared by every such
-/// placement and every compile while it lives. Or inlined, its graph, built when it is made,
-/// copied into each graph placing it. A clone shares the interface
+/// placement and every compile while it lives. Or inlined, its graph built for each placement,
+/// into the graph placing it. A clone shares the interface
 /// and the compiles.
 ///
 /// A compile depends only on what the scene was made from and what it is
@@ -34,8 +34,8 @@ pub struct Scene {
     /// (an ISF of an unsupported version read as V2).
     interface_warnings: Vec<Error>,
     hashes: SceneHashes,
-    /// Its compiles, or the graph each placement copies into the graph placing it.
-    linkage: Linkage<Callees, Arc<HirGraph>>,
+    /// Its compiles, or what builds the graph each placement inlines into the graph placing it.
+    linkage: Linkage<Callees, InlinedGraph>,
     /// The scene each of its function inputs places while nothing is wired into it, by input:
     /// what its holder resolved the default it names to (`slots::InputSlot::default_function`).
     default_functions: BTreeMap<SlotId, SceneId>,
@@ -138,7 +138,7 @@ impl Scene {
         let interface = interface.verify_values().map(|()| Arc::new(interface));
         let linkage = match linkage {
             Linkage::Called(()) => Self::called(id, &name, hashes, source),
-            Linkage::Inlined(graph) => Linkage::Inlined(Arc::new(graph)),
+            Linkage::Inlined(graph) => Linkage::Inlined(graph),
         };
         Self {
             id,
@@ -157,7 +157,7 @@ impl Scene {
         name: &str,
         hashes: SceneHashes,
         source: Arc<S>,
-    ) -> Linkage<Callees, Arc<HirGraph>> {
+    ) -> Linkage<Callees, InlinedGraph> {
         let scene_name: Arc<str> = name.into();
         let new_callee = move |bound: &BoundSlots| {
             let (source, scene_name) = (source.clone(), scene_name.clone());
@@ -296,7 +296,8 @@ impl Scene {
     /// It placed in a graph, labelled `label`, its generic slots bound as
     /// `bound` says (`Interface::bind`, a scene picked per function slot): a
     /// `HirCall` compiling with the graph holding the call, once for those, stepping its callee
-    /// at `update_rate`; or a copy of its graph, inlined, which steps with the graph placing it.
+    /// at `update_rate`; or its graph built for those types, inlined, which steps with the graph
+    /// placing it.
     /// Also what its interface loaded
     /// differently from what its source asked for, for the app to show on
     /// the UiNode; what it compiled degraded comes from the compile.
@@ -315,9 +316,8 @@ impl Scene {
                 self.callee_for(bound)?,
                 update_rate,
             )?),
-            // TODO(Functions) a generic Brick, built against the types it is bound to (step 3c).
             Linkage::Inlined(graph) => {
-                let mut graph = HirGraph::clone(graph);
+                let mut graph = graph.build(&bound.types)?;
                 graph.label = Some(label.into());
                 Linkage::Inlined(graph)
             }
@@ -418,8 +418,9 @@ mod tests {
     use runtime::operations::prelude::DtyInteger;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
-        Accepts, BundleContract, Encoding, InputSlot, InputSlotContract, IntWidth, LeafType,
-        Member, OutputSlot, OutputSlotContract, Produces, SlotId, SlotType, Table, ValueType,
+        Accepts, BoundTypes, BundleContract, Encoding, InputSlot, InputSlotContract, IntWidth,
+        LeafType, Member, OutputSlot, OutputSlotContract, Produces, SlotId, SlotType, Table,
+        ValueType,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
@@ -695,11 +696,11 @@ mod tests {
         );
     }
 
-    /// A format placing its scenes inlined: a constant, its graph built once, when the scene is
-    /// made.
+    /// A format placing its scenes inlined: a constant, read once, when the scene is made, its
+    /// graph built for each placement.
     #[derive(Debug, Default)]
     struct InlinedConstant {
-        builds: AtomicUsize,
+        loads: AtomicUsize,
     }
 
     impl SceneFormat for InlinedConstant {
@@ -708,12 +709,15 @@ mod tests {
         }
 
         fn load(&self, _: &str) -> Result<Loaded> {
-            self.builds.fetch_add(1, Ordering::Relaxed);
-            let mut graph = HirGraph::new();
-            let constant = graph.add_node(HirConstant::new(NumberValue(1.0)));
-            graph.set_output(constant);
+            self.loads.fetch_add(1, Ordering::Relaxed);
+            let build = |_: &BoundTypes| {
+                let mut graph = HirGraph::new();
+                let constant = graph.add_node(HirConstant::new(NumberValue(1.0)));
+                graph.set_output(constant);
+                Ok(graph)
+            };
             Ok(Loaded {
-                linkage: Linkage::Inlined(graph),
+                linkage: Linkage::Inlined(InlinedGraph::new(build)),
                 ..Loaded::called(self.interface()?)
             })
         }
@@ -728,10 +732,10 @@ mod tests {
         }
     }
 
-    /// Each placement of an inlined scene copies the graph built when it was made, labelled as
-    /// placed; nothing calls it.
+    /// Each placement of an inlined scene builds its graph, labelled as placed, from what was read
+    /// when it was made; nothing calls it.
     #[test]
-    fn an_inlined_scene_is_placed_as_a_copy_of_its_graph() {
+    fn an_inlined_scene_is_placed_as_its_graph() {
         let source = Arc::new(InlinedConstant::default());
         let scene =
             Scene::from_shared_source(ID, "one", SceneHashes::of_whole_source(7), source.clone());
@@ -744,7 +748,7 @@ mod tests {
             };
             assert_eq!(graph.label.as_deref(), Some(label));
         }
-        assert_eq!(source.builds.load(Ordering::Relaxed), 1);
+        assert_eq!(source.loads.load(Ordering::Relaxed), 1);
         assert!(scene.callee_for(&BoundSlots::default()).is_err());
     }
 

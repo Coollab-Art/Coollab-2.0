@@ -4,8 +4,8 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    BoundTypes, Interface, Offer, Plug, PlugEnd, PlugTo, QuickFix, RowSource, SlotId, SlotPath,
-    SlotType, plug, refusal_error,
+    Application, BoundTypes, Carrier, Interface, LeafType, Offer, Plug, PlugEnd, PlugTo, QuickFix,
+    RowSource, SlotId, SlotPath, SlotType, placed_output, plug, refusal_error,
 };
 use std::collections::BTreeMap;
 use utils::{Error, Result, ResultExt, internal_error, user_error};
@@ -15,6 +15,8 @@ use utils::{Error, Result, ResultExt, internal_error, user_error};
 /// each output gives there.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Placement {
+    /// Its generic inputs bound, and the inputs whose code applies a function wired into it by
+    /// type (lifted, or by the domain rule) bound to that function's type.
     pub bound_types: BoundTypes,
     /// The inputs reading one row at a time of the Table, or the column,
     /// wired into them: the scene is applied to every row (an implicit map).
@@ -125,8 +127,10 @@ impl Interface {
     /// bind (`Self::bind`), or an input reading rows of a Table with no
     /// column for it (`SlotType::row_source_for`).
     pub fn placement(&self, wired: impl Fn(&SlotId) -> Option<SlotType>) -> Result<Placement> {
-        let bound_types = self.bind(&wired)?;
+        let mut bound_types = self.bind(&wired)?;
         let mut rows_read = BTreeMap::new();
+        // The inputs whose code applies a function wired into it by type, with what is wired.
+        let mut applied = Vec::new();
         for input in self.positional_inputs() {
             let contract = &input.contract;
             let Some(wired) = wired(&contract.id) else {
@@ -134,6 +138,14 @@ impl Interface {
             };
             if !contract.takes_a_wire() {
                 return Err(refused_wire_into_value_only(&input.label()));
+            }
+            let application = contract.application_of(&wired);
+            if let (Application::Lifted | Application::Domain, SlotType::Leaf(leaf)) =
+                (application, &wired)
+            {
+                applied.push((&contract.id, application, leaf.clone()));
+                bound_types.insert(contract.id.clone(), wired);
+                continue;
             }
             let member = contract.as_member(contract.bound_type(&bound_types)?);
             let source = wired
@@ -143,11 +155,19 @@ impl Interface {
                 rows_read.insert(contract.id.clone(), RowRead { wired, source });
             }
         }
+        let applied: Vec<(&SlotId, Application, &LeafType)> = (applied.iter())
+            .map(|(id, application, leaf)| (*id, *application, leaf))
+            .collect();
         let output_types = self
             .outputs
             .iter()
             .map(|output| {
-                let bound = output.contract.bound_type(&bound_types)?;
+                let bound = match (output.contract.leaf(), applied.is_empty()) {
+                    (Some(leaf), false) if leaf.carrier == Carrier::Code => {
+                        SlotType::Leaf(placed_output(&leaf.slot_type, &applied)?)
+                    }
+                    _ => output.contract.bound_type(&bound_types)?,
+                };
                 Ok(if rows_read.is_empty() {
                     Some(bound)
                 } else {

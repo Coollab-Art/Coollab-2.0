@@ -1,4 +1,4 @@
-use crate::{AlphaRemoval, Bound, Domain, EnumValueBridge, Form, ValueType};
+use crate::{AlphaRemoval, Application, Bound, Domain, EnumValueBridge, Form, ValueType};
 use serde::{Deserialize, Serialize};
 use std::mem::discriminant;
 use utils::{FloatBits, Result, internal_error, user_error};
@@ -272,6 +272,9 @@ pub struct Offer {
     /// What the wire converts into: the target's ValueType, as a single value or an image;
     /// `None` for a Bundle, which converts nothing.
     target: Option<(ValueType, ConvertedInto)>,
+    /// How the input's code reads what the wire carries: as it is, lifted, at its value, or a
+    /// Brick passed as a function.
+    application: Application,
 }
 
 /// What a wire converts into, which decides who removes alpha: an image's
@@ -311,6 +314,7 @@ impl Offer {
         alpha_removal: None,
         fit_into: None,
         target: None,
+        application: Application::Direct,
     };
 
     pub(crate) fn new(
@@ -324,7 +328,21 @@ impl Offer {
             alpha_removal,
             fit_into,
             target: Some(target),
+            application: Application::Direct,
         }
+    }
+
+    /// It, what the wire carries read by the input's code as `application` says.
+    pub(crate) fn applied_as(self, application: Application) -> Self {
+        Self {
+            application,
+            ..self
+        }
+    }
+
+    /// How the input's code reads what the wire carries.
+    pub fn application(&self) -> Application {
+        self.application
     }
 
     /// Each part at its default.

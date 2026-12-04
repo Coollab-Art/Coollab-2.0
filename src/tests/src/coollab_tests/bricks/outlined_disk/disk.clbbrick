@@ -4,9 +4,8 @@ A disk.
 
 ```json5
 {
-    inputs: [{id: "radius", type: {value_type: "Length"}, default: 0.5}],
-    parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
+    inputs: [{id: "radius", type: "Length", default: 0.5}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
 }
 ```
 

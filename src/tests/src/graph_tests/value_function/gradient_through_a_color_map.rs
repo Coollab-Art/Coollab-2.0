@@ -32,7 +32,7 @@ const NUMBER: Encoding = Encoding::Number(FloatWidth::F32);
 
 fn radial_gradient() -> Result<HirValueFunction> {
     HirValueFunction::new(
-        "fn main(p: vec2f) -> f32 { return length(p) / radius(); }",
+        "fn main(position: vec2f) -> f32 { return length(position) / radius(); }",
         "main",
         ValueFunctionType {
             encoding: NUMBER,
@@ -51,7 +51,7 @@ fn radial_gradient() -> Result<HirValueFunction> {
 
 fn color_map() -> Result<HirValueFunction> {
     HirValueFunction::new(
-        "fn main(p: vec2f) -> vec4f { let t = clamp(gradient(p), 0.0, 1.0); return vec4f(t, 1.0 - t, 0.5, 1.0); }",
+        "fn main(position: vec2f) -> vec4f { let t = clamp(gradient(position), 0.0, 1.0); return vec4f(t, 1.0 - t, 0.5, 1.0); }",
         "main",
         ValueFunctionType {
             encoding: Encoding::linear_float_color(AlphaEncoding::Premultiplied),

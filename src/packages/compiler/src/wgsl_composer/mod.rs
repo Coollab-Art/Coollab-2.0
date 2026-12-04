@@ -42,6 +42,8 @@ pub struct WgslComposer {
     /// bindings is added once.
     added: HashMap<(String, Vec<(String, Item)>), PartNames>,
     modules: Modules,
+    /// Each function of a part's arguments, as its part names them: copied, they are renamed.
+    argument_names: HashMap<Handle<Function>, Vec<String>>,
 }
 
 impl WgslComposer {
@@ -67,6 +69,7 @@ impl WgslComposer {
             part_count: 0,
             added: HashMap::new(),
             modules: Modules::default(),
+            argument_names: HashMap::new(),
         })
     }
 
@@ -134,6 +137,15 @@ impl WgslComposer {
         let prefix = format!("p{}_", self.part_count);
         self.part_count += 1;
         let items = copy_items(&part, &mut self.composed, &bound, &prefix)?;
+        for (_, function) in part.functions.iter() {
+            let copied = (function.name.as_ref()).and_then(|name| items.get(name));
+            if let Some(Item::Function(copied)) = copied {
+                let names = (function.arguments.iter())
+                    .map(|argument| argument.name.clone().unwrap_or_default())
+                    .collect();
+                self.argument_names.insert(*copied, names);
+            }
+        }
         let names = PartNames { items };
         let holds_state = (names.items.values()).any(|item| matches!(item, Item::Global(_)));
         if !holds_state {
@@ -158,6 +170,11 @@ impl WgslComposer {
             arguments: (declared.arguments.iter())
                 .map(|argument| types.type_to_string(argument.ty))
                 .collect(),
+            argument_names: self
+                .argument_names
+                .get(&function)
+                .cloned()
+                .unwrap_or_default(),
             result: (declared.result.as_ref()).map(|result| types.type_to_string(result.ty)),
             line,
         }
@@ -286,6 +303,8 @@ pub struct PartNames {
 pub struct FunctionSignature {
     /// `vec2<f32>`, as naga writes it.
     pub arguments: Vec<String>,
+    /// Each argument's name as its part wrote it, in order.
+    pub argument_names: Vec<String>,
     pub result: Option<String>,
     pub line: Option<usize>,
 }

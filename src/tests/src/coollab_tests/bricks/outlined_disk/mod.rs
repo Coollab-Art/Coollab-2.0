@@ -1,13 +1,14 @@
-//! A Disk Brick wired into an Outline Brick, into an image Output: the Disk's signed distance is
-//! spliced into the Outline's code, and the Outline's, a shape, is drawn where the Output reads a
-//! colour - white inside, transparent outside, its edge antialiased over one pixel. The picture: a
+//! A Disk Brick wired into an Outline Brick, into an image Output: the Disk, a shape, is lifted
+//! into the Outline's shape, a role input of one signed distance, which the Outline's code reads
+//! at the position it is computed at, and the Outline, a shape then, is drawn where the Output
+//! reads a colour - white inside, transparent outside, its edge antialiased over one pixel. The picture: a
 //! white ring on transparent, centred, half the image's height across (the Disk's default radius,
 //! 0.5, in a frame 2 high), a tenth of it thick (the Outline's default thickness), each of its
 //! edges one partly covered pixel wide.
 //!
-//! Its sources: the Disk wired into the Outline, and the Outline alone, whose unwired shape input
-//! places its type's default function, the project's copy of `coollab::Disk` - this Disk, at its
-//! default radius - so both render the same ring.
+//! Its sources: the Disk wired into the Outline, and the Outline alone, whose unwired shape input,
+//! a role input, places its type's default function, the project's copy of `coollab::Disk` - this
+//! Disk, at its default radius - so both render the same ring.
 
 use crate::Result;
 use crate::coollab_tests::Project;

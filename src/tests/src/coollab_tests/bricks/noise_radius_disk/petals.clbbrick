@@ -1,0 +1,15 @@
+```md
+A length varying around the middle of the image, six times a turn: what a radius of petals is.
+```
+
+```json5
+{
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Length"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return 0.35 + 0.1 * cos(6.0 * atan2(p.y, p.x));
+}
+```

@@ -1,0 +1,27 @@
+```md
+Turns a point around the middle of the image. Wired a shape or an image, it turns it: the shape is read at the point turned.
+
+- **Point**: the point turned, a checkerboard's while nothing is wired into it.
+- **Angle**: how far it turns, counterclockwise.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "angle", type: "Angle", default: 0.5235987755982988, unit: "Radians"},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["turn", "spin"],
+}
+```
+
+```wgsl
+fn main() -> vec2f {
+    let c = cos(angle());
+    let s = sin(angle());
+    let p = point();
+    return vec2f(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+```

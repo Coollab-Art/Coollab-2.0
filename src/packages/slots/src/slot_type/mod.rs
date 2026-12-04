@@ -300,6 +300,15 @@ impl SlotType {
             {
                 produced.is_subtype_of(expected)
             }
+            // A function's parameters are named by its author: a caller passes them by position.
+            (SlotType::Leaf(produced), SlotType::Leaf(expected))
+                if matches!(produced.form(), Form::Function { .. }) =>
+            {
+                produced.value_type() == expected.value_type()
+                    && produced.wrappers() == expected.wrappers()
+                    && produced.form().fits_into(expected.form())
+                    && expected.form().fits_into(produced.form())
+            }
             (SlotType::Bundle { .. }, SlotType::Bundle { .. }) => {
                 self.is_optional() == target.is_optional()
                     && self.matched_leaves(target).is_some_and(|leaves| {

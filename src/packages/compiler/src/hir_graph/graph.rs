@@ -571,11 +571,11 @@ mod tests {
         };
         let mut graph = HirGraph::new();
         let disk = graph.add_node(function(
-            "fn main(p: vec2f) -> f32 { return length(p) - 0.5; }",
+            "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
             Encoding::SignedDistance(FloatWidth::F32),
         ));
         let red = graph.add_node(function(
-            "fn main(p: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
+            "fn main(position: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
             Encoding::linear_float_color(AlphaEncoding::Premultiplied),
         ));
         let added = {

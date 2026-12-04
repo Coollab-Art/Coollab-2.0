@@ -13,7 +13,7 @@ use runtime::operations::prelude::{
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
     ColorParts, ColorSpace, InheritedRole, LeafType, NormalizedWidth, Part, RadianceToColor,
-    SlotType,
+    SlotType, ValueType,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
@@ -176,10 +176,19 @@ enum Rendered {
 }
 
 impl Rendered {
-    /// Errors on what the root cannot render: a ValueFunction of anything but one position, and
-    /// a Bundle holding an image.
+    /// Errors on what the root cannot render: a ValueFunction of anything but one position, or of
+    /// a value no image shows, and a Bundle holding an image.
     fn of(name: &str, pin_type: &PinType) -> Result<Self> {
         match pin_type {
+            // TODO(Editor) a value readout, a plot: the previews by type of the functions plan.
+            PinType::ValueFunction(function_type)
+                if !is_shown_as_an_image(function_type.encoding.value_type()) =>
+            {
+                Err(unsupported_error!(
+                    "showing the output `{name}`, a {} computed by a function: only colours and shapes are shown yet",
+                    function_type.pin_type()
+                ))
+            }
             // A shape is shown drawn, as a colour; a constant function fills the image.
             PinType::ValueFunction(function_type) => Ok(Rendered::Baked(Box::new(
                 HirBake::read_by(function_type, &DataType::ANY_IMAGE)
@@ -199,6 +208,11 @@ impl Rendered {
             PinType::Data(_) => Ok(Rendered::AsIs),
         }
     }
+}
+
+/// A colour, or a shape, drawn as one.
+fn is_shown_as_an_image(value_type: ValueType) -> bool {
+    value_type.is_color() || value_type == ValueType::SignedDistance
 }
 
 /// A Bundle with an image among its leaves.

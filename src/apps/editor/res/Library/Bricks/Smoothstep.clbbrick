@@ -1,0 +1,26 @@
+```md
+Eases a number from 0 to 1 between two edges: 0 below the start, 1 above the end, a smooth S-curve between them.
+
+- **T**: the number eased.
+- **Start**: where the curve leaves 0.
+- **End**: where it reaches 1.
+```
+
+```json5
+{
+    inputs: [
+        {id: "t", type: "Number", default: 0.5, role: "modifier.input"},
+        {id: "start", type: "Number", default: 0},
+        {id: "end", type: "Number", default: 1},
+    ],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+    categories: ["Math"],
+    keywords: ["ease"],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return smoothstep(start(), end(), t());
+}
+```

@@ -221,7 +221,7 @@ mod tests {
     /// 0 at the centre, 1 at `radius`.
     fn radial_gradient() -> HirValueFunction {
         HirValueFunction::new(
-            "fn main(p: vec2f) -> f32 { return length(p) / radius(); }",
+            "fn main(position: vec2f) -> f32 { return length(position) / radius(); }",
             "main",
             of_a_position(Encoding::Number(FloatWidth::F32)),
             vec![(SlotId::new("radius").unwrap(), number())],
@@ -231,7 +231,7 @@ mod tests {
     }
 
     fn color_map() -> HirValueFunction {
-        HirValueFunction::new("fn main(p: vec2f) -> vec4f { let t = clamp(gradient(p), 0.0, 1.0); return vec4f(t, 1.0 - t, 0.5, 1.0); }", "main", of_a_position(COLOR), vec![(
+        HirValueFunction::new("fn main(position: vec2f) -> vec4f { let t = clamp(gradient(position), 0.0, 1.0); return vec4f(t, 1.0 - t, 0.5, 1.0); }", "main", of_a_position(COLOR), vec![(
             SlotId::new("gradient").unwrap(),
             of_a_position(Encoding::Number(FloatWidth::F32)),
         )], SharedModuleResolver::none())
@@ -319,7 +319,7 @@ mod tests {
         let mut graph = HirGraph::new();
         let straight = graph.add_node(
             HirValueFunction::new(
-                "fn main(p: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 0.5); }",
+                "fn main(position: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 0.5); }",
                 "main",
                 of_a_position(Encoding::linear_float_color(AlphaEncoding::Straight)),
                 vec![],
@@ -329,7 +329,7 @@ mod tests {
         );
         let darkened = {
             let mut darken = HirValueFunction::new(
-                "fn main(p: vec2f) -> vec4f { return color(p) * 0.5; }",
+                "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
                 "main",
                 of_a_position(COLOR),
                 vec![(SlotId::new("color").unwrap(), of_a_position(COLOR))],
@@ -351,7 +351,7 @@ mod tests {
     /// A disk of radius 0.5: negative inside.
     fn disk() -> HirValueFunction {
         HirValueFunction::new(
-            "fn main(p: vec2f) -> f32 { return length(p) - 0.5; }",
+            "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
             "main",
             of_a_position(Encoding::SignedDistance(FloatWidth::F32)),
             vec![],
@@ -367,7 +367,7 @@ mod tests {
         let disk = graph.add_node(disk());
         let darkened = {
             let mut darken = HirValueFunction::new(
-                "fn main(p: vec2f) -> vec4f { return color(p) * 0.5; }",
+                "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
                 "main",
                 of_a_position(COLOR),
                 vec![(SlotId::new("color").unwrap(), of_a_position(COLOR))],
@@ -419,6 +419,28 @@ mod tests {
         compiles(graph);
     }
 
+    /// No image shows a number, so the root refuses one computed by a function, rather than
+    /// baking an image of numbers no display reads.
+    #[test]
+    fn a_number_function_at_the_root_is_refused() {
+        let mut graph = HirGraph::new();
+        let half = graph.add_node(
+            HirValueFunction::new(
+                "fn main() -> f32 { return 0.5; }",
+                "main",
+                ValueFunctionType {
+                    encoding: Encoding::Number(FloatWidth::F32),
+                    form: Form::Value,
+                },
+                vec![],
+                SharedModuleResolver::none(),
+            )
+            .unwrap(),
+        );
+        graph.set_output(half);
+        assert!(crate::rendered_output_type(&graph.output_pin_specs()[0]).is_err());
+    }
+
     /// A function of `wgsl`, computing a number of a position, read by nothing.
     fn number_of_a_position(wgsl: &str) -> HirValueFunction {
         HirValueFunction::new(
@@ -441,13 +463,14 @@ mod tests {
 
     #[test]
     fn a_function_returning_another_type_than_it_computes_is_refused() {
-        let function = number_of_a_position("fn main(p: vec2f) -> vec4f { return vec4f(0.5); }");
+        let function =
+            number_of_a_position("fn main(position: vec2f) -> vec4f { return vec4f(0.5); }");
         assert!(function.verify().is_err());
     }
 
     #[test]
     fn a_function_calling_an_input_it_does_not_declare_is_refused() {
-        let function = number_of_a_position("fn main(p: vec2f) -> f32 { return radius(); }");
+        let function = number_of_a_position("fn main(position: vec2f) -> f32 { return radius(); }");
         assert!(function.verify().is_err());
     }
 

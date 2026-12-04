@@ -1,0 +1,218 @@
+//! A function wired where a ValueFunction reads one value: lifted, called by the domain rule, or
+//! the ValueFunction passed as a function of its role inputs.
+
+use super::*;
+use crate::hir_graph::HirGraph;
+use crate::ir::HirConstant;
+use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
+use crate::test_utils::compile_root_blocking;
+use crate::wgsl_composer::SharedModuleResolver;
+use slots::prelude::NumberValue;
+use slots::{Encoding, Form, LeafType, Parameter, Parameters, SlotId, ValueType};
+
+fn typed(value_type: ValueType, form: Form) -> ValueFunctionType {
+    ValueFunctionType {
+        encoding: Encoding::of_shader_value(value_type).unwrap(),
+        form,
+    }
+}
+
+fn function(
+    wgsl: &str,
+    computes: ValueFunctionType,
+    inputs: &[(&str, ValueFunctionType)],
+) -> HirValueFunction {
+    let inputs = (inputs.iter())
+        .map(|(id, reads)| (SlotId::new(*id).unwrap(), reads.clone()))
+        .collect();
+    HirValueFunction::new(wgsl, "main", computes, inputs, SharedModuleResolver::none()).unwrap()
+}
+
+/// `function`, its input `input` wired to `wired` and applied as its type asks.
+fn wired(
+    graph: &mut HirGraph,
+    mut function: HirValueFunction,
+    input: &str,
+    wired: OutputPin<TypedAtConstruction>,
+) -> OutputPin<TypedAtConstruction> {
+    let PinType::ValueFunction(wired_type) = wired.pin_type() else {
+        panic!("data wired");
+    };
+    function.apply(input, &wired_type.leaf_type()).unwrap();
+    function.input_pin(input).unwrap().connect(wired).unwrap();
+    graph.add_node(function)
+}
+
+fn constant(graph: &mut HirGraph, value: f64) -> OutputPin<TypedAtConstruction> {
+    graph
+        .add_node(HirConstant::new(NumberValue(value)))
+        .into_output_pin()
+}
+
+/// A noise: a length varying with the position.
+fn noise() -> HirValueFunction {
+    function(
+        "fn main(position: vec2f) -> f32 { return 0.3 + 0.1 * sin(position.x * 10.0); }",
+        typed(ValueType::Length, Form::IMAGE),
+        &[],
+    )
+}
+
+/// A disk of `radius`, its helper reading it.
+fn disk() -> HirValueFunction {
+    function(
+        "fn edge() -> f32 { return radius(); }
+        fn main(position: vec2f) -> f32 { return length(position) - edge(); }",
+        typed(ValueType::SignedDistance, Form::IMAGE),
+        &[("radius", typed(ValueType::Length, Form::Value))],
+    )
+}
+
+/// A point turned by `angle` about the origin.
+fn rotate() -> HirValueFunction {
+    function(
+        "fn main() -> vec2f {
+            let c = cos(angle());
+            let s = sin(angle());
+            let p = point();
+            return vec2f(c * p.x - s * p.y, s * p.x + c * p.y);
+        }",
+        typed(ValueType::Position2D, Form::Value),
+        &[
+            ("point", typed(ValueType::Position2D, Form::Value)),
+            ("angle", typed(ValueType::Number, Form::Value)),
+        ],
+    )
+    .with_role_inputs(&["point"])
+    .unwrap()
+}
+
+fn compiles(mut graph: HirGraph, output: OutputPin<TypedAtConstruction>) {
+    graph.set_output(output);
+    let compiled = compile_root_blocking(Box::new(graph));
+    assert!(compiled.is_ok(), "{:?}", compiled.err());
+}
+
+#[test]
+fn a_noise_into_a_disks_radius_is_lifted() {
+    let mut graph = HirGraph::new();
+    let noise = graph.add_node(noise());
+    let disk = wired(&mut graph, disk(), "radius", noise);
+    assert_eq!(
+        disk.pin_type(),
+        typed(ValueType::SignedDistance, Form::IMAGE).pin_type(),
+        "merged with the disk's own position"
+    );
+    compiles(graph, disk);
+}
+
+/// Each Rotate becomes what is wired into its point, read at the point it turns.
+#[test]
+fn a_disk_rotated_twice_is_a_shape() {
+    let mut graph = HirGraph::new();
+    let mut rotated = {
+        let noise = graph.add_node(noise());
+        wired(&mut graph, disk(), "radius", noise)
+    };
+    for angle in [0.3, 0.5] {
+        let mut rotate = rotate();
+        let angle = constant(&mut graph, angle);
+        rotate.input_pin("angle").unwrap().connect(angle).unwrap();
+        rotated = wired(&mut graph, rotate, "point", rotated);
+    }
+    assert_eq!(
+        rotated.pin_type(),
+        typed(ValueType::SignedDistance, Form::IMAGE).pin_type()
+    );
+    compiles(graph, rotated);
+}
+
+/// Copies of a shape around the origin: a loop calling what is wired at several points, each the
+/// point the disk's own noise is read at.
+#[test]
+fn a_lifted_input_read_inside_a_loop_of_its_caller_compiles() {
+    let mut graph = HirGraph::new();
+    let noise = graph.add_node(noise());
+    let disk = wired(&mut graph, disk(), "radius", noise);
+    let mut ring = function(
+        "fn main(position: vec2f) -> f32 {
+            var distance = 1e9;
+            for (var i = 0; i < 4; i++) {
+                let angle = f32(i) * 1.57;
+                let offset = vec2f(cos(angle), sin(angle)) * 0.5;
+                distance = min(distance, shape(position - offset));
+            }
+            return distance;
+        }",
+        typed(ValueType::SignedDistance, Form::IMAGE),
+        &[("shape", typed(ValueType::SignedDistance, Form::IMAGE))],
+    );
+    ring.input_pin("shape").unwrap().connect(disk).unwrap();
+    let ring = graph.add_node(ring);
+    compiles(graph, ring);
+}
+
+/// A wave of `x`, passed where a function of a number is read.
+#[test]
+fn a_function_passed_reads_its_argument_through_its_role_input() {
+    let mut graph = HirGraph::new();
+    let sine = function(
+        "fn main() -> f32 { return 0.2 * sin(x() * 10.0); }",
+        typed(ValueType::Number, Form::Value),
+        &[("x", typed(ValueType::Number, Form::Value))],
+    )
+    .with_role_inputs(&["x"])
+    .unwrap()
+    .passed_as_function()
+    .unwrap();
+    let curve_form = Form::Function {
+        parameters: Parameters::new(vec![Parameter {
+            id: "t".into(),
+            value_type: ValueType::Number,
+        }])
+        .unwrap(),
+    };
+    let sine = graph.add_node(sine);
+    let mut plot = function(
+        "fn main(position: vec2f) -> f32 { return position.y - curve(position.x); }",
+        typed(ValueType::SignedDistance, Form::IMAGE),
+        &[("curve", typed(ValueType::Number, curve_form))],
+    );
+    plot.input_pin("curve").unwrap().connect(sine).unwrap();
+    let plot = graph.add_node(plot);
+    compiles(graph, plot);
+}
+
+#[test]
+fn a_function_with_no_role_input_is_not_passed_as_a_function() {
+    let radius_only = disk();
+    assert!(radius_only.passed_as_function().is_err());
+}
+
+/// What a disk declares it computes: a function of `position`, never of another name.
+#[test]
+fn main_taking_another_parameter_than_declared_is_refused() {
+    let misnamed = function(
+        "fn main(p: vec2f) -> f32 { return length(p); }",
+        typed(ValueType::SignedDistance, Form::IMAGE),
+        &[],
+    );
+    assert!(misnamed.verify().is_err());
+}
+
+#[test]
+fn two_inputs_called_by_the_domain_rule_are_refused() {
+    let shape = LeafType::of(ValueType::SignedDistance, Form::IMAGE);
+    let mut two_points = function(
+        "fn main() -> vec2f { return a() + b(); }",
+        typed(ValueType::Position2D, Form::Value),
+        &[
+            ("a", typed(ValueType::Position2D, Form::Value)),
+            ("b", typed(ValueType::Position2D, Form::Value)),
+        ],
+    )
+    .with_role_inputs(&["a", "b"])
+    .unwrap();
+    two_points.apply("a", &shape).unwrap();
+    assert!(two_points.apply("b", &shape).is_err());
+}

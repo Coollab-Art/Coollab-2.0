@@ -2,9 +2,10 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    Accepts, AlphaEncoding, AngleUnit, ColorRange, ColorSpace, ColorStorage, Condition,
-    CoordinateSpace, DirectionStorage, Domain, EditingSpec, Encoding, FloatWidth, Form, InputSlot,
-    InputSlotContract, Interface, LeafType, OptionId, SlotId, SlotType, TimeEncoding, ValueType,
+    Accepts, AlphaEncoding, AngleUnit, ArchetypePart, ColorRange, ColorSpace, ColorStorage,
+    Condition, CoordinateSpace, DeclaredType, DirectionStorage, Domain, EditingSpec, Encoding,
+    FloatWidth, Form, InputSlot, InputSlotContract, Interface, LeafType, OptionId, Role, Side,
+    SlotId, SlotType, TimeEncoding, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
@@ -18,7 +19,14 @@ pub struct DeclaredInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(rename = "type")]
-    pub slot_type: LeafType,
+    pub declared_type: DeclaredType,
+    /// The archetype part it plays, written by its name (`modifier.input`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::archetype_part_by_name"
+    )]
+    pub role: Option<ArchetypePart>,
     /// The value as its ValueType holds it, without the ValueType around it (`9.81` for a Number,
     /// `[0, 1]` for a Vector2, an option's id for an Enum); its ValueType's default when absent, an
     /// Enum's first option.
@@ -219,48 +227,70 @@ pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>
 impl DeclaredInput {
     /// The 32-bit encoding its code reads it in ([`DeclaredEncoding::shader_encoding`]).
     pub fn shader_encoding(&self) -> Result<Encoding> {
-        self.declared_encoding().shader_encoding(&self.slot_type)
+        self.encoding()?.shader_encoding(&self.slot_type()?)
+    }
+
+    /// Its type, a colour declaring an alpha having one.
+    pub fn slot_type(&self) -> Result<LeafType> {
+        self.declared_type.leaf_type(&self.encoding()?)
+    }
+
+    /// What it declares of its encoding: beside its type for a single value, inside what a
+    /// function returns for a function.
+    fn encoding(&self) -> Result<DeclaredEncoding> {
+        self.declared_type.encoding(DeclaredEncoding {
+            space: self.space,
+            alpha: self.alpha,
+            unit: self.unit,
+        })
     }
 
     fn slot(&self) -> Result<InputSlot> {
-        match self.slot_type.form() {
+        let mut slot = self.unplayed_slot()?;
+        if let Some(part) = self.role {
+            if part.side() != Side::Input {
+                return Err(user_error!("an input plays `{part}`, an output's part")
+                    .fix("give it the part of an input, or none"));
+            }
+            slot.contract = slot.contract.with_role(Role::Archetype(part));
+        }
+        Ok(slot)
+    }
+
+    fn unplayed_slot(&self) -> Result<InputSlot> {
+        let slot_type = self.slot_type()?;
+        match slot_type.form() {
             Form::Value => {}
-            Form::Function { .. } => return self.function_slot(),
+            Form::Function { .. } => return self.function_slot(slot_type),
             Form::List => {
                 return Err(unsupported_error!(
                     "a declared input of type {}",
-                    SlotType::Leaf(self.slot_type.clone())
+                    SlotType::Leaf(slot_type)
                 ));
             }
         }
         // What its code reads it as, where its ValueType has a choice, which the uniform write
         // converts a value into (`write_ubo_bytes`); else what a value holds.
-        let accepted = match self
-            .declared_encoding()
-            .chosen_shader_encoding(&self.slot_type)?
-        {
+        let accepted = match self.encoding()?.chosen_shader_encoding(&slot_type)? {
             Some(declared) => declared,
             None => {
-                let value_type = *self.slot_type.value_type();
+                let value_type = *slot_type.value_type();
                 Encoding::of_cpu_value(value_type)
                     .ok_or_else(|| unsupported_error!("a declared input of {value_type:?}"))?
             }
         };
-        let mut contract = InputSlotContract::new(
-            self.id.clone(),
-            self.slot_type.clone(),
-            Accepts::only(accepted),
-        );
+        let mut contract =
+            InputSlotContract::new(self.id.clone(), slot_type.clone(), Accepts::only(accepted));
         if let Some(leaf) = contract.leaf_mut() {
             leaf.domain = self.domain;
             // An Enum's are its dropdown's (`InputSlot::with_default`); any other ValueType's are
             // refused by the verification.
-            if self.slot_type.value_type() != &ValueType::Enum {
+            if slot_type.value_type() != &ValueType::Enum {
                 leaf.options = self.options.clone();
             }
         }
         contract.used_when = self.used_when.clone();
-        let (default, editing_spec) = match self.slot_type.value_type() {
+        let (default, editing_spec) = match slot_type.value_type() {
             ValueType::Enum => {
                 if !is_default_editing(&self.editing) {
                     return Err(user_error!("an Enum declares how it is edited").fix(
@@ -276,17 +306,17 @@ impl DeclaredInput {
         let mut slot = InputSlot::new(contract).with_default(default, editing_spec);
         slot.label = self.label.clone();
         slot.description = self.description.clone();
-        slot.identity = self.identity_value(&slot)?;
+        slot.identity = self.identity_value(&slot, &slot_type)?;
         Ok(slot)
     }
 
     /// Its identity, read as its default is (an Enum's, an option's id); the
     /// interface's verification refuses one outside its domain.
-    fn identity_value(&self, slot: &InputSlot) -> Result<Option<Value>> {
+    fn identity_value(&self, slot: &InputSlot, slot_type: &LeafType) -> Result<Option<Value>> {
         let Some(payload) = &self.identity else {
             return Ok(None);
         };
-        Ok(Some(match self.slot_type.value_type() {
+        Ok(Some(match slot_type.value_type() {
             ValueType::Enum => {
                 Value::Enum(self.enum_option(payload, "identity", slot.editing_spec.options())?)
             }
@@ -298,7 +328,7 @@ impl DeclaredInput {
 
     /// A function, an image or a shape: no default, domain, options nor editing, which only a
     /// value has. A file kind reading a default function takes it out of the declaration first.
-    fn function_slot(&self) -> Result<InputSlot> {
+    fn function_slot(&self, slot_type: LeafType) -> Result<InputSlot> {
         if self.default.is_some()
             || self.identity.is_some()
             || self.domain.is_some()
@@ -312,24 +342,14 @@ impl DeclaredInput {
         }
         // TODO(Particles) an image accepted in every storage a sampled texture holds in its
         // declared space and alpha, rather than converted into 32-bit floats.
-        let mut contract = InputSlotContract::new(
-            self.id.clone(),
-            self.slot_type.clone(),
-            Accepts::only(self.shader_encoding()?),
-        );
+        let accepted = self.encoding()?.shader_encoding(&slot_type)?;
+        let mut contract =
+            InputSlotContract::new(self.id.clone(), slot_type, Accepts::only(accepted));
         contract.used_when = self.used_when.clone();
         let mut slot = InputSlot::new(contract);
         slot.label = self.label.clone();
         slot.description = self.description.clone();
         Ok(slot)
-    }
-
-    fn declared_encoding(&self) -> DeclaredEncoding {
-        DeclaredEncoding {
-            space: self.space,
-            alpha: self.alpha,
-            unit: self.unit,
-        }
     }
 
     fn default_value(&self, value_type: ValueType) -> Result<Value> {
@@ -510,9 +530,9 @@ mod tests {
     fn an_image_has_straight_alpha_with_alpha_and_none_without() {
         let declared = read(
             r#"[
-                {"id": "picture", "type": {"value_type": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true},
-                 "space": "LinearSrgb", "alpha": "Straight"},
-                {"id": "opaque", "type": {"value_type": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}, "space": "LinearSrgb"}
+                {"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}],
+                 "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}},
+                {"id": "opaque", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb"}}}
             ]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
@@ -621,7 +641,7 @@ mod tests {
     #[test]
     fn an_image_with_a_default_is_refused() {
         let declared = read(
-            r#"[{"id": "picture", "type": {"value_type": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}, "space": "Srgb", "default": 1}]"#,
+            r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "Srgb"}}, "default": 1}]"#,
         );
         assert!(declared_input_slots(&declared).is_err());
     }
@@ -630,7 +650,7 @@ mod tests {
     #[test]
     fn a_shape_is_read_as_a_32_bit_distance() {
         let declared = read(
-            r#"[{"id": "shape", "type": {"value_type": "SignedDistance", "parameters": [{"id": "position", "type": "Position2D"}]}}]"#,
+            r#"[{"id": "shape", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": "SignedDistance"}}]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
         assert_eq!(
@@ -668,7 +688,7 @@ mod tests {
             r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}}]"#,
             r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "space": "Srgb"}]"#,
             r#"[{"id": "turn", "type": {"value_type": "Angle"}}]"#,
-            r#"[{"id": "picture", "type": {"value_type": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}}]"#,
+            r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": "Color"}}]"#,
         ] {
             assert!(
                 declared_input_slots(&read(undeclared)).is_err(),
@@ -680,15 +700,36 @@ mod tests {
     #[test]
     fn a_part_its_kind_has_not_is_refused() {
         for misplaced in [
-            r#"[{"id": "gain", "type": {"value_type": "Number"}, "unit": "Degrees"}]"#,
-            r#"[{"id": "tint", "type": {"value_type": "Color"}, "space": "Srgb", "alpha": "Straight"}]"#,
+            r#"[{"id": "gain", "type": "Number", "unit": "Degrees"}]"#,
             r#"[{"id": "turn", "type": {"value_type": "Angle"}, "unit": "Turns", "space": "Srgb"}]"#,
+            r#"[{"id": "picture", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "Color"}, "space": "Srgb"}]"#,
         ] {
             assert!(
                 declared_input_slots(&read(misplaced)).is_err(),
                 "{misplaced}"
             );
         }
+    }
+
+    /// A colour declaring the alpha its code reads has one.
+    #[test]
+    fn a_colour_declaring_an_alpha_has_one() {
+        let declared =
+            read(r#"[{"id": "tint", "type": "Color", "space": "Srgb", "alpha": "Straight"}]"#);
+        let slots = declared_input_slots(&declared).unwrap();
+        let leaf = slots[0].contract.leaf().unwrap();
+        assert!(leaf.slot_type.wrappers().with_alpha);
+    }
+
+    #[test]
+    fn a_role_is_read_by_its_name_and_only_an_input_part() {
+        let declared = read(r#"[{"id": "x", "type": "Number", "role": "modifier.input"}]"#);
+        let slots = declared_input_slots(&declared).unwrap();
+        assert!(slots[0].contract.plays_an_input_part());
+        let output_part = read(r#"[{"id": "x", "type": "Number", "role": "modifier.output"}]"#);
+        assert!(declared_input_slots(&output_part).is_err());
+        let unknown = r#"[{"id": "x", "type": "Number", "role": "modifier"}]"#;
+        assert!(serde_json::from_str::<Vec<DeclaredInput>>(unknown).is_err());
     }
 
     #[test]

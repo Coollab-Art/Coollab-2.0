@@ -1,15 +1,19 @@
 //! A ValueFunction and every one it calls, composed into the parts of one shader, its single
 //! values read from a uniform block.
 
-use crate::ir::{HirValueFunction, IrGraph, IrNode, ValueFunctionType, output_spec};
+use crate::ir::{
+    HirValueFunction, IrGraph, IrNode, ValueFunctionType, output_spec, parameter_wgsl_type,
+};
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
-use crate::wgsl_composer::{ComposedShader, NoModules, PartFunction, WgslComposer, WrittenNames};
+use crate::wgsl_composer::{
+    ComposedShader, NoModules, PartFunction, PartNames, WgslComposer, WrittenNames,
+};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::encoding_conversion_wgsl;
-use slots::{AlphaEncoding, Encoding, Form, ValueType, ValueTypeStep};
+use slots::{AlphaEncoding, Application, Encoding, Form, ValueType, ValueTypeStep};
 use std::collections::HashMap;
-use utils::{OptionExt, Result, unsupported_error};
+use utils::{OptionExt, Result, internal_error, unsupported_error};
 
 /// The struct of the uniform block a composed shader reads its single values from.
 pub(crate) const UNIFORM_STRUCT: &str = "Inputs";
@@ -166,7 +170,16 @@ impl<'a> Calls<'a> {
         let called = match wired_into(self.graph, pin)? {
             Wired::Code(function) => {
                 let bound_functions = (function.inputs.iter())
-                    .map(|input| Ok((input.pin.name.clone(), self.call(&input.pin, &input.reads)?)))
+                    .map(|input| {
+                        // A function lifted or called by the domain rule is called as it computes.
+                        let read = match input.application {
+                            Application::Direct => input.reads.clone(),
+                            Application::Lifted | Application::Domain | Application::AsFunction => {
+                                input.reads_wired()?
+                            }
+                        };
+                        Ok((input.pin.name.clone(), self.call(&input.pin, &read)?))
+                    })
                     .collect::<Result<_>>()?;
                 Called::Code {
                     function,
@@ -223,9 +236,7 @@ fn add_part(
             let bound = (bound_functions.iter())
                 .map(|(id, index)| Ok((id.as_str(), part_of(parts, *index)?)))
                 .collect::<Result<Vec<_>>>()?;
-            // Verified here, off the UI thread, by the composition that parses it anyway.
-            let part = composer.add_part(function.wgsl(), &bound, function.modules())?;
-            let main = function.verify_signature(composer, &part)?;
+            let main = add_instance(composer, function, &bound)?;
             let computed = function.computed_type();
             // A constant one called as a function ignores its arguments.
             let called = if computed.form != Form::Value || read.form == Form::Value {
@@ -265,6 +276,162 @@ fn add_part(
                 .function("constant")
         }
     }
+}
+
+/// The part computing `function` where it is placed, each of its inputs bound to the function
+/// `bound` names: its own code alone, or - where a function is lifted into an input or called by
+/// the domain rule, or it is passed as a function of its role inputs - wrapped by an entry taking
+/// the parameters it computes over. The entry keeps them in private variables of this instance,
+/// which each input reads at the point its own node is evaluated at wherever its code calls it -
+/// inside a helper, a loop - without rewriting that code.
+fn add_instance(
+    composer: &mut WgslComposer,
+    function: &HirValueFunction,
+    bound: &[(&str, PartFunction)],
+) -> Result<PartFunction> {
+    let is_applied = (function.inputs.iter()).any(|input| input.application != Application::Direct);
+    if !is_applied && function.arguments.is_empty() {
+        // Verified here, off the UI thread, by the composition that parses it anyway.
+        let part = composer.add_part(function.wgsl(), bound, function.modules())?;
+        return function.verify_signature(composer, &part);
+    }
+    let bound_to = |name: &str| {
+        (bound.iter())
+            .find(|(id, _)| *id == name)
+            .map(|(_, part)| *part)
+            .with_internal_context(|| format!("nothing is bound to `{name}`"))
+    };
+    let computed = function.computed_type();
+    let parameters = computed.parameter_value_types();
+    let point = add_point_part(composer, &parameters)?;
+    let getters = (0..parameters.len())
+        .map(|index| point.function(&format!("point_{index}")))
+        .collect::<Result<Vec<_>>>()?;
+    // The getter of the `index`-th parameter, read by `input` as `read`.
+    let getter = |index: usize, read: &ValueFunctionType, input: &str| {
+        let value_type = *parameters
+            .get(index)
+            .with_internal_context(|| format!("no parameter for `{input}` to read"))?;
+        if wgsl_type_of(&read.encoding)? != parameter_wgsl_type(value_type)? {
+            return Err(unsupported_error!(
+                "reading a parameter, a {}, as `{input}`, a {}",
+                value_type.label(),
+                read.encoding.value_type().label()
+            ));
+        }
+        Ok(getters[index])
+    };
+
+    let mut author_bound = Vec::with_capacity(bound.len() + function.arguments.len());
+    for input in &function.inputs {
+        let name = input.pin.name.as_str();
+        let read_by_author = match input.application {
+            Application::Direct => bound_to(name)?,
+            Application::Lifted => {
+                let read = input.reads_wired()?;
+                let indices = parameter_indices(&parameters, &read.parameter_value_types())?;
+                let names = (0..indices.len())
+                    .map(|index| format!("point_{index}"))
+                    .collect::<Vec<_>>();
+                let lifted = ValueFunctionType {
+                    encoding: read.encoding,
+                    form: Form::Value,
+                }
+                .wgsl_function_returning(
+                    "lifted",
+                    &format!(
+                        "wired({})",
+                        (names.iter().map(|name| format!("{name}()")))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                )?;
+                let mut lifted_bound = vec![("wired", bound_to(name)?)];
+                for (name, index) in names.iter().zip(indices) {
+                    lifted_bound.push((name.as_str(), getters[index]));
+                }
+                composer
+                    .add_part(&lifted, &lifted_bound, &NoModules)?
+                    .function("lifted")?
+            }
+            // It reads the point its node is evaluated at, what is wired then called at what its
+            // code computes from it.
+            Application::Domain => getter(0, &input.reads, name)?,
+            Application::AsFunction => {
+                return Err(internal_error!(
+                    "a ValueFunction passed as a function is wired into `{name}`"
+                ));
+            }
+        };
+        author_bound.push((name, read_by_author));
+    }
+    for (index, argument) in function.arguments.iter().enumerate() {
+        author_bound.push((
+            argument.id.as_str(),
+            getter(index, &argument.reads, &argument.id)?,
+        ));
+    }
+    let part = composer.add_part(function.wgsl(), &author_bound, function.modules())?;
+    let main = function.verify_signature(composer, &part)?;
+
+    let own_parameters = function.declared_type().parameter_value_types();
+    let own_arguments = (parameter_indices(&parameters, &own_parameters)?.iter())
+        .map(|index| format!("argument_{index}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut entry_bound = vec![("set_point", point.function("set_point")?), ("main", main)];
+    let mut result = format!("main({own_arguments})");
+    if let Some(input) = function.domain_input() {
+        entry_bound.push(("wired", bound_to(&input.pin.name)?));
+        result = format!("wired({result})");
+    }
+    let entry = computed.wgsl_function(
+        "at",
+        &format!("set_point({}); return {result};", computed.arguments()?),
+    )?;
+    composer
+        .add_part(&entry, &entry_bound, &NoModules)?
+        .function("at")
+}
+
+/// A part keeping a point of `parameters`, a private variable each: `set_point` sets them all,
+/// `point_<index>` reads one.
+fn add_point_part(composer: &mut WgslComposer, parameters: &[ValueType]) -> Result<PartNames> {
+    let mut wgsl = String::new();
+    let mut arguments = Vec::with_capacity(parameters.len());
+    let mut assignments = String::new();
+    for (index, value_type) in parameters.iter().enumerate() {
+        let ty = parameter_wgsl_type(*value_type)?;
+        wgsl += &format!(
+            "var<private> point_value_{index}: {ty};
+fn point_{index}() -> {ty} {{ return point_value_{index}; }}
+"
+        );
+        arguments.push(format!("argument_{index}: {ty}"));
+        assignments += &format!("point_value_{index} = argument_{index}; ");
+    }
+    wgsl += &format!("fn set_point({}) {{ {assignments}}}", arguments.join(", "));
+    composer.add_part(&wgsl, &[], &NoModules)
+}
+
+/// The index in `parameters`, those a node computes over, of each of `read`, those of a function
+/// it reads: each ValueType's n-th one there, as lifting merges them (`slots::merged_parameters`).
+fn parameter_indices(parameters: &[ValueType], read: &[ValueType]) -> Result<Vec<usize>> {
+    let mut seen: HashMap<ValueType, usize> = HashMap::new();
+    (read.iter())
+        .map(|value_type| {
+            let occurrence = seen.entry(*value_type).or_insert(0);
+            let index = (parameters.iter().enumerate())
+                .filter(|(_, parameter)| *parameter == value_type)
+                .nth(*occurrence)
+                .map(|(index, _)| index)
+                .with_internal_context(|| {
+                    format!("the node computes over no {} for it", value_type.label())
+                })?;
+            *occurrence += 1;
+            Ok(index)
+        })
+        .collect()
 }
 
 /// The encoding a shape drawn is computed in: white inside, transparent outside.
@@ -375,7 +542,7 @@ mod tests {
     ) -> OutputPin<TypedAtConstruction> {
         let wired = wired.into_output_pin();
         let mut sum = HirValueFunction::new(
-            "fn main(p: vec2f) -> f32 { return a() + b(); }",
+            "fn main(position: vec2f) -> f32 { return a() + b(); }",
             "main",
             of_a_position(),
             vec![

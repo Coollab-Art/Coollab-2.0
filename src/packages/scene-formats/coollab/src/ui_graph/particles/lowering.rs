@@ -309,7 +309,8 @@ fn pack_parameters(
 ) -> Result<(PackParameters, Vec<Error>)> {
     let pins = pack.pins;
     let node = host.ui_node(pack.ui_node)?;
-    let (wired, placement) = host.wired_placement(graph, pack.ui_node, pins, None)?;
+    let (wired, placement) =
+        host.wired_placement(graph, pack.ui_node, pins, None, &BTreeMap::new())?;
     if let Some(input) = placement.rows_read.keys().next() {
         return Err(unsupported_error!(
             "a pack reading the rows of what is wired into '{input}' one at a time"

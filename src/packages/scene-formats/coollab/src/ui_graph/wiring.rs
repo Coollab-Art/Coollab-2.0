@@ -1,5 +1,6 @@
 use super::place::SceneLowering;
 use super::{UiNode, UiNodeIndex, interface_of};
+use crate::as_function_output;
 use crate::ui_node_kind::image_working_encoding;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
@@ -16,9 +17,9 @@ use runtime::{NodeId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
-    Accepts, Bundle, Conversion, ConvertedInto, InputSlotContract, Interface, LeafType, Member,
-    OutputSlotContract, Plug, PlugEnd, PlugTo, ResolvedConversion, SlotId, SlotPath, SlotType,
-    plug, refusal_error,
+    Accepts, Application, Bundle, Conversion, ConvertedInto, Form, InputSlotContract, Interface,
+    LeafType, Member, OutputSlotContract, PassedAsFunction, Plug, PlugEnd, PlugTo,
+    ResolvedConversion, SlotId, SlotPath, SlotType, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -33,11 +34,21 @@ pub(super) fn connect_and_plug(
     wiring: &NodeWires,
 ) -> Result<Vec<Error>> {
     let warnings = connect_inputs(graph, node, wiring)?;
+    plug_unwired(graph, node, wiring)?;
+    Ok(warnings)
+}
+
+/// Plugs the inputs of `node` left unwired, but the roles it reads: an image transparent, a value
+/// read from the value store.
+pub(super) fn plug_unwired(
+    graph: &mut HirGraph,
+    node: &mut dyn InputPinGroup,
+    wiring: &NodeWires,
+) -> Result<()> {
     plug_unwired_image_inputs_with(graph, node, |graph, _| unwired_image(graph))?;
     plug_unwired_value_inputs_with_stored_reads(graph, node, |pin| {
         Ok(wiring.unwired_input_key(SlotPath::of_slot(SlotId::new(pin)?)))
-    })?;
-    Ok(warnings)
+    })
 }
 
 /// What an image input nothing is wired into reads: transparent at the
@@ -54,6 +65,9 @@ pub(super) struct Wire {
     pub(super) producer: OutputPin<TypedAtConstruction>,
     from_contract: Option<OutputSlotContract>,
     conversion: Option<Conversion>,
+    /// The Brick it comes from as the function of its role inputs, and what computes that
+    /// function: what a reader of such a function takes in place of the producer.
+    passed_as_function: Option<(PassedAsFunction, OutputPin<TypedAtConstruction>)>,
 }
 
 impl SceneLowering<'_> {
@@ -70,7 +84,19 @@ impl SceneLowering<'_> {
                 .internal_context("it is fed by a node that has not been built yet")?;
             let producer = output_at(graph, outputs, &connection.from_output)
                 .with_context(|| format!("reading the wire into '{}'", connection.to_input))?;
-            let from_interface = interface_of(&self.ui_node(connection.from)?.kind, self.scenes)?;
+            let from_node = self.ui_node(connection.from)?;
+            let from_interface = interface_of(&from_node.kind, self.scenes)?;
+            let passed_as_function = (connection.from_output.member.is_root())
+                .then(|| {
+                    let name = as_function_output(connection.from_output.slot.as_str());
+                    let (_, function) = outputs.iter().find(|(output, _)| **output == name)?;
+                    let passed = from_interface
+                        .passed_as_function(&from_node.instance_label, |input| {
+                            self.wired_type(connection.from, input)
+                        })?;
+                    Some((passed, function.clone()))
+                })
+                .flatten();
             wired.insert(
                 connection.to_input.clone(),
                 Wire {
@@ -79,10 +105,24 @@ impl SceneLowering<'_> {
                         .output_contract_at(&connection.from_output)
                         .cloned(),
                     conversion: connection.conversion,
+                    passed_as_function,
                 },
             );
         }
         Ok(wired)
+    }
+
+    /// The type of what is wired whole into the input `input` of the UiNode at `index`, already
+    /// placed: what its placement reads.
+    fn wired_type(&self, index: UiNodeIndex, input: &SlotId) -> Option<SlotType> {
+        let connection = (self.ui_graph.connections.iter()).find(|connection| {
+            connection.to == index
+                && connection.to_input.slot == *input
+                && connection.to_input.member.is_root()
+        })?;
+        let (_, producer) = (self.built(connection.from)?.iter())
+            .find(|(output, _)| *output == connection.from_output.slot.as_str())?;
+        produced_slot_type(producer)
     }
 }
 
@@ -90,7 +130,7 @@ impl SceneLowering<'_> {
 /// wire, through its conversion, or composed from its members' wires and
 /// its rest. Errs on a wire into an input or member its scene no longer
 /// declares, or one `slots::plug` refuses; also the warnings of its wires.
-fn connect_inputs(
+pub(super) fn connect_inputs(
     graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
     wiring: &NodeWires,
@@ -236,11 +276,16 @@ pub(super) fn converted_producer(
         return unchanged;
     };
     // A column read row by row; or one plugged as it is, which is all
-    // `plug` allows of a column.
-    if ConvertedInto::of(to_leaf.form()).is_none() {
+    // `plug` allows of a column. A Brick passed as a function plugs as `plug` passes it.
+    let is_passed_as_function =
+        wire.passed_as_function.is_some() && matches!(to_leaf.form(), Form::Function { .. });
+    if ConvertedInto::of(to_leaf.form()).is_none() && !is_passed_as_function {
         return unchanged;
     }
-    let from = PlugEnd::of_output(&from_type, wire.from_contract.as_ref());
+    let from = PlugEnd {
+        passed_as_function: (wire.passed_as_function.as_ref()).map(|(passed, _)| passed),
+        ..PlugEnd::of_output(&from_type, wire.from_contract.as_ref())
+    };
     let to = PlugTo::of_input(target.slot_type, target.contract);
     let offer = match plug(from, to) {
         Plug::Allowed(offer) => offer,
@@ -253,6 +298,14 @@ pub(super) fn converted_producer(
             ));
         }
     };
+    if offer.application() == Application::AsFunction {
+        let (_, function) = (wire.passed_as_function.as_ref())
+            .internal_context("a Brick passed as a function computes none")?;
+        return Ok((function.clone(), None));
+    }
+    if ConvertedInto::of(to_leaf.form()).is_none() {
+        return Ok((wire.producer.clone(), None));
+    }
     let applied = offer.applied(wire.conversion.as_ref());
     let warning = applied.fell_back().then(|| {
         user_error!("the conversion chosen on the wire into '{path}' no longer fits its types, and is back to its default")

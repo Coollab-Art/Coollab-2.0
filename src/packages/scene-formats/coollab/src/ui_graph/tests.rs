@@ -2242,9 +2242,8 @@ mod bricks {
     const DISK: &str = r#"
 ```json5
 {
-    inputs: [{id: "radius", type: {value_type: "Number"}, default: 0.5}],
-    parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
+    inputs: [{id: "radius", type: "Number", default: 0.5}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "generator.output"}],
 }
 ```
 
@@ -2259,17 +2258,16 @@ fn main(p: vec2f) -> f32 {
 ```json5
 {
     inputs: [
-        {id: "shape", type: {value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}},
-        {id: "thickness", type: {value_type: "Number"}, default: 0.05},
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+        {id: "thickness", type: "Number", default: 0.05},
     ],
-    parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
+    outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],
 }
 ```
 
 ```wgsl
-fn main(p: vec2f) -> f32 {
-    return abs(shape(p)) - thickness();
+fn main() -> f32 {
+    return abs(shape()) - thickness();
 }
 ```
 "#;
@@ -2333,9 +2331,9 @@ fn main(p: vec2f) -> f32 {
         assert_eq!(read, expected);
     }
 
-    /// An unwired shape input places its type's default, the project's copy of the Disk, which
-    /// no UiNode shows: its radius is no value the user edits, only the Outline's thickness is.
-    /// A project holding no copy of it is told so.
+    /// An unwired role input of a shape places its type's default, the project's copy of the Disk,
+    /// lifted into it, which no UiNode shows: its radius is no value the user edits, only the
+    /// Outline's thickness is. A project holding no copy of it is told so.
     #[test]
     fn an_unwired_shape_input_places_the_projects_copy_of_its_default() {
         let outline = ui_node(OUTLINE_ID, "outline");
@@ -2418,7 +2416,7 @@ fn main(p: vec2f) -> f32 {
     const HALF: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: {value_type: "Number"}}],
+    outputs: [{id: "main", type: "Number"}],
 }
 ```
 
@@ -2433,7 +2431,7 @@ fn main() -> f32 {
     const WHITE: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: {value_type: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}],
 }
 ```
 
@@ -2448,9 +2446,8 @@ fn main() -> vec4f {
     const CURVE: &str = r#"
 ```json5
 {
-    inputs: [{id: "curve", type: {value_type: "Number", parameters: [{id: "position", type: "Position2D"}]}}],
-    parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
+    inputs: [{id: "curve", type: {parameters: [{id: "position", type: "Position2D"}], returns: "Number"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
 }
 ```
 
@@ -2576,5 +2573,189 @@ fn main(p: vec2f) -> f32 {
             shown: UiNodeIndex(1),
         };
         compile_against(&previewed, &scenes).unwrap();
+    }
+
+    const NOISE_ID: SceneId = SceneId::from_raw(36);
+    const ROTATE_ID: SceneId = SceneId::from_raw(37);
+    const SINE_ID: SceneId = SceneId::from_raw(38);
+    const PLOT_ID: SceneId = SceneId::from_raw(39);
+
+    /// A number varying with the position.
+    const NOISE: &str = r#"
+```json5
+{
+    outputs: [{id: "main", type: {parameters: [{id: "position", type: "Position2D"}], returns: "Number"}}],
+}
+```
+
+```wgsl
+fn main(position: vec2f) -> f32 {
+    return 0.3 + 0.1 * sin(position.x * 10.0);
+}
+```
+"#;
+
+    /// A point turned about the origin.
+    const ROTATE: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "angle", type: "Number", default: 0.5},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> vec2f {
+    let c = cos(angle());
+    let s = sin(angle());
+    let p = point();
+    return vec2f(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+```
+"#;
+
+    /// A wave of its role input.
+    const SINE: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "x", type: "Number", default: 0.0, role: "modifier.input"},
+        {id: "amplitude", type: "Number", default: 0.2},
+    ],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return amplitude() * sin(x() * 10.0);
+}
+```
+"#;
+
+    /// A curve drawn: reads a function of a number.
+    const PLOT: &str = r#"
+```json5
+{
+    inputs: [{id: "curve", type: {parameters: [{id: "t", type: "Number"}], returns: "Number"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return p.y - curve(p.x);
+}
+```
+"#;
+
+    /// [`more_brick_scenes`], with the Bricks lifting and passing functions.
+    fn lifting_scenes() -> Scenes {
+        let mut scenes = more_brick_scenes();
+        for (id, name, text) in [
+            (NOISE_ID, "Noise", NOISE),
+            (ROTATE_ID, "Rotate", ROTATE),
+            (SINE_ID, "Sine", SINE),
+            (PLOT_ID, "Plot", PLOT),
+        ] {
+            scenes.insert_keeping_compiles(brick_scene(id, name, text));
+        }
+        scenes
+    }
+
+    /// `nodes` wired by `connections`, the last shown.
+    fn shown_last(nodes: Vec<UiNode>, connections: Vec<UiConnection>) -> Previewed {
+        let shown = UiNodeIndex(nodes.len() - 1);
+        Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes,
+                connections,
+            },
+            shown,
+        }
+    }
+
+    /// The disk computes over the noise's position, which is its own.
+    #[test]
+    fn a_noise_into_a_disks_radius_is_lifted() {
+        let previewed = shown_last(
+            vec![ui_node(NOISE_ID, "noise"), ui_node(DISK_ID, "disk")],
+            vec![connection(0, "main", 1, "radius")],
+        );
+        compile_against(&previewed, &lifting_scenes()).unwrap();
+    }
+
+    /// Each Rotate is the disk read at the point it turns.
+    #[test]
+    fn a_disk_rotated_twice_is_a_shape() {
+        let previewed = shown_last(
+            vec![
+                ui_node(DISK_ID, "disk"),
+                ui_node(ROTATE_ID, "first"),
+                ui_node(ROTATE_ID, "second"),
+            ],
+            vec![
+                connection(0, "main", 1, "point"),
+                connection(1, "main", 2, "point"),
+            ],
+        );
+        compile_against(&previewed, &lifting_scenes()).unwrap();
+    }
+
+    /// A Rotate whose point nothing is wired into turns its default, an image.
+    #[test]
+    fn an_unwired_point_places_its_default_read_by_the_domain_rule() {
+        let defaults = BTreeMap::from([(SlotId::new("point").unwrap(), DISK_ID)]);
+        let mut scenes = lifting_scenes();
+        scenes.insert_keeping_compiles(
+            brick_scene(ROTATE_ID, "Rotate", ROTATE).resolving_defaults_to(defaults),
+        );
+        let previewed = shown_last(vec![ui_node(ROTATE_ID, "rotate")], vec![]);
+        compile_against(&previewed, &scenes).unwrap();
+    }
+
+    /// A Sine whose `x` nothing is wired into is the function of it, which the plot reads; a
+    /// number wired into its `x` makes it a number, which the plot refuses, naming the fix.
+    #[test]
+    fn a_brick_of_an_unwired_role_input_is_passed_as_its_function() {
+        let passed = shown_last(
+            vec![ui_node(SINE_ID, "sine"), ui_node(PLOT_ID, "plot")],
+            vec![connection(0, "main", 1, "curve")],
+        );
+        compile_against(&passed, &lifting_scenes()).unwrap();
+        let valued = shown_last(
+            vec![
+                ui_node(HALF_ID, "half"),
+                ui_node(SINE_ID, "sine"),
+                ui_node(PLOT_ID, "plot"),
+            ],
+            vec![
+                connection(0, "main", 1, "x"),
+                connection(1, "main", 2, "curve"),
+            ],
+        );
+        let error = compile_against(&valued, &lifting_scenes()).unwrap_err();
+        assert!(error.fixes().join(" ").contains("unplug `x`"), "{error:?}");
+    }
+
+    /// An unwired role input of a number keeps its value: read from the value store.
+    #[test]
+    fn an_unwired_role_input_of_a_number_is_a_value() {
+        let sine = ui_node(SINE_ID, "sine");
+        let previewed = shown_last(
+            vec![sine.clone(), ui_node(DISK_ID, "disk")],
+            vec![connection(0, "main", 1, "radius")],
+        );
+        let executable = compile_against(&previewed, &lifting_scenes()).unwrap();
+        let mut read = unwired_inputs_read(&executable);
+        read.sort();
+        assert_eq!(
+            read,
+            [(sine.id, "amplitude".to_owned()), (sine.id, "x".to_owned())]
+        );
     }
 }

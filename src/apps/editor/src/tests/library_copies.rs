@@ -459,8 +459,7 @@ const RING_BRICK: &str = r#"
 ```json5
 {
     inputs: [],
-    parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
 }
 ```
 

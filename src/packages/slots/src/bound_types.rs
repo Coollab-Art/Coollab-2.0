@@ -15,9 +15,9 @@ use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error, user_error};
 
 /// The types a placement binds its scene's generic inputs to
-/// (`InputSlotContract::generic`): each the type of what is wired into it.
-/// Empty for a scene with none. A compiled scene is compiled once per
-/// set of bound types.
+/// (`InputSlotContract::generic`), and the inputs whose code applies a function wired into them
+/// by type (`Application`): each the type of what is wired into it. Empty for a scene with
+/// neither. A compiled scene is compiled once per set of bound types, an inlined one built for it.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct BoundTypes {
     types: BTreeMap<SlotId, SlotType>,
@@ -31,6 +31,11 @@ impl BoundTypes {
         Self {
             types: BTreeMap::from([(input, bound)]),
         }
+    }
+
+    /// It, `input` bound to `bound` too.
+    pub(crate) fn insert(&mut self, input: SlotId, bound: SlotType) {
+        self.types.insert(input, bound);
     }
 
     pub fn is_empty(&self) -> bool {

@@ -32,8 +32,9 @@ use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use slots::Interface;
+use slots::{BoundTypes, Interface};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result};
 
@@ -80,7 +81,7 @@ pub struct Loaded {
     pub interface: Interface,
     /// What loaded differently from what the source asked for, for the app to show.
     pub warnings: Vec<Error>,
-    pub linkage: Linkage,
+    pub linkage: Linkage<(), InlinedGraph>,
 }
 
 impl Loaded {
@@ -95,10 +96,11 @@ impl Loaded {
 }
 
 /// How a scene is linked into the graphs placing it: called, compiled on its own from
-/// [`SceneFormat::build_graph`]; or inlined, its graph built when it is loaded and copied into
-/// each graph placing it - a scene of ValueFunctions, which never cross a compilation unit.
-/// Decided by its format, for now. A format says which, a [`Scene`] holds the compiles or the
-/// graph, and placing one gives the call or the copy. See `308-Called and Inlined Scenes.md`.
+/// [`SceneFormat::build_graph`]; or inlined, its graph built for each placement, from what is
+/// read when it is loaded, into the graph placing it - a scene of ValueFunctions, which never
+/// cross a compilation unit. Decided by its format, for now. A format says which, a [`Scene`]
+/// holds the compiles or the builder, and placing one gives the call or the graph. See
+/// `308-Called and Inlined Scenes.md`.
 // TODO(Functions) decided by the scene's content: inlined where it is a graph of ValueFunctions
 // (step 11 of the functions plan).
 #[derive(Debug, Clone)]
@@ -107,6 +109,30 @@ pub enum Linkage<Call = (), Graph = HirGraph> {
     /// Its graph, a HirNode of its own, which expanding the graph placing it flattens into it:
     /// the ValueFunctions at its outputs splice into their consumers.
     Inlined(Graph),
+}
+
+/// What builds an inlined scene's graph for one placement, typed as what is wired into its
+/// inputs (`slots::Placement::bound_types`): a function lifted into a ValueFunction's input
+/// changes what it computes. Cheap: its source is read when the scene is loaded.
+#[derive(Clone)]
+pub struct InlinedGraph(Arc<BuildGraph>);
+
+type BuildGraph = dyn Fn(&BoundTypes) -> Result<HirGraph> + Send + Sync;
+
+impl InlinedGraph {
+    pub fn new(build: impl Fn(&BoundTypes) -> Result<HirGraph> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(build))
+    }
+
+    pub fn build(&self, bound: &BoundTypes) -> Result<HirGraph> {
+        (self.0)(bound)
+    }
+}
+
+impl std::fmt::Debug for InlinedGraph {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("InlinedGraph")
+    }
 }
 
 /// A format whose entries are files: what a library reads and watches, and a

@@ -456,8 +456,8 @@ fn init() -> InitOut { return InitOut(tint()); }
     #[test]
     fn a_shape_input_is_refused() {
         let shape = serde_json::json!({"id": "shape", "type": {
-            "value_type": "SignedDistance",
-            "parameters": [{"id": "position", "type": "Position2D"}]
+            "parameters": [{"id": "position", "type": "Position2D"}],
+            "returns": "SignedDistance"
         }});
         assert!(inputs_in(&[shape], Dimension::Two).is_err());
     }

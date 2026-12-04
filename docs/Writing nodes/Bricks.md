@@ -1,6 +1,6 @@
 # Bricks
 
-A Brick is a node written as a small file of WGSL code: a shape, a pattern, an effect on an image, a colour. Its file has the extension `.clbbrick`. Placed on the canvas, it is a node like any other: its inputs are pins (or sliders while nothing is wired into them), its output a pin. Under the hood, a Brick is not run on its own: its code is pasted into the shader of whatever reads it, so a chain of Bricks compiles into a single shader, and moving a slider never recompiles anything.
+A Brick is a node written as a small file of WGSL code: a shape, a pattern, an effect on an image, a colour, a curve. Its file has the extension `.clbbrick`. Placed on the canvas, it is a node like any other: its inputs are pins (or sliders while nothing is wired into them), its output a pin. Under the hood, a Brick is not run on its own: its code is pasted into the shader of whatever reads it, so a chain of Bricks compiles into a single shader, and moving a slider never recompiles anything.
 
 This page is the complete reference: it is meant to be enough, on its own, for a person or an LLM to write a Brick.
 
@@ -9,7 +9,7 @@ This page is the complete reference: it is meant to be enough, on its own, for a
 A Brick file is a Markdown-like file holding up to three fenced code blocks, in any order:
 
 - a ` ```md ` block (optional): its description, shown to the user. Write what it does, then one bullet per input.
-- a ` ```json5 ` block (required): what it declares - its inputs, its main parameter, its outputs, its id, name, categories and keywords.
+- a ` ```json5 ` block (required): what it declares - its inputs, its output, its id, name, categories and keywords.
 - a ` ```wgsl ` block (required): its code.
 
 Disk, the whole file:
@@ -25,11 +25,10 @@ A disk: a shape, drawn white on transparent wherever an image is read.
 ```json5
 {
     inputs: [
-        {id: "center", type: {value_type: "Position2D"}, default: [0, 0]},
-        {id: "radius", type: {value_type: "Length"}, default: 0.5},
+        {id: "center", type: "Position2D", default: [0, 0]},
+        {id: "radius", type: "Length", default: 0.5},
     ],
-    parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "generator.output"}],
     categories: ["Shapes"],
     keywords: ["circle", "dot"],
 }
@@ -49,12 +48,20 @@ The json5 block refuses keys it does not know, so a misspelt key is an error rat
 | Key          | Required | What it is                                                                                         |
 | ------------ | -------- | -------------------------------------------------------------------------------------------------- |
 | `inputs`     | no       | The inputs, in the order the node shows them (see *Inputs*).                                       |
-| `parameter`  | no       | The main parameter: the point every output is computed at (see *The main parameter*).              |
 | `outputs`    | yes      | The outputs. Exactly one today (see *Outputs*).                                                    |
 | `id`         | no       | What references name it by in its package, `"Disk"` for `coollab::Disk`: by default its file's name without the extension. Declare it to keep every reference to it working once its file is renamed or moved. Two entries of one id in one library are both refused. |
 | `name`       | no       | What the menus show it as: by default its file's name without the extension.                     |
 | `categories` | no       | Where the library files it, `["Shapes"]`.                                                          |
 | `keywords`   | no       | Words a user would search it by instead of its name: "circle" for Disk. None when there is no natural synonym. |
+
+## Types
+
+A type is written one of two ways:
+
+- **a single value**: its ValueType, `"Length"`, `"Color"`, `"Position2D"`.
+- **a function**: its parameters and what it returns, `{parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}`. An image is a function of a position returning a colour, a shape one returning a signed distance.
+
+A colour, an angle or a 2D rotation also says how its code holds it - its encoding, declared with `space`, `alpha` and `unit` (see *Inputs*). For a single value they sit beside its `type`; for a function, on what it returns: `returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`. A colour declaring an `alpha` has one; a colour declaring none is opaque.
 
 ## Inputs
 
@@ -63,15 +70,16 @@ Each input is an object:
 | Key           | What it is                                                                                                                                             |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`          | Its name in the code, in snake_case: `radius`. Required.                                                                                               |
-| `type`        | Its type: `{value_type: "Length"}`, or a function, `{value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}`. Required.                |
+| `type`        | Its type (see *Types*): `"Length"`, or a function, `{parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}`. Required.       |
+| `role`        | The archetype part it plays, `"modifier.input"`: what it is to the node, which decides what can be wired into it (see *Roles*).                       |
 | `label`       | What the node shows; derived from the id when absent (`radius` shows "Radius").                                                                      |
 | `description` | A tooltip.                                                                                                                                             |
-| `default`     | For a value: its value while nothing is wired and the user set none (`0.5`, `[0, 0]`, `{r: 1, g: 1, b: 1, a: 1}`). For a function input: the function it places while nothing is wired, named with its package, `"coollab::Disk"` (see *Default functions*). |
+| `default`     | For a value: its value while nothing is wired and the user set none (`0.5`, `[0, 0]`, `{r: 1, g: 1, b: 1, a: 1}`). For a function input or a role input: the function it places while nothing is wired, named with its package, `"coollab::Disk"` (see *Default functions*). |
 | `domain`      | The range of values it takes.                                                                                                                          |
 | `editing`     | How its slider edits it.                                                                                                                               |
 | `space`       | For a colour: the space the code reads it in, `"LinearSrgb"` or `"Srgb"`. Required for a colour.                                                      |
-| `alpha`       | For a colour with alpha (`with_alpha: true` in its type): `"Straight"` or `"Premultiplied"`. Required for one.                                         |
-| `unit`        | For an angle or a 2D rotation: `"Radians"`, `"Degrees"` or `"Turns"`.                                                                                  |
+| `alpha`       | For a colour with alpha: `"Straight"` or `"Premultiplied"`. Absent, the colour is opaque.                                                              |
+| `unit`        | For an angle or a 2D rotation: `"Radians"`, `"Degrees"` or `"Turns"`. Required for one.                                                               |
 
 Whatever the space, alpha or unit the code asks for, the value is converted to it before the code reads it: a Brick reading `alpha: "Straight"` gets a straight colour even when what is wired into it computes a premultiplied one.
 
@@ -79,41 +87,34 @@ Whatever the space, alpha or unit the code asks for, the value is converted to i
 
 The code reads an input by calling it by its id:
 
-- a value input is read with `x()`: `radius()`. It is a uniform, so changing it from its slider never recompiles.
+- a value input is read with `x()`: `radius()`. Changing it from its slider never recompiles.
 - a function input is read at a point with `x(p)`: `shape(p)`, `image(p)`. It can be read at any point, as many times as needed - blurring an image reads it at several points.
 
 There is no global to declare: the call is all it takes.
 
 ### Function inputs
 
-An input whose type has `parameters` is a function of them: `{value_type: "Color", parameters: [{id: "position", type: "Position2D"}], with_alpha: true}` is an image, a colour at each position. Whatever is wired into it is spliced into this Brick's code: another Brick's output, or a single value (a colour plugged into an image input reads as that colour everywhere).
-
-## The main parameter
-
-`parameter: {id: "p", type: "Position2D"}` says every output is a function of a point `p`: a shape, an image. Each output's WGSL function then takes it as its argument, `fn main(p: vec2f) -> f32`, and the output's type is `Position2D -> R`.
-
-A Brick with no `parameter` is a **constant Brick**: its output is a single value (a colour, a number), its function takes nothing, `fn main() -> vec4f`. It still plugs into a function input, as a value that is the same everywhere, and is shown filling the image when previewed. It does not plug into the input of a node that is no Brick (an ISF's colour, the scene's colour output) yet: no shader computes it there.
+An input whose type is a function (`{parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}`, an image) takes whatever computes it, spliced into this Brick's code: another Brick's output, or a single value (a colour plugged into an image input reads as that colour everywhere). Declare one when the code reads it at points of its own choosing - several copies of a shape, a blur. When it only ever reads it at the point it is computed at, declare a single value with a role instead (see *Roles*): the Brick is simpler, and works on single values too.
 
 ## Outputs
 
-Each output is declared, since WGSL cannot say what an `f32` stands for (a `SignedDistance`? a `Number`?) nor how a colour is encoded. It is declared as an input is, its `space`, `alpha` and `unit` the ones its code returns it in:
+Each output is declared, since WGSL cannot say what an `f32` stands for (a `SignedDistance`? a `Number`?) nor how a colour is encoded:
 
 | Key     | What it is                                                                                                                                       |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`    | The name of the WGSL function computing it. `main` by convention for a single output. Required.                                                 |
-| `type`  | Its type, without `parameters` - the main parameter gives them: `{value_type: "SignedDistance"}`, `{value_type: "Color", with_alpha: true}`. Required.      |
+| `type`  | Its type (see *Types*): a function, `{parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}`, or a single value, `"Color"`. Required. |
+| `role`  | The archetype part it plays, an output's: `"generator.output"`, `"modifier.output"`, `"blend.output"`.                                          |
 | `label` | What the node shows.                                                                                                                             |
-| `space` | For a colour: the space its code returns it in, `"LinearSrgb"` or `"Srgb"`. Required for one.                                                    |
-| `alpha` | For a colour with alpha (`with_alpha: true` in its type): `"Straight"` or `"Premultiplied"`. Required for one; a colour without alpha is opaque. |
-| `unit`  | For an angle: the unit its code returns it in.                                                                                                   |
+| `space`, `alpha`, `unit` | For a single value: the encoding its code returns it in, as an input declares it. A function's goes on what it `returns`.            |
 
-Its function's signature is checked against the declaration when the file is read: a function taking another parameter, or returning another type, is an error on its line. Every other function in the wgsl block is the file's own helper, never an output.
+Its function's signature is its type: one argument per parameter, **named after it**, returning the value - `fn main(p: vec2f) -> f32` for the Disk above, `fn main() -> vec4f` for a single colour. It is checked against the declaration when the file is read: an argument named otherwise, a missing one, or another return type is an error on its line. Every other function in the wgsl block is the file's own helper, never an output.
 
 The WGSL type of each ValueType (for inputs and outputs alike):
 
 | ValueType                                            | WGSL                                    |
 | ---------------------------------------------------- | --------------------------------------- |
-| `Number`, `Length`, `SignedDistance`, `Normalized`   | `f32`                                   |
+| `Number`, `Length`, `SignedDistance`, `Normalized`, `Angle` | `f32`                            |
 | `Integer`                                            | `i32`                                   |
 | `Bool`                                               | `u32`                                   |
 | `Position2D`, `Displacement2D`, `Size2D`, `Vector2`  | `vec2f`                                 |
@@ -121,15 +122,40 @@ The WGSL type of each ValueType (for inputs and outputs alike):
 | `Color` with alpha, `Vector4`                        | `vec4f`                                 |
 | `Color` without alpha (opaque)                       | `vec4f`, its alpha ignored              |
 
+## Roles
+
+A role says what an input or the output is to the node, by the archetype part it plays:
+
+| Role                                   | What it is                                                                    |
+| -------------------------------------- | ----------------------------------------------------------------------------- |
+| `generator.output`                     | What a generator makes out of nothing: Disk's shape, Checkerboard's image.    |
+| `modifier.input`, `modifier.output`    | What a modifier changes, and what it gives back: Outline's shape, Invert Color's colour, Rotate's point. |
+| `blend.over`, `blend.under`, `blend.output` | The two things a blend mixes, and the mix: Screen.                       |
+
+A role input is the heart of most Bricks, and is declared as **a single value**: Invert Color reads one `Color`, Outline one `SignedDistance`, Rotate one `Position2D`. Its code reads it with `x()`, never at a point - and yet anything computing it at each point can be wired into it, an image into Invert Color, a shape into Outline: the Brick then works on each of its values, and becomes a function itself (see *Wiring a function into a value input*). Written this way, one Brick works on a single colour, on an image, on a colour varying over time, alike.
+
+### Wiring a function into a value input
+
+A function wired into an input declaring a single value is applied by type, two ways:
+
+- **Lifted**, into any input, when what the function computes fits the input: a noise of the position into a Disk's `radius`. The Brick is then a function of the noise's parameters, each of its values computed at its own point, with the radius the noise gives there: a disk with a wobbly edge. Two inputs lifting functions of different parameters (a position and a time) are refused. Invert Color wired an image lifts it: it inverts each of its colours.
+- **By the domain rule**, into a role input only, when the input's values fit the function's one parameter: a Disk wired into a Rotate's `point`. The Disk is then read at the point the Rotate computes, so the Rotate becomes the turned disk, a function of the position. A Brick takes at most one function by the domain rule.
+
+When both fit, the function is lifted. Either way, the Brick's code is unchanged: `point()` and `shape()` still read one value. Two Rotates in a chain turn by the sum of their angles; each instance reads its own point.
+
+### A Brick passed as a function
+
+A Brick computing a single value, its role inputs nothing is wired into, is also the function of them: Sine, a `Number` of its `x`, is the curve `x -> sin(x)` to whatever reads a function of a `Number`. Its node then shows a second output, `main as a function`. Wiring a value into its `x` makes it a single value again, and wiring it as a function is then refused, with the fix "unplug `x`".
+
 ## Lengths and positions: the scene frame
 
-Every 2D length and position is, for now, in the scene frame: `y` goes from -1 at the bottom of the image to 1 at its top, and `x` as far as the image's aspect takes it, `(0, 0)` the middle. A length of 1 is therefore half the image's height, and a disk is round whatever the aspect. The main parameter `p` of an image or a shape is in this frame too.
+Every 2D length and position is, for now, in the scene frame: `y` goes from -1 at the bottom of the image to 1 at its top, and `x` as far as the image's aspect takes it, `(0, 0)` the middle. A length of 1 is therefore half the image's height, and a disk is round whatever the aspect. The position an image or a shape is computed at is in this frame too.
 
 This frame is provisional: proper length units (pixels, a fraction of the image, world units) will replace it, and a Brick will then declare the unit it reads a length in.
 
 ## Signed distances: shapes
 
-A shape is a `Position2D -> SignedDistance`: at each point, the distance to its edge, **negative inside**, positive outside. That is why it is not a `Length`, which is never negative. Shapes combine with plain arithmetic: Outline is `abs(shape(p)) - thickness() / 2.0`.
+A shape is a `Position2D -> SignedDistance`: at each point, the distance to its edge, **negative inside**, positive outside. That is why it is not a `Length`, which is never negative. Shapes combine with plain arithmetic: Outline is `abs(shape()) - thickness() / 2.0`.
 
 ## The conversions a Brick's output gets
 
@@ -141,12 +167,14 @@ A Brick's output can be wired into more than what its type says, and is converte
 
 Everything stays a function until something requires an image: a chain of Bricks is one shader, rendered once.
 
+A Brick computing a single value (a colour, a number) still plugs into a function input, as a value that is the same everywhere, and is shown filling the image when previewed. It does not plug into the input of a node that is no Brick (an ISF's colour, the scene's colour output) yet: no shader computes it there.
+
 ## Default functions
 
-A function input nothing is wired into places a default function, so a Brick always shows something:
+A function input, or a role input, nothing is wired into places a default function, so a Brick always shows something:
 
 - the one it declares, named in full - its **package**, then its **id** - as an import names a module: `default: "coollab::Disk"` for the Disk Coollab ships, `default: "user::Star"` for a Brick of your own library (the package `user`). A default naming no package (`"Disk"`) is an error;
-- else its type's: a `Position2D -> SignedDistance` places `coollab::Disk`, a `Position2D -> Color` (an image) places `coollab::Checkerboard`.
+- else its type's: a `Position2D -> SignedDistance` places `coollab::Disk`, a `Position2D -> Color` (an image) places `coollab::Checkerboard`. A role input's is chosen by its ValueType: a `SignedDistance` places `coollab::Disk`, a `Color` and a `Position2D` `coollab::Checkerboard` - so a lone Rotate shows a turned checkerboard. A role input of another ValueType (Sine's `Number`) places none: it keeps its value, its `default` then being a value (`default: 0`).
 
 An entry's id is the one it declares (`id` in its json5 block, or in a `.clbmeta` sidecar beside the file), else its file's name without the extension: moving the file into another folder never changes it.
 
@@ -175,11 +203,11 @@ Prefer a Brick that is self-contained: write a module only for code several Bric
 
 ## Errors
 
-A file that does not read says why, naming the block, and for the code the line: an output declaring no function of its id, a function whose parameter or return type disagrees with the declaration, a colour declaring no `space` or `alpha`, a default function naming no package, an unknown key, an import that does not resolve (see [Modules](Modules.md#errors)). A WGSL error is naga's, on its line of the file. A Brick that does not load shows its error on the nodes placing it; fix the file and it reloads.
+A file that does not read says why, naming the block, and for the code the line: an output declaring no function of its id, a function whose arguments are not named after the parameters, or whose return type disagrees with the declaration, a colour declaring no `space`, an encoding beside a function's `type` instead of on what it `returns`, an output playing an input's part, a default function naming no package, an unknown key, an import that does not resolve (see [Modules](Modules.md#errors)). A WGSL error is naga's, on its line of the file. A Brick that does not load shows its error on the nodes placing it; fix the file and it reloads.
 
 ## Examples
 
-### Outline: a function input with a default
+### Outline: a role input
 
 ````
 ```md
@@ -192,62 +220,104 @@ The outline of a shape: a band centred on its edge.
 ```json5
 {
     inputs: [
-        {id: "shape", type: {value_type: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}, default: "coollab::Disk"},
-        {id: "thickness", type: {value_type: "Length"}, default: 0.05},
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+        {id: "thickness", type: "Length", default: 0.05},
     ],
-    parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
+    outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],
     categories: ["Shapes"],
     keywords: ["stroke", "border", "contour"],
 }
 ```
 
 ```wgsl
-fn main(p: vec2f) -> f32 {
-    return abs(shape(p)) - thickness() / 2.0;
+fn main() -> f32 {
+    return abs(shape()) - thickness() / 2.0;
 }
 ```
 ````
 
-### Invert Color: an image in, an image out
+### Screen: a blend of two colours, or two images
 
 ````
 ```json5
 {
     inputs: [
-        {id: "image", type: {value_type: "Color", parameters: [{id: "position", type: "Position2D"}], with_alpha: true}, space: "Srgb", alpha: "Straight"},
+        {id: "over", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.over"},
+        {id: "under", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.under"},
+        {id: "opacity", type: "Normalized", default: 1},
     ],
-    parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {value_type: "Color", with_alpha: true}, space: "Srgb", alpha: "Straight"}],
-    categories: ["Color Adjustment"],
-    keywords: ["negative"],
-}
-```
-
-```wgsl
-fn main(p: vec2f) -> vec4f {
-    let color = image(p);
-    return vec4f(1.0 - color.rgb, color.a);
-}
-```
-````
-
-### A constant Brick
-
-````
-```json5
-{
-    outputs: [{id: "main", type: {value_type: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.output"}],
+    categories: ["Blend"],
+    keywords: ["lighten"],
 }
 ```
 
 ```wgsl
 fn main() -> vec4f {
-    return vec4f(1.0, 0.5, 0.0, 1.0);
+    let below = under();
+    let above = over();
+    let screened = above + below - above * below;
+    return mix(below, screened, opacity());
+}
+```
+````
+
+### Rotate: a point turned, or a shape
+
+Wired a shape, Rotate reads it at the point it turns (the domain rule), so it turns the shape the other way round from the point: write the transform of the point, as a shader does.
+
+````
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "angle", type: "Angle", default: 0.5235987755982988, unit: "Radians"},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["turn", "spin"],
+}
+```
+
+```wgsl
+fn main() -> vec2f {
+    let c = cos(angle());
+    let s = sin(angle());
+    let p = point();
+    return vec2f(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+```
+````
+
+### Ring of Copies: a function input
+
+A shape read at points of its own choosing needs a function input:
+
+````
+```json5
+{
+    inputs: [
+        {id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, default: "coollab::Disk"},
+        {id: "count", type: "Integer", default: 6},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    categories: ["Shapes"],
+}
+```
+
+```wgsl
+import coollab::geometry::{rotate, TAU};
+
+fn main(p: vec2f) -> f32 {
+    var distance = shape(p);
+    for (var i = 1; i < count(); i++) {
+        distance = min(distance, shape(rotate(p, TAU * f32(i) / f32(count()))));
+    }
+    return distance;
 }
 ```
 ````
 
 ## Not yet
 
-A Brick has a single output; several outputs, generic types, and a function plugged into a value input (a radius varying across the image) come later.
+A Brick has a single output; several outputs and generic types come later.

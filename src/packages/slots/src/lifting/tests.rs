@@ -1,0 +1,278 @@
+use super::*;
+use crate::{
+    Accepts, ArchetypePart, Encoding, FloatWidth, InputSlot, OutputSlot, OutputSlotContract,
+    PlugInto, Produces, Refusal, SlotPath, refusal_error,
+};
+
+fn id(text: &str) -> SlotId {
+    SlotId::new(text).unwrap()
+}
+
+fn function_of(parameters: &[ValueType], value_type: ValueType) -> LeafType {
+    let parameters = (parameters.iter().enumerate())
+        .map(|(index, value_type)| Parameter {
+            id: format!("x{index}").into(),
+            value_type: *value_type,
+        })
+        .collect();
+    LeafType::of(
+        value_type,
+        Form::Function {
+            parameters: Parameters::new(parameters).unwrap(),
+        },
+    )
+}
+
+fn shape() -> LeafType {
+    function_of(&[ValueType::Position2D], ValueType::SignedDistance)
+}
+
+/// An input of a Brick, its code calling what is wired into it, playing `part` if any.
+fn code_input(name: &str, slot_type: LeafType, part: Option<ArchetypePart>) -> InputSlot {
+    let mut contract = InputSlotContract::new(
+        id(name),
+        slot_type,
+        Accepts::only(Encoding::Number(FloatWidth::F32)),
+    );
+    if let Some(leaf) = contract.leaf_mut() {
+        leaf.carrier = Carrier::Code;
+    }
+    if let Some(part) = part {
+        contract = contract.with_role(Role::Archetype(part));
+    }
+    InputSlot::new(contract)
+}
+
+/// A Brick of `inputs` computing `output`.
+fn brick(inputs: Vec<InputSlot>, output: LeafType) -> Interface {
+    let mut contract = OutputSlotContract::new(
+        id("main"),
+        output,
+        Produces::Fixed(Encoding::Number(FloatWidth::F32)),
+    );
+    if let Some(leaf) = contract.leaf_mut() {
+        leaf.carrier = Carrier::Code;
+    }
+    Interface {
+        inputs,
+        outputs: vec![OutputSlot::new(contract)],
+        functions: Vec::new(),
+    }
+}
+
+/// A Disk: its radius an ordinary input, its output a shape.
+fn disk() -> Interface {
+    brick(
+        vec![code_input(
+            "radius",
+            LeafType::single(ValueType::Length),
+            None,
+        )],
+        shape(),
+    )
+}
+
+/// A Rotate: its point a role input, a point out.
+fn rotate() -> Interface {
+    brick(
+        vec![
+            code_input(
+                "point",
+                LeafType::single(ValueType::Position2D),
+                Some(ArchetypePart::ModifierInput),
+            ),
+            code_input("angle", LeafType::single(ValueType::Number), None),
+        ],
+        LeafType::single(ValueType::Position2D),
+    )
+}
+
+/// A Sine: its x a role input, a number out.
+fn sine() -> Interface {
+    brick(
+        vec![code_input(
+            "x",
+            LeafType::single(ValueType::Number),
+            Some(ArchetypePart::ModifierInput),
+        )],
+        LeafType::single(ValueType::Number),
+    )
+}
+
+fn application(interface: &Interface, input: &str, wired: LeafType) -> Application {
+    (interface.input(input).unwrap().contract).application_of(&SlotType::Leaf(wired))
+}
+
+fn placed_output_of(interface: &Interface, wired: &[(&str, LeafType)]) -> Result<SlotType> {
+    let placement = interface.placement(|input| {
+        (wired.iter())
+            .find(|(name, _)| *name == input.as_str())
+            .map(|(_, leaf)| SlotType::Leaf(leaf.clone()))
+    })?;
+    Ok(placement.output_types[0].clone().unwrap())
+}
+
+#[test]
+fn a_function_whose_values_fit_a_single_value_is_lifted() {
+    let noise = function_of(&[ValueType::Position2D], ValueType::Length);
+    assert_eq!(application(&disk(), "radius", noise), Application::Lifted);
+    let image = function_of(&[ValueType::Position2D], ValueType::Color);
+    assert_eq!(
+        application(&disk(), "radius", image),
+        Application::Direct,
+        "a colour is no length: refused, its Sample fix offered"
+    );
+}
+
+/// A function of a point into a role input taking a point is called at it; an ordinary input
+/// taking one, the Disk's center, keeps refusing it.
+#[test]
+fn the_domain_rule_applies_to_role_inputs_only() {
+    assert_eq!(
+        application(&rotate(), "point", shape()),
+        Application::Domain
+    );
+    let center = brick(
+        vec![code_input(
+            "center",
+            LeafType::single(ValueType::Position2D),
+            None,
+        )],
+        shape(),
+    );
+    assert_eq!(application(&center, "center", shape()), Application::Direct);
+}
+
+/// A warp, a function of a point giving a point, fits both: it is lifted.
+#[test]
+fn lifting_comes_before_the_domain_rule() {
+    let warp = function_of(&[ValueType::Position2D], ValueType::Position2D);
+    assert_eq!(application(&rotate(), "point", warp), Application::Lifted);
+}
+
+#[test]
+fn a_lifted_input_gives_the_node_its_parameters() {
+    let outline = brick(
+        vec![code_input(
+            "shape",
+            LeafType::single(ValueType::SignedDistance),
+            Some(ArchetypePart::ModifierInput),
+        )],
+        LeafType::single(ValueType::SignedDistance),
+    );
+    assert_eq!(
+        placed_output_of(&outline, &[("shape", shape())]).unwrap(),
+        SlotType::Leaf(shape())
+    );
+    let noise = function_of(&[ValueType::Position2D], ValueType::Length);
+    let placed = placed_output_of(&disk(), &[("radius", noise)]).unwrap();
+    assert_eq!(placed, SlotType::Leaf(shape()), "merged with its own point");
+    assert_eq!(
+        placed_output_of(&outline, &[]).unwrap(),
+        SlotType::single(ValueType::SignedDistance),
+        "nothing wired: as declared"
+    );
+}
+
+/// A Disk rotated stays a shape: the Rotate becomes the Disk read at the rotated point.
+#[test]
+fn the_domain_rule_gives_the_type_of_what_is_wired() {
+    assert_eq!(
+        placed_output_of(&rotate(), &[("point", shape())]).unwrap(),
+        SlotType::Leaf(shape())
+    );
+}
+
+#[test]
+fn lifted_parameters_of_different_value_types_are_refused() {
+    let curve = function_of(&[ValueType::Number], ValueType::Length);
+    let error = placed_output_of(&disk(), &[("radius", curve)])
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("Position 2D") && error.contains("Number"),
+        "{error}"
+    );
+}
+
+fn passed(interface: &Interface, wired: &[&str]) -> Option<PassedAsFunction> {
+    interface.passed_as_function("Sine", |input| {
+        wired
+            .contains(&input.as_str())
+            .then(|| SlotType::single(ValueType::Number))
+    })
+}
+
+/// Plugging Sine's output into a reader of a `Number -> Number`.
+fn plugging_sine(passed: &PassedAsFunction) -> Plug {
+    let number = SlotType::single(ValueType::Number);
+    let curve = SlotType::Leaf(function_of(&[ValueType::Number], ValueType::Number));
+    plug(
+        PlugEnd {
+            carrier: Carrier::Code,
+            passed_as_function: Some(passed),
+            ..PlugEnd::new(&number)
+        },
+        PlugTo {
+            end: PlugEnd {
+                carrier: Carrier::Code,
+                ..PlugEnd::new(&curve)
+            },
+            ..PlugTo::new(&curve)
+        },
+    )
+}
+
+#[test]
+fn a_brick_whose_role_inputs_are_unplugged_is_passed_as_a_function() {
+    let passed = passed(&sine(), &[]).unwrap();
+    let Plug::Allowed(offer) = plugging_sine(&passed) else {
+        panic!("refused");
+    };
+    assert_eq!(offer.application(), Application::AsFunction);
+}
+
+#[test]
+fn a_value_wired_into_a_role_input_of_a_brick_passed_as_a_function_is_refused() {
+    let passed = passed(&sine(), &["x"]).unwrap();
+    let Plug::Refused(refusal) = plugging_sine(&passed) else {
+        panic!("allowed");
+    };
+    let number = SlotType::single(ValueType::Number);
+    let error = refusal_error(&number, &number, "curve", &refusal);
+    let fixes = error.fixes().join(" ");
+    assert!(fixes.contains("unplug `x` to pass Sine itself"), "{fixes}");
+}
+
+/// Its function would take a function, which WGSL cannot pass.
+#[test]
+fn a_brick_with_a_function_role_input_is_refused_where_a_function_is_read() {
+    let sampled = brick(
+        vec![code_input(
+            "shape",
+            shape(),
+            Some(ArchetypePart::ModifierInput),
+        )],
+        LeafType::single(ValueType::SignedDistance),
+    );
+    let passed = passed(&sampled, &[]).unwrap();
+    assert!(matches!(
+        plugging_sine(&passed),
+        Plug::Refused(Refusal::NotPassable {
+            reason: NotPassable::FunctionInput(_),
+            ..
+        })
+    ));
+}
+
+/// The editor's check and the compile agree: wiring a noise into a Disk's radius plugs, lifted.
+#[test]
+fn plugging_into_an_input_lifts_as_the_placement_does() {
+    let noise = SlotType::Leaf(function_of(&[ValueType::Position2D], ValueType::Length));
+    let radius = SlotPath::of_slot(id("radius"));
+    let plugged = disk().plug_into(&radius, "radius", PlugEnd::new(&noise), |_| None);
+    let PlugInto::Allowed(offer) = plugged else {
+        panic!("refused");
+    };
+    assert_eq!(offer.application(), Application::Lifted);
+}

@@ -8,11 +8,10 @@ A disk: a shape, drawn white on transparent wherever an image is read.
 ```json5
 {
     inputs: [
-        {id: "center", type: {value_type: "Position2D"}, default: [0, 0]},
-        {id: "radius", type: {value_type: "Length"}, default: 0.5},
+        {id: "center", type: "Position2D", default: [0, 0]},
+        {id: "radius", type: "Length", default: 0.5},
     ],
-    parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "generator.output"}],
     categories: ["Shapes"],
     keywords: ["circle", "dot"],
 }

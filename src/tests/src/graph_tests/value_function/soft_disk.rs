@@ -12,8 +12,8 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let disk = graph.add_node(HirValueFunction::new(
         r"
-        fn main(p: vec2f) -> vec4f {
-    let coverage = 1.0 - smoothstep(0.5, 0.7, length(p));
+        fn main(position: vec2f) -> vec4f {
+    let coverage = 1.0 - smoothstep(0.5, 0.7, length(position));
     return vec4f(1.0, 0.5, 0.1, 1.0) * coverage;
         }
         ",

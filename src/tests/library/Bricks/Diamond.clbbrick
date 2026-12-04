@@ -8,11 +8,10 @@ A diamond: a square standing on one of its corners. A test fixture importing `co
 ```json5
 {
     inputs: [
-        {id: "center", type: {value_type: "Position2D"}, default: [0.5, 0]},
-        {id: "size", type: {value_type: "Length"}, default: 0.12},
+        {id: "center", type: "Position2D", default: [0.5, 0]},
+        {id: "size", type: "Length", default: 0.12},
     ],
-    parameter: {id: "p", type: "Position2D"},
-    outputs: [{id: "main", type: {value_type: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
     categories: ["Shapes"],
 }
 ```
