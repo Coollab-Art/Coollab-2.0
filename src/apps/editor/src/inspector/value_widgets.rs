@@ -76,7 +76,7 @@ fn component_widgets<T: egui::emath::Numeric>(
         for (index, component) in components.iter_mut().enumerate() {
             let widget = NumberWidget::new(component)
                 .speed(speed)
-                .range(spec.soft_range)
+                .range(slot.display_range())
                 .domain(domain)
                 .identity(identity.get(index).copied())
                 .step(spec.step)

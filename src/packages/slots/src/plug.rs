@@ -625,28 +625,16 @@ mod tests {
         );
     }
 
-    /// A number plugs into a length clamped at 0, a length never being negative; one never
-    /// negative plugs without asking, though through a step the wire inserts: the compiler does
-    /// not know whether a number may be negative. A length into a number does not plug.
+    /// A number plugs into a length, a negative one kept (a length may be negative), through a
+    /// step the wire inserts, with no choice to offer. A length into a number does not plug.
     #[test]
-    fn a_number_plugs_into_a_length_clamped_at_zero() {
+    fn a_number_plugs_into_a_length_unclamped() {
         let offer = allowed(plugged(ValueType::Number, ValueType::Length));
         assert_eq!(offer.value_type_step(), Some(ValueTypeStep::NumberAsLength));
-        assert_eq!(offer.fit_domain(), Some(&Domain::NON_NEGATIVE));
-        let clamp = offer.resolved(&offer.default_choice()).unwrap();
-        let fit = clamp.value.domain_fit.unwrap();
-        assert_eq!((fit.fitted(-0.5), fit.fitted(0.5)), (0.0, 0.5));
+        assert!(!offer.has_choice());
+        let applied = offer.resolved(&offer.default_choice()).unwrap();
+        assert!(applied.value.domain_fit.is_none());
         assert!(!offer.is_implicit(&offer.default_choice()));
-        let number = single(ValueType::Number);
-        let never_negative = allowed(plug(
-            PlugEnd {
-                domain: Some(&Domain::UNIT),
-                ..PlugEnd::new(&number)
-            },
-            PlugTo::new(&single(ValueType::Length)),
-        ));
-        assert!(!never_negative.has_choice());
-        assert!(!never_negative.is_implicit(&never_negative.default_choice()));
         let image = |value_type| SlotType::Leaf(LeafType::of(value_type, Form::IMAGE));
         let into_image = allowed(plug(
             PlugEnd::new(&image(ValueType::Number)),

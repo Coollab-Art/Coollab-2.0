@@ -317,9 +317,10 @@ pub fn apply_continuous_value(
     // leaves infinite, and a span suiting its ValueType stands in for an
     // unbounded one.
     // TODO(MIDI) the slot's own domain, once a mapping knows it.
-    let range = (onto.display_range(Domain::of_value_type(&value.value_type()).as_ref()))
+    let value_type = value.value_type();
+    let range = (onto.display_range(Domain::of_value_type(&value_type).as_ref(), value_type))
         .both_ends()
-        .unwrap_or(if value.value_type().is_integer() {
+        .unwrap_or(if value_type.is_integer() {
             ValueRange::new(0.0, 10.0)
         } else {
             ValueRange::new(0.0, 1.0)

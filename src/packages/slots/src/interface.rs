@@ -2,7 +2,7 @@ use crate::prelude::Value;
 use crate::{
     Accepts, Archetype, ArchetypePart, Domain, EditingSpec, FunctionSlot, InheritedRole,
     InputContent, InputSlotContract, LeafType, LibraryEntryId, OptionId, OutputContent,
-    OutputSlotContract, Produces, Role, Signature, SlotId, SlotPath,
+    OutputSlotContract, Produces, Role, Signature, SlotId, SlotPath, SoftRange,
 };
 use std::borrow::Cow;
 use utils::{Result, ResultExt, to_title_case, user_error};
@@ -71,6 +71,16 @@ impl InputSlot {
         let leaf = self.contract.held_leaf()?;
         leaf.domain
             .or_else(|| Domain::of_value_type(leaf.slot_type.value_type()))
+    }
+
+    /// The span its control shows ([`EditingSpec::display_range`]); infinite for an input
+    /// holding no leaf.
+    pub fn display_range(&self) -> SoftRange {
+        match self.contract.held_leaf() {
+            Some(leaf) => (self.editing_spec)
+                .display_range(self.domain().as_ref(), *leaf.slot_type.value_type()),
+            None => SoftRange::default(),
+        }
     }
 
     /// `value` brought into its domain as a value no wire brings is

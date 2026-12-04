@@ -218,7 +218,7 @@ This frame is provisional: proper length units (pixels, a fraction of the image,
 
 ## Signed distances: shapes
 
-A shape is a `Position2D -> SignedDistance`: at each point, the distance to its edge, **negative inside**, positive outside. That is why it is not a `Length`, which is never negative. Shapes combine with plain arithmetic: Outline is `abs(shape()) - thickness() / 2.0`.
+A shape is a `Position2D -> SignedDistance`: at each point, the distance to its edge, **negative inside**, positive outside. That is why it is not a `Length`: a length is a size, a signed distance says inside or outside - they differ in meaning, not in range (a negative length is taken: a disk of negative radius, made to glow). Shapes combine with plain arithmetic: Outline is `abs(shape()) - thickness() / 2.0`.
 
 ## The conversions a Brick's output gets
 

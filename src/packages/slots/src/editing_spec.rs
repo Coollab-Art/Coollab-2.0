@@ -120,12 +120,17 @@ impl EditingSpec {
         }
     }
 
-    /// The span a control shows: each end the soft range's, else the
-    /// domain's (`domain`, the slot's, `None` for a ValueType with none), else
-    /// infinite; a soft end past the domain's is held at it. Each widget
-    /// decides what it needs of it (a fill, both ends).
-    pub fn display_range(&self, domain: Option<&Domain>) -> SoftRange {
-        self.soft_range.within(domain)
+    /// The span a control of a `value_type` shows: each end the soft range's, else its
+    /// ValueType's ([`SoftRange::of_value_type`]), else the domain's (`domain`, the slot's,
+    /// `None` for a ValueType with none), else infinite; a soft end past the domain's is held
+    /// at it. Each widget decides what it needs of it (a fill, both ends).
+    pub fn display_range(&self, domain: Option<&Domain>, value_type: ValueType) -> SoftRange {
+        let of_value_type = SoftRange::of_value_type(value_type);
+        let soft_range = SoftRange::new(
+            self.soft_range.min().or(of_value_type.min()),
+            self.soft_range.max().or(of_value_type.max()),
+        );
+        soft_range.within(domain)
     }
 
     /// How fast a drag goes: the declared speed, else the display range
@@ -135,7 +140,7 @@ impl EditingSpec {
     // A step snaps to whole multiples or caps the precision: neither says how
     // fast a drag should go.
     pub fn drag_speed(&self, domain: Option<&Domain>, value_type: ValueType) -> DragSpeed {
-        let range = self.display_range(domain).both_ends();
+        let range = self.display_range(domain, value_type).both_ends();
         match self.scale {
             Scale::Linear { drag_speed } => DragSpeed::Linear {
                 per_cm: drag_speed.map(|speed| speed.0).unwrap_or_else(|| {
@@ -184,6 +189,16 @@ impl DragSpeed {
 }
 
 impl SoftRange {
+    /// The span a control of `value_type` starts with when its input declares none: a
+    /// `Length` from 0, though a negative one is taken (a disk of negative radius, made to
+    /// glow); none for any other ValueType, whose domain bounds it.
+    pub fn of_value_type(value_type: ValueType) -> SoftRange {
+        match value_type {
+            ValueType::Length => SoftRange::new(Some(0.0), None),
+            _ => SoftRange::default(),
+        }
+    }
+
     /// Errors on a `NaN` or infinite end (an infinite end is `None`), or a
     /// `min` above `max`.
     pub fn verified(min: Option<f64>, max: Option<f64>) -> Result<Self> {
@@ -442,9 +457,9 @@ mod tests {
     fn an_infinite_soft_range_end_falls_back_to_the_domain_s() {
         let at_least_zero = spec(r#"{"soft_range": {"min": 0, "max": null}}"#).unwrap();
         let unit = Domain::inclusive(-1.0, 1.0).unwrap();
-        let shown = at_least_zero.display_range(Some(&unit));
+        let shown = at_least_zero.display_range(Some(&unit), ValueType::Number);
         assert_eq!(shown.both_ends(), Some(ValueRange::new(0.0, 1.0)));
-        let unbounded = at_least_zero.display_range(Some(&Domain::UNBOUNDED));
+        let unbounded = at_least_zero.display_range(Some(&Domain::UNBOUNDED), ValueType::Number);
         assert_eq!((unbounded.min(), unbounded.max()), (Some(0.0), None));
     }
 
@@ -453,9 +468,23 @@ mod tests {
         let wide = EditingSpec::of_soft_range(-5.0, 2.0);
         let unit = Domain::inclusive(0.0, 1.0).unwrap();
         assert_eq!(
-            wide.display_range(Some(&unit)).both_ends(),
+            wide.display_range(Some(&unit), ValueType::Number)
+                .both_ends(),
             Some(ValueRange::new(0.0, 1.0))
         );
+    }
+
+    /// A length's control starts at 0, its domain still taking a negative one; a declared end
+    /// wins over the ValueType's.
+    #[test]
+    fn a_length_is_shown_from_zero_but_not_bounded_there() {
+        let domain = Domain::of_value_type(&ValueType::Length);
+        assert_eq!(domain, Some(Domain::UNBOUNDED));
+        let shown = EditingSpec::default().display_range(domain.as_ref(), ValueType::Length);
+        assert_eq!((shown.min(), shown.max()), (Some(0.0), None));
+        let declared = EditingSpec::of_soft_range(-1.0, 1.0);
+        let shown = declared.display_range(domain.as_ref(), ValueType::Length);
+        assert_eq!(shown.both_ends(), Some(ValueRange::new(-1.0, 1.0)));
     }
 
     #[test]

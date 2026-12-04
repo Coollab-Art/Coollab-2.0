@@ -70,9 +70,7 @@ pub(super) fn show_wire(
     else {
         return hint(ui, "The input it feeds is gone.");
     };
-    let target_range = (target.editing_spec)
-        .display_range(target.domain().as_ref())
-        .both_ends();
+    let target_range = target.display_range().both_ends();
     let mut edited = current;
     let mut released = false;
     ui.push_id(("inspector_wire", wire), |ui| {

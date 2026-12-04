@@ -596,7 +596,7 @@ fn main(p: vec2f) -> f32 {
 ```
 "#;
 
-/// A disk whose radius is a `Length`, never negative: a number wired into it is clamped at 0.
+/// A disk whose radius is a `Length`: a number wired into it is read as one, a step of its own.
 const ROUND: &str = r#"
 ```json5
 {
@@ -622,10 +622,10 @@ fn clamping_scenes() -> Scenes {
 }
 
 /// A number a function computes - a constant, a noise lifted, a Sine of the time - wired into
-/// an input of a narrower range is fitted into it in the shader reading it, never converted
-/// as data, which holds no ValueFunction.
+/// an input of a narrower range, or read as a length, is converted in the shader reading it,
+/// never as data, which holds no ValueFunction.
 #[test]
-fn a_number_function_into_a_narrower_input_is_fitted_in_its_shader() {
+fn a_number_function_into_a_narrower_input_is_converted_in_its_shader() {
     for (producer, input, consumer) in [
         (HALF_ID, "size", SPOT_ID),
         (NOISE_ID, "size", SPOT_ID),

@@ -29,8 +29,8 @@ pub enum ValueType {
     Radiance,
     Angle,
     Length,
-    /// The distance to a shape's edge, negative inside: so no `Length`, which a negative one
-    /// would surprise. Drawn when read as a `Color` (`ValueTypeStep::Drawn`).
+    /// The distance to a shape's edge, negative inside. No `Length`, which is a size: the two
+    /// differ in meaning, not in range. Drawn when read as a `Color` (`ValueTypeStep::Drawn`).
     SignedDistance,
     Position2D,
     Position3D,
