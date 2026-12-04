@@ -30,14 +30,13 @@
 //! (`constraint: {hard: true}`), and the Brick's own per-element values in its `attributes`. A
 //! particle scene calls each where its pipeline calls that stage
 //! ([`ParsedBrick::rule_source`]); a graph wires those that are a value function of what it knows
-//! - a force of the position a `Position2D -> Displacement2D` vector field - and gives the others
+//! (a force of the position: a `Position2D -> Displacement2D` vector field) and gives the others
 //! no pin. A Brick none of whose outputs a graph wires is placed in a particle scene only
 //! ([`EntryToPlace::can_be_placed_as_scene`]). An input of such a Brick may name a ValueType
-//! without its dimension -
-//! `"Direction"`, `"Vector"` (`slots::ValueTypeFamily`) - which each dimension reads as its own,
-//! its default written as a 2D or a 3D value: a 2D one gets a z of 0 in 3D, a 3D one loses its z
-//! in 2D; a `"Direction"` declares the `space` a 3D one is read in (`"World"`), which a 2D one
-//! ignores.
+//! without its dimension (`"Direction"`, `"Vector"`, `slots::ValueTypeFamily`), which each
+//! dimension reads as its own, its default written as a 2D or a 3D value: a 2D one gets a z of 0
+//! in 3D, a 3D one loses its z in 2D; a `"Direction"` declares the `space` a 3D one is read in
+//! (`"World"`), which a 2D one ignores.
 
 #[cfg(doc)]
 use crate::EntryToPlace;

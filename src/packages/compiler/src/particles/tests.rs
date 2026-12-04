@@ -117,14 +117,14 @@ fn a_rule_supports_each_dimension_its_wgsl_compiles_in() {
         r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "velocity"}}}]}"#;
     let both = TestRule {
         wgsl: "fn evolve() -> Vec { return Vec() + Vec(); }",
-        declaration: declaration,
+        declaration,
     };
     let all: Vec<Dimension> = Dimension::iter().collect();
     let dimensions = |rule| reflect(rule, &[]).unwrap().dimensions().collect::<Vec<_>>();
     assert_eq!(dimensions(both), all);
     let only_3d = TestRule {
         wgsl: "fn evolve() -> Vec { return cross(Vec(), Vec()); }",
-        declaration: declaration,
+        declaration,
     };
     assert_eq!(dimensions(only_3d), vec![Dimension::Three]);
 }
@@ -673,7 +673,7 @@ fn evolve() -> Out { var b = 0.0; set_bright(&b); return Out(vec4<f32>(b), stren
     assert_eq!(
         used_when(
             TestRule {
-                wgsl: wgsl,
+                wgsl,
                 declaration: COLOR_AND_OPACITY,
             },
             &GAIN_AND_STRENGTH
@@ -692,7 +692,7 @@ fn evolve() -> Out { boost = gain(); return Out(vec4<f32>(boost), strength()); }
     assert_eq!(
         used_when(
             TestRule {
-                wgsl: wgsl,
+                wgsl,
                 declaration: COLOR_AND_OPACITY,
             },
             &GAIN_AND_STRENGTH
@@ -719,7 +719,7 @@ fn evolve() -> Out { return Out(vec4<f32>(gain()), 1.0); }
     let gain = r#"{"id": "gain", "type": {"value_type": "Number"}, "used_when": {"IsTrue": "drive_opacity"}}"#;
     let rule = reflect(
         TestRule {
-            wgsl: wgsl,
+            wgsl,
             declaration: COLOR_AND_OPACITY,
         },
         &[gain],
@@ -753,7 +753,7 @@ fn kill(age: f32) -> bool { return age > gain(); }
 fn gain_used_when(wgsl: &str) -> Option<Condition> {
     used_when(
         TestRule {
-            wgsl: wgsl,
+            wgsl,
             declaration: COLOR_AND_OPACITY,
         },
         &[GAIN],

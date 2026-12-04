@@ -1645,9 +1645,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     fn random_state(&self, id: &UiNodePath, stage: &Stage, index: usize) -> (String, String) {
         let function = &stage.function_name;
         let rng = format!("rng{index}_{function}");
-        let seed = match stage.takes_rng() {
-            true => random_seed_wgsl(id, function, &rng, self.random_seed),
-            false => String::new(),
+        let seed = if stage.takes_rng() {
+            random_seed_wgsl(id, function, &rng, self.random_seed)
+        } else {
+            String::new()
         };
         (rng, seed)
     }
