@@ -18,8 +18,7 @@ use compiler::SharedModuleResolver;
 use compiler::particles::ReflectedRule;
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
-    BrickText, EntryKind, GraphScene, ParticleRules, ParticleScene, ParticleScenes, RuleId,
-    UiNodeKind,
+    GraphScene, ParsedBrick, ParticleRules, ParticleScene, ParticleScenes, RuleId, UiNodeKind,
 };
 use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
 use runtime::TableId;
@@ -120,13 +119,11 @@ pub struct DerivedEntries {
 }
 
 /// A particle rule of the project, reflected: what a particle scene compiles,
-/// and the pins of the Rule UiNodes placing it (`coollab_formats::rule_interface`).
+/// and the pins of the Rule UiNodes placing it (`ReflectedRule::interface`).
+/// Reflected again whenever the scene of its entry is derived again.
 #[derive(Clone)]
 pub struct DerivedRule {
     pub name: String,
-    /// What it was reflected from ([`source_hash`]): reflected again when it
-    /// moves.
-    source_hash: u64,
     /// Why it does not load, when it does not.
     pub reflected: Result<Arc<ReflectedRule>>,
 }
@@ -217,22 +214,15 @@ pub(super) fn refresh_derived_entries(
         let dependencies = &entry.dependencies;
         // The modules it reads are part of what it is derived from.
         let imports_hash = modules.hash_reached(&dependencies.modules);
-        // A Brick whose blocks do not parse is no rule: its scene says why.
-        if let SceneCopySource::Brick(brick) = scene
-            && brick.entry_kind().is_ok_and(EntryKind::is_rule)
-        {
-            let resolver = resolver_of(&modules, &dependencies.modules);
-            let rule = RuleId::of_entry(id);
-            if refresh_rule(derived, rule, &entry.name, brick, imports_hash, &resolver) {
-                changed.insert(id);
-            }
-        }
         let files = scene.files_by_name().map(|(_, asset)| *asset);
         let derived_from = (scene, dependencies, imports_hash);
         let source_hash = source_hash(&entry.name, &derived_from, files, assets);
         if (derived.scenes.get(id)).is_ok_and(|known| known.source_hash() == source_hash) {
             continue;
         }
+        refresh_rule(derived, RuleId::of_entry(id), &entry.name, scene, || {
+            resolver_of(&modules, &dependencies.modules)
+        });
         let derived_scene = derive_scene(
             (id, &entry.name),
             scene,
@@ -246,52 +236,59 @@ pub(super) fn refresh_derived_entries(
     changed
 }
 
-/// Reflects the rule of the Brick `brick` named `name`, which imports modules of the hash
-/// `imports_hash`, resolved through `modules`, into `derived` as `id`, unless it was from the same
-/// already: whether it was reflected. Slow-ish, naga validating its WGSL once per dimension.
-fn refresh_rule(
+/// Reflects again into `derived`, as `id`, the rule of `scene` named `name`, its imports resolved
+/// through `modules` - removed for a scene that is no Brick playing simulation roles, a Brick
+/// whose blocks do not parse included, which its scene says why. Slow-ish, naga validating its
+/// WGSL once per dimension.
+fn refresh_rule<Location>(
     derived: &mut DerivedEntries,
     id: RuleId,
     name: &str,
-    brick: &BrickText,
-    imports_hash: u64,
-    modules: &SharedModuleResolver,
-) -> bool {
-    let source_hash = source_hash(
-        name,
-        &(brick, imports_hash),
-        std::iter::empty(),
-        &BTreeMap::new(),
-    );
-    if (derived.rules.get(&id)).is_some_and(|known| known.source_hash == source_hash) {
-        return false;
-    }
-    let reflected = brick.reflect_rule(modules).map(Arc::new).map_err(|error| {
-        error
-            .context(format!("the rule '{name}' does not load"))
-            .fix("fix its file, then update the rule from it, or import the file again")
-    });
+    scene: &SceneCopySource<Location>,
+    modules: impl FnOnce() -> SharedModuleResolver,
+) {
+    let parsed = match scene {
+        SceneCopySource::Brick(brick) => brick.parse().ok().filter(ParsedBrick::is_rule),
+        SceneCopySource::Isf(_)
+        | SceneCopySource::Image(_)
+        | SceneCopySource::Table(_)
+        | SceneCopySource::BuiltIn(_) => None,
+    };
+    let Some(parsed) = parsed else {
+        derived.rules.remove(&id);
+        return;
+    };
+    let reflected = parsed
+        .reflect_rule(&modules())
+        .map(Arc::new)
+        .map_err(|error| {
+            error
+                .context(format!("the rule '{name}' does not load"))
+                .fix("fix its file, then update the rule from it, or import the file again")
+        });
     let derived_rule = DerivedRule {
         name: name.to_owned(),
-        source_hash,
         reflected,
     };
     derived.rules.insert(id, derived_rule);
-    true
 }
 
 /// Removes from `derived` the scenes and the rules `stored` no longer holds
-/// as such - a Brick no longer playing a simulation role included - and returns
-/// their ids. Only copies and tables: an authored scene's `Scene`
-/// goes only with the scene.
+/// as such - a rule whose entry is no copy of a Brick - and returns their ids.
+/// A Brick no longer playing a simulation role loses its rule as its scene is
+/// derived again. Only copies and tables: an authored scene's `Scene` goes
+/// only with the scene.
 fn remove_gone_entries(
     derived: &mut DerivedEntries,
     stored: &BTreeMap<SceneId, StoredScene>,
 ) -> BTreeSet<SceneId> {
     let is_rule = |id: SceneId| {
-        (stored.get(&id)).is_some_and(
-            |entry| matches!(entry.source.entry_kind(), Ok(Some(kind)) if kind.is_rule()),
-        )
+        (stored.get(&id)).is_some_and(|entry| {
+            matches!(
+                entry.source,
+                EntrySource::Copy(CopySource::Scene(SceneCopySource::Brick(_)))
+            )
+        })
     };
     let gone_scenes: BTreeSet<SceneId> = (derived.scenes.ids())
         .filter(|id| !stored.contains_key(id))
@@ -495,7 +492,10 @@ impl Document {
                     (scene, self.entries.scenes.get(*scene).ok().map(hash_of)).hash(hasher);
                 }
                 for rule in &places {
-                    let reflected_from = self.entries.rules.get(rule).map(|rule| rule.source_hash);
+                    // Reflected again with the scene of its entry.
+                    let reflected_from = (self.entries.rules.contains_key(rule)).then(|| {
+                        (self.entries.scenes.get(rule.entry()).ok()).map(Scene::source_hash)
+                    });
                     (rule, reflected_from).hash(hasher);
                 }
             })

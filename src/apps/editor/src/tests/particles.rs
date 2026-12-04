@@ -25,7 +25,7 @@ use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
 use coollab_formats::{
-    AuthoredSceneKind, EntryKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs, built_in_scenes,
+    AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs, built_in_scenes,
 };
 use coollab_scenes::LibraryFileChange;
 use coollab_scenes::{EntryLocation, LibraryEntry};
@@ -243,12 +243,7 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryE
         let location = EntryLocation::from_path(file.path(), Package::Coollab, &root).unwrap();
         let (entry, warnings) =
             LibraryEntry::read(&root, &location, &SharedModuleResolver::none()).unwrap();
-        if !entry
-            .source()
-            .entry_kind()
-            .unwrap()
-            .is_some_and(EntryKind::is_rule)
-        {
+        if !entry.to_place().is_ok_and(|to_place| to_place.is_rule()) {
             continue;
         }
         ids.push((entry.display_name().to_owned(), entry.id().clone()));

@@ -255,8 +255,10 @@ impl Placing {
     fn interface(&self, ctx: &CommandContext, into: SceneId) -> Option<Arc<Interface>> {
         match self {
             Placing::Scene(SceneToRun::Library(entry)) => {
-                let entry = ctx.library.find(entry)?;
-                ctx.document.library_interface_placing(entry, into).ok()?
+                let target = ctx.document.placement_target(into).ok()?;
+                (ctx.library.find(entry)?.to_place().ok()?)
+                    .interface_in(target)
+                    .ok()?
             }
             Placing::Scene(SceneToRun::Scene(scene)) => {
                 ctx.document.interface_placing(*scene, into).ok()?
@@ -301,10 +303,13 @@ fn require_placeable_in(placing: &Placing, ctx: &CommandContext, into: SceneId) 
     }
     let document: &Document = ctx.document;
     let placeable = match placing {
-        Placing::Scene(SceneToRun::Library(entry)) => (ctx.library.find(entry))
-            .map_or(Ok(()), |entry| {
-                document.verify_may_place_library_entry(entry, into)
-            }),
+        Placing::Scene(SceneToRun::Library(entry)) => {
+            (ctx.library.find(entry)).map_or(Ok(()), |entry| {
+                (entry.to_place()?)
+                    .is_placed_as_rule_in(document.placement_target(into)?.kind)
+                    .map(|_| ())
+            })
+        }
         Placing::Scene(SceneToRun::Scene(entry)) => (document.kind_placing(*entry, into))
             .and_then(|kind| document.verify_may_place(into, &kind, &document.placements())),
         Placing::Pack(packed) => {

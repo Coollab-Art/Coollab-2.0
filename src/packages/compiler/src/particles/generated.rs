@@ -531,7 +531,9 @@ mod tests {
     fn declared(json: &str) -> InputSlot {
         let declared: Vec<slots::DeclaredInput> =
             serde_json::from_str(&format!("[{json}]")).unwrap();
-        slots::declared_input_slots(&declared).unwrap().remove(0)
+        slots::declared_input_slots(&declared, Dimension::Two)
+            .unwrap()
+            .remove(0)
     }
 
     fn first_float(literal: &str) -> f32 {

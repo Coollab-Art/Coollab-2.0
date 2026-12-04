@@ -1,7 +1,7 @@
 use crate::{CopySource, EntryLocation, EntrySpot, MODULES_FOLDER, SceneCopySource, entry_spots};
 use compiler::particles::ReflectedRule;
 use compiler::{ModulePath, SharedModuleResolver};
-use coollab_formats::{BrickText, BuiltInScene, ModuleText};
+use coollab_formats::{BrickText, BuiltInScene, EntryToPlace, ModuleText};
 use isf::IsfSource;
 use scene_format::{EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk};
 use slots::{EntryId, Interface, LibraryEntryId};
@@ -217,6 +217,21 @@ impl LibraryEntry {
     /// The rule it is, reflected; `None` for a scene playing no simulation role.
     pub fn rule(&self) -> Option<&Arc<ReflectedRule>> {
         self.rule.as_ref()
+    }
+
+    /// What placing it needs to know of it; an internal error for a module, which nothing
+    /// places.
+    pub fn to_place(&self) -> Result<EntryToPlace<'_>> {
+        if self.source.is_module() {
+            return Err(internal_error!(
+                "placing the module '{}', which nothing places",
+                self.id()
+            ));
+        }
+        Ok(EntryToPlace {
+            interface: Some(&self.interface),
+            rule: self.rule.as_ref().map(Ok),
+        })
     }
 
     pub fn interface(&self) -> &Arc<Interface> {

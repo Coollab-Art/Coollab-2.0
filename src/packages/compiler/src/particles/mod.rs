@@ -63,14 +63,15 @@ use runtime::operations::prelude::DtyCount;
 use slots::prelude::{FrequencyValue, IntegerValue};
 use slots::{DeclaredValueType, Encoding, InputSlot, SimulationFunction, SimulationRole, SlotId};
 use std::num::NonZeroU32;
-use utils::{Result, unsupported_error, user_error};
+use std::sync::Arc;
+use utils::{Result, internal_error, unsupported_error, user_error};
 
 /// A particle rule as its format read it: a Brick whose outputs play simulation roles.
 #[derive(Clone, Debug)]
 pub struct ParticleRuleSource {
     /// Its output functions and helpers. Whatever lines it starts on are the lines naga's errors
     /// name, so a format pads it to the lines of its file.
-    pub wgsl: String,
+    pub wgsl: Arc<str>,
     /// The inputs its author declares, in order, as each dimension reads them: they differ only
     /// in the ValueType of an input whose type follows the dimension (a direction, a vector).
     pub inputs: PerDimension<Vec<InputSlot>>,
@@ -89,17 +90,95 @@ pub struct RuleOutput {
     pub id: SlotId,
     pub role: SimulationRole,
     pub function: SimulationFunction,
-    /// The rate below which it misbehaves (a collider tunnelled through, a stiff spring
-    /// exploding): a system steps at least this often.
-    pub min_rate: Option<FrequencyValue>,
-    /// A `constraint`'s; `None` for any other role, and a constraint of the default options.
-    pub constraint: Option<ConstraintOptions>,
-    /// The neighbours an `interact` reads; `None` for any other role.
-    pub needs: Option<Need>,
+    /// What it declares of itself for its role, which [`Self::new`] checks is its role's.
+    pub options: RoleOptions,
+}
+
+impl RuleOutput {
+    /// An output playing `role`, named `declared_id`, else its role's name. An internal error for
+    /// `options` of another role than `role`.
+    pub fn new(
+        declared_id: Option<SlotId>,
+        role: SimulationRole,
+        function: SimulationFunction,
+        options: RoleOptions,
+    ) -> Result<Self> {
+        let options_role = match &options {
+            RoleOptions::Force { .. } => Some(SimulationRole::Force),
+            RoleOptions::Constraint { .. } => Some(SimulationRole::Constraint),
+            RoleOptions::Interact(_) => Some(SimulationRole::Interact),
+            RoleOptions::None => None,
+        };
+        let fits = match options_role {
+            Some(options_role) => options_role == role,
+            None => RoleOptions::of_no_choice(role).is_some(),
+        };
+        if !fits {
+            return Err(internal_error!(
+                "an output playing `{role}` with the options {options:?}"
+            ));
+        }
+        Ok(Self {
+            id: declared_id.unwrap_or_else(|| role.name()),
+            role,
+            function,
+            options,
+        })
+    }
+}
+
+/// What an output declares of itself for its role, beside its function.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RoleOptions {
+    Force {
+        /// The rate below which it misbehaves (a stiff spring exploding): a system steps at least
+        /// this often.
+        min_rate: Option<FrequencyValue>,
+    },
+    Constraint {
+        options: ConstraintOptions,
+        /// The rate below which it misbehaves (a collider tunnelled through).
+        min_rate: Option<FrequencyValue>,
+    },
+    /// How far the neighbours an `interact` reads are.
+    Interact(NeighborReach),
+    /// A role declaring nothing of itself.
+    None,
+}
+
+impl RoleOptions {
+    /// The options of an output playing `role` that declares none; `None` for an `interact`,
+    /// which must say how far its neighbours are.
+    pub fn of_no_choice(role: SimulationRole) -> Option<Self> {
+        Some(match role {
+            SimulationRole::Force => RoleOptions::Force { min_rate: None },
+            SimulationRole::Constraint => RoleOptions::Constraint {
+                options: ConstraintOptions::default(),
+                min_rate: None,
+            },
+            SimulationRole::Interact => return None,
+            SimulationRole::EmitCount
+            | SimulationRole::Ended
+            | SimulationRole::Spawn
+            | SimulationRole::Init
+            | SimulationRole::Evolve
+            | SimulationRole::Kill => RoleOptions::None,
+        })
+    }
+
+    /// The rate below which it misbehaves.
+    pub fn min_rate(&self) -> Option<&FrequencyValue> {
+        match self {
+            RoleOptions::Force { min_rate } | RoleOptions::Constraint { min_rate, .. } => {
+                min_rate.as_ref()
+            }
+            RoleOptions::Interact(_) | RoleOptions::None => None,
+        }
+    }
 }
 
 /// What a `constraint` declares of itself.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ConstraintOptions {
     /// It must hold at the end of a step (a wrap, a bound): it runs after the soft ones.
     pub hard: bool,
@@ -114,29 +193,12 @@ pub struct ConstraintOptions {
 /// compiled graph, which this bounds the growth of (`300-Particle Constraints and Collision.md`).
 pub const MAX_ITERATIONS: u32 = 16;
 
-/// A structure a rule reads besides its own particle, which its system builds each step and
-/// shares between the rules needing it.
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(
-    test,
-    derive(serde::Deserialize),
-    serde(rename_all = "snake_case", deny_unknown_fields)
-)]
-pub enum Need {
-    /// The other particles within `reach`, each of which its `interact` stage is called with,
-    /// the results summed.
-    Neighbors { reach: NeighborReach },
-}
-
 /// A custom attribute, as its Brick declares it in its `attributes`.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(test, derive(serde::Deserialize), serde(deny_unknown_fields))]
 pub struct DeclaredAttribute {
     pub id: SlotId,
-    #[cfg_attr(test, serde(rename = "type"))]
     pub value_type: DeclaredValueType,
     /// Also a column of the system's output Table, `<instance>.<id>`.
-    #[cfg_attr(test, serde(default))]
     pub public: bool,
 }
 
@@ -190,13 +252,21 @@ pub(crate) const RADIUS_INPUT: &str = r#"{"id": "radius", "type": "Number", "def
 /// The inputs of a rule declaring [`RADIUS_INPUT`] alone.
 #[cfg(test)]
 pub(crate) fn radius_inputs() -> PerDimension<Vec<InputSlot>> {
-    let declared: Vec<slots::DeclaredInput> =
-        serde_json::from_str(&format!("[{RADIUS_INPUT}]")).unwrap();
-    PerDimension::same(slots::declared_input_slots(&declared).unwrap())
+    test_inputs(&[RADIUS_INPUT])
 }
 
-/// A test rule: its WGSL, and its declaration - its `attributes` and its `outputs` - in the shape
-/// of a Brick's json5 block (as JSON), its outputs' options an `interact`'s `needs` alone.
+/// The inputs `declared`, each declared as a Brick declares it, read the same in both dimensions.
+#[cfg(test)]
+fn test_inputs(declared: &[&str]) -> PerDimension<Vec<InputSlot>> {
+    let declared: Vec<slots::DeclaredInput> =
+        serde_json::from_str(&format!("[{}]", declared.join(", "))).unwrap();
+    PerDimension::same(slots::declared_input_slots(&declared, Dimension::Two).unwrap())
+}
+
+/// A test rule: its WGSL, and its outputs as JSON, `{"outputs": [{"role": "force", "type":
+/// {..}}]}`, each an `id`, a `role` and a `type` as a Brick declares them. Every attribute its
+/// outputs name is a private Number, and an `interact` reads the neighbours it touches: a test
+/// wanting otherwise changes its [`ParticleRuleSource`].
 #[cfg(test)]
 #[derive(Clone, Copy)]
 pub(crate) struct TestRule<'a> {
@@ -209,8 +279,6 @@ pub(crate) struct TestRule<'a> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TestDeclaration {
-    #[serde(default)]
-    attributes: Vec<DeclaredAttribute>,
     outputs: Vec<TestOutput>,
 }
 
@@ -223,39 +291,42 @@ struct TestOutput {
     id: Option<SlotId>,
     role: SimulationRole,
     #[serde(rename = "type", default)]
-    function: SimulationFunction,
-    #[serde(default)]
-    interact: Option<TestInteract>,
-}
-
-#[cfg(test)]
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TestInteract {
-    needs: Need,
+    function: slots::SimulationFunctionShape,
 }
 
 /// The source of the test rule `rule`, its `inputs` read as a Brick's are, the same in both
 /// dimensions.
 #[cfg(test)]
 pub(crate) fn test_rule_source(rule: TestRule, inputs: &[&str]) -> ParticleRuleSource {
-    let declared: Vec<slots::DeclaredInput> =
-        serde_json::from_str(&format!("[{}]", inputs.join(", "))).unwrap();
     let declaration: TestDeclaration = serde_json::from_str(rule.declaration).unwrap();
-    let outputs = (declaration.outputs.into_iter())
-        .map(|output| RuleOutput {
-            id: output.id.unwrap_or_else(|| output.role.name()),
-            role: output.role,
-            function: output.function,
-            min_rate: None,
-            constraint: None,
-            needs: output.interact.map(|interact| interact.needs),
+    let outputs: Vec<RuleOutput> = (declaration.outputs.into_iter())
+        .map(|output| {
+            let options = RoleOptions::of_no_choice(output.role)
+                .unwrap_or(RoleOptions::Interact(NeighborReach::Touching));
+            let function = SimulationFunction::try_from(output.function).unwrap();
+            RuleOutput::new(output.id, output.role, function, options).unwrap()
         })
         .collect();
+    let mut attributes: Vec<DeclaredAttribute> = Vec::new();
+    for output in &outputs {
+        let parameters = (output.function.parameters.iter()).map(|parameter| &parameter.role);
+        let returned = output.function.returned_members(output.role);
+        for role in parameters.chain(returned.iter().map(|member| &member.role)) {
+            if let slots::ValueRole::Attribute(id) = role
+                && !attributes.iter().any(|attribute| attribute.id == *id)
+            {
+                attributes.push(DeclaredAttribute {
+                    id: id.clone(),
+                    value_type: DeclaredValueType::Exact(slots::ValueType::Number),
+                    public: false,
+                });
+            }
+        }
+    }
     ParticleRuleSource {
-        wgsl: rule.wgsl.to_owned(),
-        inputs: PerDimension::same(slots::declared_input_slots(&declared).unwrap()),
-        attributes: declaration.attributes,
+        wgsl: Arc::from(rule.wgsl),
+        inputs: test_inputs(inputs),
+        attributes,
         outputs,
         modules: SharedModuleResolver::none(),
     }
@@ -292,21 +363,32 @@ impl ParticleRuleSource {
 
     /// Makes its `interact` read its neighbours within its input `radius`.
     pub(crate) fn read_neighbors_within_radius(&mut self) {
-        self.output_mut(SimulationRole::Interact).needs = Some(Need::Neighbors {
-            reach: NeighborReach::Radius(SlotId::new("radius").unwrap()),
-        });
+        self.output_mut(SimulationRole::Interact).options =
+            RoleOptions::Interact(NeighborReach::Radius(SlotId::new("radius").unwrap()));
     }
 
     /// Makes its `interact` read the neighbours it touches.
     pub(crate) fn read_touching_neighbors(&mut self) {
-        self.output_mut(SimulationRole::Interact).needs = Some(Need::Neighbors {
-            reach: NeighborReach::Touching,
-        });
+        self.output_mut(SimulationRole::Interact).options =
+            RoleOptions::Interact(NeighborReach::Touching);
     }
 
     pub(crate) fn constraint_options_mut(&mut self) -> &mut ConstraintOptions {
-        self.output_mut(SimulationRole::Constraint)
-            .constraint
-            .get_or_insert_with(ConstraintOptions::default)
+        let RoleOptions::Constraint { options, .. } =
+            &mut self.output_mut(SimulationRole::Constraint).options
+        else {
+            panic!("a constraint of no constraint options");
+        };
+        options
+    }
+
+    /// Makes its output playing `role` ask to be stepped at least at `min_rate`.
+    pub(crate) fn set_min_rate(&mut self, role: SimulationRole, rate: FrequencyValue) {
+        match &mut self.output_mut(role).options {
+            RoleOptions::Force { min_rate } | RoleOptions::Constraint { min_rate, .. } => {
+                *min_rate = Some(rate);
+            }
+            RoleOptions::Interact(_) | RoleOptions::None => panic!("`{role}` has no minimum rate"),
+        }
     }
 }

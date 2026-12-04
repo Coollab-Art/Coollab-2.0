@@ -52,12 +52,11 @@ pub use plugging::{ProjectedPlug, WirePlug};
 pub use scene::*;
 pub use scene_file::*;
 
-use compiler::particles::ReflectedRule;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
-    AuthoredSceneKind, EntryKind, PlacedAs, rule_interface, rule_wired_by_no_graph_error,
+    AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, RuleId,
+    rule_wired_by_no_graph_error,
 };
-use coollab_scenes::LibraryEntry;
 #[cfg(test)]
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui_noodle::{Graph, InputId, Node};
@@ -394,75 +393,51 @@ impl Document {
         imported
     }
 
-    /// The UiNode placing the project's entry `entry` in the authored scene `into`: the call of a
-    /// scene, or in a particle scene, the placing of a rule. An internal error when the project
-    /// holds no such entry, or `into` is no authored scene.
-    pub fn kind_placing(&self, entry: SceneId, into: SceneId) -> Result<UiNodeKind> {
+    /// What placing the project's entry `entry` needs to know of it; an internal error when the
+    /// project holds no such entry, or a module, which nothing places.
+    pub fn entry_to_place(&self, entry: SceneId) -> Result<EntryToPlace<'_>> {
         let held = self.scene(entry).with_internal_context(|| {
             format!("placing the entry {entry}, which the project does not hold")
         })?;
-        let kind = (held.entry_kind()?).with_internal_context(|| {
-            format!("placing the module {entry}, which nothing places")
-        })?;
-        kind.ui_node_placing(entry, self.authored_kind_of(into)?)
+        if held.is_module() {
+            return Err(internal_error!(
+                "placing the module {entry}, which nothing places"
+            ));
+        }
+        Ok(EntryToPlace {
+            interface: self.entries.scenes.interface(entry),
+            rule: (self.entries.rules.get(&RuleId::of_entry(entry)))
+                .map(|rule| rule.reflected.as_ref()),
+        })
+    }
+
+    /// The UiNode placing the project's entry `entry` in the authored scene `into`: the call of a
+    /// scene, or in a particle scene, the placing of a rule. Errs as [`Self::entry_to_place`]
+    /// does, or when `into` is no authored scene.
+    pub fn kind_placing(&self, entry: SceneId, into: SceneId) -> Result<UiNodeKind> {
+        (self.entry_to_place(entry)?).ui_node_placing(entry, self.authored_kind_of(into)?)
     }
 
     /// The pins of a UiNode placing the project's entry `entry` in the authored scene `into`, as
-    /// [`Self::kind_placing`] places it: a rule's in the dimension of the particle scene `into`,
-    /// else its scene's interface; `None` when it does not load. Errs as `kind_placing` does.
+    /// [`Self::kind_placing`] places it (`EntryToPlace::interface_in`); `None` when it does not
+    /// load. Errs as `kind_placing` does.
     pub fn interface_placing(
         &self,
         entry: SceneId,
         into: SceneId,
     ) -> Result<Option<Arc<Interface>>> {
-        Ok(match self.kind_placing(entry, into)? {
-            UiNodeKind::Rule(call) => {
-                let rule = (self.entries.rules.get(&call.entry))
-                    .and_then(|rule| rule.reflected.as_ref().ok());
-                rule.and_then(|rule| self.rule_interface_in(rule, into))
-            }
-            _ => self.entries.scenes.interface(entry).cloned(),
-        })
+        (self.entry_to_place(entry)?).interface_in(self.placement_target(into)?)
     }
 
-    /// [`Self::interface_placing`] for the library's entry `entry`, which the project may hold no
-    /// copy of.
-    pub fn library_interface_placing(
-        &self,
-        entry: &LibraryEntry,
-        into: SceneId,
-    ) -> Result<Option<Arc<Interface>>> {
-        Ok(if self.places_library_entry_as_rule(entry, into)? {
-            (entry.rule()).and_then(|rule| self.rule_interface_in(rule, into))
-        } else {
-            Some(entry.interface().clone())
-        })
-    }
-
-    /// Whether the authored scene `into` may hold a UiNode placing the library's entry `entry`,
-    /// copied or not, the reason why not otherwise.
-    pub fn verify_may_place_library_entry(
-        &self,
-        entry: &LibraryEntry,
-        into: SceneId,
-    ) -> Result<()> {
-        self.places_library_entry_as_rule(entry, into).map(|_| ())
-    }
-
-    /// Whether the authored scene `into` places the library's entry `entry` as a rule
-    /// ([`EntryKind::is_placed_as_rule_in`]), else as a scene; a user error for one it can't place.
-    fn places_library_entry_as_rule(&self, entry: &LibraryEntry, into: SceneId) -> Result<bool> {
-        let kind = (entry.source().entry_kind()?).with_internal_context(|| {
-            format!("placing the module '{}', which nothing places", entry.id())
-        })?;
-        kind.is_placed_as_rule_in(self.authored_kind_of(into)?)
-    }
-
-    /// The pins of a Rule UiNode placing `rule` in the particle scene `into`, in its dimension;
-    /// `None` where it does not compile, or `into` is no particle scene.
-    fn rule_interface_in(&self, rule: &ReflectedRule, into: SceneId) -> Option<Arc<Interface>> {
-        let settings = self.scene(into)?.particle_settings()?;
-        rule_interface(rule, settings.dimension).map(Arc::new)
+    /// Where a UiNode placed in the authored scene `scene` is placed; an internal error when it is
+    /// none.
+    pub fn placement_target(&self, scene: SceneId) -> Result<PlacementTarget> {
+        let kind = self.authored_kind_of(scene)?;
+        let dimension = (self
+            .scene(scene)
+            .and_then(EntryInProject::particle_settings))
+        .map(|settings| settings.dimension);
+        Ok(PlacementTarget { kind, dimension })
     }
 
     /// The kind of the authored scene `scene`; an internal error when it is none.
@@ -497,25 +472,16 @@ impl Document {
     /// when `kind` places a scene's entry as a rule, a module, or packs what
     /// is no particle scene.
     pub fn verify_may_hold(&self, scene: SceneId, kind: &UiNodeKind) -> Result<()> {
-        let Some(scene_kind) = self.scene(scene).and_then(EntryInProject::authored_kind) else {
-            return Err(internal_error!(
-                "placing a node in scene {scene}, which holds none"
-            ));
-        };
+        let scene_kind = self.authored_kind_of(scene)?;
         for entry in kind.scenes() {
-            let Some(held) = self.scene(entry) else {
-                continue;
-            };
-            let held_kind = (held.entry_kind()?).with_internal_context(|| {
-                format!("placing the module {entry} as a scene, which nothing places")
-            })?;
-            if !held_kind.can_be_placed_as_scene() {
+            if self.scene(entry).is_some() && !self.entry_to_place(entry)?.can_be_placed_as_scene()
+            {
                 return Err(rule_wired_by_no_graph_error());
             }
         }
         if let Some(rule) = kind.rule()
-            && let Some(held) = self.scene(rule.entry())
-            && !(held.entry_kind()?).is_some_and(EntryKind::is_rule)
+            && self.scene(rule.entry()).is_some()
+            && !self.entry_to_place(rule.entry())?.is_rule()
         {
             return Err(internal_error!(
                 "placing the entry {} as a rule, which it is not",

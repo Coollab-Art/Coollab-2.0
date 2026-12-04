@@ -2,9 +2,12 @@
 //! outputs of a Brick play, and their functions' parameters and returned members: see
 //! `316-Simulation Roles.md`, and `docs/Writing nodes/Bricks.md` for how a file declares them.
 
-use crate::{AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredSpace, ElementRole, SlotId};
+use crate::{
+    AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredSpace, ElementRole, NameOrObject, SlotId,
+    names_of, parse_one_of,
+};
 use serde::{Deserialize, Serialize};
-use strum::IntoEnumIterator;
+use std::borrow::Cow;
 use utils::{Error, Result, ResultExt, first_duplicate, user_error};
 
 /// What an output of a Brick plays in a simulation, which calls it where its step calls the role.
@@ -56,13 +59,7 @@ impl SimulationRole {
 
     /// A user error listing the roles when `name` is none of them.
     pub fn from_name(name: &str) -> Result<Self> {
-        name.parse().map_err(|_| {
-            let names: Vec<String> = SimulationRole::iter()
-                .map(|role| role.to_string())
-                .collect();
-            user_error!("`{name}` is no simulation role")
-                .fix(format!("write one of {}", names.join(", ")))
-        })
+        parse_one_of(name, "simulation role")
     }
 
     /// Whether its function reads an element: a spawner's question is asked before any exists.
@@ -93,31 +90,6 @@ impl SimulationRole {
             | SimulationRole::Interact
             | SimulationRole::Kill => false,
         }
-    }
-
-    /// Whether an output playing it means something on a wire of an ordinary graph: a force is a
-    /// vector field there; a count of births, a verdict or a neighbour's share is not.
-    pub fn means_something_on_a_wire(self) -> bool {
-        match self {
-            SimulationRole::Init
-            | SimulationRole::Force
-            | SimulationRole::Constraint
-            | SimulationRole::Evolve => true,
-            SimulationRole::EmitCount
-            | SimulationRole::Ended
-            | SimulationRole::Spawn
-            | SimulationRole::Interact
-            | SimulationRole::Kill => false,
-        }
-    }
-
-    /// The user error of an output playing it wired, where it means nothing
-    /// ([`Self::means_something_on_a_wire`]).
-    pub fn meaningless_on_a_wire_error(self) -> Error {
-        user_error!(
-            "the output `{self}` plays a role of a simulation, which means nothing on a wire"
-        )
-        .fix("place its Brick in a particle scene, which calls it by its role")
     }
 }
 
@@ -161,12 +133,9 @@ impl ValueRole {
             return Ok(ValueRole::Simulation(value));
         }
         let element = ElementRole::from_name(name).ok_or_else(|| {
-            let values: Vec<String> = SimulationValue::iter()
-                .map(|value| format!("`{value}`"))
-                .collect();
             user_error!("`{name}` is no role of a parameter or a returned member").fix(format!(
-                "write an element's part (`position`, `velocity`, `color`, ...), {}, or `attribute: \"<id>\"` for one of the Brick's own",
-                values.join(", ")
+                "write an element's part (`position`, `velocity`, `color`, ...) or {}, or name one of the Brick's own attributes",
+                names_of::<SimulationValue>()
             ))
         })?;
         Ok(ValueRole::Element(element))
@@ -278,8 +247,7 @@ pub enum Whose {
 
 /// A parameter of an output's function: what it reads, named in the WGSL after its role unless it
 /// declares an `id`.
-#[derive(Clone, PartialEq, Debug, Deserialize)]
-#[serde(try_from = "DeclaredRoleValue")]
+#[derive(Clone, PartialEq, Debug)]
 pub struct RoleParameter {
     pub id: SlotId,
     pub role: ValueRole,
@@ -289,8 +257,7 @@ pub struct RoleParameter {
 }
 
 /// A member of what an output's function returns: what it writes, and how.
-#[derive(Clone, PartialEq, Debug, Deserialize)]
-#[serde(try_from = "DeclaredRoleValue")]
+#[derive(Clone, PartialEq, Debug)]
 pub struct RoleMember {
     pub id: SlotId,
     pub role: ValueRole,
@@ -300,8 +267,7 @@ pub struct RoleMember {
 }
 
 /// What an output's function returns.
-#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
-#[serde(try_from = "serde_json::Value")]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub enum Returns {
     /// What its role implies: a count, a verdict, a force, a neighbour's share (an `interact`'s own
     /// struct of numbers).
@@ -313,33 +279,31 @@ pub enum Returns {
     Members(Vec<RoleMember>),
 }
 
-/// The function of an output playing a simulation role, as its file declares it.
-#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// The function of an output playing a simulation role, as its file declares it: read from a
+/// [`SimulationFunctionShape`].
+#[derive(Clone, PartialEq, Debug, Default)]
 pub struct SimulationFunction {
-    #[serde(default)]
     pub parameters: Vec<RoleParameter>,
-    #[serde(default)]
     pub returns: Returns,
 }
 
 impl SimulationFunction {
     /// What it returns, member by member: those of [`Returns::Implied`] are its role's - a force
     /// returning a `force` - or none.
-    pub fn returned_members(&self, role: SimulationRole) -> Vec<RoleMember> {
+    pub fn returned_members(&self, role: SimulationRole) -> Cow<'_, [RoleMember]> {
         match &self.returns {
             Returns::Implied if role == SimulationRole::Force => {
                 let force = ValueRole::Simulation(SimulationValue::Force);
-                vec![RoleMember {
+                Cow::Owned(vec![RoleMember {
                     id: force.name(),
                     role: force,
                     compose: Compose::Set,
                     encoding: DeclaredEncoding::default(),
-                }]
+                }])
             }
-            Returns::Implied => Vec::new(),
-            Returns::One(member) => vec![member.clone()],
-            Returns::Members(members) => members.clone(),
+            Returns::Implied => Cow::Borrowed(&[]),
+            Returns::One(member) => Cow::Borrowed(std::slice::from_ref(member)),
+            Returns::Members(members) => Cow::Borrowed(members),
         }
     }
 
@@ -362,7 +326,7 @@ impl SimulationFunction {
                     "the output `{role}` reads another element's `{}`",
                     parameter.id
                 )
-                .fix("remove its `of`: only `interact` reads its neighbour"))
+                .fix("read its own element's: only `interact` reads its neighbour's"))
                 .with_context(in_parameter);
             }
         }
@@ -370,33 +334,33 @@ impl SimulationFunction {
             first_duplicate(self.parameters.iter().map(|parameter| &parameter.id))
         {
             return Err(user_error!("two parameters are named `{duplicate}`")
-                .fix("give one of them another `id`"));
+                .fix("name one of them otherwise"));
         }
         Ok(())
     }
 
     fn verify_returned_members(&self, role: SimulationRole) -> Result<()> {
-        match (&self.returns, role.writes_members(), role) {
-            (Returns::Implied, true, SimulationRole::Force) | (Returns::Implied, false, _) => {}
-            (Returns::Implied, true, _) => {
-                return Err(user_error!("the output `{role}` declares no `returns`").fix(
-                    r#"declare the members it writes: `returns: {role: "velocity"}`, or `returns: {members: [{role: "position"}, {role: "velocity"}]}`"#,
-                ));
-            }
-            (Returns::One(_) | Returns::Members(_), false, _) => {
-                return Err(user_error!("the output `{role}` declares a `returns`")
-                    .fix("remove it: its role says what it returns"));
-            }
-            (Returns::One(_) | Returns::Members(_), true, _) => {}
+        let declares_members = self.returns != Returns::Implied;
+        // A force returns its push when it declares nothing else.
+        if role.writes_members() && !declares_members && role != SimulationRole::Force {
+            return Err(user_error!("the output `{role}` declares no member it returns").fix(
+                "declare what it writes: a member playing a role of the element, `velocity`, or several, a struct",
+            ));
+        }
+        if !role.writes_members() && declares_members {
+            return Err(
+                user_error!("the output `{role}` declares members it returns")
+                    .fix("declare none: its role says what it returns"),
+            );
         }
         let members = self.returned_members(role);
         let force = ValueRole::Simulation(SimulationValue::Force);
         if role == SimulationRole::Force && !members.iter().any(|member| member.role == force) {
             return Err(user_error!("the output `force` returns no push").fix(
-                r#"return it among its members, `{role: "force"}`, or remove its `returns`"#,
+                "return a member playing `force` among its members, or declare none, returning the push alone",
             ));
         }
-        for member in &members {
+        for member in members.iter() {
             let in_member = || format!("in the returned member `{}`", member.id);
             member
                 .role
@@ -404,13 +368,13 @@ impl SimulationFunction {
                 .with_context(in_member)?;
             if member.role == force && member.compose != Compose::Set {
                 return Err(user_error!("the `force` composes as `{}`", member.compose)
-                    .fix("remove its `compose`: forces always add up"))
+                    .fix("compose it as `set`: forces always add up"))
                 .with_context(in_member);
             }
         }
         if let Some(duplicate) = first_duplicate(members.iter().map(|member| &member.id)) {
             return Err(user_error!("two returned members are named `{duplicate}`")
-                .fix("give one of them another `id`"));
+                .fix("name one of them otherwise"));
         }
         if let Some(twice) = first_duplicate(members.iter().map(|member| &member.role)) {
             return Err(
@@ -422,41 +386,81 @@ impl SimulationFunction {
     }
 }
 
+/// The function of an output playing a simulation role as a file writes it, before anything is
+/// checked: serde reads it, keeping where a malformed one is, then
+/// `SimulationFunction::try_from` checks what serde cannot, its errors saying how to fix them.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SimulationFunctionShape {
+    #[serde(default)]
+    pub parameters: Vec<RoleValueShape>,
+    /// One member, `{role: "velocity"}`, or several, `{members: [..]}`; a type's name is refused,
+    /// which a role implies.
+    #[serde(default)]
+    pub returns: Option<NameOrObject<RoleValueShape>>,
+}
+
 /// A parameter or a returned member as a file writes it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct DeclaredRoleValue {
+pub struct RoleValueShape {
     #[serde(default)]
-    id: Option<SlotId>,
+    pub id: Option<SlotId>,
     #[serde(default)]
-    role: Option<String>,
+    pub role: Option<String>,
     #[serde(default)]
-    attribute: Option<SlotId>,
+    pub attribute: Option<SlotId>,
     #[serde(default)]
-    of: Option<Whose>,
+    pub of: Option<Whose>,
     #[serde(default)]
-    compose: Option<Compose>,
+    pub compose: Option<Compose>,
     #[serde(default)]
-    space: Option<DeclaredSpace>,
+    pub space: Option<DeclaredSpace>,
     #[serde(default)]
-    alpha: Option<AlphaEncoding>,
+    pub alpha: Option<AlphaEncoding>,
     #[serde(default)]
-    unit: Option<AngleUnit>,
+    pub unit: Option<AngleUnit>,
+    /// What a `returns` writes when it returns several members: then it declares nothing else.
+    #[serde(default)]
+    pub members: Option<Vec<RoleValueShape>>,
 }
 
-impl DeclaredRoleValue {
+impl TryFrom<SimulationFunctionShape> for SimulationFunction {
+    type Error = Error;
+    fn try_from(shape: SimulationFunctionShape) -> Result<Self> {
+        let parameters = (shape.parameters.into_iter())
+            .map(RoleParameter::try_from)
+            .collect::<Result<_>>()
+            .context("in its `parameters`")?;
+        let returns = match shape.returns {
+            None => Returns::Implied,
+            Some(returns) => Returns::try_from(returns).context("in its `returns`")?,
+        };
+        Ok(Self {
+            parameters,
+            returns,
+        })
+    }
+}
+
+impl RoleValueShape {
     /// Its name and its role: a role's, or an attribute's.
     fn named_role(&self) -> Result<(SlotId, ValueRole)> {
+        if self.members.is_some() {
+            return Err(user_error!("it lists `members` among its keys").fix(
+                "list members only on their own, as what an output returns: each its own role",
+            ));
+        }
         let role = match (&self.role, &self.attribute) {
             (Some(role), None) => ValueRole::from_name(role)?,
             (None, Some(attribute)) => ValueRole::Attribute(attribute.clone()),
             (Some(_), Some(_)) => {
-                return Err(user_error!("it declares both a `role` and an `attribute`")
+                return Err(user_error!("it plays both a role and an attribute")
                     .fix("keep one: an attribute of the Brick's own plays no role"));
             }
             (None, None) => {
-                return Err(user_error!("it declares no `role`").fix(
-                    r#"say what it is: `{role: "velocity"}`, or `{attribute: "<id>"}` for one of the Brick's own attributes"#,
+                return Err(user_error!("it plays no role").fix(
+                    "say what it is: a role of the element (`velocity`, ...), or one of the Brick's own attributes",
                 ));
             }
         };
@@ -465,66 +469,80 @@ impl DeclaredRoleValue {
     }
 
     fn encoding(&self) -> DeclaredEncoding {
-        DeclaredEncoding {
-            space: self.space,
-            alpha: self.alpha,
-            unit: self.unit,
-        }
+        DeclaredEncoding::new(self.space, self.alpha, self.unit)
     }
 }
 
-impl TryFrom<DeclaredRoleValue> for RoleParameter {
+impl TryFrom<RoleValueShape> for RoleParameter {
     type Error = Error;
-    fn try_from(declared: DeclaredRoleValue) -> Result<Self> {
-        let (id, role) = declared.named_role()?;
-        if declared.compose.is_some() {
-            return Err(user_error!("the parameter `{id}` declares a `compose`")
-                .fix("remove it: only a returned member is composed"));
+    fn try_from(shape: RoleValueShape) -> Result<Self> {
+        let (id, role) = shape.named_role()?;
+        if shape.compose.is_some() {
+            return Err(user_error!("the parameter `{id}` declares how it composes")
+                .fix("remove its `compose`: only a returned member is composed"));
         }
         Ok(Self {
             id,
             role,
-            of: declared.of.unwrap_or_default(),
-            encoding: declared.encoding(),
+            of: shape.of.unwrap_or_default(),
+            encoding: shape.encoding(),
         })
     }
 }
 
-impl TryFrom<DeclaredRoleValue> for RoleMember {
+impl TryFrom<RoleValueShape> for RoleMember {
     type Error = Error;
-    fn try_from(declared: DeclaredRoleValue) -> Result<Self> {
-        let (id, role) = declared.named_role()?;
-        if declared.of.is_some() {
-            return Err(user_error!("the returned member `{id}` declares an `of`")
-                .fix("remove it: an output writes its own element only"));
+    fn try_from(shape: RoleValueShape) -> Result<Self> {
+        let (id, role) = shape.named_role()?;
+        if shape.of.is_some() {
+            return Err(
+                user_error!("the returned member `{id}` declares whose it is")
+                    .fix("remove its `of`: an output writes its own element only"),
+            );
         }
         Ok(Self {
             id,
             role,
-            compose: declared.compose.unwrap_or_default(),
-            encoding: declared.encoding(),
+            compose: shape.compose.unwrap_or_default(),
+            encoding: shape.encoding(),
         })
     }
 }
 
-/// One member, `{role: "velocity"}`, or several, `{members: [..]}`: told apart by hand, so a
-/// type's name, which a role implies, is refused saying so.
-impl TryFrom<serde_json::Value> for Returns {
+impl TryFrom<NameOrObject<RoleValueShape>> for Returns {
     type Error = Error;
-    fn try_from(declared: serde_json::Value) -> Result<Self> {
-        if declared.is_string() {
-            return Err(user_error!("it returns a type's name, {declared}").fix(
-                r#"return members by their roles, which imply their types: `{role: "velocity"}`"#,
-            ));
-        }
-        if let Some(members) = declared.get("members") {
-            if declared.as_object().is_some_and(|object| object.len() > 1) {
-                return Err(user_error!("`members` sits beside other keys")
-                    .fix("declare each member's keys inside it"));
+    fn try_from(shape: NameOrObject<RoleValueShape>) -> Result<Self> {
+        let shape = match shape {
+            NameOrObject::Name(name) => {
+                return Err(user_error!("it returns a type's name, `{name}`").fix(
+                    "return members by their roles, which imply their types: a member playing `velocity`",
+                ));
             }
-            return Ok(Returns::Members(serde_json::from_value(members.clone())?));
-        }
-        Ok(Returns::One(serde_json::from_value(declared)?))
+            NameOrObject::Object(shape) => shape,
+        };
+        let Some(members) = shape.members else {
+            return Ok(Returns::One(RoleMember::try_from(shape)?));
+        };
+        let RoleValueShape {
+            id: None,
+            role: None,
+            attribute: None,
+            of: None,
+            compose: None,
+            space: None,
+            alpha: None,
+            unit: None,
+            members: _,
+        } = shape
+        else {
+            return Err(user_error!("its `members` sit beside other keys")
+                .fix("declare each member's keys inside it"));
+        };
+        Ok(Returns::Members(
+            (members.into_iter())
+                .map(RoleMember::try_from)
+                .collect::<Result<_>>()?,
+        ))
     }
 }
 
@@ -533,7 +551,12 @@ mod tests {
     use super::*;
 
     fn function(json: &str) -> SimulationFunction {
-        serde_json::from_str(json).unwrap()
+        read(json).unwrap()
+    }
+
+    fn read(json: &str) -> Result<SimulationFunction> {
+        let shape: SimulationFunctionShape = serde_json::from_str(json)?;
+        SimulationFunction::try_from(shape)
     }
 
     #[test]
@@ -642,27 +665,12 @@ mod tests {
 
     #[test]
     fn a_returned_type_name_is_refused() {
+        assert!(read(r#"{"returns": "Displacement2D"}"#).is_err());
+        assert!(read(r#"{"parameters": [{"id": "x"}]}"#).is_err(), "no role");
         assert!(
-            serde_json::from_str::<SimulationFunction>(r#"{"returns": "Displacement2D"}"#).is_err()
+            read(r#"{"returns": {"role": "age", "members": [{"role": "age"}]}}"#).is_err(),
+            "members beside a member's keys"
         );
-        assert!(
-            serde_json::from_str::<SimulationFunction>(r#"{"parameters": [{"id": "x"}]}"#).is_err(),
-            "no role"
-        );
-    }
-
-    #[test]
-    fn only_some_roles_mean_something_on_a_wire() {
-        assert!(SimulationRole::Force.means_something_on_a_wire());
-        for lifecycle in [
-            SimulationRole::EmitCount,
-            SimulationRole::Ended,
-            SimulationRole::Kill,
-            SimulationRole::Spawn,
-            SimulationRole::Interact,
-        ] {
-            assert!(!lifecycle.means_something_on_a_wire(), "{lifecycle}");
-        }
     }
 
     #[test]

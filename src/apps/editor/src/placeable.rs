@@ -6,7 +6,7 @@
 
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, NodeId, SceneId};
-use coollab_formats::{AuthoredSceneKind, UiNodeKind, intrinsic_ui_node_entries};
+use coollab_formats::{AuthoredSceneKind, PlacementTarget, UiNodeKind, intrinsic_ui_node_entries};
 use coollab_scenes::{EntryLocation, EntrySpot, SceneLibrary, intrinsic_ui_node_spot, pack_spot};
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -293,21 +293,26 @@ pub fn entries<'a>(
     library: &'a SceneLibrary,
     into: SceneId,
 ) -> Vec<PlaceableEntry<'a>> {
+    let target = document.placement_target(into);
     // A module is imported, never placed.
     let mut entries: Vec<PlaceableEntry> = (library.listed_entries())
         .filter(|entry| entry.source().scene().is_some())
-        .map(|entry| PlaceableEntry {
-            placing: Placing::from(entry.id().clone()),
-            name: entry.display_name(),
-            interface: (document.library_interface_placing(entry, into))
-                .ok()
-                .flatten(),
-            metadata: entry.metadata(),
-            spots: Cow::Borrowed(entry.spots()),
-            placeable_here: document.verify_may_place_library_entry(entry, into),
+        .map(|entry| {
+            let placed = (entry.to_place()).and_then(|to_place| Ok((to_place, target.clone()?)));
+            PlaceableEntry {
+                placing: Placing::from(entry.id().clone()),
+                name: entry.display_name(),
+                interface: (placed.as_ref().ok())
+                    .and_then(|(to_place, target)| to_place.interface_in(*target).ok().flatten()),
+                metadata: entry.metadata(),
+                spots: Cow::Borrowed(entry.spots()),
+                placeable_here: placed.and_then(|(to_place, target)| {
+                    to_place.is_placed_as_rule_in(target.kind).map(|_| ())
+                }),
+            }
         })
         .collect();
-    entries.extend(project_entries(document, into));
+    entries.extend(project_entries(document, into, &target));
     entries.extend(intrinsic_ui_node_entries().iter().map(|entry| {
         PlaceableEntry {
             placing: Placing::Intrinsic(entry.id.clone()),
@@ -326,7 +331,11 @@ pub fn entries<'a>(
 
 /// The project's own entries: the scenes the user made and what they brought
 /// in, never a copy of a library entry, which the library's entry stands for.
-fn project_entries(document: &Document, into: SceneId) -> Vec<PlaceableEntry<'_>> {
+fn project_entries<'a>(
+    document: &'a Document,
+    into: SceneId,
+    target: &Result<PlacementTarget>,
+) -> Vec<PlaceableEntry<'a>> {
     let placements = document.placements();
     let authored = document.authored_scenes().map(|(id, scene, _)| (id, scene));
     let brought_in =
@@ -335,15 +344,18 @@ fn project_entries(document: &Document, into: SceneId) -> Vec<PlaceableEntry<'_>
     for (id, scene) in authored.chain(brought_in) {
         let verify_placeable_here =
             |kind: UiNodeKind| document.verify_may_place(into, &kind, &placements);
+        let placed =
+            (document.entry_to_place(id)).and_then(|to_place| Ok((to_place, target.clone()?)));
         entries.push(PlaceableEntry {
             placing: Placing::Scene(SceneToRun::Scene(id)),
             name: scene.name(),
-            interface: document.interface_placing(id, into).ok().flatten(),
+            interface: (placed.as_ref().ok())
+                .and_then(|(to_place, target)| to_place.interface_in(*target).ok().flatten()),
             metadata: scene.metadata(),
             spots: (document.entries().spots.get(&id))
                 .map_or(Cow::Owned(Vec::new()), |spots| Cow::Borrowed(spots)),
-            placeable_here: document
-                .kind_placing(id, into)
+            placeable_here: placed
+                .and_then(|(to_place, target)| to_place.ui_node_placing(id, target.kind))
                 .and_then(verify_placeable_here),
         });
         // A particle scene runs as a scene of its own, or joins a particle

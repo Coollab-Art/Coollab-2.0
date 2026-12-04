@@ -279,9 +279,7 @@ void main() { gl_FragColor = vec4(1.0); }
         let mut document = Document::new();
         let mut placed = Vec::new();
         // A module is imported, never placed.
-        for entry in (library.listed_entries())
-            .filter(|entry| entry.source().entry_kind().unwrap().is_some())
-        {
+        for entry in (library.listed_entries()).filter(|entry| !entry.source().is_module()) {
             let version = NewVersion::of_entry(entry);
             let (id, edits) = document
                 .add_edits(entry.display_name(), version, library)
@@ -313,8 +311,8 @@ void main() { gl_FragColor = vec4(1.0); }
                 CopySource::Scene(SceneCopySource::BuiltIn(source)) => {
                     source.scene().unwrap().audience == Audience::Tests
                 }
-                CopySource::Scene(SceneCopySource::Brick(brick)) => {
-                    !brick.entry_kind().unwrap().can_be_placed_as_scene()
+                CopySource::Scene(SceneCopySource::Brick(_)) => {
+                    !entry.to_place().unwrap().can_be_placed_as_scene()
                 }
                 CopySource::Module(_) => true,
                 CopySource::Scene(

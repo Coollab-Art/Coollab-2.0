@@ -633,7 +633,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         constraint: grid(GridKind::Constraint, neighbor_reads.constraint)?,
     };
     let iterations = (rules_defining(source, SimulationRole::Constraint).into_iter())
-        .filter_map(|rule| rule.rule.iterations)
+        .filter_map(|rule| rule.rule.constraint.iterations)
         .max()
         .unwrap_or(NonZeroU32::MIN);
     let advance_age =
@@ -666,8 +666,9 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         .collect::<Result<Vec<_>>>()?;
     let constraints = {
         let constraining = rules_defining(source, SimulationRole::Constraint);
-        let (hard, soft): (Vec<_>, Vec<_>) =
-            constraining.into_iter().partition(|rule| rule.rule.hard);
+        let (hard, soft): (Vec<_>, Vec<_>) = constraining
+            .into_iter()
+            .partition(|rule| rule.rule.constraint.hard);
         let (on_neighbors, boundaries): (Vec<_>, Vec<_>) = hard.into_iter().partition(|rule| {
             (rule.rule.neighbors.as_ref())
                 .is_some_and(|neighbors| neighbors.sum_taker == SimulationRole::Constraint)

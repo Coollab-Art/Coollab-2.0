@@ -192,7 +192,7 @@ fn force() -> Vec {
 ```
 ````
 
-In a node graph, the same Brick is placed as a scene: an output computing one value a graph holds, of nothing or of the position, is a function there - a force a `Position2D -> Displacement2D` vector field, an `init` setting the position a `Position2D`. An output whose role means nothing on a wire (`emit_count`, `ended`, `kill`) is a pin no wire takes, saying its role; the others are no pin yet.
+In a node graph, the same Brick is placed as a scene: an output computing one value a graph holds, of nothing or of the position, is a function there - a force a `Position2D -> Displacement2D` vector field, an `init` setting the position a `Position2D`. The others are no pin: an output whose role means nothing on a wire (`emit_count`, `ended`, `kill`, `spawn`, `interact`), and, for now, one reading anything but the position. A Brick none of whose outputs a graph wires is placed in particle scenes only.
 
 ## Lengths and positions: the scene frame
 

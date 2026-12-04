@@ -62,7 +62,7 @@ impl HirValueFunction {
             ids.join(", ")
         );
         Self::new(
-            &wgsl,
+            wgsl,
             "main",
             to,
             vec![(SlotId::new(CONVERTED_INPUT)?, from, InputKind::Ordinary)],

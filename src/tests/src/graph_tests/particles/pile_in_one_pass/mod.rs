@@ -9,7 +9,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, ParticleShape, ParticleSources, reflect_rule,
+    ParticleRuleInstance, ParticleShape, ParticleSources, RoleOptions, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -53,8 +53,8 @@ fn pile() -> Result<Box<dyn ErasedHirNode>> {
         )?;
         // Once a step.
         for output in &mut source.outputs {
-            if let Some(constraint) = &mut output.constraint {
-                constraint.iterations = None;
+            if let RoleOptions::Constraint { options, .. } = &mut output.options {
+                options.iterations = None;
             }
         }
         Arc::new(reflect_rule(&source)?)

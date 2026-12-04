@@ -319,7 +319,7 @@ fn a_custom_attribute_named_like_a_stage_result_does_not_clash_with_it() {
             wgsl: r"
 fn evolve(evolve_out: f32) -> f32 { return evolve_out + amount(); }
 ",
-            declaration: r#"{"attributes": [{"id": "evolve_out", "type": "Number"}], "outputs": [{"role": "evolve", "type": {"parameters": [{"attribute": "evolve_out"}], "returns": {"attribute": "evolve_out"}}}]}"#,
+            declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"attribute": "evolve_out"}], "returns": {"attribute": "evolve_out"}}}]}"#,
         },
         "amount",
         |_| {},
@@ -1068,7 +1068,7 @@ fn evolve(position: Vec, phase2: f32) -> EvolveOut {
     return EvolveOut(phase2 + scale2(), sample_texture2(position));
 }
 ",
-        declaration: r#"{"attributes": [{"id": "phase2", "type": "Number"}], "outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}, {"attribute": "phase2"}], "returns": {"members": [{"attribute": "phase2"}, {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}]}}}]}"#,
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}, {"attribute": "phase2"}], "returns": {"members": [{"attribute": "phase2"}, {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}]}}}]}"#,
     },
         &[
             r#"{"id": "scale2", "type": {"value_type": "Number"}, "default": 1.0}"#,

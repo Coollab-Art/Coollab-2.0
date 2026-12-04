@@ -8,17 +8,16 @@ use super::generated::{
 };
 use super::taint::{StageReach, slots_reaching_result};
 use super::{
-    AttributeKey, DeclaredAttribute, Derived, Dimension, MAX_ITERATIONS, Need, ParticleRuleSource,
-    ParticleShape, RuleOutput, SizePart, attribute_encoding_of, attribute_wgsl_type,
-    force_encoding, role_code_encoding,
+    AttributeKey, ConstraintOptions, DeclaredAttribute, Derived, Dimension, MAX_ITERATIONS,
+    ParticleRuleSource, ParticleShape, RoleOptions, RuleOutput, SizePart, attribute_encoding_of,
+    attribute_wgsl_type, force_encoding, highest_min_rate, role_code_encoding,
 };
 use crate::shader_interface::shader_layout_of;
-use crate::wgsl_composer::{PartNames, SharedModuleResolver, WgslComposer};
+use crate::wgsl_composer::{PartNames, SharedModuleResolver, WgslComposer, line_of};
 use naga::common::wgsl::TypeContext;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::{
-    AddressSpace, Block, Function, Handle, Module, Scalar, ScalarKind, Span, Statement, Type,
-    TypeInner,
+    AddressSpace, Block, Function, Handle, Module, Scalar, ScalarKind, Statement, Type, TypeInner,
 };
 use runtime::operations::verify_rate;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
@@ -28,7 +27,7 @@ use slots::{
     SimulationValue, SlotId, ValueRole, ValueType, Whose,
 };
 use std::collections::{HashMap, HashSet};
-use std::num::NonZeroU32;
+use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::{
     OptionExt, Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error,
@@ -70,7 +69,7 @@ impl Field {
     pub fn name(&self) -> SlotId {
         match self {
             Field::Role(role) => role.slot_id(),
-            Field::Force => SlotId::normalized_from("force"),
+            Field::Force => ValueRole::Simulation(SimulationValue::Force).name(),
             Field::Derived(derived) => derived.name(),
             Field::SizePart(part) => part.name(),
             Field::Custom(id) => id.clone(),
@@ -98,10 +97,13 @@ impl Field {
 /// What a stage's function takes as one of its parameters, in order.
 #[derive(Clone, PartialEq, Debug)]
 pub enum StageParameter {
-    /// The particle's field, in the encoding its parameter declares.
-    Own(Field, DeclaredEncoding),
-    /// The neighbour's field, for `interact`.
-    Other(Field, DeclaredEncoding),
+    /// A field of the particle, or of the neighbour for `interact`, in the encoding its parameter
+    /// declares.
+    Field {
+        field: Field,
+        of: Whose,
+        encoding: DeclaredEncoding,
+    },
     /// Its random state, `ptr<function, u32>`, one per call (`280-Particle Random Draws.md`).
     Rng,
     /// What its rule's `interact` returned, summed over the neighbours.
@@ -150,11 +152,6 @@ pub struct Neighbors {
 
 /// How far a neighbour rule's neighbours are at most.
 #[derive(Clone, PartialEq, Debug)]
-#[cfg_attr(
-    test,
-    derive(serde::Deserialize),
-    serde(rename_all = "snake_case", deny_unknown_fields)
-)]
 pub enum NeighborReach {
     /// The radius its input of this id gives: a run-time Number.
     Radius(SlotId),
@@ -190,24 +187,21 @@ pub struct Stage {
 impl Stage {
     /// The particle's fields it reads.
     pub fn own_fields(&self) -> impl Iterator<Item = &Field> {
-        self.parameters
-            .iter()
-            .filter_map(|parameter| match parameter {
-                StageParameter::Own(field, _) => Some(field),
-                StageParameter::Other(..) | StageParameter::Rng | StageParameter::NeighborSum => {
-                    None
-                }
-            })
+        self.fields_of(Whose::Own)
     }
 
     /// The neighbour's fields it reads: an `interact`'s.
     pub fn other_fields(&self) -> impl Iterator<Item = &Field> {
-        self.parameters
-            .iter()
-            .filter_map(|parameter| match parameter {
-                StageParameter::Other(field, _) => Some(field),
-                StageParameter::Own(..) | StageParameter::Rng | StageParameter::NeighborSum => None,
-            })
+        self.fields_of(Whose::Other)
+    }
+
+    fn fields_of(&self, whose: Whose) -> impl Iterator<Item = &Field> {
+        (self.parameters.iter()).filter_map(move |parameter| match parameter {
+            StageParameter::Field { field, of, .. } if *of == whose => Some(field),
+            StageParameter::Field { .. } | StageParameter::Rng | StageParameter::NeighborSum => {
+                None
+            }
+        })
     }
 
     pub fn written_fields(&self) -> impl Iterator<Item = &Field> {
@@ -233,23 +227,21 @@ pub struct CustomAttribute {
 #[derive(Clone, Debug)]
 pub struct ReflectedRule {
     pub stages: Vec<Stage>,
-    /// Its authored inputs, then a `drive_<role>` toggle per role it writes, in each dimension
-    /// it compiles and type-checks in, at least one, in order: they differ only in the ValueType of
-    /// an input following the dimension.
-    pub inputs_by_dimension: Vec<(Dimension, Vec<InputSlot>)>,
+    /// The pins of a UiNode placing it - its authored inputs, then a `drive_<role>` toggle per
+    /// role it writes - in each dimension it compiles and type-checks in, at least one, in order:
+    /// they differ only in the ValueType of an input following the dimension.
+    pub inputs_by_dimension: Vec<(Dimension, Arc<Interface>)>,
     pub attributes: Vec<CustomAttribute>,
-    /// Its `constraint` must hold at the end of a step, so runs after the soft ones.
-    pub hard: bool,
+    /// Its `constraint`'s, the default for a rule of none; at most [`MAX_ITERATIONS`].
+    pub constraint: ConstraintOptions,
     /// Positive and finite.
     pub min_rate: Option<FrequencyValue>,
-    /// At most [`MAX_ITERATIONS`], for a rule defining `constraint`.
-    pub iterations: Option<NonZeroU32>,
     /// What it reads of its neighbours, for a rule that needs them.
     pub neighbors: Option<Neighbors>,
     /// Its code names `PARTICLE_SHAPE_IS_BOX`: a kernel composing it declares it.
     pub names_shape: bool,
     /// Its output functions and helpers as written, which a kernel composes.
-    pub wgsl: String,
+    pub wgsl: Arc<str>,
     /// What its code's imports resolve through, which a kernel composing it resolves them with.
     pub modules: SharedModuleResolver,
 }
@@ -266,9 +258,15 @@ impl ReflectedRule {
 
     /// Its inputs in `dimension`; `None` where it does not compile.
     pub fn inputs(&self, dimension: Dimension) -> Option<&[InputSlot]> {
+        Some(&self.interface(dimension)?.inputs)
+    }
+
+    /// The pins of a UiNode placing it in a particle scene of `dimension`: its inputs there; `None`
+    /// where it does not compile.
+    pub fn interface(&self, dimension: Dimension) -> Option<&Arc<Interface>> {
         (self.inputs_by_dimension.iter())
             .find(|(supported, _)| *supported == dimension)
-            .map(|(_, inputs)| inputs.as_slice())
+            .map(|(_, interface)| interface)
     }
 
     pub fn stage(&self, kind: SimulationRole) -> Option<&Stage> {
@@ -294,7 +292,7 @@ pub(super) fn code_encoding(
     field: &Field,
     declared: &DeclaredEncoding,
     dimension: Dimension,
-    attributes: &[CustomAttribute],
+    attributes: &[DeclaredAttribute],
 ) -> Result<Encoding> {
     let undeclared = |encoding: Encoding| {
         if *declared == DeclaredEncoding::default() {
@@ -313,15 +311,10 @@ pub(super) fn code_encoding(
         Field::Derived(derived) => undeclared(derived.encoding(dimension)),
         Field::SizePart(part) => undeclared(part.encoding(dimension)),
         Field::Custom(id) => {
-            let encoding = (attributes.iter())
+            let attribute = (attributes.iter())
                 .find(|attribute| attribute.id == *id)
-                .and_then(|attribute| {
-                    (attribute.encodings.iter())
-                        .find(|(candidate, _)| *candidate == dimension)
-                        .map(|(_, encoding)| *encoding)
-                })
-                .with_internal_context(|| format!("the attribute `{id}` in {dimension:?}"))?;
-            undeclared(encoding)
+                .with_internal_context(|| format!("the attribute `{id}`"))?;
+            undeclared(attribute.encoding(dimension)?)
         }
     }
 }
@@ -334,25 +327,20 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
     let mut last_error = None;
     for dimension in Dimension::iter() {
         let inputs = source.inputs.get(dimension);
-        let attributes = match custom_attributes_in(source, dimension) {
-            Ok(attributes) => attributes,
-            Err(error) => {
-                last_error = Some(error);
-                continue;
-            }
-        };
-        match reflect_in_dimension(source, inputs, &attributes, dimension) {
-            Ok(reflection) => supported.push((dimension, reflection, inputs.clone())),
+        match reflect_in_dimension(source, inputs, dimension) {
+            Ok(reflection) => supported.push((dimension, reflection, inputs)),
             Err(error) => last_error = Some(error),
         }
     }
     // Stages and fields are declared, so every dimension finds the same ones.
-    let Some((_, first, _)) = supported.first() else {
+    let Some((first_dimension, first, _)) = supported.first() else {
         return Err(last_error.unwrap_or_else(|| internal_error!("no dimension was tried")));
     };
     let stages = first.stages.clone();
     let neighbors = first.neighbors.clone();
-    let names_shape = first.names_shape;
+    // Its code names the shape's constant if it compiles only where the constant is declared: a
+    // name the shader compiler resolves, whatever the folding it does then.
+    let names_shape = composed_rule(source, &first.part_wgsl, *first_dimension, None).is_err();
     let attributes = (source.attributes.iter())
         .map(|declaration| {
             let encodings = (supported.iter())
@@ -375,13 +363,15 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
                 functions: Vec::new(),
             };
             interface.verify()?;
-            Ok((*dimension, interface.inputs))
+            Ok((*dimension, Arc::new(interface)))
         })
         .collect::<Result<Vec<_>>>()?;
     verify_stage_set(&stages)?;
     let constraint = (source.outputs.iter())
-        .find(|output| output.role == SimulationRole::Constraint)
-        .and_then(|output| output.constraint.clone())
+        .find_map(|output| match &output.options {
+            RoleOptions::Constraint { options, .. } => Some(options.clone()),
+            RoleOptions::Force { .. } | RoleOptions::Interact(_) | RoleOptions::None => None,
+        })
         .unwrap_or_default();
     if let Some(iterations) = constraint.iterations
         && iterations.get() > MAX_ITERATIONS
@@ -391,16 +381,18 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         )
         .fix("ask for fewer, or raise the system's minimum rate: smaller steps converge too"));
     }
-    let min_rate = (source.outputs.iter())
-        .filter_map(|output| output.min_rate.clone())
-        .reduce(|highest, rate| if rate.0 > highest.0 { rate } else { highest });
+    let min_rate = highest_min_rate(
+        source
+            .outputs
+            .iter()
+            .filter_map(|output| output.options.min_rate()),
+    );
     Ok(ReflectedRule {
         stages,
         inputs_by_dimension,
         attributes,
-        hard: constraint.hard,
+        constraint,
         min_rate,
-        iterations: constraint.iterations,
         neighbors,
         names_shape,
         wgsl: source.wgsl.clone(),
@@ -432,7 +424,7 @@ fn verify_stage_set(stages: &[Stage]) -> Result<()> {
     if defines(SimulationRole::Spawn) && !defines(SimulationRole::EmitCount) {
         return Err(
             user_error!("the Brick has a `spawn` output but no `emit_count`").fix(
-                r#"add an output `{role: "emit_count"}`, `fn emit_count() -> u32`: it says how many particles `spawn` writes"#,
+                "add an output playing `emit_count`, `fn emit_count() -> u32`: it says how many particles `spawn` writes",
             ),
         );
     }
@@ -476,7 +468,7 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
             .function
             .verify(output.role)
             .with_context(in_output)?;
-        if let Some(rate) = &output.min_rate {
+        if let Some(rate) = output.options.min_rate() {
             verify_rate(rate)
                 .context("its minimum rate")
                 .with_context(in_output)?;
@@ -486,9 +478,7 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
                 return Err(user_error!(
                     "it names the attribute `{attribute}`, which the Brick does not declare"
                 )
-                .fix(format!(
-                    r#"declare it in its `attributes`: `{{id: "{attribute}", type: "Number"}}`"#
-                )))
+                .fix("declare it among the Brick's attributes, with its type"))
                 .with_context(in_output);
             }
         }
@@ -505,8 +495,7 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
         .fix("keep one, or put the other in a Brick of its own"));
     }
     let names = |attribute: &SlotId| {
-        (source.outputs.iter())
-            .any(|output| named_attributes(output).any(|named| named == *attribute))
+        (source.outputs.iter()).any(|output| named_attributes(output).contains(attribute))
     };
     if let Some(unnamed) = (source.attributes.iter()).find(|attribute| !names(&attribute.id)) {
         return Err(user_error!(
@@ -519,30 +508,15 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
 }
 
 /// The custom attributes `output`'s parameters read and its returned members write.
-fn named_attributes(output: &RuleOutput) -> impl Iterator<Item = SlotId> + '_ {
+fn named_attributes(output: &RuleOutput) -> Vec<SlotId> {
+    let returned = output.function.returned_members(output.role);
     let roles = (output.function.parameters.iter())
-        .map(|parameter| parameter.role.clone())
-        .chain(
-            (output.function.returned_members(output.role).into_iter()).map(|member| member.role),
-        );
-    roles.filter_map(|role| match role {
-        ValueRole::Attribute(attribute) => Some(attribute),
-        ValueRole::Element(_) | ValueRole::Simulation(_) => None,
-    })
-}
-
-/// The custom attributes of `source` in `dimension`, their encodings there alone.
-fn custom_attributes_in(
-    source: &ParticleRuleSource,
-    dimension: Dimension,
-) -> Result<Vec<CustomAttribute>> {
-    (source.attributes.iter())
-        .map(|declaration: &DeclaredAttribute| {
-            Ok(CustomAttribute {
-                id: declaration.id.clone(),
-                public: declaration.public,
-                encodings: vec![(dimension, declaration.encoding(dimension)?)],
-            })
+        .map(|parameter| &parameter.role)
+        .chain(returned.iter().map(|member| &member.role));
+    roles
+        .filter_map(|role| match role {
+            ValueRole::Attribute(attribute) => Some(attribute.clone()),
+            ValueRole::Element(_) | ValueRole::Simulation(_) => None,
         })
         .collect()
 }
@@ -612,7 +586,8 @@ struct DimensionReflection {
     /// Per authored input, in order.
     slot_uses: Vec<SlotUse>,
     neighbors: Option<Neighbors>,
-    names_shape: bool,
+    /// The code it was composed from: its rule's, then its inputs' functions.
+    part_wgsl: String,
 }
 
 /// The rule's code composed as a kernel composes it, in `dimension`, with the shape's constant
@@ -631,7 +606,6 @@ fn composed_rule(
 fn reflect_in_dimension(
     source: &ParticleRuleSource,
     inputs: &[InputSlot],
-    attributes: &[CustomAttribute],
     dimension: Dimension,
 ) -> Result<DimensionReflection> {
     verify_input_names(inputs, &source.outputs, dimension)?;
@@ -644,16 +618,13 @@ fn reflect_in_dimension(
         Some(ParticleShape::default()),
     )
     .context("in the wgsl block")?;
-    // Its code names the shape's constant if it compiles only where the constant is declared: a
-    // name the shader compiler resolves, whatever the folding it does then.
-    let names_shape = composed_rule(source, &part_wgsl, dimension, None).is_err();
     let module = composer.module();
     let reader = OutputReader {
         module,
         part: &part,
         text: &part_wgsl,
         dimension,
-        attributes,
+        attributes: &source.attributes,
     };
     let function_names: Vec<Vec<String>> = inputs.iter().map(slot_function_names).collect();
     let slot_functions: HashMap<Handle<Function>, usize> = (function_names.iter().enumerate())
@@ -663,16 +634,20 @@ fn reflect_in_dimension(
                 .map(move |function| (function.handle(), slot))
         })
         .collect();
+    let interact = (source.outputs.iter()).find_map(|output| match &output.options {
+        RoleOptions::Interact(reach) => Some((output, reach)),
+        RoleOptions::Force { .. } | RoleOptions::Constraint { .. } | RoleOptions::None => None,
+    });
     // A neighbour rule's `interact` reads its radius, which picks the neighbours whose results
     // are summed, whatever its code does with it.
-    let reach = neighbor_reach(source, inputs)?;
-    let radius = match &reach {
-        Some(NeighborReach::Radius(radius)) => {
-            (inputs.iter()).position(|input| input.contract.id == *radius)
-        }
-        Some(NeighborReach::Touching) | None => None,
+    let radius = match interact {
+        Some((_, reach)) => radius_input(reach, inputs)?,
+        None => None,
     };
-    let sum_type = sum_type_of_interact(source, &reader)?;
+    let sum_type = match interact {
+        Some((output, _)) => Some(sum_type_of_interact(output, &reader)?),
+        None => None,
+    };
     let mut stages = Vec::new();
     let mut slot_uses = vec![SlotUse::Unread; inputs.len()];
     for output in &source.outputs {
@@ -693,39 +668,27 @@ fn reflect_in_dimension(
         stages.push(stage);
     }
     stages.sort_by_key(|stage| stage.kind);
-    let neighbors = match (sum_type, reach) {
-        (None, None) => None,
-        (None, Some(_)) => {
-            return Err(internal_error!(
-                "a rule needing its neighbours with no `interact`"
-            ));
-        }
-        (Some(_), None) => return Err(internal_error!("an `interact` of no reach")),
-        (Some((sum_type, line)), Some(reach)) => Some(Neighbors {
-            reach,
+    let neighbors = match (interact, sum_type) {
+        (Some((_, reach)), Some((sum_type, line))) => Some(Neighbors {
+            reach: reach.clone(),
             sum: neighbor_sum(module, &part, sum_type, line)?,
             sum_taker: sum_taker(&stages, line)?,
         }),
+        (None, _) | (_, None) => None,
     };
     Ok(DimensionReflection {
         stages,
         slot_uses,
         neighbors,
-        names_shape,
+        part_wgsl,
     })
 }
 
-/// The struct `source`'s `interact` output returns, and its line; `None` for a rule of no
-/// `interact`.
+/// The struct the `interact` output `interact` returns, and its line.
 fn sum_type_of_interact(
-    source: &ParticleRuleSource,
+    interact: &RuleOutput,
     reader: &OutputReader,
-) -> Result<Option<(Handle<Type>, usize)>> {
-    let Some(interact) =
-        (source.outputs.iter()).find(|output| output.role == SimulationRole::Interact)
-    else {
-        return Ok(None);
-    };
+) -> Result<(Handle<Type>, usize)> {
     let (_, function, line) = reader.function(interact)?;
     let result = (function.result.as_ref()).ok_or_else(|| {
         user_error!(
@@ -734,7 +697,7 @@ fn sum_type_of_interact(
         )
         .fix("return a struct of numbers, summed over the neighbours")
     })?;
-    Ok(Some((result.ty, line)))
+    Ok((result.ty, line))
 }
 
 /// The inputs `function` reads, itself or through a helper: those of whose `function_names`, the
@@ -757,22 +720,14 @@ fn stage_reads(
         .collect()
 }
 
-/// How far the neighbours its `interact` output `needs` are - for a radius, a run-time Number
-/// input it declares - or `None` for a rule needing no neighbours.
-fn neighbor_reach(
-    source: &ParticleRuleSource,
-    inputs: &[InputSlot],
-) -> Result<Option<NeighborReach>> {
-    let Some(Need::Neighbors { reach }) =
-        (source.outputs.iter()).find_map(|output| output.needs.as_ref())
-    else {
+/// The index among `inputs` of the radius an `interact` reaching `reach` reads its neighbours
+/// within, a run-time Number; `None` for one reading those it touches.
+fn radius_input(reach: &NeighborReach, inputs: &[InputSlot]) -> Result<Option<usize>> {
+    let NeighborReach::Radius(radius) = reach else {
         return Ok(None);
     };
-    let NeighborReach::Radius(radius) = reach else {
-        return Ok(Some(reach.clone()));
-    };
-    let input = (inputs.iter())
-        .find(|input| input.contract.id == *radius)
+    let (index, input) = (inputs.iter().enumerate())
+        .find(|(_, input)| input.contract.id == *radius)
         .ok_or_else(|| {
             user_error!(
                 "its neighbours' radius is the input `{radius}`, which the Brick does not declare"
@@ -787,7 +742,7 @@ fn neighbor_reach(
                 .fix("name a Number input"),
         );
     }
-    Ok(Some(NeighborReach::Radius(radius.clone())))
+    Ok(Some(index))
 }
 
 /// The one stage taking the sum of what `interact`, at `line`, returns.
@@ -797,10 +752,10 @@ fn sum_taker(stages: &[Stage], line: usize) -> Result<SimulationRole> {
         .map(|stage| stage.kind)
         .collect();
     match takers.as_slice() {
-        [] => Err(user_error!(
-            "line {line}: no output takes the sum of what `interact` returns"
-        )
-        .fix(r#"take it as a parameter of the force or the constraint: `{id: "neighbors", role: "interact"}`"#)),
+        [] => Err(
+            user_error!("line {line}: no output takes the sum of what `interact` returns")
+                .fix("take it in a parameter of the force or the constraint playing `interact`"),
+        ),
         [kind] => Ok(*kind),
         [..] => Err(user_error!(
             "line {line}: two outputs take the sum of what `interact` returns"
@@ -1002,12 +957,11 @@ fn record_slot_uses(stage: &Stage, reach: &StageReach, slot_uses: &mut [SlotUse]
             *slot_use = SlotUse::Always;
         }
     }
-    let members = (stage.output.as_ref()).map_or(&[][..], |output| output.members.as_slice());
     for (index, slots) in reach.fields.iter().enumerate() {
         // A struct's members are ordered as the code declares them; one member is the value.
         let role = (stage.output.as_ref())
             .and_then(|output| match &output.struct_name {
-                None => members.first(),
+                None => output.members.first(),
                 Some(_) => output.members.get(index),
             })
             .and_then(|member| member.field.driven_by());
@@ -1029,7 +983,7 @@ struct OutputReader<'a> {
     /// The part's WGSL, its code's lines first.
     text: &'a str,
     dimension: Dimension,
-    attributes: &'a [CustomAttribute],
+    attributes: &'a [DeclaredAttribute],
 }
 
 /// What a WGSL function names itself, for an error.
@@ -1050,7 +1004,7 @@ impl<'a> OutputReader<'a> {
                 ))
             })?
             .handle();
-        let line = self.line(self.module.functions.get_span(handle));
+        let line = line_of(self.module.functions.get_span(handle), self.text).unwrap_or(0);
         Ok((handle, &self.module.functions[handle], line))
     }
 
@@ -1139,9 +1093,9 @@ impl<'a> OutputReader<'a> {
                 named.join(", ")
             );
             return Err(match undeclared {
-                Some(&"rng") => error.fix(
-                    r#"declare its random state in its `parameters`: `{role: "rng"}`"#,
-                ),
+                Some(&"rng") => {
+                    error.fix("declare its random state among its parameters, playing `rng`")
+                }
                 Some(name) => error.fix(format!(
                     "declare `{name}` in its `parameters`, by its role, or remove it from the function"
                 )),
@@ -1183,9 +1137,10 @@ impl<'a> OutputReader<'a> {
                         .with_context(in_parameter)?;
                     self.verify_type(argument.ty, &field, &parameter.encoding)
                         .with_context(in_parameter)?;
-                    match whose {
-                        Whose::Own => StageParameter::Own(field, parameter.encoding),
-                        Whose::Other => StageParameter::Other(field, parameter.encoding),
+                    StageParameter::Field {
+                        field,
+                        of: whose,
+                        encoding: parameter.encoding,
                     }
                 }
             };
@@ -1217,7 +1172,7 @@ impl<'a> OutputReader<'a> {
             Returns::Members(_) => false,
         };
         if one {
-            let [declared] = returned.as_slice() else {
+            let [declared] = &*returned else {
                 return Err(internal_error!(
                     "one member returned, not {}",
                     returned.len()
@@ -1293,12 +1248,6 @@ impl<'a> OutputReader<'a> {
                     .fix(format!("make it a `{}`", attribute_wgsl_type(expected)?)),
             )
         }
-    }
-
-    fn line(&self, span: Span) -> usize {
-        (span.to_range())
-            .and_then(|range| self.text.get(..range.start))
-            .map_or(0, |before| before.matches('\n').count() + 1)
     }
 }
 

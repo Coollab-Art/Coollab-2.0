@@ -482,7 +482,10 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// The highest minimum rate its rules ask for, which it steps at least at, whatever its
     /// minimum rate input says; `None` when none asks. A rule left out of it asks for nothing.
     pub fn rules_min_rate(&self) -> Option<FrequencyValue> {
-        highest_min_rate(self.rules().map(|instance| instance.rule.as_ref()))
+        highest_min_rate(
+            self.rules()
+                .filter_map(|instance| instance.rule.min_rate.as_ref()),
+        )
     }
 
     /// What makes its system's particles, and steps them.

@@ -8,9 +8,7 @@
 
 use super::{AssetId, Dependencies, Edit, NodeId, NodeIdMinter, ProjectedPlug, SceneId, UiNode};
 use compiler::ModulePath;
-use coollab_formats::{
-    AuthoredSceneKind, EntryKind, GraphTemplate, ParticleSceneSettings, UiNodeKind,
-};
+use coollab_formats::{AuthoredSceneKind, GraphTemplate, ParticleSceneSettings, UiNodeKind};
 use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary, VersionsBefore};
 use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
@@ -240,10 +238,9 @@ impl<G> EntryInProject<G> {
         }
     }
 
-    /// What it is: a scene, or a Brick playing simulation roles, a rule; `None` for a module,
-    /// which nothing places. Errs for a Brick whose blocks do not parse.
-    pub fn entry_kind(&self) -> Result<Option<EntryKind>> {
-        self.source.entry_kind()
+    /// Whether it is a module's copy, which nothing places.
+    pub fn is_module(&self) -> bool {
+        self.source.is_module()
     }
 
     /// Its settings, for a particle scene.
@@ -307,14 +304,13 @@ impl<G> EntrySource<G> {
         }
     }
 
-    /// What it is: a scene, or a copy of a Brick playing simulation roles, a rule; `None` for a
-    /// module's copy, which nothing places. Errs for a Brick whose blocks do not parse.
-    pub fn entry_kind(&self) -> Result<Option<EntryKind>> {
+    /// Whether it is a module's copy, which nothing places.
+    pub fn is_module(&self) -> bool {
         match self {
             EntrySource::Graph(_)
             | EntrySource::Particles { .. }
-            | EntrySource::AuthoredTable(_) => Ok(Some(EntryKind::Scene)),
-            EntrySource::Copy(source) => source.entry_kind(),
+            | EntrySource::AuthoredTable(_) => false,
+            EntrySource::Copy(source) => source.is_module(),
         }
     }
 }

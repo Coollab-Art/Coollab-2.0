@@ -92,7 +92,7 @@ struct InitOut { color: vec4<f32>, phase: f32 }
 fn init() -> InitOut { return InitOut(vec4<f32>(1.0), 0.0); }
 fn force(velocity: Vec, phase: f32) -> Vec { return velocity * -strength() * sin(phase); }
 ",
-        declaration: r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"attribute": "phase"}]}}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"attribute": "phase"}]}}]}"#,
     },
         &[r#"{"id": "strength", "type": {"value_type": "Number"}, "default": 0.5}"#],
     )
@@ -136,7 +136,9 @@ fn an_undeclared_attribute_is_refused() {
         wgsl: "fn evolve() -> Vec { return Vec(); }",
         declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"attribute": "velocty"}}}]}"#,
     };
-    let message = reflect(rule, &[]).unwrap_err().to_string();
+    let mut source = test_rule_source(rule, &[]);
+    source.attributes.clear();
+    let message = reflect_rule(&source).unwrap_err().to_string();
     assert!(message.contains("velocty"), "{message}");
 }
 
@@ -212,7 +214,7 @@ fn an_attribute_read_in_another_type_than_declared_is_refused() {
 fn init() -> f32 { return 0.0; }
 fn evolve(phase: u32) -> f32 { return f32(phase); }
 ",
-        declaration: r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "evolve", "type": {"parameters": [{"attribute": "phase"}], "returns": {"role": "opacity"}}}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "evolve", "type": {"parameters": [{"attribute": "phase"}], "returns": {"role": "opacity"}}}]}"#,
     };
     assert!(reflect(rule, &[]).is_err());
 }
@@ -221,7 +223,7 @@ fn evolve(phase: u32) -> f32 { return f32(phase); }
 fn a_custom_attribute_named_like_a_role_is_refused() {
     let rule = TestRule {
         wgsl: "fn init() -> f32 { return 0.0; }",
-        declaration: r#"{"attributes": [{"id": "color", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "color"}}}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"attribute": "color"}}}]}"#,
     };
     assert!(reflect(rule, &[]).is_err());
 }
@@ -351,10 +353,7 @@ fn an_output_drawing_without_an_rng_parameter_is_refused_with_its_fix() {
     };
     let error = reflect(undeclared, &[]).unwrap_err();
     assert!(
-        error
-            .fixes()
-            .iter()
-            .any(|fix| fix.contains(r#"role: "rng""#)),
+        error.fixes().iter().any(|fix| fix.contains("`rng`")),
         "{error:?}"
     );
     let not_a_state = TestRule {
@@ -468,7 +467,7 @@ fn init() -> InitOut { return InitOut(vec4<f32>(1.0), 0.0); }
 fn evolve() -> vec4<f32> { return vec4<f32>(0.5); }
 fn force() -> Vec { return Vec(); }
 ",
-        declaration: r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "evolve", "type": {"returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}, {"role": "force"}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "evolve", "type": {"returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}, {"role": "force"}]}"#,
     };
     let rule = reflect(rule, &[]).unwrap();
     let toggles: Vec<&str> = (rule.inputs(Dimension::Two).unwrap().iter())
@@ -566,7 +565,7 @@ fn a_slot_no_toggle_turns_off_is_always_used() {
 struct Out { phase: f32, opacity: f32 }
 fn init() -> Out { return Out(gain(), 1.0); }
 ",
-        declaration: r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"members": [{"attribute": "phase"}, {"role": "opacity"}]}}}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"attribute": "phase"}, {"role": "opacity"}]}}}]}"#,
     };
     assert_eq!(used_when(into_an_attribute, &[GAIN]), None);
     assert_eq!(used_when(OPACITY_INIT, &[GAIN]), None);
@@ -819,7 +818,7 @@ fn hard_is_a_constraint_s_option() {
         &[],
     );
     wrap.constraint_options_mut().hard = true;
-    assert!(reflect_rule(&wrap).unwrap().hard);
+    assert!(reflect_rule(&wrap).unwrap().constraint.hard);
 }
 
 #[test]
@@ -832,7 +831,7 @@ fn a_minimum_rate_is_a_positive_frequency() {
         &[],
     );
     let mut with_rate = |rate| {
-        rule.output_mut(SimulationRole::Force).min_rate = Some(FrequencyValue(rate));
+        rule.set_min_rate(SimulationRole::Force, FrequencyValue(rate));
         reflect_rule(&rule)
     };
     for refused in [0.0, -60.0, f64::INFINITY, f64::NAN] {
@@ -864,11 +863,13 @@ fn force(velocity: Vec, neighbors: Neighborhood) -> Vec {
     return neighbors.offset / max(neighbors.count, 1.0) - velocity;
 }
 ",
-    declaration: r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"id": "other_position", "role": "position", "of": "other"}]}, "interact": {"needs": {"neighbors": {"reach": {"radius": "radius"}}}}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"id": "neighbors", "role": "interact"}]}}]}"#,
+    declaration: r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"id": "other_position", "role": "position", "of": "other"}]}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"id": "neighbors", "role": "interact"}]}}]}"#,
 };
 
 fn neighbor_rule(rule: TestRule) -> Result<ReflectedRule> {
-    reflect(rule, &[RADIUS_INPUT])
+    let mut source = test_rule_source(rule, &[RADIUS_INPUT]);
+    source.read_neighbors_within_radius();
+    reflect_rule(&source)
 }
 
 /// `interact` reads the particle's and the other's fields by role, its sum by name and fields
@@ -901,19 +902,10 @@ fn interact_s_sum_is_read_by_a_force() {
 #[test]
 fn neighbor_rules_that_disagree_with_themselves_are_refused() {
     assert!(neighbor_rule(NEIGHBORLY).is_ok());
-    let mut without_needs = test_rule_source(NEIGHBORLY, &[RADIUS_INPUT]);
-    without_needs.output_mut(SimulationRole::Interact).needs = None;
-    assert!(reflect_rule(&without_needs).is_err());
-    let elsewhere = NEIGHBORLY
-        .declaration
-        .replace(r#""radius": "radius""#, r#""radius": "speed""#);
-    assert!(
-        neighbor_rule(TestRule {
-            wgsl: NEIGHBORLY.wgsl,
-            declaration: &elsewhere,
-        })
-        .is_err()
-    );
+    let mut elsewhere = test_rule_source(NEIGHBORLY, &[RADIUS_INPUT]);
+    elsewhere.output_mut(SimulationRole::Interact).options =
+        RoleOptions::Interact(NeighborReach::Radius(id("speed")));
+    assert!(reflect_rule(&elsewhere).is_err());
     let untaken_wgsl = NEIGHBORLY
         .wgsl
         .replace("neighbors: Neighborhood)", ")")
@@ -980,7 +972,7 @@ fn constraint(position: Vec, neighbors: Push) -> Vec {
     return position + neighbors.push / max(neighbors.count, 1.0);
 }
 ",
-    declaration: r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"role": "size"}, {"id": "other_position", "role": "position", "of": "other"}, {"id": "other_size", "role": "size", "of": "other"}]}, "interact": {"needs": {"neighbors": {"reach": "touching"}}}}, {"role": "constraint", "type": {"parameters": [{"role": "position"}, {"id": "neighbors", "role": "interact"}], "returns": {"role": "position"}}}]}"#,
+    declaration: r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"role": "size"}, {"id": "other_position", "role": "position", "of": "other"}, {"id": "other_size", "role": "size", "of": "other"}]}}, {"role": "constraint", "type": {"parameters": [{"role": "position"}, {"id": "neighbors", "role": "interact"}], "returns": {"role": "position"}}}]}"#,
 };
 
 /// A constraint takes the sum of `interact` as a force does, over the neighbours within a radius
@@ -1006,7 +998,7 @@ fn a_constraint_is_iterated_as_it_asks() {
     let mut iterated = test_rule_source(PUSHED_APART, &[]);
     iterated.constraint_options_mut().iterations = NonZeroU32::new(4);
     assert_eq!(
-        reflect_rule(&iterated).unwrap().iterations,
+        reflect_rule(&iterated).unwrap().constraint.iterations,
         NonZeroU32::new(4)
     );
     iterated.constraint_options_mut().iterations = NonZeroU32::new(MAX_ITERATIONS + 1);

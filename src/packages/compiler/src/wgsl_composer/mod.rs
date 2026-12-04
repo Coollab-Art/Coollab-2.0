@@ -158,14 +158,11 @@ impl WgslComposer {
     ) -> Result<FunctionSignature> {
         let types = &self.composed.types;
         let declared = &self.composed.functions[function];
-        let line = (self.composed.functions.get_span(function).to_range())
-            .and_then(|range| part_wgsl.get(..range.start))
-            .map(|before| before.matches('\n').count() + 1);
-        // Copying named each argument `<prefix><name>`.
+        let line = line_of(self.composed.functions.get_span(function), part_wgsl);
         let arguments = (declared.arguments.iter())
             .map(|argument| {
                 let name = (argument.name.as_deref())
-                    .and_then(|name| name.strip_prefix(&part.prefix))
+                    .and_then(|name| part.written_name_of(name))
                     .internal_context("a copied argument not named after its part's")?;
                 Ok(SignatureArgument {
                     name: name.to_owned(),
@@ -326,6 +323,14 @@ impl PartFunction {
     pub(crate) fn handle(self) -> Handle<Function> {
         self.0
     }
+}
+
+/// The 1-based line `span` starts on in `part_wgsl`, the code a part was given as; `None` for a
+/// span naga does not know.
+pub(crate) fn line_of(span: naga::Span, part_wgsl: &str) -> Option<usize> {
+    (span.to_range())
+        .and_then(|range| part_wgsl.get(..range.start))
+        .map(|before| before.matches('\n').count() + 1)
 }
 
 impl PartNames {

@@ -71,12 +71,12 @@ pub enum MinRateFrom {
     Input,
 }
 
-/// The highest `min_rate` of `rules`; `None` when none asks for one.
+/// The highest of `rates`; `None` for none.
 pub fn highest_min_rate<'a>(
-    rules: impl IntoIterator<Item = &'a ReflectedRule>,
+    rates: impl IntoIterator<Item = &'a FrequencyValue>,
 ) -> Option<FrequencyValue> {
-    (rules.into_iter())
-        .filter_map(|rule| rule.min_rate.clone())
+    (rates.into_iter())
+        .cloned()
         .reduce(|highest, rate| if rate.0 > highest.0 { rate } else { highest })
 }
 
@@ -331,7 +331,8 @@ impl HirParticleSystem {
         let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
             rule_slots(&rules, dimension)?.into_iter().unzip();
         let rule_inputs = rule_slots.iter().map(argument_pin).collect();
-        let min_rate = highest_min_rate(rules.iter().map(|rule| rule.rule.as_ref()));
+        let min_rate =
+            highest_min_rate(rules.iter().filter_map(|rule| rule.rule.min_rate.as_ref()));
         // What the rate reads - the call's for a fixed population, its steps' for a pool - and the
         // frame delta its kernels read for `dt`.
         let mut inherited_roles: Vec<InheritedRole> = match (min_rate_from, &min_rate) {
@@ -2853,7 +2854,7 @@ fn constraint(position: Vec, neighbors: Push) -> Vec {
             format!(r#"{{"id": "{input}", "type": {{"value_type": "Number"}}, "default": 1.0}}"#);
         let mut source = test_rule_source(rule, &[&declared]);
         if let Some(min_rate) = min_rate {
-            source.output_mut(SimulationRole::Force).min_rate = Some(min_rate);
+            source.set_min_rate(SimulationRole::Force, min_rate);
         }
         let rule = reflect_rule(&source).unwrap();
         ParticleRuleInstance {

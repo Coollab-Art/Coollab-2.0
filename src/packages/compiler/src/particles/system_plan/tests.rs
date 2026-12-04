@@ -471,7 +471,7 @@ fn custom_attributes_are_per_instance_and_pruned_when_private_and_unread() {
 fn init() -> f32 { return 0.0; }
 fn force(phase: f32) -> Vec { return Vec(cos(phase)); }
 ",
-        declaration: r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "force", "type": {"parameters": [{"attribute": "phase"}]}}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "force", "type": {"parameters": [{"attribute": "phase"}]}}]}"#,
     };
     let wander = rule(WANDER);
     let plan = plan_particle_system(&system(
@@ -488,7 +488,7 @@ fn force(phase: f32) -> Vec { return Vec(cos(phase)); }
         wgsl: r"
 fn init() -> f32 { return 1.0; }
 ",
-        declaration: r#"{"attributes": [{"id": "stamp", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "stamp"}}}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"attribute": "stamp"}}}]}"#,
     };
     let stamp = rule(STAMP);
     let plan = plan_particle_system(&system(vec![instance(1, &stamp)], vec![unseeded()])).unwrap();
@@ -741,7 +741,7 @@ fn init() -> f32 { return 0.0; }
 struct ForceOut { force: Vec, phase: f32 }
 fn force(phase: f32) -> ForceOut { return ForceOut(Vec(cos(phase)), phase + 0.1); }
 ",
-        declaration: r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "force", "type": {"parameters": [{"attribute": "phase"}], "returns": {"members": [{"role": "force"}, {"attribute": "phase"}]}}}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "force", "type": {"parameters": [{"attribute": "phase"}], "returns": {"members": [{"role": "force"}, {"attribute": "phase"}]}}}]}"#,
     };
     let wander = rule(WANDER);
     let plan = plan_particle_system(&system(vec![instance(1, &wander)], vec![unseeded()])).unwrap();

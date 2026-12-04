@@ -1,8 +1,8 @@
 use crate::{
     AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, Form, InputKind,
     InputSlotContract, LeafType, NotPassable, Offer, OptionId, OutputSlotContract, RadianceToColor,
-    Role, SimulationRole, SlotId, SlotType, ValueType, ValueTypeStep, WireReading,
-    fits_the_domain_of, lifted_type, refused_wire_into_value_only,
+    SlotId, SlotType, ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
+    refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
 use utils::{Error, user_error};
@@ -36,19 +36,13 @@ pub enum Refusal {
         scene_label: String,
         reason: NotPassable,
     },
-    /// An output playing a simulation role that means nothing on a wire
-    /// ([`SimulationRole::means_something_on_a_wire`]).
-    SimulationOnly(SimulationRole),
 }
 
 impl Refusal {
     /// What could be inserted to bridge it.
     pub fn fixes(&self) -> &[QuickFix] {
         match self {
-            Refusal::NoWire
-            | Refusal::SingleValueOfCode
-            | Refusal::NotPassable { .. }
-            | Refusal::SimulationOnly(_) => &[],
+            Refusal::NoWire | Refusal::SingleValueOfCode | Refusal::NotPassable { .. } => &[],
             Refusal::Types(fixes) => fixes,
         }
     }
@@ -94,8 +88,6 @@ pub struct PlugEnd<'a> {
     pub options: &'a [OptionId],
     /// What its values travel as: what an output gives, what an input takes.
     pub carrier: Carrier,
-    /// The simulation role an output plays, which may refuse a wire.
-    pub simulation_role: Option<SimulationRole>,
 }
 
 /// The end a wire goes into: what it declares of the values it takes, how
@@ -120,29 +112,20 @@ impl<'a> PlugEnd<'a> {
             domain: None,
             options: &[],
             carrier: Carrier::Data,
-            simulation_role: None,
         }
     }
 
     /// An output of `slot_type` (its type where it is placed), with what
     /// `contract` declares of its values when known.
     pub fn of_output(slot_type: &'a SlotType, contract: Option<&'a OutputSlotContract>) -> Self {
-        let simulation_role = match contract.and_then(|contract| contract.role.as_ref()) {
-            Some(Role::Simulation(role)) => Some(*role),
-            _ => None,
-        };
         let Some(leaf) = contract.and_then(OutputSlotContract::leaf) else {
-            return Self {
-                simulation_role,
-                ..Self::new(slot_type)
-            };
+            return Self::new(slot_type);
         };
         Self {
             slot_type,
             domain: leaf.domain.as_ref(),
             options: &leaf.options,
             carrier: leaf.carrier,
-            simulation_role,
         }
     }
 }
@@ -180,7 +163,6 @@ impl<'a> PlugTo<'a> {
                 domain: leaf.domain.as_ref(),
                 options: &leaf.options,
                 carrier: leaf.carrier,
-                simulation_role: None,
             },
             alpha_removal: leaf.accepts.alpha_removal(),
             radiance_to_color: leaf.accepts.radiance_to_color(),
@@ -210,11 +192,6 @@ impl QuickFix {
 pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     if !to.feeding.takes_a_wire() {
         return Plug::Refused(Refusal::NoWire);
-    }
-    if let Some(role) = from.simulation_role
-        && !role.means_something_on_a_wire()
-    {
-        return Plug::Refused(Refusal::SimulationOnly(role));
     }
     let (SlotType::Leaf(from_type), SlotType::Leaf(to_type)) = (from.slot_type, to.end.slot_type)
     else {
@@ -308,7 +285,6 @@ fn plug_lifted_or_by_domain(
 pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refusal) -> Error {
     let fixes = match refusal {
         Refusal::NoWire => return refused_wire_into_value_only(input),
-        Refusal::SimulationOnly(role) => return role.meaningless_on_a_wire_error(),
         Refusal::SingleValueOfCode => {
             return user_error!(
                 "a {from} computed by code does not plug into '{input}', which takes a {to} stored as data"
@@ -702,25 +678,6 @@ mod tests {
                 Plug::Refused(Refusal::Types(vec![]))
             );
         }
-    }
-
-    /// A force is a vector field on a wire; a spawner's count means nothing there, whatever the
-    /// types.
-    #[test]
-    fn an_output_meaning_nothing_on_a_wire_is_refused() {
-        let integer = single(ValueType::Integer);
-        let playing = |role| PlugEnd {
-            simulation_role: Some(role),
-            ..PlugEnd::new(&integer)
-        };
-        assert_eq!(
-            plug(playing(SimulationRole::EmitCount), PlugTo::new(&integer)),
-            Plug::Refused(Refusal::SimulationOnly(SimulationRole::EmitCount))
-        );
-        assert!(matches!(
-            plug(playing(SimulationRole::Force), PlugTo::new(&integer)),
-            Plug::Allowed(_)
-        ));
     }
 
     /// A single colour computed by code (a Brick computing a single value) plugs into an input of code, which

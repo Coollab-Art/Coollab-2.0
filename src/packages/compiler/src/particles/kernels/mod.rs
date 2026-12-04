@@ -18,7 +18,7 @@ use super::system_plan::{attribute_key, sorted, source_hash, stage_written_membe
 use super::{
     AttributeKey, Birth, Composition, Derived, Dimension, Field, GridKind, GridPlan, Mode,
     NeighborReach, ParticleSystemPlan, RuleInstance, SimulationRole, SpawnSource, Stage,
-    StageMember, StageParameter, Storage, SystemSource, Writer, attribute_wgsl_type,
+    StageMember, StageOutput, StageParameter, Storage, SystemSource, Writer, attribute_wgsl_type,
     force_encoding, role_code_encoding, role_encoding,
 };
 use super::{aliases_wgsl, is_filtered};
@@ -30,7 +30,7 @@ use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, luminance_wgsl};
 use runtime::operations::prelude::DtyCount;
 use slots::Compose;
-use slots::{Accepts, DeclaredEncoding, ElementRole, Encoding, InputSlot, SlotId};
+use slots::{Accepts, DeclaredEncoding, ElementRole, Encoding, InputSlot, SlotId, Whose};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
@@ -996,8 +996,10 @@ impl Entry<'_> {
         let mut force_outputs = Vec::new();
         for id in &self.plan.forces {
             let output = self.call(id, SimulationRole::Force, &mut body)?;
-            let (force, _) =
-                self.written_value(id, SimulationRole::Force, &Field::Force, &output)?;
+            let written = self.stage_output(id, SimulationRole::Force)?;
+            let member = (written.member(&Field::Force))
+                .with_internal_context(|| format!("{id}'s force returns no force"))?;
+            let force = self.written_value(id, written, member, &output)?;
             body += &output.when_passed(format!("force += {force};"));
             force_outputs.push((id.clone(), output));
         }
@@ -1224,15 +1226,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             self.written.part_item(part, &neighbor_rule.sum.name)?,
         );
         // One stream over every neighbour, in the grid's order, which is the same each run.
-        let rng = format!("rng{index}_{}", reflected.function_name);
-        if reflected.takes_rng() {
-            declaration.push_str(&random_seed_wgsl(
-                id,
-                &reflected.function_name,
-                &rng,
-                self.random_seed,
-            ));
-        }
+        let (rng, seed) = self.random_state(id, reflected, *index);
+        declaration.push_str(&seed);
         let arguments = self.stage_arguments(rule, reflected, *index, &rng, Some(neighbors))?;
         let mut sums = String::new();
         for field in &neighbor_rule.sum.fields {
@@ -1417,9 +1412,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 .find(|(writer, _)| writer == id)
                 .map(|(_, output)| output)
                 .with_internal_context(|| format!("no output of {id} to compose {key:?}"))?;
-            let field = self.written_field(id, kind, key)?;
-            let (written, member) = self.written_value(id, kind, &field, output)?;
-            Ok(output.when_passed(self.write_statement(key, &member.encoding, mode, &written)?))
+            let rule = self.rule(id)?;
+            let written = self.stage_output(id, kind)?;
+            let member = (written.members.iter())
+                .find(|member| attribute_key(rule, &member.field).as_ref() == Some(key))
+                .with_internal_context(|| format!("{id}'s {kind} writes no {key:?}"))?;
+            let value = self.written_value(id, written, member, output)?;
+            Ok(output.when_passed(self.write_statement(key, &member.encoding, mode, &value)?))
         };
         let mut body = String::new();
         if let Some(Writer::Rule(id, _)) = &composition.set {
@@ -1509,13 +1508,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         output: &Called,
     ) -> Result<(String, Vec<AttributeKey>)> {
         let rule = self.rule(id)?;
+        let stage_output = self.stage_output(id, kind)?;
         let mut body = String::new();
         let mut written = Vec::new();
         for (key, member) in stage_written_members(rule, kind) {
             if self.plan.attribute(&key).is_err() {
                 continue;
             }
-            let (value, _) = self.written_value(id, kind, &member.field, output)?;
+            let value = self.written_value(id, stage_output, &member, output)?;
             body += &output.when_passed(self.write_statement(
                 &key,
                 &member.encoding,
@@ -1540,11 +1540,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     ) -> Result<Vec<String>> {
         (stage.parameters.iter())
             .map(|parameter| match parameter {
-                StageParameter::Own(field, declared) => self.own_field_wgsl(rule, field, declared),
-                StageParameter::Other(field, declared) => {
+                StageParameter::Field {
+                    field,
+                    of: Whose::Own,
+                    encoding,
+                } => self.own_field_wgsl(rule, field, encoding),
+                StageParameter::Field {
+                    field,
+                    of: Whose::Other,
+                    encoding,
+                } => {
                     let neighbors = neighbors
                         .internal_context("a neighbour's field read outside a traversal")?;
-                    self.neighbor_field_wgsl(rule, field, declared, neighbors)
+                    self.neighbor_field_wgsl(rule, field, encoding, neighbors)
                 }
                 StageParameter::Rng => Ok(format!("&{rng}")),
                 // Summed by the traversal.
@@ -1563,12 +1571,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             .stage(kind)
             .with_internal_context(|| format!("{id} has no stage {}", kind))?;
         let function = &stage.function_name;
-        let rng = format!("rng{index}_{function}");
+        let (rng, seed) = self.random_state(id, stage, *index);
         let arguments = self.stage_arguments(rule, stage, *index, &rng, None)?;
         let output = format!("result{index}_{function}");
-        if stage.takes_rng() {
-            body.push_str(&random_seed_wgsl(id, function, &rng, self.random_seed));
-        }
+        body.push_str(&seed);
         body.push_str(&format!(
             "    let {output} = {}({});\n",
             self.written.part_item(part, function)?,
@@ -1634,45 +1640,43 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         }
     }
 
-    /// The field of `id`'s stage `kind` writing `key`.
-    fn written_field(
-        &self,
-        id: &UiNodePath,
-        kind: SimulationRole,
-        key: &AttributeKey,
-    ) -> Result<Field> {
-        let rule = self.rule(id)?;
-        (stage_written_members(rule, kind).into_iter())
-            .find(|(written, _)| written == key)
-            .map(|(_, member)| member.field)
-            .with_internal_context(|| format!("{id}'s {} writes no {key:?}", kind))
+    /// The random state `id`'s `stage`, of the `index`-th part, is called with, and the statement
+    /// declaring and seeding it, empty for a stage drawing none.
+    fn random_state(&self, id: &UiNodePath, stage: &Stage, index: usize) -> (String, String) {
+        let function = &stage.function_name;
+        let rng = format!("rng{index}_{function}");
+        let seed = match stage.takes_rng() {
+            true => random_seed_wgsl(id, function, &rng, self.random_seed),
+            false => String::new(),
+        };
+        (rng, seed)
     }
 
-    /// What `id`'s stage `kind`, called as `output`, wrote of `field`, as a WGSL expression, and
-    /// the member writing it: its result, or a member of the struct it returned.
+    /// What `id`'s stage `kind` writes.
+    fn stage_output(&self, id: &UiNodePath, kind: SimulationRole) -> Result<&StageOutput> {
+        (self.rule(id)?.rule.stage(kind))
+            .and_then(|stage| stage.output.as_ref())
+            .with_internal_context(|| format!("{id}'s {kind} returns nothing"))
+    }
+
+    /// What `id`'s stage, called as `output` and writing `written`, wrote of its `member`, as a
+    /// WGSL expression: its result, or a member of the struct it returned.
     fn written_value(
         &self,
         id: &UiNodePath,
-        kind: SimulationRole,
-        field: &Field,
+        written: &StageOutput,
+        member: &StageMember,
         output: &Called,
-    ) -> Result<(String, StageMember)> {
-        let rule = self.rule(id)?;
+    ) -> Result<String> {
         let (_, part) = self.part(id)?;
-        let written = (rule.rule.stage(kind))
-            .and_then(|stage| stage.output.as_ref())
-            .with_internal_context(|| format!("{id}'s {} returns nothing", kind))?;
-        let member = (written.member(field))
-            .with_internal_context(|| format!("{id}'s {} writes no {field:?}", kind))?;
-        let value = match &written.struct_name {
+        Ok(match &written.struct_name {
             None => output.result.clone(),
             Some(struct_name) => format!(
                 "{}.{}",
                 output.result,
                 self.written.part_member(part, struct_name, &member.name)?
             ),
-        };
-        Ok((value, member.clone()))
+        })
     }
 
     fn rule(&self, id: &UiNodePath) -> Result<&RuleInstance<'_>> {

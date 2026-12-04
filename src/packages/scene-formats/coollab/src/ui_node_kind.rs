@@ -6,6 +6,7 @@
 //! What the document stores of it, and what the lowering matches on.
 
 use crate::RuleId;
+use compiler::particles::{Dimension, ReflectedRule};
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, ValueKey};
 use scene_format::SceneId;
@@ -19,7 +20,7 @@ use slots::{
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use strum::IntoEnumIterator;
 use utils::{Error, Result, unsupported_error, user_error};
 
@@ -135,20 +136,42 @@ pub struct RuleCall {
     pub entry: RuleId,
 }
 
-/// What an entry of a project or a library is: a scene, run by a [`PlacedScene`], or a Brick
-/// playing simulation roles - a rule, which a particle scene places by a [`RuleCall`], and a node
-/// graph as a scene when it wires one of its outputs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EntryKind {
-    Scene,
-    Rule { placeable_as_scene: bool },
+/// What placing an entry of a project or a library needs to know of it, as its holder derived it:
+/// a scene, run by a [`PlacedScene`], or a Brick playing simulation roles - a rule, which a
+/// particle scene places by a [`RuleCall`], and a node graph as a scene when it wires one of its
+/// outputs.
+#[derive(Clone, Copy, Debug)]
+pub struct EntryToPlace<'a> {
+    /// Its interface as a scene; `None` while it does not load.
+    pub interface: Option<&'a Arc<Interface>>,
+    /// The rule it is, reflected, or why it does not reflect; `None` for a scene.
+    pub rule: Option<std::result::Result<&'a Arc<ReflectedRule>, &'a Error>>,
 }
 
-impl EntryKind {
-    /// The UiNode placing the project's entry `entry`, of this kind, in a scene of `scene_kind`
+/// Where an entry is placed: the authored scene's kind, and a particle scene's dimension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlacementTarget {
+    pub kind: AuthoredSceneKind,
+    /// `None` for a node graph.
+    pub dimension: Option<Dimension>,
+}
+
+impl EntryToPlace<'_> {
+    pub fn is_rule(&self) -> bool {
+        self.rule.is_some()
+    }
+
+    /// Whether a node graph may place it as a scene: a scene, or a rule one of whose outputs it
+    /// wires - an output of its interface. A rule whose interface does not load is, for its
+    /// UiNode to say why.
+    pub fn can_be_placed_as_scene(&self) -> bool {
+        !self.is_rule() || (self.interface).is_none_or(|interface| !interface.outputs.is_empty())
+    }
+
+    /// The UiNode placing the project's entry `entry` in a scene of `scene_kind`
     /// ([`Self::is_placed_as_rule_in`]).
     pub fn ui_node_placing(
-        self,
+        &self,
         entry: SceneId,
         scene_kind: AuthoredSceneKind,
     ) -> Result<UiNodeKind> {
@@ -161,41 +184,26 @@ impl EntryKind {
         })
     }
 
-    /// Whether a scene of `scene_kind` places an entry of this kind as a rule - a particle scene a
-    /// rule's - else as a scene: a user error for a rule a node graph cannot place.
-    pub fn is_placed_as_rule_in(self, scene_kind: AuthoredSceneKind) -> Result<bool> {
-        match (self, scene_kind) {
-            (EntryKind::Rule { .. }, AuthoredSceneKind::Particles) => Ok(true),
-            (EntryKind::Scene, _)
-            | (
-                EntryKind::Rule {
-                    placeable_as_scene: true,
-                },
-                AuthoredSceneKind::Graph,
-            ) => Ok(false),
-            (
-                EntryKind::Rule {
-                    placeable_as_scene: false,
-                },
-                AuthoredSceneKind::Graph,
-            ) => Err(rule_wired_by_no_graph_error()),
+    /// Whether a scene of `scene_kind` places it as a rule - a particle scene a rule - else as a
+    /// scene: a user error for a rule a node graph cannot place.
+    pub fn is_placed_as_rule_in(&self, scene_kind: AuthoredSceneKind) -> Result<bool> {
+        match scene_kind {
+            AuthoredSceneKind::Particles => Ok(self.is_rule()),
+            AuthoredSceneKind::Graph if self.can_be_placed_as_scene() => Ok(false),
+            AuthoredSceneKind::Graph => Err(rule_wired_by_no_graph_error()),
         }
     }
 
-    /// Whether a node graph may place an entry of this kind as a scene: a scene, or a rule one of
-    /// whose outputs it wires.
-    pub fn can_be_placed_as_scene(self) -> bool {
-        match self {
-            EntryKind::Scene => true,
-            EntryKind::Rule { placeable_as_scene } => placeable_as_scene,
+    /// The pins of a UiNode placing it at `target` ([`Self::is_placed_as_rule_in`]): its rule's in
+    /// the particle scene's dimension, else its interface as a scene; `None` where it does not
+    /// load or compile.
+    pub fn interface_in(&self, target: PlacementTarget) -> Result<Option<Arc<Interface>>> {
+        if !self.is_placed_as_rule_in(target.kind)? {
+            return Ok(self.interface.cloned());
         }
-    }
-
-    pub fn is_rule(self) -> bool {
-        match self {
-            EntryKind::Scene => false,
-            EntryKind::Rule { .. } => true,
-        }
+        let rule = self.rule.and_then(std::result::Result::ok);
+        Ok((rule.zip(target.dimension))
+            .and_then(|(rule, dimension)| rule.interface(dimension).cloned()))
     }
 }
 
@@ -329,8 +337,9 @@ impl UiNodeKind {
     pub fn may_be_placed_in(&self, kind: AuthoredSceneKind) -> bool {
         match self {
             UiNodeKind::Scene(_) => true,
-            UiNodeKind::Rule(_) => kind == AuthoredSceneKind::Particles,
-            UiNodeKind::TableOfParticles(_) => kind == AuthoredSceneKind::Particles,
+            UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => {
+                kind == AuthoredSceneKind::Particles
+            }
             UiNodeKind::Output(_) => kind == AuthoredSceneKind::Graph,
             UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Value(_) => true,
         }

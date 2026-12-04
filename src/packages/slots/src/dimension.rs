@@ -1,7 +1,7 @@
-use crate::ValueType;
+use crate::{ElementRole, SimulationValue, ValueRole, ValueType, names_of};
+use serde::de::IntoDeserializer;
 use serde::{Deserialize, Serialize};
-use strum::IntoEnumIterator;
-use utils::{Error, Result, ResultExt};
+use utils::{Result, user_error};
 
 /// The space a simulation lives in.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, strum::EnumIter, Serialize, Deserialize)]
@@ -50,8 +50,7 @@ impl ValueTypeFamily {
 
 /// A ValueType as a declaration names it: one of a dimension (`"Direction2D"`), or a family
 /// (`"Direction"`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum DeclaredValueType {
     Exact(ValueType),
     Family(ValueTypeFamily),
@@ -64,22 +63,57 @@ impl DeclaredValueType {
             DeclaredValueType::Family(family) => family.in_dimension(dimension),
         }
     }
-}
 
-impl TryFrom<String> for DeclaredValueType {
-    type Error = Error;
-    fn try_from(name: String) -> Result<Self> {
+    /// The ValueType a declaration writes `name`: a user error listing the families when it is
+    /// none of them and no ValueType's name.
+    pub fn from_name(name: &str) -> Result<Self> {
         if let Ok(family) = name.parse() {
             return Ok(DeclaredValueType::Family(family));
         }
-        let families: Vec<String> = ValueTypeFamily::iter()
-            .map(|family| family.to_string())
-            .collect();
-        let value_type = serde_json::from_value(serde_json::Value::from(name)).fix(format!(
-            "write a ValueType's name, or one named without its dimension: {}",
-            families.join(", ")
-        ))?;
+        let value_type = ValueType::deserialize(name.into_deserializer()).map_err(
+            |_: serde::de::value::Error| {
+                user_error!("`{name}` is no ValueType").fix(format!(
+                    "write a ValueType's name, or one named without its dimension: {}",
+                    names_of::<ValueTypeFamily>()
+                ))
+            },
+        )?;
         Ok(DeclaredValueType::Exact(value_type))
+    }
+}
+
+impl ValueRole {
+    /// The ValueType a graph holds a value playing it as, in `dimension`: a force a displacement,
+    /// a colour a `Color`. `None` for a role it holds none of yet. Not what a particle stores it in
+    /// (`compiler::particles::role_encoding`: a position is stored as a plain vector).
+    // TODO(Particles) Every role, once a graph holds what it plays.
+    pub fn value_type_in(&self, dimension: Dimension) -> Option<ValueType> {
+        Some(match self {
+            ValueRole::Element(ElementRole::Position) => {
+                ValueTypeFamily::Position.in_dimension(dimension)
+            }
+            ValueRole::Element(ElementRole::Velocity)
+            | ValueRole::Simulation(SimulationValue::Force) => {
+                ValueTypeFamily::Displacement.in_dimension(dimension)
+            }
+            ValueRole::Element(ElementRole::Color) => ValueType::Color,
+            ValueRole::Element(ElementRole::Opacity) => ValueType::Normalized,
+            ValueRole::Element(
+                ElementRole::Rotation
+                | ElementRole::Age
+                | ElementRole::Lifetime
+                | ElementRole::Size
+                | ElementRole::Id,
+            )
+            | ValueRole::Simulation(
+                SimulationValue::NormalizedAge
+                | SimulationValue::BaseSize
+                | SimulationValue::Scale
+                | SimulationValue::Rng
+                | SimulationValue::Interact,
+            )
+            | ValueRole::Attribute(_) => return None,
+        })
     }
 }
 
@@ -89,11 +123,11 @@ mod tests {
 
     #[test]
     fn a_family_is_each_dimension_s_own() {
-        let declared: DeclaredValueType = serde_json::from_str(r#""Vector""#).unwrap();
+        let declared = DeclaredValueType::from_name("Vector").unwrap();
         assert_eq!(declared.in_dimension(Dimension::Two), ValueType::Vector2);
         assert_eq!(declared.in_dimension(Dimension::Three), ValueType::Vector3);
-        let exact: DeclaredValueType = serde_json::from_str(r#""Number""#).unwrap();
+        let exact = DeclaredValueType::from_name("Number").unwrap();
         assert_eq!(exact.in_dimension(Dimension::Three), ValueType::Number);
-        assert!(serde_json::from_str::<DeclaredValueType>(r#""Vec""#).is_err());
+        assert!(DeclaredValueType::from_name("Vec").is_err());
     }
 }

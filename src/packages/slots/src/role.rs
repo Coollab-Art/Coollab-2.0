@@ -1,6 +1,6 @@
 use crate::{
     BoolWidth, Encoding, FloatWidth, Form, IntWidth, LeafType, NormalizedWidth, SimulationRole,
-    SlotId, SlotType, TimeEncoding, ValueType,
+    SlotId, SlotType, TimeEncoding, ValueType, parse_one_of,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -478,11 +478,7 @@ impl ElementRole {
 impl ArchetypePart {
     /// The part a file writes `name`, its [`fmt::Display`]: `modifier.input`.
     pub fn from_name(name: &str) -> Result<Self> {
-        name.parse().map_err(|_| {
-            let names: Vec<String> = ArchetypePart::iter().map(|part| part.to_string()).collect();
-            user_error!("`{name}` is no archetype part")
-                .fix(format!("write one of {}", names.join(", ")))
-        })
+        parse_one_of(name, "archetype part")
     }
 
     /// What the user reads it as: "Transition: From".

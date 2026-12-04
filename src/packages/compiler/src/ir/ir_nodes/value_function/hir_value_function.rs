@@ -166,7 +166,7 @@ impl HirValueFunction {
     /// is composed into a shader, or by [`Self::verify`]: a naga parse with its modules, never for
     /// the UI thread to wait on.
     pub fn new(
-        wgsl: &str,
+        wgsl: impl Into<Arc<str>>,
         function: &str,
         declared_type: ValueFunctionType,
         inputs: Vec<(SlotId, ValueFunctionType, InputKind)>,

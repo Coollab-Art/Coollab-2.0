@@ -9,7 +9,7 @@
 use compiler::hir_graph::HirGraph;
 use compiler::particles::ReflectedRule;
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver};
-use coollab_formats::{BrickSource, BrickText, BuiltInSource, EntryKind, ModuleText, ParsedBrick};
+use coollab_formats::{BrickSource, BrickText, BuiltInSource, ModuleText, ParsedBrick};
 use image_file::ImageSource;
 use isf::IsfSource;
 use scene_format::{
@@ -86,19 +86,11 @@ impl<Location> CopySource<Location> {
         }
     }
 
-    /// What it is: a scene, or a Brick playing simulation roles, a rule, told from its json5
-    /// block (`BrickText::entry_kind`), which errs when it does not parse; `None` for a module,
-    /// which nothing places.
-    pub fn entry_kind(&self) -> Result<Option<EntryKind>> {
+    /// Whether it is a module, which nothing places.
+    pub fn is_module(&self) -> bool {
         match self {
-            CopySource::Scene(SceneCopySource::Brick(brick)) => brick.entry_kind().map(Some),
-            CopySource::Scene(
-                SceneCopySource::Isf(_)
-                | SceneCopySource::Image(_)
-                | SceneCopySource::Table(_)
-                | SceneCopySource::BuiltIn(_),
-            ) => Ok(Some(EntryKind::Scene)),
-            CopySource::Module(_) => Ok(None),
+            CopySource::Scene(_) => false,
+            CopySource::Module(_) => true,
         }
     }
 
@@ -211,16 +203,10 @@ impl ParsedSource<'_> {
         }
     }
 
-    /// The pins of a UiNode placing it as a scene; none for a module. Also what loaded
-    /// differently from what the source asked for. A Brick's imports resolve through `modules`,
-    /// its holder's.
-    pub fn interface(&self, modules: &SharedModuleResolver) -> Result<(Interface, Vec<Error>)> {
-        let (interface, warnings, _) = self.interface_and_rule(modules)?;
-        Ok((interface, warnings))
-    }
-
-    /// [`Self::interface`], and the rule of a Brick playing simulation roles, reflected while
-    /// verifying it: naga validates its WGSL in both dimensions.
+    /// The pins of a UiNode placing it as a scene - none for a module - and what loaded
+    /// differently from what the source asked for, a Brick's imports resolved through `modules`,
+    /// its holder's; and the rule of a Brick playing simulation roles, reflected while verifying
+    /// it: naga validates its WGSL in both dimensions.
     pub fn interface_and_rule(
         &self,
         modules: &SharedModuleResolver,

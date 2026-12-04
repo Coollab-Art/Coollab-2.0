@@ -2,26 +2,39 @@
 //! object of a [`LeafType`] for a wrapped one (`{value_type: "Color", with_alpha: true}`), or a
 //! function, `{parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}`, what it
 //! returns declared with the encoding its code computes it in when it has a choice
-//! (`returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`).
+//! (`returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`). A ValueType may be
+//! named without its dimension (`"Direction"`, a [`crate::ValueTypeFamily`]), which each dimension
+//! reads as its own.
 
 use crate::{
-    AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredSpace, Form, LeafType, Parameter,
-    Parameters, ValueType, Wrappers,
+    AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredSpace, DeclaredValueType, Dimension, Form,
+    LeafType, Parameter, Parameters, ValueType, ValueTypeFamily, Wrappers,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use utils::{Result, ResultExt, user_error};
 
 /// A type a file declares ([`Self::leaf_type`]).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "serde_json::Value", into = "DeclaredTypeParts")]
+// TODO(Bricks) Read as a shape, then converted, as `SimulationFunction` is (`NameOrObject`): read
+// through a JSON value, its errors lose their json5 line, and its `try_from` keeps only an error's
+// message.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "serde_json::Value")]
 pub enum DeclaredType {
     /// One value, maybe wrapped, or a list.
-    Value(LeafType),
+    Value(DeclaredLeaf),
     Function(DeclaredFunction),
 }
 
+/// A leaf type a file declares, its ValueType maybe named without its dimension.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DeclaredLeaf {
+    pub value_type: DeclaredValueType,
+    pub list: bool,
+    pub wrappers: Wrappers,
+}
+
 /// A function as a file declares it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeclaredFunction {
     pub parameters: Vec<Parameter>,
@@ -30,35 +43,40 @@ pub struct DeclaredFunction {
 
 /// A value as a file declares it where it is no slot: what a function returns. Its encoding sits
 /// beside its type, as a slot's does.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "serde_json::Value", into = "DeclaredValueParts")]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "serde_json::Value")]
 pub struct DeclaredValue {
-    pub declared_leaf: LeafType,
+    pub declared_leaf: DeclaredLeaf,
     pub encoding: DeclaredEncoding,
 }
 
 impl DeclaredType {
-    /// The type it declares, a colour declaring an alpha having one. `encoding`, what the slot
-    /// declaring it declares beside it, is read for a single value only: a function's returned
-    /// value declares its own, inside.
-    pub fn leaf_type(&self, encoding: &DeclaredEncoding) -> Result<LeafType> {
+    /// The type it declares in `dimension`, a colour declaring an alpha having one. `encoding`,
+    /// what the slot declaring it declares beside it, is read for a single value only: a
+    /// function's returned value declares its own, inside.
+    pub fn leaf_type(&self, encoding: &DeclaredEncoding, dimension: Dimension) -> Result<LeafType> {
         match self {
-            DeclaredType::Value(leaf) => Ok(encoding.with_implied_alpha(leaf.clone())),
+            DeclaredType::Value(leaf) => {
+                Ok(encoding.with_implied_alpha(leaf.in_dimension(dimension)?))
+            }
             DeclaredType::Function(function) => {
-                let returned = &function.returns;
                 let parameters =
                     Parameters::new(function.parameters.clone()).context("in its `parameters`")?;
-                Ok(returned.leaf_type().in_form(Form::Function { parameters }))
+                Ok((function.returns.leaf_type(dimension)?).in_form(Form::Function { parameters }))
             }
         }
     }
 
-    /// The encoding its code reads or computes a value of it in: `beside`, what the slot declares
-    /// beside its type, for a single value; what a function declares it returns. A user error on
-    /// a function's slot declaring one beside its type.
-    pub fn encoding(&self, beside: DeclaredEncoding) -> Result<DeclaredEncoding> {
+    /// The encoding its code reads or computes a value of it in, in `dimension`: `beside`, what
+    /// the slot declares beside its type, for a single value; what a function declares it returns.
+    /// A user error on a function's slot declaring one beside its type.
+    pub fn encoding(
+        &self,
+        beside: DeclaredEncoding,
+        dimension: Dimension,
+    ) -> Result<DeclaredEncoding> {
         match self {
-            DeclaredType::Value(_) => Ok(beside),
+            DeclaredType::Value(leaf) => Ok(leaf.encoding_in(beside, dimension)),
             DeclaredType::Function(function) => {
                 if beside != DeclaredEncoding::default() {
                     return Err(user_error!(
@@ -66,22 +84,63 @@ impl DeclaredType {
                     )
                     .fix(r#"declare them with what the function returns: `returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`"#));
                 }
-                Ok(function.returns.encoding)
+                let returns = &function.returns;
+                Ok(returns
+                    .declared_leaf
+                    .encoding_in(returns.encoding, dimension))
             }
+        }
+    }
+
+    /// The family its single value is named by, without its dimension; `None` for a ValueType
+    /// named with it, and for a function.
+    pub fn family(&self) -> Option<ValueTypeFamily> {
+        match self {
+            DeclaredType::Value(DeclaredLeaf {
+                value_type: DeclaredValueType::Family(family),
+                ..
+            }) => Some(*family),
+            DeclaredType::Value(_) | DeclaredType::Function(_) => None,
+        }
+    }
+}
+
+impl DeclaredLeaf {
+    /// One value of `value_type`, unwrapped.
+    pub fn single(value_type: ValueType) -> Self {
+        Self {
+            value_type: DeclaredValueType::Exact(value_type),
+            list: false,
+            wrappers: Wrappers::NONE,
+        }
+    }
+
+    pub fn in_dimension(&self, dimension: Dimension) -> Result<LeafType> {
+        let form = if self.list { Form::List } else { Form::Value };
+        LeafType::new(self.value_type.in_dimension(dimension), form, self.wrappers)
+    }
+
+    /// `declared`, as it reads a value of it in `dimension`: a direction named without its
+    /// dimension declares the frame a 3D one is read in, which a 2D one has not.
+    fn encoding_in(&self, declared: DeclaredEncoding, dimension: Dimension) -> DeclaredEncoding {
+        let is_flat_direction = self.value_type
+            == DeclaredValueType::Family(ValueTypeFamily::Direction)
+            && dimension == Dimension::Two;
+        if is_flat_direction {
+            DeclaredEncoding {
+                space: None,
+                ..declared
+            }
+        } else {
+            declared
         }
     }
 }
 
 impl DeclaredValue {
-    /// Its type, a colour declaring an alpha having one.
-    pub fn leaf_type(&self) -> LeafType {
-        self.encoding.with_implied_alpha(self.declared_leaf.clone())
-    }
-}
-
-impl From<LeafType> for DeclaredType {
-    fn from(leaf: LeafType) -> Self {
-        DeclaredType::Value(leaf)
+    /// Its type in `dimension`, a colour declaring an alpha having one.
+    pub fn leaf_type(&self, dimension: Dimension) -> Result<LeafType> {
+        Ok((self.encoding).with_implied_alpha(self.declared_leaf.in_dimension(dimension)?))
     }
 }
 
@@ -109,13 +168,7 @@ impl TryFrom<serde_json::Value> for DeclaredType {
         if declared.get("returns").is_some() {
             return Ok(DeclaredType::Function(serde_json::from_value(declared)?));
         }
-        let leaf = leaf_of(declared)?;
-        if let Form::Function { .. } = leaf.form() {
-            return Err(user_error!("a function's type declares its `value_type`").fix(
-                r#"declare what it returns instead: `{parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}`"#,
-            ));
-        }
-        Ok(DeclaredType::Value(leaf))
+        Ok(DeclaredType::Value(leaf_of(declared)?))
     }
 }
 
@@ -130,29 +183,57 @@ impl TryFrom<serde_json::Value> for DeclaredValue {
         }
         let parts: DeclaredValueObject = serde_json::from_value(declared)?;
         let declared_leaf = leaf_of(parts.value_type)?;
-        if *declared_leaf.form() != Form::Value {
-            return Err(
-                user_error!("a function returns a function or a list").fix("return one value")
-            );
+        if declared_leaf.list {
+            return Err(user_error!("a function returns a list").fix("return one value"));
         }
         Ok(Self {
             declared_leaf,
-            encoding: DeclaredEncoding {
-                space: parts.space,
-                alpha: parts.alpha,
-                unit: parts.unit,
-            },
+            encoding: DeclaredEncoding::new(parts.space, parts.alpha, parts.unit),
         })
     }
 }
 
-/// A ValueType's name, or a [`LeafType`]'s object.
-fn leaf_of(declared: serde_json::Value) -> Result<LeafType> {
-    if declared.is_string() {
-        let value_type: ValueType = serde_json::from_value(declared)?;
-        return Ok(LeafType::single(value_type));
+/// A ValueType's name, or a [`LeafType`]'s object. A user error for a function's.
+fn leaf_of(declared: serde_json::Value) -> Result<DeclaredLeaf> {
+    if let serde_json::Value::String(name) = &declared {
+        return Ok(DeclaredLeaf {
+            value_type: DeclaredValueType::from_name(name)?,
+            list: false,
+            wrappers: Wrappers::NONE,
+        });
     }
-    Ok(serde_json::from_value(declared)?)
+    let parts: DeclaredLeafObject = serde_json::from_value(declared)?;
+    if parts.parameters.is_some() {
+        return Err(user_error!("a function's type declares its `value_type`").fix(
+            r#"declare what it returns instead: `{parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}`"#,
+        ));
+    }
+    Ok(DeclaredLeaf {
+        value_type: DeclaredValueType::from_name(&parts.value_type)?,
+        list: parts.list,
+        wrappers: Wrappers {
+            with_alpha: parts.with_alpha,
+            maybe_infinite: parts.maybe_infinite,
+            optional: parts.optional,
+        },
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeclaredLeafObject {
+    value_type: String,
+    /// Refused: a function declares what it returns.
+    #[serde(default)]
+    parameters: Option<serde_json::Value>,
+    #[serde(default)]
+    list: bool,
+    #[serde(default)]
+    with_alpha: bool,
+    #[serde(default)]
+    maybe_infinite: bool,
+    #[serde(default)]
+    optional: bool,
 }
 
 #[derive(Deserialize)]
@@ -168,52 +249,6 @@ struct DeclaredValueObject {
     unit: Option<AngleUnit>,
 }
 
-/// How a [`DeclaredType`] is written back: a name where it is one value with no wrapper.
-#[derive(Serialize)]
-#[serde(untagged)]
-enum DeclaredTypeParts {
-    Named(ValueType),
-    Value(LeafType),
-    Function(DeclaredFunction),
-}
-
-impl From<DeclaredType> for DeclaredTypeParts {
-    fn from(declared: DeclaredType) -> Self {
-        match declared {
-            DeclaredType::Value(leaf)
-                if *leaf.form() == Form::Value && leaf.wrappers() == Wrappers::NONE =>
-            {
-                DeclaredTypeParts::Named(*leaf.value_type())
-            }
-            DeclaredType::Value(leaf) => DeclaredTypeParts::Value(leaf),
-            DeclaredType::Function(function) => DeclaredTypeParts::Function(function),
-        }
-    }
-}
-
-#[derive(Serialize)]
-struct DeclaredValueParts {
-    #[serde(rename = "type")]
-    value_type: LeafType,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    space: Option<DeclaredSpace>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    alpha: Option<AlphaEncoding>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    unit: Option<AngleUnit>,
-}
-
-impl From<DeclaredValue> for DeclaredValueParts {
-    fn from(declared: DeclaredValue) -> Self {
-        Self {
-            value_type: declared.declared_leaf,
-            space: declared.encoding.space,
-            alpha: declared.encoding.alpha,
-            unit: declared.encoding.unit,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,7 +256,7 @@ mod tests {
 
     fn read(json: &str) -> Result<LeafType> {
         let declared: DeclaredType = serde_json::from_str(json)?;
-        declared.leaf_type(&DeclaredEncoding::default())
+        declared.leaf_type(&DeclaredEncoding::default(), Dimension::Two)
     }
 
     #[test]
@@ -249,17 +284,24 @@ mod tests {
             r#"{"parameters": [{"id": "p", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Premultiplied"}}"#,
         )
         .unwrap();
-        let encoding = declared.encoding(DeclaredEncoding::default()).unwrap();
+        let two = Dimension::Two;
+        let encoding = declared.encoding(DeclaredEncoding::default(), two).unwrap();
         assert_eq!(
             encoding.space,
             Some(DeclaredSpace::Color(ColorSpace::LinearSrgb))
         );
-        assert!(declared.leaf_type(&encoding).unwrap().wrappers().with_alpha);
+        assert!(
+            declared
+                .leaf_type(&encoding, two)
+                .unwrap()
+                .wrappers()
+                .with_alpha
+        );
         let beside = DeclaredEncoding {
             alpha: Some(AlphaEncoding::Straight),
             ..DeclaredEncoding::default()
         };
-        assert!(declared.encoding(beside).is_err());
+        assert!(declared.encoding(beside, two).is_err());
     }
 
     #[test]
@@ -270,17 +312,27 @@ mod tests {
         );
     }
 
+    /// A ValueType named without its dimension is each dimension's own, a direction's frame a 3D
+    /// one's only.
     #[test]
-    fn it_round_trips() {
-        for json in [
-            r#""Number""#,
-            r#"{"value_type":"Color","with_alpha":true}"#,
-            r#"{"parameters":[{"id":"p","type":"Position2D"}],"returns":{"type":{"value_type":"SignedDistance"}}}"#,
-        ] {
-            let declared: DeclaredType = serde_json::from_str(json).unwrap();
-            let written = serde_json::to_string(&declared).unwrap();
-            let again: DeclaredType = serde_json::from_str(&written).unwrap();
-            assert_eq!(again, declared, "{json}");
-        }
+    fn a_family_follows_the_dimension() {
+        let declared: DeclaredType = serde_json::from_str(r#""Direction""#).unwrap();
+        let framed = DeclaredEncoding {
+            space: Some(DeclaredSpace::Coordinate(crate::CoordinateSpace::World)),
+            ..DeclaredEncoding::default()
+        };
+        let in_dimension = |dimension| {
+            let encoding = declared.encoding(framed, dimension).unwrap();
+            let leaf = declared.leaf_type(&encoding, dimension).unwrap();
+            (*leaf.value_type(), encoding.space.is_some())
+        };
+        assert_eq!(
+            in_dimension(Dimension::Two),
+            (ValueType::Direction2D, false)
+        );
+        assert_eq!(
+            in_dimension(Dimension::Three),
+            (ValueType::Direction3D, true)
+        );
     }
 }

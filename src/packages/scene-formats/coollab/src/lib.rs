@@ -31,7 +31,6 @@ mod ui_node_kind;
 
 pub use brick::{
     Brick, BrickOutput, BrickSource, BrickText, ParsedBrick, RuleId, read_brick, read_rule_source,
-    rule_interface,
 };
 pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
 pub use default_function::{
@@ -43,9 +42,9 @@ pub use graph_template::GraphTemplate;
 pub use module::ModuleText;
 pub use particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 pub use ui_node_kind::{
-    AuthoredSceneKind, EntryKind, GRAPH_UI_NODE_PIN, InheritedInputDeclaration, InputDeclaration,
-    IntrinsicUiNodeEntry, OutputDeclaration, PlacedAs, PlacedScene, RuleCall, ShownValueType,
-    TableOfParticlesDeclaration, TableUse, UiNodeKind, VALUE_INPUT, ValueDeclaration,
-    inherited_input_name, intrinsic_ui_node_entries, intrinsic_ui_node_entry,
-    own_ui_node_value_key, rule_wired_by_no_graph_error, value_input_id,
+    AuthoredSceneKind, EntryToPlace, GRAPH_UI_NODE_PIN, InheritedInputDeclaration,
+    InputDeclaration, IntrinsicUiNodeEntry, OutputDeclaration, PlacedAs, PlacedScene,
+    PlacementTarget, RuleCall, ShownValueType, TableOfParticlesDeclaration, TableUse, UiNodeKind,
+    VALUE_INPUT, ValueDeclaration, inherited_input_name, intrinsic_ui_node_entries,
+    intrinsic_ui_node_entry, own_ui_node_value_key, rule_wired_by_no_graph_error, value_input_id,
 };
