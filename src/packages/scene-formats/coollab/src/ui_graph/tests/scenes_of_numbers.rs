@@ -10,7 +10,7 @@ use runtime::operations::{OpCall, OpConvert, OpForEachRow, RowArgument};
 use scene_format::{Loaded, SceneFormat};
 use slots::prelude::{IntegerValue, NumberValue, PathValue};
 use slots::{
-    Accepts, BundleContract, DomainFit, EditingSpec, Encoding, FloatWidth, InputSlot,
+    Accepts, BundleContract, EditingSpec, Encoding, FloatWidth, InputSlot,
     InputSlotContract, IntWidth, Interface, LeafType, OutputSlot, OutputSlotContract,
     PercentageFit, PercentageToNumber, ChannelWidth, Produces, ResolvedDomainFit, SlotId, ValueRange,
     ValueType, ValueTypeStep, WireReading,
