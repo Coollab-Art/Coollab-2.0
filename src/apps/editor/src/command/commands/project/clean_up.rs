@@ -51,6 +51,15 @@ impl Command for CleanUp {
         {
             return Availability::unavailable(format!("scene {scene} is no longer in the project"));
         }
+        // A UiNode of a scene removed with them places nothing once removed.
+        let still_placing = (ctx.document.nodes_placing(&self.scenes).into_iter()).find(|node| {
+            (ctx.document.scene_of(*node)).is_none_or(|scene| !self.scenes.contains(&scene))
+        });
+        if let Some(node) = still_placing {
+            return Availability::unavailable(format!(
+                "node {node} still places one of the scenes: delete it first"
+            ));
+        }
         match self
             .assets
             .iter()

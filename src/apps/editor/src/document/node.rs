@@ -234,10 +234,14 @@ impl UiNode {
             // A pack's pins are a rule's, not its scene's: failing when its scene's Inputs collide
             // with them.
             (ParticleRole::Pack(scene), _) => scene.pack_pins().cloned().into(),
-            (_, PinsFrom::Scene(call)) => (entries.scenes.get(call.scene))
-                .and_then(|scene| scene.interface())
-                .cloned()
-                .into(),
+            (_, PinsFrom::Scene(call)) => match entries.scenes.get(call.scene) {
+                Ok(scene) => scene.interface().cloned().into(),
+                // Two sessions merged: one removed the scene the other placed.
+                Err(_) => UiNodeInterface::Failed(
+                    user_error!("the scene it places is no longer in the project")
+                        .fix("delete the node"),
+                ),
+            },
             (_, PinsFrom::Rule(call)) => rule_interface(entries, call, placed_in_dimension),
             (_, PinsFrom::Own(own)) => own.map(Arc::new).into(),
         };

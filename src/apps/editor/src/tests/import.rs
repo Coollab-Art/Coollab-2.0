@@ -476,6 +476,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(gone, vec2(0.5)); }"#;
 #[test]
 fn an_unreadable_origin_says_nothing_once_its_scene_is_removed() {
     let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let picked = tempfile::tempdir().unwrap();
     let (path, node, scene) = place_then_break_origin(&mut editor, picked.path(), "not an ISF");
     assert!(editor.take_error().is_some(), "the status was surfaced");
