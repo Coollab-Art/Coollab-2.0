@@ -4,7 +4,7 @@ use crate::pin::{InputPin, IntoOutputPin, image_type_of, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
-    FloatWidth, LeafType, Part, PercentageWidth, Produces, RadianceParts, RadianceToColor,
+    FloatWidth, LeafType, Part, ChannelWidth, Produces, RadianceParts, RadianceToColor,
     SlotType,
 };
 use utils::Result;
@@ -47,7 +47,7 @@ fn linear_premultiplied_light() -> Accepts {
         color: Some(ColorParts {
             spaces: Part::List(vec![ColorSpace::LinearSrgb]),
             alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
-            widths: Part::List(vec![PercentageWidth::F16, PercentageWidth::F32]),
+            widths: Part::List(vec![ChannelWidth::F16, ChannelWidth::F32]),
             range: AcceptedRange::Overshoot,
         }),
         radiance: Some(RadianceParts {

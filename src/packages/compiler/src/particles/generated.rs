@@ -10,7 +10,7 @@ use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
-use slots::{BoolWidth, Encoding, FloatWidth, InputSlot, PercentageWidth, SlotType};
+use slots::{BoolWidth, Encoding, FloatWidth, InputSlot, ChannelWidth, SlotType};
 use std::sync::LazyLock;
 use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
@@ -241,7 +241,7 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>>
     Ok(match default {
         Value::Bool(_) => Some(Encoding::Bool(BoolWidth::U32)),
         Value::Event(_) => Some(Encoding::Event(BoolWidth::U32)),
-        Value::Percentage(_) => Some(Encoding::Percentage(PercentageWidth::F32)),
+        Value::Percentage(_) => Some(Encoding::Percentage(ChannelWidth::F32)),
         Value::Frequency(_) => Some(Encoding::Frequency(FloatWidth::F32)),
         _ if default.value_type().has_encoding_choice() => Some(read_encoding(input)?),
         _ => None,

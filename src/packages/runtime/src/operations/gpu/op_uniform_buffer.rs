@@ -3,7 +3,7 @@ use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
     AngleUnit, BoolWidth, CoordinateSpace, DirectionStorage, Encoding, FloatWidth, IntWidth,
-    LengthUnit, Narrowing, PercentageWidth, TimeEncoding,
+    LengthUnit, Narrowing, ChannelWidth, TimeEncoding,
 };
 
 /// One field of a uniform buffer: where its value comes from and the byte
@@ -145,7 +145,7 @@ fn write_ubo_bytes(
     };
     match (encoding, value) {
         (Encoding::Number(F32), ValueRef::Number(value)) => write_floats(buffer, [value.0]),
-        (Encoding::Percentage(PercentageWidth::F32), ValueRef::Percentage(value)) => {
+        (Encoding::Percentage(ChannelWidth::F32), ValueRef::Percentage(value)) => {
             write_floats(buffer, [value.0]);
         }
         (Encoding::Frequency(F32), ValueRef::Frequency(value)) => write_floats(buffer, [value.0]),

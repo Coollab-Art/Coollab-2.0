@@ -633,7 +633,7 @@ mod tests {
     use crate::signature::tests::{id, image_output, number, signature};
     use crate::{
         AcceptedRange, ArchetypePart, BoolWidth, ClockRole, ColorAccepts, ColorParts, ColorSpace,
-        ColorStorage, ElementRole, FloatWidth, IntWidth, Part, PercentageWidth, RadianceToColor,
+        ColorStorage, ElementRole, FloatWidth, IntWidth, Part, ChannelWidth, RadianceToColor,
         RadianceUnit,
     };
 
@@ -822,7 +822,7 @@ mod tests {
                     color: Some(ColorParts {
                         spaces: Part::List(vec![ColorSpace::LinearSrgb]),
                         alphas: Part::List(vec![alpha]),
-                        widths: Part::List(vec![PercentageWidth::F16]),
+                        widths: Part::List(vec![ChannelWidth::F16]),
                         range: AcceptedRange::Overshoot,
                     }),
                     radiance: None,
@@ -1029,7 +1029,7 @@ mod tests {
         let percentage = InputSlotContract::new(
             id("amount"),
             LeafType::single(ValueType::Percentage),
-            Accepts::List(vec![Encoding::Percentage(PercentageWidth::F32)]),
+            Accepts::List(vec![Encoding::Percentage(ChannelWidth::F32)]),
         );
         let past_its_range = with_leaf(percentage, |leaf| {
             leaf.domain = Some(Domain::inclusive(0.0, 2.0).unwrap());

@@ -18,7 +18,7 @@ use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::prelude::{ColorValue, IntegerValue, PercentageValue, Value};
 use slots::{
-    Bundle, ElementRole, Encoding, EnumValueBridge, InheritedRole, IntWidth, PercentageWidth, Role,
+    Bundle, ElementRole, Encoding, EnumValueBridge, InheritedRole, IntWidth, ChannelWidth, Role,
     Table,
 };
 use utils::{Result, user_error};
@@ -172,7 +172,7 @@ impl TypedHirNode for HirParticleSprites {
             pass.input_pin("height_in_pixels")?.connect(size.height)?;
             pass.declare_uniform_field(
                 "hardness",
-                Encoding::Percentage(PercentageWidth::F32),
+                Encoding::Percentage(ChannelWidth::F32),
                 None,
             )?;
             pass.input_pin("hardness")?.connect(hardness)?;

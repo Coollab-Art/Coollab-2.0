@@ -25,7 +25,7 @@ use runtime::operations::prelude::{
 };
 use runtime::operations::wgpu;
 use slots::prelude::*;
-use slots::{Accepts, CoordinateSpace, DirectionStorage, Encoding, FloatWidth, PercentageWidth};
+use slots::{Accepts, CoordinateSpace, DirectionStorage, Encoding, FloatWidth, ChannelWidth};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -227,7 +227,7 @@ fn cube_mesh() -> (Vec<f32>, Vec<u32>) {
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// What the G-buffer pass writes its normals as: mapped into 8 bits.
 const MAPPED_NORMALS: Encoding = Encoding::Direction3D {
-    storage: DirectionStorage::Mapped(PercentageWidth::U8),
+    storage: DirectionStorage::Mapped(ChannelWidth::U8),
     space: CoordinateSpace::World,
 };
 /// What the passes reading them accept: directions as they are.

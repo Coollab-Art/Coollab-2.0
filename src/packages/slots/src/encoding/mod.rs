@@ -18,7 +18,7 @@ pub use narrowing::*;
 pub enum Encoding {
     Number(FloatWidth),
     Integer(IntWidth),
-    Percentage(PercentageWidth),
+    Percentage(ChannelWidth),
     SignedPercentage(SignedPercentageWidth),
     Bool(BoolWidth),
     Text,
@@ -107,9 +107,10 @@ pub enum FloatWidth {
     F64,
 }
 
-/// The widths of a `Percentage`: the unorm ones hold only [0, 1], a float one also what leaves it.
+/// The widths of a channel in [0, 1] - a `Percentage`, a colour's channel: the unorm ones hold only
+/// [0, 1], a float one also what leaves it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum PercentageWidth {
+pub enum ChannelWidth {
     // TODO(Slots) A `Percentage` is unbounded, so one past 1 (120%) stored in a unorm width is
     // clamped to 1 by the texture write without anyone knowing: warn where a value is narrowed
     // into one, or pick a float width when the values leave [0, 1].
@@ -218,7 +219,7 @@ pub enum DirectionStorage {
     Float(FloatWidth),
     /// Mapped into [0, 1], `v * 0.5 + 0.5`, so a unorm width holds them: an
     /// 8-bit normal map.
-    Mapped(PercentageWidth),
+    Mapped(ChannelWidth),
 }
 
 /// The frame a position or a direction is expressed in.
@@ -448,7 +449,7 @@ impl Encoding {
         Some(match value_type {
             ValueType::Number => Encoding::Number(FloatWidth::F64),
             ValueType::Integer | ValueType::Index => Encoding::Integer(IntWidth::I64),
-            ValueType::Percentage => Encoding::Percentage(PercentageWidth::F64),
+            ValueType::Percentage => Encoding::Percentage(ChannelWidth::F64),
             ValueType::SignedPercentage => Encoding::SignedPercentage(SignedPercentageWidth::F64),
             ValueType::Bool => Encoding::Bool(BoolWidth::Native),
             ValueType::Text => Encoding::Text,
@@ -529,7 +530,7 @@ impl Encoding {
         Some(match value_type {
             ValueType::Number => Encoding::Number(F32),
             ValueType::Integer | ValueType::Index => Encoding::Integer(IntWidth::I32),
-            ValueType::Percentage => Encoding::Percentage(PercentageWidth::F32),
+            ValueType::Percentage => Encoding::Percentage(ChannelWidth::F32),
             ValueType::SignedPercentage => Encoding::SignedPercentage(SignedPercentageWidth::F32),
             // A uniform block forbids `bool`.
             ValueType::Bool => Encoding::Bool(BoolWidth::U32),
@@ -594,12 +595,12 @@ impl Encoding {
 }
 
 impl FloatWidth {
-    /// The same width, as a percentage would be stored.
-    pub fn as_percentage(self) -> PercentageWidth {
+    /// The same width, as a channel.
+    pub fn as_channel_width(self) -> ChannelWidth {
         match self {
-            FloatWidth::F16 => PercentageWidth::F16,
-            FloatWidth::F32 => PercentageWidth::F32,
-            FloatWidth::F64 => PercentageWidth::F64,
+            FloatWidth::F16 => ChannelWidth::F16,
+            FloatWidth::F32 => ChannelWidth::F32,
+            FloatWidth::F64 => ChannelWidth::F64,
         }
     }
 }
@@ -671,7 +672,7 @@ mod tests {
     fn only_storage_differs_between_two_directions_of_one_space() {
         let direction = |storage, space| Encoding::Direction3D { storage, space };
         let mapped = direction(
-            DirectionStorage::Mapped(PercentageWidth::U8),
+            DirectionStorage::Mapped(ChannelWidth::U8),
             CoordinateSpace::Tangent,
         );
         assert!(mapped.differs_only_in_storage(&direction(
@@ -679,7 +680,7 @@ mod tests {
             CoordinateSpace::Tangent
         )));
         assert!(!mapped.differs_only_in_storage(&direction(
-            DirectionStorage::Mapped(PercentageWidth::U8),
+            DirectionStorage::Mapped(ChannelWidth::U8),
             CoordinateSpace::World
         )));
         assert!(!mapped.differs_only_in_storage(&Encoding::Vector3(FloatWidth::F16)));

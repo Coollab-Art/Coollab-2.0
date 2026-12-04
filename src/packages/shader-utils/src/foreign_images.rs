@@ -8,7 +8,7 @@ use runtime::encoding_of_format;
 use runtime::operations::wgpu;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
-    Part, PercentageWidth, Produces, RadianceToColor, SlotId,
+    Part, ChannelWidth, Produces, RadianceToColor, SlotId,
 };
 use utils::Result;
 
@@ -24,10 +24,10 @@ pub fn foreign_image_accepts() -> Accepts {
             spaces: Part::List(vec![ColorSpace::Srgb]),
             alphas: Part::List(vec![AlphaEncoding::Straight]),
             widths: Part::List(vec![
-                PercentageWidth::U8,
-                PercentageWidth::U16,
-                PercentageWidth::F16,
-                PercentageWidth::F32,
+                ChannelWidth::U8,
+                ChannelWidth::U16,
+                ChannelWidth::F16,
+                ChannelWidth::F32,
             ]),
             range: AcceptedRange::Overshoot,
         }),

@@ -921,7 +921,7 @@ pub fn luminance_wgsl() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{CoordinateSpace, PercentageWidth};
+    use slots::{CoordinateSpace, ChannelWidth};
     use utils::FloatBits;
 
     /// Each domain fit a ValueFunction's conversion writes fits a number on the GPU as
@@ -1028,7 +1028,7 @@ mod tests {
     #[test]
     fn a_mapped_direction_is_filtered_unmapped() {
         let mapped = directions(
-            DirectionStorage::Mapped(PercentageWidth::U8),
+            DirectionStorage::Mapped(ChannelWidth::U8),
             CoordinateSpace::Tangent,
         );
         let conversion =
@@ -1311,8 +1311,8 @@ mod tests {
         assert!(between(&tangent, &Encoding::SRGB_U8_STRAIGHT).is_err());
         assert_eq!(
             between(
-                &Encoding::Percentage(PercentageWidth::U8),
-                &Encoding::Percentage(PercentageWidth::F16)
+                &Encoding::Percentage(ChannelWidth::U8),
+                &Encoding::Percentage(ChannelWidth::F16)
             )
             .unwrap(),
             TexelSteps::default()

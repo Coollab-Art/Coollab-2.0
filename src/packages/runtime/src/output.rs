@@ -208,10 +208,10 @@ fn surface_encoding(
         space,
         alpha,
     };
-    let halves = PercentageWidth::F16;
+    let halves = ChannelWidth::F16;
     Ok(match format {
         TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm => {
-            in_range(PercentageWidth::U8, ColorSpace::Srgb)
+            in_range(ChannelWidth::U8, ColorSpace::Srgb)
         }
         // More than 8 bits: rendered in halves, narrowed by the copy.
         TextureFormat::Rgb10a2Unorm => in_range(halves, ColorSpace::Srgb),

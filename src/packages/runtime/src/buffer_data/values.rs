@@ -64,7 +64,7 @@ impl BufferData {
                 srgb(rgba)
             }
             // Each read back as the value of its ValueType holds it.
-            Encoding::Percentage(PercentageWidth::F32) => {
+            Encoding::Percentage(ChannelWidth::F32) => {
                 Value::Percentage(PercentageValue(self.at::<f32>(index)?.into()))
             }
             Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)) => Value::Duration(

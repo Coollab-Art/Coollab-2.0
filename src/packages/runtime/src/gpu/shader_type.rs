@@ -3,7 +3,7 @@
 //! the compiler's reflection read.
 
 use slots::{
-    BoolWidth, ColorStorage, DirectionStorage, Encoding, FloatWidth, IntWidth, PercentageWidth,
+    BoolWidth, ColorStorage, DirectionStorage, Encoding, FloatWidth, IntWidth, ChannelWidth,
     SignedPercentageWidth, TimeEncoding,
 };
 
@@ -61,11 +61,11 @@ impl ShaderType {
             | Encoding::Length { width, .. }
             | Encoding::SignedDistance(width) => float(width, ShaderType::F32),
             Encoding::Percentage(width) => match width {
-                PercentageWidth::F32 => Some(ShaderType::F32),
-                PercentageWidth::U8
-                | PercentageWidth::U16
-                | PercentageWidth::F16
-                | PercentageWidth::F64 => None,
+                ChannelWidth::F32 => Some(ShaderType::F32),
+                ChannelWidth::U8
+                | ChannelWidth::U16
+                | ChannelWidth::F16
+                | ChannelWidth::F64 => None,
             },
             Encoding::SignedPercentage(width) => match width {
                 SignedPercentageWidth::F32 => Some(ShaderType::F32),

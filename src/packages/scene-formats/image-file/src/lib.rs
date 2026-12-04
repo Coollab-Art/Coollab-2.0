@@ -120,7 +120,7 @@ mod tests {
     use slots::{
         AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
         FloatWidth, InputSlot, InputSlotContract, LeafType, OutputSlot, OutputSlotContract, Part,
-        PercentageWidth, RadianceParts, RadianceToColor, SlotId, ValueType,
+        ChannelWidth, RadianceParts, RadianceToColor, SlotId, ValueType,
     };
 
     #[test]
@@ -150,9 +150,9 @@ mod tests {
                     spaces: Part::List(vec![ColorSpace::Srgb]),
                     alphas: Part::List(vec![AlphaEncoding::Straight]),
                     widths: Part::List(vec![
-                        PercentageWidth::U8,
-                        PercentageWidth::F16,
-                        PercentageWidth::F32,
+                        ChannelWidth::U8,
+                        ChannelWidth::F16,
+                        ChannelWidth::F32,
                     ]),
                     range: AcceptedRange::Overshoot,
                 }),

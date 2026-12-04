@@ -357,7 +357,7 @@ mod tests {
         AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract, ClampReason,
         ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, FloatWidth, InputSlot,
         InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Part,
-        PercentageWidth, Produces, RadianceToColor, SlotId,
+        ChannelWidth, Produces, RadianceToColor, SlotId,
     };
     use slots::{
         Accepts, Encoding, RadianceUnit, ResolvedConversion, ResolvedValueConversion, SlotType,
@@ -579,7 +579,7 @@ mod tests {
         converted_reading(arriving, accepts).1
     }
 
-    fn srgb_straight(width: PercentageWidth, range: AcceptedRange) -> Accepts {
+    fn srgb_straight(width: ChannelWidth, range: AcceptedRange) -> Accepts {
         Accepts::Color(ColorAccepts {
             color: Some(ColorParts {
                 spaces: Part::List(vec![ColorSpace::Srgb]),
@@ -599,7 +599,7 @@ mod tests {
     #[test]
     fn only_a_clamp_by_storage_alone_warns() {
         let overshoot = srgb_f16_overshoot();
-        let in_8_bits = |range| srgb_straight(PercentageWidth::U8, range);
+        let in_8_bits = |range| srgb_straight(ChannelWidth::U8, range);
         let warnings = warnings_reading(overshoot, in_8_bits(AcceptedRange::Overshoot));
         assert_eq!(warnings.len(), 1);
         assert_eq!(
@@ -613,7 +613,7 @@ mod tests {
         );
         let sink = in_8_bits(AcceptedRange::InRange(ClampReason::Display));
         assert!(warnings_reading(overshoot, sink).is_empty());
-        let floats = srgb_straight(PercentageWidth::F32, AcceptedRange::Overshoot);
+        let floats = srgb_straight(ChannelWidth::F32, AcceptedRange::Overshoot);
         assert!(warnings_reading(overshoot, floats).is_empty());
         let in_range = Encoding::SRGB_U8_STRAIGHT;
         assert!(warnings_reading(in_range, in_8_bits(AcceptedRange::Overshoot)).is_empty());
@@ -644,7 +644,7 @@ mod tests {
             RadianceUnit::Relative,
             AlphaEncoding::Straight,
         );
-        let floats = srgb_straight(PercentageWidth::F16, AcceptedRange::Overshoot);
+        let floats = srgb_straight(ChannelWidth::F16, AcceptedRange::Overshoot);
         let (graph, warnings) = converted_reading(radiance, floats.clone());
         assert!(warnings.is_empty());
         assert_eq!(radiance_shown(&graph), Some(RadianceToColor::Tonemap));
@@ -676,7 +676,7 @@ mod tests {
                         .connect(graph.add_node(HirConstant::new(PathValue::new("a.png"))));
                     graph.add_node(file).unwrap()
                 },
-                srgb_straight(PercentageWidth::U8, AcceptedRange::Overshoot),
+                srgb_straight(ChannelWidth::U8, AcceptedRange::Overshoot),
             );
             radiance_shown(&graph)
         };
@@ -697,7 +697,7 @@ mod tests {
             RadianceUnit::Relative,
             AlphaEncoding::Straight,
         );
-        let accepts = srgb_straight(PercentageWidth::U8, AcceptedRange::Overshoot);
+        let accepts = srgb_straight(ChannelWidth::U8, AcceptedRange::Overshoot);
         let (graph, _) = converted_reading_of(
             |graph| {
                 let image = uninitialized(graph, radiance);
@@ -799,10 +799,10 @@ mod tests {
                         spaces: Part::List(vec![ColorSpace::Srgb]),
                         alphas: Part::List(vec![AlphaEncoding::Straight]),
                         widths: Part::List(vec![
-                            PercentageWidth::U8,
-                            PercentageWidth::U16,
-                            PercentageWidth::F16,
-                            PercentageWidth::F32,
+                            ChannelWidth::U8,
+                            ChannelWidth::U16,
+                            ChannelWidth::F16,
+                            ChannelWidth::F32,
                         ]),
                         range: AcceptedRange::Overshoot,
                     }),
@@ -873,7 +873,7 @@ mod tests {
     /// runtime.
     #[test]
     fn a_call_output_joining_known_inputs_is_resolved_when_compiling() {
-        let in_8_bits = srgb_straight(PercentageWidth::U8, AcceptedRange::Overshoot);
+        let in_8_bits = srgb_straight(ChannelWidth::U8, AcceptedRange::Overshoot);
         let (graph, warnings) = converted_reading_of(
             |graph| {
                 let image = uninitialized(graph, Encoding::SRGB_U8_STRAIGHT);
@@ -913,7 +913,7 @@ mod tests {
                 };
                 joining_call(graph, image, mask)
             },
-            srgb_straight(PercentageWidth::U8, AcceptedRange::Overshoot),
+            srgb_straight(ChannelWidth::U8, AcceptedRange::Overshoot),
         );
         assert!(warnings.is_empty());
         assert_eq!(readers_warned_at_runtime(&graph), [Some(reader())]);

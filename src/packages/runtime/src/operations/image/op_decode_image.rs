@@ -38,11 +38,11 @@ impl FilePixels {
     /// The encoding of these pixels in a file of `depth`.
     pub fn encoding(self, depth: FileDepth) -> Encoding {
         let normalized_width = match depth {
-            FileDepth::Bits8 => PercentageWidth::U8,
+            FileDepth::Bits8 => ChannelWidth::U8,
             // TODO(Image) U16 where the device has `TEXTURE_FORMAT_16BIT_NORM`:
             // F16 keeps 11 bits near 1, and works everywhere, the browser included.
-            FileDepth::Bits16 => PercentageWidth::F16,
-            FileDepth::Float => PercentageWidth::F32,
+            FileDepth::Bits16 => ChannelWidth::F16,
+            FileDepth::Float => ChannelWidth::F32,
         };
         let float_width = match depth {
             FileDepth::Bits8 | FileDepth::Bits16 => FloatWidth::F16,

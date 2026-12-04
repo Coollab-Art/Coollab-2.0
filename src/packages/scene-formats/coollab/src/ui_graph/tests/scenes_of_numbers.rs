@@ -12,7 +12,7 @@ use slots::prelude::{IntegerValue, NumberValue, PathValue};
 use slots::{
     Accepts, BundleContract, DomainFit, EditingSpec, Encoding, FloatWidth, InputSlot,
     InputSlotContract, IntWidth, Interface, LeafType, OutputSlot, OutputSlotContract,
-    PercentageFit, PercentageToNumber, PercentageWidth, Produces, ResolvedDomainFit, SlotId, ValueRange,
+    PercentageFit, PercentageToNumber, ChannelWidth, Produces, ResolvedDomainFit, SlotId, ValueRange,
     ValueType, ValueTypeStep, WireReading,
 };
 use tasks::TaskContext;
@@ -96,7 +96,7 @@ impl SceneFormat for NumberScene {
                 inputs: vec![InputSlot::new(InputSlotContract::new(
                     id("level"),
                     LeafType::single(ValueType::Percentage),
-                    Accepts::List(vec![Encoding::Percentage(PercentageWidth::F64)]),
+                    Accepts::List(vec![Encoding::Percentage(ChannelWidth::F64)]),
                 ))],
                 outputs: vec![OutputSlot::new(OutputSlotContract::new(
                     id("out"),

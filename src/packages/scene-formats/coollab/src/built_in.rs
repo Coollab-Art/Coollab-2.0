@@ -29,7 +29,7 @@ use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
     Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth, Form,
     FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType,
-    OutputSlot, OutputSlotContract, PercentageWidth, Produces, QuickFix, Role, SlotId, Table,
+    OutputSlot, OutputSlotContract, ChannelWidth, Produces, QuickFix, Role, SlotId, Table,
     ValueType,
 };
 use slots::{EditingSpec, EntryId, LibraryEntryId};
@@ -468,7 +468,7 @@ fn particle_sprites_interface() -> Result<Interface> {
     let hardness = InputSlot::new(InputSlotContract::new(
         SlotId::new("hardness")?,
         LeafType::single(ValueType::Percentage),
-        Accepts::only(Encoding::Percentage(PercentageWidth::F64)),
+        Accepts::only(Encoding::Percentage(ChannelWidth::F64)),
     ))
     .with_default(
         Value::Percentage(HirParticleSprites::DEFAULT_HARDNESS),

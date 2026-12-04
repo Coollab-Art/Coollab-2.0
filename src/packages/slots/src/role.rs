@@ -1,5 +1,5 @@
 use crate::{
-    BoolWidth, Encoding, FloatWidth, Form, IntWidth, LeafType, PercentageWidth, SimulationRole,
+    BoolWidth, Encoding, FloatWidth, Form, IntWidth, LeafType, ChannelWidth, SimulationRole,
     SlotId, SlotType, TimeEncoding, ValueType, parse_one_of,
 };
 use serde::{Deserialize, Serialize};
@@ -341,7 +341,7 @@ impl InheritedRole {
             InheritedRole::Clock(role) => role.driver_encoding(),
             InheritedRole::CurrentDate => Encoding::Date,
             InheritedRole::RenderSize { .. } => Encoding::ImageSize(IntWidth::I64),
-            InheritedRole::TickProgress => Encoding::Percentage(PercentageWidth::F64),
+            InheritedRole::TickProgress => Encoding::Percentage(ChannelWidth::F64),
             InheritedRole::OutputEncoding => Encoding::ImageEncoding,
             InheritedRole::Placement => Encoding::Integer(IntWidth::I64),
         }

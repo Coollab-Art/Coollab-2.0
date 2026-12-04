@@ -31,7 +31,7 @@ use slots::prelude::{
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop, BoolWidth,
     ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
-    DirectionStorage, Encoding, FloatWidth, Form, InheritedRole, LeafType, Part, PercentageWidth,
+    DirectionStorage, Encoding, FloatWidth, Form, InheritedRole, LeafType, Part, ChannelWidth,
     RadianceParts, RadianceToColor, RadianceUnit, SlotType, ValueType,
 };
 use utils::OptionExt;
@@ -44,13 +44,13 @@ const ALBEDO_ENCODING: Encoding = Encoding::Color {
     space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Opaque,
 };
-const METALLIC_ENCODING: Encoding = Encoding::Percentage(PercentageWidth::U8);
+const METALLIC_ENCODING: Encoding = Encoding::Percentage(ChannelWidth::U8);
 /// The surface normal, in the scene's frame, stored as it is.
 const NORMAL_ENCODING: Encoding = Encoding::Direction3D {
     storage: DirectionStorage::Float(FloatWidth::F16),
     space: CoordinateSpace::World,
 };
-const ROUGHNESS_ENCODING: Encoding = Encoding::Percentage(PercentageWidth::F16);
+const ROUGHNESS_ENCODING: Encoding = Encoding::Percentage(ChannelWidth::F16);
 /// The lit image the composite writes, and the renderer outputs:
 /// `Radiance`, which the root, or any reader of a `Color`, shows tonemapped.
 const COMPOSITE_ENCODING: Encoding = Encoding::Radiance {
@@ -60,9 +60,9 @@ const COMPOSITE_ENCODING: Encoding = Encoding::Radiance {
 };
 /// The material's baked occlusion; above 0 wherever a surface was drawn, so
 /// the SSAO passes read it as coverage too.
-const OCCLUSION_ENCODING: Encoding = Encoding::Percentage(PercentageWidth::F16);
+const OCCLUSION_ENCODING: Encoding = Encoding::Percentage(ChannelWidth::F16);
 /// What the SSAO passes compute: how much ambient light reaches a pixel.
-const AMBIENT_OCCLUSION_ENCODING: Encoding = Encoding::Percentage(PercentageWidth::U8);
+const AMBIENT_OCCLUSION_ENCODING: Encoding = Encoding::Percentage(ChannelWidth::U8);
 /// What the image-based lighting precomputes from the environment: `Radiance`,
 /// with no alpha.
 const IBL_ENCODING: Encoding = Encoding::Radiance {
@@ -1164,7 +1164,7 @@ fn linear_light_stored(alpha: AlphaEncoding, alpha_removal: AlphaRemoval) -> Acc
         color: Some(ColorParts {
             spaces: Part::List(vec![ColorSpace::LinearSrgb]),
             alphas: Part::List(vec![alpha]),
-            widths: Part::List(vec![PercentageWidth::F16, PercentageWidth::F32]),
+            widths: Part::List(vec![ChannelWidth::F16, ChannelWidth::F32]),
             range: AcceptedRange::Overshoot,
         }),
         radiance: Some(RadianceParts {
@@ -1193,9 +1193,9 @@ fn directions(space: CoordinateSpace) -> Accepts {
 /// A percentage of any width: an occlusion, a metalness, a roughness.
 fn percentages() -> Accepts {
     Accepts::List(vec![
-        Encoding::Percentage(PercentageWidth::U8),
-        Encoding::Percentage(PercentageWidth::F16),
-        Encoding::Percentage(PercentageWidth::F32),
+        Encoding::Percentage(ChannelWidth::U8),
+        Encoding::Percentage(ChannelWidth::F16),
+        Encoding::Percentage(ChannelWidth::F32),
     ])
 }
 
@@ -1285,7 +1285,7 @@ fn flat_fallback_image(
                 .into_output_pin(),
         ),
         FilePixels::Normalized => (
-            Encoding::Percentage(PercentageWidth::U8),
+            Encoding::Percentage(ChannelWidth::U8),
             graph
                 .add_node(HirConstant::new(PercentageValue(1.0)))
                 .into_output_pin(),
