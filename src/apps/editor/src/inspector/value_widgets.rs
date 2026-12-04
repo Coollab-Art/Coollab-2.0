@@ -69,6 +69,7 @@ fn component_widgets<T: egui::emath::Numeric>(
         .and_then(Value::numeric_components)
         .unwrap_or_default();
     let count = components.len().max(1) as f32;
+    let shown = Shown::of(Some(value_type));
     ui.horizontal(|ui| {
         let gaps = ui.spacing().item_spacing.x * (count - 1.0);
         let width = ((ui.available_width() - gaps) / count).clamped(48.0, 160.0);
@@ -81,7 +82,7 @@ fn component_widgets<T: egui::emath::Numeric>(
                 .identity(identity.get(index).copied())
                 .step(spec.step)
                 .precision(spec.precision)
-                .shown(Shown::of(value_type))
+                .shown(shown)
                 .width(width);
             let response = ui.add(widget);
             all = Some(match all {

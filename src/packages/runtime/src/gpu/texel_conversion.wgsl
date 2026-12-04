@@ -14,9 +14,9 @@ struct TexelParams {
     backdrop: vec4<f32>,
     // `VALUE_TYPE_AFFINE`'s scale and offset.
     value_type_step: vec4<f32>,
-    // `DOMAIN_FIT_CLAMP`'s bounds, `DOMAIN_FIT_WRAP`'s start and period, or
-    // `DOMAIN_FIT_AFFINE`'s scale and offset.
-    domain_fit: vec4<f32>,
+    // `FIT_CLAMP`'s bounds, `FIT_WRAP`'s start and period, or
+    // `FIT_AFFINE`'s scale and offset.
+    fit: vec4<f32>,
     value_conversion_flags: u32,
 }
 
@@ -33,7 +33,7 @@ fn after_filtering(texel: vec4<f32>, conversion: u32, params: TexelParams) -> ve
 }
 
 // `TexelValueConversion`'s steps, in linear straight light: a ValueType step,
-// then a domain fit, each channel by the function of `value_conversion.wgsl` a
+// then a fit, each channel by the function of `value_conversion.wgsl` a
 // ValueFunction's conversion calls. A number is the red channel, written to all
 // three.
 fn apply_value_conversion(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
@@ -60,14 +60,14 @@ fn apply_value_conversion(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
     if ((steps & VALUE_TYPE_CEIL) != 0u) {
         rgb = ceil(rgb);
     }
-    if ((steps & DOMAIN_FIT_CLAMP) != 0u) {
-        rgb = clamp(rgb, vec3<f32>(params.domain_fit.x), vec3<f32>(params.domain_fit.y));
+    if ((steps & FIT_CLAMP) != 0u) {
+        rgb = clamp(rgb, vec3<f32>(params.fit.x), vec3<f32>(params.fit.y));
     }
-    if ((steps & DOMAIN_FIT_WRAP) != 0u) {
-        rgb = wrapped_rgb_into(rgb, params.domain_fit.x, params.domain_fit.y);
+    if ((steps & FIT_WRAP) != 0u) {
+        rgb = wrapped_rgb_into(rgb, params.fit.x, params.fit.y);
     }
-    if ((steps & DOMAIN_FIT_AFFINE) != 0u) {
-        rgb = affine_mapped_rgb(rgb, params.domain_fit.x, params.domain_fit.y);
+    if ((steps & FIT_AFFINE) != 0u) {
+        rgb = affine_mapped_rgb(rgb, params.fit.x, params.fit.y);
     }
     return rgb;
 }

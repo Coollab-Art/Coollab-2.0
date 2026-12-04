@@ -107,6 +107,14 @@ fn doubling_scene(editor: &mut TestEditor) -> SceneId {
     scene
 }
 
+/// The Input UiNode of the graph scene `scene`, which holds one.
+fn input_node(editor: &TestEditor, scene: SceneId) -> NodeId {
+    (editor.document().scene_graph(scene).unwrap().nodes())
+        .find(|(_, node)| matches!(node.payload.kind(), UiNodeKind::Input(_)))
+        .map(|(id, _)| id)
+        .unwrap()
+}
+
 /// What the preview outputs: one number.
 fn previewed_number(editor: &mut TestEditor) -> f64 {
     editor.settle();
@@ -349,14 +357,7 @@ fn editing_a_soft_range_does_not_recompile() {
         .run_command(preview::ShowNode { node: Some(placed) })
         .unwrap();
     assert_eq!(previewed_number(&mut editor), 3.0);
-    let input = editor
-        .document()
-        .scene_graph(doubling)
-        .unwrap()
-        .nodes()
-        .find(|(_, node)| matches!(node.payload.kind(), UiNodeKind::Input(_)))
-        .map(|(id, _)| id)
-        .unwrap();
+    let input = input_node(&editor, doubling);
     let keys = |editor: &TestEditor| {
         (
             compile_key_of(editor, placed),
@@ -399,14 +400,7 @@ fn a_percentage_is_remapped_onto_the_range_the_input_showed_when_connected() {
     let mut editor = TestEditor::new();
     let parent = editor.shown_scene();
     let doubling = doubling_scene(&mut editor);
-    let input = editor
-        .document()
-        .scene_graph(doubling)
-        .unwrap()
-        .nodes()
-        .find(|(_, node)| matches!(node.payload.kind(), UiNodeKind::Input(_)))
-        .map(|(id, _)| id)
-        .unwrap();
+    let input = input_node(&editor, doubling);
     let show_range = |editor: &mut TestEditor, min, max| {
         editor
             .run_command(SetEditingSpec {
@@ -491,14 +485,7 @@ fn a_placed_scene_keeps_the_default_it_was_placed_with() {
         Some(Value::Number(NumberValue(1.0)))
     );
 
-    let input = editor
-        .document()
-        .scene_graph(doubling)
-        .unwrap()
-        .nodes()
-        .find(|(_, node)| matches!(node.payload.kind(), UiNodeKind::Input(_)))
-        .map(|(id, _)| id)
-        .unwrap();
+    let input = input_node(&editor, doubling);
     set_number(&mut editor, input, 7.0);
     assert_eq!(
         set_on_placed(&editor),

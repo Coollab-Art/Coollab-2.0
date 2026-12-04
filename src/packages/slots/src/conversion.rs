@@ -19,13 +19,9 @@ pub struct Conversion {
     /// the input it goes into removes it (`Offer::alpha_removal`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<AlphaRemoval>,
-    /// Present when what arrives can leave the target's domain.
+    /// Present when what arrives can leave what its offer fits it into ([`FitTarget`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub domain_fit: Option<DomainFit>,
-    /// Present when a value that is no percentage, read as one, can leave the percentage's range
-    /// ([`ValueType::percentage_range`]) and no domain fit is offered.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub percentage_fit: Option<PercentageFit>,
+    pub fit: Option<Fit>,
 }
 
 /// A value of one ValueType read as another, the way a wire chooses: one
@@ -68,9 +64,14 @@ pub enum ValueTypeStep {
     /// in a `vec4`, an enum in an `int`): inserted by the compiler alone for
     /// a uniform field, never offered on a wire.
     ShaderStorage,
-    /// A number read as a percentage of a range (`Percentage`, `SignedPercentage`): the same
-    /// value, which a [`PercentageFit`] may bring into the percentage's range.
-    AsPercentage,
+    /// The same numbers, read as another ValueType: a number read as a percentage of a range
+    /// (`Percentage`, `SignedPercentage`), which a [`Fit`] may bring into the percentage's range,
+    /// or a percentage read as is, which a reading resolves into ([`WireReading::resolved_step`]).
+    Relabel,
+    /// A percentage of a range read as a number or as the other percentage, its range mapped onto
+    /// another: what a reading remapping it resolves into ([`WireReading::resolved_step`]), never
+    /// offered.
+    Remap(Affine),
     /// A bare number read as a `Length`, the same value, taken in the provisional scene units
     /// (`LengthUnit::SceneUnits`): a length of 1 is half the image's height. Only a number into a
     /// length, never back, which would forget its unit. See `315-Lifting and the Domain Rule.md`.
@@ -222,31 +223,29 @@ pub enum FrequencyUnit {
     Bpm,
 }
 
-/// How a value is brought into the target's domain.
+/// How a value is brought into a [`FitTarget`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
-pub enum DomainFit {
+pub enum Fit {
+    /// Left out of it: 1.2 read as 120% of a percentage's range. Only into a soft range.
+    AsIs,
     Clamp,
-    /// Around the domain, as a phase wraps: only into a bounded one.
+    /// Around it, as a phase wraps: only into a bounded one.
     Wrap,
-    /// A range the wire owns mapped linearly onto the domain: only a bounded
-    /// one. A remap owns its range.
+    /// A range the wire owns mapped linearly onto it: only a bounded one. A remap owns its range.
     Remap(ValueRange),
 }
 
-/// How a value that is no percentage, read as one, is brought into the percentage's range
-/// ([`ValueType::percentage_range`]), which a percentage may leave: 1.2 is 120%.
-#[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
-)]
-pub enum PercentageFit {
-    /// Left out of it: 1.2 read as 120%.
-    #[default]
-    AsIs,
-    Clamp,
-    /// Around the range, as a phase wraps.
-    Wrap,
-    /// A range the wire owns mapped linearly onto the percentage's.
-    Remap(ValueRange),
+/// What a wire's [`Fit`] brings what it carries into.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum FitTarget {
+    /// A hard limit: the domain the input declares, or its ValueType's, outside which a value
+    /// would be useless. Never left as is, even into a percentage: clamped, or wrapped round a
+    /// cycle, by default.
+    Domain(Domain),
+    /// The range of the percentage a value that is no percentage is read as
+    /// ([`ValueType::percentage_range`]): a soft range, which a percentage may leave (1.2 is
+    /// 120%), so left as is by default.
+    PercentageRange(ValueRange),
 }
 
 /// A finite span `min..=max`: a remap's, or a soft range with both ends.
@@ -263,8 +262,7 @@ pub struct Affine {
     pub offset: FloatBits<f64>,
 }
 
-/// A conversion as an op applies it: each part resolved, its domain fit
-/// against the target's domain.
+/// A conversion as an op applies it: each part resolved, its fit against its [`FitTarget`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct ResolvedConversion {
     pub alpha: Option<AlphaRemoval>,
@@ -272,21 +270,18 @@ pub struct ResolvedConversion {
 }
 
 /// What a resolved conversion does to each value once its alpha is gone, in order: its
-/// ValueType step, its remap, its fit. An image's conversion applies it per pixel.
+/// ValueType step, its fit. An image's conversion applies it per pixel.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct ResolvedValueConversion {
     pub value_type_step: Option<ValueTypeStep>,
-    /// A percentage's range mapped onto another range, which the reading of a percentage as a
-    /// number or as the other percentage leaves to it.
-    pub remap: Option<Affine>,
-    /// Into the target's domain, or into the range of the percentage a number is read as.
-    pub domain_fit: Option<ResolvedDomainFit>,
+    /// `None` for no fit, and for one leaving the value as is ([`Fit::AsIs`]).
+    pub fit: Option<ResolvedFit>,
 }
 
-/// A domain fit, or a percentage fit, resolved against the domain or the range it fits into, its
-/// numbers worked out once: what a value's conversion and an image's per pixel both apply.
+/// A fit resolved against the domain or the range it fits into, its numbers worked out once: what
+/// a value's conversion and an image's per pixel both apply.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum ResolvedDomainFit {
+pub enum ResolvedFit {
     /// Into `min..=max`, an open end infinite.
     Clamp {
         min: FloatBits<f64>,
@@ -311,11 +306,8 @@ pub struct Offer {
     /// How the input removes alpha, where a colour with alpha goes into
     /// one without: the wire may remove it another way.
     alpha_removal: Option<AlphaRemoval>,
-    /// The target's domain, declared or its ValueType's, where what arrives can leave it.
-    fit_into: Option<Domain>,
-    /// The range of the percentage the target takes, where what arrives is no percentage, can
-    /// leave it, and no domain is fitted into.
-    percentage_fit_into: Option<ValueRange>,
+    /// Where what arrives can leave it.
+    fit_into: Option<FitTarget>,
     /// The ValueTypes the wire converts between; `None` for a Bundle, which converts nothing.
     value_types: Option<WireValueTypes>,
     /// How the input's code reads what the wire carries: as it is, lifted, at its value, or a
@@ -367,7 +359,6 @@ impl Offer {
         value_type_step: None,
         alpha_removal: None,
         fit_into: None,
-        percentage_fit_into: None,
         value_types: None,
         application: Application::Direct,
     };
@@ -375,14 +366,13 @@ impl Offer {
     pub(crate) fn new(
         value_type_step: Option<ValueTypeStep>,
         alpha_removal: Option<AlphaRemoval>,
-        (fit_into, percentage_fit_into): (Option<Domain>, Option<ValueRange>),
+        fit_into: Option<FitTarget>,
         value_types: WireValueTypes,
     ) -> Self {
         Self {
             value_type_step,
             alpha_removal,
             fit_into,
-            percentage_fit_into,
             value_types: Some(value_types),
             application: Application::Direct,
         }
@@ -409,7 +399,8 @@ impl Offer {
                 Some(
                     ValueTypeStep::Subtype
                     | ValueTypeStep::ShaderStorage
-                    | ValueTypeStep::AsPercentage
+                    | ValueTypeStep::Relabel
+                    | ValueTypeStep::Remap(_)
                     | ValueTypeStep::NumberAsLength
                     | ValueTypeStep::EnumPosition(_)
                     | ValueTypeStep::Drawn,
@@ -417,22 +408,21 @@ impl Offer {
                 | None => None,
             },
             alpha: None,
-            domain_fit: self.fit_into.as_ref().map(DomainFit::default_for),
-            percentage_fit: self.percentage_fit_into.map(|_| PercentageFit::default()),
+            fit: self.fit_into.as_ref().map(FitTarget::default_fit),
         }
     }
 
     /// What a wire stores when plugged into an input whose control shows `shown_range`: a
     /// percentage read as a number remapped onto that range, copied there so that editing the
     /// input's range later leaves the wire as it was. `None` where it stores its default.
-    pub fn choice_on_plugging(&self, shown_range: Option<ValueRange>) -> Option<Conversion> {
+    pub fn choice_on_plugging(&self, shown_range: ValueRange) -> Option<Conversion> {
         let default = self.default_choice();
         let Some(WireReading::PercentageToNumber(_)) = default.wire_reading else {
             return None;
         };
         Some(Conversion {
             wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::Remap(
-                shown_range?,
+                shown_range,
             ))),
             ..default
         })
@@ -448,14 +438,9 @@ impl Offer {
         self.alpha_removal
     }
 
-    /// The domain a domain fit fits into, when it has one.
-    pub fn fit_into(&self) -> Option<&Domain> {
+    /// What a fit fits into, when there is one.
+    pub fn fit_into(&self) -> Option<&FitTarget> {
         self.fit_into.as_ref()
-    }
-
-    /// The range of the percentage a percentage fit fits into, when it has one.
-    pub fn percentage_fit_into(&self) -> Option<ValueRange> {
-        self.percentage_fit_into
     }
 
     /// The ValueType of what the wire carries; `None` where it converts nothing.
@@ -474,7 +459,6 @@ impl Offer {
         self.value_type_step.is_none()
             && self.alpha_removal.is_none()
             && self.fit_into.is_none()
-            && self.percentage_fit_into.is_none()
     }
 
     /// Whether there is anything to choose.
@@ -482,12 +466,11 @@ impl Offer {
         matches!(self.value_type_step, Some(ValueTypeStep::Reading(reading)) if reading.has_choice())
             || self.alpha_removal.is_some()
             || self.fit_into.is_some()
-            || self.percentage_fit_into.is_some()
     }
 
     /// Whether `choice` chooses among what it offers: each part offered,
-    /// its ValueType reading of the same pair of ValueTypes, its domain fit one its domain takes
-    /// ([`DomainFit::fits_into`]).
+    /// its ValueType reading of the same pair of ValueTypes, its fit one its target takes
+    /// ([`Fit::fits_into`]).
     pub fn admits(&self, choice: &Conversion) -> bool {
         let wire_reading_offered = match (self.default_choice().wire_reading, choice.wire_reading) {
             (Some(default), Some(chosen)) => {
@@ -496,16 +479,13 @@ impl Offer {
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
         };
-        let domain_fit_offered = match (&self.fit_into, choice.domain_fit) {
-            (Some(domain), Some(fit)) => fit.fits_into(domain),
+        let fit_offered = match (&self.fit_into, choice.fit) {
+            (Some(target), Some(fit)) => fit.fits_into(target),
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
         };
-        let percentage_fit_offered =
-            self.percentage_fit_into.is_some() == choice.percentage_fit.is_some();
         wire_reading_offered
-            && domain_fit_offered
-            && percentage_fit_offered
+            && fit_offered
             && (choice.alpha.is_none() || self.alpha_removal.is_some())
     }
 
@@ -518,9 +498,10 @@ impl Offer {
         }
     }
 
-    /// `choice`, which it admits, as an op applies it, a percentage's remap worked out into an
-    /// [`Affine`]. Errs on a domain holding no value of the target's ValueType, and as an internal
-    /// error on a part chosen that it does not offer, or one it offers left out.
+    /// `choice`, which it admits, as an op applies it, its reading resolved
+    /// ([`WireReading::resolved_step`]). Errs on a domain holding no value of the target's
+    /// ValueType, and as an internal error on a part chosen that it does not offer, or one it
+    /// offers left out.
     pub fn resolved(&self, choice: &Conversion) -> Result<ResolvedConversion> {
         let value_types = || {
             self.value_types
@@ -528,7 +509,8 @@ impl Offer {
         };
         let value_type_step = match (self.value_type_step, choice.wire_reading) {
             (Some(ValueTypeStep::Reading(_)), Some(reading)) => {
-                Some(ValueTypeStep::Reading(reading))
+                let WireValueTypes { from, to, .. } = value_types()?;
+                Some(reading.resolved_step(from, to)?)
             }
             (offered, None) if !matches!(offered, Some(ValueTypeStep::Reading(_))) => offered,
             (offered, chosen) => {
@@ -537,51 +519,12 @@ impl Offer {
                 ));
             }
         };
-        let remap = match choice.wire_reading {
-            Some(WireReading::PercentageToNumber(PercentageToNumber::Remap(onto))) => {
-                Some(percentage_range_of(value_types()?.from)?.onto(onto.min.0, onto.max.0))
-            }
-            Some(WireReading::PercentageToPercentage(PercentageToPercentage::Remap)) => {
-                let WireValueTypes { from, to, .. } = value_types()?;
-                let onto = percentage_range_of(to)?;
-                Some(percentage_range_of(from)?.onto(onto.min.0, onto.max.0))
-            }
-            _ => None,
-        };
-        let domain_fit = match (choice.domain_fit, &self.fit_into) {
-            (Some(fit), Some(domain)) => {
-                Some(ResolvedDomainFit::new(fit, domain, value_types()?.to)?)
-            }
+        let fit = match (choice.fit, &self.fit_into) {
+            (Some(fit), Some(target)) => target.resolved(fit, value_types()?.to)?,
             (None, None) => None,
             (chosen, offered) => {
-                return Err(internal_error!(
-                    "a domain fit {chosen:?} into {offered:?}"
-                ));
+                return Err(internal_error!("a fit {chosen:?} into {offered:?}"));
             }
-        };
-        let percentage_fit = match (choice.percentage_fit, self.percentage_fit_into) {
-            (Some(fit), Some(range)) => match fit.as_domain_fit() {
-                Some(fit) => Some(ResolvedDomainFit::new(
-                    fit,
-                    &range.as_domain()?,
-                    value_types()?.to,
-                )?),
-                None => None,
-            },
-            (None, None) => None,
-            (chosen, offered) => {
-                return Err(internal_error!(
-                    "a percentage fit {chosen:?} into {offered:?}"
-                ));
-            }
-        };
-        let fit = match (domain_fit, percentage_fit) {
-            (Some(_), Some(_)) => {
-                return Err(internal_error!(
-                    "a domain fit and a percentage fit on one wire"
-                ));
-            }
-            (domain_fit, percentage_fit) => domain_fit.or(percentage_fit),
         };
         Ok(ResolvedConversion {
             alpha: self
@@ -589,8 +532,7 @@ impl Offer {
                 .map(|removal| choice.alpha.unwrap_or(removal)),
             value: ResolvedValueConversion {
                 value_type_step,
-                remap,
-                domain_fit: fit,
+                fit,
             },
         })
     }
@@ -620,11 +562,8 @@ impl Offer {
             }
             Some(_) => false,
         };
-        // A percentage fit, even as is, only comes with a ValueType step of its own.
-        value_type_step_is_implicit
-            && alpha_is_implicit
-            && choice.domain_fit.is_none()
-            && choice.percentage_fit.is_none()
+        // A fit as is only comes with a ValueType step of its own.
+        value_type_step_is_implicit && alpha_is_implicit && choice.fit.is_none()
     }
 }
 
@@ -647,8 +586,7 @@ impl ResolvedConversion {
             alpha: None,
             value: ResolvedValueConversion {
                 value_type_step: Some(step),
-                remap: None,
-                domain_fit: None,
+                fit: None,
             },
         }
     }
@@ -703,9 +641,7 @@ impl ValueTypeStep {
             ValueType::Bool if reaches(ValueType::Number) || reaches(ValueType::Percentage) => {
                 WireReading::NumberToBool(TruthThreshold::DEFAULT)
             }
-            ValueType::Number
-                if reaches(ValueType::Percentage) || reaches(ValueType::SignedPercentage) =>
-            {
+            ValueType::Number if from.percentage_range().is_some() => {
                 WireReading::PercentageToNumber(PercentageToNumber::default())
             }
             ValueType::Number | ValueType::Percentage
@@ -719,7 +655,7 @@ impl ValueTypeStep {
                 WireReading::PercentageToPercentage(PercentageToPercentage::default())
             }
             ValueType::Percentage | ValueType::SignedPercentage if reaches(ValueType::Number) => {
-                return Some(ValueTypeStep::AsPercentage);
+                return Some(ValueTypeStep::Relabel);
             }
             ValueType::Integer if reaches(ValueType::Number) => {
                 WireReading::NumberToInteger(Rounding::default())
@@ -768,49 +704,80 @@ impl ValueTypeStep {
             (step, other) => discriminant(step) == discriminant(other),
         }
     }
+
+    /// Whether `resolved` is what a choice of it resolves into ([`WireReading::resolved_step`]):
+    /// a percentage's reading as a relabel or a remap.
+    pub fn resolves_into(&self, resolved: &ValueTypeStep) -> bool {
+        matches!(
+            (self, resolved),
+            (
+                ValueTypeStep::Reading(
+                    WireReading::PercentageToNumber(_) | WireReading::PercentageToPercentage(_)
+                ),
+                ValueTypeStep::Relabel | ValueTypeStep::Remap(_)
+            )
+        )
+    }
 }
 
-impl DomainFit {
+impl Fit {
     /// What brings a value into `domain` unless someone chose otherwise (a
     /// wire's author): a wrap round a cycle, a clamp into anything else.
     pub fn default_for(domain: &Domain) -> Self {
         if domain.is_periodic() {
-            DomainFit::Wrap
+            Fit::Wrap
         } else {
-            DomainFit::Clamp
+            Fit::Clamp
         }
     }
 
-    /// Whether it can fit into `domain`: a wrap and a remap need both ends.
-    pub fn fits_into(&self, domain: &Domain) -> bool {
-        match self {
-            DomainFit::Clamp => true,
-            DomainFit::Wrap | DomainFit::Remap(_) => domain.is_bounded(),
+    /// Whether it can fit into `target`: as is only into a soft range, a wrap and a remap into
+    /// one with both ends.
+    pub fn fits_into(&self, target: &FitTarget) -> bool {
+        match (self, target) {
+            (Fit::AsIs, FitTarget::PercentageRange(_)) | (Fit::Clamp, _) => true,
+            (Fit::AsIs, FitTarget::Domain(_)) => false,
+            (Fit::Wrap | Fit::Remap(_), FitTarget::Domain(domain)) => domain.is_bounded(),
+            (Fit::Wrap | Fit::Remap(_), FitTarget::PercentageRange(_)) => true,
         }
     }
 
-    /// Every fit into `domain`, a remap's from `remap_from`.
-    pub fn choices_into(domain: &Domain, remap_from: ValueRange) -> Vec<DomainFit> {
-        [
-            DomainFit::Clamp,
-            DomainFit::Wrap,
-            DomainFit::Remap(remap_from),
-        ]
-        .into_iter()
-        .filter(|fit| fit.fits_into(domain))
-        .collect()
+    /// Every fit into `target`, a remap's from `remap_from`.
+    pub fn choices_into(target: &FitTarget, remap_from: ValueRange) -> Vec<Fit> {
+        [Fit::AsIs, Fit::Clamp, Fit::Wrap, Fit::Remap(remap_from)]
+            .into_iter()
+            .filter(|fit| fit.fits_into(target))
+            .collect()
     }
 }
 
-impl PercentageFit {
-    /// The domain fit it is into the percentage's range; `None` as is, which fits nothing.
-    pub fn as_domain_fit(self) -> Option<DomainFit> {
+impl FitTarget {
+    /// What brings a value into it unless the wire's author chose otherwise: as is into a soft
+    /// range, else [`Fit::default_for`] its domain.
+    pub fn default_fit(&self) -> Fit {
         match self {
-            PercentageFit::AsIs => None,
-            PercentageFit::Clamp => Some(DomainFit::Clamp),
-            PercentageFit::Wrap => Some(DomainFit::Wrap),
-            PercentageFit::Remap(range) => Some(DomainFit::Remap(range)),
+            FitTarget::Domain(domain) => Fit::default_for(domain),
+            FitTarget::PercentageRange(_) => Fit::AsIs,
         }
+    }
+
+    /// Its span, when it has both ends.
+    pub fn range(&self) -> Option<ValueRange> {
+        match self {
+            FitTarget::Domain(domain) => domain.range(),
+            FitTarget::PercentageRange(range) => Some(*range),
+        }
+    }
+
+    /// `fit` into it, for a value of `value_type` ([`ResolvedFit::new`]); `None` as is. An
+    /// internal error on a fit as is into a domain, which [`Fit::fits_into`] rules out.
+    pub fn resolved(&self, fit: Fit, value_type: ValueType) -> Result<Option<ResolvedFit>> {
+        let domain = match self {
+            FitTarget::Domain(domain) => *domain,
+            FitTarget::PercentageRange(_) if fit == Fit::AsIs => return Ok(None),
+            FitTarget::PercentageRange(range) => range.as_domain()?,
+        };
+        ResolvedFit::new(fit, &domain, value_type).map(Some)
     }
 }
 
@@ -821,13 +788,14 @@ fn percentage_range_of(value_type: ValueType) -> Result<ValueRange> {
     })
 }
 
-impl ResolvedDomainFit {
+impl ResolvedFit {
     /// `fit` into `domain`, for a value of `value_type`: an excluded bound
     /// clamps one `f32` step inside it, the coarsest precision reading it, and
     /// an integer to the whole values inside, among which it wraps. Errs on a
-    /// domain holding none of them, and on a wrap or a remap into a domain
-    /// open at one end, which `DomainFit::fits_into` rules out.
-    pub fn new(fit: DomainFit, domain: &Domain, value_type: ValueType) -> Result<Self> {
+    /// domain holding none of them, and as an internal error on a fit as is, which leaves a value
+    /// out of any domain, and on a wrap or a remap into a domain open at one end, which
+    /// [`Fit::fits_into`] rules out.
+    pub fn new(fit: Fit, domain: &Domain, value_type: ValueType) -> Result<Self> {
         let is_integer = value_type.is_integer();
         let (mut min, mut max) = (
             match domain.min() {
@@ -850,11 +818,16 @@ impl ResolvedDomainFit {
         }
         let unbounded = || internal_error!("a {fit:?} fit into {domain:?}, open at one end");
         Ok(match fit {
-            DomainFit::Clamp => ResolvedDomainFit::Clamp {
+            Fit::AsIs => {
+                return Err(internal_error!(
+                    "a fit as is resolved into {domain:?}, which it leaves the value out of"
+                ));
+            }
+            Fit::Clamp => ResolvedFit::Clamp {
                 min: FloatBits(min),
                 max: FloatBits(max),
             },
-            DomainFit::Wrap => {
+            Fit::Wrap => {
                 let range = domain.range().ok_or_else(unbounded)?;
                 let period = if is_integer {
                     max - min + 1.
@@ -862,22 +835,22 @@ impl ResolvedDomainFit {
                     range.max.0 - range.min.0
                 };
                 if period > 0. {
-                    ResolvedDomainFit::Wrap {
+                    ResolvedFit::Wrap {
                         start: FloatBits(min),
                         period: FloatBits(period),
                     }
                 } else {
-                    ResolvedDomainFit::Clamp {
+                    ResolvedFit::Clamp {
                         min: FloatBits(min),
                         max: FloatBits(max),
                     }
                 }
             }
-            DomainFit::Remap(range) => {
+            Fit::Remap(range) => {
                 if !domain.is_bounded() {
                     return Err(unbounded());
                 }
-                ResolvedDomainFit::Remap(range.onto(min, max))
+                ResolvedFit::Remap(range.onto(ValueRange::new(min, max)))
             }
         })
     }
@@ -885,11 +858,11 @@ impl ResolvedDomainFit {
     /// `value` fitted.
     pub fn fitted(self, value: f64) -> f64 {
         match self {
-            ResolvedDomainFit::Clamp { min, max } => value.max(min.0).min(max.0),
-            ResolvedDomainFit::Wrap { start, period } => {
+            ResolvedFit::Clamp { min, max } => value.max(min.0).min(max.0),
+            ResolvedFit::Wrap { start, period } => {
                 start.0 + (value - start.0).rem_euclid(period.0)
             }
-            ResolvedDomainFit::Remap(affine) => affine.applied(value),
+            ResolvedFit::Remap(affine) => affine.applied(value),
         }
     }
 }
@@ -913,9 +886,9 @@ impl ValueRange {
         Affine::new(self.max.0 - self.min.0, self.min.0)
     }
 
-    /// Each value of it at the same place in `min..=max`: `min` when it is
-    /// a single point.
-    pub fn onto(&self, min: f64, max: f64) -> Affine {
+    /// Each value of it at the same place in `onto`: `onto`'s start when it is a single point.
+    pub fn onto(&self, onto: ValueRange) -> Affine {
+        let (min, max) = (onto.min.0, onto.max.0);
         let span = self.max.0 - self.min.0;
         if span == 0. {
             return Affine::new(0., min);
@@ -965,6 +938,26 @@ impl WireReading {
             | WireReading::NumberToBool(_) => true,
         }
     }
+
+    /// The step it applies between `from` and `to`: a percentage's remap worked out into an
+    /// [`Affine`] ([`ValueTypeStep::Remap`]), a percentage read as is a
+    /// [`ValueTypeStep::Relabel`], any other reading itself. An internal error on a percentage's
+    /// reading between ValueTypes that are no percentages.
+    pub fn resolved_step(self, from: ValueType, to: ValueType) -> Result<ValueTypeStep> {
+        Ok(match self {
+            WireReading::PercentageToNumber(PercentageToNumber::Remap(onto)) => {
+                ValueTypeStep::Remap(percentage_range_of(from)?.onto(onto))
+            }
+            WireReading::PercentageToPercentage(PercentageToPercentage::Remap) => {
+                ValueTypeStep::Remap(percentage_range_of(from)?.onto(percentage_range_of(to)?))
+            }
+            WireReading::PercentageToNumber(PercentageToNumber::AsIs)
+            | WireReading::PercentageToPercentage(PercentageToPercentage::AsIs) => {
+                ValueTypeStep::Relabel
+            }
+            reading => ValueTypeStep::Reading(reading),
+        })
+    }
 }
 
 impl TruthThreshold {
@@ -987,17 +980,17 @@ pub fn number_as_bool(number: f64, threshold: TruthThreshold) -> bool {
 mod tests {
     use super::*;
 
-    fn resolved_fit(fit: DomainFit, domain: Domain, value_type: ValueType) -> ResolvedDomainFit {
-        ResolvedDomainFit::new(fit, &domain, value_type).unwrap()
+    fn resolved_fit(fit: Fit, domain: Domain, value_type: ValueType) -> ResolvedFit {
+        ResolvedFit::new(fit, &domain, value_type).unwrap()
     }
 
-    fn number_fit(fit: DomainFit, min: f64, max: f64) -> ResolvedDomainFit {
+    fn number_fit(fit: Fit, min: f64, max: f64) -> ResolvedFit {
         resolved_fit(fit, Domain::inclusive(min, max).unwrap(), ValueType::Number)
     }
 
     #[test]
     fn a_remap_maps_its_bounds_onto_the_domain() {
-        let remap = number_fit(DomainFit::Remap(ValueRange::new(-1., 1.)), 2., 6.);
+        let remap = number_fit(Fit::Remap(ValueRange::new(-1., 1.)), 2., 6.);
         assert_eq!(remap.fitted(-1.), 2.);
         assert_eq!(remap.fitted(0.), 4.);
         assert_eq!(remap.fitted(1.), 6.);
@@ -1007,11 +1000,11 @@ mod tests {
     /// mirrored around 0 as `%` would.
     #[test]
     fn a_negative_value_wraps_from_the_top() {
-        let wrap = number_fit(DomainFit::Wrap, 0., 1.);
+        let wrap = number_fit(Fit::Wrap, 0., 1.);
         assert!((wrap.fitted(-0.25) - 0.75).abs() < 1e-12);
         assert!((wrap.fitted(1.25) - 0.25).abs() < 1e-12);
         let whole = resolved_fit(
-            DomainFit::Wrap,
+            Fit::Wrap,
             Domain::inclusive(0., 9.).unwrap(),
             ValueType::Integer,
         );
@@ -1022,11 +1015,11 @@ mod tests {
     #[test]
     fn a_clamp_stays_inside_an_excluded_bound() {
         let below_one = Domain::new(Bound::inclusive(0.), Bound::exclusive(1.)).unwrap();
-        let clamped = resolved_fit(DomainFit::Clamp, below_one, ValueType::Number).fitted(3.);
+        let clamped = resolved_fit(Fit::Clamp, below_one, ValueType::Number).fitted(3.);
         assert!(clamped < 1. && clamped > 0.99);
         assert!((clamped as f32) < 1., "still inside once an f32");
         let remapped = resolved_fit(
-            DomainFit::Remap(ValueRange::new(0., 2.)),
+            Fit::Remap(ValueRange::new(0., 2.)),
             below_one,
             ValueType::Number,
         );
@@ -1039,17 +1032,17 @@ mod tests {
     fn an_integer_clamps_to_the_whole_values_inside() {
         let half = Domain::inclusive(0., 0.5).unwrap();
         assert_eq!(
-            resolved_fit(DomainFit::Clamp, half, ValueType::Integer).fitted(3.),
+            resolved_fit(Fit::Clamp, half, ValueType::Integer).fitted(3.),
             0.
         );
         let none = Domain::inclusive(0.2, 0.8).unwrap();
-        assert!(ResolvedDomainFit::new(DomainFit::Clamp, &none, ValueType::Integer).is_err());
+        assert!(ResolvedFit::new(Fit::Clamp, &none, ValueType::Integer).is_err());
     }
 
     #[test]
     fn a_wrap_into_a_domain_open_at_one_end_is_refused() {
         assert!(
-            ResolvedDomainFit::new(DomainFit::Wrap, &Domain::NON_NEGATIVE, ValueType::Number)
+            ResolvedFit::new(Fit::Wrap, &Domain::NON_NEGATIVE, ValueType::Number)
                 .is_err()
         );
     }
@@ -1064,7 +1057,7 @@ mod tests {
                 Rounding::Round,
             ))),
             None,
-            (None, None),
+            None,
             value_types(ValueType::Number, ValueType::Integer, ConvertedInto::Value),
         )
     }
@@ -1076,16 +1069,17 @@ mod tests {
         let into_unit = Offer::new(
             None,
             None,
-            (Some(Domain::UNIT), None),
+            Some(FitTarget::Domain(Domain::UNIT)),
             value_types(ValueType::Number, ValueType::Number, ConvertedInto::Value),
         );
         assert!(into_unit.resolved(&into_unit.default_choice()).is_ok());
         assert!(into_unit.resolved(&Conversion::default()).is_err());
-        let percentage_fit = Conversion {
-            percentage_fit: Some(PercentageFit::Clamp),
+        let as_is = Conversion {
+            fit: Some(Fit::AsIs),
             ..into_unit.default_choice()
         };
-        assert!(into_unit.resolved(&percentage_fit).is_err());
+        assert!(!into_unit.admits(&as_is), "a domain is never left as is");
+        assert!(into_unit.resolved(&as_is).is_err());
         assert!(rounding_offer().resolved(&Conversion::default()).is_err());
     }
 
@@ -1113,12 +1107,12 @@ mod tests {
             Offer::new(
                 None,
                 None,
-                (Some(domain), None),
+                Some(FitTarget::Domain(domain)),
                 value_types(ValueType::Number, ValueType::Number, ConvertedInto::Value),
             )
         };
         let wrap = Conversion {
-            domain_fit: Some(DomainFit::Wrap),
+            fit: Some(Fit::Wrap),
             ..Conversion::default()
         };
         assert_eq!(
@@ -1137,7 +1131,7 @@ mod tests {
             Offer::new(
                 None,
                 Some(AlphaRemoval::Drop),
-                (None, None),
+                None,
                 value_types(ValueType::Color, ValueType::Color, into),
             )
         };
@@ -1166,8 +1160,7 @@ mod tests {
                 Tempo::DEFAULT,
             ))),
             alpha: Some(AlphaRemoval::Drop),
-            domain_fit: Some(DomainFit::Remap(ValueRange::new(2., 5.))),
-            percentage_fit: Some(PercentageFit::Wrap),
+            fit: Some(Fit::Remap(ValueRange::new(2., 5.))),
         };
         let json = serde_json::to_string(&conversion).unwrap();
         assert_eq!(
@@ -1175,10 +1168,10 @@ mod tests {
             conversion
         );
         assert_eq!(
-            serde_json::from_str::<Conversion>(r#"{"domain_fit":{"Remap":{"min":2.0,"max":5.0}}}"#)
+            serde_json::from_str::<Conversion>(r#"{"fit":{"Remap":{"min":2.0,"max":5.0}}}"#)
                 .unwrap()
-                .domain_fit,
-            Some(DomainFit::Remap(ValueRange::new(2., 5.))),
+                .fit,
+            Some(Fit::Remap(ValueRange::new(2., 5.))),
             "a range is two plain numbers"
         );
         assert_eq!(

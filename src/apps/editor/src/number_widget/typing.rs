@@ -106,20 +106,14 @@ fn select_all(ctx: &Context, edit_id: Id, text: &str) {
 /// in percent, a trailing `%` optional: `90` and `90%` both give 0.9.
 fn evaluated(text: &str, shown: Shown) -> Result<f64> {
     let text = text.trim();
-    let expression = match shown {
-        Shown::InPercent => text.strip_suffix('%').unwrap_or(text),
-        Shown::AsIs => text,
-    };
+    let expression = text.strip_suffix(shown.suffix()).unwrap_or(text);
     let value = meval::eval_str(expression)
         .with_context(|| format!("\"{text}\" is no number nor math expression"))?;
     if !value.is_finite() {
         return Err(user_error!("\"{text}\" is not a finite number")
             .fix("type a finite number, or an expression giving one"));
     }
-    Ok(match shown {
-        Shown::InPercent => value / 100.0,
-        Shown::AsIs => value,
-    })
+    Ok(shown.value_of(value))
 }
 
 #[cfg(test)]

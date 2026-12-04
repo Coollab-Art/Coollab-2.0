@@ -12,7 +12,7 @@ use slots::prelude::{IntegerValue, NumberValue, PathValue};
 use slots::{
     Accepts, BundleContract, EditingSpec, Encoding, FloatWidth, InputSlot,
     InputSlotContract, IntWidth, Interface, LeafType, OutputSlot, OutputSlotContract,
-    PercentageFit, PercentageToNumber, ChannelWidth, Produces, ResolvedDomainFit, SlotId, ValueRange,
+    Fit, PercentageToNumber, ChannelWidth, Produces, ResolvedFit, SlotId, ValueRange,
     ValueType, ValueTypeStep, WireReading,
 };
 use tasks::TaskContext;
@@ -708,17 +708,17 @@ fn a_wire_s_choice_is_the_conversion_inserted() {
     let as_is = conversion_into(&number_into_level(None), "takes level");
     assert_eq!(
         as_is.conversion.value.value_type_step,
-        Some(ValueTypeStep::AsPercentage)
+        Some(ValueTypeStep::Relabel)
     );
-    assert_eq!(as_is.conversion.value.domain_fit, None);
+    assert_eq!(as_is.conversion.value.fit, None);
     let wrap = Conversion {
-        percentage_fit: Some(PercentageFit::Wrap),
+        fit: Some(Fit::Wrap),
         ..Conversion::default()
     };
     let wrapped = conversion_into(&number_into_level(Some(wrap)), "takes level");
     assert!(matches!(
-        wrapped.conversion.value.domain_fit,
-        Some(ResolvedDomainFit::Wrap { .. })
+        wrapped.conversion.value.fit,
+        Some(ResolvedFit::Wrap { .. })
     ));
 }
 
@@ -737,7 +737,7 @@ fn a_stale_choice_falls_back_to_the_default_with_a_warning() {
     let as_is = conversion_into(&previewed, "takes level");
     assert_eq!(
         as_is.conversion.value.value_type_step,
-        Some(ValueTypeStep::AsPercentage)
+        Some(ValueTypeStep::Relabel)
     );
 }
 
@@ -767,19 +767,21 @@ fn a_percentage_into_a_number_is_remapped_onto_the_range_its_wire_stores() {
     let as_is = level_into_ranged_number(None);
     assert_eq!(
         as_is.value_type_step,
-        Some(ValueTypeStep::Reading(WireReading::PercentageToNumber(
-            PercentageToNumber::AsIs
-        )))
+        Some(ValueTypeStep::Relabel),
+        "the input's soft range is not followed"
     );
-    assert_eq!(as_is.remap, None, "the input's soft range is not followed");
     let onto_one_to_three = Conversion {
         wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::Remap(
             ValueRange::new(1.0, 3.0),
         ))),
         ..Conversion::default()
     };
-    let remapped = level_into_ranged_number(Some(onto_one_to_three));
-    assert_eq!(remapped.remap.unwrap().applied(0.5), 2.0);
+    let Some(ValueTypeStep::Remap(remap)) =
+        level_into_ranged_number(Some(onto_one_to_three)).value_type_step
+    else {
+        panic!("a percentage remapped onto a range");
+    };
+    assert_eq!(remap.applied(0.5), 2.0);
 }
 
 /// An image into a number is no conversion but an operation: refused,

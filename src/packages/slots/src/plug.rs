@@ -1,8 +1,8 @@
 use crate::conversion::WireValueTypes;
 use crate::{
-    AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, Form, InputKind,
-    InputSlotContract, LeafType, NotPassable, Offer, OptionId, OutputSlotContract,
-    RadianceToColor, SlotId, SlotType, ValueRange, ValueType, ValueTypeStep, WireReading,
+    AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, FitTarget, Form,
+    InputKind, InputSlotContract, LeafType, NotPassable, Offer, OptionId, OutputSlotContract,
+    RadianceToColor, SlotId, SlotType, ValueType, ValueTypeStep, WireReading,
     fits_the_domain_of, lifted_type, refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
@@ -344,28 +344,29 @@ fn connect_as_is(from: &SlotType, to: &SlotType) -> Plug {
 /// What a value of `from_type` from a source declaring `from_domain` is fitted into, in an
 /// input of `to_type` declaring `to_domain`: the one place a range is enforced, whatever the
 /// ValueTypes. Its domain, declared or its ValueType's (an `Index` never negative), where the
-/// source may leave it; else the range of the percentage it takes, from a value that is no
-/// percentage and may leave it. A percentage of a range has no range to be fitted into, unbounded.
+/// source may leave it - a hard limit, even on a percentage; else the range of the percentage it
+/// takes, a soft one, from a value that is no percentage and may leave it. A percentage of a range
+/// has no range to be fitted into, unbounded.
 fn fit_into(
     from_type: &LeafType,
     to_type: &LeafType,
     from_domain: Option<&Domain>,
     to_domain: Option<&Domain>,
-) -> (Option<Domain>, Option<ValueRange>) {
+) -> Option<FitTarget> {
     let source = source_range(from_type, from_domain);
     let domain = to_domain
         .copied()
         .or_else(|| Domain::of_value_type(to_type.value_type()))
         .filter(|target| !target.contains(&source));
-    if domain.is_some() {
-        return (domain, None);
+    if let Some(domain) = domain {
+        return Some(FitTarget::Domain(domain));
     }
-    let percentage_range = (to_type.value_type().percentage_range())
+    (to_type.value_type().percentage_range())
         .filter(|_| from_type.value_type().percentage_range().is_none())
         .filter(|range| {
             (range.as_domain()).is_ok_and(|percentage_domain| !percentage_domain.contains(&source))
-        });
-    (None, percentage_range)
+        })
+        .map(FitTarget::PercentageRange)
 }
 
 /// The values a source can send: the domain it declares, or its ValueType's. A
@@ -436,11 +437,10 @@ fn alpha_step(from: &LeafType, to: &LeafType, alpha_removal: AlphaRemoval) -> Op
 mod tests {
     use super::*;
     use crate::{
-        Affine, Backdrop, ColorToNumber, Conversion, DomainFit, FrequencyUnit, PercentageFit,
-        PercentageToNumber, PercentageToPercentage, RadianceToColor, Rounding, TimeUnit,
-        TruthThreshold, WireReading,
+        Affine, Backdrop, ColorToNumber, Conversion, Fit, FrequencyUnit, PercentageToNumber,
+        PercentageToPercentage, RadianceToColor, Rounding, TimeUnit, TruthThreshold, ValueRange,
+        WireReading,
     };
-    use utils::FloatBits;
 
     fn single(value_type: ValueType) -> SlotType {
         SlotType::single(value_type)
@@ -499,19 +499,16 @@ mod tests {
         Some(ValueTypeStep::Reading(reading))
     }
 
-    fn fit_of(plug: Plug) -> Option<Domain> {
+    fn fit_of(plug: Plug) -> Option<FitTarget> {
         allowed(plug).fit_into().copied()
     }
 
-    fn percentage_fit_of(plug: Plug) -> Option<ValueRange> {
-        allowed(plug).percentage_fit_into()
+    /// A fit into a `Percentage`'s range.
+    fn into_percentage_range() -> Option<FitTarget> {
+        ValueType::Percentage
+            .percentage_range()
+            .map(FitTarget::PercentageRange)
     }
-
-    /// A percentage fit into a `Percentage`'s range.
-    const INTO_PERCENTAGE_RANGE: Option<ValueRange> = Some(ValueRange {
-        min: FloatBits(0.),
-        max: FloatBits(1.),
-    });
 
     #[test]
     fn the_same_type_plugs_with_no_conversion() {
@@ -580,9 +577,9 @@ mod tests {
         let as_percentage = plugged(ValueType::Number, ValueType::Percentage);
         assert_eq!(
             kind_of(as_percentage.clone()),
-            Some(ValueTypeStep::AsPercentage)
+            Some(ValueTypeStep::Relabel)
         );
-        assert_eq!(percentage_fit_of(as_percentage), INTO_PERCENTAGE_RANGE);
+        assert_eq!(fit_of(as_percentage), into_percentage_range());
         assert_eq!(
             kind_of(plugged(ValueType::Number, ValueType::Integer)),
             reading(WireReading::NumberToInteger(Rounding::Round))
@@ -596,15 +593,15 @@ mod tests {
             kind_of(luminance.clone()),
             reading(WireReading::ColorToNumber(ColorToNumber::Luminance))
         );
-        assert_eq!(percentage_fit_of(luminance), INTO_PERCENTAGE_RANGE, "a Color can overshoot");
+        assert_eq!(fit_of(luminance), into_percentage_range(), "a Color can overshoot");
         assert_eq!(
-            percentage_fit_of(plugged(ValueType::Radiance, ValueType::Percentage)),
-            INTO_PERCENTAGE_RANGE,
+            fit_of(plugged(ValueType::Radiance, ValueType::Percentage)),
+            into_percentage_range(),
             "Radiance's luminance can exceed 1"
         );
         let integer = plugged(ValueType::Integer, ValueType::Percentage);
-        assert_eq!(kind_of(integer.clone()), Some(ValueTypeStep::AsPercentage));
-        assert_eq!(percentage_fit_of(integer), INTO_PERCENTAGE_RANGE);
+        assert_eq!(kind_of(integer.clone()), Some(ValueTypeStep::Relabel));
+        assert_eq!(fit_of(integer), into_percentage_range());
     }
 
     #[test]
@@ -669,7 +666,7 @@ mod tests {
         assert_eq!(offer.value_type_step(), Some(ValueTypeStep::NumberAsLength));
         assert!(!offer.has_choice());
         let applied = offer.resolved(&offer.default_choice()).unwrap();
-        assert!(applied.value.domain_fit.is_none());
+        assert!(applied.value.fit.is_none());
         assert!(!offer.is_implicit(&offer.default_choice()));
         let image = |value_type| SlotType::Leaf(LeafType::of(value_type, Form::IMAGE));
         let into_image = allowed(plug(
@@ -683,8 +680,15 @@ mod tests {
         );
     }
 
+    fn resolved_step(offer: &Offer, choice: &Conversion) -> Option<ValueTypeStep> {
+        offer.resolved(choice).unwrap().value.value_type_step
+    }
+
     fn resolved_remap(offer: &Offer, choice: &Conversion) -> Affine {
-        offer.resolved(choice).unwrap().value.remap.unwrap()
+        match resolved_step(offer, choice) {
+            Some(ValueTypeStep::Remap(affine)) => affine,
+            step => panic!("{step:?} is no remap"),
+        }
     }
 
     /// A percentage of a range into a number is read as is until connecting the wire copies the
@@ -698,10 +702,12 @@ mod tests {
             default.wire_reading,
             Some(WireReading::PercentageToNumber(PercentageToNumber::AsIs))
         );
-        assert_eq!(offer.resolved(&default).unwrap().value.remap, None);
-        assert_eq!(offer.choice_on_plugging(None), None, "a range open at one end");
+        assert_eq!(
+            resolved_step(&offer, &default),
+            Some(ValueTypeStep::Relabel)
+        );
         let two_to_ten = ValueRange::new(2., 10.);
-        let plugged_choice = offer.choice_on_plugging(Some(two_to_ten)).unwrap();
+        let plugged_choice = offer.choice_on_plugging(two_to_ten).unwrap();
         assert_eq!(
             plugged_choice.wire_reading,
             Some(WireReading::PercentageToNumber(PercentageToNumber::Remap(
@@ -712,13 +718,13 @@ mod tests {
         assert_eq!(resolved_remap(&offer, &plugged_choice).applied(0.5), 6.);
         let signed = allowed(plugged(ValueType::SignedPercentage, ValueType::Number));
         let onto_zero_to_ten = signed
-            .choice_on_plugging(Some(ValueRange::new(0., 10.)))
+            .choice_on_plugging(ValueRange::new(0., 10.))
             .unwrap();
         let remap = resolved_remap(&signed, &onto_zero_to_ten);
         assert_eq!((remap.applied(-1.), remap.applied(1.)), (0., 10.));
         assert_eq!(
             allowed(plugged(ValueType::Number, ValueType::Integer))
-                .choice_on_plugging(Some(two_to_ten)),
+                .choice_on_plugging(two_to_ten),
             None,
             "nothing to copy onto a wire reading no percentage"
         );
@@ -739,18 +745,17 @@ mod tests {
     fn a_number_into_a_percentage_is_kept_as_is_by_default() {
         for to in [ValueType::Percentage, ValueType::SignedPercentage] {
             let offer = allowed(plugged(ValueType::Number, to));
-            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::AsPercentage));
+            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Relabel));
             let default = offer.default_choice();
-            assert_eq!(default.domain_fit, None, "into {to:?}");
-            assert_eq!(default.percentage_fit, Some(PercentageFit::AsIs));
-            assert_eq!(offer.resolved(&default).unwrap().value.domain_fit, None);
+            assert_eq!(default.fit, Some(Fit::AsIs), "into {to:?}");
+            assert_eq!(offer.resolved(&default).unwrap().value.fit, None);
             for fit in [
-                PercentageFit::Clamp,
-                PercentageFit::Wrap,
-                PercentageFit::Remap(ValueRange::new(0., 5.)),
+                Fit::Clamp,
+                Fit::Wrap,
+                Fit::Remap(ValueRange::new(0., 5.)),
             ] {
                 let chosen = Conversion {
-                    percentage_fit: Some(fit),
+                    fit: Some(fit),
                     ..default
                 };
                 assert!(offer.admits(&chosen), "{fit:?} into {to:?}");
@@ -758,10 +763,10 @@ mod tests {
         }
         let offer = allowed(plugged(ValueType::Number, ValueType::Percentage));
         let clamp = Conversion {
-            percentage_fit: Some(PercentageFit::Clamp),
+            fit: Some(Fit::Clamp),
             ..offer.default_choice()
         };
-        let clamped = offer.resolved(&clamp).unwrap().value.domain_fit.unwrap();
+        let clamped = offer.resolved(&clamp).unwrap().value.fit.unwrap();
         assert_eq!((clamped.fitted(1.2), clamped.fitted(-0.2)), (1., 0.));
     }
 
@@ -785,7 +790,10 @@ mod tests {
                 ..default
             };
             assert!(offer.admits(&as_is));
-            assert_eq!(offer.resolved(&as_is).unwrap().value.remap, None);
+            assert_eq!(
+                resolved_step(&offer, &as_is),
+                Some(ValueTypeStep::Relabel)
+            );
             resolved_remap(&offer, &default)
         };
         let into_percentage = remapped(ValueType::SignedPercentage, ValueType::Percentage);
@@ -825,13 +833,16 @@ mod tests {
             (ValueType::SignedPercentage, ValueType::Percentage),
         ] {
             let default = into_non_negative(from, to).default_choice();
-            assert_eq!(default.domain_fit, Some(DomainFit::Clamp));
-            assert_eq!(default.percentage_fit, None, "{from:?} into {to:?}");
+            assert_eq!(default.fit, Some(Fit::Clamp), "{from:?} into {to:?}");
         }
         let offer = into_non_negative(ValueType::SignedPercentage, ValueType::Percentage);
-        let resolved = offer.resolved(&offer.default_choice()).unwrap().value;
-        assert_eq!(resolved.remap.unwrap().applied(-1.), 0.);
-        assert!(resolved.domain_fit.is_some());
+        assert_eq!(
+            resolved_remap(&offer, &offer.default_choice()).applied(-1.),
+            0.
+        );
+        assert!(
+            (offer.resolved(&offer.default_choice()).unwrap().value.fit).is_some()
+        );
     }
 
     /// A shape into an image input is drawn, without asking; a single distance, which no pixel
@@ -975,35 +986,34 @@ mod tests {
             end: from(slot_type, domain),
             ..PlugTo::new(slot_type)
         };
-        let fit = |plugged| fit_of(plugged).map(|fit_into| fit_into.range());
-        let bounds = |domain: Domain| Some(domain.range());
+        let into = |domain| Some(FitTarget::Domain(domain));
         assert_eq!(
-            fit(plug(
+            fit_of(plug(
                 from(&number, Some(&unit)),
                 to(&number, Some(&up_to_ten))
             )),
             None
         );
         assert_eq!(
-            fit(plug(from(&number, None), to(&number, Some(&up_to_ten)))),
-            bounds(up_to_ten)
+            fit_of(plug(from(&number, None), to(&number, Some(&up_to_ten)))),
+            into(up_to_ten)
         );
         let percentage = single(ValueType::Percentage);
         assert_eq!(
-            fit(plug(
+            fit_of(plug(
                 from(&percentage, None),
                 to(&percentage, Some(&up_to_ten))
             )),
-            bounds(up_to_ten),
+            into(up_to_ten),
             "a Percentage may leave [0, 1]"
         );
         let half = Domain::inclusive(0.0, 0.5).unwrap();
         assert_eq!(
-            fit(plug(from(&number, None), to(&percentage, Some(&half)))),
-            bounds(half)
+            fit_of(plug(from(&number, None), to(&percentage, Some(&half)))),
+            into(half)
         );
         let clamp = Conversion {
-            domain_fit: Some(DomainFit::Clamp),
+            fit: Some(Fit::Clamp),
             ..Conversion::default()
         };
         assert_eq!(
@@ -1014,8 +1024,8 @@ mod tests {
         assert_eq!(
             allowed(plug(from(&number, None), to(&number, Some(&cycle))))
                 .default_choice()
-                .domain_fit,
-            Some(DomainFit::Wrap),
+                .fit,
+            Some(Fit::Wrap),
             "a wire into a cycle wraps unless its author chooses otherwise"
         );
     }

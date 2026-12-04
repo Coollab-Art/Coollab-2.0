@@ -10,10 +10,9 @@ use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
 use slots::prelude::NumberValue;
 use slots::{
-    Affine, AlphaEncoding, ColorToNumber, Domain, DomainFit, Encoding, Form, InputKind, LeafType,
-    Parameter, Parameters, PercentageToNumber, ResolvedConversion, ResolvedDomainFit,
-    ResolvedValueConversion, Rounding, SlotId, TruthThreshold, ValueRange, ValueType,
-    ValueTypeStep, WireReading,
+    Affine, AlphaEncoding, ColorToNumber, Domain, Encoding, Fit, Form, InputKind, LeafType,
+    Parameter, Parameters, ResolvedConversion, ResolvedFit, ResolvedValueConversion, Rounding,
+    SlotId, TruthThreshold, ValueType, ValueTypeStep, WireReading,
 };
 
 fn typed(value_type: ValueType, form: Form) -> ValueFunctionType {
@@ -240,42 +239,38 @@ fn two_inputs_called_by_the_domain_rule_are_refused() {
 }
 
 /// Every conversion a wire from a ValueFunction applies to a number writes WGSL the shader
-/// reading it compiles: a ValueType step into each WGSL type a number is read as, then a remap
-/// and each domain fit.
+/// reading it compiles: a ValueType step into each WGSL type a number is read as - a percentage's
+/// remap among them - then each fit.
 #[test]
 fn a_function_converted_on_its_wire_compiles_into_its_reader() {
     let clamp =
-        ResolvedDomainFit::new(DomainFit::Clamp, &Domain::NON_NEGATIVE, ValueType::Length).unwrap();
+        ResolvedFit::new(Fit::Clamp, &Domain::NON_NEGATIVE, ValueType::Length).unwrap();
     let wrap =
-        ResolvedDomainFit::new(DomainFit::Wrap, &Domain::UNIT, ValueType::Percentage).unwrap();
-    let remap = ResolvedDomainFit::Remap(Affine::new(-0.5, 1.));
+        ResolvedFit::new(Fit::Wrap, &Domain::UNIT, ValueType::Percentage).unwrap();
+    let remap = ResolvedFit::Remap(Affine::new(-0.5, 1.));
     let conversions = [
         (
             ValueType::Number,
             ValueType::Length,
             ValueTypeStep::NumberAsLength,
-            None,
             Some(clamp),
         ),
         (
             ValueType::Number,
             ValueType::Percentage,
-            ValueTypeStep::AsPercentage,
-            None,
+            ValueTypeStep::Relabel,
             Some(wrap),
         ),
         (
             ValueType::Number,
             ValueType::Percentage,
-            ValueTypeStep::AsPercentage,
-            None,
+            ValueTypeStep::Relabel,
             Some(remap),
         ),
         (
             ValueType::Number,
             ValueType::Integer,
             ValueTypeStep::Reading(WireReading::NumberToInteger(Rounding::Floor)),
-            None,
             Some(clamp),
         ),
         (
@@ -283,19 +278,15 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
             ValueType::Bool,
             ValueTypeStep::Reading(WireReading::NumberToBool(TruthThreshold::DEFAULT)),
             None,
-            None,
         ),
         (
             ValueType::Percentage,
             ValueType::Number,
-            ValueTypeStep::Reading(WireReading::PercentageToNumber(PercentageToNumber::Remap(
-                ValueRange::new(-2., 2.),
-            ))),
-            Some(Affine::new(4., -2.)),
+            ValueTypeStep::Remap(Affine::new(4., -2.)),
             None,
         ),
     ];
-    for (from, to, step, remap, domain_fit) in conversions {
+    for (from, to, step, fit) in conversions {
         let mut graph = HirGraph::new();
         let computed = graph.add_node(function(
             "fn main(position: vec2f) -> f32 { return position.x * 3.0 - 1.0; }",
@@ -306,8 +297,7 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
             alpha: None,
             value: ResolvedValueConversion {
                 value_type_step: Some(step),
-                remap,
-                domain_fit,
+                fit,
             },
         };
         let converted =

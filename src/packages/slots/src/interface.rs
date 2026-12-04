@@ -107,7 +107,7 @@ impl InputSlot {
     }
 
     /// `value` brought into its domain as a value no wire brings is
-    /// ([`DomainFit::default_for`]), when it is outside it; `None` when it is
+    /// ([`Fit::default_for`]), when it is outside it; `None` when it is
     /// inside, holds no number, or the input has no domain. Errors on a
     /// domain holding no value of its ValueType.
     pub fn fitted_if_outside(&self, value: &Value) -> Result<Option<Value>> {

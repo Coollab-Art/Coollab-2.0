@@ -10,9 +10,9 @@ use crate::wire_conversion::{ChoiceLabel, range_label};
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
-    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DomainFit, DragSpeed,
-    FrequencyUnit, PercentageFit, PercentageToNumber, PercentageToPercentage, RadianceToColor,
-    Rounding, Tempo, TimeUnit, TruthThreshold, ValueRange, ValueType, WireReading,
+    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DragSpeed, Fit, FitTarget,
+    FrequencyUnit, PercentageToNumber, PercentageToPercentage, RadianceToColor, Rounding, Tempo,
+    TimeUnit, TruthThreshold, ValueRange, WireReading,
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
@@ -64,25 +64,21 @@ pub(super) fn show_wire(
         );
     }
     let current = *applied.conversion();
-    let target = offer.target_value_type();
+    // What the input takes - a fit's ranges, the range a percentage is remapped onto - is shown as
+    // its ValueType's values are.
+    let shown = Shown::of(offer.target_value_type());
     let mut edited = current;
     let mut released = false;
     ui.push_id(("inspector_wire", wire), |ui| {
         if let Some(reading) = &mut edited.wire_reading {
-            let shown_range = document.input_shown_range(wire.to);
-            reading_editor(ui, reading, target, shown_range, &mut released);
+            let shown_range = || document.input_shown_range(wire.to);
+            reading_editor(ui, reading, shown, shown_range, &mut released);
         }
         if let Some(input_removal) = offer.alpha_removal() {
             alpha_editor(ui, &mut edited.alpha, input_removal, &mut released);
         }
-        // A fit's ranges are of the values it takes and gives, of the target's ValueType.
-        let shown = target.map_or(Shown::AsIs, Shown::of);
-        if let (Some(fit), Some(domain)) = (&mut edited.domain_fit, offer.fit_into()) {
-            domain_fit_editor(ui, fit, domain, target, shown, &mut released);
-        }
-        if let (Some(fit), Some(range)) = (&mut edited.percentage_fit, offer.percentage_fit_into())
-        {
-            percentage_fit_editor(ui, fit, range, target, shown, &mut released);
+        if let (Some(fit), Some(target)) = (&mut edited.fit, offer.fit_into()) {
+            fit_editor(ui, fit, target, shown, &mut released);
         }
     });
     if edited != current {
@@ -103,13 +99,13 @@ pub(super) fn show_wire(
     );
 }
 
-/// `reading`, the reading of a wire into an input of `target`, whose control shows
-/// `shown_range` when it has both ends (`Document::input_shown_range`).
+/// `reading`, the reading of a wire into an input whose values are shown as `shown` says, and
+/// whose control shows `shown_range` when it has both ends (`Document::input_shown_range`).
 fn reading_editor(
     ui: &mut Ui,
     reading: &mut WireReading,
-    target: Option<ValueType>,
-    shown_range: Option<ValueRange>,
+    shown: Shown,
+    shown_range: impl FnOnce() -> Option<ValueRange>,
     released: &mut bool,
 ) {
     match reading {
@@ -122,6 +118,7 @@ fn reading_editor(
             );
         }
         WireReading::PercentageToNumber(reading) => {
+            let shown_range = shown_range();
             let current_range = match reading {
                 PercentageToNumber::Remap(range) => *range,
                 PercentageToNumber::AsIs => shown_range.unwrap_or(ValueRange::new(0.0, 1.0)),
@@ -135,14 +132,13 @@ fn reading_editor(
                     PercentageToNumber::Remap(current_range),
                 ],
             );
-            let shown = target.map_or(Shown::AsIs, Shown::of);
             if let PercentageToNumber::Remap(range) = reading {
                 range_editor(ui, "Onto", range, shown, released);
                 // Copied onto the wire when connected, the input's range is not followed after.
                 if let Some(shown_range) = shown_range
                     && *range != shown_range
                 {
-                    let input_range = range_label(shown_range, target);
+                    let input_range = range_label(shown_range, shown);
                     hint(ui, &format!("The input shows {input_range}."));
                     if ui
                         .button("Reset to the input's current range")
@@ -279,78 +275,40 @@ fn alpha_editor(
     *chosen = (removal != input_removal).then_some(removal);
 }
 
-/// `fit`, bringing what the wire carries into `domain`, the values of `target` shown as `shown`
-/// says: a remap's range starts as the domain's.
-fn domain_fit_editor(
-    ui: &mut Ui,
-    fit: &mut DomainFit,
-    domain: &Domain,
-    target: Option<ValueType>,
-    shown: Shown,
-    released: &mut bool,
-) {
-    let bounds = domain.range();
+/// `fit`, bringing what the wire carries into `target`, its values shown as `shown` says: a
+/// remap's range starts as the target's.
+fn fit_editor(ui: &mut Ui, fit: &mut Fit, target: &FitTarget, shown: Shown, released: &mut bool) {
+    let target_range = target.range();
     let current_range = match *fit {
-        DomainFit::Remap(range) => range,
-        DomainFit::Clamp | DomainFit::Wrap => bounds.unwrap_or(ValueRange::new(0.0, 1.0)),
+        Fit::Remap(range) => range,
+        Fit::AsIs | Fit::Clamp | Fit::Wrap => target_range.unwrap_or(ValueRange::new(0.0, 1.0)),
     };
     variant_dropdown(
         ui,
         "Out of its range",
         fit,
-        &DomainFit::choices_into(domain, current_range),
+        &Fit::choices_into(target, current_range),
     );
-    if let DomainFit::Remap(range) = fit {
+    if let Fit::Remap(range) = fit {
         range_editor(ui, "From", range, shown, released);
-        if let Some(bounds) = bounds {
-            reset_range_button(ui, range, bounds, target, released);
+        if let Some(target_range) = target_range {
+            reset_range_button(ui, range, target_range, shown, released);
         }
     }
 }
 
-/// `fit`, bringing a value that is no percentage into `percentage_range`, the range of the
-/// percentage of `target` it is read as, shown as `shown` says.
-fn percentage_fit_editor(
-    ui: &mut Ui,
-    fit: &mut PercentageFit,
-    percentage_range: ValueRange,
-    target: Option<ValueType>,
-    shown: Shown,
-    released: &mut bool,
-) {
-    let current_range = match *fit {
-        PercentageFit::Remap(range) => range,
-        PercentageFit::AsIs | PercentageFit::Clamp | PercentageFit::Wrap => percentage_range,
-    };
-    variant_dropdown(
-        ui,
-        "Out of its range",
-        fit,
-        &[
-            PercentageFit::AsIs,
-            PercentageFit::Clamp,
-            PercentageFit::Wrap,
-            PercentageFit::Remap(current_range),
-        ],
-    );
-    if let PercentageFit::Remap(range) = fit {
-        range_editor(ui, "From", range, shown, released);
-        reset_range_button(ui, range, percentage_range, target, released);
-    }
-}
-
-/// A button setting `range` back to `onto`, a range of values of `value_type`, where it differs:
-/// a remap of `onto` onto itself, which leaves each value as it is.
+/// A button setting `range` back to `onto`, a range shown as `shown` says, where it differs: a
+/// remap of `onto` onto itself, which leaves each value as it is.
 fn reset_range_button(
     ui: &mut Ui,
     range: &mut ValueRange,
     onto: ValueRange,
-    value_type: Option<ValueType>,
+    shown: Shown,
     released: &mut bool,
 ) {
     if *range != onto
         && ui
-            .button(format!("Reset to {}", range_label(onto, value_type)))
+            .button(format!("Reset to {}", range_label(onto, shown)))
             .clicked()
     {
         *range = onto;

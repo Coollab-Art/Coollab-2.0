@@ -8,9 +8,7 @@ use super::{HirValueFunction, ValueFunctionType, parameter_wgsl_type};
 use crate::uniform_field::shader_type_of;
 use crate::wgsl_composer::CodeEnvironment;
 use runtime::gpu::shader_type::ShaderType;
-use runtime::gpu::texel_conversion::{
-    TexelConversion, affine_wgsl, domain_fit_wgsl, wgsl_float_literal,
-};
+use runtime::gpu::texel_conversion::{TexelConversion, affine_wgsl, fit_wgsl, wgsl_float_literal};
 use slots::{
     AlphaEncoding, ColorLosses, ColorToNumber, Encoding, InputKind, ResolvedConversion,
     Rounding, SlotId, ValueTypeStep, WireReading,
@@ -22,7 +20,7 @@ pub(crate) const CONVERTED_INPUT: &str = "converted_function";
 
 impl HirValueFunction {
     /// A function of `to` computing what a function of `from` - of the same form - computes,
-    /// converted value by value as `conversion` says: its ValueType step, then its domain fit. Its
+    /// converted value by value as `conversion` says: its ValueType step, then its fit. Its
     /// input [`CONVERTED_INPUT`] takes the function converted. An unsupported error on a
     /// conversion no shader applies yet: of a colour, of a unit, of a vector's domain.
     pub fn converting(
@@ -54,20 +52,14 @@ impl HirValueFunction {
             to_type,
             "computed",
         )?;
-        let remapped = match conversion.value.remap {
-            Some(remap) => scalar_wgsl(to_type, "remapping", "stepped", |value| {
-                affine_wgsl(remap, value)
-            })?,
+        let fitted = match conversion.value.fit {
+            Some(fit) => {
+                scalar_wgsl(to_type, "fitting", "stepped", |value| fit_wgsl(fit, value))?
+            }
             None => "stepped".to_owned(),
         };
-        let fitted = match conversion.value.domain_fit {
-            Some(fit) => scalar_wgsl(to_type, "fitting into a domain", "remapped", |value| {
-                domain_fit_wgsl(fit, value)
-            })?,
-            None => "remapped".to_owned(),
-        };
         let wgsl = format!(
-            "fn main({}) -> {} {{ let computed = {CONVERTED_INPUT}({}); let stepped = {stepped}; let remapped = {remapped}; return {fitted}; }}",
+            "fn main({}) -> {} {{ let computed = {CONVERTED_INPUT}({}); let stepped = {stepped}; return {fitted}; }}",
             arguments.join(", "),
             to_type.wgsl(),
             ids.join(", ")
@@ -105,9 +97,14 @@ fn value_type_step_wgsl(
     let reading = match step {
         None
         | Some(
-            ValueTypeStep::Subtype | ValueTypeStep::AsPercentage | ValueTypeStep::NumberAsLength,
+            ValueTypeStep::Subtype | ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength,
         ) => {
             return the_same_number();
+        }
+        Some(ValueTypeStep::Remap(affine)) => {
+            return scalar_wgsl(to_type, "remapping", &the_same_number()?, |value| {
+                affine_wgsl(affine, value)
+            });
         }
         Some(ValueTypeStep::Reading(reading)) => reading,
         Some(ValueTypeStep::Drawn) => {
@@ -120,9 +117,10 @@ fn value_type_step_wgsl(
         }
     };
     match reading {
-        // Its remap is the conversion's own (`ResolvedValueConversion::remap`).
         WireReading::PercentageToNumber(_) | WireReading::PercentageToPercentage(_) => {
-            the_same_number()
+            Err(internal_error!(
+                "a percentage's reading left unresolved (`WireReading::resolved_step`)"
+            ))
         }
         WireReading::NumberToInteger(rounding) => {
             let rounded = match rounding {

@@ -186,7 +186,7 @@ mod tests {
             };
         let rounded_and_wrapped = Conversion {
             wire_reading: Some(slots::WireReading::NumberToInteger(slots::Rounding::Ceil)),
-            domain_fit: Some(slots::DomainFit::Wrap),
+            fit: Some(slots::Fit::Wrap),
             ..Conversion::default()
         };
         set_wire_conversion(&doc, scene, wire.to, Some(&rounded_and_wrapped)).unwrap();

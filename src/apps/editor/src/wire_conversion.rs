@@ -4,9 +4,9 @@
 
 use crate::number_widget::Shown;
 use slots::{
-    AlphaRemoval, Backdrop, ColorToNumber, Conversion, DomainFit, FrequencyUnit, Offer,
-    PercentageFit, PercentageToNumber, PercentageToPercentage, RadianceToColor, Rounding,
-    TimeUnit, TruthThreshold, ValueRange, ValueType, WireReading,
+    AlphaRemoval, Backdrop, ColorToNumber, Conversion, Fit, FitTarget, FrequencyUnit, Offer,
+    PercentageToNumber, PercentageToPercentage, RadianceToColor, Rounding, TimeUnit,
+    TruthThreshold, ValueRange, ValueType, WireReading,
 };
 
 /// A choice of a conversion's part, named for a user.
@@ -40,20 +40,14 @@ fn short_label(conversion: &Conversion, offer: &Offer) -> Option<String> {
     if let Some(reading) = &conversion.wire_reading {
         parts.push(reading_label(reading, from, to));
     }
-    if let Some(fit) = conversion.domain_fit {
+    if let Some(fit) = conversion.fit {
         parts.push(match fit {
-            DomainFit::Remap(range) => {
-                remap_label(range, offer.fit_into().and_then(|domain| domain.range()), to)
+            // A fit's ranges are both of values of the target's ValueType.
+            Fit::Remap(range) => {
+                let onto = offer.fit_into().and_then(FitTarget::range);
+                remap_label(Some(range), Shown::of(to), onto, Shown::of(to))
             }
-            DomainFit::Clamp | DomainFit::Wrap => fit.label().to_owned(),
-        });
-    }
-    if let Some(fit) = conversion.percentage_fit {
-        parts.push(match fit {
-            PercentageFit::Remap(range) => remap_label(range, offer.percentage_fit_into(), to),
-            PercentageFit::AsIs | PercentageFit::Clamp | PercentageFit::Wrap => {
-                fit.label().to_owned()
-            }
+            Fit::AsIs | Fit::Clamp | Fit::Wrap => fit.label().to_owned(),
         });
     }
     (!parts.is_empty()).then(|| parts.join(", "))
@@ -70,15 +64,18 @@ fn reading_label(
         WireReading::NumberToInteger(rounding) | WireReading::Size2DToImageSize(rounding) => {
             rounding.label().to_owned()
         }
-        WireReading::PercentageToNumber(PercentageToNumber::Remap(onto)) => {
-            remap_label_between(percentage_range(from), from, *onto, to)
-        }
-        WireReading::PercentageToPercentage(PercentageToPercentage::Remap) => {
-            match percentage_range(to) {
-                Some(onto) => remap_label_between(percentage_range(from), from, onto, to),
-                None => PercentageToPercentage::Remap.label().to_owned(),
-            }
-        }
+        WireReading::PercentageToNumber(PercentageToNumber::Remap(onto)) => remap_label(
+            percentage_range(from),
+            Shown::of(from),
+            Some(*onto),
+            Shown::of(to),
+        ),
+        WireReading::PercentageToPercentage(PercentageToPercentage::Remap) => remap_label(
+            percentage_range(from),
+            Shown::of(from),
+            percentage_range(to),
+            Shown::of(to),
+        ),
         WireReading::PercentageToNumber(reading @ PercentageToNumber::AsIs) => {
             reading.label().to_owned()
         }
@@ -100,42 +97,27 @@ fn reading_label(
     }
 }
 
-/// A fit's remap of `from` onto `onto`, both ranges of values of `value_type`, which the fit
-/// takes and gives: "0 to 5 -> 0% to 100%"; "0 to 5 remapped" where `onto` has no two ends.
-fn remap_label(from: ValueRange, onto: Option<ValueRange>, value_type: Option<ValueType>) -> String {
-    match onto {
-        Some(onto) => remap_label_between(Some(from), value_type, onto, value_type),
-        None => format!("{} remapped", range_label(from, value_type)),
-    }
-}
-
-/// `from`, of values of `from_type`, onto `onto`, of values of `onto_type`: "0% to 100% -> 2 to
-/// 5", or "onto 2 to 5" where `from` is unknown.
-fn remap_label_between(
+/// A remap of `from` onto `onto`, each shown as its values are: "0% to 100% -> 2 to 5", an end
+/// unknown left out ("onto 2 to 5", "0 to 5 remapped").
+fn remap_label(
     from: Option<ValueRange>,
-    from_type: Option<ValueType>,
-    onto: ValueRange,
-    onto_type: Option<ValueType>,
+    from_shown: Shown,
+    onto: Option<ValueRange>,
+    onto_shown: Shown,
 ) -> String {
-    let onto = range_label(onto, onto_type);
-    match from {
-        Some(from) => format!("{} -> {onto}", range_label(from, from_type)),
-        None => format!("onto {onto}"),
+    let from = from.map(|from| range_label(from, from_shown));
+    let onto = onto.map(|onto| range_label(onto, onto_shown));
+    match (from, onto) {
+        (Some(from), Some(onto)) => format!("{from} -> {onto}"),
+        (None, Some(onto)) => format!("onto {onto}"),
+        (Some(from), None) => format!("{from} remapped"),
+        (None, None) => "remapped".to_owned(),
     }
 }
 
-/// `range`'s ends as a value of `value_type` shows them (0.9 as 90% for a percentage).
-pub fn range_label(range: ValueRange, value_type: Option<ValueType>) -> String {
-    let shown = value_type.map_or(Shown::AsIs, Shown::of);
-    let end = |end: f64| match shown {
-        // Rounded: `* 100` leaves float noise, 0.07 * 100 being 7.000000000000001.
-        Shown::InPercent => format!(
-            "{}%",
-            egui::emath::format_with_decimals_in_range(end * 100.0, 0..=4)
-        ),
-        Shown::AsIs => end.to_string(),
-    };
-    format!("{} to {}", end(range.min.0), end(range.max.0))
+/// `range`'s ends as `shown` shows them (0.9 as 90% in percent).
+pub fn range_label(range: ValueRange, shown: Shown) -> String {
+    format!("{} to {}", shown.format(range.min.0), shown.format(range.max.0))
 }
 
 impl ChoiceLabel for Rounding {
@@ -214,23 +196,13 @@ impl ChoiceLabel for AlphaRemoval {
     }
 }
 
-impl ChoiceLabel for DomainFit {
+impl ChoiceLabel for Fit {
     fn label(&self) -> &'static str {
         match self {
-            DomainFit::Clamp => "clamp",
-            DomainFit::Wrap => "wrap",
-            DomainFit::Remap(_) => "remap a range onto it",
-        }
-    }
-}
-
-impl ChoiceLabel for PercentageFit {
-    fn label(&self) -> &'static str {
-        match self {
-            PercentageFit::AsIs => "as is",
-            PercentageFit::Clamp => "clamp",
-            PercentageFit::Wrap => "wrap",
-            PercentageFit::Remap(_) => "remap a range onto it",
+            Fit::AsIs => "as is",
+            Fit::Clamp => "clamp",
+            Fit::Wrap => "wrap",
+            Fit::Remap(_) => "remap a range onto it",
         }
     }
 }

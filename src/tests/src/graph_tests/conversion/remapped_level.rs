@@ -23,7 +23,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         let Plug::Allowed(offer) = plug(PlugEnd::new(&percentage), PlugTo::new(&number)) else {
             panic!("a Percentage plugs into a number");
         };
-        let onto = (offer.choice_on_plugging(Some(ValueRange::new(0.2, 1.))))
+        let onto = (offer.choice_on_plugging(ValueRange::new(0.2, 1.)))
             .expect("a Percentage read as a number is remapped onto a range with both ends");
         let mut remapped = HirConvertTo::<DtyNumber>::new_from(DataType::PERCENTAGE);
         remapped.conversion = offer.resolved(&onto)?;

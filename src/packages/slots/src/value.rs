@@ -2,7 +2,7 @@
 // integer - see `162-Value Widths and Shader Types.md`. A shader's 32-bit
 // encodings are an `Encoding`, not a `Value`.
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
-use crate::{Encoding, ResolvedDomainFit, ValueType};
+use crate::{Encoding, ResolvedFit, ValueType};
 use std::path::PathBuf;
 use utils::{Error, OptionExt, ResultExt, user_error};
 use utils::{ImageSize, Result};
@@ -320,7 +320,7 @@ impl Value {
 
     /// Each of its numbers brought into a domain by `fit`, an integer's
     /// rounded; `None` for a value holding no number.
-    pub fn fitted(&self, fit: ResolvedDomainFit) -> Option<Value> {
+    pub fn fitted(&self, fit: ResolvedFit) -> Option<Value> {
         if self.float_components().is_none() && self.integer_components().is_none() {
             return None;
         }

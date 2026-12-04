@@ -19,7 +19,7 @@ use drag::Drag;
 use egui::emath::Numeric;
 use egui::{CursorIcon, Id, Rect, Response, Sense, Stroke, Ui, Widget, WidgetInfo, vec2};
 use math::{LogMapping, fill, fill_anchor, near_zero, travel_in_position};
-use slots::{Domain, DragSpeed, EditingSpec, ResolvedDomainFit, SoftRange, Step, ValueType};
+use slots::{Domain, DragSpeed, EditingSpec, ResolvedFit, SoftRange, Step, ValueType};
 use typing::Typing;
 use utils::Error;
 
@@ -122,12 +122,49 @@ pub enum Shown {
 }
 
 impl Shown {
-    /// As a number of `value_type` is: in percent for a percentage of a range.
-    pub fn of(value_type: ValueType) -> Self {
-        match value_type.percentage_range() {
+    /// As a number of `value_type` is: in percent for a percentage of a range, as is for any other
+    /// ValueType or an unknown one.
+    pub fn of(value_type: Option<ValueType>) -> Self {
+        match value_type.and_then(ValueType::percentage_range) {
             Some(_) => Shown::InPercent,
             None => Shown::AsIs,
         }
+    }
+
+    /// `value` as shown: 0.9 as 90 in percent.
+    pub fn shown_of(self, value: f64) -> f64 {
+        match self {
+            Shown::InPercent => value * 100.0,
+            Shown::AsIs => value,
+        }
+    }
+
+    /// The value `shown` shows: 90 in percent as 0.9.
+    pub fn value_of(self, shown: f64) -> f64 {
+        match self {
+            Shown::InPercent => shown / 100.0,
+            Shown::AsIs => shown,
+        }
+    }
+
+    /// What follows a number shown: `%` in percent.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Shown::InPercent => "%",
+            Shown::AsIs => "",
+        }
+    }
+
+    /// `value` as a label reads it: "90%" in percent, rounded off the float noise `* 100` leaves
+    /// (0.07 * 100 being 7.000000000000001).
+    pub fn format(self, value: f64) -> String {
+        let number = match self {
+            Shown::InPercent => {
+                egui::emath::format_with_decimals_in_range(self.shown_of(value), 0..=4)
+            }
+            Shown::AsIs => value.to_string(),
+        };
+        format!("{number}{}", self.suffix())
     }
 }
 
@@ -166,9 +203,7 @@ impl<T: Numeric> NumberWidget<'_, T> {
     /// `value` as the field shows it, suffixed.
     fn formatted_with_suffix(&self, value: f64) -> String {
         let mut text = self.formatted_number(value);
-        if self.shown == Shown::InPercent {
-            text.push('%');
-        }
+        text.push_str(self.shown.suffix());
         text.push_str(self.suffix);
         text
     }
@@ -176,10 +211,7 @@ impl<T: Numeric> NumberWidget<'_, T> {
     /// `value` with the input's precision, as shown and as typing starts: in percent where it
     /// is shown so, without the `%`.
     fn formatted_number(&self, value: f64) -> String {
-        let value = match self.shown {
-            Shown::InPercent => value * 100.0,
-            Shown::AsIs => value,
-        };
+        let value = self.shown.shown_of(value);
         match self.precision {
             Some(decimals) => format!("{value:.0$}", usize::from(decimals)),
             None if T::INTEGRAL => format!("{value}"),
@@ -194,7 +226,7 @@ struct Field<'w, 'a, T: Numeric> {
     widget: &'w NumberWidget<'a, T>,
     /// The soft range held inside the domain, each end falling back to its.
     shown_range: SoftRange,
-    fit: Option<ResolvedDomainFit>,
+    fit: Option<ResolvedFit>,
     unfit: Option<Error>,
     log_mapping: Option<LogMapping>,
 }

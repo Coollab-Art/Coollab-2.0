@@ -3,7 +3,7 @@ use crate::operations::aces_fitted;
 use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
     ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, REC_709_LUMINANCE_WEIGHTS,
-    REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, ResolvedDomainFit,
+    REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, ResolvedFit,
     ResolvedValueConversion, Rounding, ValueType, ValueTypeStep, WireReading,
 };
 use std::sync::LazyLock;
@@ -125,7 +125,7 @@ impl TexelConversion {
         TexelParams {
             backdrop: [red, green, blue, 1.],
             value_type_step: self.value_conversion.value_type_step_params(),
-            domain_fit: self.value_conversion.domain_fit_params(),
+            fit: self.value_conversion.fit_params(),
             value_conversion_flags: self.value_conversion.flags(),
             _padding: [0; 3],
         }
@@ -173,7 +173,7 @@ impl TexelConversion {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelValueConversion {
     pub value_type_step: Option<PixelValueTypeStep>,
-    pub domain_fit: Option<ResolvedDomainFit>,
+    pub fit: Option<ResolvedFit>,
 }
 
 /// What a ValueType step does to a pixel.
@@ -188,7 +188,7 @@ pub enum PixelValueTypeStep {
 }
 
 /// The flags of a [`TexelValueConversion`], each the bit at its discriminant, which the shaders
-/// know by its name: a ValueType step's, then a domain fit's.
+/// know by its name: a ValueType step's, then a fit's.
 #[derive(Clone, Copy, strum::EnumIter, strum::IntoStaticStr)]
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 enum ValueConversionFlag {
@@ -199,31 +199,22 @@ enum ValueConversionFlag {
     ValueTypeRound,
     ValueTypeFloor,
     ValueTypeCeil,
-    DomainFitClamp,
-    DomainFitWrap,
-    DomainFitAffine,
+    FitClamp,
+    FitWrap,
+    FitAffine,
 }
 
 impl TexelValueConversion {
     /// What an image encoded as `from` is converted by, per pixel. Errs on a
     /// ValueType step no image is converted by.
     pub fn new(value_conversion: &ResolvedValueConversion, from: &Encoding) -> Result<Self> {
-        let stepped = match &value_conversion.value_type_step {
+        let value_type_step = match &value_conversion.value_type_step {
             Some(step) => pixel_value_type_step(step, from)?,
             None => None,
         };
-        // A remap follows a reading that leaves each pixel as it is, so it takes the step's place.
-        let value_type_step = match (stepped, value_conversion.remap) {
-            (Some(_), Some(_)) => {
-                return Err(internal_error!(
-                    "an image's pixels remapped after a ValueType step converting them"
-                ));
-            }
-            (stepped, remap) => stepped.or(remap.map(PixelValueTypeStep::Remap)),
-        };
         Ok(Self {
             value_type_step,
-            domain_fit: value_conversion.domain_fit,
+            fit: value_conversion.fit,
         })
     }
 
@@ -237,12 +228,12 @@ impl TexelValueConversion {
             PixelValueTypeStep::Round(Rounding::Floor) => ValueConversionFlag::ValueTypeFloor,
             PixelValueTypeStep::Round(Rounding::Ceil) => ValueConversionFlag::ValueTypeCeil,
         });
-        let domain_fit = self.domain_fit.map(|domain_fit| match domain_fit {
-            ResolvedDomainFit::Clamp { .. } => ValueConversionFlag::DomainFitClamp,
-            ResolvedDomainFit::Wrap { .. } => ValueConversionFlag::DomainFitWrap,
-            ResolvedDomainFit::Remap(_) => ValueConversionFlag::DomainFitAffine,
+        let fit = self.fit.map(|fit| match fit {
+            ResolvedFit::Clamp { .. } => ValueConversionFlag::FitClamp,
+            ResolvedFit::Wrap { .. } => ValueConversionFlag::FitWrap,
+            ResolvedFit::Remap(_) => ValueConversionFlag::FitAffine,
         });
-        [value_type_step, domain_fit]
+        [value_type_step, fit]
             .into_iter()
             .flatten()
             .fold(0, |flags, flag| flags | 1 << flag as u32)
@@ -262,15 +253,15 @@ impl TexelValueConversion {
         }
     }
 
-    /// `DOMAIN_FIT_CLAMP`'s bounds, `DOMAIN_FIT_WRAP`'s start and period, or
-    /// `DOMAIN_FIT_AFFINE`'s scale and offset.
-    fn domain_fit_params(self) -> [f32; 4] {
-        match self.domain_fit {
-            Some(ResolvedDomainFit::Clamp { min, max }) => [min.0 as f32, max.0 as f32, 0., 0.],
-            Some(ResolvedDomainFit::Wrap { start, period }) => {
+    /// `FIT_CLAMP`'s bounds, `FIT_WRAP`'s start and period, or
+    /// `FIT_AFFINE`'s scale and offset.
+    fn fit_params(self) -> [f32; 4] {
+        match self.fit {
+            Some(ResolvedFit::Clamp { min, max }) => [min.0 as f32, max.0 as f32, 0., 0.],
+            Some(ResolvedFit::Wrap { start, period }) => {
                 [start.0 as f32, period.0 as f32, 0., 0.]
             }
-            Some(ResolvedDomainFit::Remap(affine)) => affine_params(affine),
+            Some(ResolvedFit::Remap(affine)) => affine_params(affine),
             None => [0.; 4],
         }
     }
@@ -301,7 +292,8 @@ fn pixel_value_type_step(
         ValueTypeStep::EnumPosition(_) => {
             return Err(internal_error!("no image holds enums"));
         }
-        ValueTypeStep::AsPercentage | ValueTypeStep::NumberAsLength => None,
+        ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength => None,
+        ValueTypeStep::Remap(affine) => Some(PixelValueTypeStep::Remap(*affine)),
         // TODO(Functions) a stored shape drawn per texel, its antialiasing as wide as a texel.
         ValueTypeStep::Drawn => {
             return Err(unsupported_error!("drawing a shape stored in an image").fix(
@@ -310,8 +302,11 @@ fn pixel_value_type_step(
         }
         ValueTypeStep::Reading(reading) => match reading {
             WireReading::NumberToInteger(rounding) => Some(PixelValueTypeStep::Round(*rounding)),
-            // The same number, its remap the conversion's own (`ResolvedValueConversion::remap`).
-            WireReading::PercentageToNumber(_) | WireReading::PercentageToPercentage(_) => None,
+            WireReading::PercentageToNumber(_) | WireReading::PercentageToPercentage(_) => {
+                return Err(internal_error!(
+                    "a percentage's reading left unresolved (`WireReading::resolved_step`)"
+                ));
+            }
             WireReading::RadianceToColor(_) => {
                 return Err(internal_error!(
                     "`Radiance` shown as a `Color` by an image's value conversion, not its `ColorLosses`"
@@ -339,7 +334,7 @@ fn pixel_value_type_step(
 pub(crate) struct TexelParams {
     backdrop: [f32; 4],
     value_type_step: [f32; 4],
-    domain_fit: [f32; 4],
+    fit: [f32; 4],
     value_conversion_flags: u32,
     _padding: [u32; 3],
 }
@@ -854,7 +849,7 @@ pub fn encoding_conversion_wgsl() -> String {
 
 /// The WGSL functions converting one number as a wire's value conversion says
 /// (`value_conversion.wgsl`, with [`luminance_wgsl`]'s), which an image's conversion applies to
-/// each channel and a ValueFunction's conversion to what it computes: [`domain_fit_wgsl`] and
+/// each channel and a ValueFunction's conversion to what it computes: [`fit_wgsl`] and
 /// [`affine_wgsl`] write calls of them. Written once: every ValueFunction's shader declares them.
 pub fn value_conversion_wgsl() -> &'static str {
     static WGSL: LazyLock<String> =
@@ -866,24 +861,24 @@ pub fn value_conversion_wgsl() -> &'static str {
 /// of [`value_conversion_wgsl`] an image's conversion calls. An infinite bound of a clamp is
 /// written as the largest `f32`, which no WGSL literal goes beyond. A user error on a bound
 /// beyond an `f32`'s range.
-pub fn domain_fit_wgsl(fit: ResolvedDomainFit, value: &str) -> Result<String> {
+pub fn fit_wgsl(fit: ResolvedFit, value: &str) -> Result<String> {
     Ok(match fit {
-        ResolvedDomainFit::Clamp { min, max } => {
+        ResolvedFit::Clamp { min, max } => {
             let bound =
                 |bound: f64| wgsl_float_literal(bound.clamped(f32::MIN.into(), f32::MAX.into()));
             format!("clamp({value}, {}, {})", bound(min.0)?, bound(max.0)?)
         }
-        ResolvedDomainFit::Wrap { start, period } => format!(
+        ResolvedFit::Wrap { start, period } => format!(
             "wrapped_into({value}, {}, {})",
             wgsl_float_literal(start.0)?,
             wgsl_float_literal(period.0)?
         ),
-        ResolvedDomainFit::Remap(affine) => affine_wgsl(affine, value)?,
+        ResolvedFit::Remap(affine) => affine_wgsl(affine, value)?,
     })
 }
 
 /// The `f32` WGSL expression `value`, an `f32` expression, mapped by `affine`, by the function of
-/// [`value_conversion_wgsl`] an image's conversion calls. A user error as [`domain_fit_wgsl`].
+/// [`value_conversion_wgsl`] an image's conversion calls. A user error as [`fit_wgsl`].
 pub fn affine_wgsl(affine: Affine, value: &str) -> Result<String> {
     Ok(format!(
         "affine_mapped({value}, {}, {})",
@@ -924,31 +919,31 @@ mod tests {
     use slots::{CoordinateSpace, ChannelWidth};
     use utils::FloatBits;
 
-    /// Each domain fit a ValueFunction's conversion writes fits a number on the GPU as
-    /// `ResolvedDomainFit::fitted` does on the CPU: below, inside and past the domain, a
+    /// Each fit a ValueFunction's conversion writes fits a number on the GPU as
+    /// `ResolvedFit::fitted` does on the CPU: below, inside and past the domain, a
     /// negative one wrapped included.
     #[test]
-    fn every_domain_fit_is_applied_on_the_gpu_as_on_the_cpu() {
+    fn every_fit_is_applied_on_the_gpu_as_on_the_cpu() {
         let samples = [-2.75, -0.5, 0.0, 0.25, 1.0, 3.5];
         let fits = [
-            ResolvedDomainFit::Clamp {
+            ResolvedFit::Clamp {
                 min: FloatBits(0.),
                 max: FloatBits(1.),
             },
-            ResolvedDomainFit::Clamp {
+            ResolvedFit::Clamp {
                 min: FloatBits(0.),
                 max: FloatBits(f64::INFINITY),
             },
-            ResolvedDomainFit::Wrap {
+            ResolvedFit::Wrap {
                 start: FloatBits(-1.),
                 period: FloatBits(2.),
             },
-            ResolvedDomainFit::Remap(Affine::new(-0.5, 1.)),
+            ResolvedFit::Remap(Affine::new(-0.5, 1.)),
         ];
         let elements: Vec<[f32; 4]> = samples.iter().map(|&value| [value; 4]).collect();
         let runtime = crate::Runtime::new_headless().unwrap();
         for fit in fits {
-            let fitted = domain_fit_wgsl(fit, "source[index].x").unwrap();
+            let fitted = fit_wgsl(fit, "source[index].x").unwrap();
             let on_the_gpu = crate::buffer_data::mapped_on_gpu(
                 &runtime,
                 value_conversion_wgsl(),
@@ -1155,8 +1150,7 @@ mod tests {
             value_type_step: Some(ValueTypeStep::Reading(WireReading::RadianceToColor(
                 RadianceToColor::Tonemap,
             ))),
-            remap: None,
-            domain_fit: None,
+            fit: None,
         };
         let radiance = light(RadianceUnit::Relative, AlphaEncoding::Straight);
         assert!(TexelValueConversion::new(&value_conversion, &radiance).is_err());

@@ -5,7 +5,6 @@
 use super::place;
 use crate::command::commands::graph::{AddNode, SetEditingSpec, SetPinValue};
 use crate::command::commands::{Placing, canvas, preview};
-use crate::document::test_support::entry_id;
 use crate::document::{NodeId, input_id};
 use crate::number_widget::POINTS_PER_CM;
 use crate::placeable::PlaceAt;
@@ -335,18 +334,7 @@ fn the_cursor_comes_back_when_the_dragged_number_goes_away() {
 #[test]
 fn a_value_past_the_domain_is_brought_into_it() {
     let mut editor = TestEditor::new();
-    let scene = editor.shown_scene();
-    let rings = editor.node(AddNode {
-        placing: entry_id("Bricks/Rings.clbbrick").into(),
-        place_at: PlaceAt::Free {
-            scene,
-            top_left: Pos2::ZERO,
-        },
-        input: None,
-    });
-    editor
-        .run_command(preview::ShowNode { node: Some(rings) })
-        .unwrap();
+    let rings = place(&mut editor, "Bricks/Rings.clbbrick", Pos2::ZERO);
     editor.settle();
     set_spin_button(&mut editor, 0, -3.0);
     assert_eq!(

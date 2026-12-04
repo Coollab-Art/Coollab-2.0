@@ -194,12 +194,10 @@ impl SoftRange {
     /// glow), and a percentage of a range its range ([`ValueType::percentage_range`]), though
     /// 120% is taken too; none for any other ValueType, whose domain bounds it.
     pub fn of_value_type(value_type: ValueType) -> SoftRange {
-        if let Some(range) = value_type.percentage_range() {
-            return SoftRange::new(Some(range.min.0), Some(range.max.0));
-        }
-        match value_type {
-            ValueType::Length => SoftRange::new(Some(0.0), None),
-            _ => SoftRange::default(),
+        match value_type.percentage_range() {
+            Some(range) => SoftRange::new(Some(range.min.0), Some(range.max.0)),
+            None if value_type == ValueType::Length => SoftRange::new(Some(0.0), None),
+            None => SoftRange::default(),
         }
     }
 

@@ -26,7 +26,7 @@ pub(super) fn editing_spec_editor(
         return;
     };
     let domain = (node.scene_input(own_value_input())).and_then(InputSlot::domain);
-    let shown = Shown::of(value.value_type());
+    let shown = Shown::of(Some(value.value_type()));
     let mut released = false;
     let mut edited = spec.clone();
     egui::Grid::new(("inspector_editing_spec", id))

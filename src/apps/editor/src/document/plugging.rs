@@ -153,13 +153,19 @@ impl Document {
             .both_ends()
     }
 
-    /// What `wire` stores once connected, the range the input shows now copied onto it
-    /// ([`Offer::choice_on_plugging`]); `None` where it stores nothing.
+    /// What `wire`, new, stores once connected: from a percentage into an input showing a range,
+    /// that range copied onto it ([`Offer::choice_on_plugging`]); `None` where it stores nothing.
     pub fn conversion_on_plugging(&self, wire: Wire<NodeId>) -> Option<Conversion> {
+        // Checked before the plug, which only a percentage's wire needs computed.
+        let Some(SlotType::Leaf(source)) = self.output_type(wire.from) else {
+            return None;
+        };
+        source.value_type().percentage_range()?;
+        let shown_range = self.input_shown_range(wire.to)?;
         let WirePlug::Allowed(offer) = self.compute_plug(wire.from, wire.to) else {
             return None;
         };
-        offer.choice_on_plugging(self.input_shown_range(wire.to))
+        offer.choice_on_plugging(shown_range)
     }
 
     /// Whether the document holds a wire into `to`, shown or not.

@@ -1,4 +1,4 @@
-use crate::{DomainFit, ResolvedDomainFit, ValueRange, ValueType};
+use crate::{Fit, ResolvedFit, ValueRange, ValueType};
 use serde::{Deserialize, Serialize};
 use utils::{FloatBits, Result, user_error};
 
@@ -110,10 +110,10 @@ impl Domain {
     }
 
     /// How a value of `value_type` no wire brings comes into it: wrapped round a
-    /// cycle, clamped otherwise ([`DomainFit::default_for`]). Errors on a
+    /// cycle, clamped otherwise ([`Fit::default_for`]). Errors on a
     /// domain holding no value of `value_type`.
-    pub fn default_fit(&self, value_type: ValueType) -> Result<ResolvedDomainFit> {
-        ResolvedDomainFit::new(DomainFit::default_for(self), self, value_type)
+    pub fn default_fit(&self, value_type: ValueType) -> Result<ResolvedFit> {
+        ResolvedFit::new(Fit::default_for(self), self, value_type)
     }
 
     /// The values a slot of `value_type` can hold when it declares no domain, or

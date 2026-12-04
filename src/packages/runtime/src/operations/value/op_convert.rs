@@ -3,8 +3,8 @@ use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
     ColorToNumber, FrequencyUnit, REC_709_LUMINANCE_WEIGHTS, RadianceToColor, ResolvedConversion,
-    Rounding, SlotType, TimeUnit, ValueType, ValueTypeStep, WireReading, bool_as_number,
-    number_as_bool,
+    ResolvedFit, Rounding, SlotType, TimeUnit, ValueType, ValueTypeStep, WireReading,
+    bool_as_number, number_as_bool,
 };
 use utils::Clamped;
 use utils::ImageSize;
@@ -61,22 +61,11 @@ impl OpConvert {
             Some(step) => converted_by_step(&without_alpha, step, to_value_type)?,
             None => without_alpha,
         };
-        let converted = match value_conversion.remap {
-            Some(remap) => (stepped.scalar())
-                .and_then(|number| value_of_type(to_value_type, remap.applied(number)))
-                .with_internal_context(|| {
-                    format!("remapping a {:?} value", stepped.value_type())
-                })?,
-            None => stepped,
-        };
-        let fitted = match value_conversion.domain_fit {
-            Some(domain_fit) => converted.fitted(domain_fit).with_internal_context(|| {
-                format!(
-                    "a {:?} value has no domain to fit into",
-                    converted.value_type()
-                )
+        let fitted = match value_conversion.fit {
+            Some(fit) => stepped.fitted(fit).with_internal_context(|| {
+                format!("a {:?} value has nothing to fit", stepped.value_type())
             }),
-            None => Ok(converted),
+            None => Ok(stepped),
         }
         .and_then(|fitted| {
             let value_type = fitted.value_type();
@@ -144,7 +133,7 @@ pub fn verify_value_type_step(
             from_value_type == ValueType::Enum && to_value_type == ValueType::Integer
         }
         Some(step) => ValueTypeStep::between(&from_value_type, &to_value_type)
-            .is_some_and(|between| between.is_same_step_as(step)),
+            .is_some_and(|between| between.is_same_step_as(step) || between.resolves_into(step)),
     };
     if converts {
         Ok(())
@@ -190,9 +179,9 @@ fn converted_by_step(
         ValueTypeStep::ShaderStorage => {
             shader_storage(value.value_type(), to_value_type).and_then(|convert| convert(value))
         }
-        ValueTypeStep::AsPercentage => {
-            number_of(value).and_then(|number| value_of_type(to_value_type, number))
-        }
+        ValueTypeStep::Relabel => relabelled(value, to_value_type),
+        ValueTypeStep::Remap(affine) => relabelled(value, to_value_type)
+            .and_then(|relabelled| relabelled.fitted(ResolvedFit::Remap(*affine))),
         ValueTypeStep::NumberAsLength => number_of(&widened_to(value, ValueType::Number)?)
             .and_then(|number| value_of_type(to_value_type, number)),
         ValueTypeStep::EnumPosition(labels) => match value {
@@ -228,14 +217,10 @@ fn read_as(
                 Value::Integer(IntegerValue(rounded(number, *rounding) as i64))
             })
         }
-        // The same number, its remap the conversion's own (`ResolvedValueConversion::remap`).
         WireReading::PercentageToNumber(_) | WireReading::PercentageToPercentage(_) => {
-            match value {
-                Value::Percentage(_) | Value::SignedPercentage(_) => value
-                    .scalar()
-                    .and_then(|percentage| value_of_type(to_value_type, percentage)),
-                _ => None,
-            }
+            return Err(internal_error!(
+                "a percentage's reading left unresolved (`WireReading::resolved_step`)"
+            ));
         }
         WireReading::RadianceToColor(reading) => {
             let Value::Radiance(light) = widened_to(value, ValueType::Radiance)? else {
@@ -466,6 +451,11 @@ fn value_of_type(value_type: ValueType, number: f64) -> Option<Value> {
     Some(value)
 }
 
+/// The same number as a value of `value_type`.
+fn relabelled(value: &Value, value_type: ValueType) -> Option<Value> {
+    number_of(value).and_then(|number| value_of_type(value_type, number))
+}
+
 fn number_of(value: &Value) -> Option<f64> {
     match value {
         Value::Integer(IntegerValue(integer)) => Some(*integer as f64),
@@ -546,8 +536,8 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 mod tests {
     use super::*;
     use slots::{
-        Affine, Backdrop, Domain, DomainFit, PercentageToNumber, PercentageToPercentage,
-        ResolvedDomainFit, ResolvedValueConversion, Tempo, TruthThreshold, ValueRange,
+        Affine, Backdrop, Domain, Fit, ResolvedFit, ResolvedValueConversion, Tempo,
+        TruthThreshold,
     };
     use strum::IntoEnumIterator;
 
@@ -561,8 +551,7 @@ mod tests {
                 alpha: None,
                 value: ResolvedValueConversion {
                     value_type_step,
-                    remap: None,
-                    domain_fit: None,
+                    fit: None,
                 },
             },
         }
@@ -723,7 +712,7 @@ mod tests {
     /// it is, or fitted into [0, 1] as its wire chooses.
     #[test]
     fn a_number_read_as_a_percentage_is_one() {
-        let mut as_percentage = op(DataType::PERCENTAGE, Some(ValueTypeStep::AsPercentage));
+        let mut as_percentage = op(DataType::PERCENTAGE, Some(ValueTypeStep::Relabel));
         assert_eq!(
             as_percentage
                 .converted(&Value::Number(NumberValue(1.2)))
@@ -731,8 +720,8 @@ mod tests {
             Value::Percentage(PercentageValue(1.2)),
             "120% of its range"
         );
-        as_percentage.conversion.value.domain_fit = Some(
-            ResolvedDomainFit::new(DomainFit::Clamp, &Domain::UNIT, ValueType::Percentage).unwrap(),
+        as_percentage.conversion.value.fit = Some(
+            ResolvedFit::new(Fit::Clamp, &Domain::UNIT, ValueType::Percentage).unwrap(),
         );
         assert_eq!(
             as_percentage
@@ -786,7 +775,7 @@ mod tests {
             verify(
                 DataType::NUMBER,
                 DataType::PERCENTAGE,
-                Some(ValueTypeStep::AsPercentage)
+                Some(ValueTypeStep::Relabel)
             )
             .is_ok()
         );
@@ -832,15 +821,14 @@ mod tests {
         );
     }
 
-    /// A percentage read as a number, or as the other percentage, is remapped after its reading,
-    /// into a value of the target's ValueType.
+    /// A percentage read as a number, or as the other percentage, is remapped into a value of the
+    /// target's ValueType.
     #[test]
-    fn a_percentage_is_remapped_once_read() {
-        let mut onto_two_to_five = reading_op(
+    fn a_percentage_is_remapped_into_the_target_s_value_type() {
+        let onto_two_to_five = op(
             DataType::NUMBER,
-            WireReading::PercentageToNumber(PercentageToNumber::Remap(ValueRange::new(2., 5.))),
+            Some(ValueTypeStep::Remap(Affine::new(3., 2.))),
         );
-        onto_two_to_five.conversion.value.remap = Some(Affine::new(3., 2.));
         for (percentage, number) in [(0., 2.), (1., 5.)] {
             assert_eq!(
                 onto_two_to_five
@@ -849,11 +837,10 @@ mod tests {
                 Value::Number(NumberValue(number))
             );
         }
-        let mut into_percentage = reading_op(
+        let into_percentage = op(
             DataType::PERCENTAGE,
-            WireReading::PercentageToPercentage(PercentageToPercentage::Remap),
+            Some(ValueTypeStep::Remap(Affine::new(0.5, 0.5))),
         );
-        into_percentage.conversion.value.remap = Some(Affine::new(0.5, 0.5));
         assert_eq!(
             into_percentage
                 .converted(&Value::SignedPercentage(SignedPercentageValue(0.)))
@@ -965,7 +952,7 @@ mod tests {
             WireReading::ColorToNumber(ColorToNumber::Luminance),
         );
         luminance.conversion.alpha = Some(AlphaRemoval::CompositeOver(Backdrop::BLACK));
-        luminance.conversion.value.domain_fit = Some(ResolvedDomainFit::Clamp {
+        luminance.conversion.value.fit = Some(ResolvedFit::Clamp {
             min: 0.0.into(),
             max: 1.0.into(),
         });
