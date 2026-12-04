@@ -6,9 +6,10 @@ use super::rule::drive_toggle_id;
 use crate::particles::generated::{rule_prelude_wgsl, slot_function_names, slot_functions_wgsl};
 use crate::particles::taint::{StageReach, slots_reaching_result};
 use crate::particles::{Dimension, ParticleRuleSource, RoleOptions, RuleOutput};
+use crate::shader_interface::called_functions;
 use crate::wgsl_composer::{CodeEnvironment, PartNames, WgslComposer};
 use naga::common::wgsl::TypeContext;
-use naga::{Block, Function, Handle, Module, Scalar, ScalarKind, Statement, Type, TypeInner};
+use naga::{Function, Handle, Module, Scalar, ScalarKind, Type, TypeInner};
 use slots::{Condition, ElementRole, InputSlot, SimulationRole, SlotId, ValueType};
 use std::collections::{HashMap, HashSet};
 use strum::IntoEnumIterator;
@@ -242,42 +243,6 @@ fn is_summable(inner: &TypeInner) -> bool {
     match inner {
         TypeInner::Scalar(scalar) | TypeInner::Vector { scalar, .. } => is_number(scalar),
         _ => false,
-    }
-}
-
-/// The functions `function` calls, itself or through the functions it calls.
-fn called_functions(module: &Module, function: &Function) -> HashSet<Handle<Function>> {
-    let mut called = HashSet::new();
-    add_called(module, &function.body, &mut called);
-    called
-}
-
-fn add_called(module: &Module, block: &Block, called: &mut HashSet<Handle<Function>>) {
-    for statement in block.iter() {
-        match statement {
-            Statement::Call { function, .. } => {
-                if called.insert(*function) {
-                    add_called(module, &module.functions[*function].body, called);
-                }
-            }
-            Statement::Block(inner) => add_called(module, inner, called),
-            Statement::If { accept, reject, .. } => {
-                add_called(module, accept, called);
-                add_called(module, reject, called);
-            }
-            Statement::Switch { cases, .. } => {
-                for case in cases {
-                    add_called(module, &case.body, called);
-                }
-            }
-            Statement::Loop {
-                body, continuing, ..
-            } => {
-                add_called(module, body, called);
-                add_called(module, continuing, called);
-            }
-            _ => {}
-        }
     }
 }
 

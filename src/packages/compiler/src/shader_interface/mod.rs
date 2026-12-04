@@ -6,7 +6,9 @@
 
 mod bind_group_layout;
 mod bind_group_layouts;
+mod calls;
 mod color_outputs;
+mod fragment_stage;
 mod interface;
 mod length_reads;
 mod mip_reads;
@@ -16,7 +18,9 @@ mod vertex_attributes;
 
 pub use bind_group_layout::*;
 pub use bind_group_layouts::BindGroupLayouts;
+pub(crate) use calls::called_functions;
 pub(crate) use color_outputs::ColorOutputs;
+pub(crate) use fragment_stage::{FragmentStageUse, fragment_stage_uses};
 pub(crate) use interface::{ShaderInterface, WrittenBindingKind, data_type_of_binding};
 pub use reflect::*;
 pub use texture_reads::TextureReads;
