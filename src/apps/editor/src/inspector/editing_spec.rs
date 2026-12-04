@@ -4,7 +4,7 @@ use crate::command::{CoalesceKey, CommandQueue};
 use crate::document::{NodeId, UiNode, own_value_input};
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use egui::{RichText, Ui};
-use slots::{Domain, DragSpeed, EditingSpec, InputSlot, Scale, Step};
+use slots::{Domain, DragSpeed, EditingSpec, InputSlot, Scale, SoftRange, Step};
 use utils::FloatBits;
 
 /// How the value of a Value UiNode, or an Input's default, is edited, with
@@ -58,7 +58,9 @@ pub(super) fn editing_spec_editor(
             ui.end_row();
 
             ui.label("Step");
-            ui.horizontal(|ui| step_row(ui, &mut edited.step, shown, &mut released));
+            let first_step =
+                first_step_size(&edited.soft_range, value.integer_components().is_some());
+            ui.horizontal(|ui| step_row(ui, &mut edited.step, first_step, shown, &mut released));
             ui.end_row();
 
             ui.label("Decimals");
@@ -127,11 +129,20 @@ fn drag_speed_row(ui: &mut Ui, scale: &mut Scale, decided: DragSpeed, released: 
     }
 }
 
-/// Whether a drag snaps to a grid, and the grid's size and origin, shown as the value is.
-fn step_row(ui: &mut Ui, step: &mut Option<Step>, shown: Shown, released: &mut bool) {
+/// Whether a drag snaps to a grid, and the grid's size and origin, shown as the value is; a
+/// grid turned on starts at `first_size`.
+fn step_row(
+    ui: &mut Ui,
+    step: &mut Option<Step>,
+    first_size: f64,
+    shown: Shown,
+    released: &mut bool,
+) {
     let mut stepped = step.is_some();
     if ui.checkbox(&mut stepped, "").changed() {
-        *step = stepped.then(|| Step::new(1.0, 0.0)).and_then(Result::ok);
+        *step = stepped
+            .then(|| Step::new(first_size, 0.0))
+            .and_then(Result::ok);
         *released = true;
     }
     let Some(current) = step else {
@@ -151,6 +162,19 @@ fn step_row(ui: &mut Ui, step: &mut Option<Step>, shown: Shown, released: &mut b
         *current = changed;
     }
     *released |= gesture_ended(&size_response) || gesture_ended(&origin_response);
+}
+
+/// The size a grid turned on starts at: the power of ten closest to a hundredth of the soft
+/// range (1% of a percentage's), 0.1 for a range with an infinite end; never below 1 for an
+/// integer.
+fn first_step_size(soft_range: &SoftRange, integer: bool) -> f64 {
+    let size = match soft_range.both_ends() {
+        Some(range) if range.max.0 > range.min.0 => {
+            10_f64.powf(((range.max.0 - range.min.0) / 100.0).log10().round())
+        }
+        _ => 0.1,
+    };
+    if integer { size.max(1.0) } else { size }
 }
 
 /// Whether the value shows a fixed number of decimals, and how many.
