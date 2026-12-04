@@ -59,7 +59,7 @@ fn pile() -> Result<Box<dyn ErasedHirNode>> {
     let rules = vec![
         rule_instance(1, shipped!("Gravity"))?,
         rule_instance(2, shipped!("Bounce in Bounds"))?,
-        ParticleRuleInstance::new(ui_node_path(3), collision, Dimension::Two)?,
+        ParticleRuleInstance::new(ui_node_path(3), &collision, Dimension::Two)?,
     ];
     let particles = {
         let mut system = HirParticleSystem::new(
@@ -113,7 +113,7 @@ fn feed_inputs(
     values: &[(u64, &str, Value)],
 ) -> Result<()> {
     for rule in rules {
-        let inputs = rule.reflected.inputs();
+        let inputs = rule.reflected.as_ref().unwrap().inputs();
         for input in inputs.iter().filter(|input| !input.contract.compile_time) {
             let slot = &input.contract.id;
             let value = (values.iter())

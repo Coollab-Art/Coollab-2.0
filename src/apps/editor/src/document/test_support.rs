@@ -489,7 +489,7 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
     for edit in edits {
         edit.apply(document).unwrap();
     }
-    document.reflect_rules_now().unwrap();
+    document.reflect_wanted_rules_on_this_thread().unwrap();
     id
 }
 
@@ -509,7 +509,7 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
     {
         edit.apply(document).unwrap();
     }
-    document.reflect_rules_now().unwrap();
+    document.reflect_wanted_rules_on_this_thread().unwrap();
 }
 
 /// A UiNode running the document's copy of `name`, as a command would place.

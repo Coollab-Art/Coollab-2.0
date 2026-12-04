@@ -40,7 +40,7 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
     UserCancel, Visibility, WhenUnwanted,
 };
-use utils::{Error, ImageSize, OptionExt, Result, internal_error, user_error};
+use utils::{Error, ImageSize, OptionExt, Result, UiThreadScope, internal_error, user_error};
 use web_time::Instant;
 
 /// The UiNode of `node_ids` an error or a warning points at, by the
@@ -320,6 +320,24 @@ impl EditorState {
             (hints.into_iter()).map(|hint| (StatusKey::ParticleHint(hint), hint.error(), None));
         self.errors
             .replace_statuses(|key| matches!(key, StatusKey::ParticleHint(_)), statuses);
+    }
+
+    /// Why each UiNode with no pins has none, as a status on it, once the document changed:
+    /// a UiNode whose interface is pending or ready again loses its own.
+    pub(super) fn show_interface_failures(&mut self) {
+        let revision = self.document.revision();
+        if self.interface_failures_shown_at == Some(revision) {
+            return;
+        }
+        self.interface_failures_shown_at = Some(revision);
+        let failures: Vec<_> = (self.document.nodes())
+            .filter_map(|(id, node)| {
+                let error = node.payload.interface_state().failure()?.clone();
+                Some((StatusKey::Interface(id), error, Some(Location::node(id))))
+            })
+            .collect();
+        self.errors
+            .replace_statuses(|key| matches!(key, StatusKey::Interface(_)), failures);
     }
 
     fn fail_to_start_compile(&mut self, error: Error, location: Option<Location>) {
@@ -683,6 +701,8 @@ impl EditorState {
         changes: Vec<LibraryFileChange>,
         watch_failure: Option<Error>,
     ) {
+        // Run by a Main slice, on the UI thread - by a test, directly.
+        let _ui_thread = UiThreadScope::enter();
         self.errors
             .set_status_from(StatusKey::LibraryFolder, watch_failure.map_or(Ok(()), Err));
         if changes.is_empty() {
@@ -756,7 +776,7 @@ impl EditorState {
         let previewed_ui_node = self.node_graph.previewed_ui_node(&self.document);
         // A scene not derived keys nothing: the compile it starts reports
         // why.
-        let scene_key = (self.compiled_scene(previewed_ui_node))
+        let scene_key = (self.previewed_scene(previewed_ui_node))
             .and_then(|scene| self.document.compiled_scene_key(scene).ok());
         CompileKey {
             scene_key,
@@ -770,13 +790,13 @@ impl EditorState {
     /// reflected: compiled against its last reflection, it would be stale on arrival.
     pub(super) fn compile_waits_for_rules(&self) -> bool {
         let previewed_ui_node = self.node_graph.previewed_ui_node(&self.document);
-        (self.compiled_scene(previewed_ui_node))
+        (self.previewed_scene(previewed_ui_node))
             .is_some_and(|scene| self.document.waits_for_rules(scene))
     }
 
     /// The scene the preview compiles: that of `previewed_ui_node`, else the particle scene
     /// shown, whole.
-    fn compiled_scene(&self, previewed_ui_node: Option<NodeId>) -> Option<SceneId> {
+    pub(super) fn previewed_scene(&self, previewed_ui_node: Option<NodeId>) -> Option<SceneId> {
         // A particle scene with no UiNode inspected is shown whole: its own
         // edits recompile it.
         let shown_particle_scene = (self.node_graph.shown_scene(&self.document)).filter(|scene| {

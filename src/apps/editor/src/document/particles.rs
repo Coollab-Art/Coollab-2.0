@@ -6,12 +6,14 @@
 //! hints about what their rules leave to defaults.
 
 use super::{Document, Edit, EntryInProject, NodeId, SceneId, input_id};
-use compiler::particles::{ParticleFilter, ParticleRule, drive_toggle_id};
+use compiler::particles::{ParticleFilter, RuleDeclaration, drive_toggle_id};
 use coollab_formats::ui_graph::{
     self, ColumnOverride, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff, UiGraph,
     overridden_columns, resolve_particle_conflicts,
 };
-use coollab_formats::{ParticleRules, ParticleSceneSettings, RuleCall, RuleId, UiNodeKind};
+use coollab_formats::{
+    HeldRule, ParticleRules, ParticleSceneSettings, RuleCall, RuleId, UiNodeKind,
+};
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -175,19 +177,12 @@ impl Document {
 
     /// What clears the filter of each UiNode holding one it does not take
     /// (`UiNode::holds_a_filter_it_does_not_take`), and the notice listing
-    /// each: such a filter must not exist, the lowering refusing it. Not a
-    /// rule's while it is reflected again: its last reflection may say it
-    /// spawns when it no longer does (an undo), and its landing settles it.
+    /// each: such a filter must not exist, the lowering refusing it.
     pub fn edits_clearing_untaken_filters(&self) -> ParticleEdits {
         let mut edits = Vec::new();
         let mut cleared = Vec::new();
-        let is_pending = |rule: RuleId| {
-            (self.entries().rules.get(&rule)).is_some_and(|rule| rule.rule.is_pending())
-        };
         for (id, node) in self.nodes() {
-            if !node.payload.holds_a_filter_it_does_not_take()
-                || node.payload.kind().rule().is_some_and(is_pending)
-            {
+            if !node.payload.holds_a_filter_it_does_not_take() {
                 continue;
             }
             edits.push(Edit::SetFilter {
@@ -249,10 +244,14 @@ impl Document {
         Ok(ParticleEdits { edits, notice })
     }
 
-    /// What placing `rule` in the particle scene `scene` would turn off,
+    /// What placing the rule `rule` declares in the particle scene `scene` would turn off,
     /// and which columns of the Tables of its population and its Table
     /// spawners it would write over.
-    pub fn placing_rule(&self, scene: SceneId, rule: &Arc<ParticleRule>) -> Result<PlacingRule> {
+    pub fn placing_rule(
+        &self,
+        scene: SceneId,
+        rule: &Arc<RuleDeclaration>,
+    ) -> Result<PlacingRule> {
         let Some(mut parts) = self.translated_particle_scene(scene)? else {
             return Ok(PlacingRule::default());
         };
@@ -263,7 +262,11 @@ impl Document {
                 entry: IMAGINED_RULE,
             }),
         ));
-        parts.rules.insert(IMAGINED_RULE, Ok(rule.clone()));
+        let imagined = HeldRule {
+            declaration: rule.clone(),
+            reflection: None,
+        };
+        parts.rules.insert(IMAGINED_RULE, Ok(imagined));
         let turned_off = parts.resolve(self, &BTreeSet::from([imagined_node()]));
         for turn_off in &turned_off {
             ui_graph::turn_off_in(&mut parts.ui_graph, turn_off);

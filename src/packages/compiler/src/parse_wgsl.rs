@@ -8,6 +8,18 @@ use utils::{Result, internal_error, user_error};
 /// report quotes `source`'s lines, and what [`validator`] refuses because wgpu's own naga would
 /// panic on it gets a fix (`304-Naga Pointer Arguments.md`).
 pub(crate) fn parse_validated_wgsl(source: &str, what: &str) -> Result<(Module, ModuleInfo)> {
+    utils::debug_assert_off_ui_thread("validating WGSL");
+    parse_validated_wgsl_on_any_thread(source, what)
+}
+
+/// [`parse_validated_wgsl`], allowed on the UI thread: for a particle filter's condition alone.
+// TODO(Tasks) A filter's condition is validated where a particle scene is derived
+// (`ParticleScene::new` leaving out the filters that do not compile), on the UI thread: validate
+// it on the compile's task instead, its UiNode saying why from there, then drop this.
+pub(crate) fn parse_validated_wgsl_on_any_thread(
+    source: &str,
+    what: &str,
+) -> Result<(Module, ModuleInfo)> {
     let does_not_compile = |report: String| user_error!("{what} does not compile:\n{report}");
     let module =
         parse_str(source).map_err(|error| does_not_compile(error.emit_to_string(source)))?;

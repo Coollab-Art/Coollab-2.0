@@ -103,7 +103,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         (COLOR_OVER_LIFE, "color_over_life"),
     ] {
         let text = BrickText::read(&beside_the_test(&format!("{file}.clbbrick")))?;
-        rules.insert(id, Ok(Arc::new(text.reflect_rule(&shipped_modules())?)));
+        rules.insert(id, Ok(Arc::new(text.reflect_rule(&shipped_modules())?).into()));
     }
     let mut scenes = Scenes::new();
     let particles = ParticleScene::new(

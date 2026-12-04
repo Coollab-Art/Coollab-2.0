@@ -22,7 +22,7 @@ use crate::ui_graph::{
 };
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use compiler::particles::{Dimension, ParticleRule, ParticleShape};
+use compiler::particles::{Dimension, ParticleRule, ParticleShape, RuleDeclaration};
 use runtime::NodeId;
 use scene_format::{Loaded, SceneFormat, SceneId, Scenes};
 use serde::{Deserialize, Serialize};
@@ -33,10 +33,36 @@ use std::sync::Arc;
 use tasks::TaskContext;
 use utils::{Error, Result};
 
-/// The particle rules a project holds, reflected - or why one does not
-/// load - by the id of their entry: what the Rule UiNodes of its particle
-/// scenes place.
-pub type ParticleRules = BTreeMap<RuleId, Result<Arc<ParticleRule>>>;
+/// The particle rules a project holds - or why one does not load - by the id of their entry: what
+/// the Rule UiNodes of its particle scenes place.
+pub type ParticleRules = BTreeMap<RuleId, Result<HeldRule>>;
+
+/// A particle rule as its holder keeps it: what it declares, read at once - all its particle
+/// scenes' conflicts are found from - and its code reflected, which its holder may reflect later,
+/// off the UI thread.
+#[derive(Clone, Debug)]
+pub struct HeldRule {
+    pub declaration: Arc<RuleDeclaration>,
+    /// Its code reflected - its last reflection while a newer one is on its way - or why it does
+    /// not reflect; `None` before its first: a particle scene placing it then has no interface
+    /// yet ([`RulesNotReflected`]).
+    pub reflection: Option<Result<Arc<ParticleRule>>>,
+}
+
+impl From<Arc<ParticleRule>> for HeldRule {
+    fn from(rule: Arc<ParticleRule>) -> Self {
+        Self {
+            declaration: rule.declaration.clone(),
+            reflection: Some(Ok(rule)),
+        }
+    }
+}
+
+/// Attached to the error of a particle scene's interface while a rule it places, directly or
+/// through its packs, is not reflected yet: the UiNodes placing it wait for the reflection rather
+/// than fail.
+#[derive(Clone, Copy, Debug)]
+pub struct RulesNotReflected;
 
 /// The particle scenes a particle scene's UiNodes place, each a pack inlined into its system, by
 /// the id of their scene. A scene placed there that does not load is none of them, and its

@@ -2,7 +2,7 @@ use super::system_ui_nodes::{Member, ParticleSystemUiNodes};
 use super::{
     IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts, include_renderers_id,
 };
-use crate::TableUse;
+use crate::{RulesNotReflected, TableUse};
 use crate::built_in::default_particle_renderer;
 use crate::graph_scene::{inherited_roles, input_slots};
 use crate::ui_graph::place::is_wired;
@@ -59,7 +59,8 @@ pub(crate) fn driven_roles(system_nodes: &ParticleSystemUiNodes) -> Vec<ElementR
         let toggle = drive_toggle_id(role);
         system_nodes.rules().any(|instance| {
             !instance.undriven.contains(&role)
-                && (instance.reflected.inputs().iter()).any(|input| input.contract.id == toggle)
+                && (instance.declaration.drive_toggles().iter())
+                    .any(|input| input.contract.id == toggle)
         })
     };
     ElementRole::iter().filter(|role| drives(*role)).collect()
@@ -177,11 +178,18 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
 /// renderers' images out, added - an Image Generator's output - then its
 /// particle Table (and for a pool, its deaths Table and the event of its
 /// finishing). A user error on a scene whose system does not plan (rules in
-/// conflict, a pool with no spawner).
+/// conflict, a pool with no spawner); an error carrying [`RulesNotReflected`] while one of its
+/// rules is not reflected yet.
 pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> Result<Interface> {
     let parts = system_nodes.parts;
     let mut inputs = input_slots(parts.ui_graph)?;
     system_nodes.verify()?;
+    if system_nodes.rules().any(|instance| instance.reflected.is_none()) {
+        return Err(
+            internal_error!("the particle scene's rules are not reflected yet")
+                .attach(RulesNotReflected),
+        );
+    }
     let system = particle_system(parts, system_nodes)?;
     inputs.push(min_rate_slot()?);
     let mut outputs = system.readable_outputs();
@@ -256,7 +264,7 @@ fn rules_roles(system_nodes: &ParticleSystemUiNodes) -> Result<Vec<InheritedRole
         let (Some(instance), parts, index) = (member.rule(), member.parts, member.index) else {
             continue;
         };
-        let unwired_image = (instance.reflected.inputs().iter()).any(|input| {
+        let unwired_image = (instance.declaration.inputs().iter()).any(|input| {
             input.contract.slot_type().is_image()
                 && !is_wired(parts.ui_graph, index, &input.contract.id)
         });

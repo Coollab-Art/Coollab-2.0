@@ -250,18 +250,18 @@ impl Placing {
     }
 
     /// The pins of a UiNode placed from it in the authored scene `into` - a rule's in a particle
-    /// scene (`Document::interface_placing`); `None` when it is gone, does not load, or `into`
+    /// scene (`Document::interface_placing`); `None` when it is gone, is not ready, or `into`
     /// may not hold it.
     fn interface(&self, ctx: &CommandContext, into: SceneId) -> Option<Arc<Interface>> {
         match self {
             Placing::Scene(SceneToRun::Library(entry)) => {
                 let target = ctx.document.placement_target(into).ok()?;
-                (ctx.library.find(entry)?.to_place().ok()?)
-                    .interface_in(target)
-                    .ok()?
+                let to_place = ctx.library.find(entry)?.to_place().ok()?;
+                to_place.interface_in(target).ok()?.as_ready().cloned()
             }
             Placing::Scene(SceneToRun::Scene(scene)) => {
-                ctx.document.interface_placing(*scene, into).ok()?
+                let interface = ctx.document.interface_placing(*scene, into).ok()?;
+                interface.as_ready().cloned()
             }
             Placing::Pack(scene) => ctx.document.pack_pins(*scene).cloned(),
             Placing::Intrinsic(id) => intrinsic_interface(id),

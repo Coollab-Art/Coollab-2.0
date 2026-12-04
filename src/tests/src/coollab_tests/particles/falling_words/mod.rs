@@ -88,7 +88,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
     let gravity = BrickText::read(&beside_the_test("gravity.clbbrick"))?;
     let rules = ParticleRules::from([(
         GRAVITY,
-        Ok(Arc::new(gravity.reflect_rule(&shipped_modules())?)),
+        Ok(Arc::new(gravity.reflect_rule(&shipped_modules())?).into()),
     )]);
     let particles = ParticleScene::new(
         particles,

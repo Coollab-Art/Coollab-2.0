@@ -8,7 +8,7 @@ use crate::wgsl_composer::{PartNames, line_of};
 use naga::common::wgsl::TypeContext;
 use naga::{AddressSpace, Function, Handle, Module, Scalar, Statement, Type, TypeInner};
 use slots::{
-    ClockRole, DeclaredEncoding, Encoding, Returns, RoleMember, SimulationRole, SimulationValue,
+    ClockRole, DeclaredEncoding, Encoding, Returns, SimulationRole, SimulationValue,
     ValueRole,
 };
 use std::collections::HashSet;
@@ -203,15 +203,7 @@ impl<'a> OutputReader<'a> {
         result: Handle<Type>,
         line: usize,
     ) -> Result<StageOutput> {
-        let member = |declared: &RoleMember| -> Result<StageMember> {
-            Ok(StageMember {
-                field: Field::of_role(&declared.role)
-                    .internal_context("a role written of no field")?,
-                name: declared.id.to_string(),
-                compose: declared.compose,
-                encoding: declared.encoding,
-            })
-        };
+        let member = StageMember::declared;
         let returned = output.function.returned_members(output.role);
         let one = match &output.function.returns {
             Returns::Implied | Returns::One(_) => true,

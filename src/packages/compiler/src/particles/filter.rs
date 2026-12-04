@@ -2,7 +2,7 @@
 
 use super::system_plan::source_hash;
 use super::{AttributeKey, Dimension, attribute_wgsl_type, role_encoding};
-use crate::parse_wgsl::parse_validated_wgsl;
+use crate::parse_wgsl::parse_validated_wgsl_on_any_thread;
 use crate::wgsl_composer::family_aliases_wgsl;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIERS, RESERVED};
 use naga::valid::FunctionInfo;
@@ -132,7 +132,8 @@ impl<Source: Clone + PartialEq> ParticleFilter<Source> {
             family_aliases_wgsl(dimension)?
         );
         let (module, info) =
-            parse_validated_wgsl(&wgsl, "the filter's condition").fix(WRITE_A_CONDITION)?;
+            parse_validated_wgsl_on_any_thread(&wgsl, "the filter's condition")
+                .fix(WRITE_A_CONDITION)?;
         let (handle, function) = condition_function_of(&module)?;
         let info = &info[handle];
         Ok((readable.into_iter().enumerate())

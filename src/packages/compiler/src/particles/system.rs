@@ -16,9 +16,10 @@ use super::pool::{
 };
 use super::roles::{AtBirth, column_playing, role_at_birth};
 use super::shape::{is_shape_member, shape_member, shape_member_contract};
-use super::system_plan::{SourcesTested, copied_columns_of, filter_reads};
+use super::system_plan::{SourcesTested, copied_columns_of, declared_births, filter_reads};
 use super::{
-    AttributeKey, Composition, Conflict, Derived, Dimension, Mode, ParticleFilter, ParticleRule,
+    AttributeKey, Composition, Conflict, DeclaredInstance, DeclaredSystem, Derived, Dimension, Mode,
+    ParticleFilter, ParticleRule, RuleDeclaration,
     ParticleSystemPlan, PerGrid, Population, ReflectedRule, RuleInstance, SpawnSource, Storage,
     SystemSource, TableSpawner, Writer, find_conflicts, plan_particle_system,
 };
@@ -47,16 +48,18 @@ use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
-/// A rule placed in a system: by the UiNode placing it, its code reflected in the system's
-/// dimension, with the roles whose `drive_<role>` toggle is off and the particles its stages run
-/// on.
+/// A rule placed in a system: by the UiNode placing it, what it declares and its code reflected in
+/// the system's dimension, with the roles whose `drive_<role>` toggle is off and the particles its
+/// stages run on.
 #[derive(Clone, Debug)]
 pub struct ParticleRuleInstance {
     pub id: UiNodePath,
     /// Shared with its holder's, which the editor keeps.
-    pub rule: Arc<ParticleRule>,
-    /// `rule`'s, in the dimension of the system placing it ([`Self::new`]).
-    pub reflected: Arc<ReflectedRule>,
+    pub declaration: Arc<RuleDeclaration>,
+    /// Its code, in the dimension of the system placing it ([`Self::new`]); `None` while it is not
+    /// reflected yet: the system's conflicts are found from its declaration alone
+    /// ([`HirParticleSystem::conflicts`]), but it neither plans nor builds.
+    pub reflected: Option<Arc<ReflectedRule>>,
     pub undriven: HashSet<ElementRole>,
     pub filter: ParticleFilter,
 }
@@ -65,14 +68,21 @@ impl ParticleRuleInstance {
     /// `rule`, placed by `id` in a system of `dimension`, driving every role and filtering
     /// nothing: the one place a rule meets its system's dimension. An error where it does not
     /// compile there.
-    pub fn new(id: UiNodePath, rule: Arc<ParticleRule>, dimension: Dimension) -> Result<Self> {
-        Ok(Self {
+    pub fn new(id: UiNodePath, rule: &ParticleRule, dimension: Dimension) -> Result<Self> {
+        let mut instance = Self::declared(id, rule.declaration.clone());
+        instance.reflected = Some(rule.reflected_in(dimension)?.clone());
+        Ok(instance)
+    }
+
+    /// The rule `declaration` declares, placed by `id` before its code is reflected.
+    pub fn declared(id: UiNodePath, declaration: Arc<RuleDeclaration>) -> Self {
+        Self {
             id,
-            reflected: rule.reflected_in(dimension)?.clone(),
-            rule,
+            declaration,
+            reflected: None,
             undriven: HashSet::new(),
             filter: ParticleFilter::default(),
-        })
+        }
     }
 }
 
@@ -227,18 +237,15 @@ pub(super) struct PoolTableSpawner {
 
 impl HirParticleSystem {
     /// What keeps a system of `sources` from planning (`find_conflicts`), for its author to
-    /// resolve before [`Self::new`], which refuses a system with any as our bug.
+    /// resolve before [`Self::new`], which refuses a system with any as our bug. Read from what its
+    /// rules declare: their code need not be reflected yet.
     pub fn conflicts(dimension: Dimension, sources: &ParticleSources) -> Result<Vec<Conflict>> {
-        let (populations, table_spawners) =
-            read_sources(dimension, &sources.populations, &sources.table_spawners)?;
-        Ok(find_conflicts(&system_source(
-            dimension,
-            sources.shape,
+        let (populations, table_spawners) = declared_sources(dimension, sources)?;
+        Ok(find_conflicts(&declared_system(
             &sources.rules,
-            populations,
+            &populations,
             &table_spawners,
-            &sources.renderer_filters,
-        )?))
+        )))
     }
 
     /// The plan of a system of `sources` (`plan_particle_system`), without building its kernels:
@@ -274,12 +281,18 @@ impl HirParticleSystem {
     /// The columns of the Tables of the population and the Table spawners of `sources` a rule's
     /// Set writes over at birth, each with the UiNode its Table is wired into and that rule: a
     /// column is its attribute's starting value, which its author is told is overridden, never
-    /// silently. Errors as [`Self::plan_of`] does.
+    /// silently. Read from what its rules declare, as [`Self::conflicts`] is; errs on a Table
+    /// column whose type is not its role's.
     pub fn overridden_columns(
         dimension: Dimension,
         sources: &ParticleSources,
     ) -> Result<Vec<ColumnOverride>> {
-        let plan = Self::plan_of(dimension, sources)?;
+        let (populations, table_spawners) = declared_sources(dimension, sources)?;
+        let births = declared_births(&declared_system(
+            &sources.rules,
+            &populations,
+            &table_spawners,
+        ));
         let mut tables = Vec::new();
         for population in &sources.populations {
             let seeded = given_by_columns(table_roles(&population.table, dimension)?);
@@ -291,12 +304,11 @@ impl HirParticleSystem {
         }
         let mut overrides = Vec::new();
         for (spawn_source, given) in tables {
-            let birth = (plan.births.iter())
-                .find(|birth| birth.source == spawn_source)
-                .internal_context("a Table's births missing from its plan")?;
+            let (_, compositions) = (births.iter())
+                .find(|(source, _)| *source == spawn_source)
+                .internal_context("a Table's births missing from its system")?;
             for (key, column) in given {
-                let set =
-                    (birth.compositions.get(&key)).and_then(|composition| composition.set.as_ref());
+                let set = (compositions.get(&key)).and_then(|composition| composition.set.as_ref());
                 match set {
                     Some(Writer::Rule(rule, _)) => overrides.push(ColumnOverride {
                         ui_node: spawn_source.id().clone(),
@@ -349,8 +361,9 @@ impl HirParticleSystem {
         let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
             rule_slots(&source.rules)?.into_iter().unzip();
         let rule_inputs = rule_slots.iter().map(argument_pin).collect();
-        let min_rate =
-            highest_min_rate(rules.iter().filter_map(|rule| rule.rule.min_rate.as_ref()));
+        let min_rate = highest_min_rate(
+            (rules.iter()).filter_map(|rule| rule.declaration.min_rate.as_ref()),
+        );
         // What the rate reads - the call's for a fixed population, its steps' for a pool - and the
         // frame delta its kernels read for `dt`.
         let mut inherited_roles: Vec<InheritedRole> = match (min_rate_from, &min_rate) {
@@ -836,6 +849,37 @@ fn read_sources(
     Ok((populations, pool_table_spawners(table_spawners, dimension)?))
 }
 
+/// The populations and the Table spawners of `sources` as its system reads them
+/// ([`read_sources`]).
+fn declared_sources(
+    dimension: Dimension,
+    sources: &ParticleSources,
+) -> Result<(Vec<Population>, Vec<TableSpawner>)> {
+    let (populations, table_spawners) =
+        read_sources(dimension, &sources.populations, &sources.table_spawners)?;
+    let table_spawners = (table_spawners.iter())
+        .map(PoolTableSpawner::source)
+        .collect();
+    Ok((populations, table_spawners))
+}
+
+/// The system of `rules`, `populations` and `table_spawners`, as its rules declare themselves.
+fn declared_system<'a>(
+    rules: &'a [ParticleRuleInstance],
+    populations: &'a [Population],
+    table_spawners: &'a [TableSpawner],
+) -> DeclaredSystem<'a> {
+    let rules = (rules.iter())
+        .map(|rule| DeclaredInstance {
+            id: &rule.id,
+            declaration: &rule.declaration,
+            undriven: &rule.undriven,
+            filter: &rule.filter,
+        })
+        .collect();
+    DeclaredSystem::new(rules, populations, table_spawners)
+}
+
 fn population_source(id: UiNodePath, seeded: &[(AttributeKey, SlotId)]) -> Population {
     Population {
         id,
@@ -1054,18 +1098,22 @@ fn system_source<'a>(
         shape,
         rules: (rules.iter())
             .map(|rule| {
-                if rule.reflected.dimension != dimension {
+                // Whoever builds it waits for its rules' reflections.
+                let reflected = (rule.reflected.as_ref())
+                    .internal_context("a system planned before its rule is reflected")
+                    .map_err(|error| error.attach(rule.id.clone()))?;
+                if reflected.dimension != dimension {
                     return Err(internal_error!(
                         "a rule reflected in {} placed in a {} system",
-                        rule.reflected.dimension.label(),
+                        reflected.dimension.label(),
                         dimension.label()
                     )
                     .attach(rule.id.clone()));
                 }
                 Ok(RuleInstance {
                     id: rule.id.clone(),
-                    rule: &rule.rule,
-                    reflected: &rule.reflected,
+                    declaration: &rule.declaration,
+                    reflected,
                     undriven: rule.undriven.clone(),
                     filter: rule.filter.clone(),
                 })
@@ -1914,7 +1962,7 @@ fn evolve(position: Vector) -> vec4<f32> { return sample_image(uv_in_image(posit
         const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
         let rule = ParticleRuleInstance::new(
             ui_node_path(0, 1),
-            Arc::new(test_rule(COLOR_FROM_IMAGE, &[IMAGE_INPUT])),
+            &test_rule(COLOR_FROM_IMAGE, &[IMAGE_INPUT]),
             Dimension::Two,
         )
         .unwrap();
@@ -2207,7 +2255,7 @@ fn spawn() -> Vector { return Vector(); }
             Dimension::Two,
             ParticleSources {
                 rules: vec![
-                    ParticleRuleInstance::new(ui_node_path(0, 1), Arc::new(rule), Dimension::Two)
+                    ParticleRuleInstance::new(ui_node_path(0, 1), &rule, Dimension::Two)
                         .unwrap(),
                 ],
                 ..ParticleSources::default()
@@ -2674,7 +2722,7 @@ fn force(position: Vector, neighbors: Neighborhood) -> Vector {
         let mut source = test_rule_source(COHESION, &[RADIUS_INPUT]);
         source.read_neighbors_within_radius();
         let rule = ParticleRule::new(source).unwrap();
-        ParticleRuleInstance::new(ui_node_path(0, counter), Arc::new(rule), Dimension::Two).unwrap()
+        ParticleRuleInstance::new(ui_node_path(0, counter), &rule, Dimension::Two).unwrap()
     }
 
     /// The key words of each sort `executable` runs.
@@ -2770,7 +2818,7 @@ fn constraint(position: Vector, neighbors: Push) -> Vector {
         source.constraint_options_mut().hard = true;
         source.constraint_options_mut().iterations = NonZeroU32::new(3);
         let rule = ParticleRule::new(source).unwrap();
-        ParticleRuleInstance::new(ui_node_path(0, counter), Arc::new(rule), Dimension::Two).unwrap()
+        ParticleRuleInstance::new(ui_node_path(0, counter), &rule, Dimension::Two).unwrap()
     }
 
     /// A step builds a grid for its neighbour forces, before the update, and one for its
@@ -2872,6 +2920,6 @@ fn constraint(position: Vector, neighbors: Push) -> Vector {
             source.set_min_rate(SimulationRole::Force, min_rate);
         }
         let rule = ParticleRule::new(source).unwrap();
-        ParticleRuleInstance::new(ui_node_path(0, counter), Arc::new(rule), Dimension::Two).unwrap()
+        ParticleRuleInstance::new(ui_node_path(0, counter), &rule, Dimension::Two).unwrap()
     }
 }

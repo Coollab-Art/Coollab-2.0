@@ -31,6 +31,7 @@ mod similarity;
 mod sorted_vec;
 mod string;
 mod sync;
+mod ui_thread;
 
 pub use base36::*;
 pub use clamped::*;
@@ -57,6 +58,7 @@ pub use similarity::*;
 pub use sorted_vec::*;
 pub use string::*;
 pub use sync::*;
+pub use ui_thread::*;
 
 /// [`fs::hash_file`] in a browser, which has no file to read by its path.
 #[cfg(target_arch = "wasm32")]

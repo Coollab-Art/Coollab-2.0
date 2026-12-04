@@ -414,13 +414,13 @@ void main() { gl_FragColor = vec4(1.0); }
                 shape: ParticleShape::Disk,
                 rules: vec![RuleInstance {
                     id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                    rule,
+                    declaration: &rule.declaration,
                     reflected,
                     undriven: HashSet::new(),
                     filter: Default::default(),
                 }],
                 // A pool of its own when it spawns, a population otherwise.
-                populations: (!rule.is_spawner())
+                populations: (!rule.declaration.is_spawner())
                     .then(|| Population {
                         id: UiNodePath::of_ui_node(NodeId::new(0, 0)),
                         seeded: vec![AttributeKey::Role(ElementRole::Position)],
@@ -431,7 +431,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 external_reads: Vec::new(),
             };
             // A population refuses a kill.
-            if !rule.plays(SimulationRole::Kill) {
+            if !rule.declaration.plays(SimulationRole::Kill) {
                 plan_particle_system(&source).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
             for input in reflected.inputs() {
@@ -455,7 +455,7 @@ void main() { gl_FragColor = vec4(1.0); }
             .map(|entry| {
                 let rule = rule_of(entry);
                 let mut system_rules = vec![rule.clone()];
-                if rule.plays(SimulationRole::Kill) {
+                if rule.declaration.plays(SimulationRole::Kill) {
                     system_rules.push(spawn_at_rate.clone());
                 }
                 (entry.id().to_string(), system_rules)
@@ -491,11 +491,11 @@ void main() { gl_FragColor = vec4(1.0); }
     /// Table out: a pool when one of them spawns, a population of two particles otherwise.
     fn system_alone(rules: Vec<Arc<ParticleRule>>) -> utils::Result<HirGraph> {
         let mut graph = HirGraph::new();
-        let spawns = (rules.iter()).any(|rule| rule.is_spawner());
+        let spawns = (rules.iter()).any(|rule| rule.declaration.is_spawner());
         let instances: Vec<ParticleRuleInstance> = (rules.into_iter().zip(1..))
             .map(|(rule, counter)| {
                 let id = UiNodePath::of_ui_node(NodeId::new(0, counter));
-                ParticleRuleInstance::new(id, rule, Dimension::Two)
+                ParticleRuleInstance::new(id, &rule, Dimension::Two)
             })
             .collect::<utils::Result<_>>()?;
         let table = Table::new(
@@ -525,7 +525,7 @@ void main() { gl_FragColor = vec4(1.0); }
             system.population()?.connect(graph.add_node(parse))?;
         }
         for instance in &instances {
-            let inputs = instance.reflected.inputs();
+            let inputs = instance.reflected.as_ref().unwrap().inputs();
             for input in inputs.iter().filter(|input| !input.contract.compile_time) {
                 let value = match RuleInputKind::of(input) {
                     RuleInputKind::Value => {

@@ -4,6 +4,9 @@
 
 use super::EditorState;
 use crate::document::{ReflectionLanded, RuleToReflect};
+use compiler::particles::ParticleRule;
+use coollab_formats::RuleId;
+use std::sync::Arc;
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel,
@@ -11,22 +14,27 @@ use tasks::{
 };
 use utils::Result;
 
-/// Reflects a rule of the project - naga validating its code once per dimension - and lands the
-/// reflection in the document (`Document::apply_rule_reflection`). A newer edit of the rule
-/// supersedes it.
+/// Reflects a rule of the project (`RuleToReflect::reflect`: naga validating its code once per
+/// dimension), then lands the reflection in the document (`Document::land_rule_reflection`). A
+/// newer edit of the rule supersedes it.
 #[derive(Debug)]
-struct ReflectRule(RuleToReflect);
+struct ReflectRule {
+    to_reflect: RuleToReflect,
+    family: Family,
+}
 
 impl Task for ReflectRule {
     type Output = ();
 
     fn name(&self) -> String {
-        format!("Read the rule '{}'", self.0.name())
+        format!("Read the rule '{}'", self.to_reflect.name())
     }
 
-    /// Its UiNodes show their last pins, and its particle scenes wait to compile, until it lands.
+    /// Awaited when the preview's compile waits for it, Visible when the scene shown places its
+    /// rule, Background otherwise: picked when it starts (`EditorState::reflect_wanted_rules`),
+    /// and kept, as no handle re-declares its family - it lasts a fraction of a second.
     fn family(&self) -> Family {
-        Family::Awaited
+        self.family
     }
 
     /// The body runs the reflection, one sync chunk.
@@ -56,21 +64,19 @@ impl Task for ReflectRule {
     }
 
     fn user_cancel(&self) -> UserCancel {
-        UserCancel::Refused {
-            why: "It reads a particle rule: cancelled, its nodes would wait for it until its next edit".to_owned(),
-        }
+        UserCancel::Allowed
     }
 
     fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
-        let key = format!("reflect_rule/{}", self.0.id.entry());
+        let key = format!("reflect_rule/{}", self.to_reflect.id.entry());
         Some((TaskKey(key), KeyPolicy::Supersede))
     }
 
     async fn run(self, task: TaskContext) -> Result<()> {
-        let to_reflect = self.0;
+        let to_reflect = self.to_reflect;
         let reflection = to_reflect.reflect();
         task.main(move |editor: &mut EditorState| {
-            editor.apply_rule_reflection(&to_reflect, reflection);
+            editor.land_rule_reflection(&to_reflect, reflection);
         })
         .await
     }
@@ -80,7 +86,8 @@ impl EditorState {
     /// Starts a task reflecting each rule of the document whose reflection is wanted.
     pub(super) fn reflect_wanted_rules(&mut self) {
         for to_reflect in self.document.take_rules_to_reflect() {
-            match self.tasks.spawn(ReflectRule(to_reflect)) {
+            let family = self.reflection_family(to_reflect.id);
+            match self.tasks.spawn(ReflectRule { to_reflect, family }) {
                 Ok(handle) => handle.detach(),
                 Err(error) => self
                     .errors
@@ -89,41 +96,33 @@ impl EditorState {
         }
     }
 
-    /// Lands `reflection` of `reflected` in the document, unless the rule changed since; then
-    /// settles what it leaves the particle scenes placing it, as an update of its copy does.
-    fn apply_rule_reflection(
+    /// The family of the task reflecting the rule `rule` ([`ReflectRule::family`]).
+    fn reflection_family(&self, rule: RuleId) -> Family {
+        let places_it = |scene| self.document.places_rule(scene, |placed| placed == rule);
+        let previewed_ui_node = self.node_graph.previewed_ui_node(&self.document);
+        if self.previewed_scene(previewed_ui_node).is_some_and(places_it) {
+            Family::Awaited
+        } else if (self.node_graph.shown_scene(&self.document)).is_some_and(places_it) {
+            Family::Visible
+        } else {
+            Family::Background
+        }
+    }
+
+    /// Lands `reflection` of `reflected` in the document, unless the rule changed since.
+    fn land_rule_reflection(
         &mut self,
         reflected: &RuleToReflect,
-        reflection: Result<std::sync::Arc<compiler::particles::ParticleRule>>,
+        reflection: Result<Arc<ParticleRule>>,
     ) {
-        let landed = (self.document).apply_rule_reflection(
-            reflected.id,
-            reflected.reflected_from,
-            reflection,
-        );
-        let changes = match landed {
-            Ok(ReflectionLanded::Applied(changes)) => changes,
-            Ok(ReflectionLanded::Stale) => return,
+        let landed =
+            (self.document).land_rule_reflection(reflected.id, reflected.source_hash, reflection);
+        match landed {
+            Ok(ReflectionLanded::Current | ReflectionLanded::Stale) => {}
             Err(error) => {
                 let context = format!("could not show the rule '{}' as read", reflected.name());
-                return self.errors.report(error.context(context), None);
+                self.errors.report(error.context(context), None);
             }
-        };
-        let settled = (self.document)
-            .settle_particle_changes(&changes, |document, edits| document.apply_unrecorded(edits));
-        match settled {
-            Ok(notices) => {
-                for notice in notices {
-                    self.toasts.notice(notice);
-                }
-            }
-            Err(error) => self.errors.report(
-                error.context(format!(
-                    "could not adapt the particle scenes to the rule '{}'",
-                    reflected.name()
-                )),
-                None,
-            ),
         }
     }
 }

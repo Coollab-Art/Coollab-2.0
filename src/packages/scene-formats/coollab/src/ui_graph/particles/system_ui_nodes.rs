@@ -197,8 +197,13 @@ impl<'a> ParticleSystemUiNodes<'a> {
             }
             let member_role = role.clone().without_scene();
             let kind = match role {
+                // A rule whose code fails stays a member: its conflicts are its declaration's,
+                // whatever its code.
                 ParticleRole::Rule { entry, .. } => match rule_instance(parts, node, entry, id) {
-                    Ok(instance) => MemberKind::Rule(instance),
+                    Ok((instance, reflection_error)) => {
+                        self.errors.extend(reflection_error);
+                        MemberKind::Rule(instance)
+                    }
                     Err(error) => {
                         self.errors.push(error);
                         continue;
@@ -484,7 +489,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
     pub fn rules_min_rate(&self) -> Option<FrequencyValue> {
         highest_min_rate(
             self.rules()
-                .filter_map(|instance| instance.rule.min_rate.as_ref()),
+                .filter_map(|instance| instance.declaration.min_rate.as_ref()),
         )
     }
 
@@ -627,24 +632,27 @@ fn at_ui_node_in<'n>(
 }
 
 /// The instance of the rule `entry` that `node` places, its system knowing it by `id`, with its
-/// toggles: a user error naming the UiNode when the rule does not load, or does not compile in
-/// the scene's dimension. Its filter is read apart, once its scene's packs are known
-/// (`read_authored_filters`), and verified once the columns its condition may read are
-/// (`leave_out_uncompilable_filters`).
+/// toggles - unreflected while its code is - and the user error naming the UiNode when its code
+/// does not compile in the scene's dimension. A user error naming the UiNode when the rule does
+/// not load. Its filter is read apart, once its scene's packs are known (`read_authored_filters`),
+/// and verified once the columns its condition may read are (`leave_out_uncompilable_filters`).
 fn rule_instance(
     parts: ParticleSceneParts,
     node: &UiNode,
     entry: RuleId,
     id: UiNodePath,
-) -> Result<ParticleRuleInstance> {
-    let rule = match parts.rules.get(&entry) {
-        Some(rule) => rule.clone(),
+) -> Result<(ParticleRuleInstance, Option<Error>)> {
+    let held = match parts.rules.get(&entry) {
+        Some(held) => held.as_ref().map_err(Error::clone),
         None => Err(user_error!("its rule is gone").fix("delete the node")),
     }
     .map_err(at_node(node))?;
     let dimension = parts.settings.dimension;
-    let mut instance = (ParticleRuleInstance::new(id, rule, dimension))
-        .map_err(|error| {
+    let mut instance = ParticleRuleInstance::declared(id, held.declaration.clone());
+    instance.undriven = undriven_roles(held.declaration.drive_toggles(), node);
+    let reflected = (held.reflection.as_ref()).map(|reflection| {
+        let rule = reflection.as_ref().map_err(Error::clone)?;
+        rule.reflected_in(dimension).map_err(|error| {
             error
                 .context(format!(
                     "its rule does not compile in a {} particle scene",
@@ -652,9 +660,16 @@ fn rule_instance(
                 ))
                 .fix("delete the node, or edit its rule to compile in it")
         })
-        .map_err(at_node(node))?;
-    instance.undriven = undriven_roles(instance.reflected.inputs(), node);
-    Ok(instance)
+    });
+    let reflection_error = match reflected {
+        Some(Ok(reflected)) => {
+            instance.reflected = Some(reflected.clone());
+            None
+        }
+        Some(Err(error)) => Some(at_node(node)(error)),
+        None => None,
+    };
+    Ok((instance, reflection_error))
 }
 
 /// The roles whose `drive_<role>` toggle, among `inputs`, `node` has off: a rule's or a pack's.

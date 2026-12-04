@@ -213,7 +213,7 @@ fn never_die_and_init_lifetime_turn_each_other_off() {
         });
         editor.settle();
         let rule = (editor.scene_library().find(&named(placing)))
-            .and_then(|entry| entry.rule().cloned())
+            .and_then(|entry| Some(entry.rule()?.declaration.clone()))
             .unwrap();
         let turns_off = (editor.document().placing_rule(particles, &rule).unwrap()).turns_off;
         assert!(!turns_off.is_empty(), "placing {placing} beside {placed}");

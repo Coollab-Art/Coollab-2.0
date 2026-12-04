@@ -154,7 +154,7 @@ fn particle_hints(dimension: Dimension, sources: ParticleSources) -> Vec<Particl
         let endless = match &birth.source {
             SpawnSource::SpawnerRule(spawner) => (instances.iter())
                 .find(|instance| instance.id == *spawner)
-                .is_some_and(|instance| !instance.rule.plays(SimulationRole::Ended)),
+                .is_some_and(|instance| !instance.declaration.plays(SimulationRole::Ended)),
             SpawnSource::TableSpawner(_) => true,
             SpawnSource::Population(_) => false,
         };
@@ -181,7 +181,7 @@ fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
     };
     let constant = (instances.iter())
         .find(|instance| instance.id == *id)
-        .and_then(|instance| instance.reflected.stage(*kind))
+        .and_then(|instance| instance.reflected.as_ref()?.stage(*kind))
         .and_then(|stage| {
             (stage.constant_writes.iter())
                 .find(|(field, _)| *field == Field::Role(ElementRole::Lifetime))
@@ -344,7 +344,7 @@ fn init() -> f32 { return 3.4028235e38; }
             (PUSH, PUSH_RULE),
         ]
         .into_iter()
-        .map(|(id, text)| (id, Ok(particle_rule(text))))
+        .map(|(id, text)| (id, Ok(particle_rule(text).into())))
         .collect()
     }
 

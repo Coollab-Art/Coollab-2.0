@@ -47,7 +47,7 @@ fn force() -> Vector { return Vector(); }
 "#;
 
 fn rules() -> ParticleRules {
-    ParticleRules::from([(SPRAY, Ok(particle_rule(SPRAY_RULE)))])
+    ParticleRules::from([(SPRAY, Ok(particle_rule(SPRAY_RULE).into()))])
 }
 
 fn scenes() -> Scenes {
@@ -486,7 +486,7 @@ fn force() -> Vector { return Vector(); }
 /// `rules()` and the rule of `text`, by `id`.
 fn rules_with(id: RuleId, text: &str) -> ParticleRules {
     let mut rules = rules();
-    rules.insert(id, Ok(particle_rule(text)));
+    rules.insert(id, Ok(particle_rule(text).into()));
     rules
 }
 

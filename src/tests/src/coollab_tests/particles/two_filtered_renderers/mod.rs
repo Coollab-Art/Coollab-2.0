@@ -108,7 +108,7 @@ fn root() -> Result<UiGraph> {
 fn scenes(particles: UiGraph) -> Result<Scenes> {
     let spray = BrickText::read(&beside_the_test("spray.clbbrick"))?;
     let rules =
-        ParticleRules::from([(SPRAY, Ok(Arc::new(spray.reflect_rule(&shipped_modules())?)))]);
+        ParticleRules::from([(SPRAY, Ok(Arc::new(spray.reflect_rule(&shipped_modules())?).into()))]);
     let mut scenes = Scenes::new();
     let sprites = SceneCopySource::BuiltIn(BuiltInSource {
         id: "particles.sprites".to_owned(),

@@ -9,7 +9,7 @@ mod tests;
 use super::ParticleShape;
 use super::is_filtered;
 use super::{
-    CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, ParticleRule,
+    CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, RuleDeclaration,
     ReflectedRule, SimulationRole, SizePart, Stage, StageMember, role_encoding,
 };
 use order::{RuleAccess, order_by_reads_and_writes};
@@ -39,8 +39,8 @@ pub struct SystemSource<'a> {
 /// A rule placed in a system, by the UiNode placing it.
 pub struct RuleInstance<'a> {
     pub id: UiNodePath,
-    pub rule: &'a ParticleRule,
-    /// `rule` reflected in the system's dimension.
+    pub declaration: &'a RuleDeclaration,
+    /// Its code reflected in the system's dimension.
     pub reflected: &'a ReflectedRule,
     /// The roles whose `drive_<role>` toggle is off: their writes are dropped before anything
     /// else.
@@ -49,6 +49,65 @@ pub struct RuleInstance<'a> {
     /// joins, at no cost; on any other stage, the filter is tested on each particle. Its
     /// spawning stages run unfiltered (`is_filtered`).
     pub filter: ParticleFilter,
+}
+
+impl RuleInstance<'_> {
+    /// It as its declaration says.
+    pub fn declared(&self) -> DeclaredInstance<'_> {
+        DeclaredInstance {
+            id: &self.id,
+            declaration: self.declaration,
+            undriven: &self.undriven,
+            filter: &self.filter,
+        }
+    }
+}
+
+/// A rule placed in a system as its declaration says, its code not read: what decides who writes
+/// what, so the system's compositions and its conflicts ([`find_conflicts`]).
+#[derive(Clone, Copy)]
+pub struct DeclaredInstance<'a> {
+    pub id: &'a UiNodePath,
+    pub declaration: &'a RuleDeclaration,
+    /// [`RuleInstance::undriven`].
+    pub undriven: &'a HashSet<ElementRole>,
+    /// [`RuleInstance::filter`].
+    pub filter: &'a ParticleFilter,
+}
+
+/// What a system's conflicts are found from: its rules as they declare themselves, by id, its
+/// populations and its Table spawners.
+pub struct DeclaredSystem<'a> {
+    pub rules: Vec<DeclaredInstance<'a>>,
+    pub populations: &'a [Population],
+    pub table_spawners: &'a [TableSpawner],
+}
+
+impl<'a> DeclaredSystem<'a> {
+    /// `rules`, sorted by id, with `populations` and `table_spawners`.
+    pub fn new(
+        mut rules: Vec<DeclaredInstance<'a>>,
+        populations: &'a [Population],
+        table_spawners: &'a [TableSpawner],
+    ) -> Self {
+        rules.sort_by(|a, b| a.id.cmp(b.id));
+        Self {
+            rules,
+            populations,
+            table_spawners,
+        }
+    }
+}
+
+impl SystemSource<'_> {
+    /// It as its rules declare themselves.
+    pub fn declared(&self) -> DeclaredSystem<'_> {
+        DeclaredSystem::new(
+            self.rules.iter().map(RuleInstance::declared).collect(),
+            &self.populations,
+            &self.table_spawners,
+        )
+    }
 }
 
 pub struct Population {
@@ -516,9 +575,10 @@ impl<Id> Conflict<Id> {
     }
 }
 
-/// The conflicts left in `source`; none for a system to compile. Only Init separates writers by
-/// their filters' sources (`285-Particle Filters and Several Renderers.md`).
-pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
+/// The conflicts left in `source`; none for a system to compile. Read from what its rules declare,
+/// never their code: a rule's conflicts are known before it is reflected. Only Init separates
+/// writers by their filters' sources (`285-Particle Filters and Several Renderers.md`).
+pub fn find_conflicts(source: &DeclaredSystem) -> Vec<Conflict> {
     let mut conflicts = Vec::new();
     if source.populations.len() > 1 {
         conflicts.push(Conflict::TwoPopulations(
@@ -530,15 +590,15 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
         ));
     }
     if let Some(population) = source.populations.first() {
-        for rule in sorted(&source.rules) {
-            if rule.rule.is_spawner() || defines(rule, SimulationRole::Kill) {
+        for rule in &source.rules {
+            if rule.declaration.is_spawner() || rule.declaration.plays(SimulationRole::Kill) {
                 conflicts.push(Conflict::WithPopulation {
                     population: population.id.clone(),
                     ui_node: rule.id.clone(),
                 });
             }
         }
-        for spawner in &source.table_spawners {
+        for spawner in source.table_spawners {
             conflicts.push(Conflict::WithPopulation {
                 population: population.id.clone(),
                 ui_node: spawner.id.clone(),
@@ -584,14 +644,15 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
     };
     if mode == Mode::Pool
         && source.table_spawners.is_empty()
-        && !(source.rules.iter()).any(|rule| rule.rule.is_spawner())
+        && !(source.rules.iter()).any(|rule| rule.declaration.is_spawner())
     {
         return Err(
             user_error!("the particle system has neither a population nor a spawner")
                 .fix("add a spawner, or a Table of particles"),
         );
     }
-    let conflicts = find_conflicts(source);
+    let declared = source.declared();
+    let conflicts = find_conflicts(&declared);
     if !conflicts.is_empty() {
         return Err(internal_error!(
             "the particle system still has conflicts: {conflicts:?}"
@@ -626,7 +687,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         constraint: grid(GridKind::Constraint, neighbor_reads.constraint)?,
     };
     let iterations = (rules_defining(source, SimulationRole::Constraint).into_iter())
-        .filter_map(|rule| rule.rule.constraint.iterations)
+        .filter_map(|rule| rule.declaration.constraint.iterations)
         .max()
         .unwrap_or(NonZeroU32::MIN);
     let advance_age =
@@ -639,12 +700,12 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
             .collect()
     };
 
-    let births = births(source)
+    let births = births(&declared)
         .into_iter()
         .map(|birth| {
             let inits: Vec<&RuleInstance> = sorted(&source.rules)
                 .into_iter()
-                .filter(|rule| reaches(rule, &birth.source))
+                .filter(|rule| reaches(rule.declared(), &birth.source))
                 .collect();
             Ok(Birth {
                 source: birth.source,
@@ -661,7 +722,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         let constraining = rules_defining(source, SimulationRole::Constraint);
         let (hard, soft): (Vec<_>, Vec<_>) = constraining
             .into_iter()
-            .partition(|rule| rule.rule.constraint.hard);
+            .partition(|rule| rule.declaration.constraint.hard);
         let (on_neighbors, boundaries): (Vec<_>, Vec<_>) = hard.into_iter().partition(|rule| {
             (rule.reflected.neighbors.as_ref())
                 .is_some_and(|neighbors| neighbors.sum_taker == SimulationRole::Constraint)
@@ -680,7 +741,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
     let plan = ParticleSystemPlan {
         mode,
         births,
-        force_compositions: finish(update_compositions(source, SimulationRole::Force)),
+        force_compositions: finish(update_compositions(&declared, SimulationRole::Force)),
         forces,
         integrate,
         advance_age,
@@ -691,7 +752,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
             &evolving,
             SimulationRole::Evolve,
         )?)?,
-        evolve_compositions: finish(update_compositions(source, SimulationRole::Evolve)),
+        evolve_compositions: finish(update_compositions(&declared, SimulationRole::Evolve)),
         kills: ids_defining(source, SimulationRole::Kill),
         grids,
         iterations,
@@ -936,8 +997,23 @@ struct PendingBirth {
     compositions: BTreeMap<AttributeKey, PendingComposition>,
 }
 
+/// How each spawn source's births compose each attribute, as the rules declare it: the plan's
+/// births ([`ParticleSystemPlan::births`]) before it leaves out the attributes nobody reads.
+pub fn declared_births(
+    source: &DeclaredSystem,
+) -> Vec<(SpawnSource, BTreeMap<AttributeKey, Composition>)> {
+    (births(source).into_iter())
+        .map(|birth| {
+            let compositions = (birth.compositions.into_iter())
+                .map(|(attribute, pending)| (attribute, pending.into_composition()))
+                .collect();
+            (birth.source, compositions)
+        })
+        .collect()
+}
+
 /// Each spawn source's births, by source: its own write, then the Init rules reaching it.
-fn births(source: &SystemSource) -> Vec<PendingBirth> {
+fn births(source: &DeclaredSystem) -> Vec<PendingBirth> {
     let columns = |id: &UiNodePath, given: &[AttributeKey]| {
         let mut compositions: BTreeMap<AttributeKey, PendingComposition> = BTreeMap::new();
         for key in given {
@@ -958,20 +1034,20 @@ fn births(source: &SystemSource) -> Vec<PendingBirth> {
             columns(&spawner.id, &spawner.given),
         )
     });
-    let spawners = (sorted(&source.rules).into_iter())
-        .filter(|rule| rule.rule.is_spawner())
+    let spawners = (source.rules.iter())
+        .filter(|rule| rule.declaration.is_spawner())
         .map(|rule| {
             let mut compositions = BTreeMap::new();
-            add_stage_writers(rule, SimulationRole::Spawn, &mut compositions);
+            add_stage_writers(*rule, SimulationRole::Spawn, &mut compositions);
             (SpawnSource::SpawnerRule(rule.id.clone()), compositions)
         });
     let mut births: Vec<PendingBirth> = populations
         .chain(table_spawners)
         .chain(spawners)
         .map(|(spawn_source, mut compositions)| {
-            for rule in sorted(&source.rules) {
-                if reaches(rule, &spawn_source) {
-                    add_stage_writers(rule, SimulationRole::Init, &mut compositions);
+            for rule in &source.rules {
+                if reaches(*rule, &spawn_source) {
+                    add_stage_writers(*rule, SimulationRole::Init, &mut compositions);
                 }
             }
             PendingBirth {
@@ -986,18 +1062,18 @@ fn births(source: &SystemSource) -> Vec<PendingBirth> {
 
 /// What every rule's stage `kind` writes, per attribute, for the update.
 fn update_compositions(
-    source: &SystemSource,
+    source: &DeclaredSystem,
     kind: SimulationRole,
 ) -> BTreeMap<AttributeKey, PendingComposition> {
     let mut compositions = BTreeMap::new();
-    for rule in rules_defining(source, kind) {
-        add_stage_writers(rule, kind, &mut compositions);
+    for rule in (source.rules.iter()).filter(|rule| rule.declaration.plays(kind)) {
+        add_stage_writers(*rule, kind, &mut compositions);
     }
     compositions
 }
 
 fn add_stage_writers(
-    rule: &RuleInstance,
+    rule: DeclaredInstance,
     kind: SimulationRole,
     compositions: &mut BTreeMap<AttributeKey, PendingComposition>,
 ) {
@@ -1055,8 +1131,8 @@ fn defines(rule: &RuleInstance, kind: SimulationRole) -> bool {
     rule.reflected.stage(kind).is_some()
 }
 
-fn reaches(rule: &RuleInstance, source: &SpawnSource) -> bool {
-    defines(rule, SimulationRole::Init) && rule.filter.passes_source(source.id())
+fn reaches(rule: DeclaredInstance, source: &SpawnSource) -> bool {
+    rule.declaration.plays(SimulationRole::Init) && rule.filter.passes_source(source.id())
 }
 
 /// Every attribute `rule` writes in any stage.
@@ -1067,27 +1143,20 @@ fn writes(rule: &RuleInstance) -> HashSet<AttributeKey> {
 }
 
 fn stage_writes(rule: &RuleInstance, kind: SimulationRole) -> Vec<AttributeKey> {
-    (stage_written_members(rule, kind).into_iter())
+    (stage_written_members(rule.declared(), kind).into_iter())
         .map(|(key, _)| key)
         .collect()
 }
 
-/// What `rule` writes in its stage `kind`, its undriven roles dropped - `base_size` and `scale`
-/// with `size`'s, each with the member writing it. `force` is no attribute, and a derived
-/// attribute no stage writes.
+/// What `rule` writes in its stage `kind`, as it declares it, its undriven roles dropped -
+/// `base_size` and `scale` with `size`'s, each with the member writing it. `force` is no
+/// attribute, and a derived attribute no stage writes.
 pub(super) fn stage_written_members(
-    rule: &RuleInstance,
+    rule: DeclaredInstance,
     kind: SimulationRole,
 ) -> Vec<(AttributeKey, StageMember)> {
-    let Some(output) = rule
-        .reflected
-        .stage(kind)
-        .and_then(|stage| stage.output.as_ref())
-    else {
-        return Vec::new();
-    };
-    (output.members.iter())
-        .filter_map(|member| Some((attribute_key(rule, &member.field)?, member.clone())))
+    (rule.declaration.written_members(kind).into_iter())
+        .filter_map(|member| Some((attribute_key(rule.id, &member.field)?, member)))
         .filter(|(key, _)| {
             key.driven_by()
                 .is_none_or(|role| !rule.undriven.contains(&role))
@@ -1129,7 +1198,7 @@ fn stage_reads(
 fn input_reads(rule: &RuleInstance, stage: &Stage) -> Vec<AttributeKey> {
     let mut reads = Vec::new();
     for key in (stage.own_fields().chain(stage.other_fields()))
-        .filter_map(|field| attribute_key(rule, field))
+        .filter_map(|field| attribute_key(&rule.id, field))
     {
         if !reads.contains(&key) {
             reads.push(key);
@@ -1184,10 +1253,11 @@ pub fn source_hash(source: &UiNodePath) -> u32 {
     folded.max(1)
 }
 
-/// The attribute `field` of `rule` is; `None` for `force`, which no particle keeps.
-pub(super) fn attribute_key(rule: &RuleInstance, field: &Field) -> Option<AttributeKey> {
+/// The attribute `field` of the rule placed by `rule` is; `None` for `force`, which no particle
+/// keeps.
+pub(super) fn attribute_key(rule: &UiNodePath, field: &Field) -> Option<AttributeKey> {
     match field {
-        Field::Custom(id) => Some(AttributeKey::Custom(rule.id.clone(), id.clone())),
+        Field::Custom(id) => Some(AttributeKey::Custom(rule.clone(), id.clone())),
         Field::Role(_) | Field::Force | Field::Derived(_) | Field::SizePart(_) => {
             field.shared_attribute()
         }

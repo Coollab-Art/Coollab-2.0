@@ -7,11 +7,13 @@ use super::particles::{SPRAY, add_particle_scene, input_names, place_spray};
 use crate::command::commands::graph::AddNode;
 use crate::command::commands::scene;
 use crate::document::test_support::{SPRAY_SIZED, entry_id, rule_entry};
-use crate::document::{NodeId, RuleReflection, UiNodeInterface, UiNodeKind};
+use crate::document::{NodeId, RuleReflection, UiNodeKind};
+use crate::errors::StatusKey;
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use coollab_scenes::LibraryFileChange;
 use egui::Pos2;
+use utils::ErrorKind;
 
 /// The library file `name` edited to hold the rule `text`, as its watcher hands it on: the
 /// project's copies current with it take it at once (hot reload).
@@ -31,7 +33,7 @@ pub(super) fn reflection_of(editor: &TestEditor, node: NodeId) -> &RuleReflectio
     let UiNodeKind::Rule(call) = editor.document().node(node).unwrap().payload.kind() else {
         panic!("a Rule UiNode");
     };
-    &editor.document().entries().rules[&call.entry].rule
+    &editor.document().entries().rules[&call.entry].reflection
 }
 
 /// The edit returns with the rule pending; the reflection lands once a task ran it.
@@ -104,7 +106,7 @@ fn init(element_id: u32) -> Vector { var at = Vector(); at.z = height(); return 
 "#;
 
 /// Placed in a 2D particle scene the preview does not show, a rule compiling in 3D only says why
-/// on its UiNode once reflected, with no compile to report it.
+/// on its UiNode once reflected, as a status on it, with no compile to report it.
 #[test]
 fn a_rule_failing_in_2d_says_why_on_its_ui_node_without_a_compile() {
     let mut editor = TestEditor::new();
@@ -124,11 +126,9 @@ fn a_rule_failing_in_2d_says_why_on_its_ui_node_without_a_compile() {
         input: None,
     });
     editor.settle();
-    let UiNodeInterface::Failed(error) = editor.document().node(lifted).unwrap().payload.interface_state()
-    else {
-        panic!("the rule does not compile in 2D");
-    };
-    assert_eq!(error.kind(), utils::ErrorKind::User);
-    assert!(error.to_string().contains("2D"));
+    let status = (editor.errors.status(&StatusKey::Interface(lifted)))
+        .expect("the rule does not compile in 2D");
+    assert_eq!(status.nodes(), [lifted]);
+    assert_eq!(editor.take_error().unwrap().kind(), ErrorKind::User);
     assert_eq!(editor.compiles_ended(), compiles);
 }

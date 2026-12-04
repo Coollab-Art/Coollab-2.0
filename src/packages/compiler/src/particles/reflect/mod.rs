@@ -14,4 +14,4 @@ pub use reflected::{
     CustomAttribute, Field, NeighborReach, NeighborSum, Neighbors, ReflectedRule, Stage,
     StageMember, StageOutput, StageParameter,
 };
-pub use rule::{ParticleRule, compile_time_toggle, drive_toggle, drive_toggle_id, toggle_is_off};
+pub use rule::{ParticleRule, RuleDeclaration, compile_time_toggle, drive_toggle, drive_toggle_id, toggle_is_off};

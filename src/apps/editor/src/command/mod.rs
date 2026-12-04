@@ -612,9 +612,6 @@ impl<'a> CommandContext<'a> {
     /// toggles turned off or the others disabled - with a notice listing
     /// each (`Document::settle_particle_changes`).
     fn settle_particle_changes(&mut self) -> Result<()> {
-        // The rules it placed or updated from the library settle with it, not when a task lands
-        // their reflection.
-        self.document.reuse_library_reflections(self.library)?;
         let changes = take(&mut self.particle_changes);
         let notices = (self.document).settle_particle_changes(&changes, |document, edits| {
             edits.into_iter().try_for_each(|edit| edit.apply(document))

@@ -22,7 +22,7 @@ use crate::placeable::{self, DanglingWire, Fits, PlaceAt, WireToFit};
 use crate::theme::Theme;
 use crate::type_look::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
-use compiler::particles::{Dimension, ParticleRule};
+use compiler::particles::{Dimension, RuleDeclaration};
 use coollab_formats::{AuthoredSceneKind, RuleId, intrinsic_ui_node_entry};
 use coollab_scenes::{
     EntrySpot, Format, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab,
@@ -960,22 +960,22 @@ fn fade_out(ui: &egui::Ui, top: f32, height: f32) {
     ui.painter().add(mesh);
 }
 
-/// The rule `placing` places, reflected, and a key changing whenever it
+/// What the rule `placing` places declares, and a key changing whenever it
 /// may have, which only keys the cache of what is worked out of it; `None`
 /// for anything else.
 fn rule_of(
     library: &SceneLibrary,
     document: &Document,
     placing: &Placing,
-) -> Option<(Arc<ParticleRule>, u64)> {
+) -> Option<(Arc<RuleDeclaration>, u64)> {
     match placing {
         Placing::Scene(SceneToRun::Library(id)) => {
             let entry = library.find(id)?;
-            Some((entry.rule()?.clone(), entry.version_hash()))
+            Some((entry.rule()?.declaration.clone(), entry.version_hash()))
         }
         Placing::Scene(SceneToRun::Scene(id)) => {
             let rule = document.entries().rules.get(&RuleId::of_entry(*id))?;
-            let rule = rule.rule.known()?.as_ref().ok()?.clone();
+            let rule = rule.declaration.as_ref().ok()?.clone();
             // Changes with the document: worked out again only then.
             Some((rule, egui::Id::new((id, document.revision())).value()))
         }
@@ -990,7 +990,7 @@ fn rule_placing_notes(
     ui: &mut egui::Ui,
     document: &Document,
     into: SceneId,
-    (rule, rule_key): (Arc<ParticleRule>, u64),
+    (rule, rule_key): (Arc<RuleDeclaration>, u64),
 ) {
     let key = (rule_key, document.compiled_scene_key(into).ok());
     let id = egui::Id::new(("nodes_menu_rule_placing", rule_key));

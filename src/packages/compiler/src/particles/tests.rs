@@ -814,7 +814,7 @@ fn hard_is_a_constraint_s_option() {
         &[],
     );
     wrap.constraint_options_mut().hard = true;
-    assert!(ParticleRule::new(wrap).unwrap().constraint.hard);
+    assert!(ParticleRule::new(wrap).unwrap().declaration.constraint.hard);
 }
 
 #[test]
@@ -834,7 +834,7 @@ fn a_minimum_rate_is_a_positive_frequency() {
         assert!(with_rate(refused).is_err(), "{refused}");
     }
     assert_eq!(
-        with_rate(60.0).unwrap().min_rate,
+        with_rate(60.0).unwrap().declaration.min_rate,
         Some(FrequencyValue(60.0))
     );
 }
@@ -996,7 +996,7 @@ fn a_constraint_is_iterated_as_it_asks() {
     assert_eq!(
         ParticleRule::new(iterated.clone())
             .unwrap()
-            .constraint
+            .declaration.constraint
             .iterations,
         NonZeroU32::new(4)
     );

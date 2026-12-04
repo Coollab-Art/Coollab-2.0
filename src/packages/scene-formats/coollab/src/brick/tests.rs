@@ -1,5 +1,5 @@
 use super::*;
-use crate::{EntryToPlace, RuleToPlace, shipped_modules};
+use crate::{EntryToPlace, RuleReflectionToPlace, UiNodeInterface, shipped_modules};
 use compiler::ir::ValueFunctionType;
 use compiler::particles::{
     ConstraintOptions, Field, NeighborReach, ParticleShape, ReflectedRule, RoleOptions,
@@ -606,8 +606,8 @@ fn a_rule_is_placeable_as_a_scene_when_a_graph_wires_an_output() {
         let (interface, rule) = parsed.interface_and_rule_with(&shipped_modules()).unwrap();
         let (interface, rule) = (Arc::new(interface), rule.map(Arc::new));
         let to_place = EntryToPlace {
-            interface: Some(&interface),
-            rule: rule.as_ref().map(|rule| RuleToPlace::Reflected(Ok(rule))),
+            interface: UiNodeInterface::Ready(interface),
+            rule: rule.as_ref().map(|rule| RuleReflectionToPlace::Reflected(Ok(rule))),
         };
         (to_place.is_rule(), to_place.can_be_placed_as_scene())
     };

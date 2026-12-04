@@ -61,12 +61,12 @@ fn a_population_makes_the_system_fixed_and_conflicts_with_spawners_kills_and_ano
     let kill = rule(KILL_OLD);
     for other in [&spray, &kill] {
         let with = system(vec![instance(1, other)], vec![population(9)]);
-        assert_eq!(find_conflicts(&with).len(), 1);
+        assert_eq!(find_conflicts(&with.declared()).len(), 1);
         assert!(plan_particle_system(&with).is_err());
     }
     let two = system(vec![], vec![population(8), population(9)]);
     assert!(matches!(
-        find_conflicts(&two).as_slice(),
+        find_conflicts(&two.declared()).as_slice(),
         [Conflict::TwoPopulations(_)]
     ));
 }
@@ -92,7 +92,7 @@ fn a_table_spawner_makes_a_pool_and_conflicts_with_a_population() {
         ..system(vec![], vec![population(9)])
     };
     assert!(matches!(
-        find_conflicts(&beside).as_slice(),
+        find_conflicts(&beside.declared()).as_slice(),
         [Conflict::WithPopulation { ui_node, .. }] if *ui_node == id(5)
     ));
 }
@@ -106,7 +106,7 @@ fn an_init_rule_writes_over_a_table_spawner_s_column() {
         table_spawners: vec![table_spawner(5, Vec::new())],
         ..system(vec![instance(1, &init)], vec![])
     };
-    assert!(find_conflicts(&source).is_empty());
+    assert!(find_conflicts(&source.declared()).is_empty());
     let plan = plan_particle_system(&source).unwrap();
     let birth = (plan.births.iter())
         .find(|birth| birth.source == SpawnSource::TableSpawner(id(5)))
@@ -147,7 +147,7 @@ fn each_copied_column_is_an_attribute_written_at_birth() {
 fn spawners_setting_one_attribute_for_their_own_births_do_not_conflict() {
     let (spray, click) = (rule(SPRAY), rule(SPAWN_ON_CLICK));
     let both = system(vec![instance(1, &spray), instance(2, &click)], vec![]);
-    assert!(find_conflicts(&both).is_empty());
+    assert!(find_conflicts(&both.declared()).is_empty());
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn an_init_reaching_spawners_conflicts_with_each_it_reaches() {
         vec![instance(1, &spray), instance(2, &click), instance(3, &init)],
         vec![],
     );
-    assert_eq!(find_conflicts(&everywhere).len(), 2);
+    assert_eq!(find_conflicts(&everywhere.declared()).len(), 2);
 
     let mut only_spray = instance(3, &init);
     only_spray.filter.sources = vec![id(1)];
@@ -166,7 +166,7 @@ fn an_init_reaching_spawners_conflicts_with_each_it_reaches() {
         vec![],
     );
     assert!(matches!(
-        find_conflicts(&one).as_slice(),
+        find_conflicts(&one.declared()).as_slice(),
         [Conflict::TwoSets { at: ConflictAt::Birth(SpawnSource::SpawnerRule(spawner)), .. }] if *spawner == id(1)
     ));
 }
@@ -237,14 +237,14 @@ fn a_condition_reading_an_attribute_stores_it() {
 fn two_evolve_sets_conflict_and_two_multiplies_do_not() {
     let fade = rule(FADE);
     let two_sets = system(vec![instance(1, &fade), instance(2, &fade)], vec![]);
-    assert_eq!(find_conflicts(&two_sets).len(), 1);
+    assert_eq!(find_conflicts(&two_sets.declared()).len(), 1);
 
     let multiplied = rule_with(FADE, |source| source.compose("opacity", Compose::Multiply));
     let two_multiplies = system(
         vec![instance(1, &multiplied), instance(2, &multiplied)],
         vec![],
     );
-    assert!(find_conflicts(&two_multiplies).is_empty());
+    assert!(find_conflicts(&two_multiplies.declared()).is_empty());
 }
 
 #[test]
@@ -672,7 +672,7 @@ fn init() -> vec4<f32> { return vec4<f32>(1.0); }
 fn an_init_setting_what_the_population_seeds_overrides_its_column() {
     let init = rule(INIT_POSITION);
     let seeded = system(vec![instance(1, &init)], vec![population(9)]);
-    assert_eq!(find_conflicts(&seeded), []);
+    assert_eq!(find_conflicts(&seeded.declared()), []);
     let plan = plan_particle_system(&seeded).unwrap();
     let position = &plan.births[0].compositions[&AttributeKey::Role(ElementRole::Position)];
     assert_eq!(
@@ -689,7 +689,7 @@ fn two_inits_setting_what_the_population_seeds_conflict_with_each_other_alone() 
         vec![instance(1, &init), instance(2, &init)],
         vec![population(9)],
     );
-    let conflicts = find_conflicts(&seeded);
+    let conflicts = find_conflicts(&seeded.declared());
     let [Conflict::TwoSets { writers, .. }] = conflicts.as_slice() else {
         panic!("one conflict: {conflicts:?}");
     };
@@ -730,7 +730,7 @@ fn a_spawner_counting_only_gives_its_births_to_init_rules() {
     assert_eq!(plan.births.len(), 1);
     assert_eq!(plan.births[0].init_order, vec![id(2)]);
     let with_population = system(vec![instance(1, &rate)], vec![population(9)]);
-    assert!(!find_conflicts(&with_population).is_empty());
+    assert!(!find_conflicts(&with_population.declared()).is_empty());
 }
 
 #[test]

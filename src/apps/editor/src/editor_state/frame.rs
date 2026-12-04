@@ -43,7 +43,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tasks::{Budget, Lane, TaskEnd};
-use utils::{Error, display_filename, internal_error, unsupported_error, user_error};
+use utils::{
+    Error, UiThreadScope, display_filename, internal_error, unsupported_error, user_error,
+};
 use web_time::Instant;
 
 /// How much of a frame the Main lane may take. Arbitrary: enough to apply a
@@ -64,6 +66,7 @@ impl EditorState {
     /// from the OS throttling an app in the background.
     #[tracing::instrument(skip_all)]
     pub fn before_frame(&mut self, window: WindowPresence) {
+        let _ui_thread = UiThreadScope::enter();
         let began = Instant::now();
         // Unknown when the OS does not say: a freeze is then judged on its
         // wall time alone.
@@ -168,8 +171,8 @@ impl EditorState {
         let main_lane = tasks.poll(Lane::Main, self, Budget::Time(MAIN_LANE_BUDGET));
         self.frame_times.enter(Phase::BeforeFrame);
         let mut in_task_slices = self.frame_times.add_task_slices(main_lane.ran);
-        // What a hot reload or a merge just applied wants: before the compile, which waits for
-        // it.
+        // Start reflecting the rules this frame's hot reloads and merges edited, before the
+        // compile check below waits on them.
         self.reflect_wanted_rules();
         self.surface_failed_ui_answers();
         self.surface_unread_task_failures();
@@ -203,6 +206,7 @@ impl EditorState {
         }
         self.refresh_origins();
         self.bring_in_asset_files();
+        self.show_interface_failures();
         let compile_key = self.compile_key();
         self.bringing_in_assets
             .retain(|bring_in| !bring_in.is_finished());
@@ -290,6 +294,7 @@ impl EditorState {
     /// asked for.
     #[tracing::instrument(skip_all)]
     pub fn ui(&mut self, ui: &mut Ui) {
+        let _ui_thread = UiThreadScope::enter();
         self.frame_times.enter(Phase::Ui);
         let began = Instant::now();
         self.ui_untimed(ui);
@@ -631,11 +636,12 @@ impl EditorState {
     /// Once the frame has run.
     #[tracing::instrument(skip_all)]
     pub fn after_frame(&mut self) {
+        let _ui_thread = UiThreadScope::enter();
         self.frame_times.enter(Phase::AfterFrame);
         let began = Instant::now();
         self.apply_debug_option_changes();
         self.answer_ui_tree_requests();
-        // What this frame's commands edited: reflected while the next frame waits.
+        // Start reflecting the rules this frame's commands edited.
         self.reflect_wanted_rules();
         if let Err(error) = self.projects.save_soon(&self.document) {
             self.errors.report(error, None);

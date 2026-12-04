@@ -3,7 +3,7 @@
 //! never from where its file sits. Pure, so it runs once as an entry is
 //! read, never per frame.
 
-use compiler::particles::{Field, ParticleRule};
+use compiler::particles::{Field, RuleDeclaration};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
 use slots::{
@@ -253,7 +253,7 @@ impl SpotPlace {
 /// scene placed as a scene among the Image Generators - and a rule (`rule`) also by what it does
 /// in a particle scene.
 pub fn entry_spots(
-    rule: Option<&ParticleRule>,
+    rule: Option<&RuleDeclaration>,
     interface: &Interface,
     metadata: &EntryMetadata,
 ) -> Vec<EntrySpot> {
@@ -277,7 +277,7 @@ pub fn pack_spot() -> EntrySpot {
 }
 
 /// Every place the menu lists a particle rule at: the boxes of what it does.
-pub fn rule_spots(rule: &ParticleRule) -> Vec<EntrySpot> {
+pub fn rule_spots(rule: &RuleDeclaration) -> Vec<EntrySpot> {
     let boxes = particle_boxes(rule);
     // A rule touching nothing a box is for still shows in its tab.
     if boxes.is_empty() {
@@ -433,7 +433,7 @@ fn output_type_playing(interface: &Interface, part: ArchetypePart) -> Option<Slo
 
 /// The boxes of what `rule` does: a spawner's only Spawn, as initialising
 /// what it spawns is part of spawning; any other rule every box it touches.
-fn particle_boxes(rule: &ParticleRule) -> Vec<ParticleBox> {
+fn particle_boxes(rule: &RuleDeclaration) -> Vec<ParticleBox> {
     let has_stage = |kind| rule.plays(kind);
     if has_stage(SimulationRole::EmitCount) || has_stage(SimulationRole::Spawn) {
         return vec![ParticleBox::Spawn];
@@ -488,7 +488,7 @@ mod tests {
         let rule = BrickText::new(text.to_owned())
             .reflect_rule(&SharedModuleResolver::none())
             .unwrap();
-        (rule_spots(&rule).into_iter())
+        (rule_spots(&rule.declaration).into_iter())
             .map(|spot| match spot.place {
                 SpotPlace::GroupBox(GroupBox::Particles(particle_box)) => particle_box,
                 other => panic!("a rule in {other:?}"),

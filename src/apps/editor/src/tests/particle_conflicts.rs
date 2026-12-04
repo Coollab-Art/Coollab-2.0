@@ -444,6 +444,75 @@ fn a_rule_file_update_introducing_a_conflict_resolves_it() {
     drain_errors(&mut editor);
 }
 
+/// The conflicts a rule's update brings are settled from what the rule declares, in the update's
+/// undo entry: one undo brings back the toggles it turned off, though its reflection lands later.
+#[test]
+fn an_undo_after_a_user_file_rule_update_restores_the_toggles_it_changed() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let spray = place(&mut editor, particles, "spray.clbbrick");
+    let sphere = place(&mut editor, particles, "sphere.clbbrick");
+    // Found when the project opens, the entry new to the library: offered, not taken.
+    let (entry, warnings) = rule_entry("spray.clbbrick", SPRAY_POSITIONED);
+    forget_library_files(&mut editor, [entry.location().clone()]);
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings,
+        }],
+        None,
+    );
+    editor.settle();
+    assert!(drives_position(&editor, sphere));
+    let UiNodeKind::Rule(rule) = editor.document().node(spray).unwrap().payload.kind() else {
+        panic!("a rule");
+    };
+    let copy = rule.entry.entry();
+
+    editor
+        .run_command(scene::UpdateFromOrigin { scene: copy })
+        .unwrap();
+    editor.settle();
+    assert!(!drives_position(&editor, sphere));
+
+    editor.run_command(history::Undo).unwrap();
+    editor.settle();
+    assert!(drives_position(&editor, sphere));
+    drain_errors(&mut editor);
+}
+
+/// A rule's landing settles nothing: a toggle the user turned on while the rule edited before it
+/// was being reflected stays on once its reflection lands.
+#[test]
+fn a_toggle_made_between_the_edit_and_the_landing_survives_the_landing() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let spray = place(&mut editor, particles, "spray.clbbrick");
+    let sphere = place(&mut editor, particles, "sphere.clbbrick");
+    let (entry, warnings) = rule_entry("spray.clbbrick", SPRAY_POSITIONED);
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings,
+        }],
+        None,
+    );
+    assert!(!drives_position(&editor, sphere), "settled by the edit");
+
+    // Run in the frame starting the rule's reflection, which lands on a later one.
+    editor
+        .run_command(SetPinValue {
+            node: sphere,
+            pin: SlotId::new("drive_position").unwrap(),
+            value: Some(Value::Bool(BoolValue(true))),
+        })
+        .unwrap();
+    editor.settle();
+    assert!(drives_position(&editor, sphere));
+    assert!(!drives_position(&editor, spray));
+    drain_errors(&mut editor);
+}
+
 /// A rule's copy updated so that it becomes a spawner, which has no particle
 /// to test, loses its filter in the update's undo entry, with a notice
 /// naming it; undo brings both the rule and its filter back.
@@ -548,7 +617,7 @@ fn placing_a_rule_says_what_it_would_turn_off() {
     let click = place(&mut editor, particles, "click.clbbrick");
     let sphere = (editor.scene_library())
         .find(&entry_id("sphere.clbbrick"))
-        .and_then(|entry| entry.rule().cloned())
+        .and_then(|entry| Some(entry.rule()?.declaration.clone()))
         .unwrap();
     let turns_off = editor
         .document()
@@ -559,7 +628,7 @@ fn placing_a_rule_says_what_it_would_turn_off() {
     assert!(drives_position(&editor, click), "nothing turned off yet");
     let kill = (editor.scene_library())
         .find(&entry_id("kill_old.clbbrick"))
-        .and_then(|entry| entry.rule().cloned())
+        .and_then(|entry| Some(entry.rule()?.declaration.clone()))
         .unwrap();
     assert_eq!(
         (editor.document().placing_rule(particles, &kill))
@@ -772,7 +841,7 @@ fn an_init_rule_overrides_the_table_s_column_and_says_so() {
     let population = positioned_table_into_a_population(&mut editor, particles);
     let sphere_rule = (editor.scene_library())
         .find(&entry_id("sphere.clbbrick"))
-        .and_then(|entry| entry.rule().cloned())
+        .and_then(|entry| Some(entry.rule()?.declaration.clone()))
         .unwrap();
     let placing = editor
         .document()

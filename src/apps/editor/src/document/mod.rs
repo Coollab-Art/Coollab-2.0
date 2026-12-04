@@ -42,7 +42,7 @@ pub use compilable::{
     DerivedEntries, ReflectionLanded, RuleToReflect, derive_entries, table_id,
 };
 #[cfg(test)]
-pub use compilable::{RuleReflection, rules_reflected_on_this_thread};
+pub use compilable::RuleReflection;
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
@@ -58,7 +58,7 @@ pub use scene_file::*;
 
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
-    AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, RuleId, RuleToPlace,
+    AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, RuleId, RuleReflectionToPlace,
     rule_wired_by_no_graph_error,
 };
 #[cfg(test)]
@@ -409,15 +409,16 @@ impl Document {
             ));
         }
         let rule = (self.entries.rules.get(&RuleId::of_entry(entry))).map(|rule| {
-            match rule.rule.known() {
-                Some(known) => RuleToPlace::Reflected(known.as_ref()),
-                None => RuleToPlace::Pending,
+            match rule.reflection.known() {
+                Some(known) => RuleReflectionToPlace::Reflected(known.as_ref()),
+                None => RuleReflectionToPlace::Pending,
             }
         });
-        Ok(EntryToPlace {
-            interface: self.entries.scenes.interface(entry),
-            rule,
-        })
+        let interface = (self.entries.scenes.get(entry))
+            .and_then(|scene| scene.interface())
+            .cloned()
+            .into();
+        Ok(EntryToPlace { interface, rule })
     }
 
     /// The UiNode placing the project's entry `entry` in the authored scene `into`: the call of a
@@ -428,13 +429,9 @@ impl Document {
     }
 
     /// The pins of a UiNode placing the project's entry `entry` in the authored scene `into`, as
-    /// [`Self::kind_placing`] places it (`EntryToPlace::interface_in`); `None` when it does not
-    /// load. Errs as `kind_placing` does.
-    pub fn interface_placing(
-        &self,
-        entry: SceneId,
-        into: SceneId,
-    ) -> Result<Option<Arc<Interface>>> {
+    /// [`Self::kind_placing`] places it (`EntryToPlace::interface_in`). Errs as `kind_placing`
+    /// does.
+    pub fn interface_placing(&self, entry: SceneId, into: SceneId) -> Result<UiNodeInterface> {
         (self.entry_to_place(entry)?).interface_in(self.placement_target(into)?)
     }
 

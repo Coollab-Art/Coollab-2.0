@@ -33,6 +33,7 @@ pub use filter::{ParticleFilter, is_filtered};
 pub use generated::RuleInputKind;
 pub use reflect::{
     CustomAttribute, Field, NeighborReach, NeighborSum, Neighbors, ParticleRule, ReflectedRule,
+    RuleDeclaration,
     Stage, StageMember, StageOutput, StageParameter, compile_time_toggle, drive_toggle,
     drive_toggle_id, toggle_is_off,
 };
@@ -49,7 +50,8 @@ pub use system::{
 };
 pub use system_plan::{
     Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, GridKind, GridPlan, Mode,
-    ParticleSystemPlan, PerGrid, Population, RuleInstance, SpawnSource, Storage, SystemSource,
+    DeclaredInstance, DeclaredSystem, ParticleSystemPlan, PerGrid, Population, RuleInstance,
+    SpawnSource, Storage, SystemSource,
     TableSpawner, Writer, find_conflicts, plan_particle_system,
 };
 
@@ -400,7 +402,7 @@ impl PlacedRule {
     pub(crate) fn instance(&self, counter: u64) -> RuleInstance<'_> {
         RuleInstance {
             id: ui_node_path(0, counter),
-            rule: &self.rule,
+            declaration: &self.rule.declaration,
             reflected: self.reflected(),
             undriven: std::collections::HashSet::new(),
             filter: ParticleFilter::default(),

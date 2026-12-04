@@ -6,8 +6,8 @@ use super::compilable::refresh_derived_entries;
 use super::events::Touched;
 use super::store::{StoredGraph, StoredNode};
 use super::{
-    AuthoredSceneSpec, Changes, Document, EntryInProject, EntrySource, GraphSource, NodeId,
-    SceneId, UiNode, UiNodeInterface, UiNodeKind, own_value_input, store,
+    AuthoredSceneSpec, Changes, DerivedEntries, Document, EntryInProject, EntrySource,
+    GraphSource, NodeId, SceneId, UiNode, UiNodeKind, own_value_input, store,
 };
 use coollab_formats::PlacedAs;
 #[cfg(test)]
@@ -167,20 +167,12 @@ impl Document {
         }) else {
             return Err(internal_error!("node {id} is in {scene}, not a graph"));
         };
-        let change = if previous == Some(scene) {
-            graph.set_node(id, node)?
+        let change = graph.set_node(id, node, (entries, placed_in))?;
+        Ok(if previous == Some(scene) {
+            change
         } else {
-            graph.set_node(id, node)?;
             NodeChange::Pins
-        };
-        if let Some(projected) = graph.graph.node_mut(id)
-            && projected.payload.interface.ready().is_none()
-        {
-            projected
-                .payload
-                .refresh_from_entries(entries, id, placed_in);
-        }
-        Ok(change)
+        })
     }
 
     /// The authored table `scene` read again, its rows edited: its columns
@@ -354,7 +346,7 @@ impl Document {
             let node = store::parse_node(raw.clone())?;
             self.projected.insert(node_id, raw);
             self.scene_of.insert(node_id, id);
-            scene.set_node(node_id, node)?;
+            scene.set_node(node_id, node, (&self.entries, spec))?;
         }
         // Pins read from the project's scenes: a UiNode the document brought or
         // changed, and a UiNode whose scene, or a scene its role inputs place,
@@ -363,7 +355,7 @@ impl Document {
         for (node_id, node) in scene.graph.nodes_mut() {
             let scene_changed = (self.entries_shaping_pins_of(&node.payload).iter())
                 .any(|entry| changed_scenes.contains(entry));
-            if node.payload.interface.ready().is_none() || scene_changed {
+            if node.payload.interface().is_none() || scene_changed {
                 node.payload.refresh_from_entries(entries, node_id, spec);
             }
         }
@@ -463,7 +455,7 @@ impl Document {
                                 payload.enabled,
                                 payload.filter
                             );
-                            let has_interface = payload.interface.ready().is_some();
+                            let has_interface = payload.interface().is_some();
                             (
                                 node,
                                 shown.pos,
@@ -542,7 +534,14 @@ impl GraphSource {
     /// compiles to did (`UiNodeKind::compile_hash`), or what only its
     /// graph's interface reads, an Input's default among it
     /// (`UiNodeKind::interface_only_hash`).
-    fn set_node(&mut self, id: NodeId, node: StoredNode) -> Result<NodeChange> {
+    /// A UiNode new or placing something else reads its pins at once, from `entries`, as placed in
+    /// a scene such as `placed_in`.
+    fn set_node(
+        &mut self,
+        id: NodeId,
+        node: StoredNode,
+        (entries, placed_in): (&DerivedEntries, AuthoredSceneSpec),
+    ) -> Result<NodeChange> {
         let split_pins = node.split_pins()?;
         Ok(match self.graph.node_mut(id) {
             Some(existing) => {
@@ -572,27 +571,25 @@ impl GraphSource {
                     (false, true) => NodeChange::Graph,
                     (false, false) => NodeChange::Nothing,
                 };
-                if pins_changed {
-                    existing.payload.interface = UiNodeInterface::Pending;
-                }
                 existing.payload.kind = node.kind;
                 existing.payload.split_pins = split_pins;
                 existing.payload.pin_values = node.pin_values;
                 existing.payload.enabled = node.enabled;
                 existing.payload.filter = node.filter;
+                if pins_changed {
+                    existing.payload.refresh_from_entries(entries, id, placed_in);
+                }
                 if existing.pos != node.pos {
                     self.graph.set_pos(id, node.pos);
                 }
                 change
             }
             None => {
-                let payload = UiNode::without_interface(
-                    node.kind,
-                    node.pin_values,
-                    split_pins,
-                    node.enabled,
-                    node.filter,
-                );
+                let mut payload = UiNode::new(entries, node.kind, id, placed_in);
+                payload.pin_values = node.pin_values;
+                payload.split_pins = split_pins;
+                payload.enabled = node.enabled;
+                payload.filter = node.filter;
                 self.graph
                     .add_node(id, payload, node.pos)
                     .map_err(|_| internal_error!("node {id} was projected twice"))?;
@@ -694,9 +691,9 @@ impl GraphSource {
                 ) else {
                     return false;
                 };
-                (from.payload.interface.ready().is_none()
+                (from.payload.interface().is_none()
                     || from.payload.output_pin(wire.from.output).is_some())
-                    && (to.payload.interface.ready().is_none()
+                    && (to.payload.interface().is_none()
                         || to.payload.input_pin(wire.to.input).is_some())
             })
             .collect();

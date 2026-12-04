@@ -376,9 +376,11 @@ fn connect_rule_inputs(
     graph: &mut HirGraph,
     system: &mut HirParticleSystem,
 ) -> Result<Vec<Error>> {
-    let reflected = &(member.rule())
+    let reflected = ((member.rule())
         .internal_context("connecting the inputs of a member placing no rule")?
-        .reflected;
+        .reflected
+        .as_ref())
+    .internal_context("connecting the inputs of a rule not reflected yet")?;
     let mut warnings = Vec::new();
     for (path, wire) in scene.wires_into(graph, member.index, None)? {
         let input = (reflected.inputs().iter())

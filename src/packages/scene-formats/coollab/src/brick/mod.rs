@@ -56,7 +56,7 @@ use crate::default_function::role_default_function;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::HirValueFunction;
 use compiler::particles::{
-    DeclaredAttribute, Dimension, ParticleRule, ParticleRuleSource, RuleOutput,
+    DeclaredAttribute, Dimension, ParticleRule, ParticleRuleSource, RuleDeclaration, RuleOutput,
 };
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver, imported_modules};
 use declaration::{AttributeShape, BrickDeclaration, DeclaredOutputKind, DeclaredRuleOutput};
@@ -278,14 +278,19 @@ impl ParsedBrick {
         Ok(Some(source))
     }
 
-    /// [`Self::rule_source`] reflected in each dimension: a user error for a Brick playing no
-    /// simulation role.
-    pub fn reflect_rule(&self, modules: &SharedModuleResolver) -> Result<ParticleRule> {
+    /// What [`Self::rule_source`] declares (`RuleDeclaration::new`): cheap, its code unread. A
+    /// user error for a Brick playing no simulation role.
+    pub fn declare_rule(&self, modules: &SharedModuleResolver) -> Result<RuleDeclaration> {
         let source = self.rule_source(modules)?.ok_or_else(|| {
             user_error!("the Brick plays no simulation role")
                 .fix(r#"declare an output playing one: `outputs: [{role: "force"}]`"#)
         })?;
-        ParticleRule::new(source)
+        RuleDeclaration::new(source)
+    }
+
+    /// [`Self::declare_rule`], its code reflected in each dimension (`ParticleRule::reflect`).
+    pub fn reflect_rule(&self, modules: &SharedModuleResolver) -> Result<ParticleRule> {
+        ParticleRule::reflect(Arc::new(self.declare_rule(modules)?))
     }
 
     fn rule_outputs(&self) -> impl Iterator<Item = &DeclaredRuleOutput> {

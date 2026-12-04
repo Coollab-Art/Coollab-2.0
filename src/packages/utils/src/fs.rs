@@ -75,6 +75,7 @@ pub fn create_folder(path: &Path) -> crate::Result<()> {
 /// The bytes of the file at `path`; `None` when there is none. Tries again
 /// for a moment while another process holds it, like [`write_atomically`].
 pub fn read_file(path: &Path) -> crate::Result<Option<Vec<u8>>> {
+    crate::debug_assert_off_ui_thread("reading a file");
     match read_while_locked(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),

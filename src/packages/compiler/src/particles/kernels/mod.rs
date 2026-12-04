@@ -481,9 +481,9 @@ fn compose_kernel(
                 .then(|| rule_input_name(index, slot))
         })?;
         let part = composer.add_part(
-            &format!("{}\n{slot_functions}", rule.rule.wgsl()),
+            &format!("{}\n{slot_functions}", rule.declaration.wgsl()),
             &[],
-            &CodeEnvironment::new(rule.rule.modules().clone(), Some(source.dimension)),
+            &CodeEnvironment::new(rule.declaration.modules().clone(), Some(source.dimension)),
         )?;
         parts.insert(rule.id.clone(), (index, part));
         let filters_a_called_stage =
@@ -765,7 +765,7 @@ fn iterated_neighbor_reads(
 fn constraint_writes(plan: &ParticleSystemPlan, rules: &[&RuleInstance]) -> HashSet<AttributeKey> {
     (rules.iter())
         .filter(|rule| plan.constraints.contains(&rule.id))
-        .flat_map(|rule| stage_written_members(rule, SimulationRole::Constraint))
+        .flat_map(|rule| stage_written_members(rule.declared(), SimulationRole::Constraint))
         .map(|(key, _)| key)
         .collect()
 }
@@ -1314,7 +1314,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 ]))
             }
             Field::Role(_) | Field::SizePart(_) | Field::Custom(_) => {
-                let key = (attribute_key(rule, field))
+                let key = (attribute_key(&rule.id, field))
                     .internal_context("every field but `force` is an attribute")?;
                 let read = self.neighbor_attribute_wgsl(&key, neighbors)?;
                 self.as_code_reads(&key, declared, &read)
@@ -1415,7 +1415,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             let rule = self.rule(id)?;
             let written = self.stage_output(id, kind)?;
             let member = (written.members.iter())
-                .find(|member| attribute_key(rule, &member.field).as_ref() == Some(key))
+                .find(|member| attribute_key(&rule.id, &member.field).as_ref() == Some(key))
                 .with_internal_context(|| format!("{id}'s {kind} writes no {key:?}"))?;
             let value = self.written_value(id, written, member, output)?;
             Ok(output.when_passed(self.write_statement(key, &member.encoding, mode, &value)?))
@@ -1511,7 +1511,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         let stage_output = self.stage_output(id, kind)?;
         let mut body = String::new();
         let mut written = Vec::new();
-        for (key, member) in stage_written_members(rule, kind) {
+        for (key, member) in stage_written_members(rule.declared(), kind) {
             if self.plan.attribute(&key).is_err() {
                 continue;
             }
@@ -1634,7 +1634,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         match field {
             Field::Force => Ok("force".to_owned()),
             Field::Role(_) | Field::Derived(_) | Field::SizePart(_) | Field::Custom(_) => {
-                let key = (attribute_key(rule, field))
+                let key = (attribute_key(&rule.id, field))
                     .internal_context("every field but `force` is an attribute")?;
                 let read = self.attribute_read_wgsl(&key)?;
                 self.as_code_reads(&key, declared, &read)

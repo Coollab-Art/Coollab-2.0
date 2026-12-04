@@ -1,9 +1,11 @@
 use crate::particles::{AttributeKey, Derived, Dimension, SizePart};
 use slots::{
-    Compose, DeclaredEncoding, ElementRole, Encoding, InputSlot, SimulationRole, SimulationValue,
+    Compose, DeclaredEncoding, ElementRole, Encoding, InputSlot, RoleMember, SimulationRole,
+    SimulationValue,
     SlotId, ValueRole, Whose,
 };
 use std::collections::HashSet;
+use utils::{OptionExt, Result};
 
 /// What a stage reads or writes of a particle.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -98,6 +100,18 @@ pub struct StageMember {
     pub compose: Compose,
     /// What its code writes it in.
     pub encoding: DeclaredEncoding,
+}
+
+impl StageMember {
+    /// The member `declared` is, as its output declares it.
+    pub(crate) fn declared(declared: &RoleMember) -> Result<Self> {
+        Ok(Self {
+            field: Field::of_role(&declared.role).internal_context("a role written of no field")?,
+            name: declared.id.to_string(),
+            compose: declared.compose,
+            encoding: declared.encoding,
+        })
+    }
 }
 
 /// What a stage writes.
