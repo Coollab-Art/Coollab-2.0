@@ -51,10 +51,7 @@ fn brick_scenes() -> Scenes {
 
 /// The Brick `text`, `id` named `name`, importing nothing.
 fn brick_scene(id: SceneId, name: &str, text: &str) -> Scene {
-    let source = BrickText {
-        text: text.to_owned(),
-    }
-    .with_modules(SharedModuleResolver::none());
+    let source = BrickText::new(text.to_owned()).with_modules(SharedModuleResolver::none());
     Scene::from_source(id, name, SceneHashes::of_whole_source(0), source)
 }
 

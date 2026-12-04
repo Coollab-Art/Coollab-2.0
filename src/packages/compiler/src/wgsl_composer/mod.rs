@@ -329,13 +329,14 @@ impl PartFunction {
 }
 
 impl PartNames {
-    /// The name the part wrote a name its copy gives `copied` with - an argument's, a local's.
-    pub(crate) fn written_name<'a>(&self, copied: &'a str) -> Option<&'a str> {
+    /// The name the part wrote, which its copy gives `copied` - an argument's, a local's.
+    pub(crate) fn written_name_of<'a>(&self, copied: &'a str) -> Option<&'a str> {
         copied.strip_prefix(&self.prefix)
     }
 
-    /// The name the part wrote the type `ty` with, if it declares it.
-    pub(crate) fn name_of_type(&self, ty: Handle<naga::Type>) -> Option<&str> {
+    /// The name the part wrote the type `ty` under; `None` for a type it does not declare (a
+    /// `vec2f`).
+    pub(crate) fn written_type_name(&self, ty: Handle<naga::Type>) -> Option<&str> {
         self.items.iter().find_map(|(name, item)| match item {
             Item::Type(declared) if *declared == ty => Some(name.as_str()),
             Item::Type(_)

@@ -12,8 +12,8 @@ use super::{
 use crate::particles::bindings::{Access, Bindings};
 use crate::particles::system_plan::source_hash;
 use crate::particles::{
-    AttributeKey, Birth, Composition, ParticleSystemPlan, RuleInstance, SpawnSource, StageKind,
-    Storage, SystemSource, TableSpawner, Writer, attribute_wgsl_type,
+    AttributeKey, Birth, Composition, ParticleSystemPlan, RuleInstance, SimulationRole,
+    SpawnSource, Storage, SystemSource, TableSpawner, Writer, attribute_wgsl_type,
 };
 
 use runtime::UiNodePath;
@@ -115,8 +115,8 @@ pub fn emit_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<K
     let called = (births.iter())
         .filter_map(|birth| match &birth.source {
             SpawnSource::SpawnerRule(id) => Some([
-                (id.clone(), StageKind::EmitCount),
-                (id.clone(), StageKind::Ended),
+                (id.clone(), SimulationRole::EmitCount),
+                (id.clone(), SimulationRole::Ended),
             ]),
             SpawnSource::Population(_) | SpawnSource::TableSpawner(_) => None,
         })
@@ -138,7 +138,7 @@ pub fn spawn_kernel(
 ) -> Result<Kernel> {
     let birth = birth_of_spawner(plan, index)?;
     let (spawn, columns) = match &birth.source {
-        SpawnSource::SpawnerRule(id) => (Some((id.clone(), StageKind::Spawn)), Vec::new()),
+        SpawnSource::SpawnerRule(id) => (Some((id.clone(), SimulationRole::Spawn)), Vec::new()),
         SpawnSource::TableSpawner(id) => (None, table_attributes(table_spawner(source, id)?)),
         SpawnSource::Population(_) => {
             return Err(internal_error!(
@@ -147,7 +147,7 @@ pub fn spawn_kernel(
         }
     };
     let called = (spawn.into_iter())
-        .chain(stages(&birth.init_order, StageKind::Init))
+        .chain(stages(&birth.init_order, SimulationRole::Init))
         .collect();
     let purpose = Purpose::Spawn {
         from_columns: &columns,
@@ -182,7 +182,7 @@ pub(super) fn pool_update_kernel(
     mut called: CalledStages,
 ) -> Result<Kernel> {
     if part.ends_the_update() {
-        called.extend(stages(&plan.kills, StageKind::Kill));
+        called.extend(stages(&plan.kills, SimulationRole::Kill));
     }
     compose_kernel(source, plan, Purpose::PoolUpdate(part), &called, |entry| {
         entry.pool_update_wgsl(part)
@@ -394,11 +394,11 @@ impl Entry<'_> {
             let births = births_binding(index);
             // Called only until it ended.
             let mut running = String::new();
-            let emitted = self.call(id, StageKind::EmitCount, &mut running)?;
+            let emitted = self.call(id, SimulationRole::EmitCount, &mut running)?;
             running += &format!("    emitted{index} = {};\n", emitted.result);
             // Without the stage, it never ends.
-            if self.rule(id)?.rule.stage(StageKind::Ended).is_some() {
-                let ended = self.call(id, StageKind::Ended, &mut running)?;
+            if self.rule(id)?.rule.stage(SimulationRole::Ended).is_some() {
+                let ended = self.call(id, SimulationRole::Ended, &mut running)?;
                 running += &format!(
                     "    if {} {{ {COUNTERS}[{}] = 1u; }}\n",
                     ended.result, counters.ended
@@ -491,16 +491,20 @@ impl Entry<'_> {
             body += &format!("    var {local} = {value};\n");
         }
         if let SpawnSource::SpawnerRule(_) = birth.source
-            && self.rule(spawner)?.rule.stage(StageKind::Spawn).is_some()
+            && self
+                .rule(spawner)?
+                .rule
+                .stage(SimulationRole::Spawn)
+                .is_some()
         {
-            let output = self.call(spawner, StageKind::Spawn, &mut body)?;
-            let (assigned, _) = self.assign_outputs(spawner, StageKind::Spawn, &output)?;
+            let output = self.call(spawner, SimulationRole::Spawn, &mut body)?;
+            let (assigned, _) = self.assign_outputs(spawner, SimulationRole::Spawn, &output)?;
             body += &assigned;
         }
         body += &self.ordered_stage(
             &birth.init_order,
             &init_compositions(birth, spawner),
-            StageKind::Init,
+            SimulationRole::Init,
         )?;
         for attribute in &self.plan.attributes {
             if attribute.storage != Storage::Folded {
@@ -537,7 +541,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             };
             body += &format!("    var dies = {of_age};\n");
             for id in &self.plan.kills {
-                let killed = self.call(id, StageKind::Kill, &mut body)?;
+                let killed = self.call(id, SimulationRole::Kill, &mut body)?;
                 body += &killed.when_passed(format!("dies = dies || {};", killed.result));
             }
             let stored = self.plan.table_columns();
@@ -633,7 +637,7 @@ fn init_compositions(birth: &Birth, spawner: &UiNodePath) -> BTreeMap<AttributeK
     (birth.compositions.iter())
         .map(|(key, composition)| {
             let set = match &composition.set {
-                Some(Writer::Rule(_, StageKind::Init)) => composition.set.clone(),
+                Some(Writer::Rule(_, SimulationRole::Init)) => composition.set.clone(),
                 Some(Writer::Rule(..) | Writer::Column(_)) | None => None,
             };
             let others = |ids: &[UiNodePath]| -> Vec<UiNodePath> {

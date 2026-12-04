@@ -18,13 +18,12 @@ use compiler::SharedModuleResolver;
 use compiler::particles::ReflectedRule;
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
-    BrickText, GraphScene, ParticleRules, ParticleScene, ParticleScenes, RuleId, UiNodeKind,
-    rule_pins,
+    BrickText, EntryKind, GraphScene, ParticleRules, ParticleScene, ParticleScenes, RuleId,
+    UiNodeKind,
 };
 use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
 use runtime::TableId;
 use scene_format::{FileOnDisk, Scene, SceneHashes, Scenes};
-use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
@@ -121,7 +120,7 @@ pub struct DerivedEntries {
 }
 
 /// A particle rule of the project, reflected: what a particle scene compiles,
-/// and the pins of the Rule UiNodes placing it (`coollab_formats::rule_pins`).
+/// and the pins of the Rule UiNodes placing it (`coollab_formats::rule_interface`).
 #[derive(Clone)]
 pub struct DerivedRule {
     pub name: String,
@@ -130,9 +129,6 @@ pub struct DerivedRule {
     source_hash: u64,
     /// Why it does not load, when it does not.
     pub reflected: Result<Arc<ReflectedRule>>,
-    /// The pins of a Rule UiNode placing it, in the first dimension it
-    /// compiles in, beside a scene's interface; `None` when it does not load.
-    pub interface: Option<Arc<Interface>>,
 }
 
 impl Document {
@@ -153,22 +149,12 @@ impl Document {
             };
             let rule = (self.entries.rules.get(&RuleId::of_entry(id)))
                 .and_then(|rule| rule.reflected.as_deref().ok());
-            // A rule's scene interface, which a node graph places, when it loads.
-            let interface =
-                (self.entries.scenes.interface(id)).or_else(|| self.placed_interface(id));
-            let spots = interface
+            // A rule's scene interface, as a library entry's: a particle scene's tabs come from
+            // its reflection.
+            let spots = (self.entries.scenes.interface(id))
                 .map(|interface| entry_spots(rule, interface, &scene.metadata))
                 .unwrap_or_default();
             self.entries.spots.insert(id, spots);
-        }
-    }
-
-    /// The pins of a UiNode placing the project's entry `id`: a scene's
-    /// interface, a rule's pins in the first dimension it compiles in.
-    pub fn placed_interface(&self, id: SceneId) -> Option<&Arc<Interface>> {
-        match self.entries.rules.get(&RuleId::of_entry(id)) {
-            Some(rule) => rule.interface.as_ref(),
-            None => self.entries.scenes.interface(id),
         }
     }
 }
@@ -230,18 +216,19 @@ pub(super) fn refresh_derived_entries(
         };
         let dependencies = &entry.dependencies;
         // The modules it reads are part of what it is derived from.
-        let imported = modules.hash_reached(&dependencies.modules);
+        let imports_hash = modules.hash_reached(&dependencies.modules);
+        // A Brick whose blocks do not parse is no rule: its scene says why.
         if let SceneCopySource::Brick(brick) = scene
-            && brick.plays_simulation_roles()
+            && brick.entry_kind().is_ok_and(EntryKind::is_rule)
         {
             let resolver = resolver_of(&modules, &dependencies.modules);
-            let rule = (RuleId::of_entry(id), entry.name.as_str());
-            if refresh_rule(derived, rule, (brick, imported), &resolver) {
+            let rule = RuleId::of_entry(id);
+            if refresh_rule(derived, rule, &entry.name, brick, imports_hash, &resolver) {
                 changed.insert(id);
             }
         }
         let files = scene.files_by_name().map(|(_, asset)| *asset);
-        let derived_from = (scene, dependencies, imported);
+        let derived_from = (scene, dependencies, imports_hash);
         let source_hash = source_hash(&entry.name, &derived_from, files, assets);
         if (derived.scenes.get(id)).is_ok_and(|known| known.source_hash() == source_hash) {
             continue;
@@ -260,17 +247,19 @@ pub(super) fn refresh_derived_entries(
 }
 
 /// Reflects the rule of the Brick `brick` named `name`, which imports modules of the hash
-/// `imported`, resolved through `modules`, into `derived` as `id`, unless it was from the same
+/// `imports_hash`, resolved through `modules`, into `derived` as `id`, unless it was from the same
 /// already: whether it was reflected. Slow-ish, naga validating its WGSL once per dimension.
 fn refresh_rule(
     derived: &mut DerivedEntries,
-    (id, name): (RuleId, &str),
-    (brick, imported): (&BrickText, u64),
+    id: RuleId,
+    name: &str,
+    brick: &BrickText,
+    imports_hash: u64,
     modules: &SharedModuleResolver,
 ) -> bool {
     let source_hash = source_hash(
         name,
-        &(brick, imported),
+        &(brick, imports_hash),
         std::iter::empty(),
         &BTreeMap::new(),
     );
@@ -282,15 +271,10 @@ fn refresh_rule(
             .context(format!("the rule '{name}' does not load"))
             .fix("fix its file, then update the rule from it, or import the file again")
     });
-    let interface = (reflected.as_ref().ok()).and_then(|rule| {
-        let dimension = rule.dimensions().next()?;
-        rule_pins(rule, dimension).map(Arc::new)
-    });
     let derived_rule = DerivedRule {
         name: name.to_owned(),
         source_hash,
         reflected,
-        interface,
     };
     derived.rules.insert(id, derived_rule);
     true
@@ -305,12 +289,9 @@ fn remove_gone_entries(
     stored: &BTreeMap<SceneId, StoredScene>,
 ) -> BTreeSet<SceneId> {
     let is_rule = |id: SceneId| {
-        (stored.get(&id)).is_some_and(|entry| match &entry.source {
-            EntrySource::Copy(CopySource::Scene(SceneCopySource::Brick(brick))) => {
-                brick.plays_simulation_roles()
-            }
-            _ => false,
-        })
+        (stored.get(&id)).is_some_and(
+            |entry| matches!(entry.source.entry_kind(), Ok(Some(kind)) if kind.is_rule()),
+        )
     };
     let gone_scenes: BTreeSet<SceneId> = (derived.scenes.ids())
         .filter(|id| !stored.contains_key(id))

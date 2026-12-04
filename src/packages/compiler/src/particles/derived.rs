@@ -1,15 +1,18 @@
 //! The particle attributes computed from two others wherever they are read, never written by a
 //! rule, and the two parts `size` is computed from. See `299-Particle Size and Shape.md`.
 
+use super::vec_encoding;
 use super::{AttributeKey, Dimension, attribute_wgsl_type, role_default_wgsl, role_encoding};
 use slots::{ElementRole, Encoding, FloatWidth, SlotId};
-use strum::IntoEnumIterator;
 use utils::{Result, internal_error};
 
 /// An attribute computed from its two [`Self::parts`] wherever a stage, a filter or a kernel
 /// storing it reads it: a rule reading it reads its parts, so it runs after their writers, and no
 /// rule writes it.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, strum::EnumIter)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, strum::EnumIter, strum::Display,
+)]
+#[strum(serialize_all = "snake_case")]
 pub enum Derived {
     /// How far into its life a particle is: its age over its lifetime, from 0 at its birth to 1
     /// once its lifetime is over, 1 at once for a particle of no lifetime. Never stored.
@@ -20,17 +23,9 @@ pub enum Derived {
 }
 
 impl Derived {
-    /// What a rule's struct names it.
+    /// What a rule's parameter of its role is named by default.
     pub fn name(self) -> SlotId {
-        match self {
-            Derived::NormalizedAge => SlotId::normalized_from("normalized_age"),
-            Derived::Size => ElementRole::Size.slot_id(),
-        }
-    }
-
-    /// The derived attribute a rule's struct names `name`.
-    pub fn named(name: &str) -> Option<Self> {
-        Derived::iter().find(|derived| derived.name().as_str() == name)
+        SlotId::normalized_from(&self.to_string())
     }
 
     /// What it is computed from, in the order [`Self::wgsl`] takes them.
@@ -111,7 +106,10 @@ impl Derived {
 /// One of the two stored attributes `size` is computed from ([`Derived::Size`]), each the
 /// dimension's vector. Internal to a system: only rules and filter conditions name them, and the
 /// particle Table carries their product alone.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, strum::EnumIter)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, strum::EnumIter, strum::Display,
+)]
+#[strum(serialize_all = "snake_case")]
 pub enum SizePart {
     /// The size a particle is born with: what a Table's `size` column gives it, what Init Size
     /// writes.
@@ -121,17 +119,9 @@ pub enum SizePart {
 }
 
 impl SizePart {
-    /// What a rule's struct names it.
+    /// What a rule's parameter or member of its role is named by default.
     pub fn name(self) -> SlotId {
-        SlotId::normalized_from(match self {
-            SizePart::BaseSize => "base_size",
-            SizePart::Scale => "scale",
-        })
-    }
-
-    /// The part a rule's struct names `name`.
-    pub fn named(name: &str) -> Option<Self> {
-        SizePart::iter().find(|part| part.name().as_str() == name)
+        SlotId::normalized_from(&self.to_string())
     }
 
     /// The role whose `drive_<role>` toggle turns a rule's writes of it on and off: `size`'s.
@@ -163,7 +153,7 @@ impl SizePart {
 fn vec_default_wgsl(dimension: Dimension, value: f32) -> Result<String> {
     Ok(format!(
         "{}({value:?})",
-        attribute_wgsl_type(dimension.vec_encoding())?
+        attribute_wgsl_type(vec_encoding(dimension))?
     ))
 }
 

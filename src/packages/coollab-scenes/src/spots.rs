@@ -3,10 +3,12 @@
 //! never from where its file sits. Pure, so it runs once as an entry is
 //! read, never per frame.
 
-use compiler::particles::{Field, ReflectedRule, StageKind};
+use compiler::particles::{Field, ReflectedRule};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
-use slots::{Archetype, ArchetypePart, ElementRole, Interface, Role, SlotType, ValueType};
+use slots::{
+    Archetype, ArchetypePart, ElementRole, Interface, Role, SimulationRole, SlotType, ValueType,
+};
 
 /// What an entry works on: the menu's tabs on the left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::EnumIter)]
@@ -431,7 +433,7 @@ fn output_type_playing(interface: &Interface, part: ArchetypePart) -> Option<Slo
 /// what it spawns is part of spawning; any other rule every box it touches.
 fn particle_boxes(rule: &ReflectedRule) -> Vec<ParticleBox> {
     let has_stage = |kind| rule.stage(kind).is_some();
-    if has_stage(StageKind::EmitCount) || has_stage(StageKind::Spawn) {
+    if has_stage(SimulationRole::EmitCount) || has_stage(SimulationRole::Spawn) {
         return vec![ParticleBox::Spawn];
     }
     let mut boxes: Vec<ParticleBox> = (rule.stages.iter())
@@ -439,10 +441,10 @@ fn particle_boxes(rule: &ReflectedRule) -> Vec<ParticleBox> {
         .flat_map(|output| output.members.iter())
         .filter_map(|member| box_of_field(&member.field))
         .collect();
-    if has_stage(StageKind::Force) || has_stage(StageKind::Constrain) {
+    if has_stage(SimulationRole::Force) || has_stage(SimulationRole::Constraint) {
         boxes.push(ParticleBox::Motion);
     }
-    if has_stage(StageKind::Kill) {
+    if has_stage(SimulationRole::Kill) {
         boxes.push(ParticleBox::Lifetime);
     }
     boxes.sort();
@@ -483,11 +485,9 @@ mod tests {
     use std::path::Path;
 
     fn particle_boxes_of(text: &str) -> Vec<ParticleBox> {
-        let rule = BrickText {
-            text: text.to_owned(),
-        }
-        .reflect_rule(&SharedModuleResolver::none())
-        .unwrap();
+        let rule = BrickText::new(text.to_owned())
+            .reflect_rule(&SharedModuleResolver::none())
+            .unwrap();
         (rule_spots(&rule).into_iter())
             .map(|spot| match spot.place {
                 SpotPlace::GroupBox(GroupBox::Particles(particle_box)) => particle_box,

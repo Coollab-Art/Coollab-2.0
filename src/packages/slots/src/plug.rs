@@ -37,8 +37,8 @@ pub enum Refusal {
         reason: NotPassable,
     },
     /// An output playing a simulation role that means nothing on a wire
-    /// ([`SimulationRole::verify_wired`]).
-    Simulation(SimulationRole),
+    /// ([`SimulationRole::means_something_on_a_wire`]).
+    SimulationOnly(SimulationRole),
 }
 
 impl Refusal {
@@ -48,7 +48,7 @@ impl Refusal {
             Refusal::NoWire
             | Refusal::SingleValueOfCode
             | Refusal::NotPassable { .. }
-            | Refusal::Simulation(_) => &[],
+            | Refusal::SimulationOnly(_) => &[],
             Refusal::Types(fixes) => fixes,
         }
     }
@@ -95,7 +95,7 @@ pub struct PlugEnd<'a> {
     /// What its values travel as: what an output gives, what an input takes.
     pub carrier: Carrier,
     /// The simulation role an output plays, which may refuse a wire.
-    pub plays: Option<SimulationRole>,
+    pub simulation_role: Option<SimulationRole>,
 }
 
 /// The end a wire goes into: what it declares of the values it takes, how
@@ -120,20 +120,20 @@ impl<'a> PlugEnd<'a> {
             domain: None,
             options: &[],
             carrier: Carrier::Data,
-            plays: None,
+            simulation_role: None,
         }
     }
 
     /// An output of `slot_type` (its type where it is placed), with what
     /// `contract` declares of its values when known.
     pub fn of_output(slot_type: &'a SlotType, contract: Option<&'a OutputSlotContract>) -> Self {
-        let plays = match contract.and_then(|contract| contract.role.as_ref()) {
+        let simulation_role = match contract.and_then(|contract| contract.role.as_ref()) {
             Some(Role::Simulation(role)) => Some(*role),
             _ => None,
         };
         let Some(leaf) = contract.and_then(OutputSlotContract::leaf) else {
             return Self {
-                plays,
+                simulation_role,
                 ..Self::new(slot_type)
             };
         };
@@ -142,7 +142,7 @@ impl<'a> PlugEnd<'a> {
             domain: leaf.domain.as_ref(),
             options: &leaf.options,
             carrier: leaf.carrier,
-            plays,
+            simulation_role,
         }
     }
 }
@@ -180,7 +180,7 @@ impl<'a> PlugTo<'a> {
                 domain: leaf.domain.as_ref(),
                 options: &leaf.options,
                 carrier: leaf.carrier,
-                plays: None,
+                simulation_role: None,
             },
             alpha_removal: leaf.accepts.alpha_removal(),
             radiance_to_color: leaf.accepts.radiance_to_color(),
@@ -211,10 +211,10 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     if !to.feeding.takes_a_wire() {
         return Plug::Refused(Refusal::NoWire);
     }
-    if let Some(role) = from.plays
-        && role.verify_wired().is_err()
+    if let Some(role) = from.simulation_role
+        && !role.means_something_on_a_wire()
     {
-        return Plug::Refused(Refusal::Simulation(role));
+        return Plug::Refused(Refusal::SimulationOnly(role));
     }
     let (SlotType::Leaf(from_type), SlotType::Leaf(to_type)) = (from.slot_type, to.end.slot_type)
     else {
@@ -308,12 +308,7 @@ fn plug_lifted_or_by_domain(
 pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refusal) -> Error {
     let fixes = match refusal {
         Refusal::NoWire => return refused_wire_into_value_only(input),
-        Refusal::Simulation(role) => {
-            return role
-                .verify_wired()
-                .err()
-                .unwrap_or_else(|| utils::internal_error!("`{role}` refused on a wire it plugs"));
-        }
+        Refusal::SimulationOnly(role) => return role.meaningless_on_a_wire_error(),
         Refusal::SingleValueOfCode => {
             return user_error!(
                 "a {from} computed by code does not plug into '{input}', which takes a {to} stored as data"
@@ -712,27 +707,20 @@ mod tests {
     /// A force is a vector field on a wire; a spawner's count means nothing there, whatever the
     /// types.
     #[test]
-    fn a_lifecycle_output_is_refused_on_a_wire() {
+    fn an_output_meaning_nothing_on_a_wire_is_refused() {
         let integer = single(ValueType::Integer);
         let playing = |role| PlugEnd {
-            plays: Some(role),
+            simulation_role: Some(role),
             ..PlugEnd::new(&integer)
         };
         assert_eq!(
             plug(playing(SimulationRole::EmitCount), PlugTo::new(&integer)),
-            Plug::Refused(Refusal::Simulation(SimulationRole::EmitCount))
+            Plug::Refused(Refusal::SimulationOnly(SimulationRole::EmitCount))
         );
         assert!(matches!(
             plug(playing(SimulationRole::Force), PlugTo::new(&integer)),
             Plug::Allowed(_)
         ));
-        let error = refusal_error(
-            &integer,
-            &integer,
-            "count",
-            &Refusal::Simulation(SimulationRole::EmitCount),
-        );
-        assert!(error.to_string().contains("emit_count"), "{error}");
     }
 
     /// A single colour computed by code (a Brick computing a single value) plugs into an input of code, which

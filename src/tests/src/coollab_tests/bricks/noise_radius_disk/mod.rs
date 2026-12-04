@@ -62,7 +62,7 @@ fn scenes(bricks: &[(SceneId, &str, PathBuf)]) -> Result<Scenes> {
         scenes.insert_keeping_compiles(Scene::from_source(
             *id,
             *name,
-            SceneHashes::of_whole_source(utils::stable_hash(&source.text)),
+            SceneHashes::of_whole_source(utils::stable_hash(&source.text())),
             source.with_modules(SharedModuleResolver::none()),
         ));
     }

@@ -100,7 +100,7 @@ pub mod text;
 
 pub use bound_slots::{BoundFunction, BoundSlots};
 pub use callee::{BuildFuture, Callee, Compiled};
-pub use compile::{compile_root, compile_unit, expand, rendered_output_type};
+pub use compile::{NotShownAsAnImage, compile_root, compile_unit, expand, rendered_output_type};
 pub use convert::{
     convert, convert_function_with, convert_image_with, convert_implicitly, convert_with,
 };

@@ -1,7 +1,13 @@
 use super::*;
+use crate::{
+    BrickText, BuiltInSource, ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes,
+};
 use crate::{PlacedScene, own_ui_node_value_key};
+use compiler::SharedModuleResolver;
+use compiler::compile_root;
 use compiler::hir_graph::HirNode;
 use compiler::ir::{HirBundle, HirBundleMember};
+use compiler::particles::{Dimension, ParticleShape, ReflectedRule};
 use isf::IsfSource;
 use runtime::operations::Executable;
 use runtime::{UiNodePath, ValueKey};
@@ -13,15 +19,9 @@ use std::sync::Arc;
 use tasks::{Config, Tasks};
 
 /// The rule the Brick `text` plays, reflected.
-pub(super) fn reflected_rule(text: &str) -> Arc<compiler::particles::ReflectedRule> {
-    let brick = crate::BrickText {
-        text: text.to_owned(),
-    };
-    Arc::new(
-        brick
-            .reflect_rule(&compiler::SharedModuleResolver::none())
-            .unwrap(),
-    )
+pub(super) fn reflected_rule(text: &str) -> Arc<ReflectedRule> {
+    let brick = BrickText::new(text.to_owned());
+    Arc::new(brick.reflect_rule(&SharedModuleResolver::none()).unwrap())
 }
 
 /// The scene of the particle scene [`with_pack`] makes.
@@ -31,28 +31,28 @@ pub(super) const PACK: SceneId = SceneId::from_raw(20);
 /// them: a pack, packed in another particle scene; and `PACK` alone among the particle scenes.
 pub(super) fn with_pack(
     scenes: Scenes,
-    rules: &crate::ParticleRules,
+    rules: &ParticleRules,
     kinds: Vec<UiNodeKind>,
-) -> (Scenes, crate::ParticleScenes) {
+) -> (Scenes, ParticleScenes) {
     with_pack_of(scenes, rules, UiGraph::of_kinds(PACK, kinds))
 }
 
 /// As [`with_pack`], the particle scene `PACK` being `ui_graph`, its wires included.
 pub(super) fn with_pack_of(
     mut scenes: Scenes,
-    rules: &crate::ParticleRules,
+    rules: &ParticleRules,
     mut ui_graph: UiGraph,
-) -> (Scenes, crate::ParticleScenes) {
+) -> (Scenes, ParticleScenes) {
     ui_graph.scene = PACK;
-    let pack = Arc::new(crate::ParticleScene::new(
+    let pack = Arc::new(ParticleScene::new(
         ui_graph,
-        crate::ParticleSceneSettings {
-            dimension: compiler::particles::Dimension::Two,
-            shape: compiler::particles::ParticleShape::Disk,
+        ParticleSceneSettings {
+            dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
         },
         scenes.clone(),
         rules.clone(),
-        crate::ParticleScenes::new(),
+        ParticleScenes::new(),
     ));
     let hashes = SceneHashes::of_whole_source(20);
     scenes.insert_keeping_compiles(Scene::from_shared_source(
@@ -61,7 +61,7 @@ pub(super) fn with_pack_of(
         hashes,
         pack.clone(),
     ));
-    (scenes, crate::ParticleScenes::from([(PACK, pack)]))
+    (scenes, ParticleScenes::from([(PACK, pack)]))
 }
 
 const GENERATOR: &str = r#"/*
@@ -247,7 +247,7 @@ fn compile_graph(graph: HirGraph, mut warnings: Vec<Error>) -> Result<(Executabl
         ..Config::default()
     })?;
     let compiled = tasks.run_and_wait("compile", |task| async move {
-        compiler::compile_root(Box::new(graph), &task).await
+        compile_root(Box::new(graph), &task).await
     });
     tasks.shutdown();
     let (executable, compile_warnings) = compiled?;
@@ -525,7 +525,7 @@ fn an_unwired_renderer_outside_a_particle_scene_points_to_one() {
         SPRITES_ID,
         "sprites",
         SceneHashes::of_whole_source(0),
-        crate::BuiltInSource {
+        BuiltInSource {
             id: "particles.sprites".to_owned(),
         },
     ));

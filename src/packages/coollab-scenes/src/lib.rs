@@ -16,11 +16,12 @@
 //! file is ([`EntryLocation`]).
 //!
 //! [`CopySource`] is the closed set of formats Coollab reads files of - a
-//! scene's ([`SceneCopySource`]), a particle rule's or a module's - and the
-//! built-in one, scenes defined in Rust. Each format declares the extensions
-//! of its files and the files they read ([`Format::extensions`],
-//! [`Format::reads`]), which the editor watches, with the sidecars beside
-//! them; `read_file_changes` reads what a batch of their changes reaches.
+//! scene's ([`SceneCopySource`]; a Brick playing simulation roles is also a
+//! rule) or a module's - and the built-in one, scenes defined in Rust. Each
+//! format declares the extensions of its files and the files they read
+//! ([`Format::extensions`], [`Format::reads`]), which the editor watches,
+//! with the sidecars beside them; `read_file_changes` reads what a batch of
+//! their changes reaches.
 
 mod entry;
 mod entry_location;

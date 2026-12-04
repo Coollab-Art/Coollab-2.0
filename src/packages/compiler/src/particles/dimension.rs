@@ -1,62 +1,43 @@
-//! The space a particle system lives in, and what differs in each.
+//! What differs in each [`Dimension`] a particle system lives in.
 
+pub use slots::Dimension;
 use slots::{AngleUnit, Encoding, FloatWidth};
 
-/// The space a particle system lives in. Rules are written against the aliases `Vec` and
-/// `Rotation`, which each dimension binds.
-#[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, strum::EnumIter, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum Dimension {
-    Two,
-    Three,
-}
-
-/// The names [`Dimension::aliases_wgsl`] declares.
+/// The names [`aliases_wgsl`] declares.
 pub(super) const ALIASES: [&str; 2] = ["Vec", "Rotation"];
 
-impl Dimension {
-    /// What a user calls it: "2D", "3D".
-    pub fn label(self) -> &'static str {
-        match self {
-            Dimension::Two => "2D",
-            Dimension::Three => "3D",
-        }
-    }
-
-    /// The WGSL declaring `Vec` and `Rotation` (an angle in radians in 2D, a quaternion in 3D).
-    pub fn aliases_wgsl(self) -> &'static str {
-        match self {
-            Dimension::Two => {
-                r"alias Vec = vec2<f32>;
+/// The WGSL declaring the aliases rules are written against, `Vec` and `Rotation` (an angle in
+/// radians in 2D, a quaternion in 3D), in `dimension`.
+pub fn aliases_wgsl(dimension: Dimension) -> &'static str {
+    match dimension {
+        Dimension::Two => {
+            r"alias Vec = vec2<f32>;
 alias Rotation = f32;
 "
-            }
-            Dimension::Three => {
-                r"alias Vec = vec3<f32>;
+        }
+        Dimension::Three => {
+            r"alias Vec = vec3<f32>;
 alias Rotation = vec4<f32>;
 "
-            }
         }
     }
+}
 
-    pub(super) fn vec_encoding(self) -> Encoding {
-        match self {
-            Dimension::Two => Encoding::Vector2(FloatWidth::F32),
-            Dimension::Three => Encoding::Vector3(FloatWidth::F32),
-        }
+pub(super) fn vec_encoding(dimension: Dimension) -> Encoding {
+    match dimension {
+        Dimension::Two => Encoding::Vector2(FloatWidth::F32),
+        Dimension::Three => Encoding::Vector3(FloatWidth::F32),
     }
+}
 
-    pub(super) fn rotation_encoding(self) -> Encoding {
-        match self {
-            Dimension::Two => Encoding::Rotation2D {
-                width: FloatWidth::F32,
-                unit: AngleUnit::Radians,
-            },
-            // A quaternion, which has no unit.
-            Dimension::Three => Encoding::Vector4(FloatWidth::F32),
-        }
+pub(super) fn rotation_encoding(dimension: Dimension) -> Encoding {
+    match dimension {
+        Dimension::Two => Encoding::Rotation2D {
+            width: FloatWidth::F32,
+            unit: AngleUnit::Radians,
+        },
+        // A quaternion, which has no unit.
+        Dimension::Three => Encoding::Vector4(FloatWidth::F32),
     }
 }
 

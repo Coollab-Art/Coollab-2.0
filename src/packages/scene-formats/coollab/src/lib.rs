@@ -31,7 +31,7 @@ mod ui_node_kind;
 
 pub use brick::{
     Brick, BrickOutput, BrickSource, BrickText, ParsedBrick, RuleId, read_brick, read_rule_source,
-    rule_pins,
+    rule_interface,
 };
 pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
 pub use default_function::{
@@ -47,5 +47,5 @@ pub use ui_node_kind::{
     IntrinsicUiNodeEntry, OutputDeclaration, PlacedAs, PlacedScene, RuleCall, ShownValueType,
     TableOfParticlesDeclaration, TableUse, UiNodeKind, VALUE_INPUT, ValueDeclaration,
     inherited_input_name, intrinsic_ui_node_entries, intrinsic_ui_node_entry,
-    own_ui_node_value_key, value_input_id,
+    own_ui_node_value_key, rule_wired_by_no_graph_error, value_input_id,
 };

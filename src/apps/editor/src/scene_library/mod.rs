@@ -143,6 +143,7 @@ pub fn apply_library_file_changes(
 mod tests {
     use super::*;
     use crate::document::{Document, NewVersion, SceneId};
+    use compiler::NotShownAsAnImage;
     use compiler::hir_graph::HirGraph;
     use compiler::image::flat_color_image;
     use compiler::ir::{HirConstantDyn, HirEmbeddedFile, HirParseCsv, UpdateRate};
@@ -150,7 +151,7 @@ mod tests {
     use compiler::particles::{
         AttributeKey, Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation,
         ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInputKind,
-        RuleInstance, StageKind, SystemSource, plan_particle_system,
+        RuleInstance, SystemSource, plan_particle_system,
     };
     use compiler::pin::IntoOutputPin;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
@@ -159,10 +160,9 @@ mod tests {
     use runtime::{NodeId, UiNodePath};
     use slots::LibraryEntryId;
     use slots::prelude::ColorValue;
-    use slots::{ElementRole, Member, Role, SlotId, SlotType, Table, ValueType};
+    use slots::{ElementRole, Member, SimulationRole, SlotId, SlotType, Table, ValueType};
     use std::collections::HashSet;
     use std::sync::Arc;
-    use utils::ErrorKind;
 
     const GENERATOR: &str = r#"/*
 { "DESCRIPTION": "generator", "CATEGORIES": [], "INPUTS": [] }
@@ -279,8 +279,8 @@ void main() { gl_FragColor = vec4(1.0); }
         let mut document = Document::new();
         let mut placed = Vec::new();
         // A module is imported, never placed.
-        for entry in
-            (library.listed_entries()).filter(|entry| entry.source().entry_kind().is_some())
+        for entry in (library.listed_entries())
+            .filter(|entry| entry.source().entry_kind().unwrap().is_some())
         {
             let version = NewVersion::of_entry(entry);
             let (id, edits) = document
@@ -301,8 +301,10 @@ void main() { gl_FragColor = vec4(1.0); }
     /// Not the built-in scenes only tests place, which do not ship
     /// (`Audience::Tests`): a stand-in among them does not compile. Nor the
     /// modules, which nothing places. A Brick playing simulation roles is
-    /// placed as a scene, as a node graph places it. What the preview cannot
-    /// show yet, a function of a value no image shows, is not compiled.
+    /// placed as a scene, as a node graph places it - unless a graph wires
+    /// none of its outputs: its own test compiles it in a particle scene.
+    /// What the preview cannot show yet, a function of a value no image
+    /// shows, is not compiled.
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
@@ -311,12 +313,12 @@ void main() { gl_FragColor = vec4(1.0); }
                 CopySource::Scene(SceneCopySource::BuiltIn(source)) => {
                     source.scene().unwrap().audience == Audience::Tests
                 }
+                CopySource::Scene(SceneCopySource::Brick(brick)) => {
+                    !brick.entry_kind().unwrap().can_be_placed_as_scene()
+                }
                 CopySource::Module(_) => true,
                 CopySource::Scene(
-                    SceneCopySource::Isf(_)
-                    | SceneCopySource::Image(_)
-                    | SceneCopySource::Table(_)
-                    | SceneCopySource::Brick(_),
+                    SceneCopySource::Isf(_) | SceneCopySource::Image(_) | SceneCopySource::Table(_),
                 ) => false,
             })
             .map(|entry| entry.id().clone())
@@ -344,19 +346,6 @@ void main() { gl_FragColor = vec4(1.0); }
                     }) {
                         continue;
                     }
-                    // A rule whose every output means nothing on a wire computes nothing in a
-                    // graph: its own test compiles it in a particle scene.
-                    let computes_nothing = scenes.interface(scene).is_some_and(|interface| {
-                        interface.outputs.iter().all(|output| {
-                            matches!(
-                                output.contract.role,
-                                Some(Role::Simulation(role)) if role.verify_wired().is_err()
-                            )
-                        })
-                    });
-                    if computes_nothing {
-                        continue;
-                    }
                     let ui_graph = UiGraph {
                         // The graph placing it: any does.
                         scene: SceneId::from_raw(0),
@@ -381,7 +370,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     match compiled {
                         // The preview showing no function of a value no image shows yet (a
                         // number, a vector field): the `TODO(Editor)` of `Rendered::of`.
-                        Err(error) if error.kind() == ErrorKind::Unsupported => {}
+                        Err(error) if error.find::<NotShownAsAnImage>().is_some() => {}
                         Err(error) => failures.push(format!("{entry}: {error}")),
                         Ok(_) => {}
                     }
@@ -446,7 +435,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 external_reads: Vec::new(),
             };
             // A population refuses a kill.
-            if rule.stage(StageKind::Kill).is_none() {
+            if rule.stage(SimulationRole::Kill).is_none() {
                 plan_particle_system(&source).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
             for input in rule.inputs(Dimension::Three).unwrap() {
@@ -470,7 +459,7 @@ void main() { gl_FragColor = vec4(1.0); }
             .map(|entry| {
                 let rule = reflected(entry);
                 let mut system_rules = vec![rule.clone()];
-                if rule.stage(StageKind::Kill).is_some() {
+                if rule.stage(SimulationRole::Kill).is_some() {
                     system_rules.push(spawn_at_rate.clone());
                 }
                 (entry.id().to_string(), system_rules)

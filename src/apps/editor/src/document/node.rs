@@ -11,7 +11,7 @@ use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::ParticleRole;
 use coollab_formats::{
     AuthoredSceneKind, RuleCall, inherited_input_name, places_a_function, role_default_types,
-    rule_pins,
+    rule_interface,
 };
 pub use coollab_formats::{PlacedScene, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
@@ -245,7 +245,7 @@ impl UiNode {
                 // A rule's pins depend on the dimension it is placed in.
                 AuthoredSceneSpec::Particles(settings) => (entries.rules.get(&call.entry))
                     .and_then(|rule| rule.reflected.as_ref().ok())
-                    .and_then(|rule| rule_pins(rule, settings.dimension))
+                    .and_then(|rule| rule_interface(rule, settings.dimension))
                     .map(Arc::new),
                 AuthoredSceneSpec::Graph => None,
             },

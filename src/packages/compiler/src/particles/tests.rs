@@ -12,14 +12,14 @@ use utils::Result;
 #[test]
 fn a_force_binds_position_and_velocity_by_role() {
     let rule = reflect(
-        (
-            "fn force(position: Vec, velocity: Vec) -> Vec { return -position * strength() - velocity; }",
-            r#"{"outputs": [{"role": "force", "type": {"parameters": [{"role": "position"}, {"role": "velocity"}]}}]}"#,
-        ),
+        TestRule {
+        wgsl: "fn force(position: Vec, velocity: Vec) -> Vec { return -position * strength() - velocity; }",
+        declaration: r#"{"outputs": [{"role": "force", "type": {"parameters": [{"role": "position"}, {"role": "velocity"}]}}]}"#,
+    },
         &[r#"{"id": "strength", "type": {"value_type": "Number"}, "default": 0.5}"#],
     )
     .unwrap();
-    let force = rule.stage(StageKind::Force).unwrap();
+    let force = rule.stage(SimulationRole::Force).unwrap();
     assert_eq!(
         force.own_fields().cloned().collect::<Vec<_>>(),
         vec![
@@ -33,10 +33,10 @@ fn a_force_binds_position_and_velocity_by_role() {
         HashSet::from([SlotId::new("strength").unwrap()])
     );
 
-    let misnamed = (
-        "fn force(p: Vec) -> Vec { return -p; }",
-        r#"{"outputs": [{"role": "force", "type": {"parameters": [{"role": "position"}]}}]}"#,
-    );
+    let misnamed = TestRule {
+        wgsl: "fn force(p: Vec) -> Vec { return -p; }",
+        declaration: r#"{"outputs": [{"role": "force", "type": {"parameters": [{"role": "position"}]}}]}"#,
+    };
     let error = reflect(misnamed, &[]).unwrap_err().to_string();
     assert!(error.contains("(p)"), "{error}");
 }
@@ -45,65 +45,65 @@ fn a_force_binds_position_and_velocity_by_role() {
 #[test]
 fn an_init_returns_a_bundle_composed_by_member() {
     let rule = reflect(
-        (
-            r"
+        TestRule {
+        wgsl: r"
 struct Born { position: Vec, velocity: Vec }
 fn init() -> Born { return Born(Vec(), Vec(1.0)); }
 ",
-            r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "position"}, {"role": "velocity", "compose": "add"}]}}}]}"#,
-        ),
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "position"}, {"role": "velocity", "compose": "add"}]}}}]}"#,
+    },
         &[],
     )
     .unwrap();
     let output = rule
-        .stage(StageKind::Init)
+        .stage(SimulationRole::Init)
         .unwrap()
         .output
         .as_ref()
         .unwrap();
     assert_eq!(output.struct_name.as_deref(), Some("Born"));
-    let modes: Vec<(&Field, WriteMode)> = (output.members.iter())
-        .map(|member| (&member.field, member.write_mode))
+    let modes: Vec<(&Field, Compose)> = (output.members.iter())
+        .map(|member| (&member.field, member.compose))
         .collect();
     assert_eq!(
         modes,
         [
-            (&Field::Role(ElementRole::Position), WriteMode::Set),
-            (&Field::Role(ElementRole::Velocity), WriteMode::Add)
+            (&Field::Role(ElementRole::Position), Compose::Set),
+            (&Field::Role(ElementRole::Velocity), Compose::Add)
         ]
     );
 
-    let missing_member = (
-        r"
+    let missing_member = TestRule {
+        wgsl: r"
 struct Born { position: Vec }
 fn init() -> Born { return Born(Vec()); }
 ",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "position"}, {"role": "velocity"}]}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "position"}, {"role": "velocity"}]}}}]}"#,
+    };
     assert!(reflect(missing_member, &[]).is_err());
 }
 
 #[test]
 fn a_custom_attribute_is_read_and_written_by_its_id() {
     let rule = reflect(
-        (
-            r"
+        TestRule {
+        wgsl: r"
 struct InitOut { color: vec4<f32>, phase: f32 }
 fn init() -> InitOut { return InitOut(vec4<f32>(1.0), 0.0); }
 fn force(velocity: Vec, phase: f32) -> Vec { return velocity * -strength() * sin(phase); }
 ",
-            r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"attribute": "phase"}]}}]}"#,
-        ),
+        declaration: r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"attribute": "phase"}]}}]}"#,
+    },
         &[r#"{"id": "strength", "type": {"value_type": "Number"}, "default": 0.5}"#],
     )
     .unwrap();
-    let init = rule.stage(StageKind::Init).unwrap();
+    let init = rule.stage(SimulationRole::Init).unwrap();
     assert!(init.parameters.is_empty());
     assert_eq!(
         init.written_fields().cloned().collect::<Vec<_>>(),
         vec![Field::Role(ElementRole::Color), custom("phase")]
     );
-    let force = rule.stage(StageKind::Force).unwrap();
+    let force = rule.stage(SimulationRole::Force).unwrap();
     assert_eq!(
         force.own_fields().cloned().collect::<Vec<_>>(),
         vec![Field::Role(ElementRole::Velocity), custom("phase")]
@@ -115,78 +115,81 @@ fn force(velocity: Vec, phase: f32) -> Vec { return velocity * -strength() * sin
 fn a_rule_supports_each_dimension_its_wgsl_compiles_in() {
     let declaration =
         r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "velocity"}}}]}"#;
-    let both = ("fn evolve() -> Vec { return Vec() + Vec(); }", declaration);
+    let both = TestRule {
+        wgsl: "fn evolve() -> Vec { return Vec() + Vec(); }",
+        declaration: declaration,
+    };
     let all: Vec<Dimension> = Dimension::iter().collect();
     let dimensions = |rule| reflect(rule, &[]).unwrap().dimensions().collect::<Vec<_>>();
     assert_eq!(dimensions(both), all);
-    let only_3d = (
-        "fn evolve() -> Vec { return cross(Vec(), Vec()); }",
-        declaration,
-    );
+    let only_3d = TestRule {
+        wgsl: "fn evolve() -> Vec { return cross(Vec(), Vec()); }",
+        declaration: declaration,
+    };
     assert_eq!(dimensions(only_3d), vec![Dimension::Three]);
 }
 
 /// An attribute no declaration names is refused, the error naming it.
 #[test]
 fn an_undeclared_attribute_is_refused() {
-    let rule = (
-        "fn evolve() -> Vec { return Vec(); }",
-        r#"{"outputs": [{"role": "evolve", "type": {"returns": {"attribute": "velocty"}}}]}"#,
-    );
+    let rule = TestRule {
+        wgsl: "fn evolve() -> Vec { return Vec(); }",
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"attribute": "velocty"}}}]}"#,
+    };
     let message = reflect(rule, &[]).unwrap_err().to_string();
     assert!(message.contains("velocty"), "{message}");
 }
 
 #[test]
 fn a_role_of_the_wrong_type_is_refused_at_its_line() {
-    let rule = (
-        r"
+    let rule = TestRule {
+        wgsl: r"
 fn evolve() -> vec2<f32> { return vec2<f32>(); }
 ",
-        r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity"}}}]}"#,
+    };
     let message = reflect(rule, &[]).unwrap_err().to_string();
     assert!(message.contains("line 2"), "{message}");
 }
 
 #[test]
 fn force_is_returned_by_a_force_only() {
-    let rule = (
-        "fn evolve() -> Vec { return Vec(); }",
-        r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "force"}}}]}"#,
-    );
+    let rule = TestRule {
+        wgsl: "fn evolve() -> Vec { return Vec(); }",
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "force"}}}]}"#,
+    };
     assert!(reflect(rule, &[]).is_err());
 }
 
 #[test]
 fn a_rule_writing_element_id_is_refused() {
-    let rule = (
-        "fn init() -> u32 { return 0u; }",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "element_id"}}}]}"#,
-    );
+    let rule = TestRule {
+        wgsl: "fn init() -> u32 { return 0u; }",
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "element_id"}}}]}"#,
+    };
     assert!(reflect(rule, &[]).is_err());
 }
 
 /// `size` is computed from `base_size` and `scale`: a stage reads it, never writes it.
 #[test]
 fn a_rule_reads_size_but_writes_its_parts() {
-    let reading = (
-        "fn evolve(size: Vec) -> f32 { return size.x; }",
-        r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "size"}], "returns": {"role": "opacity"}}}]}"#,
-    );
+    let reading = TestRule {
+        wgsl: "fn evolve(size: Vec) -> f32 { return size.x; }",
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "size"}], "returns": {"role": "opacity"}}}]}"#,
+    };
     assert!(reflect(reading, &[]).is_ok());
-    let writing = (
-        "fn init() -> Vec { return Vec(0.1); }",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "size"}}}]}"#,
-    );
+    let writing = TestRule {
+        wgsl: "fn init() -> Vec { return Vec(0.1); }",
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "size"}}}]}"#,
+    };
     assert!(reflect(writing, &[]).is_err());
-    let writing_its_parts = (
-        r"
+    let writing_its_parts = TestRule {
+        wgsl: r"
 struct Out { base_size: Vec, scale: Vec }
 fn init() -> Out { return Out(Vec(0.1), Vec(2.0)); }
 ",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "base_size"}, {"role": "scale"}]}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "base_size"}, {"role": "scale"}]}}}]}"#,
+    };
     assert!(reflect(writing_its_parts, &[]).is_ok());
 }
 
@@ -194,32 +197,32 @@ fn init() -> Out { return Out(Vec(0.1), Vec(2.0)); }
 /// rule naming it says so, so that only the kernels composing it declare it.
 #[test]
 fn a_rule_reads_the_particles_shape() {
-    let naming = (
-        "fn init() -> f32 { return select(1.0, 0.5, PARTICLE_SHAPE_IS_BOX); }",
-        OPACITY_INIT.1,
-    );
+    let naming = TestRule {
+        wgsl: "fn init() -> f32 { return select(1.0, 0.5, PARTICLE_SHAPE_IS_BOX); }",
+        declaration: OPACITY_INIT.declaration,
+    };
     assert!(reflect(naming, &[]).unwrap().names_shape);
     assert!(!reflect(OPACITY_INIT, &[]).unwrap().names_shape);
 }
 
 #[test]
 fn an_attribute_read_in_another_type_than_declared_is_refused() {
-    let rule = (
-        r"
+    let rule = TestRule {
+        wgsl: r"
 fn init() -> f32 { return 0.0; }
 fn evolve(phase: u32) -> f32 { return f32(phase); }
 ",
-        r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "evolve", "type": {"parameters": [{"attribute": "phase"}], "returns": {"role": "opacity"}}}]}"#,
-    );
+        declaration: r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "evolve", "type": {"parameters": [{"attribute": "phase"}], "returns": {"role": "opacity"}}}]}"#,
+    };
     assert!(reflect(rule, &[]).is_err());
 }
 
 #[test]
 fn a_custom_attribute_named_like_a_role_is_refused() {
-    let rule = (
-        "fn init() -> f32 { return 0.0; }",
-        r#"{"attributes": [{"id": "color", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "color"}}}]}"#,
-    );
+    let rule = TestRule {
+        wgsl: "fn init() -> f32 { return 0.0; }",
+        declaration: r#"{"attributes": [{"id": "color", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "color"}}}]}"#,
+    };
     assert!(reflect(rule, &[]).is_err());
 }
 
@@ -234,17 +237,29 @@ fn an_input_named_like_a_toggle_or_a_word_of_wgsl_is_refused() {
 #[test]
 fn an_output_of_the_wrong_signature_is_refused_at_its_line() {
     let kill = r#"{"outputs": [{"role": "kill"}]}"#;
-    let rule = (
-        r"
+    let rule = TestRule {
+        wgsl: r"
 fn kill() -> u32 { return 1u; }
 ",
-        kill,
-    );
+        declaration: kill,
+    };
     let message = reflect(rule, &[]).unwrap_err().to_string();
     assert!(message.contains("line 2"), "{message}");
     let emit_count = r#"{"outputs": [{"role": "emit_count"}]}"#;
-    assert!(reflect(("fn emit_count() -> f32 { return 1.0; }", emit_count), &[]).is_err());
-    let missing = ("fn killed() -> bool { return true; }", kill);
+    assert!(
+        reflect(
+            TestRule {
+                wgsl: "fn emit_count() -> f32 { return 1.0; }",
+                declaration: emit_count,
+            },
+            &[]
+        )
+        .is_err()
+    );
+    let missing = TestRule {
+        wgsl: "fn killed() -> bool { return true; }",
+        declaration: kill,
+    };
     let message = reflect(missing, &[]).unwrap_err().to_string();
     assert!(message.contains("fn kill"), "{message}");
 }
@@ -256,14 +271,30 @@ fn a_spawner_may_end() {
     let spawner = "fn emit_count() -> u32 { return 1u; }\n";
     let outputs = r#"{"outputs": [{"role": "emit_count"}, {"role": "ended"}]}"#;
     let ending = format!("{spawner}fn ended() -> bool {{ return true; }}");
-    let rule = reflect((&ending, outputs), &[]).unwrap();
-    assert!(rule.stage(StageKind::Ended).is_some());
+    let rule = reflect(
+        TestRule {
+            wgsl: &ending,
+            declaration: outputs,
+        },
+        &[],
+    )
+    .unwrap();
+    assert!(rule.stage(SimulationRole::Ended).is_some());
     let counting = format!("{spawner}fn ended() -> u32 {{ return 1u; }}");
-    assert!(reflect((&counting, outputs), &[]).is_err());
-    let alone = (
-        "fn ended() -> bool { return true; }",
-        r#"{"outputs": [{"role": "ended"}]}"#,
+    assert!(
+        reflect(
+            TestRule {
+                wgsl: &counting,
+                declaration: outputs,
+            },
+            &[]
+        )
+        .is_err()
     );
+    let alone = TestRule {
+        wgsl: "fn ended() -> bool { return true; }",
+        declaration: r#"{"outputs": [{"role": "ended"}]}"#,
+    };
     assert!(reflect(alone, &[]).is_err());
 }
 
@@ -271,10 +302,10 @@ fn a_spawner_may_end() {
 /// named like.
 #[test]
 fn a_rule_reads_the_step_duration_through_dt() {
-    let aging = (
-        "fn evolve(age: f32) -> f32 { return age + dt(); }",
-        r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "age"}}}]}"#,
-    );
+    let aging = TestRule {
+        wgsl: "fn evolve(age: f32) -> f32 { return age + dt(); }",
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "age"}}}]}"#,
+    };
     assert!(reflect(aging, &[]).is_ok());
     let named_dt = r#"{"id": "dt", "type": {"value_type": "Number"}, "default": 0.5}"#;
     assert!(reflect(aging, &[named_dt]).is_err());
@@ -285,8 +316,8 @@ fn a_rule_reads_the_step_duration_through_dt() {
 #[test]
 fn an_output_draws_through_the_random_state_it_takes() {
     let rule = reflect(
-        (
-            r"
+        TestRule {
+        wgsl: r"
 struct InitOut { position: Vec, velocity: Vec }
 fn init(rng: ptr<function, u32>) -> InitOut {
     return InitOut(random_in_ball(rng) + perpendicular(random_in_box(rng)), random_in_cone(rng, random_direction(rng), 0.5));
@@ -297,15 +328,15 @@ fn force(rng: ptr<function, u32>) -> Vec { return jitter(rng); }
 
 fn evolve(age: f32) -> f32 { return age + dt(); }
 ",
-            r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "rng"}], "returns": {"members": [{"role": "position"}, {"role": "velocity"}]}}}, {"role": "force", "type": {"parameters": [{"role": "rng"}]}}, {"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "age"}}}]}"#,
-        ),
+        declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "rng"}], "returns": {"members": [{"role": "position"}, {"role": "velocity"}]}}}, {"role": "force", "type": {"parameters": [{"role": "rng"}]}}, {"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "age"}}}]}"#,
+    },
         &[],
     )
     .unwrap();
     assert_eq!(rule.dimensions().count(), 2);
-    let draws = |kind| rule.stage(kind).unwrap().draws_random;
-    assert!(draws(StageKind::Init) && draws(StageKind::Force));
-    assert!(!draws(StageKind::Evolve));
+    let draws = |kind| rule.stage(kind).unwrap().takes_rng();
+    assert!(draws(SimulationRole::Init) && draws(SimulationRole::Force));
+    assert!(!draws(SimulationRole::Evolve));
     let named_random = r#"{"id": "random", "type": {"value_type": "Number"}, "default": 0.5}"#;
     assert!(reflect(OPACITY_INIT, &[named_random]).is_err());
 }
@@ -314,10 +345,10 @@ fn evolve(age: f32) -> f32 { return age + dt(); }
 /// saying how to declare it.
 #[test]
 fn an_output_drawing_without_an_rng_parameter_is_refused_with_its_fix() {
-    let undeclared = (
-        "fn init(rng: ptr<function, u32>) -> f32 { return random(rng); }",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "opacity"}}}]}"#,
-    );
+    let undeclared = TestRule {
+        wgsl: "fn init(rng: ptr<function, u32>) -> f32 { return random(rng); }",
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "opacity"}}}]}"#,
+    };
     let error = reflect(undeclared, &[]).unwrap_err();
     assert!(
         error
@@ -326,10 +357,10 @@ fn an_output_drawing_without_an_rng_parameter_is_refused_with_its_fix() {
             .any(|fix| fix.contains(r#"role: "rng""#)),
         "{error:?}"
     );
-    let not_a_state = (
-        "fn init(rng: u32) -> f32 { return f32(rng); }",
-        r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "rng"}], "returns": {"role": "opacity"}}}]}"#,
-    );
+    let not_a_state = TestRule {
+        wgsl: "fn init(rng: u32) -> f32 { return f32(rng); }",
+        declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "rng"}], "returns": {"role": "opacity"}}}]}"#,
+    };
     assert!(reflect(not_a_state, &[]).is_err());
 }
 
@@ -345,10 +376,29 @@ fn a_rule_naming_something_like_a_built_in_helper_is_refused() {
         "fn count_at_rate() -> u32 { return 1u; }",
     ] {
         let wgsl = format!("{evolve}{own}");
-        assert!(reflect((&wgsl, outputs), &[]).is_err(), "{own}");
+        assert!(
+            reflect(
+                TestRule {
+                    wgsl: &wgsl,
+                    declaration: outputs,
+                },
+                &[]
+            )
+            .is_err(),
+            "{own}"
+        );
     }
     let named_helper = r#"{"id": "random_mix", "type": {"value_type": "Number"}, "default": 0.5}"#;
-    assert!(reflect((evolve, outputs), &[named_helper]).is_err());
+    assert!(
+        reflect(
+            TestRule {
+                wgsl: evolve,
+                declaration: outputs,
+            },
+            &[named_helper]
+        )
+        .is_err()
+    );
 }
 
 /// A rule imports a module its holder resolves - one naming no dimension, which every dimension
@@ -356,10 +406,10 @@ fn a_rule_naming_something_like_a_built_in_helper_is_refused() {
 #[test]
 fn a_rule_importing_a_dimension_free_module_compiles() {
     let mut source = test_rule_source(
-        (
-            "import user::numbers::half;\nfn evolve(opacity: f32) -> f32 { return half(opacity); }",
-            r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "opacity"}], "returns": {"role": "opacity"}}}]}"#,
-        ),
+        TestRule {
+            wgsl: "import user::numbers::half;\nfn evolve(opacity: f32) -> f32 { return half(opacity); }",
+            declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "opacity"}], "returns": {"role": "opacity"}}}]}"#,
+        },
         &[],
     );
     assert!(reflect_rule(&source).is_err());
@@ -390,36 +440,36 @@ impl ModuleResolver for OneModule {
 #[test]
 fn a_stage_reads_the_inputs_it_calls_through_its_helpers() {
     let rule = reflect(
-        (
-            r"
+        TestRule {
+        wgsl: r"
 fn launch() -> f32 { return speed(); }
 fn init() -> Vec { return Vec(launch()); }
 fn evolve(age: f32) -> f32 { return age + dt(); }
 ",
-            r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "velocity"}}}, {"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "age"}}}]}"#,
-        ),
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "velocity"}}}, {"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "age"}}}]}"#,
+    },
         &[r#"{"id": "speed", "type": {"value_type": "Number"}, "default": 1}"#],
     )
     .unwrap();
     let reads = |kind| rule.stage(kind).unwrap().reads.clone();
     assert_eq!(
-        reads(StageKind::Init),
+        reads(SimulationRole::Init),
         HashSet::from([SlotId::new("speed").unwrap()])
     );
-    assert!(reads(StageKind::Evolve).is_empty());
+    assert!(reads(SimulationRole::Evolve).is_empty());
 }
 
 #[test]
 fn a_toggle_is_generated_per_role_written() {
-    let rule = (
-        r"
+    let rule = TestRule {
+        wgsl: r"
 struct InitOut { color: vec4<f32>, phase: f32 }
 fn init() -> InitOut { return InitOut(vec4<f32>(1.0), 0.0); }
 fn evolve() -> vec4<f32> { return vec4<f32>(0.5); }
 fn force() -> Vec { return Vec(); }
 ",
-        r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "evolve", "type": {"returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}, {"role": "force"}]}"#,
-    );
+        declaration: r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "evolve", "type": {"returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}, {"role": "force"}]}"#,
+    };
     let rule = reflect(rule, &[]).unwrap();
     let toggles: Vec<&str> = (rule.inputs(Dimension::Two).unwrap().iter())
         .filter(|input| input.contract.compile_time)
@@ -479,10 +529,10 @@ fn evolve() -> Out { return Out(vec4<f32>(gain()), gain()); }
 /// A member returned as the output's value is the whole result: what reaches it reaches its role.
 #[test]
 fn a_slot_reaching_a_value_returned_alone_is_used_when_its_role_is_driven() {
-    let rule = (
-        "fn evolve() -> f32 { return gain(); }",
-        r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity"}}}]}"#,
-    );
+    let rule = TestRule {
+        wgsl: "fn evolve() -> f32 { return gain(); }",
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity"}}}]}"#,
+    };
     assert_eq!(used_when(rule, &[GAIN]), Some(toggle("drive_opacity")));
 }
 
@@ -501,23 +551,23 @@ fn evolve() -> Out {
 
 #[test]
 fn a_slot_no_toggle_turns_off_is_always_used() {
-    let into_kill = (
-        "fn kill(age: f32) -> bool { return age > gain(); }",
-        r#"{"outputs": [{"role": "kill", "type": {"parameters": [{"role": "age"}]}}]}"#,
-    );
+    let into_kill = TestRule {
+        wgsl: "fn kill(age: f32) -> bool { return age > gain(); }",
+        declaration: r#"{"outputs": [{"role": "kill", "type": {"parameters": [{"role": "age"}]}}]}"#,
+    };
     assert_eq!(used_when(into_kill, &[GAIN]), None);
-    let into_emit_count = (
-        "fn emit_count() -> u32 { return u32(gain()); }",
-        r#"{"outputs": [{"role": "emit_count"}]}"#,
-    );
+    let into_emit_count = TestRule {
+        wgsl: "fn emit_count() -> u32 { return u32(gain()); }",
+        declaration: r#"{"outputs": [{"role": "emit_count"}]}"#,
+    };
     assert_eq!(used_when(into_emit_count, &[GAIN]), None);
-    let into_an_attribute = (
-        r"
+    let into_an_attribute = TestRule {
+        wgsl: r"
 struct Out { phase: f32, opacity: f32 }
 fn init() -> Out { return Out(gain(), 1.0); }
 ",
-        r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"members": [{"attribute": "phase"}, {"role": "opacity"}]}}}]}"#,
-    );
+        declaration: r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"members": [{"attribute": "phase"}, {"role": "opacity"}]}}}]}"#,
+    };
     assert_eq!(used_when(into_an_attribute, &[GAIN]), None);
     assert_eq!(used_when(OPACITY_INIT, &[GAIN]), None);
 }
@@ -528,15 +578,15 @@ const IMAGE: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position"
 #[test]
 fn a_stage_sampling_an_image_reads_it() {
     let rule = reflect(
-        (
-            "fn init(position: Vec) -> vec4<f32> { return sample_image(uv_in_image(position.xy)); }",
-            r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "position"}], "returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
-        ),
+        TestRule {
+        wgsl: "fn init(position: Vec) -> vec4<f32> { return sample_image(uv_in_image(position.xy)); }",
+        declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "position"}], "returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
+    },
         &[IMAGE],
     )
     .unwrap();
     assert_eq!(
-        rule.stage(StageKind::Init).unwrap().reads,
+        rule.stage(SimulationRole::Init).unwrap().reads,
         HashSet::from([id("image")])
     );
 }
@@ -545,13 +595,13 @@ fn a_stage_sampling_an_image_reads_it() {
 /// reaches what the sample reaches.
 #[test]
 fn a_slot_giving_where_an_image_is_sampled_reaches_what_the_sample_reaches() {
-    let rule = (
-        r"
+    let rule = TestRule {
+        wgsl: r"
 struct Out { color: vec4<f32>, opacity: f32 }
 fn evolve() -> Out { return Out(sample_image(vec2<f32>(gain())), 1.0); }
 ",
-        COLOR_AND_OPACITY,
-    );
+        declaration: COLOR_AND_OPACITY,
+    };
     assert_eq!(used_when(rule, &[GAIN, IMAGE]), Some(toggle("drive_color")));
     assert_eq!(used_when(rule, &[IMAGE, GAIN]), Some(toggle("drive_color")));
 }
@@ -570,10 +620,10 @@ fn an_image_may_be_named_like_a_built_in() {
     assert!(reflect(OPACITY_INIT, &[named_like_a_built_in]).is_ok());
 }
 
-const OPACITY_INIT: TestRule = (
-    "fn init() -> f32 { return 1.0; }",
-    r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "opacity"}}}]}"#,
-);
+const OPACITY_INIT: TestRule = TestRule {
+    wgsl: "fn init() -> f32 { return 1.0; }",
+    declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "opacity"}}}]}"#,
+};
 
 const GAIN_AND_STRENGTH: [&str; 2] = [
     GAIN,
@@ -588,7 +638,13 @@ fn doubled(p: ptr<function, f32>) -> f32 { return *p * 2.0; }
 fn evolve() -> Out { var g = gain(); return Out(vec4<f32>(doubled(&g)), strength()); }
 ";
     assert_eq!(
-        used_when((read_by_a_helper, COLOR_AND_OPACITY), &GAIN_AND_STRENGTH),
+        used_when(
+            TestRule {
+                wgsl: read_by_a_helper,
+                declaration: COLOR_AND_OPACITY,
+            },
+            &GAIN_AND_STRENGTH
+        ),
         Some(toggle("drive_color"))
     );
     let written_by_a_helper = r"
@@ -597,7 +653,13 @@ fn set_to_gain(p: ptr<function, f32>) { *p = gain(); }
 fn evolve() -> Out { var b = 0.0; set_to_gain(&b); return Out(vec4<f32>(b), strength()); }
 ";
     assert_eq!(
-        used_when((written_by_a_helper, COLOR_AND_OPACITY), &GAIN_AND_STRENGTH),
+        used_when(
+            TestRule {
+                wgsl: written_by_a_helper,
+                declaration: COLOR_AND_OPACITY,
+            },
+            &GAIN_AND_STRENGTH
+        ),
         Some(toggle("drive_color"))
     );
 }
@@ -610,7 +672,13 @@ fn set_bright(p: ptr<function, f32>) { if gain() > 0.5 { *p = 1.0; } }
 fn evolve() -> Out { var b = 0.0; set_bright(&b); return Out(vec4<f32>(b), strength()); }
 ";
     assert_eq!(
-        used_when((wgsl, COLOR_AND_OPACITY), &GAIN_AND_STRENGTH),
+        used_when(
+            TestRule {
+                wgsl: wgsl,
+                declaration: COLOR_AND_OPACITY,
+            },
+            &GAIN_AND_STRENGTH
+        ),
         Some(toggle("drive_color"))
     );
 }
@@ -623,7 +691,13 @@ struct Out { color: vec4<f32>, opacity: f32 }
 fn evolve() -> Out { boost = gain(); return Out(vec4<f32>(boost), strength()); }
 ";
     assert_eq!(
-        used_when((wgsl, COLOR_AND_OPACITY), &GAIN_AND_STRENGTH),
+        used_when(
+            TestRule {
+                wgsl: wgsl,
+                declaration: COLOR_AND_OPACITY,
+            },
+            &GAIN_AND_STRENGTH
+        ),
         None
     );
 }
@@ -644,7 +718,14 @@ struct Out { color: vec4<f32>, opacity: f32 }
 fn evolve() -> Out { return Out(vec4<f32>(gain()), 1.0); }
 ";
     let gain = r#"{"id": "gain", "type": {"value_type": "Number"}, "used_when": {"IsTrue": "drive_opacity"}}"#;
-    let rule = reflect((wgsl, COLOR_AND_OPACITY), &[gain]).unwrap();
+    let rule = reflect(
+        TestRule {
+            wgsl: wgsl,
+            declaration: COLOR_AND_OPACITY,
+        },
+        &[gain],
+    )
+    .unwrap();
     assert_eq!(
         rule.inputs(Dimension::Two).unwrap()[0].contract.used_when,
         Some(Condition::AllOf(vec![
@@ -653,13 +734,13 @@ fn evolve() -> Out { return Out(vec4<f32>(gain()), 1.0); }
         ]))
     );
 
-    let reaching_kill = (
-        r"
+    let reaching_kill = TestRule {
+        wgsl: r"
 fn evolve() -> f32 { return 1.0; }
 fn kill(age: f32) -> bool { return age > gain(); }
 ",
-        r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity"}}}, {"role": "kill", "type": {"parameters": [{"role": "age"}]}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity"}}}, {"role": "kill", "type": {"parameters": [{"role": "age"}]}}]}"#,
+    };
     let rule = reflect(reaching_kill, &[gain]).unwrap();
     assert_eq!(
         rule.inputs(Dimension::Two).unwrap()[0].contract.used_when,
@@ -671,7 +752,13 @@ fn kill(age: f32) -> bool { return age > gain(); }
 /// The `gain` input's derived condition in an `evolve` of `wgsl` returning a colour and an
 /// opacity.
 fn gain_used_when(wgsl: &str) -> Option<Condition> {
-    used_when((wgsl, COLOR_AND_OPACITY), &[GAIN])
+    used_when(
+        TestRule {
+            wgsl: wgsl,
+            declaration: COLOR_AND_OPACITY,
+        },
+        &[GAIN],
+    )
 }
 
 /// The first input's derived condition.
@@ -691,30 +778,30 @@ fn toggle(id: &str) -> Condition {
 /// twice is refused.
 #[test]
 fn members_compose_as_they_declare_and_never_a_force() {
-    let rule = (
-        r"
+    let rule = TestRule {
+        wgsl: r"
 struct Out { scale: Vec, age: f32 }
 fn evolve() -> Out { return Out(Vec(0.99), 0.1); }
 fn force() -> Vec { return Vec(); }
 ",
-        r#"{"outputs": [{"role": "evolve", "type": {"returns": {"members": [{"role": "scale", "compose": "multiply"}, {"role": "age", "compose": "add"}]}}}, {"role": "force"}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"members": [{"role": "scale", "compose": "multiply"}, {"role": "age", "compose": "add"}]}}}, {"role": "force"}]}"#,
+    };
     let rule = reflect(rule, &[]).unwrap();
     let output = rule
-        .stage(StageKind::Evolve)
+        .stage(SimulationRole::Evolve)
         .unwrap()
         .output
         .as_ref()
         .unwrap();
-    let mode = |field| output.member(&field).unwrap().write_mode;
-    assert_eq!(mode(Field::SizePart(SizePart::Scale)), WriteMode::Multiply);
-    assert_eq!(mode(Field::Role(ElementRole::Age)), WriteMode::Add);
+    let mode = |field| output.member(&field).unwrap().compose;
+    assert_eq!(mode(Field::SizePart(SizePart::Scale)), Compose::Multiply);
+    assert_eq!(mode(Field::Role(ElementRole::Age)), Compose::Add);
 
     let mut composed_force = test_rule_source(
-        (
-            "fn force() -> Vec { return Vec(); }",
-            r#"{"outputs": [{"role": "force", "type": {"returns": {"role": "force"}}}]}"#,
-        ),
+        TestRule {
+            wgsl: "fn force() -> Vec { return Vec(); }",
+            declaration: r#"{"outputs": [{"role": "force", "type": {"returns": {"role": "force"}}}]}"#,
+        },
         &[],
     );
     assert!(reflect_rule(&composed_force).is_ok());
@@ -724,35 +811,28 @@ fn force() -> Vec { return Vec(); }
 
 #[test]
 fn hard_is_a_constraint_s_option() {
-    let mut not_a_constraint = test_rule_source(FADE_TO_ONE, &[]);
-    not_a_constraint
-        .output_mut(SimulationRole::Evolve)
-        .constraint = Some(ConstraintOptions::default());
-    assert!(reflect_rule(&not_a_constraint).is_err());
     let mut wrap = test_rule_source(
-        (
-            "fn constraint(position: Vec) -> Vec { return fract(position); }",
-            r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
-        ),
+        TestRule {
+            wgsl: "fn constraint(position: Vec) -> Vec { return fract(position); }",
+            declaration: r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
+        },
         &[],
     );
-    wrap.constraint_options().hard = true;
+    wrap.constraint_options_mut().hard = true;
     assert!(reflect_rule(&wrap).unwrap().hard);
 }
 
 #[test]
 fn a_minimum_rate_is_a_positive_frequency() {
     let mut rule = test_rule_source(
-        (
-            "fn force() -> Vec { return Vec(); }",
-            r#"{"outputs": [{"role": "force"}]}"#,
-        ),
+        TestRule {
+            wgsl: "fn force() -> Vec { return Vec(); }",
+            declaration: r#"{"outputs": [{"role": "force"}]}"#,
+        },
         &[],
     );
     let mut with_rate = |rate| {
-        rule.output_mut(SimulationRole::Force).force = Some(ForceOptions {
-            min_rate_hz: Some(FrequencyValue(rate)),
-        });
+        rule.output_mut(SimulationRole::Force).min_rate = Some(FrequencyValue(rate));
         reflect_rule(&rule)
     };
     for refused in [0.0, -60.0, f64::INFINITY, f64::NAN] {
@@ -774,8 +854,8 @@ fn id(id: &str) -> SlotId {
 
 /// A Boids-like neighbour rule: `interact` reads both particles' positions, its sum taken by
 /// `force`.
-const NEIGHBORLY: TestRule = (
-    r"
+const NEIGHBORLY: TestRule = TestRule {
+    wgsl: r"
 struct Neighborhood { offset: Vec, count: f32 }
 fn interact(position: Vec, other_position: Vec) -> Neighborhood {
     return Neighborhood(other_position - position, 1.0);
@@ -784,8 +864,8 @@ fn force(velocity: Vec, neighbors: Neighborhood) -> Vec {
     return neighbors.offset / max(neighbors.count, 1.0) - velocity;
 }
 ",
-    r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"id": "other_position", "role": "position", "of": "other"}]}, "interact": {"needs": {"neighbors": {"reach": {"radius": "radius"}}}}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"id": "neighbors", "role": "interact"}]}}]}"#,
-);
+    declaration: r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"id": "other_position", "role": "position", "of": "other"}]}, "interact": {"needs": {"neighbors": {"reach": {"radius": "radius"}}}}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"id": "neighbors", "role": "interact"}]}}]}"#,
+};
 
 fn neighbor_rule(rule: TestRule) -> Result<ReflectedRule> {
     reflect(rule, &[RADIUS_INPUT])
@@ -796,7 +876,7 @@ fn neighbor_rule(rule: TestRule) -> Result<ReflectedRule> {
 #[test]
 fn interact_s_sum_is_read_by_a_force() {
     let rule = neighbor_rule(NEIGHBORLY).unwrap();
-    let interact = rule.stage(StageKind::Interact).unwrap();
+    let interact = rule.stage(SimulationRole::Interact).unwrap();
     assert_eq!(
         interact.own_fields().collect::<Vec<_>>(),
         [&Field::Role(ElementRole::Position)]
@@ -806,10 +886,10 @@ fn interact_s_sum_is_read_by_a_force() {
         [&Field::Role(ElementRole::Position)]
     );
     assert!(interact.output.is_none());
-    let force = rule.stage(StageKind::Force).unwrap();
-    assert!(force.parameters.contains(&StageParameter::Sum));
+    let force = rule.stage(SimulationRole::Force).unwrap();
+    assert!(force.parameters.contains(&StageParameter::NeighborSum));
     let neighbors = rule.neighbors.as_ref().unwrap();
-    assert_eq!(neighbors.sum_taker, StageKind::Force);
+    assert_eq!(neighbors.sum_taker, SimulationRole::Force);
     assert_eq!(neighbors.sum.fields, ["offset", "count"]);
     let radius = &rule.inputs(Dimension::Two).unwrap()[0];
     assert_eq!(radius.contract.used_when, None);
@@ -822,46 +902,76 @@ fn interact_s_sum_is_read_by_a_force() {
 fn neighbor_rules_that_disagree_with_themselves_are_refused() {
     assert!(neighbor_rule(NEIGHBORLY).is_ok());
     let mut without_needs = test_rule_source(NEIGHBORLY, &[RADIUS_INPUT]);
-    without_needs.output_mut(SimulationRole::Interact).interact = None;
+    without_needs.output_mut(SimulationRole::Interact).needs = None;
     assert!(reflect_rule(&without_needs).is_err());
     let elsewhere = NEIGHBORLY
-        .1
+        .declaration
         .replace(r#""radius": "radius""#, r#""radius": "speed""#);
-    assert!(neighbor_rule((NEIGHBORLY.0, &elsewhere)).is_err());
+    assert!(
+        neighbor_rule(TestRule {
+            wgsl: NEIGHBORLY.wgsl,
+            declaration: &elsewhere,
+        })
+        .is_err()
+    );
     let untaken_wgsl = NEIGHBORLY
-        .0
+        .wgsl
         .replace("neighbors: Neighborhood)", ")")
         .replace("neighbors.offset / max(neighbors.count, 1.0) - ", "");
     let untaken = NEIGHBORLY
-        .1
+        .declaration
         .replace(r#", {"id": "neighbors", "role": "interact"}"#, "");
-    assert!(neighbor_rule((&untaken_wgsl, &untaken)).is_err());
+    assert!(
+        neighbor_rule(TestRule {
+            wgsl: &untaken_wgsl,
+            declaration: &untaken,
+        })
+        .is_err()
+    );
     let twice = format!(
         "{}
 fn constraint(neighbors: Neighborhood) -> f32 {{ return neighbors.count; }}
 ",
-        NEIGHBORLY.0
+        NEIGHBORLY.wgsl
     );
-    let outputs = NEIGHBORLY.1.strip_suffix("]}").unwrap();
+    let outputs = NEIGHBORLY.declaration.strip_suffix("]}").unwrap();
     let twice_declared = format!(
         r#"{outputs}, {{"role": "constraint", "type": {{"parameters": [{{"id": "neighbors", "role": "interact"}}], "returns": {{"role": "opacity"}}}}}}]}}"#
     );
-    assert!(neighbor_rule((&twice, &twice_declared)).is_err());
+    assert!(
+        neighbor_rule(TestRule {
+            wgsl: &twice,
+            declaration: &twice_declared,
+        })
+        .is_err()
+    );
     let something_else = NEIGHBORLY
-        .0
+        .wgsl
         .replace("neighbors: Neighborhood)", "neighbors: Vec)");
-    assert!(neighbor_rule((&something_else, NEIGHBORLY.1)).is_err());
+    assert!(
+        neighbor_rule(TestRule {
+            wgsl: &something_else,
+            declaration: NEIGHBORLY.declaration,
+        })
+        .is_err()
+    );
     let unsummable = NEIGHBORLY
-        .0
+        .wgsl
         .replace("count: f32 }", "count: f32, near: bool }")
         .replace("position, 1.0)", "position, 1.0, true)");
-    assert!(neighbor_rule((&unsummable, NEIGHBORLY.1)).is_err());
+    assert!(
+        neighbor_rule(TestRule {
+            wgsl: &unsummable,
+            declaration: NEIGHBORLY.declaration,
+        })
+        .is_err()
+    );
 }
 
 /// A collision-like neighbour rule: `interact` reads both particles' positions and sizes, its sum
 /// taken by `constraint`.
-const PUSHED_APART: TestRule = (
-    r"
+const PUSHED_APART: TestRule = TestRule {
+    wgsl: r"
 struct Push { push: Vec, count: f32 }
 fn interact(position: Vec, size: Vec, other_position: Vec, other_size: Vec) -> Push {
     return Push(position - other_position, 1.0);
@@ -870,8 +980,8 @@ fn constraint(position: Vec, neighbors: Push) -> Vec {
     return position + neighbors.push / max(neighbors.count, 1.0);
 }
 ",
-    r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"role": "size"}, {"id": "other_position", "role": "position", "of": "other"}, {"id": "other_size", "role": "size", "of": "other"}]}, "interact": {"needs": {"neighbors": {"reach": "touching"}}}}, {"role": "constraint", "type": {"parameters": [{"role": "position"}, {"id": "neighbors", "role": "interact"}], "returns": {"role": "position"}}}]}"#,
-);
+    declaration: r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"role": "size"}, {"id": "other_position", "role": "position", "of": "other"}, {"id": "other_size", "role": "size", "of": "other"}]}, "interact": {"needs": {"neighbors": {"reach": "touching"}}}}, {"role": "constraint", "type": {"parameters": [{"role": "position"}, {"id": "neighbors", "role": "interact"}], "returns": {"role": "position"}}}]}"#,
+};
 
 /// A constraint takes the sum of `interact` as a force does, over the neighbours within a radius
 /// or those the particle may touch.
@@ -879,14 +989,14 @@ fn constraint(position: Vec, neighbors: Push) -> Vec {
 fn a_constraint_takes_the_sum_over_the_neighbors_within_a_radius_or_touching() {
     let touching = reflect(PUSHED_APART, &[]).unwrap();
     let neighbors = touching.neighbors.as_ref().unwrap();
-    assert_eq!(neighbors.sum_taker, StageKind::Constrain);
+    assert_eq!(neighbors.sum_taker, SimulationRole::Constraint);
     assert_eq!(neighbors.reach, NeighborReach::Touching);
 
     let mut within_radius = test_rule_source(PUSHED_APART, &[RADIUS_INPUT]);
-    within_radius.within_radius();
+    within_radius.read_neighbors_within_radius();
     let within_radius = reflect_rule(&within_radius).unwrap();
     let neighbors = within_radius.neighbors.as_ref().unwrap();
-    assert_eq!(neighbors.sum_taker, StageKind::Constrain);
+    assert_eq!(neighbors.sum_taker, SimulationRole::Constraint);
     assert_eq!(neighbors.reach, NeighborReach::Radius(id("radius")));
 }
 
@@ -894,12 +1004,12 @@ fn a_constraint_takes_the_sum_over_the_neighbors_within_a_radius_or_touching() {
 #[test]
 fn a_constraint_is_iterated_as_it_asks() {
     let mut iterated = test_rule_source(PUSHED_APART, &[]);
-    iterated.constraint_options().iterations = NonZeroU32::new(4);
+    iterated.constraint_options_mut().iterations = NonZeroU32::new(4);
     assert_eq!(
         reflect_rule(&iterated).unwrap().iterations,
         NonZeroU32::new(4)
     );
-    iterated.constraint_options().iterations = NonZeroU32::new(MAX_ITERATIONS + 1);
+    iterated.constraint_options_mut().iterations = NonZeroU32::new(MAX_ITERATIONS + 1);
     assert!(reflect_rule(&iterated).is_err());
 }
 
@@ -910,64 +1020,64 @@ fn custom(id: &str) -> Field {
 /// `normalized_age` is read, never written - derived from the age and the lifetime.
 #[test]
 fn a_stage_reads_its_normalized_age_and_never_writes_it() {
-    let fade = (
-        "fn evolve(normalized_age: f32) -> f32 { return 1.0 - normalized_age; }",
-        r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "normalized_age"}], "returns": {"role": "opacity"}}}]}"#,
-    );
+    let fade = TestRule {
+        wgsl: "fn evolve(normalized_age: f32) -> f32 { return 1.0 - normalized_age; }",
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "normalized_age"}], "returns": {"role": "opacity"}}}]}"#,
+    };
     let rule = reflect(fade, &[]).unwrap();
     assert_eq!(
-        (rule.stage(StageKind::Evolve).unwrap().own_fields()).collect::<Vec<_>>(),
+        (rule.stage(SimulationRole::Evolve).unwrap().own_fields()).collect::<Vec<_>>(),
         [&Field::Derived(Derived::NormalizedAge)]
     );
-    let writes = (
-        "fn evolve() -> f32 { return 0.5; }",
-        r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "normalized_age"}}}]}"#,
-    );
+    let writes = TestRule {
+        wgsl: "fn evolve() -> f32 { return 0.5; }",
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "normalized_age"}}}]}"#,
+    };
     assert!(reflect(writes, &[]).is_err());
 }
 
 /// A stage returning a literal writes a number known at compile time; one computing it does not.
 #[test]
 fn a_literal_write_is_known_at_compile_time() {
-    let constant = (
-        r"
+    let constant = TestRule {
+        wgsl: r"
 struct InitOut { lifetime: f32, opacity: f32 }
 fn init() -> InitOut { return InitOut(3.4028235e38, 0.5 * dt()); }
 ",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "lifetime"}, {"role": "opacity"}]}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "lifetime"}, {"role": "opacity"}]}}}]}"#,
+    };
     let rule = reflect(constant, &[]).unwrap();
     assert_eq!(
-        rule.stage(StageKind::Init).unwrap().constant_writes,
+        rule.stage(SimulationRole::Init).unwrap().constant_writes,
         vec![(Field::Role(ElementRole::Lifetime), f64::from(f32::MAX))]
     );
-    let alone = (
-        "fn init() -> f32 { return 3.4028235e38; }",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "lifetime"}}}]}"#,
-    );
+    let alone = TestRule {
+        wgsl: "fn init() -> f32 { return 3.4028235e38; }",
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "lifetime"}}}]}"#,
+    };
     assert_eq!(
         reflect(alone, &[])
             .unwrap()
-            .stage(StageKind::Init)
+            .stage(SimulationRole::Init)
             .unwrap()
             .constant_writes,
         vec![(Field::Role(ElementRole::Lifetime), f64::from(f32::MAX))]
     );
 }
 
-const FADE_TO_ONE: TestRule = (
-    "fn evolve() -> f32 { return 1.0; }",
-    r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity"}}}]}"#,
-);
+const FADE_TO_ONE: TestRule = TestRule {
+    wgsl: "fn evolve() -> f32 { return 1.0; }",
+    declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity"}}}]}"#,
+};
 
 /// A colour has a space and an alpha its WGSL type does not say: a member of role `color`
 /// declares them, or is refused, the error naming the role.
 #[test]
 fn a_colour_declaring_no_encoding_is_refused() {
-    let undeclared = (
-        "fn evolve() -> vec4<f32> { return vec4<f32>(1.0); }",
-        r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "color"}}}]}"#,
-    );
+    let undeclared = TestRule {
+        wgsl: "fn evolve() -> vec4<f32> { return vec4<f32>(1.0); }",
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "color"}}}]}"#,
+    };
     let error = reflect(undeclared, &[]).unwrap_err().to_string();
     assert!(error.contains("`color`"), "{error}");
 }
@@ -975,9 +1085,9 @@ fn a_colour_declaring_no_encoding_is_refused() {
 /// An opacity is a number in a shader: declaring a unit of it is refused.
 #[test]
 fn a_role_without_an_encoding_choice_declares_none() {
-    let declared = (
-        FADE_TO_ONE.0,
-        r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity", "unit": "Degrees"}}}]}"#,
-    );
+    let declared = TestRule {
+        wgsl: FADE_TO_ONE.wgsl,
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity", "unit": "Degrees"}}}]}"#,
+    };
     assert!(reflect(declared, &[]).is_err());
 }

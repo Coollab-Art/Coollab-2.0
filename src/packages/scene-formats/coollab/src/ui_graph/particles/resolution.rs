@@ -9,12 +9,12 @@ use super::{ParticleSceneParts, ParticleSystemUiNodes};
 use crate::ui_graph::UiGraph;
 use compiler::particles::{
     AttributeKey, Birth, ColumnOverride, Composition, Conflict, Dimension, Field,
-    HirParticleSystem, Mode, ParticleRuleInstance, ParticleSources, SpawnSource, StageKind, Writer,
+    HirParticleSystem, Mode, ParticleRuleInstance, ParticleSources, SpawnSource, Writer,
     drive_toggle_id,
 };
 use runtime::{NodeId, UiNodePath};
-use slots::ElementRole;
 use slots::prelude::{BoolValue, Value};
+use slots::{ElementRole, SimulationRole};
 use std::collections::BTreeSet;
 use utils::{Error, user_error};
 
@@ -154,7 +154,7 @@ fn particle_hints(dimension: Dimension, sources: ParticleSources) -> Vec<Particl
         let endless = match &birth.source {
             SpawnSource::SpawnerRule(spawner) => (instances.iter())
                 .find(|instance| instance.id == *spawner)
-                .is_some_and(|instance| instance.rule.stage(StageKind::Ended).is_none()),
+                .is_some_and(|instance| instance.rule.stage(SimulationRole::Ended).is_none()),
             SpawnSource::TableSpawner(_) => true,
             SpawnSource::Population(_) => false,
         };

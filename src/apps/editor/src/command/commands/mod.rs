@@ -46,7 +46,6 @@ use scene_format::FileOnDisk;
 use schemars::JsonSchema;
 use slots::Interface;
 use slots::LibraryEntryId;
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -197,21 +196,27 @@ impl SceneToRun {
         }
     }
 
-    /// The pins of a UiNode placing it - a particle rule's included; `None`
-    /// when it is gone, or does not load.
-    fn interface<'a>(&self, ctx: &'a CommandContext) -> Option<&'a Interface> {
+    /// The interface of the scene it runs - a function slot picking it takes it as one, a
+    /// particle rule's too; `None` when it is gone, or does not load. A UiNode placing it in a
+    /// particle scene may have other pins ([`Placing::interface`]).
+    fn scene_interface<'a>(&self, ctx: &'a CommandContext) -> Option<&'a Interface> {
         match self {
             SceneToRun::Library(entry) => ctx
                 .library
                 .find(entry)
                 .map(|entry| entry.interface().as_ref()),
-            SceneToRun::Scene(scene) => ctx.document.placed_interface(*scene).map(Arc::as_ref),
+            SceneToRun::Scene(scene) => ctx
+                .document
+                .entries()
+                .scenes
+                .interface(*scene)
+                .map(Arc::as_ref),
         }
     }
 
     /// Unavailable when it is gone.
     fn require(&self, ctx: &CommandContext) -> Availability {
-        if self.interface(ctx).is_some() {
+        if self.scene_interface(ctx).is_some() {
             return Availability::Available;
         }
         match self {
@@ -244,19 +249,20 @@ impl Placing {
         }
     }
 
-    /// The pins of a UiNode placed from it; `None` when it is gone, or does not
-    /// load.
-    fn interface<'a>(&self, ctx: &'a CommandContext) -> Option<Cow<'a, Interface>> {
+    /// The pins of a UiNode placed from it in the authored scene `into` - a rule's in a particle
+    /// scene (`Document::interface_placing`); `None` when it is gone, does not load, or `into`
+    /// may not hold it.
+    fn interface(&self, ctx: &CommandContext, into: SceneId) -> Option<Arc<Interface>> {
         match self {
-            Placing::Scene(scene) => scene.interface(ctx).map(Cow::Borrowed),
-            Placing::Pack(scene) => {
-                (ctx.document.pack_pins(*scene)).map(|pins| Cow::Borrowed(pins.as_ref()))
+            Placing::Scene(SceneToRun::Library(entry)) => {
+                let entry = ctx.library.find(entry)?;
+                ctx.document.library_interface_placing(entry, into).ok()?
             }
-            Placing::Intrinsic(id) => intrinsic_ui_node_entry(id)?
-                .kind
-                .own_interface()?
-                .ok()
-                .map(Cow::Owned),
+            Placing::Scene(SceneToRun::Scene(scene)) => {
+                ctx.document.interface_placing(*scene, into).ok()?
+            }
+            Placing::Pack(scene) => ctx.document.pack_pins(*scene).cloned(),
+            Placing::Intrinsic(id) => intrinsic_interface(id),
         }
     }
 
@@ -264,11 +270,11 @@ impl Placing {
     fn require(&self, ctx: &CommandContext) -> Availability {
         match self {
             Placing::Scene(scene) => scene.require(ctx),
-            Placing::Pack(scene) => match self.interface(ctx) {
+            Placing::Pack(scene) => match ctx.document.pack_pins(*scene) {
                 Some(_) => Availability::Available,
                 None => Availability::from(&pack_not_loading(*scene)),
             },
-            Placing::Intrinsic(id) => match self.interface(ctx) {
+            Placing::Intrinsic(id) => match intrinsic_interface(id) {
                 Some(_) => Availability::Available,
                 None => Availability::unavailable(format!(
                     "no node intrinsic to a scene has the id {id} - the nodes menu's {} tab lists them",
@@ -277,6 +283,13 @@ impl Placing {
             },
         }
     }
+}
+
+/// The pins of the UiNode intrinsic to a scene of the id `id`; `None` for no such UiNode.
+fn intrinsic_interface(id: &str) -> Option<Arc<Interface>> {
+    (intrinsic_ui_node_entry(id)?.kind.own_interface()?)
+        .ok()
+        .map(Arc::new)
 }
 
 /// Unavailable when it is gone, or when the scene `into` may not hold it -
@@ -288,14 +301,10 @@ fn require_placeable_in(placing: &Placing, ctx: &CommandContext, into: SceneId) 
     }
     let document: &Document = ctx.document;
     let placeable = match placing {
-        Placing::Scene(SceneToRun::Library(entry)) => {
-            (ctx.library.find(entry)).map_or(Ok(()), |entry| {
-                (entry.source().scene()).with_internal_context(|| {
-                    format!("placing the module '{}', which nothing places", entry.id())
-                })?;
-                document.verify_may_place_entry_in(into)
-            })
-        }
+        Placing::Scene(SceneToRun::Library(entry)) => (ctx.library.find(entry))
+            .map_or(Ok(()), |entry| {
+                document.verify_may_place_library_entry(entry, into)
+            }),
         Placing::Scene(SceneToRun::Scene(entry)) => (document.kind_placing(*entry, into))
             .and_then(|kind| document.verify_may_place(into, &kind, &document.placements())),
         Placing::Pack(packed) => {
@@ -362,14 +371,14 @@ fn add_copy(ctx: &mut CommandContext, scene: PortableScene) -> Result<SceneId> {
 fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> Result<UiNodeKind> {
     let kind = match placing {
         Placing::Scene(to_run) => {
-            if to_run.interface(ctx).is_none() {
+            if to_run.scene_interface(ctx).is_none() {
                 return Err(user_error!("{} is gone", to_run.name()).fix("place another scene"));
             }
             let entry = to_run.scene(ctx)?;
             ctx.document.kind_placing(entry, scene)?
         }
         Placing::Pack(packed) => {
-            if placing.interface(ctx).is_none() {
+            if ctx.document.pack_pins(*packed).is_none() {
                 return Err(pack_not_loading(*packed));
             }
             UiNodeKind::pack(*packed)

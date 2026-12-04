@@ -6,45 +6,45 @@ use crate::particles::{
 use slots::{Compose, FloatWidth};
 use std::num::NonZeroU32;
 
-const SPRAY: TestRule = (
-    r"
+const SPRAY: TestRule = TestRule {
+    wgsl: r"
 struct SpawnOut { position: Vec, velocity: Vec }
 fn emit_count() -> u32 { return 10u; }
 fn spawn() -> SpawnOut { return SpawnOut(Vec(), Vec(1.0)); }
 ",
-    r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"returns": {"members": [{"role": "position"}, {"role": "velocity"}]}}}]}"#,
-);
-const SPAWN_ON_CLICK: TestRule = (
-    r"
+    declaration: r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"returns": {"members": [{"role": "position"}, {"role": "velocity"}]}}}]}"#,
+};
+const SPAWN_ON_CLICK: TestRule = TestRule {
+    wgsl: r"
 fn emit_count() -> u32 { return 1u; }
 fn spawn() -> Vec { return Vec(0.5); }
 ",
-    r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"returns": {"role": "position"}}}]}"#,
-);
-const INIT_POSITION: TestRule = (
-    r"
+    declaration: r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"returns": {"role": "position"}}}]}"#,
+};
+const INIT_POSITION: TestRule = TestRule {
+    wgsl: r"
 fn init() -> Vec { return Vec(0.25); }
 ",
-    r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "position"}}}]}"#,
-);
-const GRAVITY: TestRule = (
-    r"
+    declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "position"}}}]}"#,
+};
+const GRAVITY: TestRule = TestRule {
+    wgsl: r"
 fn force() -> Vec { return Vec(-1.0); }
 ",
-    r#"{"outputs": [{"role": "force"}]}"#,
-);
-const FADE: TestRule = (
-    r"
+    declaration: r#"{"outputs": [{"role": "force"}]}"#,
+};
+const FADE: TestRule = TestRule {
+    wgsl: r"
 fn evolve(age: f32) -> f32 { return 1.0 - age; }
 ",
-    r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "opacity"}}}]}"#,
-);
-const KILL_OLD: TestRule = (
-    r"
+    declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "opacity"}}}]}"#,
+};
+const KILL_OLD: TestRule = TestRule {
+    wgsl: r"
 fn kill(age: f32) -> bool { return age > 1.0; }
 ",
-    r#"{"outputs": [{"role": "kill", "type": {"parameters": [{"role": "age"}]}}]}"#,
-);
+    declaration: r#"{"outputs": [{"role": "kill", "type": {"parameters": [{"role": "age"}]}}]}"#,
+};
 
 #[test]
 fn a_population_makes_the_system_fixed_and_conflicts_with_spawners_kills_and_another() {
@@ -112,7 +112,10 @@ fn an_init_rule_writes_over_a_table_spawner_s_column() {
         .find(|birth| birth.source == SpawnSource::TableSpawner(id(5)))
         .unwrap();
     let position = &birth.compositions[&AttributeKey::Role(ElementRole::Position)];
-    assert_eq!(position.set, Some(Writer::Rule(id(1), StageKind::Init)));
+    assert_eq!(
+        position.set,
+        Some(Writer::Rule(id(1), SimulationRole::Init))
+    );
 }
 
 /// Each role-less column a Table spawner copies is an attribute its particles copy at birth,
@@ -174,12 +177,12 @@ fn an_init_reaching_spawners_conflicts_with_each_it_reaches() {
 #[test]
 fn a_source_filter_off_init_stores_each_particle_s_source() {
     let (spray, click, gravity) = (rule(SPRAY), rule(SPAWN_ON_CLICK), rule(GRAVITY));
-    let init = rule((
-        r"
+    let init = rule(TestRule {
+        wgsl: r"
 fn init() -> f32 { return 0.5; }
 ",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "opacity"}}}]}"#,
-    ));
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "opacity"}}}]}"#,
+    });
     let spawner_storage = |rules: Vec<RuleInstance>, populations| {
         let plan = plan_particle_system(&system(rules, populations)).unwrap();
         (plan.attributes.iter())
@@ -257,7 +260,7 @@ fn writes_compose_as_set_then_multiply_then_add() {
     assert_eq!(
         plan.evolve_compositions[&AttributeKey::Role(ElementRole::Opacity)],
         Composition {
-            set: Some(Writer::Rule(id(1), StageKind::Evolve)),
+            set: Some(Writer::Rule(id(1), SimulationRole::Evolve)),
             multiply: vec![id(2)],
             add: vec![id(3)],
         }
@@ -290,19 +293,19 @@ fn attributes_are_folded_read_only_or_read_write_by_who_writes_them() {
     assert_eq!(storage(ElementRole::Color), None);
 }
 
-const SIZE_OVER_LIFE: TestRule = (
-    r"
+const SIZE_OVER_LIFE: TestRule = TestRule {
+    wgsl: r"
 fn evolve(normalized_age: f32) -> Vec { return Vec(1.0 - normalized_age); }
 ",
-    r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "normalized_age"}], "returns": {"role": "scale"}}}]}"#,
-);
+    declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "normalized_age"}], "returns": {"role": "scale"}}}]}"#,
+};
 
-const READS_SIZE: TestRule = (
-    r"
+const READS_SIZE: TestRule = TestRule {
+    wgsl: r"
 fn evolve(size: Vec) -> f32 { return size.x; }
 ",
-    r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "size"}], "returns": {"role": "opacity"}}}]}"#,
-);
+    declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "size"}], "returns": {"role": "opacity"}}}]}"#,
+};
 
 /// Reading `size` stores its two parts, which it is computed from, and a system storing one of
 /// them stores `size`, its particle Table's column; one neither reading nor writing them stores
@@ -370,12 +373,12 @@ fn size_is_the_base_size_while_scale_folds() {
 /// rule's Set writes over: their `size` is computed.
 #[test]
 fn a_size_column_gives_the_base_size() {
-    const INIT_SIZE: TestRule = (
-        r"
+    const INIT_SIZE: TestRule = TestRule {
+        wgsl: r"
 fn init() -> Vec { return Vec(0.1); }
 ",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "base_size"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "base_size"}}}]}"#,
+    };
     let init = rule(INIT_SIZE);
     let mut spawner = table_spawner(5, Vec::new());
     spawner
@@ -402,7 +405,7 @@ fn init() -> Vec { return Vec(0.1); }
     let plan = plan_particle_system(&source).unwrap();
     assert_eq!(
         plan.births[0].compositions[&AttributeKey::SizePart(SizePart::BaseSize)].set,
-        Some(Writer::Rule(id(1), StageKind::Init))
+        Some(Writer::Rule(id(1), SimulationRole::Init))
     );
 }
 
@@ -463,13 +466,13 @@ fn an_undriven_role_is_no_write() {
 
 #[test]
 fn custom_attributes_are_per_instance_and_pruned_when_private_and_unread() {
-    const WANDER: TestRule = (
-        r"
+    const WANDER: TestRule = TestRule {
+        wgsl: r"
 fn init() -> f32 { return 0.0; }
 fn force(phase: f32) -> Vec { return Vec(cos(phase)); }
 ",
-        r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "force", "type": {"parameters": [{"attribute": "phase"}]}}]}"#,
-    );
+        declaration: r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "force", "type": {"parameters": [{"attribute": "phase"}]}}]}"#,
+    };
     let wander = rule(WANDER);
     let plan = plan_particle_system(&system(
         vec![instance(1, &wander), instance(2, &wander)],
@@ -481,12 +484,12 @@ fn force(phase: f32) -> Vec { return Vec(cos(phase)); }
         .count();
     assert_eq!(customs, 2);
 
-    const STAMP: TestRule = (
-        r"
+    const STAMP: TestRule = TestRule {
+        wgsl: r"
 fn init() -> f32 { return 1.0; }
 ",
-        r#"{"attributes": [{"id": "stamp", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "stamp"}}}]}"#,
-    );
+        declaration: r#"{"attributes": [{"id": "stamp", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "stamp"}}}]}"#,
+    };
     let stamp = rule(STAMP);
     let plan = plan_particle_system(&system(vec![instance(1, &stamp)], vec![unseeded()])).unwrap();
     assert!(
@@ -502,12 +505,12 @@ fn init() -> f32 { return 1.0; }
 
 #[test]
 fn a_reader_runs_after_the_writers_of_what_it_reads() {
-    const SET_AGE: TestRule = (
-        r"
+    const SET_AGE: TestRule = TestRule {
+        wgsl: r"
 fn evolve() -> f32 { return 0.5; }
 ",
-        r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "age"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "age"}}}]}"#,
+    };
     let (set_age, fade) = (rule(SET_AGE), rule(FADE));
     // The reader has the smaller id: only the reads and writes put it second.
     let plan = plan_particle_system(&system(
@@ -520,18 +523,18 @@ fn evolve() -> f32 { return 0.5; }
 
 #[test]
 fn a_cycle_is_refused() {
-    const A: TestRule = (
-        r"
+    const A: TestRule = TestRule {
+        wgsl: r"
 fn evolve(age: f32) -> f32 { return age; }
 ",
-        r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "opacity"}}}]}"#,
-    );
-    const B: TestRule = (
-        r"
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "age"}], "returns": {"role": "opacity"}}}]}"#,
+    };
+    const B: TestRule = TestRule {
+        wgsl: r"
 fn evolve(opacity: f32) -> f32 { return opacity; }
 ",
-        r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "opacity"}], "returns": {"role": "age"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "opacity"}], "returns": {"role": "age"}}}]}"#,
+    };
     let (a, b) = (rule(A), rule(B));
     assert!(
         plan_particle_system(&system(
@@ -544,14 +547,16 @@ fn evolve(opacity: f32) -> f32 { return opacity; }
 
 #[test]
 fn soft_constraints_run_before_hard_ones() {
-    const CONSTRAIN: TestRule = (
-        r"
+    const CONSTRAIN: TestRule = TestRule {
+        wgsl: r"
 fn constraint(position: Vec) -> Vec { return position; }
 ",
-        r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
+    };
     let soft = rule(CONSTRAIN);
-    let hard = rule_with(CONSTRAIN, |source| source.constraint_options().hard = true);
+    let hard = rule_with(CONSTRAIN, |source| {
+        source.constraint_options_mut().hard = true
+    });
     let plan = plan_particle_system(&system(
         vec![instance(1, &hard), instance(2, &soft)],
         vec![unseeded()],
@@ -564,16 +569,16 @@ fn constraint(position: Vec) -> Vec { return position; }
 /// was placed first.
 #[test]
 fn hard_constraints_on_neighbors_run_before_the_other_hard_ones() {
-    const BOUND: TestRule = (
-        r"
+    const BOUND: TestRule = TestRule {
+        wgsl: r"
 fn constraint(position: Vec) -> Vec { return clamp(position, Vec(-1.0), Vec(1.0)); }
 ",
-        r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
-    );
-    let bound = rule_with(BOUND, |source| source.constraint_options().hard = true);
+        declaration: r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
+    };
+    let bound = rule_with(BOUND, |source| source.constraint_options_mut().hard = true);
     let collision = rule_with(COLLISION, |source| {
-        source.touching();
-        source.constraint_options().hard = true;
+        source.read_touching_neighbors();
+        source.constraint_options_mut().hard = true;
     });
     let sized = Population {
         id: id(9),
@@ -589,12 +594,12 @@ fn constraint(position: Vec) -> Vec { return clamp(position, Vec(-1.0), Vec(1.0)
 
 #[test]
 fn constraints_on_one_attribute_compose_in_sequence() {
-    const CONSTRAIN: TestRule = (
-        r"
+    const CONSTRAIN: TestRule = TestRule {
+        wgsl: r"
 fn constraint(position: Vec) -> Vec { return position; }
 ",
-        r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
+    };
     let soft = rule(CONSTRAIN);
     let plan = plan_particle_system(&system(
         vec![instance(2, &soft), instance(1, &soft)],
@@ -606,12 +611,12 @@ fn constraint(position: Vec) -> Vec { return position; }
 
 #[test]
 fn rules_multiplying_what_they_read_compose_rather_than_wait() {
-    const SHRINK: TestRule = (
-        r"
+    const SHRINK: TestRule = TestRule {
+        wgsl: r"
 fn evolve(scale: Vec) -> Vec { return Vec(0.99); }
 ",
-        r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "scale"}], "returns": {"role": "scale"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "scale"}], "returns": {"role": "scale"}}}]}"#,
+    };
     let shrink = rule_with(SHRINK, |source| source.compose("scale", Compose::Multiply));
     assert!(
         plan_particle_system(&system(
@@ -624,24 +629,24 @@ fn evolve(scale: Vec) -> Vec { return Vec(0.99); }
 
 #[test]
 fn init_order_follows_reads_and_writes_then_instance_ids() {
-    const SET_VELOCITY: TestRule = (
-        r"
+    const SET_VELOCITY: TestRule = TestRule {
+        wgsl: r"
 fn init() -> Vec { return Vec(1.0); }
 ",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "velocity"}}}]}"#,
-    );
-    const AWAY: TestRule = (
-        r"
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "velocity"}}}]}"#,
+    };
+    const AWAY: TestRule = TestRule {
+        wgsl: r"
 fn init(velocity: Vec) -> f32 { return length(velocity); }
 ",
-        r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "velocity"}], "returns": {"role": "opacity"}}}]}"#,
-    );
-    const COLOR: TestRule = (
-        r"
+        declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "velocity"}], "returns": {"role": "opacity"}}}]}"#,
+    };
+    const COLOR: TestRule = TestRule {
+        wgsl: r"
 fn init() -> vec4<f32> { return vec4<f32>(1.0); }
 ",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
+    };
     let (spray, set_velocity, away, color) = (
         rule(SPAWN_ON_CLICK),
         rule(SET_VELOCITY),
@@ -670,7 +675,10 @@ fn an_init_setting_what_the_population_seeds_overrides_its_column() {
     assert_eq!(find_conflicts(&seeded), []);
     let plan = plan_particle_system(&seeded).unwrap();
     let position = &plan.births[0].compositions[&AttributeKey::Role(ElementRole::Position)];
-    assert_eq!(position.set, Some(Writer::Rule(id(1), StageKind::Init)));
+    assert_eq!(
+        position.set,
+        Some(Writer::Rule(id(1), SimulationRole::Init))
+    );
 }
 
 /// Two Init rules setting what the population seeds still conflict with each other.
@@ -688,8 +696,8 @@ fn two_inits_setting_what_the_population_seeds_conflict_with_each_other_alone() 
     assert_eq!(
         *writers,
         [
-            Writer::Rule(id(1), StageKind::Init),
-            Writer::Rule(id(2), StageKind::Init)
+            Writer::Rule(id(1), SimulationRole::Init),
+            Writer::Rule(id(2), SimulationRole::Init)
         ]
     );
 }
@@ -709,10 +717,10 @@ fn a_multiply_composes_on_the_population_s_column() {
 
 #[test]
 fn a_spawner_counting_only_gives_its_births_to_init_rules() {
-    const SPAWN_AT_RATE: TestRule = (
-        "fn emit_count() -> u32 { return 3u; }",
-        r#"{"outputs": [{"role": "emit_count"}]}"#,
-    );
+    const SPAWN_AT_RATE: TestRule = TestRule {
+        wgsl: "fn emit_count() -> u32 { return 3u; }",
+        declaration: r#"{"outputs": [{"role": "emit_count"}]}"#,
+    };
     let (rate, init) = (rule(SPAWN_AT_RATE), rule(INIT_POSITION));
     let plan = plan_particle_system(&system(
         vec![instance(1, &rate), instance(2, &init)],
@@ -727,14 +735,14 @@ fn a_spawner_counting_only_gives_its_births_to_init_rules() {
 
 #[test]
 fn an_attribute_a_force_stage_advances_is_read_write() {
-    const WANDER: TestRule = (
-        r"
+    const WANDER: TestRule = TestRule {
+        wgsl: r"
 fn init() -> f32 { return 0.0; }
 struct ForceOut { force: Vec, phase: f32 }
 fn force(phase: f32) -> ForceOut { return ForceOut(Vec(cos(phase)), phase + 0.1); }
 ",
-        r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "force", "type": {"parameters": [{"attribute": "phase"}], "returns": {"members": [{"role": "force"}, {"attribute": "phase"}]}}}]}"#,
-    );
+        declaration: r#"{"attributes": [{"id": "phase", "type": "Number"}], "outputs": [{"role": "init", "type": {"returns": {"attribute": "phase"}}}, {"role": "force", "type": {"parameters": [{"attribute": "phase"}], "returns": {"members": [{"role": "force"}, {"attribute": "phase"}]}}}]}"#,
+    };
     let wander = rule(WANDER);
     let plan = plan_particle_system(&system(vec![instance(1, &wander)], vec![unseeded()])).unwrap();
     let phase = (plan.attributes.iter())
@@ -745,12 +753,12 @@ fn force(phase: f32) -> ForceOut { return ForceOut(Vec(cos(phase)), phase + 0.1)
 
 #[test]
 fn an_undriven_role_written_nowhere_else_is_folded() {
-    const SET_AND_READ: TestRule = (
-        r"
+    const SET_AND_READ: TestRule = TestRule {
+        wgsl: r"
 fn evolve(opacity: f32) -> f32 { return opacity * 0.5; }
 ",
-        r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "opacity"}], "returns": {"role": "opacity"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "opacity"}], "returns": {"role": "opacity"}}}]}"#,
+    };
     let fade = rule(SET_AND_READ);
     let mut undriven = instance(1, &fade);
     undriven.undriven = HashSet::from([ElementRole::Opacity]);
@@ -761,12 +769,12 @@ fn evolve(opacity: f32) -> f32 { return opacity * 0.5; }
     assert_eq!(opacity.storage, Storage::Folded);
 }
 
-const COLOR_OVER_LIFE: TestRule = (
-    r"
+const COLOR_OVER_LIFE: TestRule = TestRule {
+    wgsl: r"
 fn evolve(normalized_age: f32) -> f32 { return 1.0 - normalized_age; }
 ",
-    r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "normalized_age"}], "returns": {"role": "opacity"}}}]}"#,
-);
+    declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "normalized_age"}], "returns": {"role": "opacity"}}}]}"#,
+};
 
 /// Age is built in: it advances whenever something reads it - a rule, through `normalized_age`
 /// too, or a pool's built-in death - and is not kept otherwise.
@@ -819,27 +827,27 @@ fn particles_die_of_age_in_a_pool_only() {
 
 #[test]
 fn a_rule_not_working_in_the_system_s_dimension_is_refused() {
-    const ONLY_3D: TestRule = (
-        r"
+    const ONLY_3D: TestRule = TestRule {
+        wgsl: r"
 fn evolve() -> Vec { return cross(Vec(), Vec()); }
 ",
-        r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "velocity"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "velocity"}}}]}"#,
+    };
     let only_3d = rule(ONLY_3D);
     assert!(plan_particle_system(&system(vec![instance(1, &only_3d)], vec![unseeded()])).is_err());
 }
 
 /// Separation: each particle pushed from its neighbours, reading their `opacity` too.
-const SEPARATION: TestRule = (
-    r"
+const SEPARATION: TestRule = TestRule {
+    wgsl: r"
 struct Push { away: Vec }
 fn interact(position: Vec, opacity: f32, other_position: Vec, other_opacity: f32) -> Push {
     return Push((position - other_position) * other_opacity);
 }
 fn force(velocity: Vec, neighbors: Push) -> Vec { return neighbors.away - velocity; }
 ",
-    r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"role": "opacity"}, {"id": "other_position", "role": "position", "of": "other"}, {"id": "other_opacity", "role": "opacity", "of": "other"}]}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"id": "neighbors", "role": "interact"}]}}]}"#,
-);
+    declaration: r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"role": "opacity"}, {"id": "other_position", "role": "position", "of": "other"}, {"id": "other_opacity", "role": "opacity", "of": "other"}]}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"id": "neighbors", "role": "interact"}]}}]}"#,
+};
 
 /// What a neighbour's `interact` reads and `position` are copied by the grid - `position`,
 /// integrated, and `opacity`, faded, both written in place - never what each particle reads of
@@ -848,7 +856,7 @@ fn force(velocity: Vec, neighbors: Push) -> Vec { return neighbors.away - veloci
 fn the_grid_copies_what_the_traversal_reads_of_a_neighbor() {
     let separation = rule_with(SEPARATION, |source| {
         source.inputs = radius_inputs();
-        source.within_radius();
+        source.read_neighbors_within_radius();
     });
     let fade = rule(FADE);
     let plan = plan_particle_system(&system(
@@ -879,8 +887,8 @@ fn the_grid_copies_what_the_traversal_reads_of_a_neighbor() {
 
 /// Collision: each particle pushed out of the neighbours it touches, read where the integration
 /// put them.
-const COLLISION: TestRule = (
-    r"
+const COLLISION: TestRule = TestRule {
+    wgsl: r"
 struct Push { away: Vec, count: f32 }
 fn interact(position: Vec, size: Vec, other_position: Vec, other_size: Vec) -> Push {
     return Push(position - other_position, 1.0);
@@ -889,8 +897,8 @@ fn constraint(position: Vec, neighbors: Push) -> Vec {
     return position + neighbors.away / max(neighbors.count, 1.0);
 }
 ",
-    r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"role": "size"}, {"id": "other_position", "role": "position", "of": "other"}, {"id": "other_size", "role": "size", "of": "other"}]}}, {"role": "constraint", "type": {"parameters": [{"role": "position"}, {"id": "neighbors", "role": "interact"}], "returns": {"role": "position"}}}]}"#,
-);
+    declaration: r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"role": "size"}, {"id": "other_position", "role": "position", "of": "other"}, {"id": "other_size", "role": "size", "of": "other"}]}}, {"role": "constraint", "type": {"parameters": [{"role": "position"}, {"id": "neighbors", "role": "interact"}], "returns": {"role": "position"}}}]}"#,
+};
 
 /// A neighbour force reads the state the step starts from, through a grid built after the births;
 /// a neighbour constraint the positions the integration predicted, through a grid built on them,
@@ -900,10 +908,10 @@ fn constraint(position: Vec, neighbors: Push) -> Vec {
 fn a_neighbor_constraint_cuts_the_update_after_the_integration() {
     let separation = rule_with(SEPARATION, |source| {
         source.inputs = radius_inputs();
-        source.within_radius();
+        source.read_neighbors_within_radius();
     });
     let collision = rule_with(COLLISION, |source| {
-        source.touching();
+        source.read_touching_neighbors();
     });
     let gravity = rule(GRAVITY);
     let sized = || Population {
@@ -944,8 +952,8 @@ fn a_neighbor_constraint_cuts_the_update_after_the_integration() {
 fn a_system_iterates_its_constraints_as_much_as_its_rules_ask() {
     let iterated = |iterations| {
         rule_with(COLLISION, |source| {
-            source.touching();
-            source.constraint_options().iterations = NonZeroU32::new(iterations);
+            source.read_touching_neighbors();
+            source.constraint_options_mut().iterations = NonZeroU32::new(iterations);
         })
     };
     let (twice, four_times) = (iterated(2), iterated(4));

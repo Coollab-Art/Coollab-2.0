@@ -295,16 +295,16 @@ pub fn entries<'a>(
 ) -> Vec<PlaceableEntry<'a>> {
     // A module is imported, never placed.
     let mut entries: Vec<PlaceableEntry> = (library.listed_entries())
-        .filter_map(|entry| {
-            entry.source().scene()?;
-            Some(PlaceableEntry {
-                placing: Placing::from(entry.id().clone()),
-                name: entry.display_name(),
-                interface: Some(entry.interface().clone()),
-                metadata: entry.metadata(),
-                spots: Cow::Borrowed(entry.spots()),
-                placeable_here: document.verify_may_place_entry_in(into),
-            })
+        .filter(|entry| entry.source().scene().is_some())
+        .map(|entry| PlaceableEntry {
+            placing: Placing::from(entry.id().clone()),
+            name: entry.display_name(),
+            interface: (document.library_interface_placing(entry, into))
+                .ok()
+                .flatten(),
+            metadata: entry.metadata(),
+            spots: Cow::Borrowed(entry.spots()),
+            placeable_here: document.verify_may_place_library_entry(entry, into),
         })
         .collect();
     entries.extend(project_entries(document, into));
@@ -338,7 +338,7 @@ fn project_entries(document: &Document, into: SceneId) -> Vec<PlaceableEntry<'_>
         entries.push(PlaceableEntry {
             placing: Placing::Scene(SceneToRun::Scene(id)),
             name: scene.name(),
-            interface: document.placed_interface(id).cloned(),
+            interface: document.interface_placing(id, into).ok().flatten(),
             metadata: scene.metadata(),
             spots: (document.entries().spots.get(&id))
                 .map_or(Cow::Owned(Vec::new()), |spots| Cow::Borrowed(spots)),

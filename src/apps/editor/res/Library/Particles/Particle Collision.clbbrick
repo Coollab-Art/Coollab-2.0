@@ -57,16 +57,16 @@ fn interact(position: Vec, size: Vec, element_id: u32, other_position: Vec, othe
     return Contacts(0.5 * overlap * direction, 1.0);
 }
 
-struct ConstrainOut { position: Vec, pushed: Vec }
+struct ConstraintOut { position: Vec, pushed: Vec }
 
 // Moved by the average of its pushes, so a particle squeezed among many is not pushed by all of
 // them at once; how far every pass of the step pushed it summed in `pushed`.
-fn constraint(position: Vec, pushed: Vec, neighbors: Contacts) -> ConstrainOut {
+fn constraint(position: Vec, pushed: Vec, neighbors: Contacts) -> ConstraintOut {
     if neighbors.count == 0.0 {
-        return ConstrainOut(position, pushed);
+        return ConstraintOut(position, pushed);
     }
     let push = neighbors.push / neighbors.count;
-    return ConstrainOut(position + push, pushed + push);
+    return ConstraintOut(position + push, pushed + push);
 }
 
 struct EvolveOut { velocity: Vec, pushed: Vec }

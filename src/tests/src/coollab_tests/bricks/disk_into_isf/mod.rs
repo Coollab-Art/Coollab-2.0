@@ -49,7 +49,7 @@ fn scenes() -> Result<Scenes> {
     scenes.insert_keeping_compiles(Scene::from_source(
         DISK,
         "disk",
-        SceneHashes::of_whole_source(utils::stable_hash(&disk.text)),
+        SceneHashes::of_whole_source(utils::stable_hash(&disk.text())),
         disk.with_modules(SharedModuleResolver::none()),
     ));
     let tint = SceneCopySource::read(&folder.join("tint.fs"))?;

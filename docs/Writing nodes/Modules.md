@@ -78,7 +78,7 @@ A module may import other modules, which may import others; two modules importin
 
 The imports are removed before the code is compiled, without moving any line: an error in the code below them is still reported on its line of the file.
 
-Only Bricks and modules import, for now: a particle rule cannot yet.
+Only Bricks and modules import. A particle rule is a Brick, so it imports as any other does.
 
 ## Versions and updates
 

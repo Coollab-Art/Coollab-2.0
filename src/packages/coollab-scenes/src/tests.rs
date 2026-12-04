@@ -1,5 +1,7 @@
 use super::*;
+use compiler::particles::Dimension;
 use compiler::{ModuleResolver, SharedModuleResolver};
+use coollab_formats::{EntryKind, rule_interface};
 use runtime::operations::prelude::DataType;
 use scene_format::{EntryMetadata, read_sidecar_of};
 use slots::EntryId;
@@ -630,11 +632,13 @@ fn evolve(velocity: Vec) -> Vec { return velocity * strength(); }
     let (entry, _) =
         LibraryEntry::read(root.path(), &location, &SharedModuleResolver::none()).unwrap();
     assert_eq!(
-        entry.source().entry_kind(),
-        Some(coollab_formats::EntryKind::Rule)
+        entry.source().entry_kind().unwrap(),
+        Some(EntryKind::Rule {
+            placeable_as_scene: false
+        })
     );
     let rule = entry.rule().unwrap();
-    let pins = coollab_formats::rule_pins(rule, compiler::particles::Dimension::Two).unwrap();
+    let pins = rule_interface(rule, Dimension::Two).unwrap();
     let inputs: Vec<&str> = (pins.inputs.iter())
         .map(|input| input.contract.id.as_str())
         .collect();

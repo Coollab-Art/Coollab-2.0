@@ -65,7 +65,7 @@ impl Command for PickScene {
                 self.node, self.slot
             ));
         }
-        let Some(interface) = self.scene.interface(ctx) else {
+        let Some(interface) = self.scene.scene_interface(ctx) else {
             return self.scene.require(ctx);
         };
         let does_not_fit = || format!("{} does not fit \"{}\"", self.scene.name(), self.slot);

@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;
-use utils::{Result, unsupported_error};
+use utils::{Error, Result, unsupported_error, user_error};
 
 /// What a UiNode is. Each variant's fields are what the user authored on it:
 /// changing one recompiles the graph holding it, except an editing spec,
@@ -135,36 +135,74 @@ pub struct RuleCall {
     pub entry: RuleId,
 }
 
-/// What an entry of a project or a library is: a scene, run by a
-/// [`PlacedScene`], or a Brick playing simulation roles - a rule, which a
-/// particle scene places by a [`RuleCall`], and any other scene as a scene.
+/// What an entry of a project or a library is: a scene, run by a [`PlacedScene`], or a Brick
+/// playing simulation roles - a rule, which a particle scene places by a [`RuleCall`], and a node
+/// graph as a scene when it wires one of its outputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryKind {
     Scene,
-    Rule,
+    Rule { placeable_as_scene: bool },
 }
 
 impl EntryKind {
-    /// The UiNode placing the project's entry `entry`, of this kind, in a scene of `kind`.
-    pub fn placed_as(self, entry: SceneId, kind: AuthoredSceneKind) -> UiNodeKind {
-        match (self, kind) {
-            (EntryKind::Rule, AuthoredSceneKind::Particles) => UiNodeKind::Rule(RuleCall {
+    /// The UiNode placing the project's entry `entry`, of this kind, in a scene of `scene_kind`
+    /// ([`Self::is_placed_as_rule_in`]).
+    pub fn ui_node_placing(
+        self,
+        entry: SceneId,
+        scene_kind: AuthoredSceneKind,
+    ) -> Result<UiNodeKind> {
+        Ok(if self.is_placed_as_rule_in(scene_kind)? {
+            UiNodeKind::Rule(RuleCall {
                 entry: RuleId::of_entry(entry),
-            }),
-            (EntryKind::Scene, _) | (EntryKind::Rule, AuthoredSceneKind::Graph) => {
-                UiNodeKind::Scene(PlacedScene::new(entry))
-            }
+            })
+        } else {
+            UiNodeKind::Scene(PlacedScene::new(entry))
+        })
+    }
+
+    /// Whether a scene of `scene_kind` places an entry of this kind as a rule - a particle scene a
+    /// rule's - else as a scene: a user error for a rule a node graph cannot place.
+    pub fn is_placed_as_rule_in(self, scene_kind: AuthoredSceneKind) -> Result<bool> {
+        match (self, scene_kind) {
+            (EntryKind::Rule { .. }, AuthoredSceneKind::Particles) => Ok(true),
+            (EntryKind::Scene, _)
+            | (
+                EntryKind::Rule {
+                    placeable_as_scene: true,
+                },
+                AuthoredSceneKind::Graph,
+            ) => Ok(false),
+            (
+                EntryKind::Rule {
+                    placeable_as_scene: false,
+                },
+                AuthoredSceneKind::Graph,
+            ) => Err(rule_wired_by_no_graph_error()),
         }
     }
 
-    /// Whether an entry of this kind may be placed as `placed_as`: a scene's as a scene only, a
-    /// rule's also as a scene.
-    pub fn may_be_placed_as(self, placed_as: EntryKind) -> bool {
+    /// Whether a node graph may place an entry of this kind as a scene: a scene, or a rule one of
+    /// whose outputs it wires.
+    pub fn can_be_placed_as_scene(self) -> bool {
         match self {
-            EntryKind::Scene => placed_as == EntryKind::Scene,
-            EntryKind::Rule => true,
+            EntryKind::Scene => true,
+            EntryKind::Rule { placeable_as_scene } => placeable_as_scene,
         }
     }
+
+    pub fn is_rule(self) -> bool {
+        match self {
+            EntryKind::Scene => false,
+            EntryKind::Rule { .. } => true,
+        }
+    }
+}
+
+/// The user error of placing a rule as a scene, none of whose outputs a graph wires.
+pub fn rule_wired_by_no_graph_error() -> Error {
+    user_error!("a node graph wires none of this particle rule's outputs")
+        .fix("place it in a particle scene")
 }
 
 /// A Table of a particle scene's particles: nothing authored on it but

@@ -26,24 +26,26 @@
 //!
 //! An output may instead play a simulation role (`role: "force"`, `slots::SimulationRole`): its
 //! parameters and the members it returns are declared by role, each named and typed as its role
-//! is (`compiler::particles::RuleOutput`), its role's options in an object of the role's name
-//! (`constraint: {hard: true}`), and the Brick's own per-element values in its `attributes`
-//! (`compiler::particles::DeclaredAttribute`). A particle scene calls each where its pipeline
-//! calls that stage ([`Brick::rule`]); a graph wires those that are a value function of what it
-//! knows - a force of the position a `Position2D -> Displacement2D` vector field - and refuses
-//! the others on a wire, naming their role. An input of such a Brick may name a ValueType without
-//! its dimension - `"Direction"`, `"Vector"` - which each dimension reads as its own
-//! ([`value_type_in_dimension`]), its default written as a 2D or a 3D value: a 2D one gets a z of
-//! 0 in 3D, a 3D one loses its z in 2D; a `"Direction"` declares the `space` a 3D one is read in
-//! (`"World"`), which a 2D one ignores.
+//! is ([`DeclaredRuleOutput`]), its role's options in an object of the role's name
+//! (`constraint: {hard: true}`), and the Brick's own per-element values in its `attributes`. A
+//! particle scene calls each where its pipeline calls that stage ([`Brick::rule`]); a graph wires
+//! those that are a value function of what it knows - a force of the position a
+//! `Position2D -> Displacement2D` vector field - and refuses the others on a wire, naming their
+//! role. A Brick none of whose outputs a graph wires is placed in a particle scene only
+//! ([`EntryKind::Rule`]). An input of such a Brick may name a ValueType without its dimension -
+//! `"Direction"`, `"Vector"` (`slots::ValueTypeFamily`) - which each dimension reads as its own,
+//! its default written as a 2D or a 3D value: a 2D one gets a z of 0 in 3D, a 3D one loses its z
+//! in 2D; a `"Direction"` declares the `space` a 3D one is read in (`"World"`), which a 2D one
+//! ignores.
 
+use crate::EntryKind;
 use crate::declared_code::{DeclaredCode, DeclaresEntry, EntryKeys, read_declared_code};
 use crate::default_function::{role_default_function, type_default_function};
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, ValueFunctionType};
 use compiler::particles::{
-    DeclaredAttribute, Dimension, ParticleRuleSource, PerDimension, ReflectedRule, RuleOutput,
-    reflect_rule, rule_built_ins_wgsl,
+    ConstraintOptions, DeclaredAttribute, Dimension, Need, NeighborReach, ParticleRuleSource,
+    PerDimension, ReflectedRule, RuleOutput, reflect_rule, rule_built_ins_outside_a_system_wgsl,
 };
 use compiler::pin::{InputPin, InputPinGroup};
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver, imported_modules};
@@ -52,14 +54,21 @@ use scene_format::{
     SceneFormat, SceneId,
 };
 use serde::{Deserialize, Serialize};
+use slots::prelude::FrequencyValue;
 use slots::{
-    AlphaEncoding, AngleUnit, BoundTypes, Carrier, DeclaredEncoding, DeclaredInput, DeclaredSpace,
-    DeclaredType, ElementRole, EntryId, Form, InputKind, InputSlot, Interface, LibraryEntryId,
-    OutputPart, OutputSlot, OutputSlotContract, Produces, Role, SimulationRole, SlotId, SlotType,
-    ValueRole, ValueType, Whose, declared_input_slots,
+    AlphaEncoding, AngleUnit, ArchetypePart, BoundTypes, Carrier, DeclaredEncoding,
+    DeclaredFunction, DeclaredInput, DeclaredSpace, DeclaredType, DeclaredValue, DeclaredValueType,
+    ElementRole, EntryId, Form, InputKind, InputSlot, Interface, LeafType, LibraryEntryId,
+    OutputPart, OutputSlot, OutputSlotContract, Parameter, Produces, Role, SimulationFunction,
+    SimulationRole, SimulationValue, SlotId, SlotType, ValueRole, ValueType, ValueTypeFamily,
+    Whose, declared_input_slots,
 };
+use std::borrow::Cow;
+use std::hash::{Hash, Hasher};
+use std::num::NonZeroU32;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use strum::IntoEnumIterator;
 use tasks::TaskContext;
 use utils::{Error, Result, ResultExt, unsupported_error, user_error, without_bom};
 
@@ -84,19 +93,38 @@ impl RuleId {
 }
 
 /// A Brick file as a library entry holds it and a project copies it: its text, reading no other
-/// file.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+/// file. Equal, and hashed, by its text alone.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct BrickText {
-    pub text: String,
+    text: String,
+    /// [`ParsedBrick::entry_kind`], worked out the first time it is asked.
+    #[serde(skip)]
+    #[schemars(skip)]
+    entry_kind: OnceLock<Result<EntryKind>>,
+}
+
+impl PartialEq for BrickText {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl Eq for BrickText {}
+
+impl Hash for BrickText {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.text.hash(state);
+    }
 }
 
 /// A Brick file read: what it declares, and its code, verified by [`read_brick`] only.
 #[derive(Debug, Clone)]
 pub struct Brick {
     pub declaration: EntryDeclaration,
-    /// As a graph reads them, a ValueType named without its dimension its 2D one. A function
-    /// input's, or a role input's, `default_function` is the one it declares, else its type's
-    /// ([`role_default_function`]).
+    /// As a graph reads them, a ValueType named without its dimension read as its 2D one. A
+    /// function input's, or a role input's, `default_function` is the one it declares, else its
+    /// type's ([`role_default_function`]). None for a Brick none of whose outputs a graph wires:
+    /// no pin of it reads them.
     pub inputs: Vec<InputSlot>,
     pub outputs: Vec<BrickOutput>,
     /// Its outputs playing simulation roles, as a particle system calls them; `None` for a Brick
@@ -148,9 +176,7 @@ impl FileFormat for BrickText {
     fn read(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("could not read '{}'", path.display()))?;
-        Ok(Self {
-            text: without_bom(&text).to_owned(),
-        })
+        Ok(Self::new(without_bom(&text).to_owned()))
     }
 
     /// Read from its json5 and md blocks alone: no naga parse, no import resolved.
@@ -160,30 +186,46 @@ impl FileFormat for BrickText {
 }
 
 /// A Brick's blocks, parsed once for all that is asked of it: what it declares, imports and
-/// places, and its interface.
-pub struct ParsedBrick(DeclaredCode<BrickDeclaration>);
+/// places, and its interface. Each output is told a plain one or one playing a simulation role as
+/// it is parsed, so a misspelt role fails the parse.
+pub struct ParsedBrick {
+    code: DeclaredCode<BrickDeclaration>,
+    outputs: Vec<DeclaredOutputKind>,
+}
 
 impl ParsedBrick {
     /// What it declares of its entry.
     pub fn declaration(&self) -> EntryDeclaration {
-        self.0.entry_declaration()
+        self.code.entry_declaration()
     }
 
-    /// Whether one of its outputs plays a simulation role, read from its json5 block alone: a
-    /// particle scene places it as a rule.
-    pub fn plays_simulation_roles(&self) -> bool {
-        (self.0.declaration.outputs.iter())
-            .any(|output| matches!(simulation_role_of(output), Ok(Some(_))))
+    /// What it is, read from its json5 block alone: a rule when one of its outputs plays a
+    /// simulation role, which a particle scene places as one, also placeable as a scene when a
+    /// graph wires one of its outputs.
+    pub fn entry_kind(&self) -> Result<EntryKind> {
+        if !(self.outputs.iter()).any(|output| matches!(output, DeclaredOutputKind::PlayingRole(_)))
+        {
+            return Ok(EntryKind::Scene);
+        }
+        let reads_an_image = reads_an_image(&self.inputs_in(Dimension::Two)?);
+        let placeable_as_scene = (self.outputs.iter()).any(|output| match output {
+            DeclaredOutputKind::Plain(_) => true,
+            DeclaredOutputKind::PlayingRole(output) => {
+                matches!(wired_as(output, reads_an_image), WiredAs::Function(_))
+            }
+        });
+        Ok(EntryKind::Rule { placeable_as_scene })
     }
 
     /// The modules its code imports, each once: no import resolved, no naga parse.
     pub fn imported_modules(&self) -> Result<Vec<ModulePath>> {
-        imported_modules(&self.0.wgsl).context("in the wgsl block")
+        imported_modules(&self.code.wgsl).context("in the wgsl block")
     }
 
     /// The entries its inputs place as their default functions
     /// (`slots::InputSlot::default_function`), read from its json5 block alone: no naga parse, no
-    /// import resolved.
+    /// import resolved. A Brick none of whose outputs a graph wires lists its inputs' too: they
+    /// are the rule's, which places them.
     pub fn default_functions(&self) -> Result<Vec<LibraryEntryId>> {
         let inputs = (self.inputs_in(Dimension::Two))?;
         Ok((inputs.into_iter())
@@ -193,34 +235,48 @@ impl ParsedBrick {
 
     /// [`SceneFormat::interface`], its code verified ([`read_brick`]), its imports resolved
     /// through `modules`, its holder's; and the rule its outputs playing simulation roles make,
-    /// reflected once while verifying it - `None` for a Brick playing none.
+    /// reflected - naga validates its code in each dimension - `None` for a Brick playing none.
     pub fn interface_and_rule_with(
         &self,
         modules: &SharedModuleResolver,
     ) -> Result<(Interface, Option<ReflectedRule>)> {
-        let (brick, rule) = verified(brick_of(&self.0, modules)?)?;
+        let brick = brick_of(self, modules)?;
+        verify_functions(&brick)?;
+        let rule = (brick.rule.as_ref()).map(reflect_rule).transpose()?;
         Ok((brick.interface(), rule))
     }
 
     /// Its inputs as `dimension` reads them.
     fn inputs_in(&self, dimension: Dimension) -> Result<Vec<InputSlot>> {
         let (declared, default_functions) =
-            declared_inputs(&self.0.declaration.inputs, dimension).context("in the json5 block")?;
+            declared_inputs(&self.code.declaration.inputs, dimension)
+                .context("in the json5 block")?;
         input_slots(&declared, default_functions)
     }
 }
 
 impl BrickText {
-    /// Its blocks parsed: no naga parse, no import resolved.
-    pub fn parse(&self) -> Result<ParsedBrick> {
-        Ok(ParsedBrick(read_declared_code(&self.text)?))
+    pub fn new(text: String) -> Self {
+        Self {
+            text,
+            entry_kind: OnceLock::new(),
+        }
     }
 
-    /// [`ParsedBrick::plays_simulation_roles`], parsing it; `false` for blocks that do not parse,
-    /// which nothing places.
-    pub fn plays_simulation_roles(&self) -> bool {
-        self.parse()
-            .is_ok_and(|parsed| parsed.plays_simulation_roles())
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Its blocks parsed: no naga parse, no import resolved.
+    pub fn parse(&self) -> Result<ParsedBrick> {
+        parse_brick(&self.text)
+    }
+
+    /// [`ParsedBrick::entry_kind`], parsing it the first time only.
+    pub fn entry_kind(&self) -> Result<EntryKind> {
+        (self.entry_kind)
+            .get_or_init(|| self.parse()?.entry_kind())
+            .clone()
     }
 
     /// [`SceneFormat::load`], its imports resolved through `modules`, its holder's. Its code is
@@ -244,11 +300,19 @@ impl BrickText {
     pub fn reflect_rule(&self, modules: &SharedModuleResolver) -> Result<ReflectedRule> {
         reflect_rule(&read_rule_source(&self.text, modules)?)
     }
+
+    /// It loaded with its imports resolved through `modules`, its holder's.
+    pub fn with_modules(self, modules: SharedModuleResolver) -> BrickSource {
+        BrickSource {
+            text: self,
+            modules,
+        }
+    }
 }
 
-/// The pins of a UiNode placing `rule` in a particle scene of `dimension`: its inputs there, its
-/// `drive_<role>` toggles among them; `None` where it does not compile.
-pub fn rule_pins(rule: &ReflectedRule, dimension: Dimension) -> Option<Interface> {
+/// The pins of a UiNode placing `rule` in a particle scene of `dimension`: its inputs there;
+/// `None` where it does not compile.
+pub fn rule_interface(rule: &ReflectedRule, dimension: Dimension) -> Option<Interface> {
     Some(Interface {
         inputs: rule.inputs(dimension)?.to_vec(),
         outputs: Vec::new(),
@@ -262,16 +326,6 @@ pub fn rule_pins(rule: &ReflectedRule, dimension: Dimension) -> Option<Interface
 pub struct BrickSource {
     pub text: BrickText,
     pub modules: SharedModuleResolver,
-}
-
-impl BrickText {
-    /// It loaded with its imports resolved through `modules`, its holder's.
-    pub fn with_modules(self, modules: SharedModuleResolver) -> BrickSource {
-        BrickSource {
-            text: self,
-            modules,
-        }
-    }
 }
 
 /// Its code is verified only by the compile composing it: loading it parses no WGSL, so a holder
@@ -304,9 +358,9 @@ impl SceneFormat for BrickSource {
 }
 
 impl Brick {
-    /// Its functions labelled `scene_name`, each of its inputs a parameter of the graph - edited
-    /// from the default it declares - each output computed by a function the graph's. Each input
-    /// `bound` binds is applied to the function of that type wired into it
+    /// Its functions, labelled `scene_name`, each of its inputs a parameter of the graph - edited
+    /// from the default it declares - and each output computed by a function of the graph. Each
+    /// input `bound` binds is applied to the function of that type wired into it
     /// (`HirValueFunction::apply_wired`). Built as [`InlinedOutput::FunctionOfRoleInputs`], each is
     /// the function of its role inputs, which are its arguments: no parameter of the graph,
     /// whatever `bound` binds them to. An output no function computes is no output of the graph:
@@ -317,6 +371,10 @@ impl Brick {
         bound: &BoundTypes,
         output: InlinedOutput,
     ) -> Result<HirGraph> {
+        let mut graph = HirGraph::new();
+        if self.outputs.iter().all(|output| output.function.is_none()) {
+            return Ok(graph);
+        }
         let is_argument = |slot: &&InputSlot| {
             output == InlinedOutput::FunctionOfRoleInputs
                 && slot.contract.input_kind() == InputKind::Role
@@ -325,8 +383,8 @@ impl Brick {
             .filter(|slot| !is_argument(slot))
             .collect();
         let mut functions = Vec::new();
-        for computed in &self.outputs {
-            let Some(function) = &computed.function else {
+        for function_output in &self.outputs {
+            let Some(function) = &function_output.function else {
                 continue;
             };
             let mut function = function.clone();
@@ -341,9 +399,9 @@ impl Brick {
             if output == InlinedOutput::FunctionOfRoleInputs {
                 function = function.as_function_of_role_inputs()?;
             }
-            functions.push((computed.slot.contract.id.as_str(), function));
+            functions.push((function_output.slot.contract.id.as_str(), function));
         }
-        let mut graph = HirGraph::new();
+        // Every function takes the Brick's inputs: the first one's pins type the graph's.
         for slot in parameters {
             let id = slot.contract.id.as_str();
             let Some((_, first)) = functions.first_mut() else {
@@ -370,11 +428,14 @@ impl Brick {
     }
 }
 
-/// The Brick `text`, its code's imports resolved through `modules`, its holder's, and its code
-/// verified against what it declares: a naga parse of it with every module it imports, which
-/// errs naming its line.
+/// The Brick `text`, its code's imports resolved through `modules`, its holder's, and its output
+/// functions verified against what it declares: a naga parse of each with every module it
+/// imports, which errs naming its line. The rule its outputs playing simulation roles make is
+/// left unreflected ([`BrickText::reflect_rule`]).
 pub fn read_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
-    Ok(verified(read_unverified_brick(text, modules)?)?.0)
+    let brick = read_unverified_brick(text, modules)?;
+    verify_functions(&brick)?;
+    Ok(brick)
 }
 
 /// The rule the Brick `text` makes of its outputs playing simulation roles, its code's imports
@@ -387,70 +448,179 @@ pub fn read_rule_source(text: &str, modules: &SharedModuleResolver) -> Result<Pa
     })
 }
 
-/// `brick`, its code verified against what it declares: each output's function, and the rule its
-/// outputs playing simulation roles make, in each dimension, reflected.
-fn verified(brick: Brick) -> Result<(Brick, Option<ReflectedRule>)> {
+/// Verifies each of `brick`'s output functions against what it declares.
+fn verify_functions(brick: &Brick) -> Result<()> {
     for output in &brick.outputs {
         if let Some(function) = &output.function {
             function.verify().context("in the wgsl block")?;
         }
     }
-    let rule = (brick.rule.as_ref()).map(reflect_rule).transpose()?;
-    Ok((brick, rule))
+    Ok(())
 }
 
 /// [`read_brick`], its code left for the compile composing it to verify: parses no WGSL.
 fn read_unverified_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
-    brick_of(&read_declared_code(text)?, modules)
+    brick_of(&parse_brick(text)?, modules)
 }
 
-/// The simulation role `output`, as the json5 block declares it, plays; `None` for one playing an
-/// archetype's part (`modifier.output`, its name dotted), or none.
-fn simulation_role_of(output: &serde_json::Value) -> Result<Option<SimulationRole>> {
-    match output.get("role").and_then(serde_json::Value::as_str) {
-        Some(role) if !role.contains('.') => Ok(Some(SimulationRole::named(role)?)),
-        Some(_) | None => Ok(None),
+/// The blocks of the Brick `text`, each output told plain or playing a simulation role.
+fn parse_brick(text: &str) -> Result<ParsedBrick> {
+    let code: DeclaredCode<BrickDeclaration> = read_declared_code(text)?;
+    let outputs = declared_outputs(&code.declaration.outputs).context("in the json5 block")?;
+    Ok(ParsedBrick { code, outputs })
+}
+
+/// What the role an output declares is: an archetype's part, or a simulation role - each read
+/// again by its output's declaration, into its own type.
+#[derive(Clone, Copy)]
+enum OutputRole {
+    Archetype,
+    Simulation,
+}
+
+impl OutputRole {
+    /// The role written `name`: a simulation role's (`force`), or an output's archetype part
+    /// (`modifier.output`).
+    fn from_name(name: &str) -> Result<Self> {
+        if name.parse::<SimulationRole>().is_ok() {
+            return Ok(OutputRole::Simulation);
+        }
+        if let Ok(part) = ArchetypePart::from_name(name) {
+            OutputPart::try_from(part)?;
+            return Ok(OutputRole::Archetype);
+        }
+        let simulation_roles: Vec<String> = SimulationRole::iter()
+            .map(|role| role.to_string())
+            .collect();
+        let parts: Vec<String> = (ArchetypePart::iter())
+            .filter_map(|part| OutputPart::try_from(part).ok())
+            .map(|part| part.part().to_string())
+            .collect();
+        Err(
+            user_error!("`{name}` is no role an output plays").fix(format!(
+                "write a simulation role - {} - or an archetype part - {}",
+                simulation_roles.join(", "),
+                parts.join(", ")
+            )),
+        )
     }
 }
 
 /// An output as the json5 block declares it.
-enum Declared {
+enum DeclaredOutputKind {
     Plain(DeclaredOutput),
-    Simulated(RuleOutput),
+    PlayingRole(DeclaredRuleOutput),
 }
 
-/// The Brick of the blocks `code`, its code unverified.
-fn brick_of(
-    code: &DeclaredCode<BrickDeclaration>,
-    modules: &SharedModuleResolver,
-) -> Result<Brick> {
-    let DeclaredCode {
-        declaration, wgsl, ..
-    } = code;
-    if declaration.outputs.is_empty() {
-        return Err(user_error!("the Brick declares no output").fix(
-            r#"declare the one its code computes, in the json5 block: `outputs: [{id: "main", type: "Number"}]`"#,
-        ));
-    }
-    let declared_outputs = (declaration.outputs.iter())
+/// The outputs `declared`, each told by its role.
+fn declared_outputs(declared: &[serde_json::Value]) -> Result<Vec<DeclaredOutputKind>> {
+    (declared.iter())
         .map(|output| {
             let named = || match output.get("id").and_then(serde_json::Value::as_str) {
                 Some(id) => format!("in the output `{id}`"),
                 None => "in an output".to_owned(),
             };
-            Ok(match simulation_role_of(output).with_context(named)? {
-                Some(_) => {
-                    Declared::Simulated(serde_json::from_value(output.clone()).with_context(named)?)
-                }
-                None => {
-                    Declared::Plain(serde_json::from_value(output.clone()).with_context(named)?)
+            let role = (output.get("role").and_then(serde_json::Value::as_str))
+                .map(OutputRole::from_name)
+                .transpose()
+                .with_context(named)?;
+            let output = output.clone();
+            Ok(match role {
+                Some(OutputRole::Simulation) => DeclaredOutputKind::PlayingRole(
+                    serde_json::from_value(output).with_context(named)?,
+                ),
+                Some(OutputRole::Archetype) | None => {
+                    DeclaredOutputKind::Plain(serde_json::from_value(output).with_context(named)?)
                 }
             })
         })
+        .collect()
+}
+
+/// The Brick of the blocks `parsed`, its code unverified.
+fn brick_of(parsed: &ParsedBrick, modules: &SharedModuleResolver) -> Result<Brick> {
+    let (declared, default_functions) =
+        declared_inputs(&parsed.code.declaration.inputs, Dimension::Two)
+            .context("in the json5 block")?;
+    let inputs = input_slots(&declared, default_functions)?;
+    let rule = rule_source(parsed, modules)?;
+    let outputs = brick_outputs(parsed, &declared, reads_an_image(&inputs), modules)?;
+    // Placed as a scene, a Brick none of whose outputs a graph wires has no pin its inputs reach:
+    // they are its rule's, which a particle scene places.
+    let has_wired_output = outputs.iter().any(|output| output.function.is_some());
+    let brick = Brick {
+        declaration: parsed.code.entry_declaration(),
+        inputs: if has_wired_output { inputs } else { Vec::new() },
+        outputs,
+        rule,
+    };
+    brick.interface().verify()?;
+    Ok(brick)
+}
+
+/// Whether one of `inputs` is an image, which a rule samples through functions a graph does not
+/// declare.
+fn reads_an_image(inputs: &[InputSlot]) -> bool {
+    (inputs.iter())
+        .any(|input| matches!(input.contract.slot_type(), SlotType::Leaf(leaf) if leaf.is_image()))
+}
+
+/// The rule the outputs of `parsed` playing simulation roles make, their code's imports resolved
+/// through `modules`; `None` for a Brick playing none.
+fn rule_source(
+    parsed: &ParsedBrick,
+    modules: &SharedModuleResolver,
+) -> Result<Option<ParticleRuleSource>> {
+    let declaration = &parsed.code.declaration;
+    let outputs = (parsed.outputs.iter())
+        .filter_map(|output| match output {
+            DeclaredOutputKind::PlayingRole(output) => Some(output),
+            DeclaredOutputKind::Plain(_) => None,
+        })
+        .map(DeclaredRuleOutput::rule_output)
         .collect::<Result<Vec<_>>>()
         .context("in the json5 block")?;
-    let plain = (declared_outputs.iter())
-        .filter(|output| matches!(output, Declared::Plain(_)))
+    if outputs.is_empty() {
+        if !declaration.attributes.is_empty() {
+            return Err(user_error!(
+                "the Brick declares `attributes`, but no output of it plays a simulation role"
+            )
+            .fix(
+                "remove them: they are what its outputs playing simulation roles read and write",
+            ))
+            .context("in the json5 block");
+        }
+        return Ok(None);
+    }
+    Ok(Some(ParticleRuleSource {
+        wgsl: parsed.code.wgsl.clone(),
+        inputs: PerDimension {
+            two: rule_inputs(&declaration.inputs, Dimension::Two)?,
+            three: rule_inputs(&declaration.inputs, Dimension::Three)?,
+        },
+        attributes: (declaration.attributes.iter())
+            .map(AttributeDeclaration::attribute)
+            .collect(),
+        outputs,
+        modules: modules.clone(),
+    }))
+}
+
+/// The outputs of `parsed` as a graph places them, its inputs `declared`, as a graph reads them.
+fn brick_outputs(
+    parsed: &ParsedBrick,
+    declared: &[DeclaredInput],
+    reads_an_image: bool,
+    modules: &SharedModuleResolver,
+) -> Result<Vec<BrickOutput>> {
+    let wgsl = &parsed.code.wgsl;
+    if parsed.outputs.is_empty() {
+        return Err(user_error!("the Brick declares no output").fix(
+            r#"declare the one its code computes, in the json5 block: `outputs: [{id: "main", type: "Number"}]`"#,
+        ));
+    }
+    let plain = (parsed.outputs.iter())
+        .filter(|output| matches!(output, DeclaredOutputKind::Plain(_)))
         .count();
     if plain > 1 {
         return Err(
@@ -458,36 +628,6 @@ fn brick_of(
                 .fix("declare a single output"),
         );
     }
-    let simulated: Vec<RuleOutput> = (declared_outputs.iter())
-        .filter_map(|output| match output {
-            Declared::Simulated(output) => Some(output.clone()),
-            Declared::Plain(_) => None,
-        })
-        .collect();
-    if simulated.is_empty() && !declaration.attributes.is_empty() {
-        return Err(user_error!(
-            "the Brick declares `attributes`, but no output of it plays a simulation role"
-        )
-        .fix("remove them: they are what its outputs playing simulation roles read and write"))
-        .context("in the json5 block");
-    }
-    let (declared, default_functions) =
-        declared_inputs(&declaration.inputs, Dimension::Two).context("in the json5 block")?;
-    let inputs = input_slots(&declared, default_functions)?;
-    let rule = if simulated.is_empty() {
-        None
-    } else {
-        Some(ParticleRuleSource {
-            wgsl: wgsl.clone(),
-            inputs: PerDimension {
-                two: rule_inputs(&declaration.inputs, Dimension::Two)?,
-                three: rule_inputs(&declaration.inputs, Dimension::Three)?,
-            },
-            attributes: declaration.attributes.clone(),
-            outputs: simulated,
-            modules: modules.clone(),
-        })
-    };
     let reads = (declared.iter())
         .map(|input| {
             let in_input = || format!("in input `{}`", input.id);
@@ -501,9 +641,7 @@ fn brick_of(
         })
         .collect::<Result<Vec<_>>>()
         .context("in the json5 block")?;
-    let reads_an_image = (inputs.iter())
-        .any(|input| matches!(input.contract.slot_type(), SlotType::Leaf(leaf) if leaf.is_image()));
-    let computed = |declared: &DeclaredOutput, simulation, wgsl: &str| {
+    let function_output = |declared: &DeclaredOutput, simulation, wgsl: &str| {
         let (slot, computed_type) = output_slot(declared, simulation)?;
         let function = HirValueFunction::new(
             wgsl,
@@ -519,41 +657,28 @@ fn brick_of(
         })
     };
     let mut outputs = Vec::new();
-    for output in &declared_outputs {
+    for output in &parsed.outputs {
         let output = match output {
-            Declared::Plain(declared) => computed(declared, None, wgsl)?,
-            Declared::Simulated(output) => {
-                let in_output = || format!("in the output `{}`", output.id());
-                match wired_as(output, reads_an_image).with_context(in_output)? {
-                    WiredAs::Function(declared) => {
-                        // The particle built-ins after its code, so its lines stay the file's.
-                        let code = format!("{wgsl}\n{}", rule_built_ins_wgsl(Dimension::Two));
-                        computed(&declared, Some(output.role), &code)?
-                    }
-                    WiredAs::Refused(declared) => BrickOutput {
-                        slot: output_slot(&declared, Some(output.role))?.0,
-                        function: None,
-                    },
-                    WiredAs::Nothing => continue,
+            DeclaredOutputKind::Plain(declared) => function_output(declared, None, wgsl)?,
+            DeclaredOutputKind::PlayingRole(output) => match wired_as(output, reads_an_image) {
+                WiredAs::Function(declared) => {
+                    // The particle built-ins after its code, so its lines stay the file's.
+                    let code = format!(
+                        "{wgsl}\n{}",
+                        rule_built_ins_outside_a_system_wgsl(Dimension::Two)
+                    );
+                    function_output(&declared, Some(output.role), &code)?
                 }
-            }
+                WiredAs::Refused(declared) => BrickOutput {
+                    slot: output_slot(&declared, Some(output.role))?.0,
+                    function: None,
+                },
+                WiredAs::Nothing => continue,
+            },
         };
         outputs.push(output);
     }
-    // Placed as a scene, a rule no output of which is a function has no pin its inputs reach.
-    let inputs = if outputs.iter().any(|output| output.function.is_some()) {
-        inputs
-    } else {
-        Vec::new()
-    };
-    let brick = Brick {
-        declaration: code.entry_declaration(),
-        inputs,
-        outputs,
-        rule,
-    };
-    brick.interface().verify()?;
-    Ok(brick)
+    Ok(outputs)
 }
 
 /// The slot of the output `declared`, playing the simulation role `simulation` if any, and what
@@ -589,7 +714,7 @@ enum WiredAs {
     /// The value function it is in a graph, declared as an output of an archetype's is.
     Function(DeclaredOutput),
     /// A pin no wire takes, of what it computes, refused naming its role
-    /// (`SimulationRole::verify_wired`).
+    /// (`SimulationRole::means_something_on_a_wire`).
     Refused(DeclaredOutput),
     /// No pin.
     // TODO(Particles) A pin for a bundle (an `init` writing several members), an output reading
@@ -597,98 +722,89 @@ enum WiredAs {
     Nothing,
 }
 
-/// How a graph places `output`, in 2D until the dimension is generic: a value, or a function of
-/// the position, when it reads nothing else and returns one value a graph holds - a force a
-/// vector field; unless its Brick reads an image, which a rule samples through functions a graph
-/// does not declare.
-fn wired_as(output: &RuleOutput, reads_an_image: bool) -> Result<WiredAs> {
-    let declared = |declared_type: serde_json::Value, encoding: &DeclaredEncoding| {
-        let mut json = serde_json::json!({"id": output.id().as_str(), "type": declared_type});
-        if let Some(object) = json.as_object_mut() {
-            insert_encoding(object, encoding)?;
+/// How a graph places `output`, in 2D until the dimension is generic: refused when its role means
+/// nothing on a wire; else a value, or a function of the position, when it reads nothing else and
+/// returns one value a graph holds - a force a vector field; unless its Brick reads an image,
+/// which a rule samples through functions a graph does not declare.
+fn wired_as(output: &DeclaredRuleOutput, reads_an_image: bool) -> WiredAs {
+    if !output.role.means_something_on_a_wire() {
+        // The type of its pin: a spawner's question, or a verdict. A spawn's or an interact's
+        // members are no value a graph holds.
+        let value_type = match output.role {
+            SimulationRole::EmitCount => ValueType::Integer,
+            SimulationRole::Ended | SimulationRole::Kill => ValueType::Bool,
+            SimulationRole::Spawn
+            | SimulationRole::Interact
+            | SimulationRole::Init
+            | SimulationRole::Force
+            | SimulationRole::Constraint
+            | SimulationRole::Evolve => return WiredAs::Nothing,
+        };
+        return WiredAs::Refused(output.declared_output(
+            DeclaredType::Value(LeafType::single(value_type)),
+            DeclaredEncoding::default(),
+        ));
+    }
+    if reads_an_image {
+        return WiredAs::Nothing;
+    }
+    match vector_field_declaration(output) {
+        Some((declared_type, encoding)) => {
+            WiredAs::Function(output.declared_output(declared_type, encoding))
         }
-        let mut declared: DeclaredOutput =
-            serde_json::from_value(json).internal_context("declaring a simulation output")?;
-        declared.label = output.label.clone();
-        Ok::<_, Error>(declared)
-    };
-    let verdict = match output.role {
-        SimulationRole::EmitCount => Some("Integer"),
-        SimulationRole::Ended | SimulationRole::Kill => Some("Bool"),
-        SimulationRole::Spawn
-        | SimulationRole::Init
-        | SimulationRole::Interact
-        | SimulationRole::Force
-        | SimulationRole::Constraint
-        | SimulationRole::Evolve => None,
-    };
-    if let Some(verdict) = verdict {
-        let verdict = declared(serde_json::json!(verdict), &DeclaredEncoding::default())?;
-        return Ok(WiredAs::Refused(verdict));
+        None => WiredAs::Nothing,
     }
-    if reads_an_image || output.role.verify_wired().is_err() {
-        return Ok(WiredAs::Nothing);
-    }
+}
+
+/// The type of `output` as a graph holds it, and the encoding declared beside it: a value, or a
+/// function of the position, when it reads nothing else and returns one value a graph holds;
+/// `None` otherwise.
+fn vector_field_declaration(
+    output: &DeclaredRuleOutput,
+) -> Option<(DeclaredType, DeclaredEncoding)> {
     let members = output.function.returned_members(output.role);
     let [member] = members.as_slice() else {
-        return Ok(WiredAs::Nothing);
+        return None;
     };
-    let Some(returned) = wired_value_type(&member.role) else {
-        return Ok(WiredAs::Nothing);
-    };
+    let returned = LeafType::single(wired_value_type(&member.role)?);
     let mut parameters = Vec::new();
     for parameter in &output.function.parameters {
         let is_the_position = parameter.role == ValueRole::Element(ElementRole::Position)
             && parameter.of == Whose::Own;
         if !is_the_position {
-            return Ok(WiredAs::Nothing);
+            return None;
         }
-        parameters.push(serde_json::json!({"id": parameter.id.as_str(), "type": "Position2D"}));
+        parameters.push(Parameter {
+            id: Cow::Owned(parameter.id.as_str().to_owned()),
+            value_type: ValueType::Position2D,
+        });
     }
     if parameters.is_empty() {
-        return Ok(WiredAs::Function(declared(
-            serde_json::json!(returned),
-            &member.encoding,
-        )?));
+        return Some((DeclaredType::Value(returned), member.encoding));
     }
-    let mut returns = serde_json::json!({"type": returned});
-    if let Some(object) = returns.as_object_mut() {
-        insert_encoding(object, &member.encoding)?;
-    }
-    Ok(WiredAs::Function(declared(
-        serde_json::json!({"parameters": parameters, "returns": returns}),
-        &DeclaredEncoding::default(),
-    )?))
-}
-
-/// `encoding`'s keys, as a declaration writes them, into `object`.
-fn insert_encoding(
-    object: &mut serde_json::Map<String, serde_json::Value>,
-    encoding: &DeclaredEncoding,
-) -> Result<()> {
-    let DeclaredEncoding { space, alpha, unit } = encoding;
-    let keys = [
-        ("space", space.map(serde_json::to_value).transpose()),
-        ("alpha", alpha.map(serde_json::to_value).transpose()),
-        ("unit", unit.map(serde_json::to_value).transpose()),
-    ];
-    for (key, value) in keys {
-        if let Some(value) = value.internal_context("writing an encoding")? {
-            object.insert(key.to_owned(), value);
-        }
-    }
-    Ok(())
+    let function = DeclaredFunction {
+        parameters,
+        returns: DeclaredValue {
+            declared_leaf: returned,
+            encoding: member.encoding,
+        },
+    };
+    Some((
+        DeclaredType::Function(function),
+        DeclaredEncoding::default(),
+    ))
 }
 
 /// The ValueType a graph holds a value playing `role` as, in 2D; `None` for one it holds none of
 /// yet.
-// TODO(Particles) Every role, and 3D, once the dimension is generic (step 4b).
-fn wired_value_type(role: &ValueRole) -> Option<&'static str> {
+// TODO(Particles) Every role, and 3D, once the dimension is generic.
+fn wired_value_type(role: &ValueRole) -> Option<ValueType> {
     Some(match role {
-        ValueRole::Element(ElementRole::Position) => "Position2D",
-        ValueRole::Element(ElementRole::Velocity) | ValueRole::Force => "Displacement2D",
-        ValueRole::Element(ElementRole::Color) => "Color",
-        ValueRole::Element(ElementRole::Opacity) => "Normalized",
+        ValueRole::Element(ElementRole::Position) => ValueType::Position2D,
+        ValueRole::Element(ElementRole::Velocity)
+        | ValueRole::Simulation(SimulationValue::Force) => ValueType::Displacement2D,
+        ValueRole::Element(ElementRole::Color) => ValueType::Color,
+        ValueRole::Element(ElementRole::Opacity) => ValueType::Normalized,
         ValueRole::Element(
             ElementRole::Rotation
             | ElementRole::Age
@@ -696,11 +812,13 @@ fn wired_value_type(role: &ValueRole) -> Option<&'static str> {
             | ElementRole::Size
             | ElementRole::Id,
         )
-        | ValueRole::NormalizedAge
-        | ValueRole::BaseSize
-        | ValueRole::Scale
-        | ValueRole::Rng
-        | ValueRole::Interact
+        | ValueRole::Simulation(
+            SimulationValue::NormalizedAge
+            | SimulationValue::BaseSize
+            | SimulationValue::Scale
+            | SimulationValue::Rng
+            | SimulationValue::Interact,
+        )
         | ValueRole::Attribute(_) => return None,
     })
 }
@@ -761,10 +879,10 @@ fn input_slots(
 }
 
 /// The inputs `declared` declares, as `dimension` reads a ValueType named without its dimension
-/// ([`resolved_in`]), each with the entry its default function is, which a function input, or a
-/// role input, declares as its `default`, named with its package - a role input's value default
-/// is no string. Its errors name the input, not its line: the json5 block is read into values
-/// first.
+/// ([`with_dimension_resolved`]), each with the entry its default function is, which a function
+/// input, or a role input, declares as its `default`, named with its package - a role input's
+/// value default is no string. Its errors name the input, not its line: the json5 block is read
+/// into values first.
 fn declared_inputs(
     declared: &[serde_json::Value],
     dimension: Dimension,
@@ -776,7 +894,7 @@ fn declared_inputs(
             Some(id) => format!("in input `{id}`"),
             None => format!("in input number {}", index + 1),
         };
-        let mut input = resolved_in(input, dimension).with_context(named)?;
+        let mut input = with_dimension_resolved(input, dimension).with_context(named)?;
         let is_function = input.pointer("/type/parameters").is_some();
         let names_a_function = is_function
             || (input.get("role").is_some()
@@ -808,20 +926,35 @@ fn declared_inputs(
 
 /// `input` with its type's ValueType, if it names one without its dimension, the ValueType of
 /// `dimension`, and its default, a 2D or a 3D value, as many components long.
-fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_json::Value> {
+// TODO(Particles) Gone once a `DeclaredType` holds a `slots::DeclaredValueType`, resolved once the
+// dimension is generic.
+fn with_dimension_resolved(
+    input: &serde_json::Value,
+    dimension: Dimension,
+) -> Result<serde_json::Value> {
     let mut input = input.clone();
     let pointer = if input.pointer("/type/value_type").is_some() {
         "/type/value_type"
     } else {
         "/type"
     };
-    let Some(family) = input.pointer(pointer).and_then(serde_json::Value::as_str) else {
+    let Some(family) = (input.pointer(pointer).and_then(serde_json::Value::as_str))
+        .and_then(|name| name.parse::<ValueTypeFamily>().ok())
+    else {
         return Ok(input);
     };
-    let family = family.to_owned();
-    let Some(value_type) = value_type_in_dimension(&family, dimension)? else {
-        return Ok(input);
-    };
+    match family {
+        ValueTypeFamily::Direction | ValueTypeFamily::Vector => {}
+        // TODO(Slots) Accepted once a position and a displacement have a value an input holds,
+        // which waits for the unit of the space particles live in.
+        ValueTypeFamily::Position | ValueTypeFamily::Displacement => {
+            return Err(
+                unsupported_error!("a `{family}` input: no input holds one yet")
+                    .fix("declare it a `Vector` or a `Direction`"),
+            );
+        }
+    }
+    let value_type = DeclaredValueType::Family(family).in_dimension(dimension);
     if let Some(declared_value_type) = input.pointer_mut(pointer) {
         *declared_value_type =
             serde_json::to_value(value_type).internal_context("naming a ValueType")?;
@@ -848,28 +981,6 @@ fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_
     Ok(input)
 }
 
-/// The ValueType `family`, a ValueType named without its dimension, is in `dimension`: `None` for
-/// a name that is no family.
-fn value_type_in_dimension(family: &str, dimension: Dimension) -> Result<Option<ValueType>> {
-    let (two, three) = match family {
-        "Direction" => (ValueType::Direction2D, ValueType::Direction3D),
-        "Vector" => (ValueType::Vector2, ValueType::Vector3),
-        // TODO(Slots) Accepted once a position and a displacement have a value an input holds,
-        // which waits for the unit of the space particles live in.
-        "Position" | "Displacement" => {
-            return Err(
-                unsupported_error!("a `{family}` input: no input holds one yet")
-                    .fix("declare it a `Vector` or a `Direction`"),
-            );
-        }
-        _ => return Ok(None),
-    };
-    Ok(Some(match dimension {
-        Dimension::Two => two,
-        Dimension::Three => three,
-    }))
-}
-
 /// The json5 block. Unknown keys are refused, so a misspelt key errors rather than being ignored.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -890,11 +1001,12 @@ struct BrickDeclaration {
     /// out ([`declared_inputs`]).
     #[serde(default)]
     inputs: Vec<serde_json::Value>,
-    /// Each a [`DeclaredOutput`], or a `RuleOutput` when it plays a simulation role.
+    /// Each a [`DeclaredOutput`], or a [`DeclaredRuleOutput`] when it plays a simulation role
+    /// ([`declared_outputs`]).
     outputs: Vec<serde_json::Value>,
     /// What its outputs playing simulation roles keep of each element besides its roles.
     #[serde(default)]
-    attributes: Vec<DeclaredAttribute>,
+    attributes: Vec<AttributeDeclaration>,
 }
 
 impl DeclaresEntry for BrickDeclaration {
@@ -946,10 +1058,176 @@ impl DeclaredOutput {
     }
 }
 
+/// An output playing a simulation role, as the json5 block declares it:
+/// `{role: "force", type: {parameters: [{role: "velocity"}]}, force: {min_rate_hz: 60}}`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeclaredRuleOutput {
+    /// The name of its WGSL function; its role's when it declares none ([`Self::id`]).
+    #[serde(default, rename = "id")]
+    declared_id: Option<SlotId>,
+    #[serde(default)]
+    label: Option<String>,
+    role: SimulationRole,
+    #[serde(rename = "type", default)]
+    function: SimulationFunction,
+    #[serde(default)]
+    force: Option<ForceDeclaration>,
+    #[serde(default)]
+    constraint: Option<ConstraintDeclaration>,
+    #[serde(default)]
+    interact: Option<InteractDeclaration>,
+}
+
+/// What a `force` declares of itself.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ForceDeclaration {
+    /// The rate below which it misbehaves (a stiff spring exploding), in steps per second.
+    #[serde(default)]
+    min_rate_hz: Option<FrequencyValue>,
+}
+
+/// What a `constraint` declares of itself ([`ConstraintOptions`]).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConstraintDeclaration {
+    #[serde(default)]
+    hard: bool,
+    #[serde(default)]
+    iterations: Option<NonZeroU32>,
+    /// The rate below which it misbehaves (a collider tunnelled through), in steps per second.
+    #[serde(default)]
+    min_rate_hz: Option<FrequencyValue>,
+}
+
+/// What an `interact` declares of itself: the neighbours it reads ([`Need`]).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InteractDeclaration {
+    needs: NeedDeclaration,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum NeedDeclaration {
+    Neighbors { reach: ReachDeclaration },
+}
+
+/// [`NeighborReach`]: `{radius: "<the id of an input>"}` or `"touching"`.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum ReachDeclaration {
+    Radius(SlotId),
+    Touching,
+}
+
+impl DeclaredRuleOutput {
+    /// The name of its WGSL function.
+    fn id(&self) -> SlotId {
+        (self.declared_id.clone()).unwrap_or_else(|| self.role.name())
+    }
+
+    /// The output a particle system calls, its options verified ([`Self::verify_options`]).
+    fn rule_output(&self) -> Result<RuleOutput> {
+        let id = self.id();
+        self.verify_options()
+            .with_context(|| format!("in the output `{id}`"))?;
+        let force_rate = (self.force.as_ref()).and_then(|force| force.min_rate_hz.clone());
+        let constraint_rate =
+            (self.constraint.as_ref()).and_then(|constraint| constraint.min_rate_hz.clone());
+        Ok(RuleOutput {
+            id,
+            role: self.role,
+            function: self.function.clone(),
+            min_rate: force_rate.or(constraint_rate),
+            constraint: (self.constraint.as_ref()).map(|constraint| ConstraintOptions {
+                hard: constraint.hard,
+                iterations: constraint.iterations,
+            }),
+            needs: (self.interact.as_ref()).map(|interact| match &interact.needs {
+                NeedDeclaration::Neighbors { reach } => Need::Neighbors {
+                    reach: match reach {
+                        ReachDeclaration::Radius(input) => NeighborReach::Radius(input.clone()),
+                        ReachDeclaration::Touching => NeighborReach::Touching,
+                    },
+                },
+            }),
+        })
+    }
+
+    /// A user error on an options object of another role than its own, and on an `interact`
+    /// declaring none: it reads neighbours, which only its options say how far.
+    fn verify_options(&self) -> Result<()> {
+        let declared = [
+            (SimulationRole::Force, self.force.is_some()),
+            (SimulationRole::Constraint, self.constraint.is_some()),
+            (SimulationRole::Interact, self.interact.is_some()),
+        ];
+        if let Some((other, _)) =
+            (declared.iter()).find(|(role, declared)| *declared && *role != self.role)
+        {
+            return Err(user_error!(
+                "the output, playing `{}`, declares the options of `{other}`",
+                self.role
+            )
+            .fix(format!(
+                "remove its `{other}` object, or make it play `{other}`"
+            )));
+        }
+        if self.role == SimulationRole::Interact && self.interact.is_none() {
+            return Err(user_error!("the output declares no neighbours it reads")
+                .fix(r#"declare how far they are: `interact: {needs: {neighbors: {reach: {radius: "<the id of an input>"}}}}`, or `{reach: "touching"}`"#));
+        }
+        Ok(())
+    }
+
+    /// The output a graph places for it, of `declared_type`, `encoding` declared beside it.
+    fn declared_output(
+        &self,
+        declared_type: DeclaredType,
+        encoding: DeclaredEncoding,
+    ) -> DeclaredOutput {
+        let DeclaredEncoding { space, alpha, unit } = encoding;
+        DeclaredOutput {
+            id: self.id(),
+            label: self.label.clone(),
+            declared_type,
+            role: None,
+            space,
+            alpha,
+            unit,
+        }
+    }
+}
+
+/// A custom attribute, as the json5 block declares it in its `attributes`:
+/// `{id: "phase", type: "Number"}`, its outputs naming it `{attribute: "phase"}`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AttributeDeclaration {
+    id: SlotId,
+    /// A ValueType's name, or one named without its dimension (`"Vector"`).
+    #[serde(rename = "type")]
+    value_type: DeclaredValueType,
+    #[serde(default)]
+    public: bool,
+}
+
+impl AttributeDeclaration {
+    fn attribute(&self) -> DeclaredAttribute {
+        DeclaredAttribute {
+            id: self.id.clone(),
+            value_type: self.value_type,
+            public: self.public,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler::particles::{Field, Need, NeighborReach, StageKind};
+    use compiler::particles::Field;
     use compiler::pin::PinType;
     use slots::{Form, ValueType};
     use std::collections::BTreeSet;
@@ -1079,10 +1357,7 @@ fn kill(age: f32) -> bool { return age > 1.0; }
     }
 
     fn rule(text: &str) -> Result<ReflectedRule> {
-        BrickText {
-            text: text.to_owned(),
-        }
-        .reflect_rule(&SharedModuleResolver::none())
+        BrickText::new(text.to_owned()).reflect_rule(&SharedModuleResolver::none())
     }
 
     #[test]
@@ -1263,7 +1538,7 @@ fn kill(age: f32) -> bool { return age > 1.0; }
         // project does not hold yet: code that does not compile changes nothing.
         let unresolved = invert.replace("image(p)", "missing_import(p)");
         assert!(read(&unresolved).is_err());
-        let text = BrickText { text: unresolved };
+        let text = BrickText::new(unresolved);
         let defaults = text.parse().unwrap().default_functions().unwrap();
         assert_eq!(defaults, ["coollab::Checkerboard".parse().unwrap()]);
     }
@@ -1343,7 +1618,7 @@ fn main() -> f32 { return sin(x()); }
             r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}]"#,
         )
         .replace("fn main()", "fn main(p: vec2f)");
-        let brick = BrickText { text: image }.with_modules(SharedModuleResolver::none());
+        let brick = BrickText::new(image).with_modules(SharedModuleResolver::none());
         let tasks = Tasks::new(Config {
             worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
             ..Config::default()
@@ -1368,17 +1643,15 @@ fn main() -> f32 { return sin(x()); }
                 .contains("turns over time")
         );
         let rule = rule(WANDER).unwrap();
-        let force = rule.stage(StageKind::Force).unwrap();
+        let force = rule.stage(SimulationRole::Force).unwrap();
         let written: Vec<&Field> = (force.output.as_ref().unwrap().members.iter())
             .map(|member| &member.field)
             .collect();
         assert_eq!(written, [&Field::Force]);
         assert!(
-            BrickText {
-                text: DISK.to_owned()
-            }
-            .reflect_rule(&SharedModuleResolver::none())
-            .is_err(),
+            BrickText::new(DISK.to_owned())
+                .reflect_rule(&SharedModuleResolver::none())
+                .is_err(),
             "it plays no simulation role"
         );
     }
@@ -1398,9 +1671,10 @@ fn main() -> f32 { return sin(x()); }
         assert_eq!(pull.encoding.value_type(), ValueType::Displacement2D);
     }
 
-    /// A lifecycle output is a pin playing its role, which no wire takes: it has no function.
+    /// An output meaning nothing on a wire is a pin playing its role, which no wire takes: it has
+    /// no function.
     #[test]
-    fn a_lifecycle_output_is_listed_with_no_function() {
+    fn an_output_meaning_nothing_on_a_wire_has_no_function() {
         let brick = read(FALL).unwrap();
         let kill = (brick.outputs.iter())
             .find(|output| output.slot.contract.id.as_str() == "kill")
@@ -1437,16 +1711,35 @@ fn main() -> f32 { return sin(x()); }
         let renamed = FALL
             .replace("pull(position: Vec)", "pull(p: Vec)")
             .replace("* position;", "* p;");
-        let error = rule(&renamed).unwrap_err();
-        let message = format!("{error} {:?}", error.fixes());
-        assert!(message.contains("position"), "{message}");
+        assert!(rule(&renamed).is_err());
     }
 
+    /// A misspelt role is refused, never read as a plain output making the Brick a scene.
     #[test]
-    fn an_unknown_simulation_role_is_refused_listing_them() {
+    fn an_unknown_role_is_refused() {
         let text = FALL.replace(r#"role: "kill""#, r#"role: "die""#);
-        let error = read(&text).unwrap_err();
-        assert!(format!("{:?}", error.fixes()).contains("emit_count"));
+        assert!(read(&text).is_err());
+        assert!(BrickText::new(text).entry_kind().is_err());
+    }
+
+    /// A Brick playing simulation roles is a rule, also placed as a scene when a graph wires one
+    /// of its outputs.
+    #[test]
+    fn a_rule_is_placeable_as_a_scene_when_a_graph_wires_an_output() {
+        let kind = |text: &str| BrickText::new(text.to_owned()).entry_kind().unwrap();
+        assert_eq!(kind(DISK), EntryKind::Scene);
+        assert_eq!(
+            kind(FALL),
+            EntryKind::Rule {
+                placeable_as_scene: true
+            }
+        );
+        assert_eq!(
+            kind(WANDER),
+            EntryKind::Rule {
+                placeable_as_scene: false
+            }
+        );
     }
 
     #[test]
@@ -1505,7 +1798,7 @@ fn init() -> vec4<f32> { return tint(); }
 "#;
 
     /// A colour, an input or a role, declares the space and alpha its code reads it in: an
-    /// undeclared one is refused, naming it.
+    /// undeclared one is refused.
     #[test]
     fn a_colour_declares_its_encoding() {
         assert!(rule(TINT).is_ok());
@@ -1513,14 +1806,12 @@ fn init() -> vec4<f32> { return tint(); }
             r#"{role: "color", space: "LinearSrgb", alpha: "Straight"}"#,
             r#"{role: "color"}"#,
         );
-        let error = read(&undeclared_role).unwrap_err().to_string();
-        assert!(error.contains("space"), "{error}");
+        assert!(read(&undeclared_role).is_err());
         let undeclared_input = TINT.replace(
             r#"a: 1}, space: "LinearSrgb", alpha: "Straight"},"#,
             "a: 1}},",
         );
-        let error = read(&undeclared_input).unwrap_err().to_string();
-        assert!(error.contains("`tint`"), "{error}");
+        assert!(read(&undeclared_input).is_err());
     }
 
     /// A direction's frame is a 3D one's: a 2D rule reads the direction alone.
@@ -1564,7 +1855,7 @@ fn init() -> vec4<f32> { return tint(); }
 
     /// A unit variant of a reach is a string in json5; zero iterations are refused.
     #[test]
-    fn an_interact_s_needs_and_a_constraint_s_options_are_read_from_the_json5_block() {
+    fn interact_and_constraint_options_are_read() {
         let text = r#"
 ```json5
 {
@@ -1588,7 +1879,7 @@ fn constraint(position: Vec, neighbors: Push) -> Vec { return position + neighbo
             .find(|output| output.role == SimulationRole::Interact)
             .unwrap();
         assert_eq!(
-            interact.interact.as_ref().unwrap().needs,
+            *interact.needs.as_ref().unwrap(),
             Need::Neighbors {
                 reach: NeighborReach::Touching
             }

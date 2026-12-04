@@ -2,6 +2,7 @@
 //! dimension, its default, and which Table columns can play it, written once for every reader.
 
 use super::{Derived, Dimension};
+use super::{rotation_encoding, vec_encoding};
 use crate::shader_interface::encoding_of_value_type;
 use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
@@ -77,9 +78,9 @@ pub fn role_at_birth(role: ElementRole) -> AtBirth {
 pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
     match role {
         ElementRole::Position | ElementRole::Velocity | ElementRole::Size => {
-            dimension.vec_encoding()
+            vec_encoding(dimension)
         }
-        ElementRole::Rotation => dimension.rotation_encoding(),
+        ElementRole::Rotation => rotation_encoding(dimension),
         ElementRole::Color => STORED_COLOR,
         ElementRole::Opacity => Encoding::Normalized(NormalizedWidth::F32),
         ElementRole::Age | ElementRole::Lifetime => {
@@ -117,12 +118,12 @@ pub(super) fn read_encoding_of_column(
         .then_some(Encoding::Number(FloatWidth::F32))
 }
 
-/// The encoding a Brick's parameter or member of `role` declaring `declared` beside it reads or
-/// writes it in, in `dimension`: the one it declares, for a role whose encoding has a choice
-/// beyond its WGSL type - `color`'s space and alpha, a 2D `rotation`'s unit - which it must; else
-/// the role's storage, which it may not declare otherwise. A 3D `rotation` is a quaternion, of no
-/// unit: what it declares of it is its 2D one's.
-pub fn role_encoding_in_rule(
+/// The encoding the code of a parameter or a member playing `role` reads or writes it in, in
+/// `dimension`, `declared` beside it: the one it declares where the role's type has a choice -
+/// `color`'s space and alpha, a 2D `rotation`'s unit - else the role's storage. A user error where
+/// a choice is undeclared. A 3D `rotation`, a quaternion, has no unit: its 2D unit declared is
+/// ignored.
+pub fn role_code_encoding(
     role: ElementRole,
     dimension: Dimension,
     declared: &DeclaredEncoding,
@@ -152,7 +153,7 @@ pub fn role_encoding_in_rule(
 
 /// The encoding of the `force` a rule's `force` stage writes: a `Vec`, summed over the rules.
 pub fn force_encoding(dimension: Dimension) -> Encoding {
-    dimension.vec_encoding()
+    vec_encoding(dimension)
 }
 
 /// The value a particle has for `role` when nothing writes it, as WGSL of [`role_encoding`]'s

@@ -166,6 +166,11 @@ pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
     }
 }
 
+/// The attachment of the error refusing to render a function of a value no image shows yet (a
+/// number, a vector field): a gap of the root, not of what it computes.
+#[derive(Debug)]
+pub struct NotShownAsAnImage;
+
 /// How the root renders one of its outputs.
 enum Rendered {
     /// A ValueFunction image, baked, then fitted.
@@ -187,7 +192,8 @@ impl Rendered {
                 Err(unsupported_error!(
                     "showing the output `{name}`, a {} computed by a function: only colours and shapes are shown yet",
                     function_type.pin_type()
-                ))
+                )
+                .attach(NotShownAsAnImage))
             }
             // A shape is shown drawn, as a colour; a constant function fills the image.
             PinType::ValueFunction(function_type) => Ok(Rendered::Baked(Box::new(

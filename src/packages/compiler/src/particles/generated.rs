@@ -5,6 +5,7 @@
 
 use super::Dimension;
 use super::ParticleShape;
+use super::aliases_wgsl;
 use super::shape::shape_declaration_wgsl;
 use crate::image::uv_of_position_wgsl;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
@@ -161,25 +162,25 @@ fn smallest_side(v: Vec) -> f32 { return min(min(v.x, v.y), v.z); }
 /// functions, the dimension's aliases and, unless `shape` is `None`, `PARTICLE_SHAPE_IS_BOX` - of
 /// any shape, since a rule only branches on it.
 pub(super) fn rule_prelude_wgsl(dimension: Dimension, shape: Option<ParticleShape>) -> String {
-    rule_built_ins_in(dimension, shape) + &luminance_wgsl()
+    rule_built_ins_wgsl(dimension, shape) + &luminance_wgsl()
 }
 
-/// What a rule's code calls besides its inputs, in `dimension`, outside a particle system: the
-/// built-ins, `dt()` 0, the dimension's aliases and `PARTICLE_SHAPE_IS_BOX` false - for a Brick's
-/// output playing a simulation role placed in a graph, as the function it is, whose shader
-/// declares `luminance` already.
-// TODO(Particles) Gone once the dimension is generic and the draws a module (step 4b).
-pub fn rule_built_ins_wgsl(dimension: Dimension) -> String {
-    rule_built_ins_in(dimension, Some(ParticleShape::default()))
+/// The WGSL declaring what a rule's code calls besides its inputs, in `dimension`, outside a
+/// particle system: placed after a Brick's code, it lets an output playing a simulation role
+/// compile as the function it is in a graph, where `dt()` is 0 and a particle a disk. The shader
+/// it is placed in must declare `luminance`.
+// TODO(Particles) Gone once the dimension is generic and the random draws are a module.
+pub fn rule_built_ins_outside_a_system_wgsl(dimension: Dimension) -> String {
+    rule_built_ins_wgsl(dimension, Some(ParticleShape::default()))
 }
 
 /// The built-in functions in `dimension`, `dt()` 0, its aliases and, unless `shape` is `None`,
 /// `PARTICLE_SHAPE_IS_BOX`.
-fn rule_built_ins_in(dimension: Dimension, shape: Option<ParticleShape>) -> String {
+fn rule_built_ins_wgsl(dimension: Dimension, shape: Option<ParticleShape>) -> String {
     format!(
         "{}{}{}",
         built_in_functions_wgsl("0.0", dimension),
-        dimension.aliases_wgsl(),
+        aliases_wgsl(dimension),
         shape.map(shape_declaration_wgsl).unwrap_or_default()
     )
 }

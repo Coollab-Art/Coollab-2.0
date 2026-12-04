@@ -127,7 +127,7 @@ pub enum ClockRole {
     TimeJump,
 }
 
-/// Written by its name, `modifier.input`, as a file declares it ([`ArchetypePart::named`]).
+/// Written by its name, `modifier.input`, as a file declares it ([`ArchetypePart::from_name`]).
 #[derive(
     Clone,
     Copy,
@@ -451,7 +451,7 @@ impl ElementRole {
 
     /// The role whose [`Self::slot_id`] is `name`, British spellings included
     /// (`colour`).
-    pub fn named(name: &str) -> Option<Self> {
+    pub fn from_name(name: &str) -> Option<Self> {
         let name = match name {
             "colour" => "color",
             name => name,
@@ -477,7 +477,7 @@ impl ElementRole {
 
 impl ArchetypePart {
     /// The part a file writes `name`, its [`fmt::Display`]: `modifier.input`.
-    pub fn named(name: &str) -> Result<Self> {
+    pub fn from_name(name: &str) -> Result<Self> {
         name.parse().map_err(|_| {
             let names: Vec<String> = ArchetypePart::iter().map(|part| part.to_string()).collect();
             user_error!("`{name}` is no archetype part")
@@ -557,7 +557,7 @@ macro_rules! sided_part {
         impl TryFrom<String> for $name {
             type Error = Error;
             fn try_from(name: String) -> Result<Self> {
-                ArchetypePart::named(&name)?.try_into()
+                ArchetypePart::from_name(&name)?.try_into()
             }
         }
 

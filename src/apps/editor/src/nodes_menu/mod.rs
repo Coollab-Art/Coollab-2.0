@@ -359,7 +359,7 @@ fn import_image_files_entry(
         .map(|interface| scene_spots(interface, &metadata))
         .unwrap_or_default();
     let fit = document
-        .verify_may_place_entry_in(into)
+        .verify_is_authored_scene(into)
         // Pins that don't load refuse it everywhere: they are all it places.
         .and_then(|()| interface.as_ref().map_err(Clone::clone))
         .and_then(|interface| match wire {

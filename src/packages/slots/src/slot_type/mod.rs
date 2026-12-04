@@ -88,7 +88,7 @@ impl Member {
     /// from (a CSV's `position` column): an element role, its British
     /// spelling included.
     pub fn role_named_by(id: &SlotId) -> Option<Role> {
-        ElementRole::named(id.as_str()).map(Role::Element)
+        ElementRole::from_name(id.as_str()).map(Role::Element)
     }
 }
 

@@ -240,9 +240,9 @@ impl<G> EntryInProject<G> {
         }
     }
 
-    /// What it is placed as: a scene, or a particle rule; `None` for a module, which nothing
-    /// places.
-    pub fn entry_kind(&self) -> Option<EntryKind> {
+    /// What it is: a scene, or a Brick playing simulation roles, a rule; `None` for a module,
+    /// which nothing places. Errs for a Brick whose blocks do not parse.
+    pub fn entry_kind(&self) -> Result<Option<EntryKind>> {
         self.source.entry_kind()
     }
 
@@ -307,13 +307,13 @@ impl<G> EntrySource<G> {
         }
     }
 
-    /// What it is placed as: a scene, or a particle rule's copy; `None` for a module's copy,
-    /// which nothing places.
-    pub fn entry_kind(&self) -> Option<EntryKind> {
+    /// What it is: a scene, or a copy of a Brick playing simulation roles, a rule; `None` for a
+    /// module's copy, which nothing places. Errs for a Brick whose blocks do not parse.
+    pub fn entry_kind(&self) -> Result<Option<EntryKind>> {
         match self {
             EntrySource::Graph(_)
             | EntrySource::Particles { .. }
-            | EntrySource::AuthoredTable(_) => Some(EntryKind::Scene),
+            | EntrySource::AuthoredTable(_) => Ok(Some(EntryKind::Scene)),
             EntrySource::Copy(source) => source.entry_kind(),
         }
     }

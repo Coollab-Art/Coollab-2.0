@@ -10,7 +10,7 @@ use super::taint::{StageReach, slots_reaching_result};
 use super::{
     AttributeKey, DeclaredAttribute, Derived, Dimension, MAX_ITERATIONS, Need, ParticleRuleSource,
     ParticleShape, RuleOutput, SizePart, attribute_encoding_of, attribute_wgsl_type,
-    force_encoding, role_encoding_in_rule,
+    force_encoding, role_code_encoding,
 };
 use crate::shader_interface::shader_layout_of;
 use crate::wgsl_composer::{PartNames, SharedModuleResolver, WgslComposer};
@@ -21,12 +21,11 @@ use naga::{
     TypeInner,
 };
 use runtime::operations::verify_rate;
-use serde::Deserialize;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
     Accepts, BoolWidth, Compose, Condition, DeclaredEncoding, EditingSpec, ElementRole, Encoding,
-    InputSlot, InputSlotContract, Interface, LeafType, Returns, RoleMember, SimulationRole, SlotId,
-    ValueRole, ValueType, Whose,
+    InputSlot, InputSlotContract, Interface, LeafType, Returns, RoleMember, SimulationRole,
+    SimulationValue, SlotId, ValueRole, ValueType, Whose,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
@@ -34,73 +33,6 @@ use strum::IntoEnumIterator;
 use utils::{
     OptionExt, Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error,
 };
-
-/// A rule's stages, declared in the order a step runs them: [`ReflectedRule::stages`] is sorted by
-/// it. Each is the output playing its simulation role ([`StageKind::of_role`]).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, strum::EnumIter)]
-pub enum StageKind {
-    /// How many particles a spawner creates this step.
-    EmitCount,
-    /// Whether a spawner ended: it creates no more particles, so its system
-    /// finishes once they are gone. A spawner without it never ends.
-    Ended,
-    Spawn,
-    Init,
-    /// What a particle takes of one of its neighbours, summed over them all for the stage taking
-    /// the sum: a neighbour rule's (`Neighbors`).
-    Interact,
-    Force,
-    Constrain,
-    Evolve,
-    /// Whether a particle dies.
-    Kill,
-}
-
-impl StageKind {
-    /// Whether a filter on its rule decides which particles it runs for (`ParticleFilter`): every
-    /// stage over a particle, never the spawning ones, which have no particle to test yet.
-    pub fn is_filtered(self) -> bool {
-        match self {
-            StageKind::EmitCount | StageKind::Ended | StageKind::Spawn => false,
-            StageKind::Init
-            | StageKind::Interact
-            | StageKind::Force
-            | StageKind::Constrain
-            | StageKind::Evolve
-            | StageKind::Kill => true,
-        }
-    }
-
-    /// The stage of an output playing `role`.
-    pub fn of_role(role: SimulationRole) -> Self {
-        match role {
-            SimulationRole::EmitCount => StageKind::EmitCount,
-            SimulationRole::Ended => StageKind::Ended,
-            SimulationRole::Spawn => StageKind::Spawn,
-            SimulationRole::Init => StageKind::Init,
-            SimulationRole::Interact => StageKind::Interact,
-            SimulationRole::Force => StageKind::Force,
-            SimulationRole::Constraint => StageKind::Constrain,
-            SimulationRole::Evolve => StageKind::Evolve,
-            SimulationRole::Kill => StageKind::Kill,
-        }
-    }
-
-    /// The role an output plays to be this stage.
-    pub fn role(self) -> SimulationRole {
-        match self {
-            StageKind::EmitCount => SimulationRole::EmitCount,
-            StageKind::Ended => SimulationRole::Ended,
-            StageKind::Spawn => SimulationRole::Spawn,
-            StageKind::Init => SimulationRole::Init,
-            StageKind::Interact => SimulationRole::Interact,
-            StageKind::Force => SimulationRole::Force,
-            StageKind::Constrain => SimulationRole::Constraint,
-            StageKind::Evolve => SimulationRole::Evolve,
-            StageKind::Kill => SimulationRole::Kill,
-        }
-    }
-}
 
 /// What a stage reads or writes of a particle.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -123,12 +55,14 @@ impl Field {
         Some(match role {
             ValueRole::Element(ElementRole::Size) => Field::Derived(Derived::Size),
             ValueRole::Element(role) => Field::Role(*role),
-            ValueRole::NormalizedAge => Field::Derived(Derived::NormalizedAge),
-            ValueRole::BaseSize => Field::SizePart(SizePart::BaseSize),
-            ValueRole::Scale => Field::SizePart(SizePart::Scale),
-            ValueRole::Force => Field::Force,
+            ValueRole::Simulation(SimulationValue::NormalizedAge) => {
+                Field::Derived(Derived::NormalizedAge)
+            }
+            ValueRole::Simulation(SimulationValue::BaseSize) => Field::SizePart(SizePart::BaseSize),
+            ValueRole::Simulation(SimulationValue::Scale) => Field::SizePart(SizePart::Scale),
+            ValueRole::Simulation(SimulationValue::Force) => Field::Force,
             ValueRole::Attribute(id) => Field::Custom(id.clone()),
-            ValueRole::Rng | ValueRole::Interact => return None,
+            ValueRole::Simulation(SimulationValue::Rng | SimulationValue::Interact) => return None,
         })
     }
 
@@ -171,7 +105,7 @@ pub enum StageParameter {
     /// Its random state, `ptr<function, u32>`, one per call (`280-Particle Random Draws.md`).
     Rng,
     /// What its rule's `interact` returned, summed over the neighbours.
-    Sum,
+    NeighborSum,
 }
 
 /// A member a stage writes.
@@ -180,7 +114,7 @@ pub struct StageMember {
     pub field: Field,
     /// Its name in the struct the function returns.
     pub name: String,
-    pub write_mode: WriteMode,
+    pub compose: Compose,
     /// What its code writes it in.
     pub encoding: DeclaredEncoding,
 }
@@ -209,15 +143,18 @@ impl StageOutput {
 pub struct Neighbors {
     pub reach: NeighborReach,
     pub sum: NeighborSum,
-    /// The stage taking the sum: `force`, or `constrain`, which then reads its neighbours where
+    /// The stage taking the sum: `force`, or `constraint`, which then reads its neighbours where
     /// the step's integration put them.
-    pub sum_taker: StageKind,
+    pub sum_taker: SimulationRole,
 }
 
-/// How far a neighbour rule's neighbours are at most: `{radius: "<input id>"}` or `"touching"`
-/// in its json5 block.
-#[derive(Clone, PartialEq, Debug, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+/// How far a neighbour rule's neighbours are at most.
+#[derive(Clone, PartialEq, Debug)]
+#[cfg_attr(
+    test,
+    derive(serde::Deserialize),
+    serde(rename_all = "snake_case", deny_unknown_fields)
+)]
 pub enum NeighborReach {
     /// The radius its input of this id gives: a run-time Number.
     Radius(SlotId),
@@ -236,15 +173,13 @@ pub struct NeighborSum {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Stage {
-    pub kind: StageKind,
-    /// The name of its WGSL function: its output's id.
-    pub function: String,
+    pub kind: SimulationRole,
+    /// Its output's id.
+    pub function_name: String,
     pub parameters: Vec<StageParameter>,
     /// `None` for `emit_count`, `ended`, `interact` and `kill`, which return a count, a verdict
     /// and a neighbour's share.
     pub output: Option<StageOutput>,
-    /// It takes a random state (`StageParameter::Rng`): a kernel calling it creates one first.
-    pub draws_random: bool,
     /// The inputs it reads, itself or through a helper: those a kernel calling it takes.
     pub reads: HashSet<SlotId>,
     /// The fields of its output it writes a number known at compile time to, each with that
@@ -259,7 +194,9 @@ impl Stage {
             .iter()
             .filter_map(|parameter| match parameter {
                 StageParameter::Own(field, _) => Some(field),
-                StageParameter::Other(..) | StageParameter::Rng | StageParameter::Sum => None,
+                StageParameter::Other(..) | StageParameter::Rng | StageParameter::NeighborSum => {
+                    None
+                }
             })
     }
 
@@ -269,12 +206,18 @@ impl Stage {
             .iter()
             .filter_map(|parameter| match parameter {
                 StageParameter::Other(field, _) => Some(field),
-                StageParameter::Own(..) | StageParameter::Rng | StageParameter::Sum => None,
+                StageParameter::Own(..) | StageParameter::Rng | StageParameter::NeighborSum => None,
             })
     }
 
     pub fn written_fields(&self) -> impl Iterator<Item = &Field> {
         self.output.iter().flat_map(StageOutput::fields)
+    }
+
+    /// Whether it takes a random state (`StageParameter::Rng`): a kernel calling it creates one
+    /// first.
+    pub fn takes_rng(&self) -> bool {
+        self.parameters.contains(&StageParameter::Rng)
     }
 }
 
@@ -293,13 +236,13 @@ pub struct ReflectedRule {
     /// Its authored inputs, then a `drive_<role>` toggle per role it writes, in each dimension
     /// it compiles and type-checks in, at least one, in order: they differ only in the ValueType of
     /// an input following the dimension.
-    pub interfaces: Vec<(Dimension, Vec<InputSlot>)>,
+    pub inputs_by_dimension: Vec<(Dimension, Vec<InputSlot>)>,
     pub attributes: Vec<CustomAttribute>,
-    /// Its `constrain` must hold at the end of a step, so runs after the soft ones.
+    /// Its `constraint` must hold at the end of a step, so runs after the soft ones.
     pub hard: bool,
     /// Positive and finite.
     pub min_rate: Option<FrequencyValue>,
-    /// At most [`MAX_ITERATIONS`], for a rule defining `constrain`.
+    /// At most [`MAX_ITERATIONS`], for a rule defining `constraint`.
     pub iterations: Option<NonZeroU32>,
     /// What it reads of its neighbours, for a rule that needs them.
     pub neighbors: Option<Neighbors>,
@@ -311,29 +254,10 @@ pub struct ReflectedRule {
     pub modules: SharedModuleResolver,
 }
 
-/// How a rule's write composes with other rules' writes to the same attribute: one Set, then
-/// every Multiply, then every Add.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum WriteMode {
-    Set,
-    Multiply,
-    Add,
-}
-
-impl WriteMode {
-    fn of(compose: Compose) -> Self {
-        match compose {
-            Compose::Set => WriteMode::Set,
-            Compose::Multiply => WriteMode::Multiply,
-            Compose::Add => WriteMode::Add,
-        }
-    }
-}
-
 impl ReflectedRule {
     /// The dimensions it compiles and type-checks in.
     pub fn dimensions(&self) -> impl Iterator<Item = Dimension> + '_ {
-        self.interfaces.iter().map(|(dimension, _)| *dimension)
+        (self.inputs_by_dimension.iter()).map(|(dimension, _)| *dimension)
     }
 
     pub fn supports(&self, dimension: Dimension) -> bool {
@@ -342,31 +266,31 @@ impl ReflectedRule {
 
     /// Its inputs in `dimension`; `None` where it does not compile.
     pub fn inputs(&self, dimension: Dimension) -> Option<&[InputSlot]> {
-        (self.interfaces.iter())
+        (self.inputs_by_dimension.iter())
             .find(|(supported, _)| *supported == dimension)
             .map(|(_, inputs)| inputs.as_slice())
     }
 
-    pub fn stage(&self, kind: StageKind) -> Option<&Stage> {
+    pub fn stage(&self, kind: SimulationRole) -> Option<&Stage> {
         self.stages.iter().find(|stage| stage.kind == kind)
     }
 
     /// Whether it spawns particles: it declares how many to emit (`emit_count`).
     pub fn is_spawner(&self) -> bool {
-        self.stage(StageKind::EmitCount).is_some()
+        self.stage(SimulationRole::EmitCount).is_some()
     }
 
     /// Whether one of its stages draws random numbers: a kernel calling it then reads the step
     /// index.
     pub fn draws_random(&self) -> bool {
-        self.stages.iter().any(|stage| stage.draws_random)
+        self.stages.iter().any(Stage::takes_rng)
     }
 }
 
 /// The encoding a rule's code reads or writes `field` in, in `dimension`, as `declared`, what its
 /// parameter or member declares beside it, says: a role's own unless it has a choice
-/// (`role_encoding_in_rule`), a custom attribute's of `attributes`.
-pub(super) fn view_encoding(
+/// (`role_code_encoding`), a custom attribute's of `attributes`.
+pub(super) fn code_encoding(
     field: &Field,
     declared: &DeclaredEncoding,
     dimension: Dimension,
@@ -384,7 +308,7 @@ pub(super) fn view_encoding(
         }
     };
     match field {
-        Field::Role(role) => role_encoding_in_rule(*role, dimension, declared),
+        Field::Role(role) => role_code_encoding(*role, dimension, declared),
         Field::Force => undeclared(force_encoding(dimension)),
         Field::Derived(derived) => undeclared(derived.encoding(dimension)),
         Field::SizePart(part) => undeclared(part.encoding(dimension)),
@@ -441,7 +365,7 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let interfaces = (supported.iter())
+    let inputs_by_dimension = (supported.iter())
         .map(|(dimension, reflection, inputs)| {
             let interface = Interface {
                 inputs: conditioned(inputs, &reflection.slot_uses)
@@ -454,39 +378,10 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
             Ok((*dimension, interface.inputs))
         })
         .collect::<Result<Vec<_>>>()?;
-    let defines = |kind| stages.iter().any(|stage: &Stage| stage.kind == kind);
-    let written = |kind| -> Vec<Field> {
-        (stages.iter())
-            .find(|stage: &&Stage| stage.kind == kind)
-            .map(|stage| stage.written_fields().cloned().collect())
-            .unwrap_or_default()
-    };
-    let spawned = written(StageKind::Spawn);
-    if let Some(both) = written(StageKind::Init)
-        .iter()
-        .find(|field| spawned.contains(field))
-    {
-        return Err(user_error!(
-            "the Brick writes `{}` in both `spawn` and `init`, for its own births twice",
-            both.name()
-        )
-        .fix("write it in one of them"));
-    }
-    if defines(StageKind::Spawn) && !defines(StageKind::EmitCount) {
-        return Err(
-            user_error!("the Brick has a `spawn` output but no `emit_count`").fix(
-                r#"add an output `{role: "emit_count"}`, `fn emit_count() -> u32`: it says how many particles `spawn` writes"#,
-            ),
-        );
-    }
-    if defines(StageKind::Ended) && !defines(StageKind::EmitCount) {
-        return Err(
-            user_error!("the Brick has an `ended` output but no `emit_count`")
-                .fix("remove `ended`: only a Brick creating particles ends"),
-        );
-    }
+    verify_stage_set(&stages)?;
     let constraint = (source.outputs.iter())
-        .find_map(|output| output.constraint.clone())
+        .find(|output| output.role == SimulationRole::Constraint)
+        .and_then(|output| output.constraint.clone())
         .unwrap_or_default();
     if let Some(iterations) = constraint.iterations
         && iterations.get() > MAX_ITERATIONS
@@ -497,12 +392,11 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         .fix("ask for fewer, or raise the system's minimum rate: smaller steps converge too"));
     }
     let min_rate = (source.outputs.iter())
-        .filter_map(RuleOutput::min_rate)
-        .cloned()
+        .filter_map(|output| output.min_rate.clone())
         .reduce(|highest, rate| if rate.0 > highest.0 { rate } else { highest });
     Ok(ReflectedRule {
         stages,
-        interfaces,
+        inputs_by_dimension,
         attributes,
         hard: constraint.hard,
         min_rate,
@@ -514,8 +408,45 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
     })
 }
 
-/// What the json5 block declares, checked before any code is read: each output's parameters and
-/// members (`SimulationFunction::verify`), its options, one output per role, the attributes.
+/// The stages of a rule, which some need others of: `spawn` and `ended` an `emit_count`, and
+/// which may not write one field twice for its own births.
+fn verify_stage_set(stages: &[Stage]) -> Result<()> {
+    let defines = |kind| stages.iter().any(|stage: &Stage| stage.kind == kind);
+    let written = |kind| -> Vec<Field> {
+        (stages.iter())
+            .find(|stage: &&Stage| stage.kind == kind)
+            .map(|stage| stage.written_fields().cloned().collect())
+            .unwrap_or_default()
+    };
+    let spawned = written(SimulationRole::Spawn);
+    if let Some(both) = written(SimulationRole::Init)
+        .iter()
+        .find(|field| spawned.contains(field))
+    {
+        return Err(user_error!(
+            "the Brick writes `{}` in both `spawn` and `init`, for its own births twice",
+            both.name()
+        )
+        .fix("write it in one of them"));
+    }
+    if defines(SimulationRole::Spawn) && !defines(SimulationRole::EmitCount) {
+        return Err(
+            user_error!("the Brick has a `spawn` output but no `emit_count`").fix(
+                r#"add an output `{role: "emit_count"}`, `fn emit_count() -> u32`: it says how many particles `spawn` writes"#,
+            ),
+        );
+    }
+    if defines(SimulationRole::Ended) && !defines(SimulationRole::EmitCount) {
+        return Err(
+            user_error!("the Brick has an `ended` output but no `emit_count`")
+                .fix("remove `ended`: only a Brick creating particles ends"),
+        );
+    }
+    Ok(())
+}
+
+/// What the Brick declares, checked before any code is read: each output's parameters and
+/// members (`SimulationFunction::verify`), its minimum rate, one output per role, the attributes.
 fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
     let ids = source.attributes.iter().map(|attribute| &attribute.id);
     if let Some(duplicate) = first_duplicate(ids) {
@@ -525,7 +456,7 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
     }
     for attribute in &source.attributes {
         let id = attribute.id.as_str();
-        if ValueRole::named(id).is_ok() {
+        if ValueRole::from_name(id).is_ok() {
             return Err(
                 user_error!("the attribute `{id}` is named like a role").fix(
                     "rename it: a parameter or a member of that role already means what every Brick reads or writes by it",
@@ -539,31 +470,18 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
         ));
     }
     for output in &source.outputs {
-        let id = output.id();
+        let id = &output.id;
         let in_output = || format!("in the output `{id}`");
         output
             .function
             .verify(output.role)
             .with_context(in_output)?;
-        output.verify_options().with_context(in_output)?;
-        if let Some(rate) = output.min_rate() {
+        if let Some(rate) = &output.min_rate {
             verify_rate(rate)
                 .context("its minimum rate")
                 .with_context(in_output)?;
         }
-        let names_attribute = |role: &ValueRole| match role {
-            ValueRole::Attribute(attribute) => Some(attribute.clone()),
-            _ => None,
-        };
-        let returned = output.function.returned_members(output.role);
-        let attributes = (output.function.parameters.iter())
-            .filter_map(|parameter| names_attribute(&parameter.role))
-            .chain(
-                returned
-                    .iter()
-                    .filter_map(|member| names_attribute(&member.role)),
-            );
-        for attribute in attributes {
+        for attribute in named_attributes(output) {
             if !(source.attributes.iter()).any(|declared| declared.id == attribute) {
                 return Err(user_error!(
                     "it names the attribute `{attribute}`, which the Brick does not declare"
@@ -575,7 +493,7 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
             }
         }
     }
-    if let Some(duplicate) = first_duplicate(source.outputs.iter().map(RuleOutput::id)) {
+    if let Some(duplicate) = first_duplicate(source.outputs.iter().map(|output| &output.id)) {
         return Err(user_error!("two outputs have the id `{duplicate}`").fix("rename one of them"));
     }
     // TODO(Particles) two outputs of one role in a Brick (a wind and a drag), once a system calls
@@ -587,16 +505,8 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
         .fix("keep one, or put the other in a Brick of its own"));
     }
     let names = |attribute: &SlotId| {
-        source.outputs.iter().any(|output| {
-            let named = |role: &ValueRole| *role == ValueRole::Attribute(attribute.clone());
-            output
-                .function
-                .parameters
-                .iter()
-                .any(|parameter| named(&parameter.role))
-                || (output.function.returned_members(output.role).iter())
-                    .any(|member| named(&member.role))
-        })
+        (source.outputs.iter())
+            .any(|output| named_attributes(output).any(|named| named == *attribute))
     };
     if let Some(unnamed) = (source.attributes.iter()).find(|attribute| !names(&attribute.id)) {
         return Err(user_error!(
@@ -606,6 +516,19 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
         .fix("read or write it in an output, or remove it"));
     }
     Ok(())
+}
+
+/// The custom attributes `output`'s parameters read and its returned members write.
+fn named_attributes(output: &RuleOutput) -> impl Iterator<Item = SlotId> + '_ {
+    let roles = (output.function.parameters.iter())
+        .map(|parameter| parameter.role.clone())
+        .chain(
+            (output.function.returned_members(output.role).into_iter()).map(|member| member.role),
+        );
+    roles.filter_map(|role| match role {
+        ValueRole::Attribute(attribute) => Some(attribute),
+        ValueRole::Element(_) | ValueRole::Simulation(_) => None,
+    })
 }
 
 /// The custom attributes of `source` in `dimension`, their encodings there alone.
@@ -637,7 +560,7 @@ fn verify_input_names(
         let id = input.contract.id.as_str();
         for name in slot_function_names(input) {
             let name = name.as_str();
-            if outputs.iter().any(|output| output.id().as_str() == name) {
+            if outputs.iter().any(|output| output.id.as_str() == name) {
                 return Err(user_error!(
                     "the input `{id}` is read through `{name}`, an output's function"
                 )
@@ -749,40 +672,18 @@ fn reflect_in_dimension(
         }
         Some(NeighborReach::Touching) | None => None,
     };
-    let sum_type = (source.outputs.iter())
-        .find(|output| output.role == SimulationRole::Interact)
-        .map(|interact| reader.function(interact))
-        .transpose()?
-        .map(|(_, function, line)| {
-            let result = (function.result.as_ref()).ok_or_else(|| {
-                user_error!(
-                    "line {line}: `{}` returns nothing",
-                    function_label(function)
-                )
-                .fix("return a struct of numbers, summed over the neighbours")
-            })?;
-            Ok::<_, utils::Error>((result.ty, line))
-        })
-        .transpose()?;
+    let sum_type = sum_type_of_interact(source, &reader)?;
     let mut stages = Vec::new();
     let mut slot_uses = vec![SlotUse::Unread; inputs.len()];
     for output in &source.outputs {
-        let kind = StageKind::of_role(output.role);
+        let kind = output.role;
         let (handle, function, line) = reader.function(output)?;
         let mut stage = reader
             .stage(output, function, line, sum_type.map(|(ty, _)| ty))
-            .with_context(|| format!("in the output `{}`", output.id()))?;
-        let called = called_functions(module, function);
-        stage.reads = (inputs.iter().zip(&function_names))
-            .filter(|(_, names)| {
-                (names.iter())
-                    .filter_map(|name| part.find_function(name))
-                    .any(|slot_function| called.contains(&slot_function.handle()))
-            })
-            .map(|(input, _)| input.contract.id.clone())
-            .collect();
+            .with_context(|| format!("in the output `{}`", output.id))?;
+        stage.reads = stage_reads(module, &part, function, inputs, &function_names);
         let mut reach = slots_reaching_result(module, &module.functions[handle], &slot_functions);
-        if let (StageKind::Interact, Some(radius)) = (kind, radius) {
+        if let (SimulationRole::Interact, Some(radius)) = (kind, radius) {
             stage.reads.insert(inputs[radius].contract.id.clone());
             for field in &mut reach.fields {
                 field.insert(radius);
@@ -814,16 +715,59 @@ fn reflect_in_dimension(
     })
 }
 
+/// The struct `source`'s `interact` output returns, and its line; `None` for a rule of no
+/// `interact`.
+fn sum_type_of_interact(
+    source: &ParticleRuleSource,
+    reader: &OutputReader,
+) -> Result<Option<(Handle<Type>, usize)>> {
+    let Some(interact) =
+        (source.outputs.iter()).find(|output| output.role == SimulationRole::Interact)
+    else {
+        return Ok(None);
+    };
+    let (_, function, line) = reader.function(interact)?;
+    let result = (function.result.as_ref()).ok_or_else(|| {
+        user_error!(
+            "line {line}: `{}` returns nothing",
+            function_label(function)
+        )
+        .fix("return a struct of numbers, summed over the neighbours")
+    })?;
+    Ok(Some((result.ty, line)))
+}
+
+/// The inputs `function` reads, itself or through a helper: those of whose `function_names`, the
+/// functions reading each, it calls.
+fn stage_reads(
+    module: &Module,
+    part: &PartNames,
+    function: &Function,
+    inputs: &[InputSlot],
+    function_names: &[Vec<String>],
+) -> HashSet<SlotId> {
+    let called = called_functions(module, function);
+    (inputs.iter().zip(function_names))
+        .filter(|(_, names)| {
+            (names.iter())
+                .filter_map(|name| part.find_function(name))
+                .any(|slot_function| called.contains(&slot_function.handle()))
+        })
+        .map(|(input, _)| input.contract.id.clone())
+        .collect()
+}
+
 /// How far the neighbours its `interact` output `needs` are - for a radius, a run-time Number
 /// input it declares - or `None` for a rule needing no neighbours.
 fn neighbor_reach(
     source: &ParticleRuleSource,
     inputs: &[InputSlot],
 ) -> Result<Option<NeighborReach>> {
-    let Some(options) = (source.outputs.iter()).find_map(|output| output.interact.as_ref()) else {
+    let Some(Need::Neighbors { reach }) =
+        (source.outputs.iter()).find_map(|output| output.needs.as_ref())
+    else {
         return Ok(None);
     };
-    let Need::Neighbors { reach } = &options.needs;
     let NeighborReach::Radius(radius) = reach else {
         return Ok(Some(reach.clone()));
     };
@@ -847,9 +791,9 @@ fn neighbor_reach(
 }
 
 /// The one stage taking the sum of what `interact`, at `line`, returns.
-fn sum_taker(stages: &[Stage], line: usize) -> Result<StageKind> {
-    let takers: Vec<StageKind> = (stages.iter())
-        .filter(|stage| stage.parameters.contains(&StageParameter::Sum))
+fn sum_taker(stages: &[Stage], line: usize) -> Result<SimulationRole> {
+    let takers: Vec<SimulationRole> = (stages.iter())
+        .filter(|stage| stage.parameters.contains(&StageParameter::NeighborSum))
         .map(|stage| stage.kind)
         .collect();
     match takers.as_slice() {
@@ -872,9 +816,10 @@ fn neighbor_sum(
     sum_type: Handle<Type>,
     line: usize,
 ) -> Result<NeighborSum> {
-    let (Some(name), TypeInner::Struct { members, .. }) =
-        (part.name_of_type(sum_type), &module.types[sum_type].inner)
-    else {
+    let (Some(name), TypeInner::Struct { members, .. }) = (
+        part.written_type_name(sum_type),
+        &module.types[sum_type].inner,
+    ) else {
         return Err(user_error!(
             "line {line}: `interact` returns something other than a struct of its own"
         )
@@ -937,21 +882,20 @@ fn constant_writes(
         naga::Expression::Literal(naga::Literal::AbstractFloat(number)) => Some(number),
         _ => None,
     };
-    let Some(struct_type) = &output.struct_name else {
+    if output.struct_name.is_none() {
         let [member] = output.members.as_slice() else {
             return Vec::new();
         };
         return literal(*value)
             .map(|number| vec![(member.field.clone(), number)])
             .unwrap_or_default();
-    };
+    }
     let naga::Expression::Compose { components, ty } = &function.expressions[*value] else {
         return Vec::new();
     };
     let TypeInner::Struct { members, .. } = &module.types[*ty].inner else {
         return Vec::new();
     };
-    let _ = struct_type;
     (members.iter().zip(components))
         .filter_map(|(member, component)| {
             let field = output
@@ -1010,7 +954,7 @@ fn add_called(module: &Module, block: &Block, called: &mut HashSet<Handle<Functi
     }
 }
 
-// What a slot reaches, over the stages.
+/// What a slot reaches, over the stages.
 #[derive(Clone, PartialEq, Debug)]
 enum SlotUse {
     /// Nothing: a slot declared and never read is its author's business, not a reason to grey
@@ -1096,7 +1040,7 @@ fn function_label(function: &Function) -> String {
 impl<'a> OutputReader<'a> {
     /// The function computing `output`, and its line.
     fn function(&self, output: &RuleOutput) -> Result<(Handle<Function>, &'a Function, usize)> {
-        let id = output.id();
+        let id = &output.id;
         let handle = self
             .part
             .find_function(id.as_str())
@@ -1119,79 +1063,8 @@ impl<'a> OutputReader<'a> {
         line: usize,
         sum_type: Option<Handle<Type>>,
     ) -> Result<Stage> {
-        let id = output.id();
-        let declared = &output.function.parameters;
-        let found: Vec<&str> = (function.arguments.iter())
-            .map(|argument| {
-                (argument.name.as_deref())
-                    .and_then(|name| self.part.written_name(name))
-                    .unwrap_or_default()
-            })
-            .collect();
-        let named: Vec<&str> = declared
-            .iter()
-            .map(|parameter| parameter.id.as_str())
-            .collect();
-        if found != named {
-            let undeclared = found.iter().find(|name| !named.contains(name));
-            let error = user_error!(
-                "line {line}: `fn {id}` takes ({}), but its output declares the parameters ({})",
-                found.join(", "),
-                named.join(", ")
-            );
-            return Err(match undeclared {
-                Some(&"rng") => error.fix(
-                    r#"declare its random state in its `parameters`: `{role: "rng"}`"#,
-                ),
-                Some(name) => error.fix(format!(
-                    "declare `{name}` in its `parameters`, by its role, or remove it from the function"
-                )),
-                None => error.fix("take the declared parameters, in the declared order"),
-            });
-        }
-        let mut parameters = Vec::new();
-        for (parameter, argument) in declared.iter().zip(&function.arguments) {
-            let name = parameter.id.as_str();
-            let in_parameter = || format!("line {line}: in the parameter `{name}`");
-            let read = match (&parameter.role, parameter.of) {
-                (ValueRole::Rng, _) => {
-                    let is_state = matches!(
-                        self.module.types[argument.ty].inner,
-                        TypeInner::Pointer { base, space: AddressSpace::Function }
-                            if self.module.types[base].inner == TypeInner::Scalar(Scalar::U32)
-                    );
-                    if !is_state {
-                        return Err(user_error!(
-                            "it is a `{}`",
-                            self.module.types.type_to_string(argument.ty)
-                        )
-                        .fix("make it a `ptr<function, u32>`, which the random functions take"))
-                        .with_context(in_parameter);
-                    }
-                    StageParameter::Rng
-                }
-                (ValueRole::Interact, _) => {
-                    if Some(argument.ty) != sum_type {
-                        return Err(user_error!("it is not what the `interact` output returns")
-                            .fix("make it the struct `interact` returns"))
-                        .with_context(in_parameter);
-                    }
-                    StageParameter::Sum
-                }
-                (role, whose) => {
-                    let field = Field::of_role(role)
-                        .internal_context("a role of no field")
-                        .with_context(in_parameter)?;
-                    self.verify_type(argument.ty, &field, &parameter.encoding)
-                        .with_context(in_parameter)?;
-                    match whose {
-                        Whose::Own => StageParameter::Own(field, parameter.encoding),
-                        Whose::Other => StageParameter::Other(field, parameter.encoding),
-                    }
-                }
-            };
-            parameters.push(read);
-        }
+        let id = &output.id;
+        let parameters = self.parameters(output, function, line, sum_type)?;
         let result = function.result.as_ref().map(|result| result.ty);
         let returns_scalar = |scalar: Scalar, what: &str| -> Result<()> {
             match result {
@@ -1227,14 +1100,98 @@ impl<'a> OutputReader<'a> {
             .map(|written| constant_writes(self.module, function, written))
             .unwrap_or_default();
         Ok(Stage {
-            kind: StageKind::of_role(output.role),
-            function: id.to_string(),
-            draws_random: parameters.contains(&StageParameter::Rng),
+            kind: output.role,
+            function_name: id.to_string(),
             parameters,
             output: output_written,
             reads: HashSet::new(),
             constant_writes,
         })
+    }
+
+    /// What `output`'s function `function` at `line` takes, verified against what it declares,
+    /// `sum_type` the struct its rule's `interact` returns.
+    fn parameters(
+        &self,
+        output: &RuleOutput,
+        function: &Function,
+        line: usize,
+        sum_type: Option<Handle<Type>>,
+    ) -> Result<Vec<StageParameter>> {
+        let id = &output.id;
+        let declared = &output.function.parameters;
+        let found: Vec<&str> = (function.arguments.iter())
+            .map(|argument| {
+                (argument.name.as_deref())
+                    .and_then(|name| self.part.written_name_of(name))
+                    .unwrap_or_default()
+            })
+            .collect();
+        let named: Vec<&str> = declared
+            .iter()
+            .map(|parameter| parameter.id.as_str())
+            .collect();
+        if found != named {
+            let undeclared = found.iter().find(|name| !named.contains(name));
+            let error = user_error!(
+                "line {line}: `fn {id}` takes ({}), but its output declares the parameters ({})",
+                found.join(", "),
+                named.join(", ")
+            );
+            return Err(match undeclared {
+                Some(&"rng") => error.fix(
+                    r#"declare its random state in its `parameters`: `{role: "rng"}`"#,
+                ),
+                Some(name) => error.fix(format!(
+                    "declare `{name}` in its `parameters`, by its role, or remove it from the function"
+                )),
+                None => error.fix("take the declared parameters, in the declared order"),
+            });
+        }
+        let mut parameters = Vec::new();
+        for (parameter, argument) in declared.iter().zip(&function.arguments) {
+            let name = parameter.id.as_str();
+            let in_parameter = || format!("line {line}: in the parameter `{name}`");
+            let read = match (&parameter.role, parameter.of) {
+                (ValueRole::Simulation(SimulationValue::Rng), _) => {
+                    let is_state = matches!(
+                        self.module.types[argument.ty].inner,
+                        TypeInner::Pointer { base, space: AddressSpace::Function }
+                            if self.module.types[base].inner == TypeInner::Scalar(Scalar::U32)
+                    );
+                    if !is_state {
+                        return Err(user_error!(
+                            "it is a `{}`",
+                            self.module.types.type_to_string(argument.ty)
+                        )
+                        .fix("make it a `ptr<function, u32>`, which the random functions take"))
+                        .with_context(in_parameter);
+                    }
+                    StageParameter::Rng
+                }
+                (ValueRole::Simulation(SimulationValue::Interact), _) => {
+                    if Some(argument.ty) != sum_type {
+                        return Err(user_error!("it is not what the `interact` output returns")
+                            .fix("make it the struct `interact` returns"))
+                        .with_context(in_parameter);
+                    }
+                    StageParameter::NeighborSum
+                }
+                (role, whose) => {
+                    let field = Field::of_role(role)
+                        .internal_context("a role of no field")
+                        .with_context(in_parameter)?;
+                    self.verify_type(argument.ty, &field, &parameter.encoding)
+                        .with_context(in_parameter)?;
+                    match whose {
+                        Whose::Own => StageParameter::Own(field, parameter.encoding),
+                        Whose::Other => StageParameter::Other(field, parameter.encoding),
+                    }
+                }
+            };
+            parameters.push(read);
+        }
+        Ok(parameters)
     }
 
     /// What `output` writes, its function returning `result` at `line`: its one member's value,
@@ -1250,7 +1207,7 @@ impl<'a> OutputReader<'a> {
                 field: Field::of_role(&declared.role)
                     .internal_context("a role written of no field")?,
                 name: declared.id.to_string(),
-                write_mode: WriteMode::of(declared.compose),
+                compose: declared.compose,
                 encoding: declared.encoding,
             })
         };
@@ -1268,19 +1225,19 @@ impl<'a> OutputReader<'a> {
             };
             let written = member(declared)?;
             self.verify_type(result, &written.field, &written.encoding)
-                .with_context(|| format!("line {line}: in what `fn {}` returns", output.id()))?;
+                .with_context(|| format!("line {line}: in what `fn {}` returns", output.id))?;
             return Ok(StageOutput {
                 struct_name: None,
                 members: vec![written],
             });
         }
         let (Some(struct_name), TypeInner::Struct { members, .. }) = (
-            self.part.name_of_type(result),
+            self.part.written_type_name(result),
             &self.module.types[result].inner,
         ) else {
             return Err(user_error!(
                 "line {line}: `fn {}` returns no struct of its own, while its output declares several members",
-                output.id()
+                output.id
             )
             .fix("return a struct of a member per declared one, named after it"));
         };
@@ -1326,7 +1283,7 @@ impl<'a> OutputReader<'a> {
         field: &Field,
         declared: &DeclaredEncoding,
     ) -> Result<()> {
-        let expected = view_encoding(field, declared, self.dimension, self.attributes)?;
+        let expected = code_encoding(field, declared, self.dimension, self.attributes)?;
         let found = attribute_encoding_of(&self.module.types[ty].inner);
         if found.is_some() && found == shader_layout_of(&expected) {
             Ok(())

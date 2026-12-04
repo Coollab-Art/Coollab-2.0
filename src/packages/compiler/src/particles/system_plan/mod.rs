@@ -7,14 +7,15 @@ mod order;
 mod tests;
 
 use super::ParticleShape;
+use super::is_filtered;
 use super::{
     CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, ReflectedRule,
-    SizePart, Stage, StageKind, StageMember, WriteMode, role_encoding,
+    SimulationRole, SizePart, Stage, StageMember, role_encoding,
 };
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::UiNodePath;
 use runtime::operations::prelude::StateId;
-use slots::{ElementRole, Encoding, IntWidth, SlotId};
+use slots::{Compose, ElementRole, Encoding, IntWidth, SlotId};
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
@@ -44,7 +45,7 @@ pub struct RuleInstance<'a> {
     pub undriven: HashSet<ElementRole>,
     /// The particles its stages run on: a source filter on its `init` picks the births it
     /// joins, at no cost; on any other stage, the filter is tested on each particle. Its
-    /// spawning stages run unfiltered (`StageKind::is_filtered`).
+    /// spawning stages run unfiltered (`is_filtered`).
     pub filter: ParticleFilter,
 }
 
@@ -223,7 +224,7 @@ pub struct Attribute {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Writer<Id = UiNodePath> {
     Column(Id),
-    Rule(Id, StageKind),
+    Rule(Id, SimulationRole),
 }
 
 impl<Id> Writer<Id> {
@@ -297,7 +298,7 @@ pub struct ParticleSystemPlan {
     pub kills: Vec<UiNodePath>,
     /// The grid of the rules whose `force` reads their neighbours, built each step after the
     /// births: they read the state the step starts from, in the one update kernel. And the grid
-    /// of the rules whose `constrain` reads their neighbours, built each step on the positions
+    /// of the rules whose `constraint` reads their neighbours, built each step on the positions
     /// the integration predicted, as position-based dynamics needs: the update is cut after the
     /// integration, and the constraints run in kernels of their own (`kernels::UpdatePart`). A
     /// system with both grids builds two a step.
@@ -336,20 +337,19 @@ pub enum GridKind {
 impl GridKind {
     /// The grid of the neighbour rules whose sum `sum_taker` takes. An internal error for a stage
     /// taking no sum.
-    pub fn of_sum_taker(sum_taker: StageKind) -> Result<Self> {
+    pub fn of_sum_taker(sum_taker: SimulationRole) -> Result<Self> {
         match sum_taker {
-            StageKind::Force => Ok(GridKind::Force),
-            StageKind::Constrain => Ok(GridKind::Constraint),
-            StageKind::Spawn
-            | StageKind::EmitCount
-            | StageKind::Ended
-            | StageKind::Init
-            | StageKind::Interact
-            | StageKind::Evolve
-            | StageKind::Kill => Err(internal_error!(
-                "a neighbour sum taken by `{}`",
-                sum_taker.role()
-            )),
+            SimulationRole::Force => Ok(GridKind::Force),
+            SimulationRole::Constraint => Ok(GridKind::Constraint),
+            SimulationRole::Spawn
+            | SimulationRole::EmitCount
+            | SimulationRole::Ended
+            | SimulationRole::Init
+            | SimulationRole::Interact
+            | SimulationRole::Evolve
+            | SimulationRole::Kill => {
+                Err(internal_error!("a neighbour sum taken by `{}`", sum_taker))
+            }
         }
     }
 }
@@ -529,7 +529,7 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
     }
     if let Some(population) = source.populations.first() {
         for rule in sorted(&source.rules) {
-            if rule.rule.is_spawner() || defines(rule, StageKind::Kill) {
+            if rule.rule.is_spawner() || defines(rule, SimulationRole::Kill) {
                 conflicts.push(Conflict::WithPopulation {
                     population: population.id.clone(),
                     ui_node: rule.id.clone(),
@@ -559,11 +559,11 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
         two_sets(birth.compositions, ConflictAt::Birth(birth.source));
     }
     two_sets(
-        update_compositions(source, StageKind::Force),
+        update_compositions(source, SimulationRole::Force),
         ConflictAt::Force,
     );
     two_sets(
-        update_compositions(source, StageKind::Evolve),
+        update_compositions(source, SimulationRole::Evolve),
         ConflictAt::Evolve,
     );
     conflicts
@@ -604,7 +604,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
             "the particle system still has conflicts: {conflicts:?}"
         ));
     }
-    let forces = ids_defining(source, StageKind::Force);
+    let forces = ids_defining(source, SimulationRole::Force);
     let integrate = !forces.is_empty()
         || (source.rules.iter())
             .any(|rule| writes(rule).contains(&AttributeKey::Role(ElementRole::Velocity)));
@@ -613,7 +613,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
     let grid = |kind: GridKind, reads: Vec<AttributeKey>| -> Result<Option<GridPlan>> {
         let mut rules = Vec::new();
         let mut touching = false;
-        for rule in rules_defining(source, StageKind::Interact) {
+        for rule in rules_defining(source, SimulationRole::Interact) {
             let Some(neighbors) = &rule.rule.neighbors else {
                 continue;
             };
@@ -632,7 +632,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         force: grid(GridKind::Force, neighbor_reads.force)?,
         constraint: grid(GridKind::Constraint, neighbor_reads.constraint)?,
     };
-    let iterations = (rules_defining(source, StageKind::Constrain).into_iter())
+    let iterations = (rules_defining(source, SimulationRole::Constraint).into_iter())
         .filter_map(|rule| rule.rule.iterations)
         .max()
         .unwrap_or(NonZeroU32::MIN);
@@ -655,42 +655,50 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
                 .collect();
             Ok(Birth {
                 source: birth.source,
-                init_order: order_by_reads_and_writes(&accesses(source, &inits, StageKind::Init)?)?,
+                init_order: order_by_reads_and_writes(&accesses(
+                    source,
+                    &inits,
+                    SimulationRole::Init,
+                )?)?,
                 compositions: finish(birth.compositions),
             })
         })
         .collect::<Result<Vec<_>>>()?;
     let constraints = {
-        let constraining = rules_defining(source, StageKind::Constrain);
+        let constraining = rules_defining(source, SimulationRole::Constraint);
         let (hard, soft): (Vec<_>, Vec<_>) =
             constraining.into_iter().partition(|rule| rule.rule.hard);
         let (on_neighbors, boundaries): (Vec<_>, Vec<_>) = hard.into_iter().partition(|rule| {
             (rule.rule.neighbors.as_ref())
-                .is_some_and(|neighbors| neighbors.sum_taker == StageKind::Constrain)
+                .is_some_and(|neighbors| neighbors.sum_taker == SimulationRole::Constraint)
         });
         let mut constraints = Vec::new();
         for group in [soft, on_neighbors, boundaries] {
             constraints.extend(order_by_reads_and_writes(&accesses(
                 source,
                 &group,
-                StageKind::Constrain,
+                SimulationRole::Constraint,
             )?)?);
         }
         constraints
     };
-    let evolving = rules_defining(source, StageKind::Evolve);
+    let evolving = rules_defining(source, SimulationRole::Evolve);
     let plan = ParticleSystemPlan {
         mode,
         births,
-        force_compositions: finish(update_compositions(source, StageKind::Force)),
+        force_compositions: finish(update_compositions(source, SimulationRole::Force)),
         forces,
         integrate,
         advance_age,
         dies_of_age,
         constraints,
-        evolve_order: order_by_reads_and_writes(&accesses(source, &evolving, StageKind::Evolve)?)?,
-        evolve_compositions: finish(update_compositions(source, StageKind::Evolve)),
-        kills: ids_defining(source, StageKind::Kill),
+        evolve_order: order_by_reads_and_writes(&accesses(
+            source,
+            &evolving,
+            SimulationRole::Evolve,
+        )?)?,
+        evolve_compositions: finish(update_compositions(source, SimulationRole::Evolve)),
+        kills: ids_defining(source, SimulationRole::Kill),
         grids,
         iterations,
         attributes,
@@ -743,7 +751,8 @@ fn attributes(
     let mut read_from_neighbors: PerGrid<HashSet<AttributeKey>> = PerGrid::default();
     for rule in &source.rules {
         for stage in &rule.rule.stages {
-            if let (StageKind::Interact, Some(neighbors)) = (stage.kind, &rule.rule.neighbors) {
+            if let (SimulationRole::Interact, Some(neighbors)) = (stage.kind, &rule.rule.neighbors)
+            {
                 let grid =
                     read_from_neighbors.get_mut(GridKind::of_sum_taker(neighbors.sum_taker)?);
                 grid.insert(AttributeKey::Role(ElementRole::Position));
@@ -759,12 +768,14 @@ fn attributes(
             read.extend(stage_reads(source, rule, stage.kind)?);
             let written = stage_writes(rule, stage.kind);
             match stage.kind {
-                StageKind::Spawn | StageKind::Init => born.extend(written),
-                StageKind::Force | StageKind::Constrain | StageKind::Evolve => {
+                SimulationRole::Spawn | SimulationRole::Init => born.extend(written),
+                SimulationRole::Force | SimulationRole::Constraint | SimulationRole::Evolve => {
                     updated.extend(written);
                 }
-                StageKind::EmitCount | StageKind::Ended | StageKind::Interact | StageKind::Kill => {
-                }
+                SimulationRole::EmitCount
+                | SimulationRole::Ended
+                | SimulationRole::Interact
+                | SimulationRole::Kill => {}
             }
         }
     }
@@ -958,7 +969,7 @@ fn births(source: &SystemSource) -> Vec<PendingBirth> {
         .filter(|rule| rule.rule.is_spawner())
         .map(|rule| {
             let mut compositions = BTreeMap::new();
-            add_stage_writers(rule, StageKind::Spawn, &mut compositions);
+            add_stage_writers(rule, SimulationRole::Spawn, &mut compositions);
             (SpawnSource::SpawnerRule(rule.id.clone()), compositions)
         });
     let mut births: Vec<PendingBirth> = populations
@@ -967,7 +978,7 @@ fn births(source: &SystemSource) -> Vec<PendingBirth> {
         .map(|(spawn_source, mut compositions)| {
             for rule in sorted(&source.rules) {
                 if reaches(rule, &spawn_source) {
-                    add_stage_writers(rule, StageKind::Init, &mut compositions);
+                    add_stage_writers(rule, SimulationRole::Init, &mut compositions);
                 }
             }
             PendingBirth {
@@ -983,7 +994,7 @@ fn births(source: &SystemSource) -> Vec<PendingBirth> {
 /// What every rule's stage `kind` writes, per attribute, for the update.
 fn update_compositions(
     source: &SystemSource,
-    kind: StageKind,
+    kind: SimulationRole,
 ) -> BTreeMap<AttributeKey, PendingComposition> {
     let mut compositions = BTreeMap::new();
     for rule in rules_defining(source, kind) {
@@ -994,17 +1005,17 @@ fn update_compositions(
 
 fn add_stage_writers(
     rule: &RuleInstance,
-    kind: StageKind,
+    kind: SimulationRole,
     compositions: &mut BTreeMap<AttributeKey, PendingComposition>,
 ) {
-    for (key, member) in stage_written_fields(rule, kind) {
+    for (key, member) in stage_written_members(rule, kind) {
         let composition = compositions.entry(key).or_default();
-        match member.write_mode {
-            WriteMode::Set => composition
+        match member.compose {
+            Compose::Set => composition
                 .set_writers
                 .push(Writer::Rule(rule.id.clone(), kind)),
-            WriteMode::Multiply => composition.multiply.push(rule.id.clone()),
-            WriteMode::Add => composition.add.push(rule.id.clone()),
+            Compose::Multiply => composition.multiply.push(rule.id.clone()),
+            Compose::Add => composition.add.push(rule.id.clone()),
         }
     }
 }
@@ -1018,14 +1029,14 @@ pub(super) fn sorted<'a, 'b>(rules: &'b [RuleInstance<'a>]) -> Vec<&'b RuleInsta
 
 fn rules_defining<'a, 'b>(
     source: &'b SystemSource<'a>,
-    kind: StageKind,
+    kind: SimulationRole,
 ) -> Vec<&'b RuleInstance<'a>> {
     (sorted(&source.rules).into_iter())
         .filter(|rule| defines(rule, kind))
         .collect()
 }
 
-fn ids_defining(source: &SystemSource, kind: StageKind) -> Vec<UiNodePath> {
+fn ids_defining(source: &SystemSource, kind: SimulationRole) -> Vec<UiNodePath> {
     (rules_defining(source, kind).into_iter())
         .map(|rule| rule.id.clone())
         .collect()
@@ -1034,7 +1045,7 @@ fn ids_defining(source: &SystemSource, kind: StageKind) -> Vec<UiNodePath> {
 fn accesses(
     source: &SystemSource,
     rules: &[&RuleInstance],
-    kind: StageKind,
+    kind: SimulationRole,
 ) -> Result<Vec<RuleAccess>> {
     (rules.iter())
         .map(|rule| {
@@ -1047,12 +1058,12 @@ fn accesses(
         .collect()
 }
 
-fn defines(rule: &RuleInstance, kind: StageKind) -> bool {
+fn defines(rule: &RuleInstance, kind: SimulationRole) -> bool {
     rule.rule.stage(kind).is_some()
 }
 
 fn reaches(rule: &RuleInstance, source: &SpawnSource) -> bool {
-    defines(rule, StageKind::Init) && rule.filter.passes_source(source.id())
+    defines(rule, SimulationRole::Init) && rule.filter.passes_source(source.id())
 }
 
 /// Every attribute `rule` writes in any stage.
@@ -1062,8 +1073,8 @@ fn writes(rule: &RuleInstance) -> HashSet<AttributeKey> {
         .collect()
 }
 
-fn stage_writes(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
-    (stage_written_fields(rule, kind).into_iter())
+fn stage_writes(rule: &RuleInstance, kind: SimulationRole) -> Vec<AttributeKey> {
+    (stage_written_members(rule, kind).into_iter())
         .map(|(key, _)| key)
         .collect()
 }
@@ -1071,9 +1082,9 @@ fn stage_writes(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
 /// What `rule` writes in its stage `kind`, its undriven roles dropped - `base_size` and `scale`
 /// with `size`'s, each with the member writing it. `force` is no attribute, and a derived
 /// attribute no stage writes.
-pub(super) fn stage_written_fields(
+pub(super) fn stage_written_members(
     rule: &RuleInstance,
-    kind: StageKind,
+    kind: SimulationRole,
 ) -> Vec<(AttributeKey, StageMember)> {
     let Some(output) = rule
         .rule
@@ -1098,14 +1109,14 @@ pub(super) fn stage_written_fields(
 fn stage_reads(
     source: &SystemSource,
     rule: &RuleInstance,
-    kind: StageKind,
+    kind: SimulationRole,
 ) -> Result<Vec<AttributeKey>> {
     let Some(stage) = rule.rule.stage(kind) else {
         return Ok(Vec::new());
     };
-    let mut reads = if kind.is_filtered() {
+    let mut reads = if is_filtered(kind) {
         let sources = match kind {
-            StageKind::Init => SourcesTested::AtBirth,
+            SimulationRole::Init => SourcesTested::AtBirth,
             _ => SourcesTested::PerParticle,
         };
         let columns = copied_columns_of(&source.table_spawners);

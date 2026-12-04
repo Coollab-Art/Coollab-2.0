@@ -845,7 +845,7 @@ fn pool_table_spawners(
             let Some(column) = member.slot_type.column_type() else {
                 continue;
             };
-            if ElementRole::named(member.id.as_str()).is_some() {
+            if ElementRole::from_name(member.id.as_str()).is_some() {
                 left_out.push((member.id.clone(), NotCopied::NamedLikeARole));
                 continue;
             }
@@ -1172,7 +1172,7 @@ fn output_table(
         forwarded.partition(|member| member.slot_type.column_type().is_some());
     let (named_like_a_role, forwarded_columns): (Vec<&Member>, Vec<&Member>) = (forwarded_columns
         .into_iter())
-    .partition(|member| ElementRole::named(member.id.as_str()).is_some());
+    .partition(|member| ElementRole::from_name(member.id.as_str()).is_some());
     columns.extend(forwarded_columns.into_iter().cloned());
     let table_wide = (table_wide.into_iter().cloned())
         .chain([shape_member()?])
@@ -1752,27 +1752,25 @@ type LeftOutOfTable<'a> = (&'a UiNodePath, &'a [(SlotId, NotCopied)]);
 mod tests {
     use super::*;
     use crate::particles::ui_node_path;
-    use crate::particles::{
-        ForceOptions, RADIUS_INPUT, TestRule, reflect_rule, test_rule, test_rule_source,
-    };
+    use crate::particles::{RADIUS_INPUT, TestRule, reflect_rule, test_rule, test_rule_source};
     use crate::test_utils::compile_blocking;
     use runtime::{NodeId, UiNodePath};
     use slots::SimulationRole;
     use slots::prelude::NumberValue;
     use std::num::NonZeroU32;
 
-    const GRAVITY: TestRule = (
-        r"
+    const GRAVITY: TestRule = TestRule {
+        wgsl: r"
 fn force() -> Vec { var down = Vec(); down.y = -strength(); return down; }
 ",
-        r#"{"outputs": [{"role": "force"}]}"#,
-    );
-    const INIT_VELOCITY: TestRule = (
-        r"
+        declaration: r#"{"outputs": [{"role": "force"}]}"#,
+    };
+    const INIT_VELOCITY: TestRule = TestRule {
+        wgsl: r"
 fn init() -> Vec { var sideways = Vec(); sideways.x = speed(); return sideways; }
 ",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "velocity"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "velocity"}}}]}"#,
+    };
 
     /// A system codegens: its population and rule inputs reach a call whose callee steps the
     /// update kernel over states seeded by their own kernels.
@@ -1817,12 +1815,12 @@ fn init() -> Vec { var sideways = Vec(); sideways.x = speed(); return sideways; 
         );
     }
 
-    const DARKEN: TestRule = (
-        r"
+    const DARKEN: TestRule = TestRule {
+        wgsl: r"
 fn evolve(color: vec4<f32>, opacity: f32) -> vec4<f32> { return color * amount() * opacity; }
 ",
-        r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"role": "opacity"}], "returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"role": "opacity"}], "returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
+    };
 
     /// A Table's colours play `color` as the colours they are, and its numbers `opacity`: the
     /// system compiles, each column bound converted into what its kernels read - its colours
@@ -1872,12 +1870,12 @@ fn evolve(color: vec4<f32>, opacity: f32) -> vec4<f32> { return color * amount()
         compile_blocking(Box::new(graph)).unwrap();
     }
 
-    const COLOR_FROM_IMAGE: TestRule = (
-        r"
+    const COLOR_FROM_IMAGE: TestRule = TestRule {
+        wgsl: r"
 fn evolve(position: Vec) -> vec4<f32> { return sample_image(uv_in_image(position)); }
 ",
-        r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}], "returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}], "returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
+    };
 
     /// A rule sampling an image takes it as an argument of the call, bound as a texture by the
     /// kernel calling its stage: the system compiles, a pass binding the image.
@@ -1933,13 +1931,13 @@ fn evolve(position: Vec) -> vec4<f32> { return sample_image(uv_in_image(position
         );
     }
 
-    const RANDOM_SPRAY: TestRule = (
-        r"
+    const RANDOM_SPRAY: TestRule = TestRule {
+        wgsl: r"
 fn emit_count() -> u32 { return u32(speed()); }
 fn spawn(rng: ptr<function, u32>) -> Vec { return random_direction(rng); }
 ",
-        r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"parameters": [{"role": "rng"}], "returns": {"role": "velocity"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"parameters": [{"role": "rng"}], "returns": {"role": "velocity"}}}]}"#,
+    };
 
     /// A system drawing random numbers takes its placement as a value passed into its call, never
     /// written into its code: a scene holding it, placed by two UiNodes, compiles into one
@@ -2004,12 +2002,12 @@ fn spawn(rng: ptr<function, u32>) -> Vec { return random_direction(rng); }
         assert_eq!(first, second);
     }
 
-    const INIT_POSITION: TestRule = (
-        r"
+    const INIT_POSITION: TestRule = TestRule {
+        wgsl: r"
 fn init() -> Vec { var at = Vec(); at.x = offset(); return at; }
 ",
-        r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "position"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "position"}}}]}"#,
+    };
 
     /// An Init rule setting what a column of the population seeds writes over it: the system
     /// compiles, and says which column the rule overrides.
@@ -2060,14 +2058,14 @@ fn init() -> Vec { var at = Vec(); at.x = offset(); return at; }
         compile_blocking(Box::new(graph)).unwrap();
     }
 
-    const SPRAY: TestRule = (
-        r"
+    const SPRAY: TestRule = TestRule {
+        wgsl: r"
 fn emit_count() -> u32 { return 2u; }
 fn ended() -> bool { return speed() < 0.0; }
 fn spawn(element_id: u32) -> Vec { var up = Vec(); up.y = speed() * f32(element_id); return up; }
 ",
-        r#"{"outputs": [{"role": "emit_count"}, {"role": "ended"}, {"role": "spawn", "type": {"parameters": [{"role": "element_id"}], "returns": {"role": "velocity"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "emit_count"}, {"role": "ended"}, {"role": "spawn", "type": {"parameters": [{"role": "element_id"}], "returns": {"role": "velocity"}}}]}"#,
+    };
 
     /// A pool codegens: its spawner's and its rules' inputs reach a call whose callee grows the
     /// pool, gives birth and updates, outputting its Table and the event of its finishing.
@@ -2164,13 +2162,13 @@ fn spawn(element_id: u32) -> Vec { var up = Vec(); up.y = speed() * f32(element_
         }
     }
 
-    const CLICK: TestRule = (
-        r"
+    const CLICK: TestRule = TestRule {
+        wgsl: r"
 fn emit_count() -> u32 { return 1u; }
 fn spawn() -> Vec { return Vec(); }
 ",
-        r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"returns": {"role": "position"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "emit_count"}, {"role": "spawn", "type": {"returns": {"role": "position"}}}]}"#,
+    };
 
     /// A pool none of whose kernels reads the step's duration - a spawner placing its births,
     /// nothing moving them - codegens: a kernel with no `dt` is given none.
@@ -2633,8 +2631,8 @@ fn spawn() -> Vec { return Vec(); }
     }
 
     /// Pulls each particle toward the mean of its neighbours' positions.
-    const COHESION: TestRule = (
-        r"
+    const COHESION: TestRule = TestRule {
+        wgsl: r"
 struct Neighborhood { offset: Vec, count: f32 }
 fn interact(position: Vec, other_position: Vec) -> Neighborhood {
     return Neighborhood(other_position - position, 1.0);
@@ -2643,13 +2641,13 @@ fn force(position: Vec, neighbors: Neighborhood) -> Vec {
     return neighbors.offset / max(neighbors.count, 1.0);
 }
 ",
-        r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"id": "other_position", "role": "position", "of": "other"}]}}, {"role": "force", "type": {"parameters": [{"role": "position"}, {"id": "neighbors", "role": "interact"}]}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"id": "other_position", "role": "position", "of": "other"}]}}, {"role": "force", "type": {"parameters": [{"role": "position"}, {"id": "neighbors", "role": "interact"}]}}]}"#,
+    };
 
     /// A neighbour rule placed by the UiNode `counter`, its radius its one input.
     fn neighbor_rule(counter: u64) -> ParticleRuleInstance {
         let mut source = test_rule_source(COHESION, &[RADIUS_INPUT]);
-        source.within_radius();
+        source.read_neighbors_within_radius();
         let rule = reflect_rule(&source).unwrap();
         ParticleRuleInstance {
             id: ui_node_path(0, counter),
@@ -2730,8 +2728,8 @@ fn force(position: Vec, neighbors: Neighborhood) -> Vec {
 
     /// Pushes each particle out of the neighbours it touches, read where the integration put them,
     /// over three passes.
-    const COLLIDE: TestRule = (
-        r"
+    const COLLIDE: TestRule = TestRule {
+        wgsl: r"
 struct Push { away: Vec, count: f32 }
 fn interact(position: Vec, size: Vec, other_position: Vec, other_size: Vec) -> Push {
     let offset = position - other_position;
@@ -2742,14 +2740,14 @@ fn constraint(position: Vec, neighbors: Push) -> Vec {
     return position + neighbors.away / max(neighbors.count, 1.0);
 }
 ",
-        r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"role": "size"}, {"id": "other_position", "role": "position", "of": "other"}, {"id": "other_size", "role": "size", "of": "other"}]}}, {"role": "constraint", "type": {"parameters": [{"role": "position"}, {"id": "neighbors", "role": "interact"}], "returns": {"role": "position"}}}]}"#,
-    );
+        declaration: r#"{"outputs": [{"role": "interact", "type": {"parameters": [{"role": "position"}, {"role": "size"}, {"id": "other_position", "role": "position", "of": "other"}, {"id": "other_size", "role": "size", "of": "other"}]}}, {"role": "constraint", "type": {"parameters": [{"role": "position"}, {"id": "neighbors", "role": "interact"}], "returns": {"role": "position"}}}]}"#,
+    };
 
     fn collision_rule(counter: u64) -> ParticleRuleInstance {
         let mut source = test_rule_source(COLLIDE, &[]);
-        source.touching();
-        source.constraint_options().hard = true;
-        source.constraint_options().iterations = NonZeroU32::new(3);
+        source.read_touching_neighbors();
+        source.constraint_options_mut().hard = true;
+        source.constraint_options_mut().iterations = NonZeroU32::new(3);
         let rule = reflect_rule(&source).unwrap();
         ParticleRuleInstance {
             id: ui_node_path(0, counter),
@@ -2855,9 +2853,7 @@ fn constraint(position: Vec, neighbors: Push) -> Vec {
             format!(r#"{{"id": "{input}", "type": {{"value_type": "Number"}}, "default": 1.0}}"#);
         let mut source = test_rule_source(rule, &[&declared]);
         if let Some(min_rate) = min_rate {
-            source.output_mut(SimulationRole::Force).force = Some(ForceOptions {
-                min_rate_hz: Some(min_rate),
-            });
+            source.output_mut(SimulationRole::Force).min_rate = Some(min_rate);
         }
         let rule = reflect_rule(&source).unwrap();
         ParticleRuleInstance {

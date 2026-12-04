@@ -1,5 +1,6 @@
 //! Which particles a rule's stages run on, or a renderer draws.
 
+use super::aliases_wgsl;
 use super::dimension::ALIASES;
 use super::system_plan::source_hash;
 use super::{AttributeKey, Dimension, attribute_wgsl_type, role_encoding};
@@ -9,9 +10,23 @@ use naga::valid::FunctionInfo;
 use naga::{Expression, Function, Handle, Module, Statement};
 use runtime::UiNodePath;
 use serde::{Deserialize, Serialize};
-use slots::{ElementRole, Encoding, SlotId};
+use slots::{ElementRole, Encoding, SimulationRole, SlotId};
 use strum::IntoEnumIterator;
 use utils::{Result, ResultExt, internal_error, user_error};
+
+/// Whether a filter on a rule decides which particles its output playing `role` runs for: every
+/// output over a particle, never a spawning one, which has no particle to test yet.
+pub fn is_filtered(role: SimulationRole) -> bool {
+    match role {
+        SimulationRole::EmitCount | SimulationRole::Ended | SimulationRole::Spawn => false,
+        SimulationRole::Init
+        | SimulationRole::Interact
+        | SimulationRole::Force
+        | SimulationRole::Constraint
+        | SimulationRole::Evolve
+        | SimulationRole::Kill => true,
+    }
+}
 
 /// The name of the function a condition is the body of.
 pub(super) const CONDITION: &str = "condition";
@@ -113,7 +128,7 @@ impl<Source: Clone + PartialEq> ParticleFilter<Source> {
             .collect();
         let wgsl = format!(
             "{}{}",
-            dimension.aliases_wgsl(),
+            aliases_wgsl(dimension),
             condition_function(condition, &readable)?
         );
         let (module, info) =

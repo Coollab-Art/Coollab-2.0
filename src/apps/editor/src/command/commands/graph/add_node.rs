@@ -240,8 +240,10 @@ fn wired_pins(
         PlaceAt::CompletingWire { dangling, .. } => WireToFit::Dangling(dangling),
         PlaceAt::IntoWire { wire, .. } => WireToFit::Between(wire),
     };
+    let into = (place_at.scene(ctx.document))
+        .internal_context("placing a node where nothing is, which availability refuses")?;
     let interface =
-        (placing.interface(ctx)).with_context(|| format!("{} is gone", placing.name()))?;
+        (placing.interface(ctx, into)).with_context(|| format!("{} is gone", placing.name()))?;
     let fits = fit(ctx.document, &interface, wire).with_context(|| match wire {
         WireToFit::Dangling(_) => format!("{} cannot complete the wire", placing.name()),
         WireToFit::Between(_) => format!("{} cannot sit on the wire", placing.name()),

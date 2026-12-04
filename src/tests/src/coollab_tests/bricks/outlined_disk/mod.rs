@@ -77,7 +77,7 @@ fn scenes() -> Result<Scenes> {
         let scene = Scene::from_source(
             id,
             name,
-            SceneHashes::of_whole_source(utils::stable_hash(&source.text)),
+            SceneHashes::of_whole_source(utils::stable_hash(&source.text())),
             source.with_modules(SharedModuleResolver::none()),
         );
         scenes.insert_keeping_compiles(scene.resolving_defaults_to(defaults));

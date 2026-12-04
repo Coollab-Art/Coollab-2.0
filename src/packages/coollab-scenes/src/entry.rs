@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
-/// A scene - a Brick playing simulation roles also a rule - or a module read from a library: what
+/// A scene (a Brick playing simulation roles is also a rule) or a module read from a library: what
 /// a project copies of it, its pins, which the menus show, and its metadata.
 #[derive(Debug, Clone)]
 pub struct LibraryEntry {
@@ -91,9 +91,7 @@ impl LibraryEntry {
         text: &str,
         modules: &SharedModuleResolver,
     ) -> std::result::Result<(Self, Vec<Error>), InvalidEntry> {
-        let source = CopySource::Scene(SceneCopySource::Brick(BrickText {
-            text: text.to_owned(),
-        }));
+        let source = CopySource::Scene(SceneCopySource::Brick(BrickText::new(text.to_owned())));
         Self::from_source(location, source, modules)
     }
 

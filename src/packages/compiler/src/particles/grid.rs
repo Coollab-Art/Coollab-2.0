@@ -23,6 +23,7 @@ use super::{
     AttributeKey, Derived, Dimension, GridPlan, NeighborReach, RuleInstance, SystemSource,
     attribute_wgsl_type, constant_count,
 };
+use super::{aliases_wgsl, vec_encoding};
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use crate::hir_graph::HirGraph;
 use crate::ir::*;
@@ -529,7 +530,7 @@ fn extent_wgsl(source: &SystemSource) -> String {
     return select(0.0, extent, extent <= 3.0e38);
 }}
 ",
-        aliases = source.dimension.aliases_wgsl(),
+        aliases = aliases_wgsl(source.dimension),
         shape = shape_declaration_wgsl(source.shape),
         sides = sides_wgsl(source.dimension),
     )
@@ -582,7 +583,7 @@ fn keys_wgsl(dimension: Dimension, alive: &Alive) -> Result<String> {
     bindings.array(
         Access::Read,
         &position_binding,
-        attribute_wgsl_type(dimension.vec_encoding())?,
+        attribute_wgsl_type(vec_encoding(dimension))?,
     );
     bindings.array(Access::ReadWrite, GRID_CELLS, "u32");
     bindings.array(Access::ReadWrite, GRID_SLOTS, "u32");
@@ -610,7 +611,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     {GRID_SLOTS}[index] = slot;
 {element_id}}}
 ",
-        aliases = dimension.aliases_wgsl(),
+        aliases = aliases_wgsl(dimension),
         bindings = bindings.wgsl(),
         functions = grid_functions_wgsl(dimension),
     ))
@@ -697,7 +698,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     let slot = {GRID_SLOTS}[index];
 {copies}}}
 ",
-        aliases = dimension.aliases_wgsl(),
+        aliases = aliases_wgsl(dimension),
         bindings = bindings.wgsl(),
     ))
 }

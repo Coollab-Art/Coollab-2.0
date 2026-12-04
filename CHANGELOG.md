@@ -47,7 +47,6 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ A force rule placed in an ordinary graph is the vector field it is: Gravity or a Vortex wired into a node reading a displacement
 - ✨ Modules: put WGSL code shared by several of your nodes in a `.wgsl` file of your library's `Modules/` folder, and import it from them (`import user::shapes::square;`)
 - ⚡ Editing a module recompiles only the shaders that import it, and reloads only the nodes that import it; a node that failed for lack of a module loads as soon as you add it
-- 💥 Particle rule files name an input's type with `value_type` instead of `kind` (`type: {value_type: "Number"}`)
 - 💥 An entry of your library no longer hides the one Coollab ships under the same name: both are listed, yours marked "(yours)"
 - ✨ When something a node runs has a newer version, its Update menu updates all the nodes running it or only this one
 - ✨ Edit a file of the library while your project is open and the nodes using it update at once (not an undoable step: edit the file again); a change found when you open a project is offered on each node, never applied by itself. The Follow checkboxes and "Always auto update" are gone
@@ -71,7 +70,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 💥 A particle rule declares an image input as a function of a position (`parameters: [{id: "position", type: "Position2D"}]`), and a Table column feeds an input playing a role only when it plays that role too: a CSV column named like a role (`position`) is given it when imported
 - 🐛 Particles show the colour you picked instead of a lighter one, and Init Color Between Two and Color over Life blend their colours in linear light, without a muddy middle
 - ✨ A Table's colour column colours the particles it spawns or seeds, as it is, without retyping it as a vector
-- ✨ A particle rule's inputs can be angles, durations and frequencies, and a rule says in its `attributes` whether it reads colours in linear light or in sRGB, and angles in radians, degrees or turns
+- ✨ A particle rule's inputs can be angles, durations and frequencies, and a rule declares beside each value it reads whether it reads colours in linear light or in sRGB, and angles in radians, degrees or turns
 - 🤏 Undo and Redo with nothing left to undo or redo, and Delete and Duplicate with nothing selected, quietly do nothing instead of popping up a message
 - ✨ Import Image File in the nodes menu: pick image files (PNG, JPEG, EXR, ...) and a node for each lands where you opened the menu - wired in, when you opened it by dropping a wire
 - 🟦 Particle Collision keeps particles from passing through each other: they pile up like balls, or like crates in a scene of the Box shape
@@ -150,7 +149,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ⚡ Particle pools grow at once to hold the rows of the Tables they spawn from, instead of a frame or two later - except for a Table whose row count only the GPU knows, another particle system's deaths: those rows wait for the pool to grow, and the ones it has no room for meanwhile are not spawned, which the scene warns of
 - ✨ An Event input left unwired, like Spawn Burst on Event's Burst, has a Trigger button in the Inspector, which fires it once in the preview
 - 🟦 The Sprites renderer has a "hardness": particles are now drawn as nearly crisp discs by default, and turning it down to 0 fades them softly from their centre
-- ✨ Particle rules can draw random numbers (`random()`, a point in a disk or a box, a direction, a direction in a cone, a rate rounded at random): the same project draws the same particles every time, and each copy of a particle scene its own
+- ✨ Particle rules can draw random numbers (`random(rng)`, a point in a disk or a box, a direction, a direction in a cone, a rate rounded at random): the same project draws the same particles every time, and each copy of a particle scene its own
 - 🐛 A particle scene whose rules read one of its inputs renders when placed in a node graph, instead of failing with an internal error - as does any scene stepping at a rate of its own, or showing what its step just wrote, given what the scene placing it computes from its own inputs
 - 🐛 An error a placed scene runs into before it renders - a minimum rate below 0, say - names that scene, not what reads its image
 - 🤏 Sprites placed in a node graph, where it has no particles to draw, says to place it in a particle scene instead (the scene bar's + > Particles)

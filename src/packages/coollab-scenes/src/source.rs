@@ -2,9 +2,9 @@
 //! its source, which knows the files it reads, located as its holder locates
 //! them - what a library entry holds, what an import brings and what a
 //! project copies (`208-Project Assets.md`, `214-Scene Formats.md`). A
-//! built-in scene reads no file: its source is its id. An entry is a scene -
-//! a Brick playing simulation roles also a rule, which a particle scene
-//! places as one - or a module, which entries import and nothing places.
+//! built-in scene reads no file: its source is its id. An entry is a scene
+//! (a Brick playing simulation roles is also a rule, which a particle scene
+//! places as one) or a module, which entries import and nothing places.
 
 use compiler::hir_graph::HirGraph;
 use compiler::particles::ReflectedRule;
@@ -87,14 +87,18 @@ impl<Location> CopySource<Location> {
     }
 
     /// What it is: a scene, or a Brick playing simulation roles, a rule, told from its json5
-    /// block; `None` for a module, which nothing places.
-    pub fn entry_kind(&self) -> Option<EntryKind> {
+    /// block (`BrickText::entry_kind`), which errs when it does not parse; `None` for a module,
+    /// which nothing places.
+    pub fn entry_kind(&self) -> Result<Option<EntryKind>> {
         match self {
-            CopySource::Scene(SceneCopySource::Brick(brick)) if brick.plays_simulation_roles() => {
-                Some(EntryKind::Rule)
-            }
-            CopySource::Scene(_) => Some(EntryKind::Scene),
-            CopySource::Module(_) => None,
+            CopySource::Scene(SceneCopySource::Brick(brick)) => brick.entry_kind().map(Some),
+            CopySource::Scene(
+                SceneCopySource::Isf(_)
+                | SceneCopySource::Image(_)
+                | SceneCopySource::Table(_)
+                | SceneCopySource::BuiltIn(_),
+            ) => Ok(Some(EntryKind::Scene)),
+            CopySource::Module(_) => Ok(None),
         }
     }
 
@@ -151,19 +155,15 @@ impl CopySource<FileOnDisk> {
 
     /// Its code parsed once, for all that reading it as an entry asks of it.
     pub fn parsed(&self) -> Result<ParsedSource<'_>> {
-        let brick = match self {
-            CopySource::Scene(SceneCopySource::Brick(brick)) => Some(brick.parse()?),
+        Ok(match self {
+            CopySource::Scene(SceneCopySource::Brick(brick)) => ParsedSource::Brick(brick.parse()?),
             CopySource::Scene(
                 SceneCopySource::Isf(_)
                 | SceneCopySource::Image(_)
                 | SceneCopySource::Table(_)
                 | SceneCopySource::BuiltIn(_),
             )
-            | CopySource::Module(_) => None,
-        };
-        Ok(ParsedSource {
-            source: self,
-            brick,
+            | CopySource::Module(_) => ParsedSource::Unparsed(self),
         })
     }
 
@@ -174,28 +174,30 @@ impl CopySource<FileOnDisk> {
     }
 }
 
-/// A source, its code parsed once ([`CopySource::parsed`]): a Brick's blocks.
-pub struct ParsedSource<'a> {
-    source: &'a CopySource<FileOnDisk>,
-    brick: Option<ParsedBrick>,
+/// A source, its code parsed once ([`CopySource::parsed`]).
+pub enum ParsedSource<'a> {
+    /// A Brick's blocks.
+    Brick(ParsedBrick),
+    /// A source of any other format, which parses nothing ahead of what is asked of it.
+    Unparsed(&'a CopySource<FileOnDisk>),
 }
 
 impl ParsedSource<'_> {
     /// What its file declares of it ([`FileFormat::declaration`]).
     pub fn declaration(&self) -> Result<EntryDeclaration> {
-        match &self.brick {
-            Some(brick) => Ok(brick.declaration()),
-            None => self.source.declaration(),
+        match self {
+            ParsedSource::Brick(brick) => Ok(brick.declaration()),
+            ParsedSource::Unparsed(source) => source.declaration(),
         }
     }
 
     /// The modules its code imports, each once, without resolving them: a Brick's, a module's;
     /// none for a format of no WGSL.
     pub fn imported_modules(&self) -> Result<Vec<ModulePath>> {
-        match (&self.brick, self.source) {
-            (Some(brick), _) => brick.imported_modules(),
-            (None, CopySource::Module(module)) => module.imported_modules(),
-            (None, CopySource::Scene(_)) => Ok(Vec::new()),
+        match self {
+            ParsedSource::Brick(brick) => brick.imported_modules(),
+            ParsedSource::Unparsed(CopySource::Module(module)) => module.imported_modules(),
+            ParsedSource::Unparsed(CopySource::Scene(_)) => Ok(Vec::new()),
         }
     }
 
@@ -203,9 +205,9 @@ impl ParsedSource<'_> {
     /// (`slots::InputSlot::default_function`), without loading it: a Brick's; none for a format of
     /// no function input.
     pub fn default_functions(&self) -> Result<Vec<LibraryEntryId>> {
-        match &self.brick {
-            Some(brick) => brick.default_functions(),
-            None => Ok(Vec::new()),
+        match self {
+            ParsedSource::Brick(brick) => brick.default_functions(),
+            ParsedSource::Unparsed(_) => Ok(Vec::new()),
         }
     }
 
@@ -223,30 +225,24 @@ impl ParsedSource<'_> {
         &self,
         modules: &SharedModuleResolver,
     ) -> Result<(Interface, Vec<Error>, Option<ReflectedRule>)> {
-        if let Some(brick) = &self.brick {
-            let (interface, rule) = brick.interface_and_rule_with(modules)?;
-            return Ok((interface, Vec::new(), rule));
-        }
-        let (interface, warnings) = self.interface_of_no_brick(modules)?;
-        Ok((interface, warnings, None))
-    }
-
-    fn interface_of_no_brick(
-        &self,
-        modules: &SharedModuleResolver,
-    ) -> Result<(Interface, Vec<Error>)> {
-        match self.source {
+        let source = match self {
+            ParsedSource::Brick(brick) => {
+                let (interface, rule) = brick.interface_and_rule_with(modules)?;
+                return Ok((interface, Vec::new(), rule));
+            }
+            ParsedSource::Unparsed(source) => source,
+        };
+        let (interface, warnings) = match source {
             CopySource::Scene(SceneCopySource::Isf(isf)) => isf.interface(),
             CopySource::Scene(SceneCopySource::Image(image)) => image.interface(),
             CopySource::Scene(SceneCopySource::Table(table)) => table.interface(),
             CopySource::Scene(SceneCopySource::BuiltIn(built_in)) => built_in.interface(),
-            // Parsed already, by `CopySource::parsed`.
-            CopySource::Scene(SceneCopySource::Brick(brick)) => Ok((
-                brick.parse()?.interface_and_rule_with(modules)?.0,
-                Vec::new(),
+            CopySource::Scene(SceneCopySource::Brick(_)) => Err(internal_error!(
+                "a Brick left unparsed: `CopySource::parsed` parses every one"
             )),
             CopySource::Module(_) => Ok((Interface::default(), Vec::new())),
-        }
+        }?;
+        Ok((interface, warnings, None))
     }
 }
 

@@ -7,7 +7,7 @@ use crate::document::test_support::{image_output, input};
 use crate::nodes_menu::IMPORT_IMAGE_FILES;
 use crate::placeable::{DanglingWire, WireToFit};
 use crate::test_harness::TestEditor;
-use coollab_formats::AuthoredSceneKind;
+use coollab_formats::{AuthoredSceneKind, UiNodeKind};
 use coollab_scenes::{GroupBox, SpotPlace};
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
@@ -112,7 +112,16 @@ fn a_dropped_image_wire_hides_generators_and_greys_them_in_a_search() {
     assert_eq!(listed(&editor), 1);
     editor.ui().key_press(Key::Enter);
     editor.settle();
-    assert_eq!(nodes(&editor).len(), 1, "a greyed result is never placed");
+    // Enter places the first result that fits, a rule fed the image (Gravity) - never the greyed
+    // generator.
+    let generators = (editor.shown_graph().nodes())
+        .filter(|(_, node)| match node.payload.kind() {
+            UiNodeKind::Scene(call) => (editor.document().scene(call.scene))
+                .is_some_and(|scene| scene.name() == "generator"),
+            _ => false,
+        })
+        .count();
+    assert_eq!(generators, 1, "a greyed result is never placed");
 }
 
 #[test]

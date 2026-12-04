@@ -243,7 +243,12 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryE
         let location = EntryLocation::from_path(file.path(), Package::Coollab, &root).unwrap();
         let (entry, warnings) =
             LibraryEntry::read(&root, &location, &SharedModuleResolver::none()).unwrap();
-        if entry.source().entry_kind() != Some(EntryKind::Rule) {
+        if !entry
+            .source()
+            .entry_kind()
+            .unwrap()
+            .is_some_and(EntryKind::is_rule)
+        {
             continue;
         }
         ids.push((entry.display_name().to_owned(), entry.id().clone()));
@@ -256,10 +261,10 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryE
     ids
 }
 
-/// A node graph places a rule's Brick as a scene: its outputs pins, its lifecycle ones refused
-/// on a wire, naming their role.
+/// A node graph places no rule none of whose outputs it wires, a spawner: it would compute
+/// nothing there.
 #[test]
-fn a_node_graph_places_a_rule_as_a_scene() {
+fn a_node_graph_refuses_a_rule_it_wires_no_output_of() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let graph = editor.shown_scene();
@@ -272,11 +277,10 @@ fn a_node_graph_places_a_rule_as_a_scene() {
         input: None,
     });
     assert!(
-        matches!(placed, Ok(CommandCompletion::Done(_))),
+        !matches!(placed, Ok(CommandCompletion::Done(_))),
         "{placed:?}"
     );
-    let (_, node) = editor.shown_graph().nodes().next().unwrap();
-    assert!(matches!(node.payload.kind(), UiNodeKind::Scene(_)));
+    assert_eq!(editor.shown_graph().nodes().count(), 0);
 }
 
 /// A rule file found edited in the library when the project opens is offered
@@ -350,16 +354,15 @@ fn a_rule_file_dropped_on_a_particle_scene_places_a_rule() {
     assert_eq!(input_names(&editor, rule), ["speed", "drive_velocity"]);
 }
 
-/// Dropped on a node graph, which holds no rule, it is placed as a scene.
+/// Dropped on a node graph, which wires none of its outputs, it is refused.
 #[test]
-fn a_rule_file_dropped_on_a_node_graph_places_a_scene() {
+fn a_rule_file_dropped_on_a_node_graph_is_refused() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let graph = editor.shown_scene();
     drop_spray_file(&mut editor, graph);
-    assert!(editor.take_error().is_none());
-    let (_, node) = editor.shown_graph().nodes().next().unwrap();
-    assert!(matches!(node.payload.kind(), UiNodeKind::Scene(_)));
+    assert!(editor.take_error().is_some());
+    assert_eq!(editor.shown_graph().nodes().count(), 0);
 }
 
 /// A fresh particle scene makes no particles yet: the preview shows a hint,
