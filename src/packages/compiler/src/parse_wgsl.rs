@@ -12,7 +12,8 @@ pub(crate) fn parse_validated_wgsl(source: &str, what: &str) -> Result<(Module, 
     parse_validated_wgsl_on_any_thread(source, what)
 }
 
-/// [`parse_validated_wgsl`], allowed on the UI thread: for a particle filter's condition alone.
+/// [`parse_validated_wgsl`], allowed on the UI thread: for a particle filter's condition alone
+/// (`320-UI Thread Guard.md`).
 // TODO(Tasks) A filter's condition is validated where a particle scene is derived
 // (`ParticleScene::new` leaving out the filters that do not compile), on the UI thread: validate
 // it on the compile's task instead, its UiNode saying why from there, then drop this.

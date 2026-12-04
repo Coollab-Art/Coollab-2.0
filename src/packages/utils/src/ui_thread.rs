@@ -6,7 +6,8 @@ thread_local! {
 
 /// The calling thread running the app's UI - a frame, a command - while it lives: slow work then
 /// refuses to run on it, in a debug build ([`debug_assert_off_ui_thread`]). A scope rather than a
-/// mark for the thread's life, so a test thread is the UI thread only where it stands in for it.
+/// mark for the thread's life, so a test thread is the UI thread only where it stands in for it
+/// (`320-UI Thread Guard.md`).
 #[must_use = "the thread is the UI thread only while the scope lives"]
 pub struct UiThreadScope {
     was_ui_thread: bool,

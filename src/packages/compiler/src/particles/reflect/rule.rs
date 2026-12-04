@@ -21,7 +21,7 @@ use utils::{Result, ResultExt, first_duplicate, internal_error, unsupported_erro
 /// What a rule declares, read from its source alone - its code neither composed nor validated,
 /// so cheap enough for the UI thread: the roles it plays, what each writes and how it composes,
 /// its toggles. Who writes what in a system, and so its conflicts, is decided from this alone,
-/// before its code is reflected ([`ParticleRule::reflect`]).
+/// before its code is reflected ([`ParticleRule::reflect`]; `319-Rule Reflection on a Task.md`).
 #[derive(Clone, Debug)]
 pub struct RuleDeclaration {
     source: ParticleRuleSource,

@@ -68,6 +68,10 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 Percentages (an opacity, a mix, a fader) are shown in percent, and no longer stop at 100%: 120% is allowed, past the slider's end
 - ✨ A percentage plugged into a number input is rescaled onto that input's range, a range you can edit on the wire; a number plugged into a percentage is kept as it is, with clamp, wrap and remap on the wire to choose from
 - 🐛 Copy, paste and duplicate keep the conversion chosen on each wire
+- ⚡ Editing a particle rule's file no longer freezes the editor while its code is checked: its nodes keep their pins meanwhile, and the preview waits for it
+- 🤏 A particle rule that fails says why on its node at once, and in the Errors window, without waiting for its particle scene to compile
+- 🐛 Undoing an update of a particle rule brings back the particle toggles the update changed, and a toggle you change while the rule is being checked stays as you set it
+- 🐛 Clean up no longer removes a scene a node still places
 - ✨ Write your own nodes as `.clbbrick` files in your library folder: a few lines of WGSL computing a shape, a pattern or a colour, with inputs that show as sliders or pins
 - 🤏 A pin's shape says what flows through it: a circle for a single value, a square for an image, a diamond for any other function, a stack for a list or a Table
 - 💥 A particle rule declares an image input as a function of a position (`parameters: [{id: "position", type: "Position2D"}]`), and a Table column feeds an input playing a role only when it plays that role too: a CSV column named like a role (`position`) is given it when imported

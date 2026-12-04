@@ -16,7 +16,7 @@ use utils::Result;
 
 /// Reflects a rule of the project (`RuleToReflect::reflect`: naga validating its code once per
 /// dimension), then lands the reflection in the document (`Document::land_rule_reflection`). A
-/// newer edit of the rule supersedes it.
+/// newer edit of the rule supersedes it (`319-Rule Reflection on a Task.md`).
 #[derive(Debug)]
 struct ReflectRule {
     to_reflect: RuleToReflect,
