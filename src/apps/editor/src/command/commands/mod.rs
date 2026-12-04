@@ -37,7 +37,7 @@ pub mod window;
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
     AssetFile, AssetId, AssetPlan, Document, Edit, NewVersion, NodeId, PortableAsset,
-    PortableNodes, PortableScene, SceneId, UiNodeKind, new_scene_id,
+    PortableNodes, PortableScene, PortableWire, SceneId, UiNodeKind, new_scene_id,
 };
 use coollab_formats::{PlacedAs, intrinsic_ui_node_entry};
 use coollab_scenes::MainTab;
@@ -545,20 +545,23 @@ fn add_portable_nodes(
             })?;
         }
     }
-    for wire in nodes.wires {
+    for PortableWire { wire, conversion } in nodes.wires {
         let (Some(from), Some(to)) = (added.get(&wire.from.node), added.get(&wire.to.node)) else {
             continue;
         };
-        ctx.apply(Edit::AddWire(Wire {
-            from: OutPin {
-                node: *from,
-                ..wire.from
+        ctx.apply(Edit::AddWire {
+            wire: Wire {
+                from: OutPin {
+                    node: *from,
+                    ..wire.from
+                },
+                to: InPin {
+                    node: *to,
+                    ..wire.to
+                },
             },
-            to: InPin {
-                node: *to,
-                ..wire.to
-            },
-        }))?;
+            conversion,
+        })?;
     }
     // Once every copy has its id: a source copied too is its copy, any other kept while it is in
     // the copy's scene - one of another scene would pass no particle, the Inspector showing it as

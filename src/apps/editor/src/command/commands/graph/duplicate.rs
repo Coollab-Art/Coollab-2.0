@@ -1,11 +1,10 @@
-use super::connect_edits;
 use crate::command::commands::project_folder;
 use crate::command::commands::{ArchetypeParts, add_portable_nodes};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{NodeId, PortableNodes};
+use crate::document::{Edit, NodeId, PortableNodes};
 use egui::{Pos2, Rect};
 use egui_noodle::{InPin, Selection, Wire};
 use schemars::JsonSchema;
@@ -58,8 +57,8 @@ impl Command for Duplicate {
             ArchetypeParts::Strip,
         )?;
 
-        // What fed the originals from outside them feeds their copies.
-        let incoming: Vec<Wire<NodeId>> = ctx
+        // What fed the originals from outside them feeds their copies, converted as it was.
+        let incoming: Vec<Edit> = ctx
             .document
             .scene_graph(scene)
             .internal_context("duplicated into a scene that is gone")?
@@ -68,16 +67,17 @@ impl Command for Duplicate {
             .filter(|wire| !added.contains_key(&wire.from.node))
             .filter_map(|wire| {
                 let node = *added.get(&wire.to.node)?;
-                Some(Wire {
-                    from: wire.from,
-                    to: InPin { node, ..wire.to },
+                Some(Edit::AddWire {
+                    wire: Wire {
+                        from: wire.from,
+                        to: InPin { node, ..wire.to },
+                    },
+                    conversion: ctx.document.wire_conversion(wire.to).copied(),
                 })
             })
             .collect();
-        for wire in incoming {
-            for edit in connect_edits(ctx.document, wire) {
-                ctx.apply(edit)?;
-            }
+        for edit in incoming {
+            ctx.apply(edit)?;
         }
         ctx.node_graph
             .set_selection(Selection::of_nodes(added.into_values()));

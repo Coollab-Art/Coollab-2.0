@@ -15,6 +15,7 @@ use egui_noodle::{InputId, Wire};
 use persistence::Migration;
 use scene_format::EntryMetadata;
 use serde::{Deserialize, Serialize};
+use slots::Conversion;
 use slots::prelude::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -42,13 +43,21 @@ pub struct SceneFile {
 pub struct PortableNodes {
     pub nodes: Vec<PortableNode>,
     /// Between the UiNodes only.
-    pub wires: Vec<Wire<NodeId>>,
+    pub wires: Vec<PortableWire>,
     /// The ones the UiNodes run, by the ids they name them by.
     pub scenes: BTreeMap<SceneId, PortableScene>,
     /// The authored tables they run, by the ids they name them by.
     pub tables: BTreeMap<SceneId, PortableTable>,
     /// The files those scenes use.
     pub assets: BTreeMap<AssetId, PortableAsset>,
+}
+
+/// A wire between the UiNodes, with the conversion chosen on it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortableWire {
+    pub wire: Wire<NodeId>,
+    pub conversion: Option<Conversion>,
 }
 
 /// An authored table as it travels, its cells with it.
@@ -136,6 +145,10 @@ impl PortableNodes {
             .filter_map(|scene| document.scene(scene)?.graph_source())
             .flat_map(|scene| scene.stored_wires.iter().copied())
             .filter(|wire| nodes.contains(&wire.from.node) && nodes.contains(&wire.to.node))
+            .map(|wire| PortableWire {
+                wire,
+                conversion: document.wire_conversion(wire.to).copied(),
+            })
             .collect();
         // TODO(Editor) an authored scene a UiNode places travels with nothing of
         // it: pasted into another project, the UiNode places a scene that

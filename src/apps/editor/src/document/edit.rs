@@ -160,10 +160,12 @@ pub enum Edit {
     /// With every wire touching it, those the graph hides included - into an
     /// input the UiNode lost.
     RemoveNode(NodeId),
-    /// The wire's input must be free. Stores what connecting it stores
-    /// (`Document::conversion_on_plugging`): a percentage read as a number remapped onto the
-    /// range the input shows now. Every edit adding a wire does, so none forgets to.
-    AddWire(Wire<NodeId>),
+    /// The wire's input must be free. `conversion` is stored on it: the one of the wire it copies,
+    /// or for a new one what connecting it stores (`Document::conversion_on_plugging`).
+    AddWire {
+        wire: Wire<NodeId>,
+        conversion: Option<Conversion>,
+    },
     RemoveWire(Wire<NodeId>),
     /// The wire into `wire.to`, which must hold one, comes from `wire.from`
     /// from now on: changed in place, its conversion kept, so a peer's
@@ -458,7 +460,7 @@ impl Edit {
                 }
                 store::remove_node(loro, scene, id)?;
             }
-            Edit::AddWire(wire) => {
+            Edit::AddWire { wire, conversion } => {
                 let scene = scene_of(wire.to.node, "wiring to")?;
                 if scene_of(wire.from.node, "wiring from")? != scene {
                     return Err(internal_error!(
@@ -474,10 +476,9 @@ impl Edit {
                         wire.to.node
                     ));
                 }
-                let copied = document.conversion_on_plugging(wire);
                 store::add_wire(loro, scene, wire)?;
-                if let Some(copied) = copied {
-                    store::set_wire_conversion(loro, scene, wire.to, Some(&copied))?;
+                if let Some(conversion) = conversion {
+                    store::set_wire_conversion(loro, scene, wire.to, Some(&conversion))?;
                 }
             }
             Edit::RemoveWire(wire) => {
@@ -577,7 +578,7 @@ mod tests {
     use crate::command::History;
     use crate::document::new_scene_id;
     use crate::document::test_support::*;
-    use crate::document::{AssetFile, NodeIdMinter, input_id, own_value_input};
+    use crate::document::{AssetFile, NodeIdMinter, input_id};
     use slots::prelude::NumberValue;
     use slots::{SlotId, SlotPath};
     use std::collections::{BTreeMap, BTreeSet};
@@ -621,7 +622,10 @@ mod tests {
                 kind: scene_kind(&mut document, "generator.fs"),
                 pos: Pos2::new(50.0, 60.0),
             },
-            Edit::AddWire(wire(a, b, "input_image")),
+            Edit::AddWire {
+                wire: wire(a, b, "input_image"),
+                conversion: None,
+            },
             Edit::MoveNode {
                 id: a,
                 to: Pos2::new(1.0, 2.0),
@@ -719,7 +723,11 @@ mod tests {
         let c = place(&mut document, &mut minter, "post.fs");
         add_wire(&mut document, wire(a, c, "input_image"));
 
-        let occupied = Edit::AddWire(wire(b, c, "input_image")).apply(&mut document);
+        let occupied = Edit::AddWire {
+            wire: wire(b, c, "input_image"),
+            conversion: None,
+        }
+        .apply(&mut document);
         assert_eq!(occupied.unwrap_err().kind(), utils::ErrorKind::Internal);
         assert_eq!(document.graph().wires().len(), 1, "nothing was fixed up");
 
@@ -741,7 +749,11 @@ mod tests {
         }
         .apply(&mut document)
         .unwrap();
-        let across = Edit::AddWire(wire(a, d, "input_image")).apply(&mut document);
+        let across = Edit::AddWire {
+            wire: wire(a, d, "input_image"),
+            conversion: None,
+        }
+        .apply(&mut document);
         assert_eq!(across.unwrap_err().kind(), utils::ErrorKind::Internal);
 
         let missing = Edit::MoveNode {
@@ -1153,47 +1165,18 @@ mod tests {
         assert_ne!(key(&document), before);
     }
 
-    /// The value set on a new Value UiNode of the intrinsic entry `entry` - by a peer, by hand -
-    /// as it is read, and whether it was outside its pin's domain.
-    fn read_value_set_on(entry: &str, value: Value) -> (Value, bool) {
-        let mut minter = NodeIdMinter::new().unwrap();
-        let mut document = Document::new();
-        let id = minter.mint();
-        let kind = (coollab_formats::intrinsic_ui_node_entries().iter())
-            .find(|intrinsic| intrinsic.id == entry)
-            .unwrap()
-            .kind
-            .clone();
-        Edit::AddNode {
-            id,
-            scene: scene(&mut document),
-            kind,
-            pos: Pos2::ZERO,
-        }
-        .apply(&mut document)
-        .unwrap();
-        Edit::SetPinValue {
-            id,
-            input: own_value_input(),
-            value: Some(value),
-        }
-        .apply(&mut document)
-        .unwrap();
-        let (read, outside) = document.node(id).unwrap().payload.own_value().unwrap();
-        (read.into_owned(), outside.is_some())
-    }
-
-    /// A value outside its pin's domain - set by a peer, by hand, or before a scene update
-    /// narrowed the domain - is read brought into it, and says so: the Rings' count is never
-    /// negative.
-    #[test]
-    fn a_value_set_outside_its_pin_s_domain_is_read_inside_it_with_a_warning() {
-        use slots::prelude::IntegerValue;
+    /// The value set on the input `slot` of a new UiNode of the kind `kind` gives - by a peer, by
+    /// hand - as it is read, and whether it was outside the input's domain.
+    fn read_value_set_on(
+        kind: impl FnOnce(&mut Document) -> UiNodeKind,
+        slot: &str,
+        value: Value,
+    ) -> (Value, bool) {
         let mut minter = NodeIdMinter::new().unwrap();
         let mut document = Document::new();
         let id = minter.mint();
         let scene = scene(&mut document);
-        let kind = scene_kind(&mut document, "Bricks/Rings.clbbrick");
+        let kind = kind(&mut document);
         Edit::AddNode {
             id,
             scene,
@@ -1204,17 +1187,32 @@ mod tests {
         .unwrap();
         Edit::SetPinValue {
             id,
-            input: input_id("count"),
-            value: Some(Value::Integer(IntegerValue(-2))),
+            input: input_id(slot),
+            value: Some(value),
         }
         .apply(&mut document)
         .unwrap();
-        let count = SlotPath::of_slot(SlotId::new("count").unwrap());
+        let slot = SlotPath::of_slot(SlotId::new(slot).unwrap());
         let (read, outside) = (document.node(id).unwrap().payload)
-            .unwired_value(&count)
+            .unwired_value(&slot)
             .unwrap();
-        assert_eq!(*read, Value::Integer(IntegerValue(0)));
-        assert!(outside.is_some());
+        (read.into_owned(), outside.is_some())
+    }
+
+    /// A value outside its pin's domain - set by a peer, by hand, or before a scene update
+    /// narrowed the domain - is read brought into it, and says so: the Rings' count is never
+    /// negative.
+    #[test]
+    fn a_value_set_outside_its_pin_s_domain_is_read_inside_it_with_a_warning() {
+        use slots::prelude::IntegerValue;
+        assert_eq!(
+            read_value_set_on(
+                |document| scene_kind(document, "Bricks/Rings.clbbrick"),
+                "count",
+                Value::Integer(IntegerValue(-2))
+            ),
+            (Value::Integer(IntegerValue(0)), true)
+        );
     }
 
     /// A percentage of a range set past its range is read as it is, with no warning: 3 is 300% of
@@ -1222,8 +1220,19 @@ mod tests {
     #[test]
     fn a_percentage_set_past_its_range_is_read_as_it_is() {
         use slots::prelude::PercentageValue;
+        let percentage = |_: &mut Document| {
+            (coollab_formats::intrinsic_ui_node_entries().iter())
+                .find(|intrinsic| intrinsic.id == "value.percentage")
+                .unwrap()
+                .kind
+                .clone()
+        };
         assert_eq!(
-            read_value_set_on("value.percentage", Value::Percentage(PercentageValue(3.0))),
+            read_value_set_on(
+                percentage,
+                coollab_formats::VALUE_INPUT,
+                Value::Percentage(PercentageValue(3.0))
+            ),
             (Value::Percentage(PercentageValue(3.0)), false)
         );
     }

@@ -569,5 +569,10 @@ pub fn wire(from: NodeId, to: NodeId, input_name: &str) -> Wire<NodeId> {
 }
 
 pub fn add_wire(document: &mut Document, wire: Wire<NodeId>) {
-    Edit::AddWire(wire).apply(document).unwrap();
+    Edit::AddWire {
+        wire,
+        conversion: None,
+    }
+    .apply(document)
+    .unwrap();
 }

@@ -539,16 +539,19 @@ fn main(p: vec2f) -> f32 {{
 
         let ring = copy(&mut document, &library, "Bricks/Ring.clbbrick");
         let wired = place(&mut document, &mut minter, ring);
-        Edit::AddWire(Wire {
-            from: OutPin {
-                node: wired,
-                output: output_id("main"),
+        Edit::AddWire {
+            wire: Wire {
+                from: OutPin {
+                    node: wired,
+                    output: output_id("main"),
+                },
+                to: InPin {
+                    node,
+                    input: input_id("shape"),
+                },
             },
-            to: InPin {
-                node,
-                input: input_id("shape"),
-            },
-        })
+            conversion: None,
+        }
         .apply(&mut document)
         .unwrap();
         assert_eq!(document.entries_used_by(node), BTreeSet::from([outline]));

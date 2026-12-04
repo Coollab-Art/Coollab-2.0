@@ -1,15 +1,17 @@
 //! Copy, cut, paste and duplicate: the UiNodes land under new ids with the
 //! wires between them, here or in another project, in one undo step.
 
-use super::{connect, nodes, place, reload_entries, selection, undo, wires};
+use super::{add_intrinsic, connect, nodes, place, reload_entries, selection, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::{graph, project};
-use crate::document::NodeId;
+use crate::document::{NodeId, input_id, output_id};
 use crate::document::test_support::{DISK_BRICK, brick_entry, entry_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
+use coollab_formats::GRAPH_UI_NODE_PIN;
 use egui::Pos2;
-use egui_noodle::Wire;
+use egui_noodle::{InPin, OutPin, Wire};
+use slots::{Conversion, Fit, Rounding, WireReading};
 use std::collections::BTreeSet;
 
 fn text_of(editor: &mut TestEditor, nodes: &[NodeId]) -> String {
@@ -274,4 +276,62 @@ fn an_image_pasted_into_another_project_brings_its_file() {
         super::library_copies::render(&mut editor, pasted)[(2, 2)],
         image::Rgba([255, 0, 0, 255])
     );
+}
+
+/// A conversion chosen on a wire travels with it: onto the wire pasted between the UiNodes, and
+/// onto the one feeding a duplicate from outside.
+#[test]
+fn a_wire_s_conversion_is_pasted_and_duplicated_with_it() {
+    let mut editor = TestEditor::new();
+    let scene = editor.shown_scene();
+    let number = add_intrinsic(&mut editor, scene, "value.number", Pos2::ZERO);
+    let rings = place(&mut editor, "Bricks/Rings.clbbrick", Pos2::new(300.0, 0.0));
+    let into_count = |node| InPin {
+        node,
+        input: input_id("count"),
+    };
+    let wire = Wire {
+        from: OutPin {
+            node: number,
+            output: output_id(GRAPH_UI_NODE_PIN),
+        },
+        to: into_count(rings),
+    };
+    editor
+        .run_command(graph::Connect {
+            from: wire.from,
+            to: wire.to,
+            quick_fix: None,
+        })
+        .unwrap();
+    let floor = Conversion {
+        wire_reading: Some(WireReading::NumberToInteger(Rounding::Floor)),
+        fit: Some(Fit::Clamp),
+        ..Conversion::default()
+    };
+    editor
+        .run_command(graph::SetWireConversion {
+            wire: Some(wire),
+            conversion: floor,
+        })
+        .unwrap();
+    let conversion_into_a_copy = |editor: &TestEditor, before: &BTreeSet<NodeId>| {
+        let copy = (wires(editor).into_iter())
+            .find(|wire| !before.contains(&wire.to.node))
+            .unwrap();
+        editor.document().wire_conversion(copy.to).copied()
+    };
+
+    let text = text_of(&mut editor, &[number, rings]);
+    let before = nodes(&editor);
+    paste(&mut editor, &text, Pos2::new(0.0, 500.0));
+    assert_eq!(conversion_into_a_copy(&editor, &before), Some(floor));
+
+    let before = nodes(&editor);
+    editor
+        .run_command(graph::Duplicate {
+            nodes: Some([rings].into()),
+        })
+        .unwrap();
+    assert_eq!(conversion_into_a_copy(&editor, &before), Some(floor));
 }

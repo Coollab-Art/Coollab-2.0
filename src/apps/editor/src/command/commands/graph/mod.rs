@@ -80,29 +80,29 @@ pub(in crate::command) fn require_place_at(
     }
 }
 
-/// The edits that put `wire` in place. Every input holds one wire, so an
-/// input already wired is rewired in place - that is the command's job, not
-/// the graph's (`egui-noodle` allows several) nor `AddWire`'s (which
-/// refuses) - and the conversion chosen for its old source goes, for what connecting the new one
-/// stores (`Document::conversion_on_plugging`). Empty when the wire is already there.
+/// The edits that put `wire` in place, storing on it what connecting it stores
+/// (`Document::conversion_on_plugging`). Every input holds one wire, so an input already wired is
+/// rewired in place - that is the command's job, not the graph's (`egui-noodle` allows several)
+/// nor `AddWire`'s (which refuses) - and the conversion chosen for its old source goes. Empty
+/// when the wire is already there.
 fn connect_edits(document: &Document, wire: Wire<NodeId>) -> Vec<Edit> {
-    let Some(graph) = document.graph_of(wire.to.node) else {
-        // `AddWire` reports the missing UiNode.
-        return vec![Edit::AddWire(wire)];
-    };
-    if graph.wires().contains(&wire) {
+    if document
+        .graph_of(wire.to.node)
+        .is_some_and(|graph| graph.wires().contains(&wire))
+    {
         return Vec::new();
     }
-    // A wire the graph hides counts too: the document holds it.
+    let conversion = document.conversion_on_plugging(wire);
+    // A wire the graph hides counts too: the document holds it. A missing UiNode is reported by
+    // `AddWire`.
     if !document.holds_wire_into(wire.to) {
-        return vec![Edit::AddWire(wire)];
+        return vec![Edit::AddWire { wire, conversion }];
     }
     let mut edits = vec![Edit::Rewire(wire)];
-    let copied = document.conversion_on_plugging(wire);
-    if document.wire_conversion(wire.to) != copied.as_ref() {
+    if document.wire_conversion(wire.to) != conversion.as_ref() {
         edits.push(Edit::SetWireConversion {
             to: wire.to,
-            conversion: copied,
+            conversion,
         });
     }
     edits
@@ -174,7 +174,10 @@ fn delete_edits(
                     .verify_plugs_or_unknown()
                     .is_ok()
             })
-            .map(|bridge| Edit::AddWire(*bridge)),
+            .map(|bridge| Edit::AddWire {
+                wire: *bridge,
+                conversion: document.conversion_on_plugging(*bridge),
+            }),
     );
     edits
 }
