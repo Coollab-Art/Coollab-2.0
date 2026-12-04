@@ -281,7 +281,12 @@ fn apply_json_to_value(
         // A quaternion, normalized as it is read.
         Value::Rotation3D(rotation) => {
             let mut components = rotation.components();
-            read_components(&mut components, json_value, type_name, serde_json::Value::as_f64)?;
+            read_components(
+                &mut components,
+                json_value,
+                type_name,
+                serde_json::Value::as_f64,
+            )?;
             *rotation = Rotation3DValue::try_from(components)?;
         }
         Value::Enum(value) => {

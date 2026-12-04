@@ -18,9 +18,9 @@ use super::roles::{AtBirth, column_playing, role_at_birth};
 use super::shape::{is_shape_member, shape_member, shape_member_contract};
 use super::system_plan::{SourcesTested, copied_columns_of, filter_reads};
 use super::{
-    AttributeKey, Composition, Conflict, Derived, Dimension, Mode, ParticleFilter,
-    ParticleRule, ParticleSystemPlan, PerGrid, Population, RuleInstance, SpawnSource, Storage,
-    SystemSource, TableSpawner, Writer, find_conflicts, plan_particle_system,
+    AttributeKey, Composition, Conflict, Derived, Dimension, Mode, ParticleFilter, ParticleRule,
+    ParticleSystemPlan, PerGrid, Population, RuleInstance, SpawnSource, Storage, SystemSource,
+    TableSpawner, Writer, find_conflicts, plan_particle_system,
 };
 use super::{ParticleShape, RuleInputKind};
 use crate::Callee;

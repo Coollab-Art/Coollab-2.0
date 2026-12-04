@@ -494,7 +494,11 @@ fn compose_kernel(
         {
             conditions.insert(
                 rule.id.clone(),
-                composer.add_part(&condition, &[], &CodeEnvironment::of_dimension(source.dimension))?,
+                composer.add_part(
+                    &condition,
+                    &[],
+                    &CodeEnvironment::of_dimension(source.dimension),
+                )?,
             );
         }
     }
@@ -1565,7 +1569,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     fn call(&self, id: &UiNodePath, kind: SimulationRole, body: &mut String) -> Result<Called> {
         let rule = self.rule(id)?;
         let (index, part) = self.part(id)?;
-        let stage = rule.reflected.stage(kind)
+        let stage = rule
+            .reflected
+            .stage(kind)
             .with_internal_context(|| format!("{id} has no stage {}", kind))?;
         let function = &stage.function_name;
         let (rng, seed) = self.random_state(id, stage, *index);

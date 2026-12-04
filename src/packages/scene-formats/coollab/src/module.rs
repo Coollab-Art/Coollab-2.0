@@ -65,7 +65,8 @@ impl FileFormat for ModuleText {
             .with_context(|| format!("could not read '{}'", path.display()))?;
         Ok(Self {
             text: Arc::from(without_bom(&text)),
-            dimension: (path.file_stem().and_then(|stem| stem.to_str())).and_then(written_for_dimension),
+            dimension: (path.file_stem().and_then(|stem| stem.to_str()))
+                .and_then(written_for_dimension),
         })
     }
 

@@ -134,9 +134,9 @@ impl Interface {
                 None => wired_dimension = Some((dimension, &contract.id)),
             }
         }
-        Ok(Some(wired_dimension.map_or_else(Dimension::default, |(dimension, _)| {
-            dimension
-        })))
+        Ok(Some(
+            wired_dimension.map_or_else(Dimension::default, |(dimension, _)| dimension),
+        ))
     }
 
     /// Binds each generic input to the type `wired` gives for it, what is
@@ -234,11 +234,11 @@ impl InputSlotContract {
     /// otherwise.
     pub fn held_value_type(&self) -> SlotType {
         match &self.content {
-            InputContent::FollowsDimension(_) | InputContent::Leaf(_) => {
-                (self.held_leaf()).map_or_else(|| self.slot_type(), |leaf| {
-                    SlotType::Leaf(leaf.slot_type.clone())
-                })
-            }
+            InputContent::FollowsDimension(_) | InputContent::Leaf(_) => (self.held_leaf())
+                .map_or_else(
+                    || self.slot_type(),
+                    |leaf| SlotType::Leaf(leaf.slot_type.clone()),
+                ),
             InputContent::Bundle(_) => self.slot_type(),
         }
     }

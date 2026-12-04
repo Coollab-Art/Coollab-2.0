@@ -7,10 +7,10 @@ use crate::command::commands::graph::{
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
-use crate::errors::show_error_body;
 use crate::document::{
     Document, EntryInProject, NodeId, Origin, SceneId, UiNode, UiNodeKind, input_id,
 };
+use crate::errors::show_error_body;
 use crate::node_graph::node_toggles;
 use crate::widgets::{self, Enabled};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;

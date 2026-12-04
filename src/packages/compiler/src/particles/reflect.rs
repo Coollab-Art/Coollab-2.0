@@ -15,7 +15,9 @@ use super::{
     attribute_wgsl_type, force_encoding, highest_min_rate, role_code_encoding,
 };
 use crate::shader_interface::shader_layout_of;
-use crate::wgsl_composer::{CodeEnvironment, PartNames, SharedModuleResolver, WgslComposer, line_of};
+use crate::wgsl_composer::{
+    CodeEnvironment, PartNames, SharedModuleResolver, WgslComposer, line_of,
+};
 use naga::common::wgsl::TypeContext;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::{
@@ -334,7 +336,8 @@ impl ParticleRule {
         let min_rate = highest_min_rate(
             (source.outputs.iter()).filter_map(|output| output.options.min_rate()),
         );
-        let reflected = PerDimension::from_fn(|dimension| reflect(&source, dimension).map(Arc::new));
+        let reflected =
+            PerDimension::from_fn(|dimension| reflect(&source, dimension).map(Arc::new));
         if let (Err(error), Err(_)) = (&reflected.two, &reflected.three) {
             return Err(error.clone());
         }

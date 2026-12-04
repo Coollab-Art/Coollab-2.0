@@ -9,7 +9,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, ParticleShape, ParticleSources, ParticleRule,
+    ParticleRule, ParticleRuleInstance, ParticleShape, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -95,7 +95,10 @@ fn ui_node_path(counter: u64) -> UiNodePath {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: ui_node_path(counter),
-        rule: Arc::new(ParticleRule::new(read_rule_source(text, &shipped_modules())?)?),
+        rule: Arc::new(ParticleRule::new(read_rule_source(
+            text,
+            &shipped_modules(),
+        )?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

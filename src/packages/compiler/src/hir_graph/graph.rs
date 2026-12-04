@@ -557,10 +557,16 @@ mod tests {
         use crate::ir::{HirValueFunction, ValueFunctionType};
         use slots::{AlphaEncoding, Encoding, FloatWidth, Form};
         let function = |wgsl: &str, encoding| {
-            HirValueFunction::new(wgsl, "main", ValueFunctionType {
-                encoding,
-                form: Form::IMAGE,
-            }, vec![], CodeEnvironment::new(SharedModuleResolver::none(), None))
+            HirValueFunction::new(
+                wgsl,
+                "main",
+                ValueFunctionType {
+                    encoding,
+                    form: Form::IMAGE,
+                },
+                vec![],
+                CodeEnvironment::new(SharedModuleResolver::none(), None),
+            )
             .unwrap()
         };
         let mut graph = HirGraph::new();

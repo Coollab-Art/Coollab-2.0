@@ -10,7 +10,7 @@ use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, ParticleRule,
+    Dimension, HirParticleSystem, MinRateFrom, ParticleRule, ParticleRuleInstance, ParticleSources,
 };
 use coollab_formats::read_rule_source;
 use coollab_formats::shipped_modules;
@@ -113,7 +113,10 @@ pub(super) fn stopping_spray(
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        rule: Arc::new(ParticleRule::new(read_rule_source(text, &shipped_modules())?)?),
+        rule: Arc::new(ParticleRule::new(read_rule_source(
+            text,
+            &shipped_modules(),
+        )?)?),
         undriven: HashSet::new(),
         filter: Default::default(),
     })

@@ -141,11 +141,7 @@ impl LibraryEntry {
         let rule = rule.map(Arc::new);
         let declared = parsed.declaration().map_err(invalid)?;
         let id = Self::derive_id(location, declared.id.as_ref()).map_err(invalid)?;
-        let spots = entry_spots(
-            rule.as_deref(),
-            &interface,
-            &declared.metadata,
-        );
+        let spots = entry_spots(rule.as_deref(), &interface, &declared.metadata);
         let source_hash = source.version_hash();
         let entry = Self {
             id,
@@ -281,11 +277,7 @@ impl LibraryEntry {
     pub(crate) fn set_sidecar(&mut self, sidecar: Option<EntryDeclaration>) -> Result<()> {
         let declaration = self.declared.merged_with(sidecar.as_ref());
         self.id = Self::derive_id(&self.location, declaration.id.as_ref())?;
-        self.spots = entry_spots(
-            self.rule.as_deref(),
-            &self.interface,
-            &declaration.metadata,
-        );
+        self.spots = entry_spots(self.rule.as_deref(), &self.interface, &declaration.metadata);
         self.declaration = declaration;
         self.sidecar = sidecar;
         Ok(())

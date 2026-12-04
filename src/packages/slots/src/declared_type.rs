@@ -151,8 +151,9 @@ impl DeclaredType {
             DeclaredValueType::Family(_) => false,
         };
         let named = self.named_value_types();
-        if let Some(DeclaredValueType::Exact(exact)) =
-            named.iter().find(|declared| names_an_exact_family_member(declared))
+        if let Some(DeclaredValueType::Exact(exact)) = named
+            .iter()
+            .find(|declared| names_an_exact_family_member(declared))
         {
             return Err(user_error!(
                 "it names a ValueType without its dimension beside a {}",

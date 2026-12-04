@@ -48,7 +48,13 @@ fn function_of_roles(
             (SlotId::new(*id).unwrap(), reads.clone(), kind)
         })
         .collect();
-    HirValueFunction::new(wgsl, "main", computes, inputs, CodeEnvironment::new(SharedModuleResolver::none(), None))
+    HirValueFunction::new(
+        wgsl,
+        "main",
+        computes,
+        inputs,
+        CodeEnvironment::new(SharedModuleResolver::none(), None),
+    )
     .unwrap()
 }
 

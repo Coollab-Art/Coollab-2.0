@@ -8,8 +8,8 @@
 //! `315-Lifting and the Domain Rule.md`.
 
 use crate::{
-    Carrier, Dimension, Form, InputSlot, InputSlotContract, Interface, LeafType, Parameter, Parameters, Plug,
-    PlugEnd, PlugTo, Refusal, Role, Side, SlotId, SlotType, plug,
+    Carrier, Dimension, Form, InputSlot, InputSlotContract, Interface, LeafType, Parameter,
+    Parameters, Plug, PlugEnd, PlugTo, Refusal, Role, Side, SlotId, SlotType, plug,
 };
 use utils::{Result, user_error};
 

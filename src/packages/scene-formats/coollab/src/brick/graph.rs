@@ -1,11 +1,11 @@
 use super::declaration::{DeclaredOutput, DeclaredOutputKind, DeclaredRuleOutput};
 use super::{Brick, BrickOutput, ParsedBrick};
 use crate::default_function::{role_default_function, type_default_function};
-use compiler::{CodeEnvironment, SharedModuleResolver};
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, ValueFunctionType};
 use compiler::particles::{Dimension, RuleOutput};
 use compiler::pin::{InputPin, InputPinGroup};
+use compiler::{CodeEnvironment, SharedModuleResolver};
 use scene_format::InlinedOutput;
 use slots::{
     BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
@@ -186,7 +186,13 @@ fn output_function(
     let computed_type = (declared.computed_type(dimension))
         .with_context(|| format!("in the output `{}`", declared.id))
         .context("in the json5 block")?;
-    HirValueFunction::new(parsed.wgsl.clone(), declared.id.as_str(), computed_type, reads.to_vec(), CodeEnvironment::new(modules.clone(), Some(dimension)))
+    HirValueFunction::new(
+        parsed.wgsl.clone(),
+        declared.id.as_str(),
+        computed_type,
+        reads.to_vec(),
+        CodeEnvironment::new(modules.clone(), Some(dimension)),
+    )
     .context("in the wgsl block")
 }
 

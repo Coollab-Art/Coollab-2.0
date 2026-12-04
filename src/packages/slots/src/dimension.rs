@@ -4,7 +4,8 @@ use crate::prelude::{
 };
 use crate::{
     AngleUnit, CoordinateSpace, DirectionStorage, ElementRole, Encoding, FloatWidth, Form,
-    LeafType, LengthUnit, Parameter, Parameters, SimulationValue, SlotType, ValueRole, ValueType, names_of,
+    LeafType, LengthUnit, Parameter, Parameters, SimulationValue, SlotType, ValueRole, ValueType,
+    names_of,
 };
 use glam::{DQuat, DVec2, DVec3};
 use serde::de::IntoDeserializer;
@@ -158,9 +159,7 @@ impl ValueTypeFamily {
             ValueTypeFamily::Direction => (ValueType::Direction2D, ValueType::Direction3D),
             ValueTypeFamily::Vector => (ValueType::Vector2, ValueType::Vector3),
             ValueTypeFamily::Position => (ValueType::Position2D, ValueType::Position3D),
-            ValueTypeFamily::Displacement => {
-                (ValueType::Displacement2D, ValueType::Displacement3D)
-            }
+            ValueTypeFamily::Displacement => (ValueType::Displacement2D, ValueType::Displacement3D),
             ValueTypeFamily::Rotation => (ValueType::Rotation2D, ValueType::Rotation3D),
         };
         match dimension {
@@ -357,7 +356,9 @@ impl Value {
                 let quaternion = rotation.quaternion();
                 let swing =
                     quaternion * DQuat::from_rotation_z(twist_about_z(quaternion)).inverse();
-                Value::Rotation3D(Rotation3DValue::new(swing * DQuat::from_rotation_z(*angle))?)
+                Value::Rotation3D(Rotation3DValue::new(
+                    swing * DQuat::from_rotation_z(*angle),
+                )?)
             }
             (held, edited) => {
                 return Err(internal_error!(

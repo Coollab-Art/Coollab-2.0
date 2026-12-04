@@ -10,8 +10,7 @@ use super::ParticleShape;
 use super::is_filtered;
 use super::{
     CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, ParticleRule,
-    ReflectedRule,
-    SimulationRole, SizePart, Stage, StageMember, role_encoding,
+    ReflectedRule, SimulationRole, SizePart, Stage, StageMember, role_encoding,
 };
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::UiNodePath;
@@ -746,7 +745,8 @@ fn attributes(
     let mut read_from_neighbors: PerGrid<HashSet<AttributeKey>> = PerGrid::default();
     for rule in &source.rules {
         for stage in &rule.reflected.stages {
-            if let (SimulationRole::Interact, Some(neighbors)) = (stage.kind, &rule.reflected.neighbors)
+            if let (SimulationRole::Interact, Some(neighbors)) =
+                (stage.kind, &rule.reflected.neighbors)
             {
                 let grid =
                     read_from_neighbors.get_mut(GridKind::of_sum_taker(neighbors.sum_taker)?);
@@ -1079,7 +1079,9 @@ pub(super) fn stage_written_members(
     rule: &RuleInstance,
     kind: SimulationRole,
 ) -> Vec<(AttributeKey, StageMember)> {
-    let Some(output) = rule.reflected.stage(kind)
+    let Some(output) = rule
+        .reflected
+        .stage(kind)
         .and_then(|stage| stage.output.as_ref())
     else {
         return Vec::new();

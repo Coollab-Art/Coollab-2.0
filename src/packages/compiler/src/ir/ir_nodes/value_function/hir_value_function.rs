@@ -6,8 +6,8 @@ use crate::wgsl_composer::{
     CodeEnvironment, FunctionSignature, PartFunction, PartNames, SignatureArgument, WgslComposer,
 };
 use slots::{
-    Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter,
-    Parameters, SlotId, ValueType, application_of_types, placed_output,
+    Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter, Parameters, SlotId,
+    ValueType, application_of_types, placed_output,
 };
 use std::sync::Arc;
 use utils::{
@@ -304,7 +304,8 @@ impl HirValueFunction {
             .map(|(id, reads)| {
                 let zero = format!("{}()", wgsl_type_of(&reads.encoding)?);
                 let stub = reads.wgsl_function_returning("stub", &zero)?;
-                let stub = composer.add_part(&stub, &[], &CodeEnvironment::none())?
+                let stub = composer
+                    .add_part(&stub, &[], &CodeEnvironment::none())?
                     .function("stub")?;
                 Ok((id, stub))
             })

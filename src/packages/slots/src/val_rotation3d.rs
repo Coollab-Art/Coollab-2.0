@@ -17,9 +17,8 @@ impl Rotation3DValue {
         let length = quaternion.length();
         if !length.is_finite() || length == 0.0 {
             return Err(
-                user_error!("the rotation {quaternion} is no quaternion of a direction").fix(
-                    "write a unit quaternion `[x, y, z, w]`: `[0, 0, 0, 1]` for no rotation",
-                ),
+                user_error!("the rotation {quaternion} is no quaternion of a direction")
+                    .fix("write a unit quaternion `[x, y, z, w]`: `[0, 0, 0, 1]` for no rotation"),
             );
         }
         Ok(Self(glam::DVec4::from(quaternion / length)))

@@ -450,7 +450,11 @@ fn a_brick_following_the_dimension_composes_in_3d() {
         panic!("a ValueFunction");
     };
     assert_eq!(function.encoding.value_type(), ValueType::Position3D);
-    brick.outputs[0].functions.get(Dimension::Three).verify().unwrap();
+    brick.outputs[0]
+        .functions
+        .get(Dimension::Three)
+        .verify()
+        .unwrap();
 }
 
 #[test]
@@ -492,7 +496,10 @@ fn a_force_is_a_displacement_or_a_function_of_the_position() {
     let pull = computed(&brick, "pull");
     assert!(pull.form.is_function_of(ValueType::Position2D));
     assert_eq!(pull.encoding.value_type(), ValueType::Displacement2D);
-    let in_3d = brick.outputs[0].functions.get(Dimension::Three).declared_type();
+    let in_3d = brick.outputs[0]
+        .functions
+        .get(Dimension::Three)
+        .declared_type();
     assert!(in_3d.form.is_function_of(ValueType::Position3D));
     assert_eq!(in_3d.encoding.value_type(), ValueType::Displacement3D);
 }

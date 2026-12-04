@@ -262,7 +262,10 @@ fn rules_roles(system_nodes: &ParticleSystemUiNodes) -> Result<Vec<InheritedRole
         let (Some(instance), parts, index) = (member.rule(), member.parts, member.index) else {
             continue;
         };
-        let inputs = instance.rule.reflected_in(parts.settings.dimension)?.inputs();
+        let inputs = instance
+            .rule
+            .reflected_in(parts.settings.dimension)?
+            .inputs();
         let unwired_image = inputs.iter().any(|input| {
             input.contract.slot_type().is_image()
                 && !is_wired(parts.ui_graph, index, &input.contract.id)

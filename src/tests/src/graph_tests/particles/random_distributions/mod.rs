@@ -10,8 +10,8 @@ use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
-    ParticleSources, ParticleRule,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRule,
+    ParticleRuleInstance, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_rule_source;

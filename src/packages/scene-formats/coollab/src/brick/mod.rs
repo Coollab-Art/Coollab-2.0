@@ -230,9 +230,8 @@ impl ParsedBrick {
         let follows_dimension = (inputs.iter()).any(|input| input.contract.follows_dimension())
             || (self.outputs.iter()).any(|output| match output {
                 DeclaredOutputKind::Plain(output) => output.declared_type.follows_dimension(),
-                DeclaredOutputKind::PlayingRole(output) => {
-                    wired_as(output, false).is_some_and(|wired| wired.declared_type.follows_dimension())
-                }
+                DeclaredOutputKind::PlayingRole(output) => wired_as(output, false)
+                    .is_some_and(|wired| wired.declared_type.follows_dimension()),
             });
         let outputs = brick_outputs(
             self,

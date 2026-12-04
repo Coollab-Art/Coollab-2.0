@@ -268,11 +268,10 @@ pub fn dimension_generic_input_slots(declared: &[DeclaredInput]) -> Result<Vec<I
                 input.id
             ));
         };
-        slot.contract.content =
-            InputContent::FollowsDimension(Box::new(PerDimension {
-                two: (**two).clone(),
-                three: *three,
-            }));
+        slot.contract.content = InputContent::FollowsDimension(Box::new(PerDimension {
+            two: (**two).clone(),
+            three: *three,
+        }));
         slot.default = slot_in_three.default;
         slot.identity = slot_in_three.identity;
     }

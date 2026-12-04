@@ -149,9 +149,9 @@ mod tests {
     use compiler::ir::{HirConstantDyn, HirEmbeddedFile, HirParseCsv, UpdateRate};
     use compiler::particles::ParticleShape;
     use compiler::particles::{
-        AttributeKey, Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation,
-        ParticleRuleInstance, ParticleRule, ParticleSources, Population, RuleInputKind,
-        RuleInstance, SystemSource, plan_particle_system,
+        AttributeKey, Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRule,
+        ParticleRuleInstance, ParticleSources, Population, RuleInputKind, RuleInstance,
+        SystemSource, plan_particle_system,
     };
     use compiler::pin::IntoOutputPin;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};

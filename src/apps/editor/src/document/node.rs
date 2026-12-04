@@ -470,11 +470,13 @@ impl UiNode {
         let pin = self.scene_input(input_id(slot.slot.as_str()))?;
         let (held, misfit) = self.pin_value_or_default(pin)?;
         // Held in its 3D form by a pin following the dimension, read in its placement's.
-        let projected = (pin.contract.value_in_bound_dimension(&held, self.bound_types()))
-            .map(|value| match value {
-                Cow::Owned(projected) => Some(projected),
-                Cow::Borrowed(_) => None,
-            });
+        let projected = (pin
+            .contract
+            .value_in_bound_dimension(&held, self.bound_types()))
+        .map(|value| match value {
+            Cow::Owned(projected) => Some(projected),
+            Cow::Borrowed(_) => None,
+        });
         Some(match projected {
             Ok(Some(projected)) => (Cow::Owned(projected), misfit),
             Ok(None) => (held, misfit),
