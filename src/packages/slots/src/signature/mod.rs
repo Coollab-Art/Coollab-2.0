@@ -295,6 +295,11 @@ impl InputSlotContract {
         }
     }
 
+    /// What its values travel as; `None` for a Bundle.
+    pub fn carrier(&self) -> Option<Carrier> {
+        self.leaf().map(|leaf| leaf.carrier)
+    }
+
     /// `None` for a Bundle.
     pub fn leaf(&self) -> Option<&LeafInput> {
         match &self.content {
@@ -451,6 +456,11 @@ impl OutputSlotContract {
             role: Some(role),
             ..self
         }
+    }
+
+    /// What its values travel as; `None` for a Bundle, or what inputs received.
+    pub fn carrier(&self) -> Option<Carrier> {
+        self.leaf().map(|leaf| leaf.carrier)
     }
 
     /// `None` for a Bundle, or what inputs received.

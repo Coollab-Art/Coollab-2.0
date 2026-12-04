@@ -201,7 +201,7 @@ mod tests {
     use crate::test_utils::{compile_blocking, compile_root_blocking};
     use crate::wgsl_composer::SharedModuleResolver;
     use slots::prelude::NumberValue;
-    use slots::{AlphaEncoding, FloatWidth, Form, SlotId, ValueType};
+    use slots::{AlphaEncoding, FloatWidth, Form, InputKind, SlotId, ValueType};
 
     const COLOR: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
 
@@ -225,7 +225,11 @@ mod tests {
             "fn main(position: vec2f) -> f32 { return length(position) / radius(); }",
             "main",
             of_a_position(Encoding::Number(FloatWidth::F32)),
-            vec![(SlotId::new("radius").unwrap(), number())],
+            vec![(
+                SlotId::new("radius").unwrap(),
+                number(),
+                InputKind::Ordinary,
+            )],
             SharedModuleResolver::none(),
         )
         .unwrap()
@@ -235,6 +239,7 @@ mod tests {
         HirValueFunction::new("fn main(position: vec2f) -> vec4f { let t = clamp(gradient(position), 0.0, 1.0); return vec4f(t, 1.0 - t, 0.5, 1.0); }", "main", of_a_position(COLOR), vec![(
             SlotId::new("gradient").unwrap(),
             of_a_position(Encoding::Number(FloatWidth::F32)),
+            InputKind::Ordinary,
         )], SharedModuleResolver::none())
         .unwrap()
     }
@@ -333,7 +338,11 @@ mod tests {
                 "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
                 "main",
                 of_a_position(COLOR),
-                vec![(SlotId::new("color").unwrap(), of_a_position(COLOR))],
+                vec![(
+                    SlotId::new("color").unwrap(),
+                    of_a_position(COLOR),
+                    InputKind::Ordinary,
+                )],
                 SharedModuleResolver::none(),
             )
             .unwrap();
@@ -371,7 +380,11 @@ mod tests {
                 "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
                 "main",
                 of_a_position(COLOR),
-                vec![(SlotId::new("color").unwrap(), of_a_position(COLOR))],
+                vec![(
+                    SlotId::new("color").unwrap(),
+                    of_a_position(COLOR),
+                    InputKind::Ordinary,
+                )],
                 SharedModuleResolver::none(),
             )
             .unwrap();

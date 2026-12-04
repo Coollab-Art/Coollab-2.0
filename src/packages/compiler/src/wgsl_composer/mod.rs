@@ -42,8 +42,6 @@ pub struct WgslComposer {
     /// bindings is added once.
     added: HashMap<(String, Vec<(String, Item)>), PartNames>,
     modules: Modules,
-    /// The argument names of each copied function, as its part wrote them (copying renames them).
-    argument_names: HashMap<Handle<Function>, Vec<String>>,
 }
 
 impl WgslComposer {
@@ -69,7 +67,6 @@ impl WgslComposer {
             part_count: 0,
             added: HashMap::new(),
             modules: Modules::default(),
-            argument_names: HashMap::new(),
         })
     }
 
@@ -137,16 +134,7 @@ impl WgslComposer {
         let prefix = format!("p{}_", self.part_count);
         self.part_count += 1;
         let items = copy_items(&part, &mut self.composed, &bound, &prefix)?;
-        for (_, function) in part.functions.iter() {
-            let copied = (function.name.as_ref()).and_then(|name| items.get(name));
-            if let Some(Item::Function(copied)) = copied {
-                let names = (function.arguments.iter())
-                    .map(|argument| argument.name.clone().unwrap_or_default())
-                    .collect();
-                self.argument_names.insert(*copied, names);
-            }
-        }
-        let names = PartNames { items };
+        let names = PartNames { items, prefix };
         let holds_state = (names.items.values()).any(|item| matches!(item, Item::Global(_)));
         if !holds_state {
             self.added.insert(key, names.clone());
@@ -154,12 +142,13 @@ impl WgslComposer {
         Ok(names)
     }
 
-    /// The names and WGSL types of `function`'s arguments and the WGSL type of its result, as a
-    /// part would write them, and the 1-based line it is declared on in its part's WGSL,
-    /// `part_wgsl`, when known. An internal error where the names its part wrote were not kept.
+    /// The names and WGSL types of `function`'s arguments and the WGSL type of its result, as
+    /// `part`, the part declaring it, wrote them, and the 1-based line it is declared on in its
+    /// WGSL, `part_wgsl`, when known. An internal error on an argument its copy did not name.
     pub fn signature(
         &self,
         PartFunction(function): PartFunction,
+        part: &PartNames,
         part_wgsl: &str,
     ) -> Result<FunctionSignature> {
         let types = &self.composed.types;
@@ -167,22 +156,20 @@ impl WgslComposer {
         let line = (self.composed.functions.get_span(function).to_range())
             .and_then(|range| part_wgsl.get(..range.start))
             .map(|before| before.matches('\n').count() + 1);
-        let names = (self.argument_names.get(&function))
-            .internal_context("the names of a copied function's arguments were not kept")?;
-        if names.len() != declared.arguments.len() {
-            return Err(internal_error!(
-                "{} argument names kept for a function of {} arguments",
-                names.len(),
-                declared.arguments.len()
-            ));
-        }
-        Ok(FunctionSignature {
-            arguments: (declared.arguments.iter().zip(names))
-                .map(|(argument, name)| SignatureArgument {
-                    name: name.clone(),
+        // Copying named each argument `<prefix><name>`.
+        let arguments = (declared.arguments.iter())
+            .map(|argument| {
+                let name = (argument.name.as_deref())
+                    .and_then(|name| name.strip_prefix(&part.prefix))
+                    .internal_context("a copied argument not named after its part's")?;
+                Ok(SignatureArgument {
+                    name: name.to_owned(),
                     wgsl_type: types.type_to_string(argument.ty),
                 })
-                .collect(),
+            })
+            .collect::<Result<_>>()?;
+        Ok(FunctionSignature {
+            arguments,
             result: (declared.result.as_ref()).map(|result| types.type_to_string(result.ty)),
             line,
         })
@@ -305,6 +292,8 @@ impl ComposedShader {
 #[derive(Clone, Debug)]
 pub struct PartNames {
     items: HashMap<String, Item>,
+    /// What copying it prefixed every name it declares with.
+    prefix: String,
 }
 
 /// What [`WgslComposer::signature`] reads of a function.

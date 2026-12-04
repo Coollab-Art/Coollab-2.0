@@ -173,7 +173,7 @@ fn a_brick_passed_as_a_function_has_its_role_inputs_as_arguments() {
         .unwrap();
     editor.settle();
     let projected = editor.document().projected_plug(wire).unwrap();
-    assert!(projected.plug.passes_a_function());
+    assert!(projected.reads_function);
     assert!(
         (projected.badge.as_deref()).is_some_and(|badge| badge.contains("function")),
         "{:?}",
@@ -346,7 +346,7 @@ fn a_brick_also_read_as_a_value_has_no_argument() {
     }
     editor.settle();
     let projected = editor.document().projected_plug(passed).unwrap();
-    assert!(projected.plug.passes_a_function());
+    assert!(projected.reads_function);
     let payload = &editor.document().node(sine).unwrap().payload;
     let x = payload.scene_input(input_id("x")).unwrap();
     assert!(!payload.is_function_argument(x));

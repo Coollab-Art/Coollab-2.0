@@ -49,13 +49,7 @@ fn apply_value_conversion(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
         rgb = vec3<f32>(average_of(rgb));
     }
     if ((steps & VALUE_TYPE_AFFINE) != 0u) {
-        let scale = params.value_type_step.x;
-        let offset = params.value_type_step.y;
-        rgb = vec3<f32>(
-            affine_mapped(rgb.r, scale, offset),
-            affine_mapped(rgb.g, scale, offset),
-            affine_mapped(rgb.b, scale, offset),
-        );
+        rgb = affine_mapped_rgb(rgb, params.value_type_step.x, params.value_type_step.y);
     }
     if ((steps & VALUE_TYPE_ROUND) != 0u) {
         rgb = round(rgb);
@@ -70,22 +64,10 @@ fn apply_value_conversion(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
         rgb = clamp(rgb, vec3<f32>(params.domain_fit.x), vec3<f32>(params.domain_fit.y));
     }
     if ((steps & DOMAIN_FIT_WRAP) != 0u) {
-        let start = params.domain_fit.x;
-        let period = params.domain_fit.y;
-        rgb = vec3<f32>(
-            wrapped_into(rgb.r, start, period),
-            wrapped_into(rgb.g, start, period),
-            wrapped_into(rgb.b, start, period),
-        );
+        rgb = wrapped_rgb_into(rgb, params.domain_fit.x, params.domain_fit.y);
     }
     if ((steps & DOMAIN_FIT_AFFINE) != 0u) {
-        let scale = params.domain_fit.x;
-        let offset = params.domain_fit.y;
-        rgb = vec3<f32>(
-            affine_mapped(rgb.r, scale, offset),
-            affine_mapped(rgb.g, scale, offset),
-            affine_mapped(rgb.b, scale, offset),
-        );
+        rgb = affine_mapped_rgb(rgb, params.domain_fit.x, params.domain_fit.y);
     }
     return rgb;
 }

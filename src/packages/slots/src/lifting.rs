@@ -3,12 +3,13 @@
 //! point), or - into an input playing an archetype part - called at the value the input would
 //! hold when its parameter fits it (a Disk into a Rotate's point: the Disk read at the rotated
 //! point), lifting first when both fit. And a Brick passed as a function of its role inputs where
-//! a consumer reads a function of their types. See `307-ValueFunctions in the Compiler.md` and
+//! a consumer reads a function of their types: a wire then reads that function in place of its
+//! value ([`PassedAsFunction::function_read_by`]). See `307-ValueFunctions in the Compiler.md` and
 //! `315-Lifting and the Domain Rule.md`.
 
 use crate::{
     Carrier, Form, InputSlot, InputSlotContract, Interface, LeafType, Parameter, Parameters, Plug,
-    PlugEnd, PlugTo, Role, Side, SlotId, SlotType, ValueType, plug,
+    PlugEnd, PlugTo, Refusal, Role, Side, SlotId, SlotType, plug,
 };
 use utils::{Result, user_error};
 
@@ -25,13 +26,11 @@ pub enum Application {
     /// A function whose parameter the values of an input playing an archetype part fit, called at
     /// the value the UiNode computes: the UiNode becomes that function, of what it computes at.
     ByDomainRule,
-    /// A Brick whose role inputs nothing is wired into, passed as the function of them it
-    /// computes.
-    AsFunction,
 }
 
 /// Whether an input plays an archetype's input part - a role input, which the domain rule applies
-/// to and a Brick passed as a function takes as its arguments - or none.
+/// to and a Brick passed as a function takes as its arguments (an Outline's shape, a blend's over
+/// and under) - or none.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum InputKind {
     Role,
@@ -39,27 +38,20 @@ pub enum InputKind {
 }
 
 /// An input whose code applies what is wired into it by type: lifted or by the domain rule.
-#[derive(Clone, Copy, Debug)]
-pub struct AppliedInput<'a> {
-    pub id: &'a SlotId,
+#[derive(Clone, Debug)]
+pub struct AppliedInput {
+    pub id: SlotId,
     pub application: Application,
     /// The type of what is wired into it.
-    pub wired: &'a LeafType,
+    pub wired: LeafType,
 }
 
 impl InputSlotContract {
-    /// Whether it plays the part of an archetype's input: what a role input is (an Outline's
-    /// shape, a blend's over and under).
-    pub fn plays_an_input_part(&self) -> bool {
-        matches!(&self.role, Some(Role::Archetype(part)) if part.side() == Side::Input)
-    }
-
-    /// [`InputKind::Role`] where it [plays an input part](Self::plays_an_input_part).
+    /// [`InputKind::Role`] where it plays the part of an archetype's input.
     pub fn input_kind(&self) -> InputKind {
-        if self.plays_an_input_part() {
-            InputKind::Role
-        } else {
-            InputKind::Ordinary
+        match &self.role {
+            Some(Role::Archetype(part)) if part.side() == Side::Input => InputKind::Role,
+            Some(_) | None => InputKind::Ordinary,
         }
     }
 
@@ -154,31 +146,26 @@ pub fn merged_form(own: &Form, lifted: &[(&SlotId, &Form)]) -> Result<Form> {
     Ok(merged.map_or(Form::Value, |(_, form)| form.clone()))
 }
 
-/// Errs as [`merged_form`] does where the parameters of `own` and `lifted` do not merge.
-fn verify_parameters_merge(own: &Form, lifted: &[(&SlotId, &Form)]) -> Result<()> {
-    merged_form(own, lifted).map(|_| ())
-}
-
 /// The type an output declared `declared` gives once its inputs are `applied`: the function a
 /// domain input is called as, of what the UiNode computes at; else `declared` over the parameters
 /// merged with the lifted ones' ([`merged_form`]). A user error on two inputs read by the domain
 /// rule, or one in a UiNode computing no single value of its parameter.
-pub fn placed_output(declared: &LeafType, applied: &[AppliedInput<'_>]) -> Result<LeafType> {
+pub fn placed_output(declared: &LeafType, applied: &[AppliedInput]) -> Result<LeafType> {
     let mut by_domain_rule =
         (applied.iter()).filter(|input| input.application == Application::ByDomainRule);
     let lifted: Vec<(&SlotId, &Form)> = (applied.iter())
         .filter(|input| input.application == Application::Lifted)
-        .map(|input| (input.id, input.wired.form()))
+        .map(|input| (&input.id, input.wired.form()))
         .collect();
     let (domain, another) = (by_domain_rule.next(), by_domain_rule.next());
     if let (Some(first), Some(second)) = (domain, another) {
-        let (first, second) = (first.id, second.id);
+        let (first, second) = (&first.id, &second.id);
         return Err(user_error!(
             "functions are wired into '{first}' and '{second}', each called at the value it would hold: only one may be"
         )
         .fix(format!("unplug '{first}' or '{second}'")));
     }
-    let Some(&AppliedInput {
+    let Some(AppliedInput {
         id: input,
         wired: function,
         ..
@@ -195,31 +182,28 @@ pub fn placed_output(declared: &LeafType, applied: &[AppliedInput<'_>]) -> Resul
         )
         .fix(format!("wire into '{input}' a function of a {}", declared.value_type().label())));
     }
-    verify_parameters_merge(function.form(), &lifted)?;
+    // Only its error matters: the UiNode becomes the function its domain input is called as.
+    merged_form(function.form(), &lifted)?;
     Ok(function.clone())
 }
 
 fn have_the_same_value_types(first: &Form, second: &Form) -> bool {
-    let (mut first, mut second) = (value_types_of(first), value_types_of(second));
-    first.sort_by_key(|value_type| value_type.label());
-    second.sort_by_key(|value_type| value_type.label());
-    first == second
+    let sorted = |form: &Form| {
+        let mut value_types: Vec<_> = (form.parameters().into_iter())
+            .flat_map(Parameters::value_types)
+            .collect();
+        value_types.sort_by_key(|value_type| value_type.label());
+        value_types
+    };
+    sorted(first) == sorted(second)
 }
 
-fn value_types_of(form: &Form) -> Vec<ValueType> {
-    match form {
-        Form::Function { parameters } => (parameters.as_slice().iter())
-            .map(|parameter| parameter.value_type)
-            .collect(),
-        Form::Value | Form::List => Vec::new(),
-    }
-}
-
+/// The parameters of `form`, for a user: a merged form is always a function.
 fn parameters_label(form: &Form) -> String {
-    let labels: Vec<&str> = (value_types_of(form).iter())
-        .map(ValueType::label)
-        .collect();
-    format!("({})", labels.join(", "))
+    match form.parameters() {
+        Some(parameters) => parameters.to_string(),
+        None => "no parameter".to_owned(),
+    }
 }
 
 /// A Brick read as the function of its role inputs it computes ([`Interface::passed_as_function`]).
@@ -235,31 +219,68 @@ pub struct PassedAsFunction {
 pub enum Passability {
     /// As this function: its role inputs, in order, to its output.
     Passable(SlotType),
-    /// As `function_type`, but for the single value wired into its role input `input`, which
-    /// that function would take as its argument.
-    ValueWired {
-        function_type: SlotType,
-        input: SlotId,
-    },
-    /// Never: this role input is a function, which the function passing the Brick would take,
-    /// and WGSL cannot.
-    FunctionInput(SlotId),
+    Blocked(NotPassable),
 }
 
 /// Why a Brick cannot be passed as a function of its role inputs.
 #[derive(Clone, PartialEq, Debug)]
 pub enum NotPassable {
-    /// A single value is wired into this role input, which a function would take as its argument.
-    ValueWired(SlotId),
+    /// A single value is wired into its role input `input`, which `function_type`, the function
+    /// it would be passed as, would take as its argument.
+    ValueWired {
+        function_type: SlotType,
+        input: SlotId,
+    },
     /// This role input is a function: the function passing the Brick would take one, which WGSL
     /// cannot.
     FunctionInput(SlotId),
 }
 
+impl PassedAsFunction {
+    /// The function a wire from the Brick into `reader` reads in place of its value: the function
+    /// of its role inputs, where `reader`'s code takes a function it fits - its role inputs then
+    /// the function's arguments, whatever they would place while unwired. `Ok(None)` where the
+    /// wire reads its value; a refusal where `reader` takes a function the Brick cannot be passed
+    /// as.
+    pub fn function_read_by(
+        &self,
+        reader: &InputSlotContract,
+    ) -> std::result::Result<Option<&SlotType>, Refusal> {
+        let Some(reads) = reader.leaf().filter(|leaf| leaf.carrier == Carrier::Code) else {
+            return Ok(None);
+        };
+        if !matches!(reads.slot_type.form(), Form::Function { .. }) {
+            return Ok(None);
+        }
+        let fits = |function_type: &SlotType| {
+            (function_type.as_leaf())
+                .is_some_and(|function| function.form().fits_into(reads.slot_type.form()))
+        };
+        let refused = |reason: &NotPassable| Refusal::NotPassable {
+            scene_label: self.scene_label.clone(),
+            reason: reason.clone(),
+        };
+        match &self.passability {
+            Passability::Passable(function_type) => {
+                Ok(fits(function_type).then_some(function_type))
+            }
+            Passability::Blocked(reason @ NotPassable::ValueWired { function_type, .. }) => {
+                if fits(function_type) {
+                    Err(refused(reason))
+                } else {
+                    Ok(None)
+                }
+            }
+            // A Brick whose role input is a function cannot be passed as any function.
+            Passability::Blocked(reason @ NotPassable::FunctionInput(_)) => Err(refused(reason)),
+        }
+    }
+}
+
 impl Interface {
     /// Its inputs playing an archetype's input part, in order.
     pub fn role_inputs(&self) -> impl Iterator<Item = &InputSlot> {
-        (self.inputs.iter()).filter(|input| input.contract.plays_an_input_part())
+        (self.inputs.iter()).filter(|input| input.contract.input_kind() == InputKind::Role)
     }
 
     /// It, the scene `scene_label`, as a function of its role inputs - their types to its one
@@ -285,7 +306,7 @@ impl Interface {
             let id = &input.contract.id;
             let leaf = input.contract.leaf()?;
             let wired = wired(id);
-            let plays_a_part = input.contract.plays_an_input_part();
+            let plays_a_part = input.contract.input_kind() == InputKind::Role;
             let wires_a_function = (wired.as_ref().and_then(SlotType::as_leaf))
                 .is_some_and(|wired| *wired.form() != Form::Value);
             // A function wired into a role input, or lifted into an ordinary one: what the Brick
@@ -309,7 +330,7 @@ impl Interface {
             });
         }
         let passability = match function_input {
-            Some(input) => Passability::FunctionInput(input),
+            Some(input) => Passability::Blocked(NotPassable::FunctionInput(input)),
             None if parameters.is_empty() => return None,
             None => {
                 let parameters = Parameters::new(parameters).ok()?;
@@ -317,10 +338,10 @@ impl Interface {
                     (output.slot_type.clone()).in_form(Form::Function { parameters }),
                 );
                 match value_wired {
-                    Some(input) => Passability::ValueWired {
+                    Some(input) => Passability::Blocked(NotPassable::ValueWired {
                         function_type,
                         input,
-                    },
+                    }),
                     None => Passability::Passable(function_type),
                 }
             }

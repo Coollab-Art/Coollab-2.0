@@ -83,11 +83,11 @@ impl FunctionConstraint {
                     .fix("pick a scene with no function slot"),
             );
         }
-        // A scene computed by code (a Brick) is inlined into the graph placing it: nothing
-        // calls it (`scene_format::Scene::callee_for`).
-        let is_code = |output: &OutputSlot| {
-            (output.contract.leaf()).is_some_and(|leaf| leaf.carrier == Carrier::Code)
-        };
+        // An inlined scene is placed into the graph placing it: nothing calls it
+        // (`scene_format::Scene::callee_for`). Whether a scene is inlined is its format's
+        // (`scene_format::Linkage`), which slots cannot see: an output computed by code stands in
+        // for it, as only an inlined scene (a Brick) computes one.
+        let is_code = |output: &OutputSlot| output.contract.carrier() == Some(Carrier::Code);
         if candidate.outputs.iter().any(is_code) {
             return Err(
                 unsupported_error!("a picked scene computed by code, as a Brick is")

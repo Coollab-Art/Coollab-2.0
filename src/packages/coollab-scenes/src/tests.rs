@@ -455,7 +455,11 @@ fn a_brick_importing_a_library_module_compiles() {
     else {
         panic!("a Brick is inlined");
     };
-    let graph = inlined.build(&slots::BoundTypes::default()).unwrap();
+    let graph = (inlined.build(
+        &slots::BoundTypes::default(),
+        scene_format::InlinedOutput::Computed,
+    ))
+    .unwrap();
     let tasks = tasks::Tasks::new(tasks::Config {
         worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
         ..tasks::Config::default()

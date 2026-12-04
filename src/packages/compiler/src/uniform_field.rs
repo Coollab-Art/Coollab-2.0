@@ -21,9 +21,13 @@ pub(crate) fn glsl_type_of(encoding: Encoding) -> Result<&'static str> {
 
 /// Errors for an encoding no WGSL value holds (a 64-bit width, a text).
 pub(crate) fn wgsl_type_of(encoding: &Encoding) -> Result<&'static str> {
-    ShaderType::of(encoding)
-        .map(ShaderType::wgsl)
-        .ok_or_else(|| unsupported_error!("no WGSL type holds {encoding:?}"))
+    shader_type_of(encoding).map(ShaderType::wgsl)
+}
+
+/// The shader type holding a value of `encoding` ([`ShaderType::of`]); an unsupported error
+/// where none does.
+pub(crate) fn shader_type_of(encoding: &Encoding) -> Result<ShaderType> {
+    ShaderType::of(encoding).ok_or_else(|| unsupported_error!("no WGSL type holds {encoding:?}"))
 }
 
 /// One value of the encoding's ValueType, a colour's with alpha where it stores

@@ -10,7 +10,7 @@ use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::SharedModuleResolver;
 use slots::prelude::NumberValue;
 use slots::{
-    Affine, AlphaEncoding, ColorToNumber, Domain, DomainFit, Encoding, Form, LeafType,
+    Affine, AlphaEncoding, ColorToNumber, Domain, DomainFit, Encoding, Form, InputKind, LeafType,
     NormalizedToNumber, Parameter, Parameters, ResolvedConversion, ResolvedDomainFit,
     ResolvedValueConversion, Rounding, SlotId, TruthThreshold, ValueRange, ValueType,
     ValueTypeStep, WireReading,
@@ -28,8 +28,25 @@ fn function(
     computes: ValueFunctionType,
     inputs: &[(&str, ValueFunctionType)],
 ) -> HirValueFunction {
+    function_of_roles(wgsl, computes, inputs, &[])
+}
+
+/// [`function`], its inputs `roles` role inputs.
+fn function_of_roles(
+    wgsl: &str,
+    computes: ValueFunctionType,
+    inputs: &[(&str, ValueFunctionType)],
+    roles: &[&str],
+) -> HirValueFunction {
     let inputs = (inputs.iter())
-        .map(|(id, reads)| (SlotId::new(*id).unwrap(), reads.clone()))
+        .map(|(id, reads)| {
+            let kind = if roles.contains(id) {
+                InputKind::Role
+            } else {
+                InputKind::Ordinary
+            };
+            (SlotId::new(*id).unwrap(), reads.clone(), kind)
+        })
         .collect();
     HirValueFunction::new(wgsl, "main", computes, inputs, SharedModuleResolver::none()).unwrap()
 }
@@ -78,7 +95,7 @@ fn disk() -> HirValueFunction {
 
 /// A point turned by `angle` about the origin.
 fn rotate() -> HirValueFunction {
-    function(
+    function_of_roles(
         "fn main() -> vec2f {
             let c = cos(angle());
             let s = sin(angle());
@@ -90,9 +107,8 @@ fn rotate() -> HirValueFunction {
             ("point", typed(ValueType::Position2D, Form::Value)),
             ("angle", typed(ValueType::Number, Form::Value)),
         ],
+        &["point"],
     )
-    .with_role_inputs(&["point"])
-    .unwrap()
 }
 
 fn compiles(mut graph: HirGraph, output: OutputPin<TypedAtConstruction>) {
@@ -164,13 +180,12 @@ fn a_lifted_input_read_inside_a_loop_of_its_caller_compiles() {
 #[test]
 fn a_function_passed_reads_its_argument_through_its_role_input() {
     let mut graph = HirGraph::new();
-    let sine = function(
+    let sine = function_of_roles(
         "fn main() -> f32 { return 0.2 * sin(x() * 10.0); }",
         typed(ValueType::Number, Form::Value),
         &[("x", typed(ValueType::Number, Form::Value))],
+        &["x"],
     )
-    .with_role_inputs(&["x"])
-    .unwrap()
     .as_function_of_role_inputs()
     .unwrap();
     let curve_form = Form::Function {
@@ -194,7 +209,7 @@ fn a_function_passed_reads_its_argument_through_its_role_input() {
 #[test]
 fn a_function_with_no_role_input_is_not_passed_as_a_function() {
     let radius_only = disk();
-    assert!(radius_only.as_function_of_role_inputs().is_none());
+    assert!(radius_only.as_function_of_role_inputs().is_err());
 }
 
 /// What a disk declares it computes: a function of `position`, never of another name.
@@ -211,16 +226,15 @@ fn main_taking_another_parameter_than_declared_is_refused() {
 #[test]
 fn two_inputs_called_by_the_domain_rule_are_refused() {
     let shape = LeafType::of(ValueType::SignedDistance, Form::IMAGE);
-    let mut two_points = function(
+    let mut two_points = function_of_roles(
         "fn main() -> vec2f { return a() + b(); }",
         typed(ValueType::Position2D, Form::Value),
         &[
             ("a", typed(ValueType::Position2D, Form::Value)),
             ("b", typed(ValueType::Position2D, Form::Value)),
         ],
-    )
-    .with_role_inputs(&["a", "b"])
-    .unwrap();
+        &["a", "b"],
+    );
     two_points.apply_wired("a", &shape).unwrap();
     assert!(two_points.apply_wired("b", &shape).is_err());
 }

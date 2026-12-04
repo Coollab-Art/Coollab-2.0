@@ -143,7 +143,11 @@ impl Interface {
             if let (Application::Lifted | Application::ByDomainRule, SlotType::Leaf(leaf)) =
                 (application, &wired)
             {
-                applied.push((&contract.id, application, leaf.clone()));
+                applied.push(AppliedInput {
+                    id: contract.id.clone(),
+                    application,
+                    wired: leaf.clone(),
+                });
                 bound_types.insert(contract.id.clone(), wired);
                 continue;
             }
@@ -155,13 +159,6 @@ impl Interface {
                 rows_read.insert(contract.id.clone(), RowRead { wired, source });
             }
         }
-        let applied: Vec<AppliedInput> = (applied.iter())
-            .map(|(id, application, wired)| AppliedInput {
-                id,
-                application: *application,
-                wired,
-            })
-            .collect();
         let output_types = self
             .outputs
             .iter()

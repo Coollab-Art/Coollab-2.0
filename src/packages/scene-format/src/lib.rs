@@ -120,15 +120,28 @@ pub enum Linkage<Call = (), Graph = HirGraph> {
 #[derivative(Debug)]
 pub struct InlinedGraph(#[derivative(Debug = "ignore")] Arc<BuildGraph>);
 
-type BuildGraph = dyn Fn(&BoundTypes) -> Result<HirGraph> + Send + Sync;
+type BuildGraph = dyn Fn(&BoundTypes, InlinedOutput) -> Result<HirGraph> + Send + Sync;
+
+/// What an inlined scene's graph gives at its output.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum InlinedOutput {
+    /// What it computes where it is placed.
+    Computed,
+    /// The function of its role inputs it computes, which a wire reads in place of its value
+    /// where `slots::PassedAsFunction::function_read_by` says: its role inputs are that function's
+    /// arguments, with no pin, whatever is bound to them.
+    FunctionOfRoleInputs,
+}
 
 impl InlinedGraph {
-    pub fn new(build: impl Fn(&BoundTypes) -> Result<HirGraph> + Send + Sync + 'static) -> Self {
+    pub fn new(
+        build: impl Fn(&BoundTypes, InlinedOutput) -> Result<HirGraph> + Send + Sync + 'static,
+    ) -> Self {
         Self(Arc::new(build))
     }
 
-    pub fn build(&self, bound: &BoundTypes) -> Result<HirGraph> {
-        (self.0)(bound)
+    pub fn build(&self, bound: &BoundTypes, output: InlinedOutput) -> Result<HirGraph> {
+        (self.0)(bound, output)
     }
 }
 

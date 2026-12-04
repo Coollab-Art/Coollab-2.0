@@ -3,7 +3,7 @@
 //! (`258-Scenes Hand Out a Graph.md`).
 
 use crate::encodings::{image_conversion, insert_conversions};
-use crate::gpu_helpers::HirBake;
+use crate::gpu_helpers::{HirBake, encoding_read_as};
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode};
 use crate::ir::{HirConvertImage, IrGraph, codegen, verify_value_functions_stay_in_their_unit};
 use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
@@ -12,8 +12,8 @@ use runtime::operations::prelude::{
 };
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
-    ColorParts, ColorSpace, InheritedRole, LeafType, NormalizedWidth, Part, RadianceToColor,
-    SlotType, ValueType,
+    ColorParts, ColorSpace, Encoding, InheritedRole, LeafType, NormalizedWidth, Part,
+    RadianceToColor, SlotType, ValueType,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
@@ -182,7 +182,7 @@ impl Rendered {
         match pin_type {
             // TODO(Editor) a value readout, a plot: the previews by type of the functions plan.
             PinType::ValueFunction(function_type)
-                if !is_shown_as_an_image(function_type.encoding.value_type()) =>
+                if !is_shown_as_an_image(&function_type.encoding) =>
             {
                 Err(unsupported_error!(
                     "showing the output `{name}`, a {} computed by a function: only colours and shapes are shown yet",
@@ -210,9 +210,10 @@ impl Rendered {
     }
 }
 
-/// A colour, or a shape, drawn as one.
-fn is_shown_as_an_image(value_type: ValueType) -> bool {
-    value_type.is_color() || value_type == ValueType::SignedDistance
+/// Whether a function computing `computed` reads as a colour: a colour, or a shape, drawn
+/// ([`encoding_read_as`]).
+fn is_shown_as_an_image(computed: &Encoding) -> bool {
+    encoding_read_as(computed, ValueType::Color).is_ok()
 }
 
 /// A Bundle with an image among its leaves.

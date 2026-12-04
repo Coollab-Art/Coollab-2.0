@@ -4,7 +4,7 @@ use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
 use crate::built_in::default_particle_renderer;
-use crate::ui_graph::place::{ImplicitInput, SceneLowering};
+use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of};
 use crate::ui_graph::wiring::{
     NodeWires, Target, connect_and_plug, converted_producer, unwired_image,
 };
@@ -21,7 +21,7 @@ use compiler::pin::{
 };
 use compiler::plug_unwired_value_inputs_with_stored_reads;
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_constants};
-use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
+use runtime::operations::prelude::{DataType, DtyColorImage, DtyFrequency};
 use runtime::{NodeId, UiNodePath, ValueKey};
 use slots::prelude::Value;
 use slots::{Interface, SlotId, SlotPath, refused_wire_into_value_only};
@@ -270,7 +270,7 @@ fn connect_members(
         let scene = lowered_scene(scenes, member.id().enclosing())?;
         let located = at_member(compiled, member);
         let table_wired_into = |graph: &mut HirGraph| -> Result<OutputPin<TypedAtConstruction>> {
-            let wires = scene.wires_into(graph, member.index).map_err(&located)?;
+            let wires = (scene.wires_into(graph, member.index, None)).map_err(&located)?;
             let wire = (wires.get(&SlotPath::of_slot(graph_ui_node_pin_id())))
                 .internal_context("a Table of particles has no wire into it")?;
             Ok(wire.producer.clone())
@@ -309,8 +309,8 @@ fn pack_parameters(
 ) -> Result<(PackParameters, Vec<Error>)> {
     let pins = pack.pins;
     let node = host.ui_node(pack.ui_node)?;
-    let (wired, placement) =
-        host.wired_placement(graph, pack.ui_node, pins, None, &BTreeMap::new())?;
+    let wired = host.wires_into(graph, pack.ui_node, Some(pins))?;
+    let placement = placement_of(pins, &wired, None)?;
     if let Some(input) = placement.rows_read.keys().next() {
         return Err(unsupported_error!(
             "a pack reading the rows of what is wired into '{input}' one at a time"
@@ -381,7 +381,7 @@ fn connect_rule_inputs(
         .and_then(|entry| member.parts.rules.get(&entry)?.as_ref().ok())
         .internal_context("a rule placed in its system is gone")?;
     let mut warnings = Vec::new();
-    for (path, wire) in scene.wires_into(graph, member.index)? {
+    for (path, wire) in scene.wires_into(graph, member.index, None)? {
         let input = (rule_inputs(reflected, node, member.parts.settings.dimension)?.iter())
             .find(|input| input.contract.id == path.slot && path.member.is_root())
             .ok_or_else(|| {
@@ -392,12 +392,10 @@ fn connect_rule_inputs(
         if !input.contract.takes_a_wire() {
             return Err(refused_wire_into_value_only(&input.label()).fix("remove the wire"));
         }
-        let slot_type = input.contract.slot_type();
         let target = Target {
-            slot_type: &slot_type,
+            pin_type: DataType::Slot(input.contract.slot_type()).into(),
             contract: Some(&input.contract),
             accepts: None,
-            reads_function_type: None,
         };
         let (producer, warning) = converted_producer(graph, &wire, &target, &path)?;
         warnings.extend(warning);
@@ -427,10 +425,10 @@ fn place_renderer(
         id: particles_id,
         producer: particles,
     };
-    let (outputs, warnings) = scene.place_scene(graph, index, Some(implicit))?;
+    let (placed, warnings) = scene.place_scene(graph, index, Some(implicit))?;
     let (_, image) = image_output(interface).internal_context("a renderer outputs no image")?;
     Ok((
-        outputs.output_pin_named(image.contract.id.as_str())?,
+        (placed.outputs).output_pin_named(image.contract.id.as_str())?,
         warnings,
     ))
 }

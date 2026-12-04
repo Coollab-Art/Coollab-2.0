@@ -439,17 +439,7 @@ impl fmt::Display for SlotType {
                 let described = match leaf.form() {
                     Form::Value => element,
                     Form::List => format!("List<{element}>"),
-                    Form::Function { parameters } => {
-                        let labels: Vec<&str> = parameters
-                            .as_slice()
-                            .iter()
-                            .map(|parameter| parameter.value_type.label())
-                            .collect();
-                        match labels[..] {
-                            [one] => format!("{one} -> {element}"),
-                            _ => format!("({}) -> {element}", labels.join(", ")),
-                        }
-                    }
+                    Form::Function { parameters } => format!("{parameters} -> {element}"),
                 };
                 (wrappers.optional, described)
             }

@@ -125,23 +125,50 @@ pub enum ClockRole {
     TimeJump,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter)]
+/// Written by its name, `modifier.input`, as a file declares it ([`ArchetypePart::named`]).
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Debug,
+    Serialize,
+    Deserialize,
+    strum::EnumIter,
+    strum::Display,
+    strum::EnumString,
+)]
 pub enum ArchetypePart {
+    #[strum(serialize = "generator.output")]
     GeneratorOutput,
+    #[strum(serialize = "modifier.input")]
     ModifierInput,
+    #[strum(serialize = "modifier.output")]
     ModifierOutput,
     /// What a renderer makes visible: something that isn't an image.
+    #[strum(serialize = "renderer.input")]
     RendererInput,
     /// The image a renderer draws its input as.
+    #[strum(serialize = "renderer.output")]
     RendererOutput,
+    #[strum(serialize = "analyzer.input")]
     AnalyzerInput,
+    #[strum(serialize = "sink.input")]
     SinkInput,
+    #[strum(serialize = "transition.from")]
     TransitionFrom,
+    #[strum(serialize = "transition.to")]
     TransitionTo,
+    #[strum(serialize = "transition.progress")]
     TransitionProgress,
+    #[strum(serialize = "transition.output")]
     TransitionOutput,
+    #[strum(serialize = "blend.over")]
     BlendOver,
+    #[strum(serialize = "blend.under")]
     BlendUnder,
+    #[strum(serialize = "blend.output")]
     BlendOutput,
 }
 
@@ -444,28 +471,16 @@ impl ElementRole {
     }
 }
 
-impl fmt::Display for ArchetypePart {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            ArchetypePart::GeneratorOutput => "generator.output",
-            ArchetypePart::ModifierInput => "modifier.input",
-            ArchetypePart::ModifierOutput => "modifier.output",
-            ArchetypePart::RendererInput => "renderer.input",
-            ArchetypePart::RendererOutput => "renderer.output",
-            ArchetypePart::AnalyzerInput => "analyzer.input",
-            ArchetypePart::SinkInput => "sink.input",
-            ArchetypePart::TransitionFrom => "transition.from",
-            ArchetypePart::TransitionTo => "transition.to",
-            ArchetypePart::TransitionProgress => "transition.progress",
-            ArchetypePart::TransitionOutput => "transition.output",
-            ArchetypePart::BlendOver => "blend.over",
-            ArchetypePart::BlendUnder => "blend.under",
-            ArchetypePart::BlendOutput => "blend.output",
+impl ArchetypePart {
+    /// The part a file writes `name`, its [`fmt::Display`]: `modifier.input`.
+    pub fn named(name: &str) -> Result<Self> {
+        name.parse().map_err(|_| {
+            let names: Vec<String> = ArchetypePart::iter().map(|part| part.to_string()).collect();
+            user_error!("`{name}` is no archetype part")
+                .fix(format!("write one of {}", names.join(", ")))
         })
     }
-}
 
-impl ArchetypePart {
     /// What the user reads it as: "Transition: From".
     pub fn label(self) -> &'static str {
         match self {
@@ -506,92 +521,60 @@ impl ArchetypePart {
     }
 }
 
-/// Read from the name a file writes it by, its [`fmt::Display`]: `modifier.input`.
-impl std::str::FromStr for ArchetypePart {
-    type Err = Error;
-    fn from_str(name: &str) -> Result<Self> {
-        ArchetypePart::iter()
-            .find(|part| part.to_string() == name)
-            .ok_or_else(|| {
-                let names: Vec<String> =
-                    ArchetypePart::iter().map(|part| part.to_string()).collect();
-                user_error!("`{name}` is no archetype part")
-                    .fix(format!("write one of {}", names.join(", ")))
-            })
-    }
-}
+/// An [`ArchetypePart`] of one side, `$side`, written by its name as a file declares it: an
+/// input's part never an output's, and back.
+macro_rules! sided_part {
+    ($(#[$doc:meta])* $name:ident, $side:expr) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+        #[serde(try_from = "String", into = "String")]
+        pub struct $name(ArchetypePart);
 
-/// An [`ArchetypePart`] an input plays, written by its name, `modifier.input`, as a file declares
-/// it: never an output's part.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct InputPart(ArchetypePart);
-
-/// An [`ArchetypePart`] an output plays, written by its name, `modifier.output`, as a file
-/// declares it: never an input's part.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct OutputPart(ArchetypePart);
-
-impl InputPart {
-    pub fn part(self) -> ArchetypePart {
-        self.0
-    }
-}
-
-impl OutputPart {
-    pub fn part(self) -> ArchetypePart {
-        self.0
-    }
-}
-
-impl TryFrom<ArchetypePart> for InputPart {
-    type Error = Error;
-    fn try_from(part: ArchetypePart) -> Result<Self> {
-        match part.side() {
-            Side::Input => Ok(Self(part)),
-            Side::Output => Err(user_error!("an input plays `{part}`, an output's part")
-                .fix("give it the part of an input, or none")),
+        impl $name {
+            pub fn part(self) -> ArchetypePart {
+                self.0
+            }
         }
-    }
-}
 
-impl TryFrom<ArchetypePart> for OutputPart {
-    type Error = Error;
-    fn try_from(part: ArchetypePart) -> Result<Self> {
-        match part.side() {
-            Side::Output => Ok(Self(part)),
-            Side::Input => Err(user_error!("an output plays `{part}`, an input's part")
-                .fix("give it the part of an output, or none")),
+        impl TryFrom<ArchetypePart> for $name {
+            type Error = Error;
+            fn try_from(part: ArchetypePart) -> Result<Self> {
+                let side: Side = $side;
+                if part.side() == side {
+                    return Ok(Self(part));
+                }
+                Err(
+                    user_error!("an {side} plays `{part}`, an {}'s part", part.side())
+                        .fix(format!("give it the part of an {side}, or none")),
+                )
+            }
         }
-    }
+
+        impl TryFrom<String> for $name {
+            type Error = Error;
+            fn try_from(name: String) -> Result<Self> {
+                ArchetypePart::named(&name)?.try_into()
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(part: $name) -> Self {
+                part.0.to_string()
+            }
+        }
+    };
 }
 
-impl TryFrom<String> for InputPart {
-    type Error = Error;
-    fn try_from(name: String) -> Result<Self> {
-        name.parse::<ArchetypePart>()?.try_into()
-    }
-}
-
-impl TryFrom<String> for OutputPart {
-    type Error = Error;
-    fn try_from(name: String) -> Result<Self> {
-        name.parse::<ArchetypePart>()?.try_into()
-    }
-}
-
-impl From<InputPart> for String {
-    fn from(part: InputPart) -> Self {
-        part.0.to_string()
-    }
-}
-
-impl From<OutputPart> for String {
-    fn from(part: OutputPart) -> Self {
-        part.0.to_string()
-    }
-}
+sided_part!(
+    /// An [`ArchetypePart`] an input plays, written by its name, `modifier.input`.
+    InputPart,
+    Side::Input
+);
+sided_part!(
+    /// An [`ArchetypePart`] an output plays, written by its name, `modifier.output`.
+    OutputPart,
+    Side::Output
+);
 
 impl Archetype {
     /// The parts a scene needs, all of them, to be of this archetype.

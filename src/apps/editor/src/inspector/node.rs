@@ -16,8 +16,11 @@ use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{AuthoredSceneKind, PlacedAs, PlacedScene, TableUse, places_a_function};
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
+use egui_noodle::InputId;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{ArchetypePart, SlotId};
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 pub(super) fn show_node(
     ui: &mut Ui,
@@ -31,6 +34,7 @@ pub(super) fn show_node(
     };
     let node = &node.payload;
     let entries = document.entries();
+    let wired = &document.wired_inputs(id);
     ui.heading(node.name(entries));
     if node.may_be_disabled()
         || !node.drive_toggles().is_empty()
@@ -65,7 +69,7 @@ pub(super) fn show_node(
         }
         UiNodeKind::Value(value) => {
             label_editor(ui, id, &value.label, commands);
-            value_grid(ui, document, id, node, commands);
+            value_grid(ui, document, id, node, wired, commands);
             return editing_spec_editor(ui, id, node, &value.editing_spec, commands);
         }
         UiNodeKind::Input(input) => {
@@ -78,7 +82,7 @@ pub(super) fn show_node(
             if !input.takes_a_value() {
                 return hint(ui, "Only a wire gives it: it has no default to set.");
             }
-            value_grid(ui, document, id, node, commands);
+            value_grid(ui, document, id, node, wired, commands);
             return editing_spec_editor(ui, id, node, &input.editing_spec, commands);
         }
         UiNodeKind::Output(output) => {
@@ -99,8 +103,8 @@ pub(super) fn show_node(
     if node.interface().is_none() {
         return hint(ui, "Its scene does not load: nothing to set.");
     }
-    show_picks(ui, document, library, id, node, commands);
-    let shown = value_grid(ui, document, id, node, commands);
+    show_picks(ui, document, library, id, node, wired, commands);
+    let shown = value_grid(ui, document, id, node, wired, commands);
     if shown == 0
         && node.function_slots().next().is_none()
         && node.inputs_placing_a_function().next().is_none()
@@ -172,10 +176,10 @@ fn value_grid(
     document: &Document,
     id: NodeId,
     node: &UiNode,
+    wired: &BTreeSet<InputId>,
     commands: &mut CommandQueue,
 ) -> usize {
     let mut shown = 0;
-    let wired = document.wired_inputs(id);
     let rules_min_rate = (node.scene())
         .filter(|scene| (document.scene(*scene)).is_some_and(EntryInProject::is_particle_scene))
         .map(|scene| document.particle_rules_min_rate(scene));
@@ -209,16 +213,11 @@ fn value_grid(
                     continue;
                 }
                 let widget_id = egui::Id::new(("inspector_value", id, pin));
-                let enabled = if node.is_function_argument(slot) {
-                    Enabled::No {
-                        why: ARGUMENT_HINT.to_owned(),
-                    }
-                } else {
-                    Enabled::when(
+                let enabled = Enabled::when(!node.is_function_argument(slot), ARGUMENT_HINT)
+                    .and_when(
                         document.is_input_used(id, slot),
                         "Unused: what it changes is not driven. Turn on the toggle driving it to use it.",
-                    )
-                };
+                    );
                 let widget = widgets::enabled_scope(ui, enabled, |ui| {
                     value_widget(ui, widget_id, value, slot)
                 });
@@ -400,6 +399,7 @@ fn show_picks(
     library: &SceneLibrary,
     id: NodeId,
     node: &UiNode,
+    wired: &BTreeSet<InputId>,
     commands: &mut CommandQueue,
 ) {
     for slot in node.function_slots() {
@@ -414,7 +414,6 @@ fn show_picks(
             scenes_fitting(document, library, id, slot)
         });
     }
-    let wired = document.wired_inputs(id);
     for input in (node.inputs_placing_a_function())
         .filter(|input| !wired.contains(&input_id(input.contract.id.as_str())))
     {
@@ -442,6 +441,9 @@ struct Pick<'a> {
     enabled: Enabled,
 }
 
+/// The scenes a pick offers, each by its name.
+type FittingScenes = Vec<(String, SceneToRun)>;
+
 /// The dropdown of `pick`, listing what `fitting` gives only while open: it reads every scene's
 /// interface.
 fn pick_dropdown(
@@ -451,7 +453,7 @@ fn pick_dropdown(
     id: NodeId,
     pick: Pick,
     commands: &mut CommandQueue,
-    fitting: impl FnOnce() -> Vec<(String, SceneToRun)>,
+    fitting: impl FnOnce() -> FittingScenes,
 ) {
     let picked = pick.picked;
     let shown = match picked {
@@ -466,14 +468,31 @@ fn pick_dropdown(
             egui::ComboBox::from_id_salt((id, pick.slot.as_str()))
                 .selected_text(shown)
                 .show_ui(ui, |ui| {
-                    let fitting = fitting();
+                    // Shown each frame while open: every scene is fit again only once the
+                    // document or the library changed.
+                    let cache = egui::Id::new(("scenes_fitting", id, pick.slot.as_str()));
+                    let revisions = (document.revision(), library.revision());
+                    let cached = ui.data(|data| {
+                        data.get_temp::<((u64, u64), Arc<FittingScenes>)>(cache)
+                            .filter(|(at, _)| *at == revisions)
+                    });
+                    let fitting = match cached {
+                        Some((_, fitting)) => fitting,
+                        None => {
+                            let fitting = Arc::new(fitting());
+                            ui.data_mut(|data| {
+                                data.insert_temp(cache, (revisions, fitting.clone()));
+                            });
+                            fitting
+                        }
+                    };
                     if fitting.is_empty() {
                         ui.label("No scene fits");
                     }
                     // A library entry is picked through the project's copy of
                     // its version.
-                    for (name, placing) in fitting {
-                        let is_picked = match &placing {
+                    for (name, placing) in fitting.iter() {
+                        let is_picked = match placing {
                             SceneToRun::Scene(placed) => Some(*placed) == picked,
                             SceneToRun::Library(entry) => {
                                 library.find(entry).is_some_and(|current| {
@@ -490,7 +509,7 @@ fn pick_dropdown(
                             commands.push(graph::PickScene {
                                 node: id,
                                 slot: pick.slot.to_string(),
-                                scene: placing,
+                                scene: placing.clone(),
                             });
                         }
                     }

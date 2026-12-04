@@ -22,7 +22,7 @@
 //! role input places a function, as a function input does: the entry its `default` names
 //! (`default: "coollab::Disk"`), else its type's (`default_function`). A Brick computing a single
 //! value is also the function of its role inputs, which a reader of such a function takes while
-//! nothing is wired into them ([`function_output_name`]).
+//! nothing is wired into them (`scene_format::InlinedOutput::FunctionOfRoleInputs`).
 
 use crate::declared_code::{DeclaredCode, DeclaresEntry, EntryKeys, read_declared_code};
 use crate::default_function::{role_default_function, type_default_function};
@@ -31,12 +31,12 @@ use compiler::ir::{HirValueFunction, ValueFunctionType};
 use compiler::pin::{InputPin, InputPinGroup};
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver, imported_modules};
 use scene_format::{
-    EntryDeclaration, FileFormat, InlinedGraph, Linkage, Loaded, ReadBy, SceneFormat,
+    EntryDeclaration, FileFormat, InlinedGraph, InlinedOutput, Linkage, Loaded, ReadBy, SceneFormat,
 };
 use serde::{Deserialize, Serialize};
 use slots::{
     AlphaEncoding, AngleUnit, BoundTypes, Carrier, DeclaredEncoding, DeclaredInput, DeclaredSpace,
-    DeclaredType, EntryId, InputSlot, Interface, LibraryEntryId, OutputPart, OutputSlot,
+    DeclaredType, EntryId, InputKind, InputSlot, Interface, LibraryEntryId, OutputPart, OutputSlot,
     OutputSlotContract, Produces, Role, SlotId, SlotType, declared_input_slots,
 };
 use std::path::Path;
@@ -62,13 +62,6 @@ pub struct Brick {
     /// What computes its output, each input a pin of it, as declared: applied to what is wired
     /// into it where it is placed ([`Self::graph`]).
     pub function: HirValueFunction,
-}
-
-/// The output of a Brick's graph computing its output `output` as the function of its role
-/// inputs: what a wire from `output` carries into a reader of such a function
-/// (`slots::Application::AsFunction`).
-pub fn function_output_name(output: &str) -> String {
-    format!("{output} as a function")
 }
 
 impl Brick {
@@ -175,8 +168,8 @@ impl BrickText {
         Ok(Loaded {
             interface,
             warnings: Vec::new(),
-            linkage: Linkage::Inlined(InlinedGraph::new(move |bound| {
-                brick.graph(&scene_name, bound)
+            linkage: Linkage::Inlined(InlinedGraph::new(move |bound, output| {
+                brick.graph(&scene_name, bound, output)
             })),
         })
     }
@@ -222,30 +215,46 @@ impl SceneFormat for BrickSource {
         _: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
         let brick = read_unverified_brick(&self.text.text, &self.modules)?;
-        Ok((brick.graph(scene_name, &bound.types)?, Vec::new()))
+        Ok((
+            brick.graph(scene_name, &bound.types, InlinedOutput::Computed)?,
+            Vec::new(),
+        ))
     }
 }
 
 impl Brick {
     /// Its function labelled `scene_name`, each of its inputs a parameter of the graph - edited
     /// from the default it declares - its output the graph's. Each input `bound` binds is applied
-    /// to the function of that type wired into it (`HirValueFunction::apply_wired`). While none
-    /// is, a Brick computing a single value of its role inputs is also that function, the output
-    /// [`function_output_name`] names, which a wire passing it as a function reads
-    /// (`slots::Interface::passed_as_function`).
-    pub fn graph(&self, scene_name: &str, bound: &BoundTypes) -> Result<HirGraph> {
+    /// to the function of that type wired into it (`HirValueFunction::apply_wired`). Built as
+    /// [`InlinedOutput::FunctionOfRoleInputs`], it is the function of its role inputs, which are
+    /// its arguments: no parameter of the graph, whatever `bound` binds them to.
+    pub fn graph(
+        &self,
+        scene_name: &str,
+        bound: &BoundTypes,
+        output: InlinedOutput,
+    ) -> Result<HirGraph> {
+        let is_argument = |slot: &&InputSlot| {
+            output == InlinedOutput::FunctionOfRoleInputs
+                && slot.contract.input_kind() == InputKind::Role
+        };
+        let parameters: Vec<&InputSlot> = (self.inputs.iter())
+            .filter(|slot| !is_argument(slot))
+            .collect();
         let mut function = self.function.clone();
         function.label = Some(scene_name.to_owned());
-        for slot in &self.inputs {
+        for slot in &parameters {
             let id = &slot.contract.id;
             if let Some(SlotType::Leaf(wired)) = bound.type_of(id) {
                 (function.apply_wired(id.as_str(), wired))
                     .with_context(|| format!("applying what is wired into `{id}`"))?;
             }
         }
-        let mut as_function = function.as_function_of_role_inputs();
+        if output == InlinedOutput::FunctionOfRoleInputs {
+            function = function.as_function_of_role_inputs()?;
+        }
         let mut graph = HirGraph::new();
-        for slot in &self.inputs {
+        for slot in parameters {
             let id = slot.contract.id.as_str();
             let pin = function.input_pin(id)?;
             let mut declared = InputPin::new_typed(id, pin.pin_type());
@@ -256,21 +265,10 @@ impl Brick {
                 declared.editing_spec = slot.editing_spec.clone();
             }
             graph.forward_input(&mut declared)?;
-            let producer = declared.require_producer()?;
-            pin.connect(producer.clone())?;
-            if let Some(as_function) = &mut as_function
-                && !slot.contract.plays_an_input_part()
-            {
-                as_function.input_pin(id)?.connect(producer)?;
-            }
+            pin.connect(declared.require_producer()?)?;
         }
-        let output = self.output.contract.id.as_str();
         let computed = graph.add_node(function);
-        graph.add_output(output, computed);
-        if let Some(as_function) = as_function {
-            let passed = graph.add_node(as_function);
-            graph.add_output(function_output_name(output), passed);
-        }
+        graph.add_output(self.output.contract.id.as_str(), computed);
         Ok(graph)
     }
 }
@@ -324,14 +322,14 @@ fn brick_of(
             let in_input = || format!("in input `{}`", input.id);
             let encoding = input.shader_encoding().with_context(in_input)?;
             let form = input.slot_type().with_context(in_input)?.form().clone();
-            Ok((input.id.clone(), ValueFunctionType { encoding, form }))
+            let kind = match input.role {
+                Some(_) => InputKind::Role,
+                None => InputKind::Ordinary,
+            };
+            Ok((input.id.clone(), ValueFunctionType { encoding, form }, kind))
         })
         .collect::<Result<Vec<_>>>()
         .context("in the json5 block")?;
-    let role_inputs: Vec<&str> = (declared.iter())
-        .filter(|input| input.role.is_some())
-        .map(|input| input.id.as_str())
-        .collect();
     let function = HirValueFunction::new(
         wgsl,
         output.id.as_str(),
@@ -339,7 +337,6 @@ fn brick_of(
         reads,
         modules.clone(),
     )
-    .and_then(|function| function.with_role_inputs(&role_inputs))
     .context("in the wgsl block")?;
     let mut contract = OutputSlotContract::new(
         output.id.clone(),
@@ -378,10 +375,10 @@ fn input_slots(
             if let Some(leaf) = slot.contract.leaf_mut() {
                 leaf.carrier = Carrier::Code;
             }
-            let plays_an_input_part = slot.contract.plays_an_input_part();
+            let kind = slot.contract.input_kind();
             slot.default_function = match (declared, slot.contract.leaf()) {
                 (Some(declared), _) => Some(declared),
-                (None, Some(leaf)) if plays_an_input_part => {
+                (None, Some(leaf)) if kind == InputKind::Role => {
                     role_default_function(&leaf.slot_type)?
                 }
                 (None, Some(leaf)) => type_default_function(&leaf.slot_type)?,
@@ -509,6 +506,7 @@ impl DeclaredOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use compiler::pin::PinType;
     use slots::{Form, ValueType};
     use std::collections::BTreeSet;
     use tasks::{Config, Tasks};
@@ -802,20 +800,26 @@ fn main() -> f32 { return sin(x()); }
         input.default_function.as_ref().map(ToString::to_string)
     }
 
-    /// A Brick computing a single value of a role input is also the function of it, while what is
-    /// wired into the role input is no function.
+    /// A Brick computing a single value of a role input, built as the function of it, takes it as
+    /// its argument: no parameter of its graph, whatever is bound to it - its role default lifted.
     #[test]
-    fn a_brick_of_a_role_input_is_also_its_function() {
-        let outputs = |bound: &BoundTypes| {
-            let graph = read(INVERT).unwrap().graph("invert", bound).unwrap();
-            (graph.outputs().iter())
-                .map(|(name, _)| name.clone())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(outputs(&BoundTypes::default()).len(), 2);
+    fn a_brick_built_as_the_function_of_its_role_input_takes_it_as_its_argument() {
         let image = SlotType::Leaf(slots::LeafType::COLOR_IMAGE);
-        let lifted = BoundTypes::binding(SlotId::new("color").unwrap(), image);
-        assert_eq!(outputs(&lifted), ["main"]);
+        let defaulted = BoundTypes::binding(SlotId::new("color").unwrap(), image);
+        let mut graph = (read(INVERT).unwrap())
+            .graph("invert", &defaulted, InlinedOutput::FunctionOfRoleInputs)
+            .unwrap();
+        assert!(graph.input_pin("color").is_err());
+        let [(_, output)] = graph.outputs() else {
+            panic!("one output");
+        };
+        let PinType::ValueFunction(function) = output.pin_type() else {
+            panic!("a ValueFunction");
+        };
+        assert!(
+            function.form.is_function_of(ValueType::Color),
+            "{function:?}"
+        );
     }
 
     /// Its graph compiles as the app compiles a scene's: its function baked at the root.

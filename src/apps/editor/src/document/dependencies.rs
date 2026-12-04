@@ -5,7 +5,7 @@
 //! makes, splitting the copy its UiNode places from the others. See `309-Default Functions.md`
 //! and `312-Project Copy Dependencies.md`.
 
-use super::{Document, EntryInProject, NodeId, SceneId, input_id};
+use super::{Document, EntryInProject, NodeId, SceneId, UiNode, input_id};
 use compiler::{ModulePath, ModuleResolver, ResolvedModule, SharedModuleResolver};
 use coollab_scenes::CopySource;
 use serde::{Deserialize, Serialize};
@@ -140,11 +140,14 @@ impl Document {
     /// or one the project holds no copy of.
     pub fn default_function_of(&self, node: NodeId, slot: &InputSlot) -> Option<SceneId> {
         let scene = self.node(node)?.payload.scene()?;
-        let entry = slot.default_function.as_ref()?;
-        self.dependencies(scene)?
-            .default_functions
-            .get(entry)
-            .copied()
+        (self.compilable_scenes().get(scene).ok()?).default_function(&slot.contract.id)
+    }
+
+    /// The project's entries the pins of `node` are read from: those it places, and every copy
+    /// they depend on - what its role inputs place while nothing is wired into them, which types
+    /// them, among them.
+    pub(super) fn entries_shaping_pins_of(&self, node: &UiNode) -> BTreeSet<SceneId> {
+        self.with_dependencies(node.entries())
     }
 
     /// `ids`, and every copy they depend on, theirs included.

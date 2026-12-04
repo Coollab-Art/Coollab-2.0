@@ -3,9 +3,9 @@
 //! the Inspector's dropdowns show too.
 
 use slots::{
-    AlphaRemoval, Application, Backdrop, ColorToNumber, Conversion, Domain, DomainFit,
-    FrequencyUnit, NormalizedToNumber, Offer, RadianceToColor, Rounding, TimeUnit, TruthThreshold,
-    ValueRange, WireReading,
+    AlphaRemoval, Backdrop, ColorToNumber, Conversion, Domain, DomainFit, FrequencyUnit,
+    NormalizedToNumber, Offer, RadianceToColor, Rounding, TimeUnit, TruthThreshold, ValueRange,
+    WireReading,
 };
 
 /// A choice of a conversion's part, named for a user.
@@ -14,11 +14,14 @@ pub trait ChoiceLabel {
 }
 
 /// The badge text of a wire plugging as `offer` offers, `stored` chosen on it: "function" where
-/// the wire passes a Brick as a function, then the conversion's [`short_label`]; `None` when
-/// empty.
-pub fn wire_badge(offer: &Offer, stored: Option<&Conversion>) -> Option<String> {
-    let function_part =
-        (offer.application() == Application::AsFunction).then(|| "function".to_owned());
+/// it `reads_function`, a Brick passed as a function, then the conversion's [`short_label`];
+/// `None` when empty.
+pub fn wire_badge(
+    offer: &Offer,
+    reads_function: bool,
+    stored: Option<&Conversion>,
+) -> Option<String> {
+    let function_part = reads_function.then(|| "function".to_owned());
     let conversion = short_label(offer.applied(stored).conversion(), offer.fit_domain());
     let parts: Vec<String> = function_part.into_iter().chain(conversion).collect();
     (!parts.is_empty()).then(|| parts.join(", "))

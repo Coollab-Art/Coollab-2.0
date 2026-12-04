@@ -6,12 +6,47 @@
 //! add one. See `120-Convert Redesign.md`.
 
 use crate::hir_graph::GraphBuilder;
-use crate::ir::{HirConstant, HirConvertImage, HirConvertTo, HirValueFunction, ValueFunctionType};
+use crate::ir::{
+    CONVERTED_INPUT, HirConstant, HirConvertImage, HirConvertTo, HirValueFunction,
+    ValueFunctionType,
+};
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::ImageEncodingValue;
-use slots::{Encoding, LeafType, RadianceToColor, ResolvedConversion};
-use utils::{Result, ResultExt, internal_error};
+use slots::{Encoding, LeafType, RadianceToColor, ResolvedConversion, SlotType};
+use utils::{Result, ResultExt, internal_error, unsupported_error};
+
+/// Inserts what converts `producer` into a pin of `to` as `conversion` says, by what each is: a
+/// ValueFunction into the function its reader calls, composed into that reader's shader
+/// ([`convert_function_with`]); an image per pixel, into the encoding `image_encoding` gives for
+/// it ([`convert_image_with`]); else a value ([`convert_with`]). An unsupported error converting
+/// a ValueFunction into stored data, which is baked only once converted.
+pub fn convert(
+    graph: &mut impl GraphBuilder,
+    producer: impl IntoOutputPin,
+    to: &PinType,
+    conversion: ResolvedConversion,
+    image_encoding: impl FnOnce(&LeafType) -> Result<Encoding>,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let producer = producer.into_output_pin();
+    match (producer.pin_type(), to) {
+        (PinType::ValueFunction(_), PinType::ValueFunction(function)) => {
+            convert_function_with(graph, producer, function.clone(), &conversion)
+        }
+        (PinType::ValueFunction(from), PinType::Data(data)) => Err(unsupported_error!(
+            "converting what a function computes, a {}, where it is stored as a {data}",
+            from.leaf_type().value_type().label()
+        )),
+        (PinType::Data(_), to) => match to.slot_type() {
+            Some(SlotType::Leaf(leaf)) if leaf.is_image() => {
+                let encoding = image_encoding(&leaf)?;
+                convert_image_with(graph, producer, conversion, leaf, encoding)
+            }
+            Some(slot_type) => convert_with(graph, producer, DataType::Slot(slot_type), conversion),
+            None => Err(internal_error!("converting a value into a {to}")),
+        },
+    }
+}
 
 /// Inserts a `HirConvertTo` converting `producer` to `to` the one way the
 /// compiler converts by itself - a subtype's, or into the ValueType a shader
@@ -80,9 +115,7 @@ pub fn convert_function_with(
         ));
     };
     let mut converting = HirValueFunction::converting(from, to, conversion)?;
-    converting
-        .input_pin(HirValueFunction::converted_input())?
-        .connect(producer)?;
+    converting.input_pin(CONVERTED_INPUT)?.connect(producer)?;
     Ok(graph.add_dyn_node(converting))
 }
 

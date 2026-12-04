@@ -14,7 +14,7 @@ use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
 use slots::{AlphaEncoding, Application, Encoding, Form, ValueType, ValueTypeStep};
 use std::collections::HashMap;
-use utils::{OptionExt, Result, internal_error, unsupported_error};
+use utils::{OptionExt, Result, unsupported_error};
 
 /// The struct of the uniform block a composed shader reads its single values from.
 pub(crate) const UNIFORM_STRUCT: &str = "Inputs";
@@ -112,7 +112,7 @@ impl<'a> FunctionShader<'a> {
         // What converting a value between encodings, or on a function's wire, calls; compacted
         // away when nothing does.
         prelude += &encoding_conversion_wgsl();
-        prelude += &value_conversion_wgsl();
+        prelude += value_conversion_wgsl();
         let mut composer = WgslComposer::new(&prelude)?;
         // Each one's callees come before it, so their parts are already added.
         let mut parts = Vec::with_capacity(self.calls.len());
@@ -174,13 +174,13 @@ impl<'a> Calls<'a> {
             Wired::Code(function) => {
                 let bound_functions = (function.inputs.iter())
                     .map(|input| {
-                        // A function lifted, called by the domain rule or passed as a function is
-                        // called as it computes.
+                        // A function lifted or called by the domain rule is called as it
+                        // computes.
                         let read = match input.application {
                             Application::Direct => input.reads.clone(),
-                            Application::Lifted
-                            | Application::ByDomainRule
-                            | Application::AsFunction => input.wired_type()?,
+                            Application::Lifted | Application::ByDomainRule => {
+                                input.wired_type()?
+                            }
                         };
                         Ok((input.id.to_string(), self.call(&input.pin, &read)?))
                     })
@@ -336,11 +336,6 @@ fn add_placed_function(
             // It reads the point its UiNode is evaluated at, what is wired then called at what
             // its code computes from it.
             Application::ByDomainRule => getter(0, &input.reads, name)?,
-            Application::AsFunction => {
-                return Err(internal_error!(
-                    "a ValueFunction passed as a function is wired into `{name}`"
-                ));
-            }
         };
         author_bound.push((name, read_by_author));
     }
@@ -577,7 +572,7 @@ mod tests {
     use crate::pin::{InputPinGroup, IntoOutputPin};
     use crate::wgsl_composer::SharedModuleResolver;
     use slots::prelude::NumberValue;
-    use slots::{FloatWidth, SlotId};
+    use slots::{FloatWidth, InputKind, SlotId};
 
     const NUMBER: Encoding = Encoding::Number(FloatWidth::F32);
 
@@ -607,8 +602,12 @@ mod tests {
             "main",
             of_a_position(),
             vec![
-                (SlotId::new("a").unwrap(), input_type.clone()),
-                (SlotId::new("b").unwrap(), input_type),
+                (
+                    SlotId::new("a").unwrap(),
+                    input_type.clone(),
+                    InputKind::Ordinary,
+                ),
+                (SlotId::new("b").unwrap(), input_type, InputKind::Ordinary),
             ],
             SharedModuleResolver::none(),
         )

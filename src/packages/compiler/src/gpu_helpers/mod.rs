@@ -23,6 +23,7 @@ pub use color_target::*;
 pub(crate) use enum_position::{
     enum_position_constant, enum_position_constants_wgsl, enum_position_pin,
 };
+pub(crate) use function_shader::encoding_read_as;
 pub use hir_all_in_one_compute_pass::*;
 pub use hir_bake::*;
 pub use hir_constant_sampler::*;

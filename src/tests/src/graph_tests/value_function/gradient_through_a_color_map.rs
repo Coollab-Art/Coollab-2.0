@@ -9,7 +9,7 @@ use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use slots::prelude::*;
-use slots::{AlphaEncoding, Encoding, FloatWidth, Form, SlotId};
+use slots::{AlphaEncoding, Encoding, FloatWidth, Form, InputKind, SlotId};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -44,6 +44,7 @@ fn radial_gradient() -> Result<HirValueFunction> {
                 encoding: NUMBER,
                 form: Form::Value,
             },
+            InputKind::Ordinary,
         )],
         SharedModuleResolver::none(),
     )
@@ -63,6 +64,7 @@ fn color_map() -> Result<HirValueFunction> {
                 encoding: NUMBER,
                 form: Form::IMAGE,
             },
+            InputKind::Ordinary,
         )],
         SharedModuleResolver::none(),
     )

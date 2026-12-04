@@ -289,12 +289,10 @@ pub(crate) fn inherited_roles(
         ) else {
             return false;
         };
-        let carrier_of_output = (from.output_contract_at(&wire.from_output))
-            .and_then(OutputSlotContract::leaf)
-            .map(|leaf| leaf.carrier);
-        let carrier_of_input = (to.input_contract_at(&wire.to_input))
-            .and_then(InputSlotContract::leaf)
-            .map(|leaf| leaf.carrier);
+        let carrier_of_output =
+            (from.output_contract_at(&wire.from_output)).and_then(OutputSlotContract::carrier);
+        let carrier_of_input =
+            (to.input_contract_at(&wire.to_input)).and_then(InputSlotContract::carrier);
         carrier_of_output == Some(Carrier::Code) && carrier_of_input != Some(Carrier::Code)
     };
     if (ui_graph.connections.iter()).any(|wire| upstream.contains(&wire.to) && is_baked(wire)) {

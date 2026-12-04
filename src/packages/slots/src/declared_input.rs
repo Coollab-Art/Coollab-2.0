@@ -425,6 +425,7 @@ fn is_default_editing(editing: &EditingSpec) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::InputKind;
     use crate::prelude::{IntegerValue, NumberValue, Vector2Value};
 
     #[test]
@@ -721,7 +722,7 @@ mod tests {
     fn a_role_is_read_by_its_name_and_only_an_input_part() {
         let declared = read(r#"[{"id": "x", "type": "Number", "role": "modifier.input"}]"#);
         let slots = declared_input_slots(&declared).unwrap();
-        assert!(slots[0].contract.plays_an_input_part());
+        assert_eq!(slots[0].contract.input_kind(), InputKind::Role);
         for refused in [
             r#"[{"id": "x", "type": "Number", "role": "modifier.output"}]"#,
             r#"[{"id": "x", "type": "Number", "role": "modifier"}]"#,

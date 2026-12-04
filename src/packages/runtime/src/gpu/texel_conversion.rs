@@ -6,6 +6,7 @@ use slots::{
     REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit,
     ResolvedDomainFit, ResolvedValueConversion, Rounding, ValueType, ValueTypeStep, WireReading,
 };
+use std::sync::LazyLock;
 use strum::IntoEnumIterator;
 use utils::Clamped;
 use utils::{Result, internal_error, unsupported_error, user_error};
@@ -795,7 +796,7 @@ fn texel_conversion_wgsl() -> String {
     constants(&mut TexelStep::IN_ORDER.iter().map(|step| step.flag_name()))
         + &constants(&mut ValueConversionFlag::iter().map(<&str>::from))
         + &encoding_conversion_wgsl()
-        + &value_conversion_wgsl()
+        + value_conversion_wgsl()
         + &converted_wgsl()
         + include_str!("texel_conversion.wgsl")
 }
@@ -846,9 +847,11 @@ pub fn encoding_conversion_wgsl() -> String {
 /// The WGSL functions converting one number as a wire's value conversion says
 /// (`value_conversion.wgsl`, with [`luminance_wgsl`]'s), which an image's conversion applies to
 /// each channel and a ValueFunction's conversion to what it computes: [`domain_fit_wgsl`] and
-/// [`affine_wgsl`] write calls of them.
-pub fn value_conversion_wgsl() -> String {
-    include_str!("value_conversion.wgsl").to_owned() + &luminance_wgsl()
+/// [`affine_wgsl`] write calls of them. Written once: every ValueFunction's shader declares them.
+pub fn value_conversion_wgsl() -> &'static str {
+    static WGSL: LazyLock<String> =
+        LazyLock::new(|| include_str!("value_conversion.wgsl").to_owned() + &luminance_wgsl());
+    &WGSL
 }
 
 /// The `f32` WGSL expression `value`, an `f32` expression, fitted as `fit` says, by the function
@@ -940,7 +943,7 @@ mod tests {
             let fitted = domain_fit_wgsl(fit, "source[index].x").unwrap();
             let on_the_gpu = crate::buffer_data::mapped_on_gpu(
                 &runtime,
-                &value_conversion_wgsl(),
+                value_conversion_wgsl(),
                 &format!("vec4<f32>({fitted})"),
                 &elements,
             );

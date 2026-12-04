@@ -6,8 +6,8 @@
 
 use scene_format::{SceneId, Scenes};
 use slots::{
-    Carrier, EntryId, Form, InputSlot, Interface, LeafType, LibraryEntryId, PlugEnd, PlugInto,
-    SlotId, SlotPath, SlotType, ValueType,
+    Carrier, EntryId, Form, InputKind, InputSlot, Interface, LeafType, LibraryEntryId, PlugEnd,
+    PlugInto, SlotId, SlotPath, SlotType, ValueType,
 };
 use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
@@ -64,25 +64,23 @@ pub fn role_default_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> 
 /// value with a default function (an Outline's shape). A role input whose ValueType no function
 /// stands in for (a Sine's `x`) keeps its value.
 pub fn places_a_function(slot: &InputSlot) -> bool {
-    let Some(leaf) = slot.contract.leaf() else {
-        return false;
-    };
-    if leaf.carrier != Carrier::Code {
-        return false;
-    }
-    match leaf.slot_type.form() {
-        Form::Value => is_role_input_with_default_function(slot),
-        Form::Function { .. } => true,
-        Form::List => false,
+    match form_read_by_code(slot) {
+        Some(Form::Value) => is_role_input_with_default_function(slot),
+        Some(Form::Function { .. }) => true,
+        Some(Form::List) | None => false,
     }
 }
 
-/// Whether `slot` is a role input of a single value declaring a default function: what its code
-/// lifts, or reads by the domain rule, while nothing is wired into it.
-pub(crate) fn is_role_input_with_default_function(slot: &InputSlot) -> bool {
-    slot.default_function.is_some()
-        && slot.contract.plays_an_input_part()
-        && (slot.contract.leaf()).is_some_and(|leaf| *leaf.slot_type.form() == Form::Value)
+/// Whether `slot`, an input of a single value read by code, is a role input declaring a default
+/// function: what its code lifts, or reads by the domain rule, while nothing is wired into it.
+fn is_role_input_with_default_function(slot: &InputSlot) -> bool {
+    slot.default_function.is_some() && slot.contract.input_kind() == InputKind::Role
+}
+
+/// The form of what `slot`'s code reads; `None` for an input of data.
+fn form_read_by_code(slot: &InputSlot) -> Option<&Form> {
+    let leaf = slot.contract.leaf()?;
+    (leaf.carrier == Carrier::Code).then(|| leaf.slot_type.form())
 }
 
 /// Where the functions role inputs place while nothing is wired into them are found, and their
@@ -111,28 +109,31 @@ impl DefaultFunctions for Scenes {
     }
 }
 
-/// The type of the function each role input of a single value of `holder` places, by input:
-/// what its placement lifts, or reads by the domain rule - the function `picks` names for it,
-/// else its default, itself placed with its own defaults ([`placed_output_type`]). None for an
-/// input `is_wired` says a wire feeds. `placing` are the defaults being placed, the outermost
-/// first: one placing itself is left out, for the compile to refuse. An error where `holder` or a
-/// default is missing or does not load.
+/// The type of the function each role input of a single value of `holder` places while nothing
+/// is wired into it, by input: what its placement lifts, or reads by the domain rule - the
+/// function `picks` names for it, else its default, itself placed with its own defaults
+/// ([`placed_output_type`]). Where no graph is lowered: the compile places the functions
+/// themselves. `placing` are the defaults being placed, the outermost first: one placing itself
+/// is left out, for the compile to refuse. An error where `holder` or a default is missing or
+/// does not load.
 pub fn role_default_types<D: DefaultFunctions>(
     defaults: &D,
     holder: &D::Id,
     picks: &BTreeMap<SlotId, D::Id>,
-    is_wired: &dyn Fn(&SlotId) -> bool,
     placing: &mut Vec<D::Id>,
 ) -> Result<BTreeMap<SlotId, SlotType>> {
     let interface = defaults.interface_of(holder)?;
     let mut types = BTreeMap::new();
-    for slot in (interface.inputs.iter()).filter(|slot| is_role_input_with_default_function(slot)) {
+    let lifts_or_reads_by_domain = |slot: &&InputSlot| {
+        form_read_by_code(slot) == Some(&Form::Value) && is_role_input_with_default_function(slot)
+    };
+    for slot in (interface.inputs.iter()).filter(lifts_or_reads_by_domain) {
         let id = &slot.contract.id;
         let Some(default) = (picks.get(id).cloned()).or_else(|| defaults.default_of(holder, slot))
         else {
             continue;
         };
-        if is_wired(id) || placing.contains(&default) {
+        if placing.contains(&default) {
             continue;
         }
         placing.push(default.clone());
@@ -153,7 +154,7 @@ pub fn placed_output_type<D: DefaultFunctions>(
     id: &D::Id,
     placing: &mut Vec<D::Id>,
 ) -> Result<Option<SlotType>> {
-    let its_defaults = role_default_types(defaults, id, &BTreeMap::new(), &|_| false, placing)?;
+    let its_defaults = role_default_types(defaults, id, &BTreeMap::new(), placing)?;
     let placement =
         (defaults.interface_of(id)?).placement(|input| its_defaults.get(input).cloned())?;
     Ok(placement.output_types.into_iter().next().flatten())
@@ -176,7 +177,7 @@ pub fn fits_in_place_of_default<D: DefaultFunctions>(
     let [output] = interface.outputs.as_slice() else {
         return false;
     };
-    if (output.contract.leaf()).is_none_or(|leaf| leaf.carrier != Carrier::Code) {
+    if output.contract.carrier() != Some(Carrier::Code) {
         return false;
     }
     let Ok(Some(output_type)) = placed_output_type(defaults, candidate, &mut Vec::new()) else {

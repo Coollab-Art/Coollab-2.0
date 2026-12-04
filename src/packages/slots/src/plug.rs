@@ -1,8 +1,8 @@
 use crate::{
     AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, Form, InputKind,
-    InputSlotContract, LeafType, NotPassable, Offer, OptionId, OutputSlotContract, Passability,
-    PassedAsFunction, RadianceToColor, SlotId, SlotType, ValueType, ValueTypeStep, WireReading,
-    fits_the_domain_of, lifted_type, refused_wire_into_value_only,
+    InputSlotContract, LeafType, NotPassable, Offer, OptionId, OutputSlotContract, RadianceToColor,
+    SlotId, SlotType, ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
+    refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
 use utils::{Error, user_error};
@@ -88,9 +88,6 @@ pub struct PlugEnd<'a> {
     pub options: &'a [OptionId],
     /// What its values travel as: what an output gives, what an input takes.
     pub carrier: Carrier,
-    /// An output's Brick as the function of its role inputs, which a reader of such a function
-    /// takes in place of its single value.
-    pub passed_as_function: Option<&'a PassedAsFunction>,
 }
 
 /// The end a wire goes into: what it declares of the values it takes, how
@@ -115,7 +112,6 @@ impl<'a> PlugEnd<'a> {
             domain: None,
             options: &[],
             carrier: Carrier::Data,
-            passed_as_function: None,
         }
     }
 
@@ -130,7 +126,6 @@ impl<'a> PlugEnd<'a> {
             domain: leaf.domain.as_ref(),
             options: &leaf.options,
             carrier: leaf.carrier,
-            passed_as_function: None,
         }
     }
 }
@@ -168,7 +163,6 @@ impl<'a> PlugTo<'a> {
                 domain: leaf.domain.as_ref(),
                 options: &leaf.options,
                 carrier: leaf.carrier,
-                passed_as_function: None,
             },
             alpha_removal: leaf.accepts.alpha_removal(),
             radiance_to_color: leaf.accepts.radiance_to_color(),
@@ -218,7 +212,9 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     {
         return Plug::Refused(Refusal::Types(vec![]));
     }
-    if let Some(applied) = plug_applying_a_function(from_type, to_type, from, to) {
+    if to.end.carrier == Carrier::Code
+        && let Some(applied) = plug_lifted_or_by_domain(from_type, to_type, from, to)
+    {
         return applied;
     }
     if *from_type.form() != Form::Value && *to_type.form() == Form::Value {
@@ -259,78 +255,9 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     ))
 }
 
-/// What a wire into an input of code takes where a function is applied by type
-/// ([`Application`]): a Brick passed as the function of its role inputs, where `to` reads a
-/// function of them; else a function lifted into a single value, read at its reader's point, or
-/// called at the value of a role input by the domain rule - lifting first. `None` where none
-/// applies.
-fn plug_applying_a_function(
-    from_type: &LeafType,
-    to_type: &LeafType,
-    from: PlugEnd<'_>,
-    to: PlugTo<'_>,
-) -> Option<Plug> {
-    if to.end.carrier != Carrier::Code {
-        return None;
-    }
-    if let Some(passed) = from.passed_as_function
-        && *from_type.form() == Form::Value
-        && matches!(to_type.form(), Form::Function { .. })
-        && let Some(plugged) = plug_passed_as_function(passed, to_type, from, to)
-    {
-        return Some(plugged);
-    }
-    plug_lifted_or_by_domain(from_type, to_type, from, to)
-}
-
-/// What a wire from a Brick passed as a function, `passed`, takes into `to`, reading a function of
-/// `to_type`; `None` where `to` takes no function it could be, which leaves the wire to plug its
-/// single value.
-fn plug_passed_as_function(
-    passed: &PassedAsFunction,
-    to_type: &LeafType,
-    from: PlugEnd<'_>,
-    to: PlugTo<'_>,
-) -> Option<Plug> {
-    let reader_takes_its_function = |function_type: &SlotType| {
-        (function_type.as_leaf()).is_some_and(|function| function.form().fits_into(to_type.form()))
-    };
-    let refused = |reason| {
-        Plug::Refused(Refusal::NotPassable {
-            scene_label: passed.scene_label.clone(),
-            reason,
-        })
-    };
-    match &passed.passability {
-        // A Brick whose role input is a function cannot be passed as any function.
-        Passability::FunctionInput(input) => {
-            Some(refused(NotPassable::FunctionInput(input.clone())))
-        }
-        Passability::ValueWired {
-            function_type,
-            input,
-        } => reader_takes_its_function(function_type)
-            .then(|| refused(NotPassable::ValueWired(input.clone()))),
-        Passability::Passable(function_type) => {
-            if !reader_takes_its_function(function_type) {
-                return None;
-            }
-            let as_function = PlugEnd {
-                slot_type: function_type,
-                passed_as_function: None,
-                ..from
-            };
-            Some(match plug(as_function, to) {
-                Plug::Allowed(offer) => Plug::Allowed(offer.applied_as(Application::AsFunction)),
-                refused @ Plug::Refused(_) => refused,
-            })
-        }
-    }
-}
-
-/// What a wire from a function takes into `to`, reading a single value of `to_type`: the function
-/// lifted, or else, into a role input, called at its value by the domain rule; `None` where
-/// neither applies.
+/// What a wire from a function takes into `to`, an input of code reading a single value of
+/// `to_type` ([`crate::Application`]): the function lifted, read at its reader's point, or else,
+/// into a role input, called at its value by the domain rule; `None` where neither applies.
 fn plug_lifted_or_by_domain(
     from_type: &LeafType,
     to_type: &LeafType,
@@ -368,7 +295,9 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
         }
         Refusal::NotPassable {
             scene_label: scene,
-            reason: NotPassable::ValueWired(role_input),
+            reason: NotPassable::ValueWired {
+                input: role_input, ..
+            },
         } => {
             return user_error!(
                 "'{input}' takes {scene} as a function of its '{role_input}', but a value is wired into '{role_input}'"

@@ -29,6 +29,14 @@ impl Enabled {
             Enabled::No { why: why.into() }
         }
     }
+
+    /// It, and `No` with `why` unless `condition` holds: the first reason found is the one shown.
+    pub fn and_when(self, condition: bool, why: impl Into<String>) -> Self {
+        match self {
+            Enabled::Yes => Enabled::when(condition, why),
+            no @ Enabled::No { .. } => no,
+        }
+    }
 }
 
 /// `widget`, disabled with its reason on hover unless `enabled` says yes.

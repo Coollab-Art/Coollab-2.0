@@ -2757,6 +2757,44 @@ fn main(p: vec2f) -> f32 {
         assert!(error.fixes().join(" ").contains("unplug `x`"), "{error:?}");
     }
 
+    const BANDS_ID: SceneId = SceneId::from_raw(42);
+
+    /// A disk whose distance is reshaped: reads a function of a distance.
+    const BANDS: &str = r#"
+```json5
+{
+    inputs: [{id: "profile", type: {parameters: [{id: "d", type: "SignedDistance"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return profile(length(p) - 0.5);
+}
+```
+"#;
+
+    /// An Outline whose shape nothing is wired into is passed as the function of it where one is
+    /// read, though its shape defaults to a Disk: the default is only for what reads its value,
+    /// which still outlines the Disk.
+    #[test]
+    fn passing_a_brick_as_a_function_wins_over_its_role_default() {
+        let defaults = BTreeMap::from([(SlotId::new("shape").unwrap(), DISK_ID)]);
+        let mut scenes = lifting_scenes();
+        scenes.insert_keeping_compiles(
+            brick_scene(OUTLINE_ID, "Outline", OUTLINE).resolving_defaults_to(defaults),
+        );
+        scenes.insert_keeping_compiles(brick_scene(BANDS_ID, "Bands", BANDS));
+        let passed = shown_last(
+            vec![ui_node(OUTLINE_ID, "outline"), ui_node(BANDS_ID, "bands")],
+            vec![connection(0, "main", 1, "profile")],
+        );
+        compile_against(&passed, &scenes).unwrap();
+        let outlined = shown_last(vec![ui_node(OUTLINE_ID, "outline")], vec![]);
+        compile_against(&outlined, &scenes).unwrap();
+    }
+
     /// An unwired role input of a number keeps its value: read from the value store.
     #[test]
     fn an_unwired_role_input_of_a_number_is_a_value() {

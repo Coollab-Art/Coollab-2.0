@@ -1,10 +1,10 @@
-use crate::{InlinedGraph, Linkage, Loaded, SceneFormat, SceneId};
-use compiler::hir_graph::ErasedHirNode;
+use crate::{InlinedGraph, InlinedOutput, Linkage, Loaded, SceneFormat, SceneId};
+use compiler::hir_graph::{ErasedHirNode, HirGraph};
 use compiler::ir::HirCall;
 use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee};
 use derivative::Derivative;
-use slots::{Interface, SlotId};
+use slots::{BoundTypes, Interface, SlotId};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result, session_hash, unsupported_error};
@@ -317,12 +317,31 @@ impl Scene {
                 update_rate,
             )?),
             Linkage::Inlined(graph) => {
-                let mut graph = graph.build(&bound.types)?;
+                let mut graph = graph.build(&bound.types, InlinedOutput::Computed)?;
                 graph.label = Some(label.into());
                 Linkage::Inlined(graph)
             }
         };
         Ok((placed, self.interface_warnings.clone()))
+    }
+
+    /// It placed as the function of its role inputs, labelled `label`, its other inputs bound as
+    /// `bound` says ([`InlinedOutput::FunctionOfRoleInputs`]): an inlined scene's graph. An
+    /// internal error for a called scene, which no wire passes as a function.
+    pub fn place_as_function_of_role_inputs(
+        &self,
+        label: impl Into<String>,
+        bound: &BoundTypes,
+    ) -> Result<HirGraph> {
+        let Linkage::Inlined(graph) = &self.linkage else {
+            return Err(utils::internal_error!(
+                "'{}', a called scene, passed as the function of its role inputs",
+                self.name
+            ));
+        };
+        let mut graph = graph.build(bound, InlinedOutput::FunctionOfRoleInputs)?;
+        graph.label = Some(label.into());
+        Ok(graph)
     }
 }
 
@@ -710,7 +729,7 @@ mod tests {
 
         fn load(&self, _: &str) -> Result<Loaded> {
             self.loads.fetch_add(1, Ordering::Relaxed);
-            let build = |_: &BoundTypes| {
+            let build = |_: &BoundTypes, _: InlinedOutput| {
                 let mut graph = HirGraph::new();
                 let constant = graph.add_node(HirConstant::new(NumberValue(1.0)));
                 graph.set_output(constant);

@@ -4,14 +4,15 @@
 
 use super::compilable::refresh_derived_entries;
 use super::events::Touched;
-use super::input_id;
 use super::store::{StoredGraph, StoredNode};
 use super::{
     AuthoredSceneSpec, Changes, Document, EntryInProject, EntrySource, GraphSource, NodeId,
     SceneId, UiNode, UiNodeKind, own_value_input, store,
 };
 use coollab_formats::PlacedAs;
-use egui_noodle::{InPin, Wire};
+#[cfg(test)]
+use egui_noodle::InPin;
+use egui_noodle::Wire;
 #[cfg(test)]
 use scene_format::EntryMetadata;
 use slots::{Interface, Placement, SlotId};
@@ -360,7 +361,7 @@ impl Document {
         // changed - an update, a file relinked, a hot reload.
         let entries = &self.entries;
         for (node_id, node) in scene.graph.nodes_mut() {
-            let scene_changed = (node.payload.entries_shaping_its_pins().iter())
+            let scene_changed = (self.entries_shaping_pins_of(&node.payload).iter())
                 .any(|entry| changed_scenes.contains(entry));
             if node.payload.interface.is_none() || scene_changed {
                 node.payload.refresh_from_entries(entries, node_id, spec);
@@ -625,7 +626,9 @@ impl GraphSource {
     /// producers first, so a chain of UiNodes keeping "the same Table", or
     /// each applied to every row, carries its types through - and from the
     /// function each unwired role input places (`UiNode::role_defaults`): a
-    /// lone Outline outlines a Disk, a shape. One that does
+    /// lone Outline outlines a Disk, a shape. A wired input whose producer's
+    /// type is not known yet stays unbound rather than taking its role
+    /// default: what it reads is the wire's. One that does
     /// not place - a generic input wired nothing, or what it does not take -
     /// is left unbound, showing the types it declares: the compile says why.
     /// Returns whether a placement changed. `order` is
@@ -638,18 +641,9 @@ impl GraphSource {
             };
             let placement = match node.payload.interface.as_deref() {
                 Some(interface) => interface
-                    .placement(|slot| {
-                        let is_wired = (self.graph.sources_of(InPin {
-                            node: id,
-                            input: input_id(slot.as_str()),
-                        }))
-                        .next()
-                        .is_some();
-                        if is_wired {
-                            self.wired_type(id, slot)
-                        } else {
-                            node.payload.role_defaults.get(slot).cloned()
-                        }
+                    .placement(|slot| match self.source_of(id, slot) {
+                        Some(source) => self.output_type(source),
+                        None => node.payload.role_defaults.get(slot).cloned(),
                     })
                     .unwrap_or_else(|_| interface.unbound_placement()),
                 None => Placement::default(),

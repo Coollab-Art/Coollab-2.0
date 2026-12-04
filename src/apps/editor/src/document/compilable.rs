@@ -11,7 +11,9 @@
 
 use super::dependencies::{CopiedModules, resolver_of};
 use super::store::StoredScene;
-use super::{Asset, AssetId, AuthoredSceneSpec, Dependencies, Document, EntrySource, SceneId};
+use super::{
+    Asset, AssetId, AuthoredSceneSpec, Dependencies, Document, EntrySource, NodeId, SceneId,
+};
 use compiler::particles::ReflectedRule;
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
@@ -397,6 +399,20 @@ impl Document {
         if placing.is_empty() {
             return Ok(false);
         }
+        let shaped: BTreeSet<NodeId> = match self
+            .scenes
+            .get(&graph)
+            .and_then(|scene| scene.graph_source())
+        {
+            Some(source) => (source.graph.nodes())
+                .filter(|(_, node)| {
+                    (self.entries_shaping_pins_of(&node.payload).iter())
+                        .any(|entry| placing.contains(entry))
+                })
+                .map(|(id, _)| id)
+                .collect(),
+            None => BTreeSet::new(),
+        };
         let entries = &self.entries;
         let (placed_in, source) = match self.scenes.get_mut(&graph).map(|scene| &mut scene.source) {
             Some(EntrySource::Graph(source)) => (AuthoredSceneSpec::Graph, source),
@@ -410,8 +426,7 @@ impl Document {
         };
         let mut refreshed = false;
         for (node_id, node) in source.graph.nodes_mut() {
-            if (node.payload.entries_shaping_its_pins().iter()).any(|entry| placing.contains(entry))
-            {
+            if shaped.contains(&node_id) {
                 node.payload
                     .refresh_from_entries(entries, node_id, placed_in);
                 refreshed = true;

@@ -5,24 +5,25 @@
 //! which the shader composing it declares. See `315-Lifting and the Domain Rule.md`.
 
 use super::{HirValueFunction, ValueFunctionType, parameter_wgsl_type};
-use crate::uniform_field::wgsl_type_of;
+use crate::uniform_field::shader_type_of;
 use crate::wgsl_composer::SharedModuleResolver;
+use runtime::gpu::shader_type::ShaderType;
 use runtime::gpu::texel_conversion::{
     TexelConversion, affine_wgsl, domain_fit_wgsl, wgsl_float_literal,
 };
 use slots::{
-    AlphaEncoding, ColorLosses, ColorToNumber, Encoding, NormalizedToNumber, ResolvedConversion,
-    ResolvedDomainFit, Rounding, SlotId, ValueTypeStep, WireReading,
+    AlphaEncoding, ColorLosses, ColorToNumber, Encoding, InputKind, NormalizedToNumber,
+    ResolvedConversion, ResolvedDomainFit, Rounding, SlotId, ValueTypeStep, WireReading,
 };
 use utils::{Result, internal_error, unsupported_error};
 
 /// The input of a converting ValueFunction what it converts is wired into.
-const CONVERTED_INPUT: &str = "converted_function";
+pub(crate) const CONVERTED_INPUT: &str = "converted_function";
 
 impl HirValueFunction {
     /// A function of `to` computing what a function of `from` - of the same form - computes,
     /// converted value by value as `conversion` says: its ValueType step, then its domain fit. Its
-    /// input [`Self::converted_input`] takes the function converted. An unsupported error on a
+    /// input [`CONVERTED_INPUT`] takes the function converted. An unsupported error on a
     /// conversion no shader applies yet: of a colour, of a unit, of a vector's domain.
     pub fn converting(
         from: ValueFunctionType,
@@ -41,7 +42,7 @@ impl HirValueFunction {
                 "removing the alpha of what a function computes on its wire"
             ));
         }
-        let to_type = wgsl_type_of(&to.encoding)?;
+        let to_type = shader_type_of(&to.encoding)?;
         let parameters = to.parameters();
         let arguments = (parameters.iter())
             .map(|(id, value_type)| Ok(format!("{id}: {}", parameter_wgsl_type(*value_type)?)))
@@ -55,37 +56,34 @@ impl HirValueFunction {
         )?;
         let fitted = domain_fit_wgsl_of(conversion.value.domain_fit, to_type, "stepped")?;
         let wgsl = format!(
-            "fn main({}) -> {to_type} {{ let computed = {CONVERTED_INPUT}({}); let stepped = {stepped}; return {fitted}; }}",
+            "fn main({}) -> {} {{ let computed = {CONVERTED_INPUT}({}); let stepped = {stepped}; return {fitted}; }}",
             arguments.join(", "),
+            to_type.wgsl(),
             ids.join(", ")
         );
         Self::new(
             &wgsl,
             "main",
             to,
-            vec![(SlotId::new(CONVERTED_INPUT)?, from)],
+            vec![(SlotId::new(CONVERTED_INPUT)?, from, InputKind::Ordinary)],
             SharedModuleResolver::none(),
         )
     }
-
-    /// The input of a function [`Self::converting`] another that it is wired into.
-    pub fn converted_input() -> &'static str {
-        CONVERTED_INPUT
-    }
 }
 
-/// `value`, a value of `from_encoding`, as `step` reads it, in the WGSL type `to`.
+/// `value`, a value of `from_encoding`, as `step` reads it, in the shader type `to`.
 fn value_type_step_wgsl(
     step: Option<ValueTypeStep>,
     from_encoding: &Encoding,
-    to: &str,
+    to_type: ShaderType,
     value: &str,
 ) -> Result<String> {
-    let from = wgsl_type_of(from_encoding)?;
+    let from_type = shader_type_of(from_encoding)?;
+    let (from, to) = (from_type.wgsl(), to_type.wgsl());
     let the_same_number = || {
-        if from == to {
+        if from_type == to_type {
             Ok(value.to_owned())
-        } else if is_scalar(from) && is_scalar(to) {
+        } else if from_type.component_count() == 1 && to_type.component_count() == 1 {
             Ok(format!("{to}({value})"))
         } else {
             Err(unsupported_error!(
@@ -151,22 +149,23 @@ fn value_type_step_wgsl(
     }
 }
 
-/// `value`, of the WGSL type `ty`, brought into its domain as `fit` says.
-fn domain_fit_wgsl_of(fit: Option<ResolvedDomainFit>, ty: &str, value: &str) -> Result<String> {
+/// `value`, of the shader type `ty`, brought into its domain as `fit` says.
+fn domain_fit_wgsl_of(
+    fit: Option<ResolvedDomainFit>,
+    ty: ShaderType,
+    value: &str,
+) -> Result<String> {
     let Some(fit) = fit else {
         return Ok(value.to_owned());
     };
-    if !is_scalar(ty) {
+    let ty_wgsl = ty.wgsl();
+    if ty.component_count() != 1 {
         return Err(unsupported_error!(
-            "fitting a `{ty}` a function computes into a domain"
+            "fitting a `{ty_wgsl}` a function computes into a domain"
         ));
     }
     Ok(format!(
-        "{ty}({})",
+        "{ty_wgsl}({})",
         domain_fit_wgsl(fit, &format!("f32({value})"))?
     ))
-}
-
-fn is_scalar(ty: &str) -> bool {
-    matches!(ty, "f32" | "i32" | "u32")
 }

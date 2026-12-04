@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     Accepts, ArchetypePart, Encoding, FloatWidth, InputSlot, OutputSlot, OutputSlotContract,
-    PlugInto, Produces, Refusal, SlotPath, UnplugSourceInput, refusal_error,
+    PlugInto, Produces, SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
 
 fn id(text: &str) -> SlotId {
@@ -209,41 +209,40 @@ fn passed(interface: &Interface, wired: &[&str]) -> Option<PassedAsFunction> {
     })
 }
 
-/// Plugging Sine's output into a reader of a `Number -> Number`.
-fn plugging_sine(passed: &PassedAsFunction) -> Plug {
-    let number = SlotType::single(ValueType::Number);
-    let curve = SlotType::Leaf(function_of(&[ValueType::Number], ValueType::Number));
-    plug(
-        PlugEnd {
-            carrier: Carrier::Code,
-            passed_as_function: Some(passed),
-            ..PlugEnd::new(&number)
-        },
-        PlugTo {
-            end: PlugEnd {
-                carrier: Carrier::Code,
-                ..PlugEnd::new(&curve)
-            },
-            ..PlugTo::new(&curve)
-        },
-    )
+/// What a wire from Sine reads in a reader of a `Number -> Number`, in place of its value.
+fn read_by_a_curve(passed: &PassedAsFunction) -> std::result::Result<Option<&SlotType>, Refusal> {
+    let reader = code_input(
+        "curve",
+        function_of(&[ValueType::Number], ValueType::Number),
+        None,
+    );
+    passed.function_read_by(&reader.contract)
 }
 
 #[test]
 fn a_brick_whose_role_inputs_are_unplugged_is_passed_as_a_function() {
     let passed = passed(&sine(), &[]).unwrap();
-    let Plug::Allowed(offer) = plugging_sine(&passed) else {
-        panic!("refused");
-    };
-    assert_eq!(offer.application(), Application::AsFunction);
+    let read = read_by_a_curve(&passed).unwrap();
+    let curve = SlotType::Leaf(function_of(&[ValueType::Number], ValueType::Number));
+    assert!(
+        read.is_some_and(|read| read.connects_as_is(&curve)),
+        "{read:?}"
+    );
+}
+
+/// A reader of a function it does not fit reads its value: an Outline outlining its default
+/// Disk into a reader of a shape.
+#[test]
+fn a_reader_of_another_function_reads_the_value_of_a_brick() {
+    let passed = passed(&sine(), &[]).unwrap();
+    let reader = code_input("shape", shape(), None);
+    assert_eq!(passed.function_read_by(&reader.contract), Ok(None));
 }
 
 #[test]
 fn a_value_wired_into_a_role_input_of_a_brick_passed_as_a_function_is_refused() {
     let passed = passed(&sine(), &["x"]).unwrap();
-    let Plug::Refused(refusal) = plugging_sine(&passed) else {
-        panic!("allowed");
-    };
+    let refusal = read_by_a_curve(&passed).unwrap_err();
     let number = SlotType::single(ValueType::Number);
     let error = refusal_error(&number, &number, "curve", &refusal);
     let fixes = error.fixes().join(" ");
@@ -267,8 +266,8 @@ fn a_brick_with_a_function_role_input_is_refused_where_a_function_is_read() {
     );
     let passed = passed(&sampled, &[]).unwrap();
     assert!(matches!(
-        plugging_sine(&passed),
-        Plug::Refused(Refusal::NotPassable {
+        read_by_a_curve(&passed),
+        Err(Refusal::NotPassable {
             reason: NotPassable::FunctionInput(_),
             ..
         })

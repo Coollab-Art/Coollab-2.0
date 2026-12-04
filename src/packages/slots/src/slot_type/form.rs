@@ -2,6 +2,7 @@ use super::ValueType;
 use crate::SlotId;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use std::fmt;
 use utils::{Result, first_duplicate, user_error};
 
 /// What a leaf's values are a function of, never how they are stored. See
@@ -54,6 +55,14 @@ impl Form {
     pub const VOLUME: Form = Form::Function {
         parameters: Parameters(Cow::Borrowed(POSITION_3D)),
     };
+
+    /// Its parameters, for a function.
+    pub fn parameters(&self) -> Option<&Parameters> {
+        match self {
+            Form::Function { parameters } => Some(parameters),
+            Form::Value | Form::List => None,
+        }
+    }
 
     /// A function of one `Position2D`, whatever it gives.
     pub fn is_image(&self) -> bool {
@@ -119,5 +128,23 @@ impl Parameters {
 
     pub fn as_slice(&self) -> &[Parameter] {
         &self.0
+    }
+
+    /// Each parameter's ValueType, in order.
+    pub fn value_types(&self) -> impl Iterator<Item = ValueType> + '_ {
+        self.0.iter().map(|parameter| parameter.value_type)
+    }
+}
+
+/// Their ValueTypes: `Position 2D`, or `(Number, Number)` for several.
+impl fmt::Display for Parameters {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let labels: Vec<&str> = (self.value_types())
+            .map(|value_type| value_type.label())
+            .collect();
+        match labels[..] {
+            [one] => formatter.write_str(one),
+            _ => write!(formatter, "({})", labels.join(", ")),
+        }
     }
 }
