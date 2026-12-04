@@ -262,9 +262,9 @@ fn main() -> vec4f {
 ```
 ````
 
-### Rotate: a point turned, or a shape
+### Rotate: a shape turned
 
-Wired a shape, Rotate reads it at the point it turns (the domain rule), so it turns the shape the other way round from the point: write the transform of the point, as a shader does.
+Wired a shape, Rotate reads it at the point it turns (the domain rule), so what it reads turns the other way round from the point: write where each point reads from, as a shader does, turning the point clockwise to turn the shape counterclockwise.
 
 ````
 ```json5
@@ -284,7 +284,7 @@ fn main() -> vec2f {
     let c = cos(angle());
     let s = sin(angle());
     let p = point();
-    return vec2f(c * p.x - s * p.y, s * p.x + c * p.y);
+    return vec2f(c * p.x + s * p.y, c * p.y - s * p.x);
 }
 ```
 ````

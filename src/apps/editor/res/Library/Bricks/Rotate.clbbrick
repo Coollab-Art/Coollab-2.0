@@ -1,7 +1,7 @@
 ```md
-Turns a point around the middle of the image. Wired a shape or an image, it turns it: the shape is read at the point turned.
+Turns a shape or an image around the middle of the image, counterclockwise: it is read at the point turned the other way.
 
-- **Point**: the point turned, a checkerboard's while nothing is wired into it.
+- **Point**: where it is read, turned; a checkerboard is turned while nothing is wired into it.
 - **Angle**: how far it turns, counterclockwise.
 ```
 
@@ -18,10 +18,11 @@ Turns a point around the middle of the image. Wired a shape or an image, it turn
 ```
 
 ```wgsl
+// Turning the point read clockwise turns what is read at it counterclockwise.
 fn main() -> vec2f {
     let c = cos(angle());
     let s = sin(angle());
     let p = point();
-    return vec2f(c * p.x - s * p.y, s * p.x + c * p.y);
+    return vec2f(c * p.x + s * p.y, c * p.y - s * p.x);
 }
 ```
