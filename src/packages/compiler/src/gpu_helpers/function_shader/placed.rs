@@ -1,0 +1,191 @@
+use crate::ir::{
+    HirValueFunction, ValueFunctionInput, ValueFunctionType, argument_name, parameter_wgsl_type,
+};
+use crate::uniform_field::wgsl_type_of;
+use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartNames, WgslComposer};
+use slots::{Application, Form, ValueType};
+use std::collections::HashMap;
+use utils::{OptionExt, Result, unsupported_error};
+
+/// The part computing `function` where it is placed, each of its inputs bound to the function
+/// `bound` names: its own code alone, or - where a function is lifted into an input or called by
+/// the domain rule, or it is passed as a function of its role inputs - wrapped by an entry taking
+/// the parameters it computes over. The entry keeps them in private variables of this instance,
+/// which each input reads at the point its own UiNode is evaluated at wherever its code calls it -
+/// inside a helper, a loop - without rewriting that code (`315-Lifting and the Domain Rule.md`).
+pub(super) fn add_placed_function(
+    composer: &mut WgslComposer,
+    function: &HirValueFunction,
+    bound: &[(&str, PartFunction)],
+) -> Result<PartFunction> {
+    let is_applied = (function.inputs.iter()).any(|input| input.application != Application::Direct);
+    if !is_applied && function.role_arguments.is_empty() {
+        // Verified here, off the UI thread, by the composition that parses it anyway.
+        let part = composer.add_part(function.wgsl(), bound, function.environment())?;
+        return function.verify_signature(composer, &part);
+    }
+    let bound_to = |name: &str| {
+        (bound.iter())
+            .find(|(id, _)| *id == name)
+            .map(|(_, part)| *part)
+            .with_internal_context(|| format!("nothing is bound to `{name}`"))
+    };
+    let parameters = function.computed_type().parameter_value_types();
+    let point = add_point_part(composer, &parameters)?;
+    let getters = (0..parameters.len())
+        .map(|index| point.function(&format!("point_{index}")))
+        .collect::<Result<Vec<_>>>()?;
+    // The getter of the `index`-th parameter, read by `input` as `read`.
+    let getter = |index: usize, read: &ValueFunctionType, input: &str| {
+        let value_type = *parameters
+            .get(index)
+            .with_internal_context(|| format!("no parameter for `{input}` to read"))?;
+        if wgsl_type_of(&read.encoding)? != parameter_wgsl_type(value_type)? {
+            return Err(unsupported_error!(
+                "reading a parameter, a {}, as `{input}`, a {}",
+                value_type.label(),
+                read.encoding.value_type().label()
+            ));
+        }
+        Ok(getters[index])
+    };
+
+    let mut author_bound = Vec::with_capacity(bound.len() + function.role_arguments.len());
+    for input in &function.inputs {
+        let name = input.id.as_str();
+        let read_by_author = match input.application {
+            Application::Direct => bound_to(name)?,
+            Application::Lifted => {
+                add_lifted_part(composer, input, bound_to(name)?, &parameters, &getters)?
+            }
+            // It reads the point its UiNode is evaluated at, what is wired then called at what
+            // its code computes from it.
+            Application::ByDomainRule => getter(0, &input.reads, name)?,
+        };
+        author_bound.push((name, read_by_author));
+    }
+    for (index, argument) in function.role_arguments.iter().enumerate() {
+        author_bound.push((
+            argument.id.as_str(),
+            getter(index, &argument.reads, argument.id.as_str())?,
+        ));
+    }
+    let part = composer.add_part(function.wgsl(), &author_bound, function.environment())?;
+    let main = function.verify_signature(composer, &part)?;
+    add_entry(composer, function, main, &point, &parameters, bound_to)
+}
+
+/// The part reading `input`'s lifted function, bound to `wired`, at the point its UiNode is
+/// evaluated at: `getters` read each of the `parameters` it computes over.
+fn add_lifted_part(
+    composer: &mut WgslComposer,
+    input: &ValueFunctionInput,
+    wired: PartFunction,
+    parameters: &[ValueType],
+    getters: &[PartFunction],
+) -> Result<PartFunction> {
+    let read = input.wired_type()?;
+    let indices = parameter_indices(parameters, &read.parameter_value_types())?;
+    let names: Vec<String> = (0..indices.len())
+        .map(|index| format!("lifted_argument_{index}"))
+        .collect();
+    let lifted = ValueFunctionType {
+        encoding: read.encoding,
+        form: Form::Value,
+    }
+    .wgsl_function_returning(
+        "lifted",
+        &format!(
+            "wired({})",
+            (names.iter().map(|name| format!("{name}()")))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    )?;
+    let mut lifted_bound = vec![("wired", wired)];
+    for (name, index) in names.iter().zip(indices) {
+        let getter = *getters
+            .get(index)
+            .with_internal_context(|| format!("no getter of the parameter {index}"))?;
+        lifted_bound.push((name.as_str(), getter));
+    }
+    composer
+        .add_part(&lifted, &lifted_bound, &CodeEnvironment::none())?
+        .function("lifted")
+}
+
+/// The entry of `function` placed, `main` computing it once its inputs are bound: it sets the
+/// point of `point` from its arguments, the `parameters` it computes over, calls `main` at its
+/// own, and calls the function wired into its domain input, bound by `bound_to`, at the result.
+fn add_entry(
+    composer: &mut WgslComposer,
+    function: &HirValueFunction,
+    main: PartFunction,
+    point: &PartNames,
+    parameters: &[ValueType],
+    bound_to: impl Fn(&str) -> Result<PartFunction>,
+) -> Result<PartFunction> {
+    let computed = function.computed_type();
+    let own_parameters = function.declared_type().parameter_value_types();
+    let own_arguments = (parameter_indices(parameters, &own_parameters)?.into_iter())
+        .map(argument_name)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut entry_bound = vec![("set_point", point.function("set_point")?), ("main", main)];
+    let mut result = format!("main({own_arguments})");
+    if let Some(input) = function.domain_input() {
+        entry_bound.push(("wired", bound_to(input.id.as_str())?));
+        result = format!("wired({result})");
+    }
+    let entry = computed.wgsl_function(
+        "at",
+        &format!(
+            "set_point({}); return {result};",
+            computed.wgsl_argument_list()?
+        ),
+    )?;
+    composer
+        .add_part(&entry, &entry_bound, &CodeEnvironment::none())?
+        .function("at")
+}
+
+/// A part keeping a point of `parameters`, a private variable each: `set_point` sets them all,
+/// `point_<index>` reads one.
+fn add_point_part(composer: &mut WgslComposer, parameters: &[ValueType]) -> Result<PartNames> {
+    let mut wgsl = String::new();
+    let mut arguments = Vec::with_capacity(parameters.len());
+    let mut assignments = String::new();
+    for (index, value_type) in parameters.iter().enumerate() {
+        let ty = parameter_wgsl_type(*value_type)?;
+        wgsl += &format!(
+            "var<private> point_value_{index}: {ty};
+fn point_{index}() -> {ty} {{ return point_value_{index}; }}
+"
+        );
+        let argument = argument_name(index);
+        arguments.push(format!("{argument}: {ty}"));
+        assignments += &format!("point_value_{index} = {argument}; ");
+    }
+    wgsl += &format!("fn set_point({}) {{ {assignments}}}", arguments.join(", "));
+    composer.add_part(&wgsl, &[], &CodeEnvironment::none())
+}
+
+/// The index in `parameters`, those a node computes over, of each of `read`, those of a function
+/// it reads: each ValueType's n-th one there, as lifting merges them (`slots::merged_form`).
+fn parameter_indices(parameters: &[ValueType], read: &[ValueType]) -> Result<Vec<usize>> {
+    let mut seen: HashMap<ValueType, usize> = HashMap::new();
+    (read.iter())
+        .map(|value_type| {
+            let occurrence = seen.entry(*value_type).or_insert(0);
+            let index = (parameters.iter().enumerate())
+                .filter(|(_, parameter)| *parameter == value_type)
+                .nth(*occurrence)
+                .map(|(index, _)| index)
+                .with_internal_context(|| {
+                    format!("the node computes over no {} for it", value_type.label())
+                })?;
+            *occurrence += 1;
+            Ok(index)
+        })
+        .collect()
+}
