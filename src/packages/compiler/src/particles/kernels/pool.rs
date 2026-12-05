@@ -6,8 +6,8 @@
 //! waiting for a slot, its last births' range and whether it ended.
 
 use super::{
-    CalledStages, Entry, Kernel, Purpose, SPREAD_INDEX_WGSL, SPREAD_INVOCATION_WGSL, UpdatePart,
-    attribute_binding, compose_kernel, has_local, local_name, stages,
+    CalledStages, Entry, Kernel, Purpose, SPREAD_ENTRY_WGSL, UpdatePart, attribute_binding,
+    compose_kernel, has_local, local_name, stages,
 };
 use crate::particles::bindings::{Access, Bindings};
 use crate::particles::system_plan::source_hash;
@@ -196,20 +196,21 @@ pub fn pool_kills(plan: &ParticleSystemPlan) -> bool {
 
 /// The kernel pushing the slots a pool grew by onto its dead stack, one invocation per slot:
 /// the slots from `FIRST_SLOT`, `ADDED` of them, above the `dead_count` free ones.
-pub const PUSH_SLOTS_WGSL: &str = r"
-struct Parameters { first_slot: u32, added: u32 }
+pub fn push_slots_wgsl() -> String {
+    format!(
+        r"
+struct Parameters {{ first_slot: u32, added: u32 }}
 @group(0) @binding(0) var<uniform> parameters: Parameters;
 @group(0) @binding(1) var<storage, read> dead_count: u32;
 @group(0) @binding(2) var<storage, read_write> dead: array<u32>;
 
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
-    let index = id.x + id.y * workgroups.x * 64u;
-    if index >= parameters.added { return; }
+{SPREAD_ENTRY_WGSL}    if index >= parameters.added {{ return; }}
     dead[dead_count + index] = parameters.first_slot + index;
+}}
+"
+    )
 }
-";
-/// `PUSH_SLOTS_WGSL`'s uniform fields: the first slot it pushes, and how many.
+/// `push_slots_wgsl`'s uniform fields: the first slot it pushes, and how many.
 pub const FIRST_SLOT: &str = "first_slot";
 pub const ADDED: &str = "added";
 
@@ -245,10 +246,7 @@ pub fn gather_kernel(
     }
     let wgsl = format!(
         r"{bindings}
-@compute @workgroup_size(64)
-fn main({SPREAD_INVOCATION_WGSL}) {{
-    let index = {SPREAD_INDEX_WGSL};
-    if index >= {ALIVE_COUNT} {{ return; }}
+{SPREAD_ENTRY_WGSL}    if index >= {ALIVE_COUNT} {{ return; }}
     let slot = {ALIVE}[index];
 {body}}}
 ",
@@ -283,10 +281,7 @@ pub fn deaths_copy_wgsl(roles: &[(ElementRole, Encoding)]) -> Result<String> {
     let first = deaths_binding(*first);
     Ok(format!(
         r"{bindings}
-@compute @workgroup_size(64)
-fn main({SPREAD_INVOCATION_WGSL}) {{
-    let index = {SPREAD_INDEX_WGSL};
-    let copied = min({DEATHS_COUNT}, arrayLength(&{first}));
+{SPREAD_ENTRY_WGSL}    let copied = min({DEATHS_COUNT}, arrayLength(&{first}));
     if index >= copied {{ return; }}
     if index == 0u {{ {COPIED_COUNT} = copied; }}
 {body}}}
@@ -523,10 +518,7 @@ impl Entry<'_> {
         }
         body += &format!("    {ALIVE}[atomicAdd(&{ALIVE_COUNT}, 1u)] = slot;\n");
         Ok(format!(
-            "@compute @workgroup_size(64)
-fn main({SPREAD_INVOCATION_WGSL}) {{
-    let index = {SPREAD_INDEX_WGSL};
-    if index >= {BIRTHS} {{ return; }}
+            "{SPREAD_ENTRY_WGSL}    if index >= {BIRTHS} {{ return; }}
 {body}}}
 "
         ))
@@ -578,10 +570,7 @@ fn main({SPREAD_INVOCATION_WGSL}) {{
             body += &format!("    {NEXT_ALIVE}[atomicAdd(&{NEXT_ALIVE_COUNT}, 1u)] = slot;\n");
         }
         Ok(format!(
-            "@compute @workgroup_size(64)
-fn main({SPREAD_INVOCATION_WGSL}) {{
-    let index = {SPREAD_INDEX_WGSL};
-    if index >= {ALIVE_COUNT} {{ return; }}
+            "{SPREAD_ENTRY_WGSL}    if index >= {ALIVE_COUNT} {{ return; }}
 {body}}}
 "
         ))

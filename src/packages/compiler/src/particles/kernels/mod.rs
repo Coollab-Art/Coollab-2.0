@@ -34,7 +34,7 @@ use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartNames, WgslComposer, WrittenNames};
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
-use runtime::operations::prelude::{DtyCount, WorkgroupsPastLimit};
+use runtime::operations::prelude::DtyCount;
 use slots::Compose;
 use slots::{Accepts, DeclaredEncoding, ElementRole, Encoding, InputSlot, SlotId, Whose};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -56,15 +56,39 @@ pub const PLACEMENT: &str = "placement";
 /// their invocations.
 pub const ROW_COUNT: &str = "row_count";
 
-/// The parameters of the entry point of a kernel of 64 invocations per workgroup running one
-/// particle - or one element - per invocation, its index [`SPREAD_INDEX_WGSL`]: its pass spreads
-/// its invocations over rows of workgroups past the GPU's limit per dimension
-/// (`WorkgroupsPastLimit::SpreadOverY`), so it runs any count of them. It bounds the index by its
-/// count, which the last row runs past.
+/// How many invocations a workgroup of a kernel running one particle - or one element - per
+/// invocation has, written once for every constant below.
+macro_rules! spread_workgroup_size {
+    () => {
+        "64"
+    };
+}
+
+/// The workgroup size of a kernel running one particle - or one element - per invocation.
+pub(super) const SPREAD_WORKGROUP_SIZE: &str = spread_workgroup_size!();
+/// The parameters of the entry point of a kernel running one particle - or one element - per
+/// invocation, its index [`SPREAD_INDEX_WGSL`]: taking `num_workgroups`, its pass spreads its
+/// invocations over rows of workgroups past the GPU's limit per dimension
+/// (`HirAllInOneComputePass::new`, `WorkgroupsPastLimit::SpreadOverY`), so it runs any count of
+/// them. It bounds the index by its count, which the last row runs past.
 pub(super) const SPREAD_INVOCATION_WGSL: &str =
     "@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u";
 /// The index of an invocation of a kernel taking [`SPREAD_INVOCATION_WGSL`].
-pub(super) const SPREAD_INDEX_WGSL: &str = "id.x + id.y * workgroups.x * 64u";
+pub(super) const SPREAD_INDEX_WGSL: &str = concat!(
+    "id.x + id.y * workgroups.x * ",
+    spread_workgroup_size!(),
+    "u"
+);
+/// The start of the entry point of a kernel running one particle - or one element - per
+/// invocation, up to its `index`: what follows bounds it by its count, then runs its body, and
+/// closes the function.
+pub(super) const SPREAD_ENTRY_WGSL: &str = concat!(
+    "@compute @workgroup_size(",
+    spread_workgroup_size!(),
+    ")\nfn main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {\n    let index = id.x + id.y * workgroups.x * ",
+    spread_workgroup_size!(),
+    "u;\n"
+);
 
 /// A kernel's WGSL and what its bindings stand for, each by the name its WGSL gives it - a pin of
 /// the pass dispatching it - which naga's writer may have changed (a user's id ending in a digit).
@@ -168,7 +192,6 @@ impl Kernel {
         let mut pass = HirAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads))
             .with_internal_context(|| format!("the {label} kernel:\n{}", self.wgsl))?;
         pass.label = Some(label.to_owned());
-        pass.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
         declare_elements(
             &mut pass,
             (self.elements.iter()).map(|(name, element)| (name.as_str(), *element)),
@@ -1261,10 +1284,7 @@ impl Entry<'_> {
     /// there: its buffers' lengths are then their capacity.
     fn entry_point(&self, body: &str) -> Result<String> {
         Ok(format!(
-            "@compute @workgroup_size(64)
-fn main({SPREAD_INVOCATION_WGSL}) {{
-    let index = {SPREAD_INDEX_WGSL};
-    if index >= {ROW_COUNT} {{ return; }}
+            "{SPREAD_ENTRY_WGSL}    if index >= {ROW_COUNT} {{ return; }}
 {body}}}
 "
         ))

@@ -5,6 +5,7 @@
 use crate::count_data::{COUNT_SIZE_IN_BYTES, GpuCount};
 use crate::gpu::buffer_pipeline::{PerElementPipeline, StorageAccess};
 use crate::prelude::*;
+use std::hash::Hash;
 
 /// How a compute pass dispatches its workgroups.
 pub(crate) enum Dispatch {
@@ -103,7 +104,8 @@ impl Dispatch {
         let spread_over = spreads.then_some(limit);
         complete_arguments(
             ctx,
-            &dispatch_arguments_wgsl(workgroup_size[0], spread_over),
+            &("dispatch", workgroup_size[0], spread_over),
+            || dispatch_arguments_wgsl(workgroup_size[0], spread_over),
             count,
             &arguments,
         )?;
@@ -209,7 +211,13 @@ impl Draw {
         let arguments = upload_indirect_arguments(&arguments, ctx)?;
         for ((_, end), slots) in [(vertices, vertex_slots), (instances, instance_slots)] {
             if let CountData::OnGpu(count) = end {
-                complete_arguments(ctx, &draw_arguments_wgsl(slots), count, &arguments)?;
+                complete_arguments(
+                    ctx,
+                    &("draw", slots),
+                    || draw_arguments_wgsl(slots),
+                    count,
+                    &arguments,
+                )?;
             }
         }
         Ok(Some(Draw::Indirect(arguments)))
@@ -217,7 +225,7 @@ impl Draw {
 }
 
 /// Where one range's count, start and capacity sit in a draw's arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 struct ArgumentSlots {
     count: u32,
     start: u32,
@@ -236,22 +244,25 @@ fn upload_indirect_arguments(
     )
 }
 
-/// Runs `wgsl`, a one-invocation kernel reading `count`, on `arguments`: its
-/// pipeline built once per shader.
+/// Runs the one-invocation kernel `wgsl` writes, reading `count`, on `arguments`: its pipeline
+/// built once per `shape`, what decides its shader, which `wgsl` is only called to write then.
 fn complete_arguments(
     ctx: &mut FrameContext<'_>,
-    wgsl: &str,
+    shape: &impl Hash,
+    wgsl: impl FnOnce() -> String,
     count: &GpuCount,
     arguments: &PooledBuffer,
 ) -> Result<()> {
-    let kernel = ctx.store.memo(Key::of(&("indirect arguments", wgsl)), || {
-        PerElementPipeline::new(
-            ctx.gpu,
-            "indirect arguments",
-            wgsl.to_owned(),
-            &[StorageAccess::ReadOnly, StorageAccess::ReadWrite],
-        )
-    })?;
+    let kernel = ctx
+        .store
+        .memo(Key::of(&("indirect arguments", shape)), || {
+            PerElementPipeline::new(
+                ctx.gpu,
+                "indirect arguments",
+                wgsl(),
+                &[StorageAccess::ReadOnly, StorageAccess::ReadWrite],
+            )
+        })?;
     kernel.dispatch(
         &[
             (count.buffer(), COUNT_SIZE_IN_BYTES),

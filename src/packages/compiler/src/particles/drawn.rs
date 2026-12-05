@@ -5,7 +5,7 @@
 
 use super::bindings::{Access, Bindings, declare_and_connect_array, declare_elements};
 use super::filter::{CONDITION, source_test};
-use super::kernels::{SPREAD_INDEX_WGSL, SPREAD_INVOCATION_WGSL};
+use super::kernels::SPREAD_ENTRY_WGSL;
 use super::shape::{shape_member, shape_member_contract, shape_member_of};
 use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_wgsl_type, role_encoding,
@@ -16,7 +16,6 @@ use crate::ir::*;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::table::HirRowCount;
 use crate::wgsl_composer::{CodeEnvironment, ComposedShader, WgslComposer};
-use runtime::operations::prelude::WorkgroupsPastLimit;
 use slots::prelude::IntegerValue;
 use slots::{
     Bundle, BundleContract, Encoding, Form, LeafType, Member, OutputSlotContract, Produces, Role,
@@ -145,7 +144,6 @@ pub(super) fn drawn_particles(
         let mut pass = HirAllInOneComputePass::new(&kernel.wgsl, TextureReads::NONE)
             .with_internal_context(|| format!("the drawn particles' kernel:\n{}", kernel.wgsl))?;
         pass.label = Some("drawn particles".to_owned());
-        pass.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
         // The dispatch covers the capacity; the kernel stops at the count, known only on the GPU
         // for a pool's Table.
         pass.invocation_count_x.connect(rows);
@@ -305,10 +303,7 @@ fn drawn_kernel(
             written.prelude_item(DRAWN_COUNT)?,
         );
         Ok(format!(
-            r"@compute @workgroup_size(64)
-fn main({SPREAD_INVOCATION_WGSL}) {{
-    let index = {SPREAD_INDEX_WGSL};
-    if index >= {row_count} {{ return; }}
+            r"{SPREAD_ENTRY_WGSL}    if index >= {row_count} {{ return; }}
 {test}    let row = atomicAdd(&{drawn_count}, 1u);
 {copies}}}
 "

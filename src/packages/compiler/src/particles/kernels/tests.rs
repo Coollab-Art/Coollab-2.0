@@ -387,7 +387,7 @@ fn a_pools_kernels_validate() {
         .map(|attribute| (attribute.key.clone(), attribute.encoding))
         .collect();
     verify_valid_wgsl(&gather_kernel(&gathered, &rules).unwrap().wgsl);
-    verify_valid_wgsl(PUSH_SLOTS_WGSL);
+    verify_valid_wgsl(&push_slots_wgsl());
     // An Init rule reaching every spawner is in each spawning kernel, the spawner's own
     // velocity turned off.
     let mut sprayed = spray.instance(1);

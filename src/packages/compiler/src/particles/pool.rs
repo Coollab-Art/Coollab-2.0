@@ -17,9 +17,9 @@ use super::grid::Alive;
 use super::kernels::{
     ADDED, ALIVE, ALIVE_COUNT, BIRTHS, BIRTHS_PRESIZED, COPIED_COUNT, COUNTERS, DEAD, DEAD_COUNT,
     DEATHS_COUNT, FIRST_SLOT, FRAME_START, GROWN_BY, Kernel, NEXT_ALIVE, NEXT_ALIVE_COUNT,
-    PUSH_SLOTS_WGSL, births_binding, copied_binding, counters_len, deaths_binding,
-    deaths_copy_wgsl, emit_kernel, gather_kernel, pool_kills, rows_binding, spawn_kernel,
-    spawner_births, stored_roles, update_kernels,
+    births_binding, copied_binding, counters_len, deaths_binding, deaths_copy_wgsl, emit_kernel,
+    gather_kernel, pool_kills, push_slots_wgsl, rows_binding, spawn_kernel, spawner_births,
+    stored_roles, update_kernels,
 };
 use super::shape::{shape_member, shape_member_contract};
 use super::step::{
@@ -465,9 +465,8 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
     let (dead, grown_by) = {
         let grown_dead = grown(&mut graph, &states.dead, SLOT)?;
         let grown_by = grown_dead.output_pin_named("grown_by")?;
-        let mut push = HirAllInOneComputePass::new(PUSH_SLOTS_WGSL, TextureReads::NONE)?;
+        let mut push = HirAllInOneComputePass::new(&push_slots_wgsl(), TextureReads::NONE)?;
         push.label = Some("particle slots pushed".to_owned());
-        push.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
         push.invocation_count_x
             .connect(grown_by.try_typed::<DtyInteger>()?);
         push.input_pin(FIRST_SLOT)?
@@ -747,7 +746,6 @@ fn particle_table_output(
     let gather = {
         let mut gather = HirAllInOneComputePass::new(&gather_kernel.wgsl, TextureReads::NONE)?;
         gather.label = Some("particle Table".to_owned());
-        gather.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
         gather.invocation_count_x.connect(alive_count);
         gather.input_pin(ALIVE_COUNT)?.connect(alive_count)?;
         gather.input_pin(ALIVE)?.connect(alive.clone())?;
@@ -811,7 +809,6 @@ fn deaths_table_output(
     let copy = {
         let mut copy = HirAllInOneComputePass::new(&deaths_copy_wgsl(&roles)?, TextureReads::NONE)?;
         copy.label = Some("particle deaths Table".to_owned());
-        copy.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
         let deaths_count = states.deaths_count.read(graph, 0);
         copy.invocation_count_x.connect(deaths_count);
         copy.input_pin(DEATHS_COUNT)?.connect(deaths_count)?;

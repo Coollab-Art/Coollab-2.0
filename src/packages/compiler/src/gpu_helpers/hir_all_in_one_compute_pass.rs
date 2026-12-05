@@ -63,8 +63,9 @@ pub struct HirAllInOneComputePass {
     pub invocation_count_x: InputPin<DtyCount>,
     pub(crate) invocation_count_y: Option<InputPin<DtyCount>>,
     pub(crate) invocation_count_z: Option<InputPin<DtyCount>>,
-    /// Refused unless its shader computes its index from rows of workgroups.
-    pub workgroups_past_limit: WorkgroupsPastLimit,
+    /// Spread over rows of workgroups where its shader's entry point takes `num_workgroups` and
+    /// is a row of invocations, refused otherwise ([`reflect_workgroups_past_limit`]).
+    workgroups_past_limit: WorkgroupsPastLimit,
     /// One flat, name-addressed pin per shader entry, built by `new` from the
     /// reflected interface - callers go through the inherited `input_pin(name)`.
     pub(crate) inputs: Vec<InputPin<TypedAtConstruction>>,
@@ -104,6 +105,7 @@ impl HirAllInOneComputePass {
     pub fn new(compute_wgsl: &str, texture_reads: TextureReads) -> Result<Self> {
         let module = parse_wgsl_we_wrote(compute_wgsl, "the compute shader")?;
         let workgroup_size = reflect_compute_workgroup_size(&module)?;
+        let workgroups_past_limit = reflect_workgroups_past_limit(&module, workgroup_size);
         let (interface, inputs) = ShaderInterface::reflect(
             &[(&module, wgpu::ShaderStages::COMPUTE)],
             Self::DECLARED_PIN_NAMES,
@@ -119,7 +121,7 @@ impl HirAllInOneComputePass {
             inputs,
             compute_wgsl: compute_wgsl.to_owned(),
             workgroup_size,
-            workgroups_past_limit: WorkgroupsPastLimit::Refused,
+            workgroups_past_limit,
             interface,
             counted: Vec::new(),
             bounded: Vec::new(),
@@ -350,6 +352,27 @@ impl HirAllInOneComputePass {
             }
         }
         Ok(fresh_targets)
+    }
+}
+
+/// What a pass of `module`, of `workgroup_size`, does past the GPU's limit of workgroups per
+/// dimension: an entry point taking `num_workgroups` with a row of invocations per workgroup
+/// reads it to compute its index from the rows its workgroups are spread over (the particle
+/// kernels' `SPREAD_INDEX_WGSL`); any other reads its x alone, so would run a fraction of its
+/// elements, and is refused.
+fn reflect_workgroups_past_limit(
+    module: &naga::Module,
+    workgroup_size: [u32; 3],
+) -> WorkgroupsPastLimit {
+    let takes_num_workgroups = (module.entry_points.iter())
+        .filter(|entry_point| entry_point.stage == naga::ShaderStage::Compute)
+        .flat_map(|entry_point| &entry_point.function.arguments)
+        .any(|argument| {
+            argument.binding == Some(naga::Binding::BuiltIn(naga::BuiltIn::NumWorkGroups))
+        });
+    match (takes_num_workgroups, workgroup_size) {
+        (true, [_, 1, 1]) => WorkgroupsPastLimit::SpreadOverY,
+        _ => WorkgroupsPastLimit::Refused,
     }
 }
 
@@ -793,5 +816,34 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             }
             assert!(graph.add_node(pass).is_err());
         }
+    }
+
+    /// A pass spreads its workgroups over rows only where its entry point reads how many there
+    /// are, and runs a row of invocations: any other would compute its index from x alone.
+    #[test]
+    fn a_pass_spreads_over_rows_only_where_its_shader_reads_them() {
+        let past_limit = |parameters: &str, size: &str| {
+            let wgsl = format!(
+                r"@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+@compute @workgroup_size({size}) fn main({parameters}) {{ out[0] = 1u; }}"
+            );
+            HirAllInOneComputePass::new(&wgsl, TextureReads::NONE)
+                .unwrap()
+                .workgroups_past_limit
+        };
+        let reading_rows =
+            "@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u";
+        assert_eq!(
+            past_limit(reading_rows, "64"),
+            WorkgroupsPastLimit::SpreadOverY
+        );
+        assert_eq!(
+            past_limit(reading_rows, "8, 8"),
+            WorkgroupsPastLimit::Refused
+        );
+        assert_eq!(
+            past_limit("@builtin(global_invocation_id) id: vec3u", "64"),
+            WorkgroupsPastLimit::Refused
+        );
     }
 }
