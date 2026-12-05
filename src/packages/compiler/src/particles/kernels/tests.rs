@@ -1,6 +1,7 @@
 use super::*;
 use crate::particles::ParticleShape;
 use crate::particles::step::binding_of;
+use crate::particles::system_plan::source_hash;
 use crate::particles::{Derived, ui_node_path};
 use crate::particles::{
     ParticleFilter, ParticleRuleSource, PlacedRule, Population, TableSpawner, TestRule,
