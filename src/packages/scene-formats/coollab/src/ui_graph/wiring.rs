@@ -3,7 +3,7 @@ use super::{UiNode, UiNodeIndex, interface_of};
 use crate::ui_node_kind::image_working_encoding;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
-use compiler::ir::{HirBundle, HirBundleMember};
+use compiler::ir::{HirBundle, HirBundleMember, HirConstantDyn};
 use compiler::pin::{
     InputPinGroup, OutputPin, OutputPins, PinType, TypedAtConstruction, produced_slot_type,
 };
@@ -12,14 +12,15 @@ use compiler::{
     plug_unwired_value_inputs_with_stored_reads,
 };
 use runtime::operations::prelude::{DataType, DtyColorImage};
-use runtime::{NodeId, ValueKey};
+use runtime::{NodeId, TableId, ValueKey};
 use scene_format::SceneId;
-use slots::prelude::ColorValue;
+use slots::prelude::{ColorValue, Value};
 use slots::{
     Accepts, Bundle, Carrier, Conversion, ConvertedInto, Encoding, Form, InputSlotContract,
     Interface, LeafType, Member, OutputSlotContract, PassedAsFunction, Plug, PlugEnd, PlugTo,
-    SlotId, SlotPath, SlotType, plug, refusal_error,
+    SlotId, SlotPath, SlotType, TableRows, plug, refusal_error,
 };
+use table::named_table_read;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
@@ -47,14 +48,15 @@ pub(super) fn plug_unwired(
     plug_unwired_values(graph, node, wiring, &SlotPath::of_slot)
 }
 
-/// Plugs the value inputs of `node` left unwired, each the input or member `path` gives for its
-/// pin's id, as `wiring` reads values nothing is wired into.
+/// Plugs the value and Table inputs of `node` left unwired, each the input or member `path` gives
+/// for its pin's id, as `wiring` reads values nothing is wired into.
 fn plug_unwired_values(
     graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
     wiring: &NodeWires,
     path: &dyn Fn(SlotId) -> SlotPath,
 ) -> Result<()> {
+    plug_unwired_tables(graph, node, wiring, path)?;
     match wiring.unwired {
         UnwiredValues::Stored { scene, node: id } => {
             plug_unwired_value_inputs_with_stored_reads(graph, node, |pin| {
@@ -66,8 +68,85 @@ fn plug_unwired_values(
             })
         }
         // Nothing edits them: no UiNode shows a default function (`309-Default Functions.md`).
-        UnwiredValues::Defaults => plug_unwired_value_inputs_with_constants(graph, node),
+        UnwiredValues::Defaults { set } => {
+            plug_values_set(graph, node, wiring.interface, set, path)?;
+            plug_unwired_value_inputs_with_constants(graph, node)
+        }
     }
+}
+
+/// Plugs each input of `node` taking a named Table (`KeyframeTable<T>`) left unwired, the input
+/// `path` gives for its pin's id, with a read of the table its UiNode holds of it - while the app
+/// holds none, the rows its scene declares - or for a default function, which no UiNode shows,
+/// those rows, or the ones its holder sets.
+fn plug_unwired_tables(
+    graph: &mut HirGraph,
+    node: &mut dyn InputPinGroup,
+    wiring: &NodeWires,
+    path: &dyn Fn(SlotId) -> SlotPath,
+) -> Result<()> {
+    for pin in node.input_pins_mut() {
+        if pin.from().is_some() || pin.is_inherited() {
+            continue;
+        }
+        let pin_type = pin.pin_type();
+        let Some(named) = (pin_type.as_data()).and_then(|data| match data {
+            DataType::Slot(slot_type) => slot_type.named_table(),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let slot = path(SlotId::new(pin.name())?);
+        let declared = (wiring.interface.input(slot.slot.as_str()))
+            .and_then(|input| input.default_rows.clone());
+        let (table_id, rows) = match wiring.unwired {
+            UnwiredValues::Stored { scene, node } => {
+                (TableId::of_unwired_input(scene, node, &slot), declared)
+            }
+            UnwiredValues::Defaults { set } => {
+                let rows = match set.get(&slot.slot) {
+                    Some(written) => Some(
+                        TableRows::read(&named, written)
+                            .with_context(|| format!("in the rows set on '{}'", slot.slot))?,
+                    ),
+                    None => declared,
+                };
+                (TableId::CONSTANT, rows)
+            }
+        };
+        let mut read = named_table_read(table_id, &named, &rows.unwrap_or_default())?;
+        read.label = Some(pin.label().to_owned());
+        pin.connect(graph.add_node(read))?;
+    }
+    Ok(())
+}
+
+/// Plugs each value input of `node` its holder `set`s, by the input of `interface` `path` gives
+/// for its pin's id, with a constant of what it sets.
+fn plug_values_set(
+    graph: &mut HirGraph,
+    node: &mut dyn InputPinGroup,
+    interface: &Interface,
+    set: &BTreeMap<SlotId, serde_json::Value>,
+    path: &dyn Fn(SlotId) -> SlotPath,
+) -> Result<()> {
+    for pin in node.input_pins_mut() {
+        if pin.from().is_some() || pin.is_inherited() || pin.default_value().is_none() {
+            continue;
+        }
+        let slot = path(SlotId::new(pin.name())?);
+        let Some(written) = (slot.member.is_root()).then(|| set.get(&slot.slot)).flatten() else {
+            continue;
+        };
+        let value_type = (interface.input(slot.slot.as_str()))
+            .and_then(|input| Some(*input.contract.slot_type().as_leaf()?.value_type()))
+            .with_internal_context(|| format!("'{}' is set on no input of a value", slot.slot))?;
+        let value = Value::from_payload(value_type, written)
+            .with_context(|| format!("in the value set on '{}'", slot.slot))?;
+        let constant = graph.add_node(HirConstantDyn::new(value));
+        pin.connect(constant)?;
+    }
+    Ok(())
 }
 
 /// What an image input nothing is wired into reads: transparent at the
@@ -254,7 +333,7 @@ pub(super) fn connect_inputs(
 /// composed from their members.
 pub(super) struct NodeWires<'a> {
     /// What the values of its inputs and members left unwired read.
-    unwired: UnwiredValues,
+    unwired: UnwiredValues<'a>,
     /// Its scene's: what each input and member declares of the values it
     /// takes.
     interface: &'a Interface,
@@ -264,12 +343,15 @@ pub(super) struct NodeWires<'a> {
 
 /// What an input or member of a value reads while nothing is wired into it.
 #[derive(Clone, Copy)]
-enum UnwiredValues {
+enum UnwiredValues<'a> {
     /// The entry of the value store the authored scene `scene` keys by its UiNode `node`, which
-    /// the app edits.
+    /// the app edits - or for a Table, the table the UiNode holds of it.
     Stored { scene: SceneId, node: NodeId },
-    /// Its default, a constant: a default function's, which no UiNode shows.
-    Defaults,
+    /// Its default, a constant: a default function's, which no UiNode shows - or what its holder
+    /// `set`s, by input (`slots::DefaultFunction::inputs`).
+    Defaults {
+        set: &'a BTreeMap<SlotId, serde_json::Value>,
+    },
 }
 
 impl<'a> NodeWires<'a> {
@@ -296,13 +378,14 @@ impl<'a> NodeWires<'a> {
     }
 
     /// What `wired` wires into a default function of `interface`, its values left unwired at
-    /// their defaults.
+    /// their defaults, or what its holder `set`s.
     pub(super) fn of_default_function(
         interface: &'a Interface,
         wired: &'a BTreeMap<SlotPath, Wire>,
+        set: &'a BTreeMap<SlotId, serde_json::Value>,
     ) -> Self {
         Self {
-            unwired: UnwiredValues::Defaults,
+            unwired: UnwiredValues::Defaults { set },
             interface,
             wired,
             composed: wired.keys().flat_map(ancestors).collect(),

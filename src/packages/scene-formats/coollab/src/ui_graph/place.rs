@@ -454,7 +454,7 @@ impl<'a> SceneLowering<'a> {
             }
             let (producer, contract) = match picks.get(id) {
                 Some(&picked) => self
-                    .placed_default_function(graph, picked, placing)
+                    .placed_default_function(graph, picked, &BTreeMap::new(), placing)
                     .with_context(|| format!("placing the scene picked for the input '{id}'"))
                     .fix(format!("pick another scene for '{}'", slot.label()))?,
                 None => {
@@ -474,7 +474,9 @@ impl<'a> SceneLowering<'a> {
                         .fix("wire a function into it, or place it from the library again")
                     });
                     default
-                        .and_then(|default| self.placed_default_function(graph, default, placing))
+                        .and_then(|default| {
+                            self.placed_default_function(graph, default, &declared.inputs, placing)
+                        })
                         .with_context(|| format!("placing the default of the input '{id}'"))?
                 }
             };
@@ -483,16 +485,27 @@ impl<'a> SceneLowering<'a> {
         Ok(defaults)
     }
 
-    /// The scene `id` inlined into `graph` as a default function, its value inputs at their
-    /// defaults and its function inputs at their own defaults: its output, and what its scene
-    /// declares of it.
+    /// The scene `id` inlined into `graph` as a default function, its value inputs at what `set`
+    /// sets them to, else at their defaults, and its function inputs at their own defaults: its
+    /// output, and what its scene declares of it.
     fn placed_default_function(
         &self,
         graph: &mut HirGraph,
         id: SceneId,
+        set: &BTreeMap<SlotId, serde_json::Value>,
         placing: &mut Vec<SceneId>,
     ) -> Result<(OutputPin<TypedAtConstruction>, Option<OutputSlotContract>)> {
         let scene = self.scenes.get(id)?;
+        if let Some(unknown) = (set.keys()).find(|input| {
+            (scene.interface().ready_or_error().ok())
+                .is_some_and(|interface| interface.input(input.as_str()).is_none())
+        }) {
+            return Err(user_error!(
+                "the default function '{}' has no input '{unknown}' to set",
+                scene.name()
+            )
+            .fix("set one of its inputs, or none"));
+        }
         if placing.contains(&id) {
             let names: Vec<&str> = (placing.iter())
                 .filter_map(|outer| Some(self.scenes.get(*outer).ok()?.name()))
@@ -533,7 +546,7 @@ impl<'a> SceneLowering<'a> {
         connect_and_plug(
             graph,
             &mut inlined,
-            &NodeWires::of_default_function(interface, &wired),
+            &NodeWires::of_default_function(interface, &wired, set),
         )?;
         let contract = (interface.outputs.first()).map(|output| output.contract.clone());
         Ok((graph.add_node(inlined).output_pin()?, contract))

@@ -7,6 +7,8 @@
 //! (`257-Authored Tables in the Document.md`).
 
 use crate::prelude::*;
+use crate::{NodeId, SceneId};
+use slots::SlotPath;
 use std::collections::BTreeMap;
 
 utils::hex_id!(
@@ -14,6 +16,19 @@ utils::hex_id!(
     TableId,
     "table"
 );
+
+impl TableId {
+    /// An id no app stores a table under: a read of it always reads the rows
+    /// it holds while the store lacks its table (`OpReadTable::absent`).
+    pub const CONSTANT: Self = Self::from_raw(0);
+
+    /// The table the UiNode `node` of the authored scene `scene` holds of
+    /// its input `slot` while nothing is wired into it, as
+    /// `ValueKey::UnwiredNodeInput` keys its value.
+    pub fn of_unwired_input(scene: SceneId, node: NodeId, slot: &SlotPath) -> Self {
+        Self::from_raw(utils::stable_hash(&format!("{scene} {node} {slot}")))
+    }
+}
 
 utils::hex_id!(
     /// Identifies a column of an authored table for as long as it exists,
@@ -24,7 +39,7 @@ utils::hex_id!(
 
 /// A table's cells as text, by column: what the store holds. A column
 /// holds `row_count` cells.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct TableCells {
     pub row_count: usize,
     pub columns: BTreeMap<ColumnId, ColumnCells>,
@@ -33,7 +48,7 @@ pub struct TableCells {
 /// A column's cells as text, and the encoding they are written for: a
 /// executable compiled for another one of the column - retyped since - reads
 /// them as cells nobody wrote (`OpReadTable`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ColumnCells {
     /// One that `LeafType::column_encoding` gives.
     pub encoding: Encoding,

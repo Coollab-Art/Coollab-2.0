@@ -2,7 +2,9 @@ use super::declaration::{DeclaredOutput, DeclaredOutputKind, DeclaredRuleOutput}
 use super::{Brick, BrickOutput, ParsedBrick};
 use crate::default_function::{role_default_function, type_default_function};
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirValueFunction, ValueFunctionType};
+use compiler::ir::{HirValueFunction, RowLayout, ValueFunctionType};
+use compiler::table::HirPackRows;
+use runtime::operations::prelude::DataType;
 use compiler::particles::{Dimension, RuleOutput};
 use compiler::pin::{InputPin, InputPinGroup};
 use compiler::{CodeEnvironment, SharedModuleResolver};
@@ -13,7 +15,7 @@ use slots::{
     InputKind, InputSlot, LeafOutput, OutputSlot, OutputSlotContract, Produces, Role,
     SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose, declared_input_slots,
 };
-use utils::{Result, ResultExt, unsupported_error, user_error};
+use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
 
 impl Brick {
     /// Its functions in the dimension `bound` binds, labelled `scene_name`, each of its inputs a
@@ -68,11 +70,17 @@ impl Brick {
         let Some((_, first)) = functions.first_mut() else {
             return Ok(graph);
         };
-        // Every function takes the Brick's inputs: the first one's pins type the graph's.
+        // Every function takes the Brick's inputs: the first one's pins type the graph's, but a
+        // Table's, which each reads through its rows packed (`HirPackRows`).
         let mut declared_parameters = Vec::new();
         for slot in parameters {
             let id = slot.contract.id.as_str();
-            let mut declared = InputPin::new_typed(id, first.input_pin(id)?.pin_type());
+            let slot_type = slot.contract.slot_type();
+            let pin_type = match slot_type.named_table() {
+                Some(_) => DataType::Slot(slot_type).into(),
+                None => first.input_pin(id)?.pin_type(),
+            };
+            let mut declared = InputPin::new_typed(id, pin_type);
             declared.label = slot.label.clone();
             declared.description = slot.description.clone();
             if let Some(default) = &slot.default {
@@ -80,11 +88,17 @@ impl Brick {
                 declared.default = Some(in_dimension.unwrap_or_else(|| default.clone()));
                 declared.editing_spec = slot.editing_spec.clone();
             }
-            declared_parameters.push((id, declared));
+            declared_parameters.push((id, slot.contract.slot_type().named_table(), declared));
         }
-        for (id, mut declared) in declared_parameters {
+        for (id, named, mut declared) in declared_parameters {
             graph.forward_input(&mut declared)?;
-            let producer = declared.require_producer()?;
+            let mut producer = declared.require_producer()?;
+            if let Some(named) = named {
+                let mut rows = HirPackRows::new(RowLayout::of_named(&named)?);
+                rows.label = Some(scene_name.to_owned());
+                rows.table.connect(producer)?;
+                producer = graph.add_node(rows);
+            }
             for (_, function) in &mut functions {
                 function.input_pin(id)?.connect(producer.clone())?;
             }
@@ -140,8 +154,18 @@ pub(super) fn brick_outputs(
     follows: bool,
     modules: &SharedModuleResolver,
 ) -> Result<Vec<BrickOutput>> {
+    let (tables, values): (Vec<&DeclaredInput>, Vec<&DeclaredInput>) = (declared.iter())
+        .partition(|input| matches!(input.declared_type, DeclaredType::Table(_)));
+    let tables = (tables.into_iter())
+        .map(|input| {
+            let DeclaredType::Table(named) = &input.declared_type else {
+                return Err(internal_error!("`{}` partitioned as a Table", input.id));
+            };
+            Ok((input.id.clone(), RowLayout::of_named(named)?))
+        })
+        .collect::<Result<Vec<_>>>()?;
     let reads = ByDimension::try_build(follows, |dimension| {
-        (declared.iter())
+        (values.iter())
             .map(|input| {
                 let in_input = || format!("in input `{}`", input.id);
                 let encoding = (input.shader_encoding(dimension)).with_context(in_input)?;
@@ -162,17 +186,26 @@ pub(super) fn brick_outputs(
         .map(|(declared, slot)| {
             // A Brick following no dimension computes as in 2D, wherever it is placed.
             let functions = ByDimension::try_build(follows, |dimension| {
-                output_function(&declared, reads.get(dimension), dimension, parsed, modules)
+                output_function(
+                    &declared,
+                    reads.get(dimension),
+                    &tables,
+                    dimension,
+                    parsed,
+                    modules,
+                )
             })?;
             Ok(BrickOutput { slot, functions })
         })
         .collect()
 }
 
-/// The function computing the output `declared` of `parsed` in `dimension`, reading `reads`.
+/// The function computing the output `declared` of `parsed` in `dimension`, reading `reads` and
+/// the Tables `tables`.
 fn output_function(
     declared: &DeclaredOutput,
     reads: &[(SlotId, ValueFunctionType, InputKind)],
+    tables: &[(SlotId, RowLayout)],
     dimension: Dimension,
     parsed: &ParsedBrick,
     modules: &SharedModuleResolver,
@@ -180,8 +213,15 @@ fn output_function(
     let computed_type = (declared.computed_type(dimension))
         .with_context(|| format!("in the output `{}`", declared.id))
         .context("in the json5 block")?;
-    HirValueFunction::new(parsed.wgsl.clone(), declared.id.as_str(), computed_type, reads.to_vec(), Vec::new(), CodeEnvironment::new(modules.clone(), Some(dimension))
-        .with_parameters(parsed.generics.bindings.clone()))
+    HirValueFunction::new(
+        parsed.wgsl.clone(),
+        declared.id.as_str(),
+        computed_type,
+        reads.to_vec(),
+        tables.to_vec(),
+        CodeEnvironment::new(modules.clone(), Some(dimension))
+            .with_parameters(parsed.generics.bindings.clone()),
+    )
     .context("in the wgsl block")
 }
 

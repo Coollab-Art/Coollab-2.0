@@ -26,6 +26,7 @@ fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Executable> {
         operations: vec![Operation::ReadTable(OpReadTable {
             table: TABLE,
             schema,
+            absent: Arc::default(),
         })],
         outputs: (0..columns.len())
             .map(|output| {

@@ -1,7 +1,8 @@
 use super::*;
 use crate::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration};
 use compiler::SharedModuleResolver;
-use runtime::operations::prelude::Operation;
+use runtime::TableId;
+use runtime::operations::prelude::{OpReadTable, Operation};
 use std::collections::BTreeMap;
 
 const DISK_ID: SceneId = SceneId::from_raw(30);
@@ -641,4 +642,114 @@ fn a_number_function_read_as_another_type_is_converted_in_its_shader() {
         let compiled = compile_against(&previewed, &disk_scenes());
         assert!(compiled.is_ok(), "into '{input}': {:?}", compiled.err());
     }
+}
+
+const KEYED_DISK_ID: SceneId = SceneId::from_raw(32);
+const RING_ID: SceneId = SceneId::from_raw(33);
+
+/// A Disk of the radius of its first key.
+const KEYED_DISK: &str = r#"
+```json5
+{
+    inputs: [{id: "keys", type: "KeyframeTable<Number>", default: [{position: 0, value: 0.5}]}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "generator.output"}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - keys_value(0u);
+}
+```
+"#;
+
+/// An Outline whose shape defaults to a keyed Disk of two keys.
+const RING: &str = r#"
+```json5
+{
+    inputs: [
+        {
+            id: "shape",
+            type: "SignedDistance",
+            role: "modifier.input",
+            default: {function: "coollab::KeyedDisk", inputs: {keys: [{position: 0, value: 0.25}, {position: 1, value: 1}]}},
+        },
+    ],
+    outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return abs(shape()) - 0.05;
+}
+```
+"#;
+
+/// The reads of a table in `executable`, in any of its functions.
+fn table_reads(executable: &Executable) -> Vec<&OpReadTable> {
+    (executable.functions())
+        .flat_map(|(_, function)| function.code.operations.iter())
+        .filter_map(|operation| match operation {
+            Operation::ReadTable(read) => Some(read),
+            _ => None,
+        })
+        .collect()
+}
+
+/// An unwired Table input reads the table its UiNode holds of it - while the app holds none, the
+/// rows it declares - from the tables store, so editing a key recompiles nothing.
+#[test]
+fn an_unwired_table_input_reads_the_table_its_ui_node_holds() {
+    let keyed = ui_node(KEYED_DISK_ID, "keyed disk");
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![keyed.clone()],
+            connections: vec![],
+        },
+        shown: UiNodeIndex(0),
+    };
+    let mut scenes = scenes();
+    scenes.insert_keeping_compiles(brick_scene(KEYED_DISK_ID, "Keyed Disk", KEYED_DISK));
+    let executable = compile_against(&previewed, &scenes).unwrap();
+    let keys = SlotPath::of_slot(SlotId::new("keys").unwrap());
+    let reads = table_reads(&executable);
+    assert_eq!(reads.len(), 1);
+    assert_eq!(
+        reads[0].table,
+        TableId::of_unwired_input(GRAPH_ID, keyed.id, &keys)
+    );
+    assert_eq!(reads[0].absent.row_count, 1);
+}
+
+/// A default function's Table input holds the rows its holder sets, which no UiNode shows.
+#[test]
+fn a_default_function_reads_the_rows_its_holder_sets() {
+    let ring = ui_node(RING_ID, "ring");
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![ring],
+            connections: vec![],
+        },
+        shown: UiNodeIndex(0),
+    };
+    let mut scenes = scenes();
+    scenes.insert_keeping_compiles(brick_scene(KEYED_DISK_ID, "Keyed Disk", KEYED_DISK));
+    let defaults = BTreeMap::from([(SlotId::new("shape").unwrap(), KEYED_DISK_ID)]);
+    scenes.insert_keeping_compiles(
+        brick_scene(RING_ID, "Ring", RING).resolving_defaults_to(defaults.clone()),
+    );
+    let executable = compile_against(&previewed, &scenes).unwrap();
+    let reads = table_reads(&executable);
+    assert_eq!(reads.len(), 1);
+    assert_eq!(reads[0].table, TableId::CONSTANT);
+    assert_eq!(reads[0].absent.row_count, 2);
+
+    let setting_no_input = RING.replace("inputs: {keys", "inputs: {knots");
+    scenes.insert_keeping_compiles(
+        brick_scene(RING_ID, "Ring", &setting_no_input).resolving_defaults_to(defaults),
+    );
+    assert!(compile_against(&previewed, &scenes).is_err());
 }

@@ -12,13 +12,17 @@ use crate::tables::{ColumnId, TableCells, TableId};
 /// The schema is the executable's and the cells the store's, which may be newer:
 /// a schema edit is read before the recompile it starts lands. A column the
 /// store lacks - removed since - or holds for another encoding - retyped
-/// since - is read as cells nobody wrote, and a table it lacks as no row,
-/// rather than failing the frames until the recompile.
+/// since - is read as cells nobody wrote, rather than failing the frames until
+/// the recompile.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpReadTable {
     pub table: TableId,
     #[keyed_by(hash_schema)]
     pub schema: Vec<TableColumn>,
+    /// What it reads while the store lacks the table: no row for a table
+    /// scene's, which its app fills in; the rows an input declares for the
+    /// table a UiNode holds of it, which its app writes only once edited.
+    pub absent: Arc<TableCells>,
 }
 
 /// Keys `schema` by what reads the cells, each column's id and encoding:
@@ -45,11 +49,8 @@ pub struct TableColumn {
 
 impl ExecuteJob for OpReadTable {
     fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
-        let cells = ctx
-            .shared
-            .tables
-            .get(self.table)
-            .map(|(_, cells)| cells.clone());
+        let cells = (ctx.shared.tables.get(self.table))
+            .map_or_else(|| self.absent.clone(), |(_, cells)| cells.clone());
         let keys = (0..self.schema.len())
             .map(|index| ctx.output_key(index))
             .collect();
@@ -58,9 +59,8 @@ impl ExecuteJob for OpReadTable {
             name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
             work: JobWork::Compute(Box::new(move || {
-                let empty = TableCells::default();
                 Ok(
-                    read_table(cells.as_deref().unwrap_or(&empty), &schema, keys)?
+                    read_table(&cells, &schema, keys)?
                         .into_iter()
                         .map(Data::Buffer)
                         .collect(),
@@ -165,6 +165,7 @@ mod tests {
                     name: name.to_owned(),
                     ..column(WEIGHT, ValueType::Number)
                 }],
+                absent: Arc::default(),
             };
             let mut hasher = std::hash::DefaultHasher::new();
             op.hash_configuration(&mut hasher);

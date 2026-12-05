@@ -2,7 +2,8 @@ use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use runtime::{ColumnId, TableId};
+use runtime::{ColumnId, TableCells, TableId};
+use std::sync::Arc;
 use slots::Table;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
@@ -18,14 +19,22 @@ pub struct HirReadTable {
     table: Table,
     /// How each column of `table` is read, in its order.
     schema: Vec<TableColumn>,
+    /// What it reads while the store lacks the table (`OpReadTable::absent`).
+    absent: Arc<TableCells>,
 }
 
 impl HirReadTable {
     /// The table `table_id`, its column `columns[i]` read as the member `i`
-    /// of `table`. Errs on a member that is not a column, a column of a
-    /// ValueType a table can't hold yet (`LeafType::column_encoding`), or a
-    /// number of ids other than the number of members.
-    pub fn new(table_id: TableId, table: Table, columns: &[(ColumnId, String)]) -> Result<Self> {
+    /// of `table`, `absent` while the store lacks it. Errs on a member that is
+    /// not a column, a column of a ValueType a table can't hold yet
+    /// (`LeafType::column_encoding`), or a number of ids other than the number
+    /// of members.
+    pub fn new(
+        table_id: TableId,
+        table: Table,
+        columns: &[(ColumnId, String)],
+        absent: TableCells,
+    ) -> Result<Self> {
         if columns.len() != table.members().len() {
             return Err(internal_error!(
                 "a Table of {} columns read from {} columns of a table",
@@ -55,6 +64,7 @@ impl HirReadTable {
             table_id,
             table,
             schema,
+            absent: Arc::new(absent),
         })
     }
 
@@ -64,6 +74,10 @@ impl HirReadTable {
 
     pub(crate) fn schema(&self) -> &[TableColumn] {
         &self.schema
+    }
+
+    pub(crate) fn absent(&self) -> &Arc<TableCells> {
+        &self.absent
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
@@ -128,11 +142,11 @@ mod tests {
         ];
         let mut graph = IrGraph::new();
         let read =
-            graph.add_node(HirReadTable::new(TableId::from_raw(1), table.clone(), &ids).unwrap());
+            graph.add_node(HirReadTable::new(TableId::from_raw(1), table.clone(), &ids, TableCells::default()).unwrap());
         graph.set_output(read);
         let function = codegen_blocking(&graph).unwrap().entry_function().clone();
         assert_eq!(function.code.outputs.len(), 2);
 
-        assert!(HirReadTable::new(TableId::from_raw(1), table, &ids[..1]).is_err());
+        assert!(HirReadTable::new(TableId::from_raw(1), table, &ids[..1], TableCells::default()).is_err());
     }
 }

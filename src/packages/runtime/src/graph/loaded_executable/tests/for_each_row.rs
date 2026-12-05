@@ -28,7 +28,11 @@ fn read_table(table: TableId, with_ids: bool) -> Operation {
     if with_ids {
         schema.push(column(ID, ValueType::Integer));
     }
-    Operation::ReadTable(OpReadTable { table, schema })
+    Operation::ReadTable(OpReadTable {
+        table,
+        schema,
+        absent: std::sync::Arc::default(),
+    })
 }
 
 /// The output `output` of the op at `op`.

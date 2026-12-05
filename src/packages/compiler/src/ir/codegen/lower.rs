@@ -401,6 +401,7 @@ impl Lower for HirReadTable {
         let operation = OpReadTable {
             table: self.table_id(),
             schema: self.schema().to_vec(),
+            absent: self.absent().clone(),
         };
         Ok(codegen.add_operation(
             Operation::ReadTable(operation),

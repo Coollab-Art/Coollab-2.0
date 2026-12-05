@@ -15,6 +15,7 @@ runtime = {path = "../../runtime"}
 scene-format = {path = "../../scene-format"}
 utils = {path = "../../utils"}
 slots = {path = "../../slots"}
+table = {path = "../table"}
 tasks = {path = "../../tasks"}
 # External
 schemars = {workspace = true, features = ["derive"]}
@@ -28,7 +29,6 @@ compiler = {path = "../../compiler", features = ["test-support"]}
 shader-utils = {path = "../../shader-utils"}
 image-file = {path = "../image-file"}
 isf = {path = "../isf"}
-table = {path = "../table"}
 
 [lints]
 workspace = true

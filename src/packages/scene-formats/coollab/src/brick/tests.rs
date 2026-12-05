@@ -5,6 +5,7 @@ use compiler::particles::{
     ConstraintOptions, Field, NeighborReach, ParticleShape, ReflectedRule, RoleOptions,
 };
 use compiler::pin::{InputPinGroup, PinType};
+use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
 use slots::{BoundTypes, DeclaredInput, Form, SimulationRole, SlotId, SlotType, ValueType};
 use std::collections::BTreeSet;
@@ -896,4 +897,49 @@ fn main() -> f32 { return size(0.5); }
     assert_eq!(default.entry.to_string(), "coollab::Keyframes");
     assert!(default.inputs.contains_key(&SlotId::new("keys").unwrap()));
     assert!(read(&sized.replace("function:", "entry:")).is_err());
+}
+
+const FIRST_KEY: &str = r#"
+```json5
+{
+    generics: {T: "Interpolable"},
+    inputs: [
+        // Rows written for one binding of T only would refuse the others.
+        {id: "keys", type: "KeyframeTable<T>", default: [{position: 0.5}]},
+    ],
+    outputs: [{id: "main", type: "T"}],
+}
+```
+
+```wgsl
+fn main() -> T {
+    if keys_count() == 0u {
+        return T();
+    }
+    return keys_value(0u);
+}
+```
+"#;
+
+/// A Table input is read through its accessors, its default rows kept; placed, the graph takes
+/// the Table, and bound to colours its code is read again over a Table of colours.
+#[test]
+fn a_brick_with_generics_and_a_table_input_reads() {
+    let brick = read(FIRST_KEY).unwrap();
+    let keys = brick.interface().input("keys").unwrap().clone();
+    assert_eq!(keys.default_rows.map(|rows| rows.rows.len()), Some(1));
+    let mut graph = brick
+        .graph("first key", &BoundTypes::default(), InlinedOutput::Computed)
+        .unwrap();
+    let pin = graph.input_pin("keys").unwrap();
+    assert!(matches!(
+        pin.pin_type().as_data(),
+        Some(DataType::Slot(slot_type)) if slot_type.named_table().is_some()
+    ));
+    let as_colours = parse_brick_bound(FIRST_KEY, &[(t(), ValueType::Color)].into())
+        .unwrap()
+        .brick(&shipped_modules())
+        .unwrap();
+    verify_functions(&as_colours, |_| true).unwrap();
+    assert!(read(&FIRST_KEY.replace("keys_value", "keys_colour")).is_err());
 }
