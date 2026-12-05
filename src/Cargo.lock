@@ -1335,6 +1335,7 @@ name = "coollab-formats"
 version = "0.0.0"
 dependencies = [
  "compiler",
+ "derivative",
  "image-file",
  "isf",
  "json5",

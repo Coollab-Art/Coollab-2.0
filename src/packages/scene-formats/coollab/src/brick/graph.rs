@@ -1,5 +1,6 @@
 use super::declaration::{DeclaredOutput, DeclaredOutputKind, DeclaredRuleOutput};
-use super::{Brick, BrickOutput, ParsedBrick};
+use super::generics::{Bindings, is_bound_otherwise_by};
+use super::{Brick, BrickOutput};
 use crate::default_function::{role_default_function, type_default_function};
 use compiler::convert_implicitly;
 use compiler::hir_graph::HirGraph;
@@ -17,7 +18,8 @@ use slots::{
     Produces, Role, SimulationRole, SlotId, SlotType, ValueRole, ValueType, ValueTypeFamily, Whose,
     declared_input_slots,
 };
-use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
+use std::sync::Arc;
+use utils::{Result, ResultExt, unsupported_error, user_error};
 
 impl Brick {
     /// Its functions in the dimension `bound` binds, labelled `scene_name`, each of its inputs a
@@ -33,16 +35,14 @@ impl Brick {
         bound: &BoundTypes,
         output: InlinedOutput,
     ) -> Result<HirGraph> {
-        if let Some(specialization) = &self.specialization
-            && (specialization.generics).is_bound_otherwise_by(|name| bound.parameter(name))
+        if let Some(reading) = &self.generic_reading
+            && is_bound_otherwise_by(&reading.bindings, |name| bound.parameter(name))
         {
-            let bindings = (specialization.generics.declared.iter())
-                .filter_map(|generic| {
-                    let binding = bound.parameter(&generic.name)?;
-                    Some((generic.name.clone(), binding))
-                })
+            let placed = (reading.bindings.keys())
+                .filter_map(|name| Some((name.clone(), bound.parameter(name)?)))
                 .collect();
-            return (specialization.bound_to(bindings)?).graph(scene_name, bound, output);
+            return (reading.parsed.brick_bound(&reading.modules, &placed)?)
+                .graph(scene_name, bound, output);
         }
         let mut graph = HirGraph::new();
         let is_argument = |slot: &&InputSlot| {
@@ -80,9 +80,10 @@ impl Brick {
         for slot in parameters {
             let id = slot.contract.id.as_str();
             let slot_type = slot.contract.slot_type();
+            let named = slot_type.named_table();
             let is_enum =
                 (slot_type.as_leaf()).is_some_and(|leaf| *leaf.value_type() == ValueType::Enum);
-            let pin_type = if slot_type.named_table().is_some() || is_enum {
+            let pin_type = if named.is_some() || is_enum {
                 DataType::Slot(slot_type).into()
             } else {
                 first.input_pin(id)?.pin_type()
@@ -95,12 +96,7 @@ impl Brick {
                 declared.default = Some(in_dimension.unwrap_or_else(|| default.clone()));
                 declared.editing_spec = slot.editing_spec.clone();
             }
-            declared_parameters.push((
-                id,
-                slot.contract.slot_type().named_table(),
-                is_enum,
-                declared,
-            ));
+            declared_parameters.push((id, named, is_enum, declared));
         }
         for (id, named, is_enum, mut declared) in declared_parameters {
             graph.forward_input(&mut declared)?;
@@ -126,16 +122,18 @@ impl Brick {
     }
 }
 
-/// The outputs of `parsed` a graph places, their slots and the WGSL types they are declared with,
-/// playing their simulation role if any: an output playing one only when it is a value function
-/// of what a graph knows ([`wired_as`]).
-pub(super) fn wired_outputs(parsed: &ParsedBrick) -> Result<Vec<(DeclaredOutput, OutputSlot)>> {
-    if parsed.outputs.is_empty() {
+/// The outputs of `declared` a graph places, their slots and the WGSL types they are declared
+/// with, playing their simulation role if any: an output playing one only when it is a value
+/// function of what a graph knows ([`wired_as`]).
+pub(super) fn wired_outputs(
+    declared: &[DeclaredOutputKind],
+) -> Result<Vec<(DeclaredOutput, OutputSlot)>> {
+    if declared.is_empty() {
         return Err(user_error!("the Brick declares no output").fix(
             r#"declare the one its code computes, in the json5 block: `outputs: [{id: "main", type: "Number"}]`"#,
         ));
     }
-    let plain = (parsed.outputs.iter())
+    let plain = (declared.iter())
         .filter(|output| matches!(output, DeclaredOutputKind::Plain(_)))
         .count();
     if plain > 1 {
@@ -144,7 +142,7 @@ pub(super) fn wired_outputs(parsed: &ParsedBrick) -> Result<Vec<(DeclaredOutput,
                 .fix("declare a single output"),
         );
     }
-    (parsed.outputs.iter())
+    (declared.iter())
         .filter_map(|output| match output {
             DeclaredOutputKind::Plain(declared) => Some((declared.clone(), None)),
             DeclaredOutputKind::PlayingRole(output) => {
@@ -160,25 +158,29 @@ pub(super) fn wired_outputs(parsed: &ParsedBrick) -> Result<Vec<(DeclaredOutput,
         .collect()
 }
 
-/// What computes each of `outputs` of `parsed`, in each dimension where it `follows` the
-/// dimension, its inputs `declared`.
+/// What computes each of `outputs` of the Brick of code `wgsl`, its generic parameters bound as
+/// `bindings` binds them, in each dimension where it `follows` the dimension, its inputs
+/// `declared`.
 pub(super) fn brick_outputs(
-    parsed: &ParsedBrick,
+    wgsl: &Arc<str>,
+    bindings: &Bindings,
     declared: &[DeclaredInput],
     outputs: Vec<(DeclaredOutput, OutputSlot)>,
     follows: bool,
     modules: &SharedModuleResolver,
 ) -> Result<Vec<BrickOutput>> {
-    let (tables, values): (Vec<&DeclaredInput>, Vec<&DeclaredInput>) =
-        (declared.iter()).partition(|input| matches!(input.declared_type, DeclaredType::Table(_)));
-    let tables = (tables.into_iter())
-        .map(|input| {
-            let DeclaredType::Table(named) = &input.declared_type else {
-                return Err(internal_error!("`{}` partitioned as a Table", input.id));
-            };
-            Ok((input.id.clone(), RowLayout::of_named(named)?))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let mut tables = Vec::new();
+    let mut values = Vec::new();
+    for input in declared {
+        match &input.declared_type {
+            DeclaredType::Table(table) => {
+                tables.push((input.id.clone(), RowLayout::of_named(&table.named()?)?));
+            }
+            DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Generic(_) => {
+                values.push(input);
+            }
+        }
+    }
     let reads = ByDimension::try_build(follows, |dimension| {
         (values.iter())
             .map(|input| {
@@ -201,13 +203,15 @@ pub(super) fn brick_outputs(
         .map(|(declared, slot)| {
             // A Brick following no dimension computes as in 2D, wherever it is placed.
             let functions = ByDimension::try_build(follows, |dimension| {
+                let environment = CodeEnvironment::new(modules.clone(), Some(dimension))
+                    .with_parameters(bindings.clone());
                 output_function(
                     &declared,
+                    wgsl,
                     reads.get(dimension),
                     &tables,
                     dimension,
-                    parsed,
-                    modules,
+                    environment,
                 )
             })?;
             Ok(BrickOutput { slot, functions })
@@ -215,29 +219,31 @@ pub(super) fn brick_outputs(
         .collect()
 }
 
-/// The function computing the output `declared` of `parsed` in `dimension`, reading `reads` and
-/// the Tables `tables`.
+/// The function computing the output `declared` of the code `wgsl` in `dimension`, reading
+/// `reads` and the Tables `tables`, composed in `environment`.
 fn output_function(
     declared: &DeclaredOutput,
+    wgsl: &Arc<str>,
     reads: &[(SlotId, ValueFunctionType, InputKind)],
     tables: &[(SlotId, RowLayout)],
     dimension: Dimension,
-    parsed: &ParsedBrick,
-    modules: &SharedModuleResolver,
+    environment: CodeEnvironment,
 ) -> Result<HirValueFunction> {
     let computed_type = (declared.computed_type(dimension))
         .with_context(|| format!("in the output `{}`", declared.id))
         .context("in the json5 block")?;
-    HirValueFunction::new(
-        parsed.wgsl.clone(),
+    let mut function = HirValueFunction::new(
+        wgsl.clone(),
         declared.id.as_str(),
         computed_type,
         reads.to_vec(),
-        tables.to_vec(),
-        CodeEnvironment::new(modules.clone(), Some(dimension))
-            .with_parameters(parsed.generics.bindings.clone()),
+        environment,
     )
-    .context("in the wgsl block")
+    .context("in the wgsl block")?;
+    for (id, layout) in tables {
+        function.add_table(id.clone(), layout.clone())?;
+    }
+    Ok(function)
 }
 
 /// The slot of the output `declared`, playing the simulation role `simulation` if any, following

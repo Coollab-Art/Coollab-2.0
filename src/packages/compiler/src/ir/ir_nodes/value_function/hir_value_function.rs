@@ -183,31 +183,22 @@ pub(crate) fn argument_name(index: usize) -> String {
 
 impl HirValueFunction {
     /// `wgsl` defines `fn <function>`, computing `declared_type`, calls each of `inputs` - its id,
-    /// the type it calls it as, and whether it is a role input - by its id, reads each of
-    /// `tables` through its accessors ([`RowLayout`]), and is composed in `environment`. Errs on
-    /// two inputs of one id; its code is verified only when it is composed into a shader, or by
-    /// [`Self::verify`]: a naga parse with its modules, never for the UI thread to wait on.
+    /// the type it calls it as, and whether it is a role input - by its id, and is composed in
+    /// `environment`. Errs on two inputs of one id; its code is verified only when it is composed
+    /// into a shader, or by [`Self::verify`]: a naga parse with its modules, never for the UI
+    /// thread to wait on.
     pub fn new(
         wgsl: impl Into<Arc<str>>,
         function: &str,
         declared_type: ValueFunctionType,
         inputs: Vec<(SlotId, ValueFunctionType, InputKind)>,
-        tables: Vec<(SlotId, RowLayout)>,
         environment: CodeEnvironment,
     ) -> Result<Self> {
-        let ids = (inputs.iter().map(|(id, _, _)| id)).chain(tables.iter().map(|(id, _)| id));
-        if let Some(id) = first_duplicate(ids) {
+        if let Some(id) = first_duplicate(inputs.iter().map(|(id, _, _)| id)) {
             return Err(internal_error!(
                 "a ValueFunction declares two inputs `{id}`"
             ));
         }
-        let tables = (tables.into_iter())
-            .map(|(id, layout)| ValueFunctionTable {
-                pin: InputPin::new_typed(id.as_str(), packed_rows_type()),
-                id,
-                layout,
-            })
-            .collect();
         let inputs = (inputs.into_iter())
             .map(|(id, reads, kind)| ValueFunctionInput {
                 pin: InputPin::new_typed(id.as_str(), reads.pin_type()),
@@ -225,9 +216,27 @@ impl HirValueFunction {
             declared_type,
             environment,
             inputs,
-            tables,
+            tables: Vec::new(),
             role_arguments: Vec::new(),
         })
+    }
+
+    /// Reads the Table input `id` through its accessors over its rows packed as `layout` says
+    /// ([`RowLayout`]). Errs on an input of that id already.
+    pub fn add_table(&mut self, id: SlotId, layout: RowLayout) -> Result<()> {
+        let ids = (self.inputs.iter().map(|input| &input.id))
+            .chain(self.tables.iter().map(|table| &table.id));
+        if ids.into_iter().any(|existing| *existing == id) {
+            return Err(internal_error!(
+                "a ValueFunction declares two inputs `{id}`"
+            ));
+        }
+        self.tables.push(ValueFunctionTable {
+            pin: InputPin::new_typed(id.as_str(), packed_rows_type()),
+            id,
+            layout,
+        });
+        Ok(())
     }
 
     /// Reads what is wired into its input `input`, of `wired`, as [`application_of_types`] applies

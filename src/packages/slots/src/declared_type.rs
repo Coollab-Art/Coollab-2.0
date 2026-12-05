@@ -5,11 +5,13 @@
 //! (`returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`). A ValueType may be
 //! named without its dimension (`"Direction"`, a [`crate::ValueTypeFamily`]) - a single value's,
 //! a parameter's, what a function returns - which each dimension reads as its own. A named Table
-//! is written by its name and its parameter: `"KeyframeTable<Color>"` ([`NamedTable`]).
+//! is written by its name and its parameter: `"KeyframeTable<Color>"` ([`NamedTable`]). A scene
+//! declaring generic parameters names one as a type (`"T"`) or as a named Table's parameter
+//! (`"KeyframeTable<T>"`), each read once a placement binds it ([`DeclaredType::bound`]).
 
 use crate::{
     AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredSpace, DeclaredValueType, Dimension, Form,
-    LeafType, NamedTable, Parameter, Parameters, ValueType, ValueTypeFamily, Wrappers,
+    GenericName, LeafType, NamedTable, Parameter, Parameters, ValueType, ValueTypeFamily, Wrappers,
 };
 use serde::Deserialize;
 use std::borrow::Cow;
@@ -25,8 +27,23 @@ pub enum DeclaredType {
     /// One value, maybe wrapped, or a list.
     Value(DeclaredLeaf),
     Function(DeclaredFunction),
-    /// A Table known by its name (`"KeyframeTable<Color>"`).
-    Table(NamedTable),
+    /// A Table known by its name (`"KeyframeTable<Color>"`, `"KeyframeTable<T>"`).
+    Table(DeclaredTable),
+    /// One value of a generic parameter of its scene (`"T"`), which each placement binds.
+    Generic(GenericName),
+}
+
+/// A Table known by its name, as a file declares it: its parameter maybe a generic one.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeclaredTable {
+    KeyframeTable(TypeArgument),
+}
+
+/// A type parameter as a file writes it: a ValueType, or a generic parameter of its scene.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TypeArgument {
+    ValueType(ValueType),
+    Generic(GenericName),
 }
 
 /// A leaf type a file declares, its ValueType maybe named without its dimension.
@@ -89,10 +106,65 @@ impl DeclaredType {
                 let parameters = Parameters::new(parameters).context("in its `parameters`")?;
                 Ok((function.returns.leaf_type(dimension)?).in_form(Form::Function { parameters }))
             }
-            DeclaredType::Table(named) => Err(user_error!(
+            DeclaredType::Table(table) => Err(user_error!(
                 "a {} is read as a Table, no leaf",
-                named.label()
+                table.label()
             )),
+            DeclaredType::Generic(name) => Err(unbound_generic(name)),
+        }
+    }
+
+    /// The generic parameter it names, as a value's type or as a named Table's parameter.
+    pub fn generic(&self) -> Option<&GenericName> {
+        match self {
+            DeclaredType::Generic(name)
+            | DeclaredType::Table(DeclaredTable::KeyframeTable(TypeArgument::Generic(name))) => {
+                Some(name)
+            }
+            DeclaredType::Value(_)
+            | DeclaredType::Function(_)
+            | DeclaredType::Table(DeclaredTable::KeyframeTable(TypeArgument::ValueType(_))) => None,
+        }
+    }
+
+    /// It and `beside`, the encoding declared beside it, once the generic parameter it names is
+    /// bound to `binding_of` it: a value of that ValueType, read as a shader works on it
+    /// ([`DeclaredEncoding::working`]); a named Table of it. As it is where it names none. A user
+    /// error on a value of a parameter declaring an encoding beside it, which only its binding
+    /// knows.
+    pub fn bound(
+        &self,
+        beside: DeclaredEncoding,
+        binding_of: impl Fn(&GenericName) -> Result<ValueType>,
+    ) -> Result<(DeclaredType, DeclaredEncoding)> {
+        match self {
+            DeclaredType::Generic(name) => {
+                if beside != DeclaredEncoding::default() {
+                    return Err(user_error!(
+                        "it declares a `space`, an `alpha` or a `unit` beside `{name}`"
+                    )
+                    .fix(format!(
+                        "remove them: its code reads `{name}` as a shader works on what it is bound to"
+                    )));
+                }
+                let binding = binding_of(name)?;
+                Ok((
+                    DeclaredType::Value(DeclaredLeaf::single(binding)),
+                    DeclaredEncoding::working(binding),
+                ))
+            }
+            DeclaredType::Table(DeclaredTable::KeyframeTable(TypeArgument::Generic(name))) => {
+                let argument = TypeArgument::ValueType(binding_of(name)?);
+                Ok((
+                    DeclaredType::Table(DeclaredTable::KeyframeTable(argument)),
+                    beside,
+                ))
+            }
+            DeclaredType::Value(_)
+            | DeclaredType::Function(_)
+            | DeclaredType::Table(DeclaredTable::KeyframeTable(TypeArgument::ValueType(_))) => {
+                Ok((self.clone(), beside))
+            }
         }
     }
 
@@ -107,6 +179,7 @@ impl DeclaredType {
         match self {
             DeclaredType::Value(leaf) => Ok(leaf.encoding_in(beside, dimension)),
             DeclaredType::Table(_) => Ok(beside),
+            DeclaredType::Generic(name) => Err(unbound_generic(name)),
             DeclaredType::Function(function) => {
                 if beside != DeclaredEncoding::default() {
                     return Err(user_error!(
@@ -130,7 +203,10 @@ impl DeclaredType {
                 value_type: DeclaredValueType::Family(family),
                 ..
             }) => Some(*family),
-            DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Table(_) => None,
+            DeclaredType::Value(_)
+            | DeclaredType::Function(_)
+            | DeclaredType::Table(_)
+            | DeclaredType::Generic(_) => None,
         }
     }
 
@@ -170,9 +246,43 @@ impl DeclaredType {
                 .map(|parameter| parameter.value_type)
                 .chain([function.returns.declared_leaf.value_type])
                 .collect(),
-            DeclaredType::Table(named) => vec![DeclaredValueType::Exact(named.parameter())],
+            DeclaredType::Table(DeclaredTable::KeyframeTable(TypeArgument::ValueType(
+                value_type,
+            ))) => vec![DeclaredValueType::Exact(*value_type)],
+            DeclaredType::Table(DeclaredTable::KeyframeTable(TypeArgument::Generic(_)))
+            | DeclaredType::Generic(_) => Vec::new(),
         }
     }
+}
+
+impl DeclaredTable {
+    /// What the user reads it as: `KeyframeTable<Color>`, `KeyframeTable<T>`.
+    pub fn label(&self) -> String {
+        let DeclaredTable::KeyframeTable(argument) = self;
+        let parameter = match argument {
+            TypeArgument::ValueType(value_type) => value_type.label().to_owned(),
+            TypeArgument::Generic(name) => name.to_string(),
+        };
+        format!("KeyframeTable<{parameter}>")
+    }
+
+    /// The Table it names. A user error where its parameter is a generic one, left unbound.
+    pub fn named(&self) -> Result<NamedTable> {
+        match self {
+            DeclaredTable::KeyframeTable(TypeArgument::ValueType(value_type)) => {
+                Ok(NamedTable::KeyframeTable(*value_type))
+            }
+            DeclaredTable::KeyframeTable(TypeArgument::Generic(name)) => Err(unbound_generic(name)),
+        }
+    }
+}
+
+/// The error for a generic parameter read before anything binds it: one its file declares not (a
+/// misspelt ValueType reads as one).
+pub fn unbound_generic(name: &GenericName) -> utils::Error {
+    user_error!("`{name}` is neither a ValueType nor a generic parameter it declares").fix(format!(
+        r#"write a ValueType's name, or declare `{name}` with its bound: `generics: {{{name}: "Interpolable"}}`"#
+    ))
 }
 
 impl DeclaredLeaf {
@@ -242,8 +352,10 @@ impl TryFrom<serde_json::Value> for DeclaredType {
     fn try_from(declared: serde_json::Value) -> Result<Self> {
         let declared = if declared.get("returns").is_some() {
             DeclaredType::Function(serde_json::from_value(declared)?)
-        } else if let Some(named) = declared.as_str().and_then(named_table) {
-            DeclaredType::Table(named?)
+        } else if let Some(table) = declared.as_str().and_then(declared_table) {
+            DeclaredType::Table(table?)
+        } else if let Some(generic) = declared.as_str().and_then(generic_name) {
+            DeclaredType::Generic(generic)
         } else {
             DeclaredType::Value(leaf_of(declared)?)
         };
@@ -273,18 +385,32 @@ impl TryFrom<serde_json::Value> for DeclaredValue {
     }
 }
 
-/// The named Table `name` writes (`KeyframeTable<Color>`); `None` for a name of no named Table.
-/// A user error on a parameter that is no ValueType's name.
-fn named_table(name: &str) -> Option<Result<NamedTable>> {
+/// The named Table `name` writes (`KeyframeTable<Color>`, `KeyframeTable<T>`); `None` for a name
+/// of no named Table. A user error on a parameter that is neither a ValueType's name nor one a
+/// generic parameter could have.
+fn declared_table(name: &str) -> Option<Result<DeclaredTable>> {
     let parameter = name.strip_prefix("KeyframeTable<")?.strip_suffix('>')?;
-    Some(match DeclaredValueType::from_name(parameter) {
-        Ok(DeclaredValueType::Exact(value_type)) => Ok(NamedTable::KeyframeTable(value_type)),
+    let argument = match DeclaredValueType::from_name(parameter) {
+        Ok(DeclaredValueType::Exact(value_type)) => Ok(TypeArgument::ValueType(value_type)),
         Ok(DeclaredValueType::Family(family)) => Err(user_error!(
             "a KeyframeTable of a `{family}`, named without its dimension"
         )
         .fix("name its ValueType with its dimension")),
-        Err(error) => Err(error.context(format!("in `{name}`"))),
-    })
+        Err(error) => match generic_name(parameter) {
+            Some(generic) => Ok(TypeArgument::Generic(generic)),
+            None => Err(error.context(format!("in `{name}`"))),
+        },
+    };
+    Some(argument.map(DeclaredTable::KeyframeTable))
+}
+
+/// The generic parameter `name` names: `None` for a ValueType's name, and for a name no generic
+/// parameter could have.
+fn generic_name(name: &str) -> Option<GenericName> {
+    if DeclaredValueType::from_name(name).is_ok() {
+        return None;
+    }
+    GenericName::new(name).ok()
 }
 
 /// A ValueType's name, or a [`LeafType`]'s object. A user error for a function's.

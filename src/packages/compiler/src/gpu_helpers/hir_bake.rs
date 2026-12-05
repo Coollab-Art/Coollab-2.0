@@ -295,18 +295,23 @@ mod tests {
                 number(),
                 InputKind::Ordinary,
             )],
-            Vec::new(),
             CodeEnvironment::none(),
         )
         .unwrap()
     }
 
     fn color_map() -> HirValueFunction {
-        HirValueFunction::new("fn main(position: vec2f) -> vec4f { let t = clamp(gradient(position), 0.0, 1.0); return vec4f(t, 1.0 - t, 0.5, 1.0); }", "main", of_a_position(COLOR), vec![(
-            SlotId::new("gradient").unwrap(),
-            of_a_position(Encoding::Number(FloatWidth::F32)),
-            InputKind::Ordinary,
-        )], Vec::new(), CodeEnvironment::none())
+        HirValueFunction::new(
+            "fn main(position: vec2f) -> vec4f { let t = clamp(gradient(position), 0.0, 1.0); return vec4f(t, 1.0 - t, 0.5, 1.0); }",
+            "main",
+            of_a_position(COLOR),
+            vec![(
+                SlotId::new("gradient").unwrap(),
+                of_a_position(Encoding::Number(FloatWidth::F32)),
+                InputKind::Ordinary,
+            )],
+            CodeEnvironment::none(),
+        )
         .unwrap()
     }
 
@@ -395,7 +400,6 @@ mod tests {
                 "main",
                 of_a_position(Encoding::linear_float_color(AlphaEncoding::Straight)),
                 vec![],
-                Vec::new(),
                 CodeEnvironment::none(),
             )
             .unwrap(),
@@ -410,7 +414,6 @@ mod tests {
                     of_a_position(COLOR),
                     InputKind::Ordinary,
                 )],
-                Vec::new(),
                 CodeEnvironment::none(),
             )
             .unwrap();
@@ -433,7 +436,6 @@ mod tests {
             "main",
             of_a_position(Encoding::SignedDistance(FloatWidth::F32)),
             vec![],
-            Vec::new(),
             CodeEnvironment::none(),
         )
         .unwrap()
@@ -454,7 +456,6 @@ mod tests {
                     of_a_position(COLOR),
                     InputKind::Ordinary,
                 )],
-                Vec::new(),
                 CodeEnvironment::none(),
             )
             .unwrap();
@@ -495,7 +496,6 @@ mod tests {
                     form: Form::Value,
                 },
                 vec![],
-                Vec::new(),
                 CodeEnvironment::none(),
             )
             .unwrap(),
@@ -518,7 +518,6 @@ mod tests {
                     form: Form::Value,
                 },
                 vec![],
-                Vec::new(),
                 CodeEnvironment::none(),
             )
             .unwrap(),
@@ -534,7 +533,6 @@ mod tests {
             "main",
             of_a_position(Encoding::Number(FloatWidth::F32)),
             vec![],
-            Vec::new(),
             CodeEnvironment::none(),
         )
         .unwrap()
@@ -574,7 +572,6 @@ mod tests {
                     form: Form::Value,
                 },
                 vec![],
-                Vec::new(),
                 CodeEnvironment::none(),
             )
             .unwrap(),
@@ -627,7 +624,6 @@ mod tests {
                     form: Form::Value,
                 },
                 vec![],
-                Vec::new(),
                 CodeEnvironment::none(),
             )
             .unwrap(),

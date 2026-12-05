@@ -40,7 +40,6 @@ fn sum_of_twice(
             ),
             (SlotId::new("b").unwrap(), input_type, InputKind::Ordinary),
         ],
-        Vec::new(),
         CodeEnvironment::none(),
     )
     .unwrap();
@@ -80,7 +79,6 @@ fn a_function_read_twice_is_resolved_once() {
             "main",
             single(),
             vec![],
-            Vec::new(),
             CodeEnvironment::none(),
         )
         .unwrap(),
@@ -114,7 +112,6 @@ fn function_of_a_position(
             "main",
             of_a_position_computing(encoding),
             vec![],
-            Vec::new(),
             CodeEnvironment::none(),
         )
         .unwrap(),
@@ -280,10 +277,12 @@ fn reading_keys(
         "main",
         of_a_position(),
         vec![],
-        vec![(SlotId::new("keys").unwrap(), layout.clone())],
         CodeEnvironment::none(),
     )
     .unwrap();
+    function
+        .add_table(SlotId::new("keys").unwrap(), layout.clone())
+        .unwrap();
     let mut rows = HirPackRows::new(layout);
     rows.table.connect(table).unwrap();
     let rows = graph.add_node(rows).unwrap();
@@ -346,7 +345,6 @@ fn two_functions_reading_two_tables_bind_both() {
                 InputKind::Ordinary,
             ),
         ],
-        Vec::new(),
         CodeEnvironment::none(),
     )
     .unwrap();

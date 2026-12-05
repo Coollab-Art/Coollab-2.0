@@ -861,9 +861,9 @@ fn a_brick_with_generics_binds_its_slots_to_what_is_wired() {
         .unwrap();
     assert_eq!(bound.parameter(&t()), Some(ValueType::Color));
     brick.graph("mix", &bound, InlinedOutput::Computed).unwrap();
-    let as_colours = parse_brick_bound(GENERIC_MIX, &[(t(), ValueType::Color)].into())
+    let as_colours = parse_brick(GENERIC_MIX)
         .unwrap()
-        .brick(&shipped_modules())
+        .brick_bound(&shipped_modules(), &[(t(), ValueType::Color)].into())
         .unwrap();
     verify_functions(&as_colours, |_| true).unwrap();
     assert_eq!(
@@ -942,9 +942,9 @@ fn a_brick_with_generics_and_a_table_input_reads() {
         pin.pin_type().as_data(),
         Some(DataType::Slot(slot_type)) if slot_type.named_table().is_some()
     ));
-    let as_colours = parse_brick_bound(FIRST_KEY, &[(t(), ValueType::Color)].into())
+    let as_colours = parse_brick(FIRST_KEY)
         .unwrap()
-        .brick(&shipped_modules())
+        .brick_bound(&shipped_modules(), &[(t(), ValueType::Color)].into())
         .unwrap();
     verify_functions(&as_colours, |_| true).unwrap();
     assert!(read(&FIRST_KEY.replace("keys_value", "keys_colour")).is_err());
@@ -981,9 +981,9 @@ fn the_shipped_keyframes_gradient_and_mix_read() {
         ValueType::Rotation3D,
         ValueType::Position2D,
     ] {
-        let bound = parse_brick_bound(shipped!("Bricks/Mix"), &[(t(), value_type)].into())
+        let bound = parse_brick(shipped!("Bricks/Mix"))
             .unwrap()
-            .brick(&shipped_modules())
+            .brick_bound(&shipped_modules(), &[(t(), value_type)].into())
             .unwrap();
         verify_functions(&bound, |_| true)
             .unwrap_or_else(|error| panic!("{value_type:?}: {error}"));

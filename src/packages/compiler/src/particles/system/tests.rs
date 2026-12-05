@@ -1178,7 +1178,6 @@ fn function(
         "main",
         ValueFunctionType { encoding, form },
         vec![],
-        Vec::new(),
         crate::CodeEnvironment::none(),
     )
     .unwrap();

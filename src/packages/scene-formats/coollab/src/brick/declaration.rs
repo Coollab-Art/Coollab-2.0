@@ -12,7 +12,7 @@ use slots::prelude::FrequencyValue;
 use slots::{
     AlphaEncoding, AngleUnit, ArchetypePart, DeclaredEncoding, DeclaredInput, DeclaredSpace,
     DeclaredType, DeclaredValueType, EntryId, GenericBound, GenericName, OutputPart,
-    SimulationFunction, SimulationFunctionShape, SimulationRole, SlotId, names_of,
+    SimulationFunction, SimulationFunctionShape, SimulationRole, SlotId, ValueType, names_of,
 };
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
@@ -50,13 +50,30 @@ impl OutputRole {
 }
 
 /// An output as the json5 block declares it, told by its role.
+#[derive(Clone)]
 pub(super) enum DeclaredOutputKind {
     Plain(DeclaredOutput),
     PlayingRole(DeclaredRuleOutput),
 }
 
+impl DeclaredOutputKind {
+    /// It, a plain one's type naming a generic parameter bound to `binding_of` it
+    /// ([`DeclaredOutput::bound`]); one playing a simulation role names none.
+    pub(super) fn bound(
+        &self,
+        binding_of: impl Fn(&GenericName) -> Result<ValueType>,
+    ) -> Result<Self> {
+        Ok(match self {
+            DeclaredOutputKind::Plain(output) => {
+                DeclaredOutputKind::Plain(output.bound(binding_of)?)
+            }
+            DeclaredOutputKind::PlayingRole(_) => self.clone(),
+        })
+    }
+}
+
 /// The json5 block. Unknown keys are refused, so a misspelt key errors rather than being ignored.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct BrickDeclaration {
     /// Its [`EntryDeclaration::id`].
@@ -79,13 +96,9 @@ pub(super) struct BrickDeclaration {
     /// out by [`parse_brick`].
     #[serde(default)]
     pub(super) attributes: Vec<AttributeShape>,
-    /// Read before the rest, which names them (`super::generics::bind_generics`).
+    /// The generic parameters its slots may name (`super::generics`).
     #[serde(default)]
-    #[expect(
-        dead_code,
-        reason = "read from the json5 block whole, before it is deserialized"
-    )]
-    generics: BTreeMap<GenericName, GenericBound>,
+    pub(super) generics: BTreeMap<GenericName, GenericBound>,
 }
 
 impl DeclaresEntry for BrickDeclaration {
@@ -102,7 +115,7 @@ impl DeclaresEntry for BrickDeclaration {
 /// An output as the json5 block writes it, which its role tells a plain one - a
 /// [`DeclaredOutput`] - or one playing a simulation role - a [`DeclaredRuleOutput`]:
 /// `{role: "force", type: {parameters: [{role: "velocity"}]}, force: {min_rate_hz: 60}}`.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct OutputShape {
     /// The name of its WGSL function; for one playing a simulation role, its role's when it
@@ -260,6 +273,22 @@ pub(super) struct DeclaredOutput {
 }
 
 impl DeclaredOutput {
+    /// It, the generic parameter its type names bound to `binding_of` it
+    /// (`DeclaredType::bound`).
+    pub(super) fn bound(
+        &self,
+        binding_of: impl Fn(&GenericName) -> Result<ValueType>,
+    ) -> Result<Self> {
+        let (declared_type, encoding) = (self.declared_type)
+            .bound(self.encoding, binding_of)
+            .with_context(|| format!("in the output `{}`", self.id))?;
+        Ok(Self {
+            declared_type,
+            encoding,
+            ..self.clone()
+        })
+    }
+
     /// What its function computes in `dimension`: the 32-bit encoding its code returns it in, as
     /// declared (`DeclaredEncoding::shader_encoding`).
     pub(super) fn computed_type(&self, dimension: Dimension) -> Result<ValueFunctionType> {
@@ -273,13 +302,14 @@ impl DeclaredOutput {
 }
 
 /// An output playing a simulation role, as a particle system calls it, and its label.
+#[derive(Clone)]
 pub(super) struct DeclaredRuleOutput {
     pub(super) label: Option<String>,
     pub(super) output: RuleOutput,
 }
 
 /// What a `force` declares of itself.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ForceDeclaration {
     /// The rate below which it misbehaves (a stiff spring exploding), in steps per second.
@@ -288,7 +318,7 @@ struct ForceDeclaration {
 }
 
 /// What a `constraint` declares of itself ([`ConstraintOptions`]).
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConstraintDeclaration {
     #[serde(default)]
@@ -301,20 +331,20 @@ struct ConstraintDeclaration {
 }
 
 /// What an `interact` declares of itself: the neighbours it reads.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct InteractDeclaration {
     needs: NeedDeclaration,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum NeedDeclaration {
     Neighbors { reach: ReachDeclaration },
 }
 
 /// [`NeighborReach`]: `{radius: "<the id of an input>"}` or `"touching"`.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum ReachDeclaration {
     Radius(SlotId),
@@ -323,7 +353,7 @@ enum ReachDeclaration {
 
 /// A custom attribute, as the json5 block declares it in its `attributes`:
 /// `{id: "phase", type: "Number"}`, its outputs naming it `{attribute: "phase"}`.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct AttributeShape {
     id: SlotId,

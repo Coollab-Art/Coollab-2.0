@@ -589,15 +589,8 @@ mod tests {
         };
         let mut graph = HirGraph::new();
         let function = graph.add_node(
-            HirValueFunction::new(
-                wgsl,
-                "main",
-                function_type,
-                vec![],
-                Vec::new(),
-                CodeEnvironment::none(),
-            )
-            .unwrap(),
+            HirValueFunction::new(wgsl, "main", function_type, vec![], CodeEnvironment::none())
+                .unwrap(),
         );
         graph.set_output(function);
         compile_blocking(fitted_to_render_size(Box::new(graph))?)

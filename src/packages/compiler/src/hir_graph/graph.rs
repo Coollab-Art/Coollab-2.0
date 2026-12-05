@@ -565,7 +565,6 @@ mod tests {
                     form: Form::IMAGE,
                 },
                 vec![],
-                Vec::new(),
                 CodeEnvironment::none(),
             )
             .unwrap()

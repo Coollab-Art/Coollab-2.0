@@ -4,8 +4,8 @@ use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     Accepts, AlphaEncoding, AngleUnit, ByDimension, Carrier, ColorRange, ColorSpace, ColorStorage,
     Condition, CoordinateSpace, DeclaredType, Dimension, DirectionStorage, Domain, EditingSpec,
-    Encoding, FloatWidth, Form, InputPart, IntWidth, InputSlot, InputSlotContract, Interface, LeafInput,
-    LeafType, OptionId, Role, SlotId, SlotType, TimeEncoding, ValueType,
+    Encoding, FloatWidth, Form, GenericName, InputPart, InputSlot, InputSlotContract, IntWidth,
+    Interface, LeafInput, LeafType, OptionId, Role, SlotId, SlotType, TimeEncoding, ValueType,
     ValueTypeFamily,
 };
 use crate::{DefaultFunction, NamedTable, TableRows};
@@ -106,6 +106,35 @@ impl DeclaredEncoding {
         unit: Option<AngleUnit>,
     ) -> Self {
         Self { space, alpha, unit }
+    }
+
+    /// What a slot declares to read a `value_type` as a shader works on it
+    /// (`working_shader_encoding`, which a test keeps it in step with): a colour in linear light,
+    /// its alpha premultiplied; an angle and a 2D rotation in radians; a 3D direction in the
+    /// scene's frame. Nothing for a ValueType of no choice.
+    pub fn working(value_type: ValueType) -> Self {
+        let none = Self::default();
+        match value_type {
+            ValueType::Color => Self {
+                space: Some(DeclaredSpace::Color(ColorSpace::LinearSrgb)),
+                alpha: Some(AlphaEncoding::Premultiplied),
+                ..none
+            },
+            ValueType::Radiance => Self {
+                alpha: Some(AlphaEncoding::Premultiplied),
+                ..none
+            },
+            ValueType::Angle | ValueType::Rotation2D => Self {
+                unit: Some(AngleUnit::Radians),
+                ..none
+            },
+            ValueType::Direction3D => Self {
+                space: Some(DeclaredSpace::Coordinate(CoordinateSpace::World)),
+                ..none
+            },
+            // A ValueType of no choice, which declares nothing (`chosen_shader_encoding`).
+            _ => none,
+        }
     }
 
     /// The 32-bit encoding a shader reads a value of `slot_type` in, as declared: a colour in its
@@ -218,7 +247,9 @@ impl DeclaredEncoding {
         match self.chosen_shader_encoding(slot_type)? {
             Some(declared) => Ok(declared),
             // An option by its number (`EnumOption::as_int`), as an ISF's `long` reads it.
-            None if *slot_type.value_type() == ValueType::Enum => Ok(Encoding::Integer(IntWidth::I32)),
+            None if *slot_type.value_type() == ValueType::Enum => {
+                Ok(Encoding::Integer(IntWidth::I32))
+            }
             None => {
                 let value_type = *slot_type.value_type();
                 Encoding::of_shader_value(value_type)
@@ -262,6 +293,21 @@ pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>
 }
 
 impl DeclaredInput {
+    /// It, the generic parameter its type names bound to `binding_of` it ([`DeclaredType::bound`]).
+    pub fn bound(&self, binding_of: impl Fn(&GenericName) -> Result<ValueType>) -> Result<Self> {
+        let beside = DeclaredEncoding::new(self.space, self.alpha, self.unit);
+        let (declared_type, encoding) = (self.declared_type)
+            .bound(beside, binding_of)
+            .with_context(|| format!("in input `{}`", self.id))?;
+        Ok(Self {
+            declared_type,
+            space: encoding.space,
+            alpha: encoding.alpha,
+            unit: encoding.unit,
+            ..self.clone()
+        })
+    }
+
     /// The 32-bit encoding its code reads it in, in `dimension`
     /// ([`DeclaredEncoding::shader_encoding`]).
     pub fn shader_encoding(&self, dimension: Dimension) -> Result<Encoding> {
@@ -282,8 +328,8 @@ impl DeclaredInput {
             return Ok(DeclaredDefault::None);
         };
         let is_function = matches!(self.declared_type, DeclaredType::Function(_));
-        let names_a_function = is_function
-            || (self.role.is_some() && (written.is_string() || written.is_object()));
+        let names_a_function =
+            is_function || (self.role.is_some() && (written.is_string() || written.is_object()));
         if !names_a_function {
             return Ok(DeclaredDefault::Value(written));
         }
@@ -291,11 +337,10 @@ impl DeclaredInput {
         let (reference, inputs) = match written {
             serde_json::Value::String(reference) => (reference.as_str(), BTreeMap::new()),
             serde_json::Value::Object(object) => {
-                let written: WrittenDefaultFunction = serde_json::from_value(
-                    serde_json::Value::Object(object.clone()),
-                )
-                .context("reading its default function")
-                .fix(fix)?;
+                let written: WrittenDefaultFunction =
+                    serde_json::from_value(serde_json::Value::Object(object.clone()))
+                        .context("reading its default function")
+                        .fix(fix)?;
                 return Ok(DeclaredDefault::Function(DefaultFunction {
                     entry: (written.function.parse()).context("its default names no entry")?,
                     inputs: written.inputs,
@@ -320,8 +365,10 @@ impl DeclaredInput {
 
     fn slot(&self) -> Result<InputSlot> {
         let mut slot = match &self.declared_type {
-            DeclaredType::Table(named) => self.table_slot(named)?,
-            DeclaredType::Value(_) | DeclaredType::Function(_) => self.slot_without_role()?,
+            DeclaredType::Table(table) => self.table_slot(&table.named()?)?,
+            DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Generic(_) => {
+                self.slot_without_role()?
+            }
         };
         if let Some(part) = self.role {
             slot.contract = slot.contract.with_role(Role::Archetype(part.part()));
@@ -999,6 +1046,42 @@ mod tests {
         assert!(!slots[1].contract.follows_dimension());
         let mixed = r#"[{"id": "field", "type": {"parameters": [{"id": "p", "type": "Position"}], "returns": "Vector2"}}]"#;
         assert!(serde_json::from_str::<Vec<DeclaredInput>>(mixed).is_err());
+    }
+
+    /// A slot of a generic parameter reads its binding as a shader works on it: what it declares
+    /// for it is `working_shader_encoding`, for every ValueType a shader reads a declared one of.
+    #[test]
+    fn the_working_declaration_is_the_working_shader_encoding() {
+        use strum::IntoEnumIterator;
+        for value_type in ValueType::iter() {
+            let leaf = LeafType::single(value_type).with_alpha_if(value_type.is_color());
+            let declared = DeclaredEncoding::working(value_type);
+            let (Ok(declared), Ok(working)) = (
+                declared.shader_encoding(&declared.with_implied_alpha(leaf.clone())),
+                crate::working_shader_encoding(&leaf),
+            ) else {
+                continue;
+            };
+            assert_eq!(declared, working, "{value_type:?}");
+        }
+    }
+
+    /// `T` reads as a generic parameter, bound to a colour a value of it read in linear light,
+    /// premultiplied; one declaring an encoding beside it is refused.
+    #[test]
+    fn a_generic_input_is_read_once_bound() {
+        let declared = &read(r#"[{"id": "a", "type": "T"}]"#)[0];
+        assert!(declared.declared_type.generic().is_some());
+        assert!(declared_input_slots(std::slice::from_ref(declared)).is_err());
+        let as_colour = declared.bound(|_| Ok(ValueType::Color)).unwrap();
+        let encoding = as_colour.shader_encoding(Dimension::Two).unwrap();
+        assert_eq!(
+            encoding,
+            crate::working_shader_encoding(&LeafType::single(ValueType::Color).with_alpha())
+                .unwrap()
+        );
+        let with_space = &read(r#"[{"id": "a", "type": "T", "space": "Srgb"}]"#)[0];
+        assert!(with_space.bound(|_| Ok(ValueType::Color)).is_err());
     }
 
     fn read(json: &str) -> Vec<DeclaredInput> {

@@ -258,7 +258,6 @@ mod tests {
                 "main",
                 function_type.clone(),
                 vec![],
-                Vec::new(),
                 CodeEnvironment::none(),
             )
             .unwrap(),

@@ -67,7 +67,6 @@ impl HirValueFunction {
             "main",
             to,
             vec![(SlotId::new(CONVERTED_INPUT)?, from, InputKind::Ordinary)],
-            Vec::new(),
             CodeEnvironment::none(),
         )
     }
