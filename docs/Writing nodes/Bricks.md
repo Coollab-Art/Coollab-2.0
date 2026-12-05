@@ -95,7 +95,7 @@ There is no global to declare: the call is all it takes.
 
 ### Function inputs
 
-An input whose type is a function (`{parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}`, an image) takes whatever computes it, spliced into this Brick's code: another Brick's output, or a single value (a colour plugged into an image input reads as that colour everywhere). Declare one when the code reads it at points of its own choosing - several copies of a shape, a blur. When it only ever reads it at the point it is computed at, declare a single value with a role instead (see *Roles*): the Brick is simpler, and works on single values too.
+An input whose type is a function (`{parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}`, an image) takes whatever computes it, spliced into this Brick's code: another Brick's output, a single value (a colour plugged into an image input reads as that colour everywhere), or an image, read at each point between its pixels. Left unplugged, it takes the default function of its type (a Checkerboard for an image, a Disk for a shape). Declare one when the code reads it at points of its own choosing - several copies of a shape, a blur. When it only ever reads it at the point it is computed at, declare a single value with a role instead (see *Roles*): the Brick is simpler, and works on single values too.
 
 ## Outputs
 
@@ -240,7 +240,7 @@ A shape is a `Position2D -> SignedDistance`: at each point, the distance to its 
 
 A Brick's output can be wired into more than what its type says, and is converted the way a user expects:
 
-- **A shape where a colour is read is drawn**: white inside, transparent outside, its edge antialiased over one pixel. So Disk wired into the image output, or into Invert Color, just works.
+- **A shape where a colour is read is drawn**: white inside, transparent outside, its edge antialiased over one pixel of the image it is drawn into (in a particle rule, a pixel of a frame 1024 pixels high, whatever the output's resolution). So Disk wired into the image output, or into Invert Color, just works.
 - **An encoding is converted**: a colour computed in `Srgb` straight, read by an input declaring `LinearSrgb` premultiplied, is converted in the shader between the two.
 - **A function where stored data is read is baked**: an ISF's image input, or the scene's image output, reads an image stored in memory, not a function. The Brick is then rendered into an image at the render size, over the scene frame, before it is read.
 
