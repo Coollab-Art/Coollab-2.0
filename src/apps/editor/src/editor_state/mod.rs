@@ -31,9 +31,11 @@ mod shared_files;
 #[cfg(any(test, feature = "test-support"))]
 mod test_access;
 mod ui_automation;
+mod widget_renders;
 
 pub(crate) use graph::{PreviewClock, first_image, role_values};
 pub use painting::PaintTarget;
+pub use widget_renders::{WidgetImage, WidgetRenders, WidgetRequest};
 
 use coollab_formats::GraphTemplate;
 use std::collections::{BTreeMap, BTreeSet};
@@ -220,6 +222,8 @@ pub struct EditorState {
     /// Gpu lane's slices are handed.
     gpu_lane: GpuLane,
     preview_texture: Option<PreviewTexture>,
+    /// The renders the Inspector's widgets draw over.
+    widget_renders: WidgetRenders,
     /// Since when the preview shows, in part, what stands in for a file
     /// still loading - a previous image, a placeholder - while one is.
     preview_loading_since: Option<Instant>,
@@ -475,6 +479,7 @@ impl EditorState {
                 clock: PreviewClock::default(),
             },
             preview_texture: None,
+            widget_renders: WidgetRenders::default(),
             preview_loading_since: None,
             preview_size: None,
             errors,

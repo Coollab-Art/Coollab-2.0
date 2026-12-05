@@ -5,6 +5,7 @@ use utils::ImageSize;
 use crate::command::CommandQueue;
 use crate::command::commands::table::shown_table;
 use crate::document::Document;
+use crate::editor_state::WidgetRenders;
 use crate::errors::Errors;
 use crate::inspector::show_inspector;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
@@ -33,6 +34,8 @@ pub struct TabViewerImpl<'a> {
     pub commands: &'a mut CommandQueue,
     pub preview_texture: Option<&'a PreviewTexture>,
     pub preview_size: &'a mut Option<ImageSize>,
+    /// The renders the Inspector's widgets draw over.
+    pub widget_renders: &'a mut WidgetRenders,
     pub errors: &'a mut Errors,
     /// What the files the project's scenes came from hold now.
     pub origins: &'a Origins,
@@ -85,6 +88,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 self.document,
                 self.node_graph,
                 self.library,
+                self.widget_renders,
                 self.commands,
             ),
             Tab::Project => show_project_tab(ui, self.document, self.origins, self.commands),

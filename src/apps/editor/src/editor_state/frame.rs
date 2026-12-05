@@ -232,6 +232,7 @@ impl EditorState {
                 self.errors.set_status(StatusKey::Render, error, location);
             }
         }
+        self.update_widget_renders();
         self.update_slow_preview_status();
         let warnings = (self.gpu_lane.simulation.as_ref())
             .map(Simulation::warnings)
@@ -340,6 +341,7 @@ impl EditorState {
         };
         let preview_values = preview_source.values;
         let preview_size = &mut self.preview_size;
+        let widget_renders = &mut self.widget_renders;
         let errors = &mut self.errors;
         let toasts = &mut self.toasts;
         let frames_per_second = self.frame_times.frames_per_second() as f32;
@@ -448,6 +450,7 @@ impl EditorState {
             commands,
             preview_texture,
             preview_size,
+            widget_renders,
             errors,
             origins,
             frames_per_second,

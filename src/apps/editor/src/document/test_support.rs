@@ -309,6 +309,38 @@ fn main(p: vec2f) -> f32 {
 ```
 "#;
 
+/// A stand-in for the shipped `Bricks/Keyframes.clbbrick`, importing no module: the value of the
+/// key `t` falls on, a function of its `t` with nothing wired into it - the Inspector's keyframe
+/// editor plots it.
+pub const KEYFRAMED_BRICK: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "t", type: "Number", default: 0, role: "modifier.input"},
+        {
+            id: "keys",
+            type: "KeyframeTable<Number>",
+            default: [
+                {position: 0, value: 0, interpolation: "Linear"},
+                {position: 1, value: 1, interpolation: "Linear"},
+            ],
+        },
+    ],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    let count = keys_count();
+    if count == 0u {
+        return 0.0;
+    }
+    return keys_value(min(u32(max(t(), 0.0) * f32(count)), count - 1u));
+}
+```
+"#;
+
 /// A stand-in for the shipped `Bricks/Color Gradient.clbbrick`, importing no module: the colour of
 /// the key a pixel's x falls on, its keys a table its UiNode holds once edited.
 pub const KEYED_BRICK: &str = r#"
@@ -501,6 +533,7 @@ pub fn library() -> SceneLibrary {
         ("Bricks/Half.clbbrick", HALF_BRICK),
         ("Bricks/Rings.clbbrick", RINGS_BRICK),
         ("Bricks/Keyed.clbbrick", KEYED_BRICK),
+        ("Bricks/Keyframed.clbbrick", KEYFRAMED_BRICK),
     ] {
         library.add_or_replace_entry(brick_entry(path, text));
     }

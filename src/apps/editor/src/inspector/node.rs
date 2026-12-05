@@ -1,5 +1,6 @@
 use super::editing_spec::editing_spec_editor;
 use super::hint;
+use super::table_input::table_inputs;
 use super::value_widgets::value_widget;
 use crate::command::commands::graph::{
     PLAYS_A_PART, SetPlacedAs, placed_as_label, scenes_fitting, scenes_fitting_input,
@@ -10,6 +11,7 @@ use crate::command_button::command_button_with;
 use crate::document::{
     Document, EntryInProject, NodeId, Origin, SceneId, UiNode, UiNodeKind, input_id,
 };
+use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
 use crate::node_graph::node_toggles;
 use crate::widgets::{self, Enabled};
@@ -28,6 +30,7 @@ pub(super) fn show_node(
     document: &Document,
     library: &SceneLibrary,
     id: NodeId,
+    widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) {
     let Some(node) = document.node(id) else {
@@ -105,7 +108,8 @@ pub(super) fn show_node(
         return hint(ui, "Its scene does not load: nothing to set.");
     }
     show_picks(ui, document, library, id, node, wired, commands);
-    let shown = value_grid(ui, document, id, node, wired, commands);
+    let shown = value_grid(ui, document, id, node, wired, commands)
+        + table_inputs(ui, document, id, node, wired, widget_renders, commands);
     if shown == 0
         && node.function_slots().next().is_none()
         && node.inputs_placing_a_function().next().is_none()
@@ -191,10 +195,12 @@ fn value_grid(
                 .map(|(_, pin, _)| pin)
                 .collect();
             for slot in node.scene_inputs() {
-                // Drawn above as icon toggles, or as the pick of the function it places.
+                // Drawn above as icon toggles, or as the pick of the function it places, or
+                // below as the table it holds.
                 if wired.contains(&input_id(slot.contract.id.as_str()))
                     || toggles.contains(&slot.contract.id)
                     || places_a_function(slot)
+                    || slot.contract.slot_type().named_table().is_some()
                 {
                     continue;
                 }

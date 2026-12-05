@@ -10,7 +10,7 @@ use super::EditorState;
 use super::GpuLane;
 use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
-use crate::document::{NodeId, SceneId, TranslatedParticleScene};
+use crate::document::{Document, NodeId, SceneId, TableAt, TranslatedParticleScene};
 use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::{GraphPng, PNG_ENCODING};
@@ -25,8 +25,8 @@ use coollab_scenes::{ImportIndex, LibraryFileChange, LibraryModules};
 use runtime::DeviceLost;
 use runtime::debug_options::FAULT_CALL;
 use runtime::{
-    Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation, PlotView, Runtime, RuntimeHandle,
-    SetOutcome, Simulation, ValueKey, ValueStore, WriteOrigin, roles_only,
+    Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation, PlotView, Runtime,
+    RuntimeHandle, SetOutcome, Simulation, ValueKey, ValueStore, WriteOrigin, roles_only,
 };
 use scene_format::Scenes;
 use slots::prelude::{
@@ -80,15 +80,24 @@ impl Compiling {
 /// output also holds the warnings of the scenes it placed, each pointing at
 /// its UiNode.
 pub(super) struct PreviewCompile {
-    ui_graph: UiGraph,
-    previewed: PreviewedPart,
+    pub(super) compiled_for: CompiledFor,
+    pub(super) ui_graph: UiGraph,
+    pub(super) previewed: PreviewedPart,
     /// A clone of the document's: each scene's compile is shared with it.
-    compilable_scenes: Scenes,
-    runtime: RuntimeHandle,
+    pub(super) compilable_scenes: Scenes,
+    pub(super) runtime: RuntimeHandle,
+}
+
+/// What a compile is for: each supersedes a compile still running for the same, and no other.
+pub(super) enum CompiledFor {
+    Preview,
+    /// The render an Inspector widget draws over, of the UiNode holding the table it edits
+    /// (`widget_renders`).
+    Widget(TableAt),
 }
 
 /// What of its graph the preview shows.
-enum PreviewedPart {
+pub(super) enum PreviewedPart {
     /// A UiNode of it.
     UiNode(UiNodeIndex),
     /// A particle scene, whole: its renderers' images, added.
@@ -113,7 +122,10 @@ impl Task for PreviewCompile {
     type Output = (Simulation, Vec<Error>);
 
     fn name(&self) -> String {
-        "Compile the preview".to_owned()
+        match &self.compiled_for {
+            CompiledFor::Preview => "Compile the preview".to_owned(),
+            CompiledFor::Widget(_) => "Compile an Inspector widget's render".to_owned(),
+        }
     }
 
     /// The preview shows a stale frame until it lands.
@@ -151,7 +163,11 @@ impl Task for PreviewCompile {
     }
 
     fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
-        Some((TaskKey("preview_compile".to_owned()), KeyPolicy::Supersede))
+        let key = match &self.compiled_for {
+            CompiledFor::Preview => "preview_compile".to_owned(),
+            CompiledFor::Widget(at) => format!("widget_compile {at:?}"),
+        };
+        Some((TaskKey(key), KeyPolicy::Supersede))
     }
 
     /// Its scenes compile in tasks of their own, which the compile awaits;
@@ -226,6 +242,7 @@ impl EditorState {
             return self.fail_to_start_compile(error, Some(Location::node(previewed)));
         }
         let started = self.tasks.spawn(PreviewCompile {
+            compiled_for: CompiledFor::Preview,
             ui_graph,
             previewed: PreviewedPart::UiNode(UiNodeIndex(index)),
             compilable_scenes: self.document.compilable_scenes().clone(),
@@ -295,6 +312,7 @@ impl EditorState {
         let packs = (self.document.entries())
             .particle_scenes_among(ui_graph.nodes.iter().flat_map(|node| node.kind.scenes()));
         let started = self.tasks.spawn(PreviewCompile {
+            compiled_for: CompiledFor::Preview,
             ui_graph,
             previewed: PreviewedPart::ParticleScene {
                 settings,
@@ -505,39 +523,7 @@ impl EditorState {
             return;
         }
         *authored_values_of = Some(revision);
-        let mut misfits = BTreeMap::new();
-        let keys: Vec<ValueKey> = simulation.values().keys().cloned().collect();
-        for key in keys {
-            let ValueKey::UnwiredNodeInput { scene, node, slot } = &key else {
-                continue; // None yet.
-            };
-            let Some((value, misfit)) = self
-                .document
-                .scene_graph(*scene)
-                .and_then(|graph| graph.node(*node))
-                .and_then(|placed| placed.payload.unwired_value(slot))
-            else {
-                continue; // Gone from the document since it compiled.
-            };
-            if let Some(misfit) = misfit {
-                misfits.insert(*node, misfit);
-            }
-            let node = *node;
-            match simulation
-                .values_mut()
-                .set(key, value.into_owned(), WriteOrigin::Document)
-            {
-                Ok(SetOutcome::Queued | SetOutcome::Ignored) => {}
-                // A key names the input, not its type: one compiled before
-                // the input changed type waits for the compile already under
-                // way, which declares it anew.
-                Ok(SetOutcome::TypeChanged) => {}
-                Err(error) => {
-                    misfits.insert(node, error);
-                }
-            }
-        }
-
+        let misfits = write_authored_values(&self.document, simulation);
         self.errors.replace_statuses(
             |key| matches!(key, StatusKey::PinValue(_)),
             misfits.into_iter().map(|(node, error)| {
@@ -568,30 +554,9 @@ impl EditorState {
             return;
         }
         *tables_of = Some(revision);
-        let store = simulation.tables_mut();
-        // TODO(Tables) a table's cells are copied whole at each change, a
-        // drag in a number cell included: fine for hand-sized tables, a
-        // per-cell update of the store beyond.
-        for (at, table) in self.document.tables() {
-            let changed_at = self.document.table_changed_at(&at);
-            if tables_held.get(&at) != Some(&changed_at) {
-                match table.cells() {
-                    Ok(cells) => store.set(at.id(), cells),
-                    Err(error) => self
-                        .errors
-                        .report(error.context("filling in the table's cells"), None),
-                }
-                tables_held.insert(at, changed_at);
-            }
+        for error in fill_authored_tables(&self.document, simulation, tables_held) {
+            self.errors.report(error, None);
         }
-        // A UiNode's input whose table is gone reads its declared rows again.
-        tables_held.retain(|at, _| {
-            let is_held = self.document.authored_table(at).is_some();
-            if !is_held {
-                store.remove(at.id());
-            }
-            is_held
-        });
     }
 
     /// Render one frame of the graph and bind it into egui. The document's
@@ -666,57 +631,72 @@ impl EditorState {
             }
             Err(error) => return Err(error),
         };
-        // Two images of one key hold the same pixels: the one bound already
-        // shows this frame.
-        if (self.preview_texture.as_ref()).is_some_and(|bound| bound.image.key() == image.key()) {
-            return Ok(());
-        }
-        // Straight alpha premultiplied in its own space, as egui blends it,
-        // is the same as blending it straight.
-        let shown = runtime
-            .with_frame(|ctx| {
-                image.converted_to(
-                    &Encoding::SRGB_U8_PREMULTIPLIED,
-                    ColorLosses::default(),
-                    Key::of(&(image.key(), "premultiplied for egui")),
-                    ctx,
-                )
-            })?
-            .image;
-        // The root renders at the panel's size; the frame just after a resize
-        // may alias.
-        let texture = runtime.to_gpu_texture(&shown)?;
-        let view = texture.whole_view().clone();
-
-        match &mut self.preview_texture {
-            // Re-point the id we already handed egui, so ids don't pile up one
-            // per frame.
-            Some(preview_texture) => {
-                self.egui_renderer.update_egui_texture_from_wgpu_texture(
-                    &self.device,
-                    &view,
-                    wgpu::FilterMode::Linear,
-                    preview_texture.texture_id,
-                );
-                preview_texture.image = image;
-                preview_texture.shown = shown;
-            }
-            None => {
-                let texture_id = self.egui_renderer.register_native_texture(
-                    &self.device,
-                    &view,
-                    wgpu::FilterMode::Linear,
-                );
-                self.preview_texture = Some(PreviewTexture {
-                    image,
-                    shown,
-                    texture_id,
-                });
-            }
-        }
-        Ok(())
+        bind_texture(
+            &mut self.egui_renderer,
+            &self.device,
+            runtime,
+            image,
+            &mut self.preview_texture,
+        )
     }
+}
 
+/// Hands egui `image`, re-pointing the texture id `bound` holds - ids would pile up one per frame
+/// otherwise - or registering one.
+pub(super) fn bind_texture(
+    egui_renderer: &mut egui_wgpu::Renderer,
+    device: &wgpu::Device,
+    runtime: &mut Runtime,
+    image: ImageData,
+    bound: &mut Option<PreviewTexture>,
+) -> Result<()> {
+    // Two images of one key hold the same pixels: the one bound already
+    // shows this frame.
+    if (bound.as_ref()).is_some_and(|bound| bound.image.key() == image.key()) {
+        return Ok(());
+    }
+    // Straight alpha premultiplied in its own space, as egui blends it,
+    // is the same as blending it straight.
+    let shown = runtime
+        .with_frame(|ctx| {
+            image.converted_to(
+                &Encoding::SRGB_U8_PREMULTIPLIED,
+                ColorLosses::default(),
+                Key::of(&(image.key(), "premultiplied for egui")),
+                ctx,
+            )
+        })?
+        .image;
+    // The root renders at the panel's size; the frame just after a resize
+    // may alias.
+    let texture = runtime.to_gpu_texture(&shown)?;
+    let view = texture.whole_view().clone();
+
+    match bound {
+        Some(bound) => {
+            egui_renderer.update_egui_texture_from_wgpu_texture(
+                device,
+                &view,
+                wgpu::FilterMode::Linear,
+                bound.texture_id,
+            );
+            bound.image = image;
+            bound.shown = shown;
+        }
+        None => {
+            let texture_id =
+                egui_renderer.register_native_texture(device, &view, wgpu::FilterMode::Linear);
+            *bound = Some(PreviewTexture {
+                image,
+                shown,
+                texture_id,
+            });
+        }
+    }
+    Ok(())
+}
+
+impl EditorState {
     /// Applies the library files read and parsed since the last time, added,
     /// changed or removed on disk, and records whether the folder could be
     /// watched as the `LibraryFolder` status; the project's copies current
@@ -1025,6 +1005,82 @@ pub(crate) fn role_values(
             .value_of(role)
             .internal_context("a plotting role a plot view gives no value"),
     })
+}
+
+/// Writes into `simulation`, for each value its graph reads, what `document` says it holds: the
+/// value the user set on an input left unwired, or its default, and each Value's value. The store
+/// drops a write that changes nothing. Returns, by UiNode, a value that no longer fits its pin -
+/// its shader changed the pin's type since - which keeps its default.
+pub(super) fn write_authored_values(
+    document: &Document,
+    simulation: &mut Simulation,
+) -> BTreeMap<NodeId, Error> {
+    let mut misfits = BTreeMap::new();
+    let keys: Vec<ValueKey> = simulation.values().keys().cloned().collect();
+    for key in keys {
+        let ValueKey::UnwiredNodeInput { scene, node, slot } = &key else {
+            continue; // None yet.
+        };
+        let Some((value, misfit)) = document
+            .scene_graph(*scene)
+            .and_then(|graph| graph.node(*node))
+            .and_then(|placed| placed.payload.unwired_value(slot))
+        else {
+            continue; // Gone from the document since it compiled.
+        };
+        if let Some(misfit) = misfit {
+            misfits.insert(*node, misfit);
+        }
+        let node = *node;
+        match simulation
+            .values_mut()
+            .set(key, value.into_owned(), WriteOrigin::Document)
+        {
+            Ok(SetOutcome::Queued | SetOutcome::Ignored) => {}
+            // A key names the input, not its type: one compiled before
+            // the input changed type waits for the compile already under
+            // way, which declares it anew.
+            Ok(SetOutcome::TypeChanged) => {}
+            Err(error) => {
+                misfits.insert(node, error);
+            }
+        }
+    }
+    misfits
+}
+
+/// Fills the tables store of `simulation` from `document`: each authored table whose cells or
+/// columns changed since `tables_held` says it was filled in, and none the document no longer
+/// holds. Returns the tables whose cells could not be read.
+pub(super) fn fill_authored_tables(
+    document: &Document,
+    simulation: &mut Simulation,
+    tables_held: &mut BTreeMap<TableAt, Option<u64>>,
+) -> Vec<Error> {
+    let store = simulation.tables_mut();
+    let mut failures = Vec::new();
+    // TODO(Tables) a table's cells are copied whole at each change, a
+    // drag in a number cell included: fine for hand-sized tables, a
+    // per-cell update of the store beyond.
+    for (at, table) in document.tables() {
+        let changed_at = document.table_changed_at(&at);
+        if tables_held.get(&at) != Some(&changed_at) {
+            match table.cells() {
+                Ok(cells) => store.set(at.id(), cells),
+                Err(error) => failures.push(error.context("filling in the table's cells")),
+            }
+            tables_held.insert(at, changed_at);
+        }
+    }
+    // A UiNode's input whose table is gone reads its declared rows again.
+    tables_held.retain(|at, _| {
+        let is_held = document.authored_table(at).is_some();
+        if !is_held {
+            store.remove(at.id());
+        }
+        is_held
+    });
+    failures
 }
 
 #[cfg(test)]

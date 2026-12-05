@@ -1,22 +1,28 @@
 //! The Inspector tab: what the single thing selected on the canvas is set
 //! to, edited through the same commands as everywhere else. A wire shows
 //! the conversion it applies; a UiNode its scene's name, the values of its
-//! inputs nothing is wired into, and the scene picked for each of its
-//! function slots; a Value UiNode its label, its value and the range a drag
+//! inputs nothing is wired into, the scene picked for each of its
+//! function slots, and the table it holds for each Table input
+//! (`table_input`); a Value UiNode its label, its value and the range a drag
 //! of it spans, an Input its label, default and range, an Output its label.
 //! A Value's value and an Input's default are inputs of their own nobody
 //! wires (`coollab_formats::VALUE_INPUT`), edited like any other. A hint
 //! when several things are selected; with nothing selected, the shown
 //! scene's name, categories and keywords.
 
+mod color_ramp;
 mod editing_spec;
+mod keyframe_editor;
+mod keys;
 mod node;
 mod scene;
+mod table_input;
 mod value_widgets;
 mod wire;
 
 use crate::command::CommandQueue;
 use crate::document::Document;
+use crate::editor_state::WidgetRenders;
 use crate::node_graph::NodeGraphState;
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
@@ -29,12 +35,13 @@ pub fn show_inspector(
     document: &Document,
     node_graph: &NodeGraphState,
     library: &SceneLibrary,
+    widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) {
     let selection = node_graph.canvas.selection();
     match (selection.nodes.first(), selection.wires.first()) {
         (Some(node), None) if selection.nodes.len() == 1 => {
-            show_node(ui, document, library, *node, commands);
+            show_node(ui, document, library, *node, widget_renders, commands);
         }
         (None, Some(wire)) if selection.wires.len() == 1 => {
             show_wire(ui, document, *wire, commands);

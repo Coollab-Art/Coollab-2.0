@@ -104,6 +104,7 @@ impl EditorState {
     /// returns in the gap and a test reads before it ran.
     pub fn is_busy(&self) -> bool {
         self.compiling.is_some()
+            || self.widget_renders.is_compiling()
             // A job's result shows only on the next frame: not idle while
             // loading.
             || self.preview_loading_since.is_some()
@@ -172,6 +173,11 @@ impl EditorState {
                 of_kind.kind == utils::short_type_name::<super::graph::PreviewCompile>()
             })
             .map_or(0, |of_kind| of_kind.count)
+    }
+
+    /// How many of the Inspector's widgets show their render (`widget_renders`).
+    pub fn widget_renders_shown(&self) -> usize {
+        self.widget_renders.shown_count()
     }
 
     pub fn projects(&self) -> &crate::project::Projects {

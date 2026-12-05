@@ -87,6 +87,41 @@ fn moving_a_bricks_slider_recompiles_nothing() {
     assert_eq!(editor.compiles_ended(), compiles);
 }
 
+/// The Inspector's keyframe editor draws over a render of its own, compiled once shown: editing a
+/// key - which moves the values its view spans, a role value of the render like a pan - recompiles
+/// neither it nor the preview.
+#[test]
+fn editing_a_key_in_the_keyframe_editor_recompiles_nothing() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "Bricks/Keyframed.clbbrick", Pos2::ZERO);
+    editor
+        .run_command(Select {
+            nodes: BTreeSet::from([node]),
+            wires: Default::default(),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(editor.widget_renders_shown(), 1);
+    let compiles = editor.compiles_ended();
+    let keys = keys_of(&editor, node);
+    for step in 1..=5 {
+        for (column, text) in [("position", "0.1"), ("value", &format!("{}", step * 2))] {
+            editor
+                .run_command(table::SetCell {
+                    table: keys.clone(),
+                    row: 0,
+                    column: SlotId::new(column).unwrap(),
+                    text: text.to_owned(),
+                })
+                .unwrap();
+        }
+        editor.settle();
+    }
+    assert_eq!(editor.compiles_ended(), compiles);
+    assert_eq!(editor.widget_renders_shown(), 1);
+    assert!(editor.take_error().is_none());
+}
+
 /// A key of a Keyframes is a row of the table its UiNode holds, read by its version: adding and
 /// editing keys recompiles nothing, the first edit making it hold its keys included.
 #[test]

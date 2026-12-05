@@ -43,11 +43,6 @@ mod files;
 mod frame_times;
 #[cfg(not(target_arch = "wasm32"))]
 mod freeze_watchdog;
-#[expect(
-    dead_code,
-    reason = "no tab hosts it any more: it belongs in the Inspector, as the widget for a gradient parameter, which the Inspector does not show yet"
-)]
-mod gradient_editor;
 mod image_export_dialog;
 mod import_prompt;
 mod inspector;

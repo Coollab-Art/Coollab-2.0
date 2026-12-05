@@ -101,7 +101,7 @@ fn component_widgets<T: egui::emath::Numeric>(
 /// gesture ended ([`color_button_gesture`]).
 // TODO(Color) the picker clamps to [0, 1]: a `Color` typed past 1 (by
 // a command, a script) comes back clamped once edited with it.
-fn color_picker(ui: &mut Ui, color: &mut ColorValue) -> bool {
+pub(super) fn color_picker(ui: &mut Ui, color: &mut ColorValue) -> bool {
     let space = ColorSpace::Srgb;
     let mut linear = [
         space.channel_to_linear(color.r),

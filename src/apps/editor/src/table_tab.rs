@@ -97,7 +97,15 @@ fn show_table(ui: &mut Ui, scene: SceneId, table: &AuthoredTable, commands: &mut
                         for (column, slot_id) in table.columns.iter().zip(&slot_ids) {
                             row.col(|ui| match AuthoredTable::cell(cells, column) {
                                 Ok(text) => {
-                                    show_cell(ui, scene, index, column, slot_id, text, commands);
+                                    show_cell(
+                                        ui,
+                                        &TableAt::Scene(scene),
+                                        index,
+                                        column,
+                                        slot_id,
+                                        text,
+                                        commands,
+                                    );
                                 }
                                 // A ValueType no column holds: the table's scene
                                 // leaves the column out, and says so.
@@ -223,10 +231,10 @@ fn show_role_choice(ui: &mut Ui, column: &Column) -> Option<Option<Role>> {
 /// One cell, `text`: a number field for a number column whose cell reads
 /// as one, a checkbox for a Bool column's, a text field otherwise. Each
 /// change is a `table.set_cell`; letting go of the field ends its undo
-/// entry.
-fn show_cell(
+/// entry, which the cells of its row share.
+pub(crate) fn show_cell(
     ui: &mut Ui,
-    scene: SceneId,
+    table: &TableAt,
     row: usize,
     column: &Column,
     slot_id: &SlotId,
@@ -234,7 +242,7 @@ fn show_cell(
     commands: &mut CommandQueue,
 ) {
     let set_cell = |text: String| table_commands::SetCell {
-        table: TableAt::Scene(scene),
+        table: table.clone(),
         row,
         column: slot_id.clone(),
         text,
@@ -248,8 +256,9 @@ fn show_cell(
     if let Some(text) = edited {
         commands.push(set_cell(text));
     }
-    if response.drag_stopped() || response.lost_focus() {
-        // The undo entry of every value this cell takes, whatever the text.
+    // A click ends it too: a checkbox toggled, then another of the row, are two entries.
+    if response.drag_stopped() || response.lost_focus() || response.clicked() {
+        // The undo entry of every value of this row, whatever the text.
         let key = set_cell(String::new()).coalesce_key();
         commands.push(history::EndEntry { key });
     }
