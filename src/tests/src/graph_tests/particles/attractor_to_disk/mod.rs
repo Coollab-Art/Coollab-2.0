@@ -97,16 +97,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 
 /// A disk of radius 0.6 at the centre, as a shape.
 fn disk(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
-    let disk = HirValueFunction::new(
-        "fn main(position: vec2f) -> f32 { return length(position) - 0.6; }",
-        "main",
-        ValueFunctionType {
-            encoding: Encoding::SignedDistance(FloatWidth::F32),
-            form: Form::IMAGE,
-        },
-        Vec::new(),
-        CodeEnvironment::none(),
-    )?;
+    let disk = HirValueFunction::new("fn main(position: vec2f) -> f32 { return length(position) - 0.6; }", "main", ValueFunctionType {
+        encoding: Encoding::SignedDistance(FloatWidth::F32),
+        form: Form::IMAGE,
+    }, Vec::new(), Vec::new(), CodeEnvironment::none())?;
     Ok(graph.add_node(disk))
 }
 
