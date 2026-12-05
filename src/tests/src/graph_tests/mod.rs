@@ -10,6 +10,7 @@
 
 mod _extras_collision_at_scale;
 mod _extras_grid_at_scale;
+mod _extras_image_read_at_scale;
 mod _extras_soak;
 mod _extras_sort_at_scale;
 mod atomic;
@@ -46,6 +47,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
     all.extend(_extras_collision_at_scale::tests());
     all.extend(_extras_grid_at_scale::tests());
+    all.extend(_extras_image_read_at_scale::tests());
     all.extend(_extras_soak::tests());
     all.extend(_extras_sort_at_scale::tests());
     all.extend(atomic::tests());

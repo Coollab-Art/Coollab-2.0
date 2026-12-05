@@ -32,11 +32,11 @@ pub(crate) const FOOTPRINT_VARIABLE: &str = "footprint_of_the_entry";
 
 /// The WGSL declaring the footprint: the size, in scene units, of the area one evaluation stands
 /// for, always greater than 0, which any ValueFunction reads through `footprint()` - to antialias
-/// an edge, pick a level of detail, size a filter. Each entry point sets it
-/// ([`FOOTPRINT_VARIABLE`]): a fragment one from `fwidth` of the point it evaluates, where
-/// control flow is uniform ([`fragment_footprint_wgsl`]), a compute one a fixed value independent
-/// of any output's resolution. Every composer composing a ValueFunction declares it in its
-/// prelude.
+/// an edge, pick a level of detail, size a filter. Each fragment entry point sets it
+/// ([`FOOTPRINT_VARIABLE`]) from `fwidth` of the point it evaluates, where control flow is
+/// uniform ([`fragment_footprint_wgsl`]). Every fragment shader composing a ValueFunction declares
+/// it in its prelude; a particle kernel declares a constant `footprint()` of its own instead
+/// (`particles::generated::PARTICLE_FOOTPRINT`).
 pub(crate) fn footprint_wgsl() -> String {
     format!(
         "var<private> {FOOTPRINT_VARIABLE}: f32;\nfn footprint() -> f32 {{ return {FOOTPRINT_VARIABLE}; }}\n"
@@ -71,7 +71,10 @@ pub enum ImageFilter {
 }
 
 impl ImageFilter {
-    /// What a consumer reads an image with unless told otherwise.
+    /// What a consumer reads an image with unless told otherwise: by hand, deterministic, for
+    /// little cost - 4 million particles reading an image 4 times per step took 3.49 ms of GPU per
+    /// frame by hand against 3.30 ms with a hardware sampler, sprites included (RTX 2060, the
+    /// `_extras_image_read_at_scale` bench).
     pub const DEFAULT: ImageFilter = ImageFilter::ByHand;
 }
 
@@ -138,7 +141,7 @@ pub(crate) struct LeafNames<'a> {
 #[derive(Clone, Debug)]
 enum Called {
     Code {
-        function: HirValueFunction,
+        function: Box<HirValueFunction>,
         /// Each input's id, and the index of what is wired into it in `FunctionShader::calls`.
         bound_functions: Vec<(String, usize)>,
         /// The type its caller reads it as, which differs from what it computes only when a
@@ -373,7 +376,7 @@ impl Calls<'_> {
                     })
                     .collect::<Result<_>>()?;
                 Called::Code {
-                    function: function.clone(),
+                    function: Box::new(function.clone()),
                     bound_functions,
                     read: read.clone(),
                 }
