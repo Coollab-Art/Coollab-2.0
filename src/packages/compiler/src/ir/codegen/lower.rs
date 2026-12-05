@@ -411,6 +411,26 @@ impl Lower for HirReadTable {
     }
 }
 
+impl Lower for HirPackColumns {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpPackRows {
+            columns: (self.columns.iter())
+                .map(|column| Ok(InputPin::new(codegen.lower_untyped_pin(column)?.from)))
+                .collect::<Result<_>>()?,
+            encodings: self.encodings.clone(),
+        };
+        Ok(codegen.add_operation(
+            Operation::PackRows(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
+    }
+}
+
 impl Lower for HirKeepFirstElements {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation

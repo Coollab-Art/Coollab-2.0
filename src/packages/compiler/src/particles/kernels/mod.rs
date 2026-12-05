@@ -135,6 +135,8 @@ pub enum InputBinding {
     },
     /// Read as what its input accepts.
     Texture { accepts: Accepts },
+    /// A read-only storage array of a Table's packed rows (`function_shader::LeafKind::Rows`).
+    Rows,
 }
 
 impl BoundInput {
@@ -180,7 +182,7 @@ impl Kernel {
         let reads = (self.bound_inputs.iter())
             .filter_map(|input| match &input.binding {
                 InputBinding::Texture { accepts } => Some((input.name.clone(), accepts.clone())),
-                InputBinding::Uniform { .. } => None,
+                InputBinding::Uniform { .. } | InputBinding::Rows => None,
             })
             .collect();
         let mut pass = HirAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads))
@@ -665,7 +667,7 @@ fn compose_kernel(
         .map(|input| {
             let name = match input.binding {
                 InputBinding::Uniform { .. } => composed.member(PARAMETERS_STRUCT, &input.name)?,
-                InputBinding::Texture { .. } => composed.binding(&input.name)?,
+                InputBinding::Texture { .. } | InputBinding::Rows => composed.binding(&input.name)?,
             };
             Ok(BoundInput {
                 name: name.to_owned(),

@@ -1,6 +1,8 @@
 use crate::gpu_helpers::footprint_wgsl;
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use super::{RowLayout, accessor_name};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
+use runtime::operations::prelude::DataType;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::shader_interface::{FragmentStageUse, fragment_stage_uses};
 use crate::uniform_field::wgsl_type_of;
@@ -8,7 +10,8 @@ use crate::wgsl_composer::{
     CodeEnvironment, FunctionSignature, PartFunction, PartNames, SignatureArgument, WgslComposer,
 };
 use slots::{
-    Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter, Parameters, SlotId,
+    Application, AppliedInput, Encoding, FloatWidth, Form, InputKind, LeafType, Parameter,
+    Parameters, SlotId, SlotType,
     ValueType, application_of_types, placed_output,
 };
 use std::sync::Arc;
@@ -43,6 +46,10 @@ pub struct HirValueFunction {
     environment: CodeEnvironment,
     #[hir_node(pin_in = "pin")]
     pub(crate) inputs: Vec<ValueFunctionInput>,
+    /// Its Table inputs, each read through accessors over its rows packed into one buffer
+    /// (`RowLayout`), which its pin takes.
+    #[hir_node(pin_in = "pin")]
+    pub(crate) tables: Vec<ValueFunctionTable>,
     /// The role inputs its code reads from its own arguments, in order: those of a ValueFunction
     /// passed as a function of them, none otherwise.
     pub(crate) role_arguments: Vec<RoleArgument>,
@@ -59,6 +66,21 @@ pub(crate) struct ValueFunctionInput {
     /// function takes as its arguments.
     pub(crate) kind: InputKind,
     pub(crate) application: Application,
+}
+
+/// A Table input of a ValueFunction: its pin, named after its id, taking its rows packed as
+/// `layout` says (`HirPackRows`), which its code reads through `<id>_count()` and
+/// `<id>_<member>(row)`.
+#[derive(Debug, Clone)]
+pub(crate) struct ValueFunctionTable {
+    pub(crate) id: SlotId,
+    pub(crate) pin: InputPin<TypedAtConstruction>,
+    pub(crate) layout: RowLayout,
+}
+
+/// What a Table's rows are packed into: a buffer of 32-bit floats.
+pub fn packed_rows_type() -> DataType {
+    DataType::Slot(SlotType::column_holding(&Encoding::Number(FloatWidth::F32)))
 }
 
 /// A role input a ValueFunction passed as a function reads from its argument.
@@ -162,22 +184,31 @@ pub(crate) fn argument_name(index: usize) -> String {
 
 impl HirValueFunction {
     /// `wgsl` defines `fn <function>`, computing `declared_type`, calls each of `inputs` - its id,
-    /// the type it calls it as, and whether it is a role input - by its id, and is composed in
-    /// `environment`. Errs on two inputs of one id; its code is verified only when it
-    /// is composed into a shader, or by [`Self::verify`]: a naga parse with its modules, never for
-    /// the UI thread to wait on.
+    /// the type it calls it as, and whether it is a role input - by its id, reads each of
+    /// `tables` through its accessors ([`RowLayout`]), and is composed in `environment`. Errs on
+    /// two inputs of one id; its code is verified only when it is composed into a shader, or by
+    /// [`Self::verify`]: a naga parse with its modules, never for the UI thread to wait on.
     pub fn new(
         wgsl: impl Into<Arc<str>>,
         function: &str,
         declared_type: ValueFunctionType,
         inputs: Vec<(SlotId, ValueFunctionType, InputKind)>,
+        tables: Vec<(SlotId, RowLayout)>,
         environment: CodeEnvironment,
     ) -> Result<Self> {
-        if let Some(id) = first_duplicate(inputs.iter().map(|(id, _, _)| id)) {
+        let ids = (inputs.iter().map(|(id, _, _)| id)).chain(tables.iter().map(|(id, _)| id));
+        if let Some(id) = first_duplicate(ids) {
             return Err(internal_error!(
                 "a ValueFunction declares two inputs `{id}`"
             ));
         }
+        let tables = (tables.into_iter())
+            .map(|(id, layout)| ValueFunctionTable {
+                pin: InputPin::new_typed(id.as_str(), packed_rows_type()),
+                id,
+                layout,
+            })
+            .collect();
         let inputs = (inputs.into_iter())
             .map(|(id, reads, kind)| ValueFunctionInput {
                 pin: InputPin::new_typed(id.as_str(), reads.pin_type()),
@@ -195,6 +226,7 @@ impl HirValueFunction {
             declared_type,
             environment,
             inputs,
+            tables,
             role_arguments: Vec::new(),
         })
     }
@@ -332,9 +364,26 @@ impl HirValueFunction {
                 let stub = composer
                     .add_part(&stub, &[], &CodeEnvironment::none())?
                     .function("stub")?;
-                Ok((id, stub))
+                Ok((id.to_owned(), stub))
             })
             .collect::<Result<Vec<_>>>()?;
+        let mut stubs = stubs;
+        for table in &self.tables {
+            let rows = format!(
+                "var<private> stub_rows: array<f32, 1>;\n{}",
+                table.layout.accessors_wgsl("stub_rows")?
+            );
+            let part = composer.add_part(&rows, &[], &CodeEnvironment::none())?;
+            for accessor in table.layout.accessor_names() {
+                stubs.push((
+                    accessor_name(table.id.as_str(), accessor),
+                    part.function(accessor)?,
+                ));
+            }
+        }
+        let stubs: Vec<(&str, PartFunction)> = (stubs.iter())
+            .map(|(name, stub)| (name.as_str(), *stub))
+            .collect();
         let part = composer
             .add_part(&self.wgsl, &stubs, &self.environment)
             .context("checking the ValueFunction")?;

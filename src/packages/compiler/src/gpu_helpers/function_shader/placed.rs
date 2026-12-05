@@ -70,6 +70,10 @@ pub(super) fn add_placed_function(
             getter(index, &argument.reads, argument.id.as_str())?,
         ));
     }
+    // What reads no input: its Tables' accessors.
+    author_bound.extend((bound.iter()).filter(|(name, _)| {
+        !(function.inputs.iter()).any(|input| input.id.as_str() == *name)
+    }));
     let part = composer.add_part(function.wgsl(), &author_bound, function.environment())?;
     let main = function.verify_signature(composer, &part)?;
     add_entry(composer, function, main, &point, &parameters, bound_to)

@@ -72,6 +72,7 @@ pub enum Operation {
     ParseCsv(OpParseCsv),
     ReadTable(OpReadTable),
     KeepFirstElements(OpKeepFirstElements),
+    PackRows(OpPackRows),
     ElementCount(OpElementCount),
     PoolSnapshot(OpPoolSnapshot),
     PresizePool(OpPresizePool),
@@ -152,6 +153,7 @@ macro_rules! for_each_operation {
             Operation::ParseCsv($op) => $body,
             Operation::ReadTable($op) => $body,
             Operation::KeepFirstElements($op) => $body,
+            Operation::PackRows($op) => $body,
             Operation::ElementCount($op) => $body,
             Operation::PoolSnapshot($op) => $body,
             Operation::PresizePool($op) => $body,
@@ -249,6 +251,7 @@ impl Operation {
             Operation::ImageSizeFromComponents(op) => RunsAs::Inline(op),
             Operation::ColumnsToImage(op) => RunsAs::Inline(op),
             Operation::KeepFirstElements(op) => RunsAs::Inline(op),
+            Operation::PackRows(op) => RunsAs::Inline(op),
             Operation::ElementCount(op) => RunsAs::Inline(op),
             Operation::PoolSnapshot(op) => RunsAs::Inline(op),
             Operation::PresizePool(op) => RunsAs::Inline(op),
@@ -340,6 +343,7 @@ impl Operation {
             | Operation::ParseCsv(_)
             | Operation::ReadTable(_)
             | Operation::KeepFirstElements(_)
+            | Operation::PackRows(_)
             | Operation::ElementCount(_)
             | Operation::PoolSnapshot(_)
             | Operation::PresizePool(_)

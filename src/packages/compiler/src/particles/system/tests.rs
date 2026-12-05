@@ -1173,13 +1173,7 @@ fn function(
     encoding: Encoding,
     form: Form,
 ) -> OutputPin<TypedAtConstruction> {
-    let function = HirValueFunction::new(
-        wgsl,
-        "main",
-        ValueFunctionType { encoding, form },
-        vec![],
-        crate::CodeEnvironment::none(),
-    )
+    let function = HirValueFunction::new(wgsl, "main", ValueFunctionType { encoding, form }, vec![], Vec::new(), crate::CodeEnvironment::none())
     .unwrap();
     graph.add_node(function)
 }

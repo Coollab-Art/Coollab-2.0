@@ -61,6 +61,7 @@ pub(super) fn kernel_interface(
     }
     // Bound after the storage buffers.
     let mut textures = Vec::new();
+    let mut rows = Vec::new();
     let mut hardware_samplers = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
         for input in run_time_inputs(rule) {
@@ -86,6 +87,10 @@ pub(super) fn kernel_interface(
                                 InputBinding::Texture {
                                     accepts: accepts.clone(),
                                 }
+                            }
+                            LeafBindingKind::Rows => {
+                                rows.push(name.clone());
+                                InputBinding::Rows
                             }
                             // No argument feeds it: `Kernel::connect_inputs` binds a linear one.
                             LeafBindingKind::Sampler => {
@@ -196,6 +201,9 @@ pub(super) fn kernel_interface(
         bindings.storage(Access::Read, ROW_COUNT, "u32");
     }
     super::pool::declare_pool_bindings(purpose, plan, &mut bindings)?;
+    for name in &rows {
+        bindings.array(Access::Read, name, "f32");
+    }
     for name in &textures {
         bindings.texture(name);
     }

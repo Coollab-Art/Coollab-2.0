@@ -8,7 +8,6 @@
 //! importer's generic parameter, `Modules/mix/Angle.wgsl`, `Color.wgsl`, ..., `Any.wgsl` are the
 //! one module `coollab::mix`, whose importer reads the file of its binding.
 
-use compiler::particles::Dimension;
 use compiler::{ModulePath, ModuleVariant, imported_modules};
 use scene_format::{EntryDeclaration, FileFormat, ReadBy};
 use serde::{Deserialize, Serialize};
@@ -74,6 +73,7 @@ impl FileFormat for ModuleText {
 /// read from the editor's resources as its library reads them.
 #[cfg(any(test, feature = "test-support"))]
 pub fn shipped_modules() -> compiler::SharedModuleResolver {
+    use compiler::particles::Dimension;
     compiler::SharedModuleResolver::new(compiler::StaticModules(&[
         (
             "coollab::random",

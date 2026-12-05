@@ -14,7 +14,7 @@ use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
-use slots::{Accepts, InputSlot, InputSlotContract, SlotId, SlotType};
+use slots::{Accepts, Encoding, FloatWidth, InputSlot, InputSlotContract, SlotId, SlotType};
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// How a rule reads one of its run-time inputs.
@@ -73,6 +73,7 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf) -> Result<InputSlot> {
     let accepts = match &leaf.kind {
         LeafKind::Value(_) => Accepts::of_cpu_value(*produced.value_type()),
         LeafKind::Image { accepts, .. } => accepts.clone(),
+        LeafKind::Rows => Accepts::only(Encoding::Number(FloatWidth::F32)),
     };
     Ok(InputSlot::new(InputSlotContract::new(
         id, produced, accepts,

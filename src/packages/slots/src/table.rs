@@ -167,6 +167,9 @@ impl LeafType {
             } else {
                 Encoding::SRGB_F64_OPAQUE
             }),
+            // An option, by its index among its column's options: what a cell holds, which
+            // renaming an option keeps.
+            ValueType::Enum => Ok(Encoding::Integer(crate::IntWidth::I64)),
             value_type @ (ValueType::Radiance
             | ValueType::Percentage
             | ValueType::TimePoint

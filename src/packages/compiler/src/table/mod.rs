@@ -14,6 +14,7 @@ mod hir_filter_rows;
 mod hir_for_each_column;
 mod hir_keep_first_rows;
 mod hir_load_csv;
+mod hir_pack_rows;
 mod hir_row_count;
 mod hir_sort_rows;
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub use hir_filter_rows::*;
 pub use hir_for_each_column::*;
 pub use hir_keep_first_rows::*;
 pub use hir_load_csv::*;
+pub use hir_pack_rows::*;
 pub use hir_row_count::*;
 pub use hir_sort_rows::*;
 

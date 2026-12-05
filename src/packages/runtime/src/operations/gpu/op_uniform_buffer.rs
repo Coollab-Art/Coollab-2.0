@@ -93,7 +93,7 @@ impl Uniform {
 
 /// An integer a uniform field could not hold as it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Narrowed {
+pub(crate) struct Narrowed {
     value: i64,
     written: i64,
     width: IntWidth,
@@ -130,7 +130,7 @@ impl Narrowed {
 /// field stores was converted before it (`convert_uniform_fields`, in the
 /// compiler). See `162-Value Widths and Shader Types.md`,
 /// `118-UBO Field Type Checking.md` and `254-Encodings as Contracts.md`.
-fn write_ubo_bytes(
+pub(crate) fn write_ubo_bytes(
     value: ValueRef,
     encoding: &Encoding,
     narrowing: Narrowing,

@@ -1,8 +1,9 @@
 use super::*;
-use crate::ir::HirConstant;
+use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
+use crate::table::HirPackRows;
 use crate::pin::{InputPinGroup, IntoOutputPin};
 use slots::prelude::NumberValue;
-use slots::{AlphaEncoding, FloatWidth, Form, InputKind, SlotId};
+use slots::{AlphaEncoding, FloatWidth, Form, InputKind, NamedTable, SlotId, ValueType};
 
 const NUMBER: Encoding = Encoding::Number(FloatWidth::F32);
 
@@ -27,20 +28,14 @@ fn sum_of_twice(
     input_type: ValueFunctionType,
 ) -> OutputPin<TypedAtConstruction> {
     let wired = wired.into_output_pin();
-    let mut sum = HirValueFunction::new(
-        "fn main(position: vec2f) -> f32 { return a() + b(); }",
-        "main",
-        of_a_position(),
-        vec![
-            (
-                SlotId::new("a").unwrap(),
-                input_type.clone(),
-                InputKind::Ordinary,
-            ),
-            (SlotId::new("b").unwrap(), input_type, InputKind::Ordinary),
-        ],
-        CodeEnvironment::none(),
-    )
+    let mut sum = HirValueFunction::new("fn main(position: vec2f) -> f32 { return a() + b(); }", "main", of_a_position(), vec![
+        (
+            SlotId::new("a").unwrap(),
+            input_type.clone(),
+            InputKind::Ordinary,
+        ),
+        (SlotId::new("b").unwrap(), input_type, InputKind::Ordinary),
+    ], Vec::new(), CodeEnvironment::none())
     .unwrap();
     sum.input_pin("a").unwrap().connect(wired.clone()).unwrap();
     sum.input_pin("b").unwrap().connect(wired).unwrap();
@@ -73,13 +68,7 @@ fn a_value_wired_into_two_inputs_is_one_field() {
 fn a_function_read_twice_is_resolved_once() {
     let mut graph = IrGraph::new();
     let half = graph.add_node(
-        HirValueFunction::new(
-            "fn main() -> f32 { return 0.5; }",
-            "main",
-            single(),
-            vec![],
-            CodeEnvironment::none(),
-        )
+        HirValueFunction::new("fn main() -> f32 { return 0.5; }", "main", single(), vec![], Vec::new(), CodeEnvironment::none())
         .unwrap(),
     );
     let sum = sum_of_twice(&mut graph, half, single());
@@ -106,13 +95,7 @@ fn function_of_a_position(
     encoding: Encoding,
 ) -> OutputPin<TypedAtConstruction> {
     graph.add_node(
-        HirValueFunction::new(
-            wgsl,
-            "main",
-            of_a_position_computing(encoding),
-            vec![],
-            CodeEnvironment::none(),
-        )
+        HirValueFunction::new(wgsl, "main", of_a_position_computing(encoding), vec![], Vec::new(), CodeEnvironment::none())
         .unwrap(),
     )
 }
@@ -263,4 +246,83 @@ fn an_image_wired_is_read_through_a_texture() {
             });
         assert!(composed.is_ok(), "{filter:?}: {:?}", composed.err());
     }
+}
+
+/// `keys_count()` plus the first key's value, of a Table input `keys` wired to `table`.
+fn reading_keys(
+    graph: &mut IrGraph,
+    table: OutputPin<TypedAtConstruction>,
+) -> OutputPin<TypedAtConstruction> {
+    let layout = RowLayout::of_named(&NamedTable::KeyframeTable(ValueType::Number)).unwrap();
+    let mut function = HirValueFunction::new(
+        "fn main(position: vec2f) -> f32 { return f32(keys_count()) + keys_value(0u); }",
+        "main",
+        of_a_position(),
+        vec![],
+        vec![(SlotId::new("keys").unwrap(), layout.clone())],
+        CodeEnvironment::none(),
+    )
+    .unwrap();
+    let mut rows = HirPackRows::new(layout);
+    rows.table.connect(table).unwrap();
+    let rows = graph.add_node(rows).unwrap();
+    function.input_pin("keys").unwrap().connect(rows).unwrap();
+    graph.add_node(function)
+}
+
+fn keyframe_table(graph: &mut IrGraph, index: usize) -> OutputPin<TypedAtConstruction> {
+    let slot_type = NamedTable::KeyframeTable(ValueType::Number).slot_type().unwrap();
+    graph.add_node(HirParameterDyn::new(index, DataType::Slot(slot_type)))
+}
+
+fn rows_bindings(shader: &FunctionShader) -> usize {
+    (shader.own_bindings().iter())
+        .filter(|binding| matches!(binding.kind, LeafBindingKind::Rows))
+        .count()
+}
+
+fn verify_composes(shader: &FunctionShader) {
+    let composed = shader.compose(&[], |_, root| {
+        Ok(format!(
+            "@fragment fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {{ return vec4f({root}(pixel.xy)); }}"
+        ))
+    });
+    assert!(composed.is_ok(), "{:?}", composed.err());
+}
+
+#[test]
+fn a_function_reading_a_table_composes_with_one_storage_binding_for_it() {
+    let mut graph = IrGraph::new();
+    let table = keyframe_table(&mut graph, 0);
+    let function = reading_keys(&mut graph, table);
+    let shader = shader_of(&graph, function);
+    assert_eq!(rows_bindings(&shader), 1);
+    verify_composes(&shader);
+}
+
+#[test]
+fn two_functions_reading_two_tables_bind_both() {
+    let mut graph = IrGraph::new();
+    let first = keyframe_table(&mut graph, 0);
+    let first = reading_keys(&mut graph, first);
+    let second = keyframe_table(&mut graph, 1);
+    let second = reading_keys(&mut graph, second);
+    let mut sum = HirValueFunction::new(
+        "fn main(position: vec2f) -> f32 { return a(position) + b(position); }",
+        "main",
+        of_a_position(),
+        vec![
+            (SlotId::new("a").unwrap(), of_a_position(), InputKind::Ordinary),
+            (SlotId::new("b").unwrap(), of_a_position(), InputKind::Ordinary),
+        ],
+        Vec::new(),
+        CodeEnvironment::none(),
+    )
+    .unwrap();
+    sum.input_pin("a").unwrap().connect(first).unwrap();
+    sum.input_pin("b").unwrap().connect(second).unwrap();
+    let sum = graph.add_node(sum);
+    let shader = shader_of(&graph, sum);
+    assert_eq!(rows_bindings(&shader), 2);
+    verify_composes(&shader);
 }

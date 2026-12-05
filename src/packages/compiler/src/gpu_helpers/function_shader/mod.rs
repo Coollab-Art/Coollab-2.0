@@ -16,7 +16,9 @@ pub(crate) use value_read::encoding_read_as;
 use value_read::read_as;
 
 use super::hir_constant_sampler::NO_ANISOTROPY;
-use crate::ir::{HirValueFunction, IrGraph, IrNode, ValueFunctionType, output_spec};
+use crate::ir::{
+    HirValueFunction, IrGraph, IrNode, ValueFunctionType, accessor_name, output_spec,
+};
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
@@ -28,7 +30,7 @@ use slots::{Accepts, Application, Encoding};
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::LazyLock;
-use utils::{Error, OptionExt, Result, unsupported_error, user_error};
+use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
 /// The struct of the uniform block a shader [`FunctionShader::compose`] composes reads its single
 /// values from.
@@ -142,6 +144,9 @@ pub(crate) enum LeafKind {
     /// An image read as a function of a position: a `texture_2d<f32>` accepting this, and for a
     /// hardware filter a `sampler` ([`LeafBindingKind::Sampler`]).
     Image { accepts: Accepts },
+    /// A Table's rows packed into one buffer of floats (`HirPackRows`), read through accessors
+    /// (`RowLayout`): a read-only storage `array<f32>`.
+    Rows,
 }
 
 /// One binding a shader composing a [`FunctionShader`] declares for its leaves, under its
@@ -160,6 +165,8 @@ pub(crate) enum LeafBindingKind<'a> {
     /// The sampler of an image the hardware filters, which no producer feeds: bound to a
     /// [`linear_sampler`] the shader's pass adds itself, so it never crosses a call.
     Sampler,
+    /// A read-only storage `array<f32>` of a Table's packed rows, fed by the leaf's producer.
+    Rows,
 }
 
 /// The name of the sampler an image leaf `texture`, filtered by the hardware, is sampled with.
@@ -203,6 +210,8 @@ enum Called {
         /// The type its caller reads it as, which differs from what it computes only when a
         /// single value is called as a function, whose arguments it then ignores.
         read: ValueFunctionType,
+        /// Each Table input's id, and the index of the leaf of its rows.
+        tables: Vec<(String, usize)>,
     },
     /// The leaf at this index: a single value called as a constant function of what its caller
     /// passes, or an image read at the position it passes.
@@ -291,6 +300,11 @@ impl FunctionShader {
                     leaf,
                     kind: LeafBindingKind::Field(encoding),
                 }),
+                LeafKind::Rows => bindings.push(LeafBinding {
+                    name,
+                    leaf,
+                    kind: LeafBindingKind::Rows,
+                }),
                 LeafKind::Image { accepts } => {
                     if self.filter == ImageFilter::Hardware {
                         bindings.push(LeafBinding {
@@ -354,6 +368,9 @@ impl FunctionShader {
                     bindings.push(format!("var {name}: texture_2d<f32>;"));
                 }
                 LeafBindingKind::Sampler => bindings.push(format!("var {name}: sampler;")),
+                LeafBindingKind::Rows => {
+                    bindings.push(format!("var<storage, read> {name}: array<f32>;"));
+                }
             }
         }
         let mut prelude = String::new();
@@ -468,10 +485,20 @@ impl Calls<'_> {
                         Ok((input.id.to_string(), self.call(&input.pin, &read)?))
                     })
                     .collect::<Result<_>>()?;
+                let tables = (function.tables.iter())
+                    .map(|table| {
+                        let producer = table.pin.require_producer()?;
+                        Ok((
+                            table.id.to_string(),
+                            self.leaf(producer, LeafKind::Rows, "rows"),
+                        ))
+                    })
+                    .collect::<Result<_>>()?;
                 Called::Code {
                     function: Box::new(function.clone()),
                     bound_functions,
                     read: read.clone(),
+                    tables,
                 }
             }
             Wired::Value(producer) => Called::Leaf {
@@ -544,10 +571,17 @@ fn add_part(
             function,
             bound_functions,
             read,
+            tables,
         } => {
-            let bound = (bound_functions.iter())
-                .map(|(id, index)| Ok((id.as_str(), part_of(parts, *index)?)))
+            let mut bound = (bound_functions.iter())
+                .map(|(id, index)| Ok((id.clone(), part_of(parts, *index)?)))
                 .collect::<Result<Vec<_>>>()?;
+            for (id, leaf) in tables {
+                bound.extend(add_accessors(composer, function, id, *leaf, shader, names)?);
+            }
+            let bound: Vec<(&str, PartFunction)> = (bound.iter())
+                .map(|(name, function)| (name.as_str(), *function))
+                .collect();
             let main = add_placed_function(composer, function, &bound)?;
             read_as(composer, function, main, read)
         }
@@ -564,12 +598,38 @@ fn add_part(
                     "image_read",
                     image_read_body_wgsl(&binding, shader.filter, &read.encoding)?,
                 ),
+                LeafKind::Rows => {
+                    return Err(internal_error!(
+                        "the rows of a Table called as a function"
+                    ));
+                }
             };
             let function = read.wgsl_function(name, &body)?;
             let part = composer.add_part(&function, &[], &CodeEnvironment::none())?;
             part.function(name)
         }
     }
+}
+
+/// The accessors of the Table input `id` of `function`, read from the leaf at `leaf` as `names`
+/// says, each under the name its code calls it by (`keys_count`, `keys_position`).
+fn add_accessors(
+    composer: &mut WgslComposer,
+    function: &HirValueFunction,
+    id: &str,
+    leaf: usize,
+    shader: &FunctionShader,
+    names: &LeafNames,
+) -> Result<Vec<(String, PartFunction)>> {
+    let table = (function.tables.iter())
+        .find(|table| table.id.as_str() == id)
+        .with_internal_context(|| format!("the ValueFunction has no Table input `{id}`"))?;
+    let leaf = (shader.leaves.get(leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
+    let wgsl = table.layout.accessors_wgsl(&names.binding(&leaf.name))?;
+    let part = composer.add_part(&wgsl, &[], &CodeEnvironment::none())?;
+    (table.layout.accessor_names())
+        .map(|accessor| Ok((accessor_name(id, accessor), part.function(accessor)?)))
+        .collect()
 }
 
 fn part_of(parts: &[PartFunction], index: usize) -> Result<PartFunction> {

@@ -180,14 +180,8 @@ fn output_function(
     let computed_type = (declared.computed_type(dimension))
         .with_context(|| format!("in the output `{}`", declared.id))
         .context("in the json5 block")?;
-    HirValueFunction::new(
-        parsed.wgsl.clone(),
-        declared.id.as_str(),
-        computed_type,
-        reads.to_vec(),
-        CodeEnvironment::new(modules.clone(), Some(dimension))
-            .with_parameters(parsed.generics.bindings.clone()),
-    )
+    HirValueFunction::new(parsed.wgsl.clone(), declared.id.as_str(), computed_type, reads.to_vec(), Vec::new(), CodeEnvironment::new(modules.clone(), Some(dimension))
+        .with_parameters(parsed.generics.bindings.clone()))
     .context("in the wgsl block")
 }
 
