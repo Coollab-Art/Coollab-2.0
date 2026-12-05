@@ -1,12 +1,14 @@
 ```md
-A colour for each number: colours placed along `t`, and between two of them a blend from one to the next, or the first held until the next. What colours a value - a map of heights, an age, a distance - or paints a ramp.
+A colour for each number: colours placed along `t`, and between two of them a blend from one to the next, or the first held until the next. Wired a number, or an image of numbers - heights, distances - it colours it; with nothing wired into `t`, it is the ramp itself, for whatever reads one.
 
+- **T**: where along the colours.
 - **Colors**: each colour's position along `t`, the colour, and whether the stretch it starts blends to the next colour or holds until it.
 ```
 
 ```json5
 {
     inputs: [
+        {id: "t", type: "Number", default: 0, role: "modifier.input"},
         {
             id: "keys",
             label: "Colors",
@@ -18,7 +20,7 @@ A colour for each number: colours placed along `t`, and between two of them a bl
         },
     ],
     // Linear and premultiplied, as each key's colour is read.
-    outputs: [{id: "main", type: {parameters: [{id: "t", type: "Number"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
+    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "modifier.output"}],
     categories: ["Color"],
     keywords: ["gradient", "color ramp", "color map", "palette"],
 }
@@ -28,7 +30,7 @@ A colour for each number: colours placed along `t`, and between two of them a bl
 import coollab::keyframe_table::{CLAMP, LINEAR, keyframe_extrapolated, keyframe_fraction};
 import coollab::oklab::oklab_mix;
 
-fn main(t: f32) -> vec4<f32> {
+fn main() -> vec4<f32> {
     let count = keys_count();
     if count == 0u {
         return vec4<f32>(0.0);
@@ -40,7 +42,7 @@ fn main(t: f32) -> vec4<f32> {
         first = min(first, keys_position(row));
         last = max(last, keys_position(row));
     }
-    let x = keyframe_extrapolated(t, first, last, CLAMP);
+    let x = keyframe_extrapolated(t(), first, last, CLAMP);
     // The last key at or before `x`, the first after it: keys at one position jump there.
     var before = count;
     var after = count;

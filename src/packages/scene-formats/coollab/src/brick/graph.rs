@@ -1,19 +1,21 @@
 use super::declaration::{DeclaredOutput, DeclaredOutputKind, DeclaredRuleOutput};
 use super::{Brick, BrickOutput, ParsedBrick};
 use crate::default_function::{role_default_function, type_default_function};
+use compiler::convert_implicitly;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, RowLayout, ValueFunctionType};
-use compiler::table::HirPackRows;
-use runtime::operations::prelude::DataType;
 use compiler::particles::{Dimension, RuleOutput};
 use compiler::pin::{InputPin, InputPinGroup};
+use compiler::table::HirPackRows;
 use compiler::{CodeEnvironment, SharedModuleResolver};
+use runtime::operations::prelude::DataType;
 use scene_format::InlinedOutput;
 use slots::{
-    BoundTypes, ByDimension, DefaultFunction, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
-    DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType, ElementRole,
-    InputKind, InputSlot, LeafOutput, OutputSlot, OutputSlotContract, Produces, Role,
-    SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose, declared_input_slots,
+    BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
+    DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType,
+    DefaultFunction, ElementRole, InputKind, InputSlot, LeafOutput, OutputSlot, OutputSlotContract,
+    Produces, Role, SimulationRole, SlotId, SlotType, ValueRole, ValueType, ValueTypeFamily, Whose,
+    declared_input_slots,
 };
 use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -71,14 +73,19 @@ impl Brick {
             return Ok(graph);
         };
         // Every function takes the Brick's inputs: the first one's pins type the graph's, but a
-        // Table's, which each reads through its rows packed (`HirPackRows`).
+        // Table's, which each reads through its rows packed (`HirPackRows`), and an Enum's, stored
+        // as its option, which its code reads by number (`DeclaredEncoding::shader_encoding`),
+        // converted on the way as an ISF's `long` is.
         let mut declared_parameters = Vec::new();
         for slot in parameters {
             let id = slot.contract.id.as_str();
             let slot_type = slot.contract.slot_type();
-            let pin_type = match slot_type.named_table() {
-                Some(_) => DataType::Slot(slot_type).into(),
-                None => first.input_pin(id)?.pin_type(),
+            let is_enum =
+                (slot_type.as_leaf()).is_some_and(|leaf| *leaf.value_type() == ValueType::Enum);
+            let pin_type = if slot_type.named_table().is_some() || is_enum {
+                DataType::Slot(slot_type).into()
+            } else {
+                first.input_pin(id)?.pin_type()
             };
             let mut declared = InputPin::new_typed(id, pin_type);
             declared.label = slot.label.clone();
@@ -88,11 +95,19 @@ impl Brick {
                 declared.default = Some(in_dimension.unwrap_or_else(|| default.clone()));
                 declared.editing_spec = slot.editing_spec.clone();
             }
-            declared_parameters.push((id, slot.contract.slot_type().named_table(), declared));
+            declared_parameters.push((
+                id,
+                slot.contract.slot_type().named_table(),
+                is_enum,
+                declared,
+            ));
         }
-        for (id, named, mut declared) in declared_parameters {
+        for (id, named, is_enum, mut declared) in declared_parameters {
             graph.forward_input(&mut declared)?;
             let mut producer = declared.require_producer()?;
+            if is_enum {
+                producer = convert_implicitly(&mut graph, producer, DataType::INTEGER)?;
+            }
             if let Some(named) = named {
                 let mut rows = HirPackRows::new(RowLayout::of_named(&named)?);
                 rows.label = Some(scene_name.to_owned());
@@ -154,8 +169,8 @@ pub(super) fn brick_outputs(
     follows: bool,
     modules: &SharedModuleResolver,
 ) -> Result<Vec<BrickOutput>> {
-    let (tables, values): (Vec<&DeclaredInput>, Vec<&DeclaredInput>) = (declared.iter())
-        .partition(|input| matches!(input.declared_type, DeclaredType::Table(_)));
+    let (tables, values): (Vec<&DeclaredInput>, Vec<&DeclaredInput>) =
+        (declared.iter()).partition(|input| matches!(input.declared_type, DeclaredType::Table(_)));
     let tables = (tables.into_iter())
         .map(|input| {
             let DeclaredType::Table(named) = &input.declared_type else {

@@ -22,8 +22,8 @@ use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Linkage, Scene, SceneId, Scenes};
 use slots::{
-    Accepts, BoundTypes, InputKind, Interface, OutputSlotContract, PassedAsFunction, Placement,
-    SlotId, SlotPath,
+    Accepts, BoundTypes, InputKind, InputSlotContract, Interface, OutputSlotContract,
+    PassedAsFunction, Placement, SlotId, SlotPath,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
@@ -454,7 +454,13 @@ impl<'a> SceneLowering<'a> {
             }
             let (producer, contract) = match picks.get(id) {
                 Some(&picked) => self
-                    .placed_default_function(graph, picked, &BTreeMap::new(), placing)
+                    .placed_default_function(
+                        graph,
+                        picked,
+                        &slot.contract,
+                        &BTreeMap::new(),
+                        placing,
+                    )
                     .with_context(|| format!("placing the scene picked for the input '{id}'"))
                     .fix(format!("pick another scene for '{}'", slot.label()))?,
                 None => {
@@ -475,7 +481,13 @@ impl<'a> SceneLowering<'a> {
                     });
                     default
                         .and_then(|default| {
-                            self.placed_default_function(graph, default, &declared.inputs, placing)
+                            self.placed_default_function(
+                                graph,
+                                default,
+                                &slot.contract,
+                                &declared.inputs,
+                                placing,
+                            )
                         })
                         .with_context(|| format!("placing the default of the input '{id}'"))?
                 }
@@ -485,13 +497,16 @@ impl<'a> SceneLowering<'a> {
         Ok(defaults)
     }
 
-    /// The scene `id` inlined into `graph` as a default function, its value inputs at what `set`
-    /// sets them to, else at their defaults, and its function inputs at their own defaults: its
-    /// output, and what its scene declares of it.
+    /// The scene `id` inlined into `graph` as a default function of the input `reader`, its value
+    /// inputs at what `set` sets them to, else at their defaults, and its function inputs at their
+    /// own defaults: its output - or the function of its role inputs, where `reader` takes that
+    /// function, as a wire passes it (a Keyframes into a function of the age) - and what its
+    /// scene declares of it.
     fn placed_default_function(
         &self,
         graph: &mut HirGraph,
         id: SceneId,
+        reader: &InputSlotContract,
         set: &BTreeMap<SlotId, serde_json::Value>,
         placing: &mut Vec<SceneId>,
     ) -> Result<(OutputPin<TypedAtConstruction>, Option<OutputSlotContract>)> {
@@ -536,6 +551,22 @@ impl<'a> SceneLowering<'a> {
             types: placement_of(interface, &wired, None)?.bound_types,
             functions: BTreeMap::new(),
         };
+        let contract = (interface.outputs.first()).map(|output| output.contract.clone());
+        let wired_type = |input: &SlotId| wired_slot_type(&wired, input);
+        let dimension = (interface.bound_dimension(None, wired_type)?).unwrap_or_default();
+        let passed = interface.passed_as_function(scene.name(), dimension, wired_type);
+        if let Some(passed) = passed
+            && matches!(passed.function_read_by(reader), Ok(Some(_)))
+        {
+            let mut function =
+                scene.place_as_function_of_role_inputs(scene.name(), &bound.types)?;
+            connect_and_plug(
+                graph,
+                &mut function,
+                &NodeWires::of_default_function(interface, &wired, set),
+            )?;
+            return Ok((graph.add_node(function).output_pin()?, contract));
+        }
         let (placed, _) = scene.place(scene.name(), &bound, UpdateRate::EveryFrame)?;
         let Linkage::Inlined(mut inlined) = placed else {
             return Err(unsupported_error!(
@@ -548,7 +579,6 @@ impl<'a> SceneLowering<'a> {
             &mut inlined,
             &NodeWires::of_default_function(interface, &wired, set),
         )?;
-        let contract = (interface.outputs.first()).map(|output| output.contract.clone());
         Ok((graph.add_node(inlined).output_pin()?, contract))
     }
 }

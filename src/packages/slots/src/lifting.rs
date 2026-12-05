@@ -312,9 +312,16 @@ impl Interface {
         let mut parameters = Vec::new();
         for input in &self.inputs {
             let id = &input.contract.id;
-            let leaf = input.contract.leaf_in(dimension)?;
-            let wired = wired(id);
             let plays_a_part = input.contract.input_kind() == InputKind::Role;
+            // An input of no value - a Table its code reads the rows of - is no argument of the
+            // function, nor anything a wire turns into one.
+            let Some(leaf) = input.contract.leaf_in(dimension) else {
+                if plays_a_part {
+                    return None;
+                }
+                continue;
+            };
+            let wired = wired(id);
             let wires_a_function = (wired.as_ref().and_then(SlotType::as_leaf))
                 .is_some_and(|wired| *wired.form() != Form::Value);
             // A function wired into a role input, or lifted into an ordinary one: what the Brick

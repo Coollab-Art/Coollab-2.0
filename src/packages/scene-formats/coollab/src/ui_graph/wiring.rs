@@ -20,8 +20,8 @@ use slots::{
     Interface, LeafType, Member, OutputSlotContract, PassedAsFunction, Plug, PlugEnd, PlugTo,
     SlotId, SlotPath, SlotType, TableRows, plug, refusal_error,
 };
-use table::named_table_read;
 use std::collections::{BTreeMap, BTreeSet};
+use table::named_table_read;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Connects the inputs of `node` as `wiring` wires them, then plugs those
@@ -135,7 +135,10 @@ fn plug_values_set(
             continue;
         }
         let slot = path(SlotId::new(pin.name())?);
-        let Some(written) = (slot.member.is_root()).then(|| set.get(&slot.slot)).flatten() else {
+        let Some(written) = (slot.member.is_root())
+            .then(|| set.get(&slot.slot))
+            .flatten()
+        else {
             continue;
         };
         let value_type = (interface.input(slot.slot.as_str()))

@@ -1,6 +1,7 @@
 ```md
-A number shaped by keys: as `t` goes along, the value of each key it reaches, and between two keys a curve from one to the next - held until the next key, a straight line, or a Bezier curve its handles draw. What turns a time into an animation, or reshapes any number into another.
+A number shaped by keys: as `t` goes along, the value of each key it reaches, and between two keys a curve from one to the next - held until the next key, a straight line, or a Bezier curve its handles draw. Wired the time, it animates; wired any number, it reshapes it; with nothing wired into `t`, it is the curve itself, for whatever reads one.
 
+- **T**: where along the keys.
 - **Keys**: each key's position along `t`, its value, and how the segment it starts goes to the next key.
 - **Extrapolation**: before the first key and after the last: held at the nearest key, repeated, or repeated back and forth.
 ```
@@ -8,6 +9,7 @@ A number shaped by keys: as `t` goes along, the value of each key it reaches, an
 ```json5
 {
     inputs: [
+        {id: "t", type: "Number", default: 0, role: "modifier.input"},
         {
             id: "keys",
             type: "KeyframeTable<Number>",
@@ -18,7 +20,7 @@ A number shaped by keys: as `t` goes along, the value of each key it reaches, an
         },
         {id: "extrapolation", type: "Enum", options: ["clamp", "repeat", "ping_pong"]},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "t", type: "Number"}], returns: "Number"}}],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
     categories: ["Math"],
     keywords: ["curve", "animation", "envelope", "easing", "ramp", "remap"],
 }
@@ -27,7 +29,7 @@ A number shaped by keys: as `t` goes along, the value of each key it reaches, an
 ```wgsl
 import coollab::keyframe_table::{BEZIER, LINEAR, keyframe_bezier, keyframe_extrapolated, keyframe_fraction};
 
-fn main(t: f32) -> f32 {
+fn main() -> f32 {
     let count = keys_count();
     if count == 0u {
         return 0.0;
@@ -39,7 +41,7 @@ fn main(t: f32) -> f32 {
         first = min(first, keys_position(row));
         last = max(last, keys_position(row));
     }
-    let x = keyframe_extrapolated(t, first, last, extrapolation());
+    let x = keyframe_extrapolated(t(), first, last, extrapolation());
     // The last key at or before `x`, the first after it: keys at one position jump there.
     var before = count;
     var after = count;

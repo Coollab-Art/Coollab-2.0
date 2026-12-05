@@ -85,7 +85,10 @@ pub(super) fn bind_generics(
             ))
         })
         .collect::<Result<_>>()?;
-    for (key, named) in [("inputs", &mut generics.inputs), ("outputs", &mut generics.outputs)] {
+    for (key, named) in [
+        ("inputs", &mut generics.inputs),
+        ("outputs", &mut generics.outputs),
+    ] {
         let Some(Json::Array(slots)) = declaration.get_mut(key) else {
             continue;
         };

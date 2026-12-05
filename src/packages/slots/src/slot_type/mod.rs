@@ -286,7 +286,8 @@ impl SlotType {
     }
 
     /// Whether what produces `self` feeds a slot of `target` with nothing
-    /// to convert: the same type, an image of a subtype, or a Bundle holding
+    /// to convert: the same type, an image of a subtype, a function of a Number
+    /// called with a percentage ([`Form::takes_arguments_of_as_is`]), or a Bundle holding
     /// every member `target` asks ([`Self::matched_leaves`]), each connecting
     /// as it is to the member it is found for. Its other members are not
     /// wired.
@@ -309,8 +310,7 @@ impl SlotType {
             {
                 produced.value_type() == expected.value_type()
                     && produced.wrappers() == expected.wrappers()
-                    && produced.form().fits_into(expected.form())
-                    && expected.form().fits_into(produced.form())
+                    && produced.form().takes_arguments_of_as_is(expected.form())
             }
             (SlotType::Bundle { .. }, SlotType::Bundle { .. }) => {
                 self.is_optional() == target.is_optional()
@@ -447,10 +447,9 @@ impl fmt::Display for SlotType {
                 (wrappers.optional, described)
             }
             SlotType::Bundle {
-                bundle:
-                    Bundle {
-                        named: Some(named), ..
-                    },
+                bundle: Bundle {
+                    named: Some(named), ..
+                },
                 optional,
             } => (*optional, named.label()),
             SlotType::Bundle { bundle, optional } => {

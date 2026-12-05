@@ -344,6 +344,23 @@ fn a_function_is_contravariant_in_its_parameters() {
     assert!(!of_integer.is_subtype_of(&of_number));
 }
 
+/// A function of a `Number` reads a percentage passed to it as is - 50% its 0.5 - though a
+/// `Percentage` is no subtype of a `Number`: a Keyframes is called at a particle's age.
+#[test]
+fn a_function_of_a_number_takes_a_percentage_as_is() {
+    let of_number = function_of(&[ValueType::Number], ValueType::Number);
+    let of_percentage = function_of(&[ValueType::Percentage], ValueType::Number);
+    let of_signed = function_of(&[ValueType::SignedPercentage], ValueType::Number);
+    assert!(of_number.is_subtype_of(&of_percentage));
+    assert!(of_number.is_subtype_of(&of_signed));
+    assert!(!of_percentage.is_subtype_of(&of_number));
+    let connects = |from: &LeafType, to: &LeafType| {
+        SlotType::Leaf(from.clone()).connects_as_is(&SlotType::Leaf(to.clone()))
+    };
+    assert!(connects(&of_number, &of_percentage));
+    assert!(!connects(&of_percentage, &of_number));
+}
+
 #[test]
 fn a_function_of_another_arity_does_not_fit() {
     let of_one = function_of(&[ValueType::Color], ValueType::Color);

@@ -427,7 +427,12 @@ pub(crate) fn interface_of<'a>(
     kind: &UiNodeKind,
     scenes: &'a Scenes,
 ) -> Result<Cow<'a, Interface>> {
-    match kind.scene() {
+    // A rule's is the Brick of the entry holding it, as a scene: its inputs read by its code.
+    let scene = match kind {
+        UiNodeKind::Rule(call) => Some(call.entry.entry()),
+        _ => kind.scene(),
+    };
+    match scene {
         Some(scene) => Ok(Cow::Borrowed(
             scenes.get(scene)?.interface().ready_or_error()?.as_ref(),
         )),

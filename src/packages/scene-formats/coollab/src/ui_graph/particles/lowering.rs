@@ -6,7 +6,7 @@ use crate::AuthoredSceneKind;
 use crate::built_in::default_particle_renderer;
 use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of};
 use crate::ui_graph::wiring::{NodeWires, Target, Wire, connect_and_plug, converted_producer};
-use crate::ui_graph::{InputsFrom, UiNodeIndex};
+use crate::ui_graph::{InputsFrom, UiNodeIndex, interface_of};
 use crate::ui_node_kind::{UiNodeKind, graph_ui_node_pin_id};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
@@ -415,7 +415,10 @@ fn rule_wires_of(
     let UiNodeKind::Rule(call) = &scene.ui_node(member.index)?.kind else {
         return Err(internal_error!("a rule member of a UiNode placing no rule"));
     };
-    let mut wired = scene.wires_into(graph, member.index, None)?;
+    // Its entry's Brick, as a scene, where the project holds it: what tells a Brick wired into one
+    // of its function inputs to pass the function of its role inputs (a Keyframes).
+    let reader = interface_of(&scene.ui_node(member.index)?.kind, scene.scenes).ok();
+    let mut wired = scene.wires_into(graph, member.index, reader.as_deref())?;
     // Its scene is where its defaults resolve, which only an input that may place a function reads
     // (`places_a_function`, which reads the carrier its scene's interface declares).
     let may_place_a_function = (reflected.inputs().iter()).any(|input| {

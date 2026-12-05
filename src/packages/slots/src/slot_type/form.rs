@@ -87,24 +87,48 @@ impl Form {
     /// The same form; or a single value into a function, a constant function
     /// (a colour into an image input). A function fits a function of as many
     /// parameters when each of the other's is a subtype of its own -
-    /// contravariant, since the other's caller passes them. A list fits only
-    /// a list.
+    /// contravariant, since the other's caller passes them - or a percentage
+    /// its own Number reads as is (a Keyframes of a Number called at an age).
+    /// A list fits only a list.
     pub fn fits_into(&self, other: &Form) -> bool {
         match (self, other) {
             (Form::Value, Form::Value | Form::Function { .. }) | (Form::List, Form::List) => true,
             (Form::Function { parameters }, Form::Function { parameters: others }) => {
                 let (own, passed) = (parameters.as_slice(), others.as_slice());
                 own.len() == passed.len()
-                    && own
-                        .iter()
-                        .zip(passed)
-                        .all(|(own, passed)| passed.value_type.is_subtype_of(&own.value_type))
+                    && own.iter().zip(passed).all(|(own, passed)| {
+                        passed.value_type.is_subtype_of(&own.value_type)
+                            || reads_as_is(own.value_type, passed.value_type)
+                    })
             }
             (Form::Value | Form::Function { .. }, Form::List)
             | (Form::Function { .. } | Form::List, Form::Value)
             | (Form::List, Form::Function { .. }) => false,
         }
     }
+
+    /// Whether a function of it is called as a function of `other` with no code between them:
+    /// each argument a caller of `other` passes its own parameter as it is - of its type, or a
+    /// percentage its Number reads as is. Any other form, only as the same form.
+    pub fn takes_arguments_of_as_is(&self, other: &Form) -> bool {
+        match (self, other) {
+            (Form::Function { parameters }, Form::Function { parameters: others }) => {
+                let (own, passed) = (parameters.as_slice(), others.as_slice());
+                own.len() == passed.len()
+                    && own.iter().zip(passed).all(|(own, passed)| {
+                        own.value_type == passed.value_type
+                            || reads_as_is(own.value_type, passed.value_type)
+                    })
+            }
+            (own, other) => own.fits_into(other) && other.fits_into(own),
+        }
+    }
+}
+
+/// Whether a parameter of `own` reads an argument of `passed` as it is: a percentage its Number
+/// reads as is, 50% its 0.5, though a `Percentage` is no subtype of a `Number`.
+fn reads_as_is(own: ValueType, passed: ValueType) -> bool {
+    own == ValueType::Number && passed.percentage_range().is_some()
 }
 
 impl Parameters {

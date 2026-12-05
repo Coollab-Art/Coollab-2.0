@@ -849,7 +849,10 @@ fn a_brick_with_generics_binds_its_slots_to_what_is_wired() {
     assert_eq!(generic_of("a").map(|generic| generic.name), Some(t()));
     assert!(generic_of("t").is_none());
     assert!(interface.outputs[0].contract.generic.is_some());
-    assert_eq!(computed(&brick, "main").encoding.value_type(), ValueType::Number);
+    assert_eq!(
+        computed(&brick, "main").encoding.value_type(),
+        ValueType::Number
+    );
 
     let a = SlotId::new("a").unwrap();
     let colour = SlotType::Leaf(slots::LeafType::single(ValueType::Color).with_alpha());
@@ -863,7 +866,10 @@ fn a_brick_with_generics_binds_its_slots_to_what_is_wired() {
         .brick(&shipped_modules())
         .unwrap();
     verify_functions(&as_colours, |_| true).unwrap();
-    assert_eq!(computed(&as_colours, "main").encoding.value_type(), ValueType::Color);
+    assert_eq!(
+        computed(&as_colours, "main").encoding.value_type(),
+        ValueType::Color
+    );
 }
 
 #[test]
@@ -979,7 +985,8 @@ fn the_shipped_keyframes_gradient_and_mix_read() {
             .unwrap()
             .brick(&shipped_modules())
             .unwrap();
-        verify_functions(&bound, |_| true).unwrap_or_else(|error| panic!("{value_type:?}: {error}"));
+        verify_functions(&bound, |_| true)
+            .unwrap_or_else(|error| panic!("{value_type:?}: {error}"));
     }
     for text in [
         shipped!("Particles/Size over Life"),

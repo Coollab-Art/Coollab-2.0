@@ -61,6 +61,7 @@ use compiler::particles::{
 };
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver, imported_modules};
 use declaration::{AttributeShape, BrickDeclaration, DeclaredOutputKind, DeclaredRuleOutput};
+use generics::{BrickGenerics, bind_generics};
 #[cfg(doc)]
 use graph::wired_as;
 use graph::{brick_outputs, graph_inputs, wired_outputs};
@@ -72,7 +73,6 @@ use serde::{Deserialize, Serialize};
 use slots::{
     ByDimension, InputSlot, Interface, LibraryEntryId, OutputSlot, Role, error_in_both_dimensions,
 };
-use generics::{BrickGenerics, bind_generics};
 use slots::{GenericName, ValueType};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -296,16 +296,13 @@ impl ParsedBrick {
                 others: Mutex::new(HashMap::new()),
             })
         });
-        // Placed as a scene, a Brick none of whose outputs a graph wires has no pin its inputs
-        // reach: they are its rule's, which a particle scene places.
+        // A Brick none of whose outputs a graph wires keeps its inputs too: they are its rule's,
+        // read by its code, which tell what is wired into one whether to pass the function of its
+        // role inputs (a Keyframes into Size over Life), and where its defaults resolve.
         let brick = Brick {
             declaration: self.code.entry_declaration(),
             specialization,
-            inputs: if outputs.is_empty() {
-                Vec::new()
-            } else {
-                inputs
-            },
+            inputs,
             outputs,
         };
         brick.interface().verify()?;
@@ -509,8 +506,8 @@ fn parse_brick_bound(
         wgsl,
     } = read_declared_code::<serde_json::Value>(text)?;
     let generics = bind_generics(&mut json, bindings).context("in the json5 block")?;
-    let declaration: BrickDeclaration = serde_json::from_value(json)
-        .context("reading the json5 block")?;
+    let declaration: BrickDeclaration =
+        serde_json::from_value(json).context("reading the json5 block")?;
     let mut code = DeclaredCode {
         declaration,
         description,

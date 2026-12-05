@@ -14,5 +14,6 @@ coollab_tests!(
     pack_without_its_renderers,
     recoloured_when_old,
     rectangles,
+    sized_over_life_by_keyframes,
     two_filtered_renderers
 );

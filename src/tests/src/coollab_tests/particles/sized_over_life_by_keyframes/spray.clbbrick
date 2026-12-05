@@ -1,0 +1,44 @@
+```md
+Throws particles from a point at a steady rate, each in a direction of its own around one direction.
+
+- **Rate**: how many particles per second.
+- **Origin**: where they start.
+- **Direction**: where they head.
+- **Spread**: how far each strays from the direction: 0 throws them all along it, 1 over about the whole half-circle facing it (the half-sphere in 3D).
+- **Speed**: how fast they start, and **Speed Variation** how much slower some start, from 0 (all alike) to 1 (some at rest).
+
+Tip: add Gravity and Init Lifetime for a fountain.
+```
+
+```json5
+{
+    inputs: [
+        {id: "rate", label: "Rate", type: {value_type: "Number"}, default: 60, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "origin", label: "Origin", type: {value_type: "Vector"}, default: [0, -0.8]},
+        {id: "direction", label: "Direction", type: {value_type: "Direction"}, default: [0, 1], space: "World"},
+        // TODO(Particles) an exact cone, its spread an `Angle` input: `random_in_cone` scatters the direction within a ball, so `spread` is no angle yet.
+        {id: "spread", label: "Spread", type: {value_type: "Number"}, default: 0.3, domain: {min: {Inclusive: 0}, max: {Inclusive: 1}}},
+        {id: "speed", label: "Speed", type: {value_type: "Number"}, default: 1.5},
+        {id: "speed_variation", label: "Speed Variation", type: {value_type: "Percentage"}, default: 0.25},
+    ],
+    outputs: [
+        {role: "emit_count", type: {parameters: [{role: "rng"}, {id: "dt", role: "frame_delta"}]}},
+        {role: "spawn", type: {parameters: [{role: "rng"}], returns: {members: [{role: "position"}, {role: "velocity"}]}}},
+    ],
+}
+```
+
+```wgsl
+import coollab::random::{random, random_round, random_in_cone};
+
+struct SpawnOut { position: Vector, velocity: Vector }
+
+fn emit_count(rng: ptr<function, u32>, dt: f32) -> u32 {
+    return random_round(rng, rate() * dt);
+}
+
+fn spawn(rng: ptr<function, u32>) -> SpawnOut {
+    let launch = speed() * (1.0 - speed_variation() * random(rng));
+    return SpawnOut(origin(), launch * random_in_cone(rng, direction(), spread()));
+}
+```
