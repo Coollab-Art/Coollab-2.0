@@ -175,7 +175,7 @@ fn value_called_as(function: &ValueFunctionType) -> DataType {
 }
 
 /// Whether `produced` is an image a function of `expected` reads at a position, through a texture
-/// its consumer binds (`gpu_helpers::function_shader`'s `Called::Image`): an image of its
+/// its consumer binds (`gpu_helpers::function_shader`'s `LeafKind::Image`): an image of its
 /// ValueType - or of any colour, for one of a colour - read by a function of one 2D position,
 /// of what a texture of floats gives.
 fn is_image_read_as_function(produced: &DataType, expected: &ValueFunctionType) -> bool {

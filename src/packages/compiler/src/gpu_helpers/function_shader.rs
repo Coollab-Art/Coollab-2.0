@@ -693,7 +693,7 @@ fn texel_components(encoding: &Encoding) -> Option<&'static str> {
     }
 }
 
-/// Whether a function of `encoding` reads an image wired into its pin (`Called::Image`): what
+/// Whether a function of `encoding` reads an image wired into its pin (`LeafKind::Image`): what
 /// a `texture_2d<f32>` gives.
 pub(crate) fn reads_images_of(encoding: &Encoding) -> bool {
     texel_components(encoding).is_some()
