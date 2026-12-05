@@ -43,6 +43,11 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- 🟦 Attractor to an SDF and Constrain to an SDF, in the library: particles pulled towards the edge of any shape you wire in, or kept inside it - or out of it, as an obstacle
+- ✨ A shape or an image wired into a particle rule is read exactly as it is, instead of first being rendered at the preview's size, and a simulation behaves the same at every export resolution; a node using derivatives is still rendered first, at a fixed size
+- 🤏 A particle rule's shape or image input left unwired reads a Disk or a Checkerboard, so a rule placed alone already does something
+- 🤏 A particle scene can hold more than 4 million particles
+- 🐛 A shape a node of yours reads inside a condition (`if`) has clean edges, where they could be broken; the edge's width no longer comes from screen derivatives
 - 💥 Particle rules are Bricks (`.clbbrick`): each function of a rule is an output playing a simulation role (`force`, `init`, `constraint`...), reading and writing a particle's parts by role (`{role: "velocity"}`) instead of through structs, and drawing random numbers from the `rng` it is passed; rules import modules like any Brick
 - ✨ A force rule placed in an ordinary graph is the vector field it is: Gravity or a Vortex wired into a node reading a displacement
 - ✨ Modules: put WGSL code shared by several of your nodes in a `.wgsl` file of your library's `Modules/` folder, and import it from them (`import user::shapes::square;`)
@@ -152,7 +157,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ A particle scene placed in a node graph also gives its deaths: the particles that died during the frame, as they died, a Table like its particles'
 - 🟦 Image pixels, in the library's Table tab: the Table of an image's pixels, each one's position and colour, keeping those more opaque or brighter than a threshold, or all of them, every pixel or one every few - wire it into Particles from Table to make particles of an image
 - 🟦 Color from Image and Push by Image, in the library: colour each particle as an image is where it stands, or push it toward the image's brighter parts
-- ✨ Particle rules can read images: an image input is sampled at any point in rule code (`sample_<input>(uv)`, and `uv_in_<input>(position)` where the image lies under a particle), and a colour's brightness read with `luminance(rgb)`
+- ✨ Particle rules can read images: an image input is read at any point in rule code (`image(position)`, the image's height spanning the particles' space from -1 to 1), and a colour's brightness read with `luminance(rgb)`
 - ⚡ Particle pools grow at once to hold the rows of the Tables they spawn from, instead of a frame or two later - except for a Table whose row count only the GPU knows, another particle system's deaths: those rows wait for the pool to grow, and the ones it has no room for meanwhile are not spawned, which the scene warns of
 - ✨ An Event input left unwired, like Spawn Burst on Event's Burst, has a Trigger button in the Inspector, which fires it once in the preview
 - 🟦 The Sprites renderer has a "hardness": particles are now drawn as nearly crisp discs by default, and turning it down to 0 fades them softly from their centre

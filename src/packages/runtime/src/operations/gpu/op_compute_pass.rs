@@ -34,7 +34,8 @@ pub struct OpComputePass {
 }
 
 /// What a dispatch does with more workgroups along x than the GPU runs per dimension
-/// (`max_compute_workgroups_per_dimension`, 65535 at least).
+/// (`max_compute_workgroups_per_dimension`, 65535 at least). See
+/// `322-Dispatch Past the Workgroup Limit.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum WorkgroupsPastLimit {
     /// Refuses them: the shader reads its invocation's x alone.

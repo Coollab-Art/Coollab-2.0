@@ -42,7 +42,8 @@ pub(crate) const REFERENCE_FRAME_HEIGHT_IN_PIXELS: u32 = 1024;
 /// for, always greater than 0, which any ValueFunction reads through `footprint()` - to antialias
 /// an edge, pick a level of detail, size a filter. It starts as one pixel of the reference frame
 /// ([`REFERENCE_FRAME_HEIGHT_IN_PIXELS`], 2 scene units high), which a fragment entry point
-/// replaces before it calls a ValueFunction ([`fragment_footprint_wgsl`]).
+/// replaces before it calls a ValueFunction ([`fragment_footprint_wgsl`]). See
+/// `321-Function Inputs in Particle Kernels.md`.
 pub(crate) fn footprint_wgsl() -> String {
     format!(
         "var<private> {FOOTPRINT_VARIABLE}: f32 = 2.0 / {REFERENCE_FRAME_HEIGHT_IN_PIXELS}.0;\nfn footprint() -> f32 {{ return {FOOTPRINT_VARIABLE}; }}\n"
@@ -65,7 +66,8 @@ pub(crate) fn conversions_wgsl() -> String {
     encoding_conversion_wgsl() + value_conversion_wgsl()
 }
 
-/// How a function reading an image (`LeafKind::Image`) filters it between its texels.
+/// How a function reading an image (`LeafKind::Image`) filters it between its texels: by hand by
+/// default, measured as fast (`321-Function Inputs in Particle Kernels.md`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ImageFilter {
     /// A hardware sampler: one fetch, but its bilinear fraction is quantized with vendor-specific
