@@ -65,7 +65,7 @@ The shape the UI is heading for. A current best guess - expect it to evolve.
 	- These want to become their own OS windows eventually - see the multi-window design in [[Render Output]].
 - Ctrl+Space pops up the "folder explorer" (like Unreal) to browse all scenes and open one.
 - An Inspector panel showing the parameters of the currently selected node / thing.
-	- It shows a selected wire's conversion, and a selected node's unwired values (Number, Percentage, Integer, Bool, Text only) and scene picks (`265-Wires in the Editor.md`). `gradient_editor.rs` is dead code (`#[allow(dead_code)]`): a gradient parameter is what gives that widget a home again.
+	- It shows a selected wire's conversion, and a selected node's unwired values (Number, Percentage, Integer, Bool, Text only) and scene picks (`265-Wires in the Editor.md`).
 - Right-clicking the nodes canvas opens the nodes menu, **centred on screen** rather than at the pointer.
 	- The switcher's "+" menu stayed anchored to its button instead, since it belongs to one node - to reconsider when the switcher comes back to the editor with its [[Pin Semantic]] redesign.
 - This layout is what settled the docking-library choice - see `172-Editor UI Libraries.md`.
