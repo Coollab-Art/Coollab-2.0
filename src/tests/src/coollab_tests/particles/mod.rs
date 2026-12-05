@@ -7,6 +7,7 @@ use crate::coollab_tests;
 coollab_tests!(
     coloured_by_source,
     ellipses,
+    faded_over_life,
     falling_words,
     gravity_on_one_source,
     pack_colours_its_own,

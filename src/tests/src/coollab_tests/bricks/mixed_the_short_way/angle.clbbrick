@@ -1,0 +1,16 @@
+```md
+An angle, given in degrees.
+```
+
+```json5
+{
+    inputs: [{id: "degrees", type: "Number", default: 0}],
+    outputs: [{id: "main", type: "Angle", unit: "Radians"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return radians(degrees());
+}
+```

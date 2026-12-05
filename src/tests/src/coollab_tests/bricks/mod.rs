@@ -5,7 +5,10 @@
 use crate::coollab_tests;
 
 coollab_tests!(
+    colors_mixed_toward_transparent,
     disk_into_isf,
+    gradient_mapped_distances,
+    mixed_the_short_way,
     noise_radius_disk,
     ring_of_diamonds,
     rotated_twice,

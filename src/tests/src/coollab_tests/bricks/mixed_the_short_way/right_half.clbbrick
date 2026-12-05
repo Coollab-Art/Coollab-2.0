@@ -1,0 +1,15 @@
+```md
+White on the right of the image's vertical middle line, transparent on its left.
+```
+
+```json5
+{
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    return vec4f(step(0.0, p.x));
+}
+```
