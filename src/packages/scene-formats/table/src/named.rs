@@ -8,7 +8,7 @@ use runtime::{ColumnId, TableCells, TableId};
 use slots::prelude::Value;
 use slots::{NamedTable, SlotId, TableRows};
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, stable_hash, unsupported_error};
+use utils::{Clamped, OptionExt, Result, stable_hash, unsupported_error};
 
 /// The id of the column holding the member `member` of a named Table: the same in every table of
 /// that name, so what one executable reads is found in any table its UiNode holds.
@@ -104,7 +104,7 @@ fn cell_text(value: &Value) -> Result<String> {
         Value::Color(color) => joined(
             &color
                 .channels()
-                .map(|channel| f64::from(channel.clamp(0.0, 1.0))),
+                .map(|channel| f64::from(channel.clamped(0.0, 1.0))),
         ),
         Value::Enum(option) => format!(
             "{}",

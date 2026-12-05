@@ -25,7 +25,7 @@ impl HirPackColumns {
     ) -> Self {
         let columns = (column_types.into_iter().enumerate())
             .map(|(index, data_type)| {
-                InputPin::new_typed(&format!("column_{index}"), data_type)
+                InputPin::new_typed(format!("column_{index}"), data_type)
                     .with_part_accepts(Accepts::Any)
             })
             .collect();

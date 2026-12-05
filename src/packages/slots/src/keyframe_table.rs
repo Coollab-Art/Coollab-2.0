@@ -119,10 +119,7 @@ impl NamedTable {
          -> Result<(SlotId, LeafType, Vec<EnumOption>)> {
             Ok((SlotId::new(id)?, LeafType::single(value_type), options))
         };
-        let value = match value_type.is_color() {
-            true => LeafType::single(value_type).with_alpha(),
-            false => LeafType::single(value_type),
-        };
+        let value = LeafType::single(value_type).with_alpha_if(value_type.is_color());
         let mut columns = vec![
             column(KeyframeTable::POSITION, ValueType::Number, Vec::new())?,
             (SlotId::new(KeyframeTable::VALUE)?, value, Vec::new()),

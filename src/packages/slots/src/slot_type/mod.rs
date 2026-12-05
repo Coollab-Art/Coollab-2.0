@@ -558,9 +558,14 @@ impl LeafType {
     }
 
     pub fn with_alpha(self) -> Self {
+        self.with_alpha_if(true)
+    }
+
+    /// Given an alpha when `with_alpha`, unchanged otherwise.
+    pub fn with_alpha_if(self, with_alpha: bool) -> Self {
         Self {
             wrappers: Wrappers {
-                with_alpha: true,
+                with_alpha: self.wrappers.with_alpha || with_alpha,
                 ..self.wrappers
             },
             ..self

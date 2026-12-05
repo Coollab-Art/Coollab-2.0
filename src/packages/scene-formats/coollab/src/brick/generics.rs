@@ -145,10 +145,7 @@ type WorkingEncoding = Vec<(&'static str, Json)>;
 /// as a shader works on it (`slots::working_shader_encoding`): a colour linear and premultiplied,
 /// an angle in radians, a 3D direction in the scene's frame. Nothing for a ValueType of no choice.
 fn working_encoding(binding: ValueType) -> Result<WorkingEncoding> {
-    let leaf = match binding.is_color() {
-        true => LeafType::single(binding).with_alpha(),
-        false => LeafType::single(binding),
-    };
+    let leaf = LeafType::single(binding).with_alpha_if(binding.is_color());
     Ok(match working_shader_encoding(&leaf)? {
         Encoding::Color { space, alpha, .. } => {
             vec![("space", written(space)?), ("alpha", written(alpha)?)]
