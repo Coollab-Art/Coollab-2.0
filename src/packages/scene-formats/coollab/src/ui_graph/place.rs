@@ -40,6 +40,10 @@ pub(super) struct SceneLowering<'a> {
     enclosing: Vec<NodeId>,
     inputs: InputsFrom,
     producers: HashMap<UiNodeIndex, Placed>,
+    /// The UiNode the root shows as the function of its role inputs where it is passable as one
+    /// the root shows (`compiler::is_shown_as_a_function_of_a_number`): a Sine previewed plots
+    /// its wave.
+    pub(super) previewed: Option<UiNodeIndex>,
 }
 
 /// What a UiNode placed gives.
@@ -87,6 +91,7 @@ impl<'a> SceneLowering<'a> {
             enclosing,
             inputs,
             producers: HashMap::new(),
+            previewed: None,
         }
     }
 

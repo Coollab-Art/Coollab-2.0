@@ -3,7 +3,7 @@ use super::{UiNode, UiNodeIndex, interface_of};
 use crate::ui_node_kind::image_working_encoding;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
-use compiler::ir::{HirBundle, HirBundleMember, HirConstantDyn};
+use compiler::ir::{HirBundle, HirBundleMember, HirConstantDyn, ValueFunctionType};
 use compiler::pin::{
     InputPinGroup, OutputPin, OutputPins, PinType, TypedAtConstruction, produced_slot_type,
 };
@@ -17,7 +17,8 @@ use scene_format::SceneId;
 use slots::prelude::{ColorValue, Value};
 use slots::{
     Accepts, Bundle, Carrier, Conversion, ConvertedInto, Encoding, Form, InputSlotContract,
-    Interface, LeafType, Member, OutputSlotContract, PassedAsFunction, Plug, PlugEnd, PlugTo,
+    Interface, LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd,
+    PlugTo,
     SlotId, SlotPath, SlotType, TableRows, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -243,6 +244,9 @@ impl SceneLowering<'_> {
         index: UiNodeIndex,
         passed: &PassedAsFunction,
     ) -> bool {
+        if self.previewed == Some(index) && is_shown_by_the_root(passed) {
+            return true;
+        }
         (self.ui_graph.connections.iter())
             .filter(|connection| {
                 connection.from == index && connection.from_output.member.is_root()
@@ -258,6 +262,16 @@ impl SceneLowering<'_> {
                     .is_some_and(|reads| matches!(passed.function_read_by(reads), Ok(Some(_))))
             })
     }
+}
+
+/// Whether the root shows the function `passed` would be passed as: plotted, or as a ramp.
+fn is_shown_by_the_root(passed: &PassedAsFunction) -> bool {
+    let Passability::Passable(function) = &passed.passability else {
+        return false;
+    };
+    (function.as_leaf())
+        .and_then(|leaf| ValueFunctionType::in_working_encoding(leaf).ok())
+        .is_some_and(|function| compiler::is_shown_as_a_function_of_a_number(&function))
 }
 
 /// Connects each input of `node` that `wiring` wires or composes: from its

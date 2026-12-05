@@ -7,7 +7,7 @@ use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
 use crate::uniform_field::wgsl_type_of;
-use crate::wgsl_composer::ComposedShader;
+use crate::wgsl_composer::{ComposedShader, WrittenNames};
 use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::texture_format_of;
 use slots::prelude::ColorValue;
@@ -104,13 +104,85 @@ impl TypedHirNode for HirBake {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
         let render_size = self.render_size.require_producer()?;
-        let shader = BakeShader::of(graph, &self.function, &self.function_type)?;
+        let function = FunctionShader::of(
+            graph,
+            &self.function,
+            &self.function_type,
+            ImageFilter::default(),
+        )?;
+        let encoding = self.function_type.encoding;
+        let composed = compose_with_size(&function, &[], |written, size, root| {
+            fragment_wgsl(
+                size,
+                &fragment_footprint_wgsl(written, "position")?,
+                root,
+                &encoding,
+            )
+        })?;
+        let pass = FunctionPass {
+            composed: &composed,
+            function: &function,
+            encoding,
+            render_size,
+            fields: Vec::new(),
+            label: self.label.unwrap_or_else(|| "Bake".to_owned()),
+        };
+        pass.add_to(graph)
+    }
+}
+
+/// `function` composed into a shader of its own, which `entry` writes the entry point of, given
+/// the written names, the image's size in pixels as a WGSL `vec2f` expression and the root
+/// function's name; its uniform block holds that size, then `consumer_fields` (each a name and a
+/// WGSL type), which [`FunctionPass::fields`] connects.
+pub(super) fn compose_with_size(
+    function: &FunctionShader,
+    consumer_fields: &[(&str, &str)],
+    entry: impl FnOnce(&WrittenNames, &str, &str) -> Result<String>,
+) -> Result<ComposedShader> {
+    let mut fields = vec![(WIDTH_FIELD, "f32"), (HEIGHT_FIELD, "f32")];
+    fields.extend_from_slice(consumer_fields);
+    function.compose(&fields, |written, root| {
+        let inputs = written.prelude_item(UNIFORM_VARIABLE)?;
+        let width = written.prelude_member(UNIFORM_STRUCT, WIDTH_FIELD)?;
+        let height = written.prelude_member(UNIFORM_STRUCT, HEIGHT_FIELD)?;
+        entry(
+            written,
+            &format!("vec2f({inputs}.{width}, {inputs}.{height})"),
+            root,
+        )
+    })
+}
+
+/// A fullscreen pass writing, at each pixel of an image of the render size, what a shader composed
+/// by [`compose_with_size`] gives, its leaves bound as [`FunctionShader::own_bindings`] says.
+pub(super) struct FunctionPass<'a> {
+    pub(super) composed: &'a ComposedShader,
+    pub(super) function: &'a FunctionShader,
+    /// What the image holds: the shader's output.
+    pub(super) encoding: Encoding,
+    pub(super) render_size: OutputPin<DtyImageSize>,
+    /// Each consumer field the shader was composed with, by the name it was given, and its
+    /// producer.
+    pub(super) fields: Vec<(&'static str, OutputPin<TypedAtConstruction>)>,
+    pub(super) label: String,
+}
+
+impl FunctionPass<'_> {
+    pub(super) fn add_to(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
+        let FunctionPass {
+            composed,
+            function,
+            encoding,
+            render_size,
+            fields,
+            label,
+        } = self;
         let size = {
             let mut size = HirSplitImageSize::new();
             size.size.connect(render_size);
             graph.add_node(size)
         };
-        let encoding = self.function_type.encoding;
         let color_attachment = {
             let mut attachment = HirInitialColorAttachment::new(encoding)?;
             attachment.size.connect(render_size);
@@ -119,7 +191,6 @@ impl TypedHirNode for HirBake {
                 .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
-        let BakeShader { composed, function } = shader;
         let bindings = function.own_bindings();
         // The pass's pins are named after the fields and bindings as the shader writes them.
         let field = |prelude_name: &str| composed.member(UNIFORM_STRUCT, prelude_name);
@@ -137,10 +208,13 @@ impl TypedHirNode for HirBake {
             texture_format_of(&encoding)?,
             TextureReads::ByName(reads),
         )?;
-        pass.label = self.label.or(Some("Bake".to_owned()));
+        pass.label = Some(label);
         pass.color_attachment.connect(color_attachment);
         pass.input_pin(field(WIDTH_FIELD)?)?.connect(size.width)?;
         pass.input_pin(field(HEIGHT_FIELD)?)?.connect(size.height)?;
+        for (name, producer) in fields {
+            pass.input_pin(field(name)?)?.connect(producer)?;
+        }
         for LeafBinding { name, leaf, kind } in bindings {
             match kind {
                 LeafBindingKind::Field(encoding) => {
@@ -159,40 +233,6 @@ impl TypedHirNode for HirBake {
             }
         }
         graph.add_node(pass)
-    }
-}
-
-/// The fragment shader of a bake.
-struct BakeShader {
-    /// Writing each pixel in its ValueFunction type's encoding.
-    composed: ComposedShader,
-    /// What it composes, whose leaves it binds as [`FunctionShader::own_bindings`] says.
-    function: FunctionShader,
-}
-
-impl BakeShader {
-    /// Evaluating what is wired into `function`, as a ValueFunction of `function_type`.
-    fn of(
-        graph: &IrGraph,
-        function: &InputPin<TypedAtConstruction>,
-        function_type: &ValueFunctionType,
-    ) -> Result<Self> {
-        let function = FunctionShader::of(graph, function, function_type, ImageFilter::default())?;
-        let composed = function.compose(
-            &[(WIDTH_FIELD, "f32"), (HEIGHT_FIELD, "f32")],
-            |written, root| {
-                let inputs = written.prelude_item(UNIFORM_VARIABLE)?;
-                let width = written.prelude_member(UNIFORM_STRUCT, WIDTH_FIELD)?;
-                let height = written.prelude_member(UNIFORM_STRUCT, HEIGHT_FIELD)?;
-                fragment_wgsl(
-                    &format!("vec2f({inputs}.{width}, {inputs}.{height})"),
-                    &fragment_footprint_wgsl(written, "position")?,
-                    root,
-                    &function_type.encoding,
-                )
-            },
-        )?;
-        Ok(Self { composed, function })
     }
 }
 

@@ -407,7 +407,13 @@ pub fn build_preview_graph(
         Vec::new(),
         InputsFrom::Defaults,
     );
+    lowering.previewed = Some(previewed);
     let warnings = lowering.lower(&mut graph, &[previewed])?;
+    if let Some(function) = (lowering.placed(previewed)).and_then(|placed| placed.function.clone())
+    {
+        graph.set_output(function);
+        return Ok((graph, warnings));
+    }
     // TODO(Editor) the output shown picked among the previewed UiNode's, as
     // the Preview tab picks among a scene's Output UiNodes.
     let outputs =

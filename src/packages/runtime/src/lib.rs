@@ -56,7 +56,7 @@ pub use buffer_data::{
 pub use clock::Clock;
 pub use count_data::{CountData, GpuCount};
 pub use counters::{Counter, CounterSnapshot};
-pub use executor::{ArgumentProvider, EntryParameter, Runtime, roles_only};
+pub use executor::{ArgumentProvider, EntryParameter, PlotView, Runtime, roles_only};
 pub use gpu::cache_store::{CacheReport, MemoryBytes, OutputsOfKind};
 pub use gpu::capture::{GpuCapture, GraphicsDebugger, graphics_debugger, verify_graphics_debugger};
 pub use gpu::readback::PendingReadback;

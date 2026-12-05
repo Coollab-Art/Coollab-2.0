@@ -153,6 +153,7 @@ impl EditorState {
             crate::preview_png::PNG_ENCODING,
             runtime::wall_clock_date(),
             clock.next(),
+            runtime::PlotView::default(),
         );
         let rendered = executor
             .step::<runtime::Live>(simulation, &roles, None)

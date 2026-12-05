@@ -25,7 +25,7 @@ use coollab_scenes::{ImportIndex, LibraryFileChange, LibraryModules};
 use runtime::DeviceLost;
 use runtime::debug_options::FAULT_CALL;
 use runtime::{
-    Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation, Runtime, RuntimeHandle,
+    Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation, PlotView, Runtime, RuntimeHandle,
     SetOutcome, Simulation, ValueKey, ValueStore, WriteOrigin, roles_only,
 };
 use scene_format::Scenes;
@@ -627,7 +627,14 @@ impl EditorState {
         let profiler = self.preview_profile.profiler_mut();
         // Once per frame: the render must find what the step made. In the
         // export's encoding, so that the preview shows what an export saves.
-        let roles = role_values(render_size, PNG_ENCODING, runtime::wall_clock_date(), clock);
+        // TODO(Editor) the preview's plot view panned and zoomed by the user.
+        let roles = role_values(
+            render_size,
+            PNG_ENCODING,
+            runtime::wall_clock_date(),
+            clock,
+            PlotView::default(),
+        );
         let stepped = runtime.step::<Live>(simulation, &roles, Some(&mut *profiler));
         let rendered = stepped
             .and_then(|_| runtime.render::<Live>(simulation, &roles, Some(profiler)))
@@ -996,13 +1003,14 @@ pub(crate) fn first_image(outputs: Vec<Data>) -> Option<ImageData> {
 /// What the editor gives a scene for each role it reads: the size it is
 /// shown or exported at and the encoding it shows or saves it in, `date`,
 /// taken from the wall clock once per frame, and the frame of the preview's
-/// `clock` (`249-Role Parameters.md`). The root it builds has no inputs of
-/// its own.
+/// `clock` (`249-Role Parameters.md`), and the `view` a root plotting a
+/// function of one number shows. The root it builds has no inputs of its own.
 pub(crate) fn role_values(
     render_size: ImageSize,
     output_encoding: Encoding,
     date: DateValue,
     clock: Clock,
+    view: PlotView,
 ) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
     roles_only(move |role: &InheritedRole| match role {
         InheritedRole::OutputEncoding => {
@@ -1013,6 +1021,9 @@ pub(crate) fn role_values(
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
         InheritedRole::TickProgress => Ok(Value::Percentage(Clock::FULLY_ADVANCED_TICK_PROGRESS)),
         InheritedRole::Placement => Ok(Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT))),
+        InheritedRole::PlottedArguments | InheritedRole::PlottedValues => view
+            .value_of(role)
+            .internal_context("a plotting role a plot view gives no value"),
     })
 }
 

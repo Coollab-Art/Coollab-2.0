@@ -18,6 +18,7 @@ use crate::simulation::{DeviceLost, Simulation};
 use crate::tables::AuthoredTables;
 use crate::value_store::ValueStore;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use slots::prelude::{Vector2Value, glam::DVec2};
 use slots::InheritedRole;
 use slots::prelude::*;
 use std::path::{Path, PathBuf};
@@ -82,6 +83,37 @@ pub fn roles_only(
         EntryParameter::Input(name) => Err(internal_error!(
             "the root's input '{name}' plays no inherited role, so no driver giving roles alone can give it"
         )),
+    }
+}
+
+/// What a driver shows a root plotting a function of one number over: the arguments from its
+/// image's left edge to its right (`InheritedRole::PlottedArguments`), and the values from its
+/// bottom to its top (`InheritedRole::PlottedValues`), each `(start, end)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlotView {
+    pub arguments: DVec2,
+    pub values: DVec2,
+}
+
+impl Default for PlotView {
+    /// The arguments from 0 to 1, and room for the values a wave of amplitude 1 and an easing
+    /// from 0 to 1 take.
+    fn default() -> Self {
+        Self {
+            arguments: DVec2::new(0.0, 1.0),
+            values: DVec2::new(-1.2, 1.2),
+        }
+    }
+}
+
+impl PlotView {
+    /// The value it gives the role `role`, one of the two plotting roles; `None` for any other.
+    pub fn value_of(&self, role: &InheritedRole) -> Option<Value> {
+        match role {
+            InheritedRole::PlottedArguments => Some(Value::Vector2(Vector2Value(self.arguments))),
+            InheritedRole::PlottedValues => Some(Value::Vector2(Vector2Value(self.values))),
+            _ => None,
+        }
     }
 }
 

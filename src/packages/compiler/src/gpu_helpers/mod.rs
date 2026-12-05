@@ -17,6 +17,8 @@ mod hir_fullscreen_pass;
 mod hir_initial_color_attachment;
 mod hir_initial_depth_stencil_attachment;
 mod hir_mesh_pass;
+mod hir_plot;
+mod hir_ramp;
 mod uniform_fields;
 
 pub use color_target::*;
@@ -37,6 +39,10 @@ pub use hir_fullscreen_pass::*;
 pub use hir_initial_color_attachment::*;
 pub use hir_initial_depth_stencil_attachment::*;
 pub use hir_mesh_pass::*;
+pub use hir_plot::HirPlot;
+pub(crate) use hir_plot::is_plotted;
+pub use hir_ramp::HirRamp;
+pub(crate) use hir_ramp::is_a_ramp;
 pub(crate) use uniform_fields::UniformFields;
 
 pub use crate::shader_interface::TextureReads;

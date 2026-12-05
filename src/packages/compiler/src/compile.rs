@@ -3,9 +3,13 @@
 //! (`258-Scenes Hand Out a Graph.md`).
 
 use crate::encodings::{image_conversion, insert_conversions};
-use crate::gpu_helpers::{HirBake, encoding_read_as};
+use crate::gpu_helpers::{
+    HirBake, HirPlot, HirRamp, encoding_read_as, is_a_ramp, is_plotted,
+};
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode};
-use crate::ir::{HirConvertImage, IrGraph, codegen, verify_value_functions_stay_in_their_unit};
+use crate::ir::{
+    HirConvertImage, IrGraph, ValueFunctionType, codegen, verify_value_functions_stay_in_their_unit,
+};
 use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use runtime::operations::prelude::{
     DataType, DtyImageEncoding, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
@@ -148,6 +152,20 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
                 };
                 fitted_and_encoded(&mut graph, baked, name)?
             }
+            Rendered::Plotted(mut plot) => {
+                let plotted = {
+                    plot.function.connect(output.clone())?;
+                    graph.add_node(*plot)
+                };
+                fitted_and_encoded(&mut graph, plotted, name)?
+            }
+            Rendered::Ramp(mut ramp) => {
+                let shown = {
+                    ramp.function.connect(output.clone())?;
+                    graph.add_node(*ramp)
+                };
+                fitted_and_encoded(&mut graph, shown, name)?
+            }
             Rendered::Fitted => fitted_and_encoded(&mut graph, output.clone(), name)?,
             Rendered::AsIs => output.clone(),
         };
@@ -162,6 +180,8 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
 pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
     match Rendered::of(&spec.name, &spec.pin_type)? {
         Rendered::Baked(bake) => Ok(bake.data_type()),
+        Rendered::Plotted(plot) => Ok(plot.data_type()),
+        Rendered::Ramp(ramp) => Ok(ramp.data_type()),
         Rendered::Fitted | Rendered::AsIs => spec.pin_type.data().cloned(),
     }
 }
@@ -175,6 +195,10 @@ pub struct NotShownAsAnImage;
 enum Rendered {
     /// A ValueFunction image, baked, then fitted.
     Baked(Box<HirBake>),
+    /// A function of one number computing one, plotted at the render size.
+    Plotted(Box<HirPlot>),
+    /// A function of one number computing a colour, shown as a ramp at the render size.
+    Ramp(Box<HirRamp>),
     /// An image, fitted.
     Fitted,
     AsIs,
@@ -185,12 +209,18 @@ impl Rendered {
     /// a value no image shows, and a Bundle holding an image.
     fn of(name: &str, pin_type: &PinType) -> Result<Self> {
         match pin_type {
-            // TODO(Editor) a value readout, a plot: the previews by type of the functions plan.
+            PinType::ValueFunction(function_type) if is_plotted(function_type) => Ok(
+                Rendered::Plotted(Box::new(HirPlot::new(function_type.clone())?)),
+            ),
+            PinType::ValueFunction(function_type) if is_a_ramp(function_type) => Ok(
+                Rendered::Ramp(Box::new(HirRamp::new(function_type.clone())?)),
+            ),
+            // TODO(Editor) a value readout: the previews by type of the functions plan.
             PinType::ValueFunction(function_type)
                 if !is_shown_as_an_image(&function_type.encoding) =>
             {
                 Err(unsupported_error!(
-                    "showing the output `{name}`, a {} computed by a function: only colours and shapes are shown yet",
+                    "showing the output `{name}`, a {} computed by a function: only colours, shapes and functions of one number are shown yet",
                     function_type.pin_type()
                 )
                 .attach(NotShownAsAnImage))
@@ -214,6 +244,13 @@ impl Rendered {
             PinType::Data(_) => Ok(Rendered::AsIs),
         }
     }
+}
+
+/// Whether the root shows a ValueFunction of `function` along the arguments its driver gives:
+/// plotted, or as a ramp of colours. What a previewed UiNode passable as the function of its role
+/// inputs is shown as.
+pub fn is_shown_as_a_function_of_a_number(function: &ValueFunctionType) -> bool {
+    is_plotted(function) || is_a_ramp(function)
 }
 
 /// Whether a function computing `computed` reads as a colour: a colour, or a shape, drawn
@@ -530,6 +567,68 @@ mod tests {
             .parameters
             .values()
             .any(|parameter| parameter.role == Some(Role::Inherited(InheritedRole::render_size())))
+    }
+
+    fn reads_role(executable: &Executable, role: InheritedRole) -> bool {
+        (executable.entry_function().code.parameters.values())
+            .any(|parameter| parameter.role == Some(Role::Inherited(role.clone())))
+    }
+
+    /// A root outputting `wgsl`, a function of one number computing `encoding`, compiled.
+    fn root_of_a_function_of_a_number(wgsl: &str, encoding: Encoding) -> Result<Executable> {
+        use crate::ir::{HirValueFunction, ValueFunctionType};
+        use crate::wgsl_composer::CodeEnvironment;
+        use slots::{Form, Parameter, Parameters};
+        let function_type = ValueFunctionType {
+            encoding,
+            form: Form::Function {
+                parameters: Parameters::new(vec![Parameter {
+                    id: "t".into(),
+                    value_type: ValueType::Number,
+                }])
+                .unwrap(),
+            },
+        };
+        let mut graph = HirGraph::new();
+        let function = graph.add_node(
+            HirValueFunction::new(
+                wgsl,
+                "main",
+                function_type,
+                vec![],
+                Vec::new(),
+                CodeEnvironment::none(),
+            )
+            .unwrap(),
+        );
+        graph.set_output(function);
+        compile_blocking(fitted_to_render_size(Box::new(graph))?)
+    }
+
+    /// A function of a number computing one is plotted over the arguments and values its driver
+    /// gives at each render.
+    #[test]
+    fn a_function_of_a_number_at_the_root_is_plotted() {
+        let executable = root_of_a_function_of_a_number(
+            "fn main(t: f32) -> f32 { return t * t; }",
+            Encoding::Number(FloatWidth::F32),
+        )
+        .unwrap();
+        assert!(reads_role(&executable, InheritedRole::PlottedArguments));
+        assert!(reads_role(&executable, InheritedRole::PlottedValues));
+    }
+
+    /// A function of a number computing a colour is a ramp along the arguments its driver gives:
+    /// it shows no values.
+    #[test]
+    fn a_colour_function_of_a_number_at_the_root_is_a_ramp() {
+        let executable = root_of_a_function_of_a_number(
+            "fn main(t: f32) -> vec4f { return vec4f(t, 0.0, 1.0 - t, 1.0); }",
+            Encoding::linear_float_color(AlphaEncoding::Premultiplied),
+        )
+        .unwrap();
+        assert!(reads_role(&executable, InheritedRole::PlottedArguments));
+        assert!(!reads_role(&executable, InheritedRole::PlottedValues));
     }
 
     /// A container's declared signature is what separates a legitimate

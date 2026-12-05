@@ -301,7 +301,8 @@ void main() { gl_FragColor = vec4(1.0); }
     /// placed as a scene, as a node graph places it - unless a graph wires
     /// none of its outputs: its own test compiles it in a particle scene.
     /// What the preview cannot show yet, a function of a value no image
-    /// shows, is not compiled.
+    /// shows (a vector field), is not compiled; a function of one number is,
+    /// as its plot or its ramp.
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
@@ -366,7 +367,8 @@ void main() { gl_FragColor = vec4(1.0); }
                     };
                     match compiled {
                         // The preview showing no function of a value no image shows yet (a
-                        // number, a vector field): the `TODO(Editor)` of `Rendered::of`.
+                        // vector field, a position): the
+                        // `TODO(Editor)` of `Rendered::of`.
                         Err(error) if error.find::<NotShownAsAnImage>().is_some() => {}
                         Err(error) => failures.push(format!("{entry}: {error}")),
                         Ok(_) => {}

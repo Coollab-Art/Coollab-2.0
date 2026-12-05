@@ -1,6 +1,7 @@
 use super::*;
 use crate::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration};
 use compiler::SharedModuleResolver;
+use compiler::pin::PinType;
 use runtime::TableId;
 use runtime::operations::prelude::{OpReadTable, Operation};
 use std::collections::BTreeMap;
@@ -559,6 +560,20 @@ fn passing_a_brick_as_a_function_wins_over_its_role_default() {
     compile_against(&passed, &scenes).unwrap();
     let outlined = shown_last(vec![ui_node(OUTLINE_ID, "outline")], vec![]);
     compile_against(&outlined, &scenes).unwrap();
+}
+
+/// Previewed alone, a Brick whose role input is a number is shown as the function of it, which
+/// the root plots: a Sine shows its wave, not its value at its default.
+#[test]
+fn a_brick_of_an_unwired_number_role_input_previewed_is_its_function() {
+    let previewed = shown_last(vec![ui_node(SINE_ID, "sine")], vec![]);
+    let scenes = lifting_scenes();
+    let (graph, _) = build_preview(&previewed, &scenes).unwrap();
+    let PinType::ValueFunction(function) = &graph.output_pin_specs()[0].pin_type else {
+        panic!("the Sine previewed is shown as no function");
+    };
+    assert!(function.form.is_function_of(slots::ValueType::Number));
+    compile_against(&previewed, &scenes).unwrap();
 }
 
 /// An unwired role input of a number keeps its value: read from the value store.
