@@ -11,8 +11,8 @@ use utils::Result;
 
 /// Set one cell of a table, as text: a number column's cells are numbers
 /// (`1.5`). Recompiles nothing: the table is read again. Consecutive values
-/// in the same cell merge into one undo entry, which `EndEntry` with the
-/// same key closes. A UiNode's input holding no table yet holds the rows it
+/// in the same row merge into one undo entry - a key dragged moves its
+/// position and its value - which `EndEntry` with the same key closes. A UiNode's input holding no table yet holds the rows it
 /// declares first.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -28,10 +28,9 @@ pub struct SetCell {
 
 impl SetCell {
     pub fn coalesce_key(&self) -> CoalesceKey {
-        CoalesceKey::TableCell {
+        CoalesceKey::TableRow {
             table: self.table.clone(),
             row: self.row,
-            column: self.column.to_string(),
         }
     }
 }

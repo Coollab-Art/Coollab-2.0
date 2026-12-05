@@ -147,7 +147,9 @@ fn declared_table(
 }
 
 /// Makes the UiNode's input `at` hold the table it reads, its declared rows, where it holds none
-/// yet: what a first edit of it does, in its undo entry. Nothing for any other table.
+/// yet: what a first edit of it does, in its undo entry. Nothing for any other table. Its rows
+/// keep the ids they are read under before ([`table_at`]): a widget knows a key by its id, the
+/// same across the edit making its UiNode hold it.
 fn hold_table(ctx: &mut CommandContext, at: &TableAt) -> Result<()> {
     let TableAt::NodeInput { node, slot, .. } = at else {
         return Ok(());
@@ -155,7 +157,7 @@ fn hold_table(ctx: &mut CommandContext, at: &TableAt) -> Result<()> {
     if ctx.document.authored_table(at).is_some() {
         return Ok(());
     }
-    let table = declared_table(ctx.document, *node, slot, || Ok(RowId::from_raw(new_id()?)))?;
+    let table = declared_table(ctx.document, *node, slot, counted_row_ids())?;
     ctx.apply(Edit::AddNodeTable {
         node: *node,
         slot: slot.clone(),
@@ -163,7 +165,15 @@ fn hold_table(ctx: &mut CommandContext, at: &TableAt) -> Result<()> {
     })
 }
 
-/// The ids a table a command only reads draws for its rows: never written anywhere.
+/// The table at `at` as an edit of it finds it: a UiNode's input holding none yet reads the rows
+/// its input declares, under the ids [`hold_table`] keeps.
+pub fn table_at<'a>(document: &'a Document, at: &TableAt) -> Result<Cow<'a, AuthoredTable>> {
+    edited_table(document, at, counted_row_ids())
+}
+
+/// The ids the rows a UiNode's input declares are read under, and held under by its first edit:
+/// the same whatever reads them, so a row keeps its id once held. Two people holding one at once
+/// hold the same rows, under the same ids.
 fn counted_row_ids() -> impl FnMut() -> Result<RowId> {
     let mut next = 0;
     move || {
