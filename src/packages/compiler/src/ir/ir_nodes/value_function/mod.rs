@@ -10,6 +10,6 @@ mod unit_boundary;
 
 pub(crate) use converted::CONVERTED_INPUT;
 pub use hir_value_function::*;
-pub(crate) use rows::accessor_name;
 pub use rows::RowLayout;
+pub(crate) use rows::accessor_name;
 pub(crate) use unit_boundary::verify_value_functions_stay_in_their_unit;

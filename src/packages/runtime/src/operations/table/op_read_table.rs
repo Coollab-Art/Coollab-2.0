@@ -59,12 +59,10 @@ impl ExecuteJob for OpReadTable {
             name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
             work: JobWork::Compute(Box::new(move || {
-                Ok(
-                    read_table(&cells, &schema, keys)?
-                        .into_iter()
-                        .map(Data::Buffer)
-                        .collect(),
-                )
+                Ok(read_table(&cells, &schema, keys)?
+                    .into_iter()
+                    .map(Data::Buffer)
+                    .collect())
             })),
         })
     }

@@ -89,15 +89,21 @@ impl Family {
                 let bound = match &contract.content {
                     OutputContent::SameAs(same_as) => is_bound(&same_as.input),
                     OutputContent::ColumnsAdded(added) => is_bound(&added.base.input),
-                    OutputContent::Leaf(_) | OutputContent::Bundle(_) => (contract.generic.as_ref())
-                        .is_none_or(|generic| bound_types.parameter(&generic.name).is_some()),
+                    OutputContent::Leaf(_) | OutputContent::Bundle(_) => {
+                        (contract.generic.as_ref())
+                            .is_none_or(|generic| bound_types.parameter(&generic.name).is_some())
+                    }
                 };
                 (Side::Output, &contract.id, bound)
             })
             .or_else(|| {
                 (interface.main_inputs().first()).map(|input| {
                     let id = &input.contract.id;
-                    (Side::Input, id, !input.contract.is_generic() || is_bound(id))
+                    (
+                        Side::Input,
+                        id,
+                        !input.contract.is_generic() || is_bound(id),
+                    )
                 })
             });
         let Some((side, id, bound)) = main else {

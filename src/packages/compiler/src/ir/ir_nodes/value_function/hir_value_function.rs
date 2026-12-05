@@ -1,18 +1,17 @@
+use super::{RowLayout, accessor_name};
 use crate::gpu_helpers::footprint_wgsl;
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
-use super::{RowLayout, accessor_name};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use runtime::operations::prelude::DataType;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::shader_interface::{FragmentStageUse, fragment_stage_uses};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
     CodeEnvironment, FunctionSignature, PartFunction, PartNames, SignatureArgument, WgslComposer,
 };
+use runtime::operations::prelude::DataType;
 use slots::{
     Application, AppliedInput, Encoding, FloatWidth, Form, InputKind, LeafType, Parameter,
-    Parameters, SlotId, SlotType,
-    ValueType, application_of_types, placed_output,
+    Parameters, SlotId, SlotType, ValueType, application_of_types, placed_output,
 };
 use std::sync::Arc;
 use utils::{

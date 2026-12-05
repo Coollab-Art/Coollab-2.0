@@ -667,7 +667,9 @@ fn compose_kernel(
         .map(|input| {
             let name = match input.binding {
                 InputBinding::Uniform { .. } => composed.member(PARAMETERS_STRUCT, &input.name)?,
-                InputBinding::Texture { .. } | InputBinding::Rows => composed.binding(&input.name)?,
+                InputBinding::Texture { .. } | InputBinding::Rows => {
+                    composed.binding(&input.name)?
+                }
             };
             Ok(BoundInput {
                 name: name.to_owned(),

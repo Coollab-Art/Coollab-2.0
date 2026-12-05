@@ -16,9 +16,7 @@ pub(crate) use value_read::encoding_read_as;
 use value_read::read_as;
 
 use super::hir_constant_sampler::NO_ANISOTROPY;
-use crate::ir::{
-    HirValueFunction, IrGraph, IrNode, ValueFunctionType, accessor_name, output_spec,
-};
+use crate::ir::{HirValueFunction, IrGraph, IrNode, ValueFunctionType, accessor_name, output_spec};
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
@@ -599,9 +597,7 @@ fn add_part(
                     image_read_body_wgsl(&binding, shader.filter, &read.encoding)?,
                 ),
                 LeafKind::Rows => {
-                    return Err(internal_error!(
-                        "the rows of a Table called as a function"
-                    ));
+                    return Err(internal_error!("the rows of a Table called as a function"));
                 }
             };
             let function = read.wgsl_function(name, &body)?;

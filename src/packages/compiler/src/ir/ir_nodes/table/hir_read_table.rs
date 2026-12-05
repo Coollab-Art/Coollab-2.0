@@ -3,8 +3,8 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::{ColumnId, TableCells, TableId};
-use std::sync::Arc;
 use slots::Table;
+use std::sync::Arc;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// Reads an authored table from the simulation's tables store
@@ -141,12 +141,27 @@ mod tests {
             (ColumnId::from_raw(2), "word".to_owned()),
         ];
         let mut graph = IrGraph::new();
-        let read =
-            graph.add_node(HirReadTable::new(TableId::from_raw(1), table.clone(), &ids, TableCells::default()).unwrap());
+        let read = graph.add_node(
+            HirReadTable::new(
+                TableId::from_raw(1),
+                table.clone(),
+                &ids,
+                TableCells::default(),
+            )
+            .unwrap(),
+        );
         graph.set_output(read);
         let function = codegen_blocking(&graph).unwrap().entry_function().clone();
         assert_eq!(function.code.outputs.len(), 2);
 
-        assert!(HirReadTable::new(TableId::from_raw(1), table, &ids[..1], TableCells::default()).is_err());
+        assert!(
+            HirReadTable::new(
+                TableId::from_raw(1),
+                table,
+                &ids[..1],
+                TableCells::default()
+            )
+            .is_err()
+        );
     }
 }

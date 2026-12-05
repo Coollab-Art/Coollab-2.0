@@ -199,10 +199,13 @@ fn file_read_by_binding<T>(
         .fix("import it from code of a single generic parameter, `generics: {T: \"Interpolable\"}`"));
     };
     let family = value_type.family().map(|(family, _)| family);
-    let candidates = [Some(format!("{value_type:?}")), family.map(|family| family.to_string())]
-        .into_iter()
-        .flatten()
-        .chain([ANY_BINDING_FILE.to_owned()]);
+    let candidates = [
+        Some(format!("{value_type:?}")),
+        family.map(|family| family.to_string()),
+    ]
+    .into_iter()
+    .flatten()
+    .chain([ANY_BINDING_FILE.to_owned()]);
     for candidate in candidates {
         let written = (files.iter()).any(|(written_for, _)| {
             matches!(written_for, Some(ModuleVariant::Binding(name)) if *name == candidate)

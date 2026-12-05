@@ -690,9 +690,16 @@ fn a_module_s_file_is_the_one_of_its_importer_s_dimension() {
     let path: ModulePath = "user::shapes".parse().unwrap();
     let in_2d = GenericBindings::of_dimension(Some(Dimension::Two));
     let dimension = |dimension| Some(ModuleVariant::Dimension(dimension));
-    let per_dimension = [(dimension(Dimension::Two), "2d"), (dimension(Dimension::Three), "3d")];
+    let per_dimension = [
+        (dimension(Dimension::Two), "2d"),
+        (dimension(Dimension::Three), "3d"),
+    ];
     let read_by = |dimension| {
-        module_file_read_by(&path, per_dimension.clone(), &GenericBindings::of_dimension(dimension))
+        module_file_read_by(
+            &path,
+            per_dimension.clone(),
+            &GenericBindings::of_dimension(dimension),
+        )
     };
     assert_eq!(read_by(Some(Dimension::Three)).unwrap(), Some("3d"));
     assert!(read_by(None).is_err());
@@ -722,7 +729,10 @@ fn a_module_s_file_is_the_one_of_its_importer_s_binding() {
     };
     let read_by = |bindings: &GenericBindings| module_file_read_by(&path, files.clone(), bindings);
     assert_eq!(read_by(&bound_to(ValueType::Angle)).unwrap(), Some("angle"));
-    assert_eq!(read_by(&bound_to(ValueType::Direction3D)).unwrap(), Some("direction"));
+    assert_eq!(
+        read_by(&bound_to(ValueType::Direction3D)).unwrap(),
+        Some("direction")
+    );
     assert_eq!(read_by(&bound_to(ValueType::Number)).unwrap(), Some("any"));
     assert!(read_by(&GenericBindings::of_dimension(Some(Dimension::Two))).is_err());
     let two_parameters = GenericBindings {

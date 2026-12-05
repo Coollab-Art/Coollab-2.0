@@ -1,7 +1,7 @@
 use super::*;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
-use crate::table::HirPackRows;
 use crate::pin::{InputPinGroup, IntoOutputPin};
+use crate::table::HirPackRows;
 use slots::prelude::NumberValue;
 use slots::{AlphaEncoding, FloatWidth, Form, InputKind, NamedTable, SlotId, ValueType};
 
@@ -28,14 +28,21 @@ fn sum_of_twice(
     input_type: ValueFunctionType,
 ) -> OutputPin<TypedAtConstruction> {
     let wired = wired.into_output_pin();
-    let mut sum = HirValueFunction::new("fn main(position: vec2f) -> f32 { return a() + b(); }", "main", of_a_position(), vec![
-        (
-            SlotId::new("a").unwrap(),
-            input_type.clone(),
-            InputKind::Ordinary,
-        ),
-        (SlotId::new("b").unwrap(), input_type, InputKind::Ordinary),
-    ], Vec::new(), CodeEnvironment::none())
+    let mut sum = HirValueFunction::new(
+        "fn main(position: vec2f) -> f32 { return a() + b(); }",
+        "main",
+        of_a_position(),
+        vec![
+            (
+                SlotId::new("a").unwrap(),
+                input_type.clone(),
+                InputKind::Ordinary,
+            ),
+            (SlotId::new("b").unwrap(), input_type, InputKind::Ordinary),
+        ],
+        Vec::new(),
+        CodeEnvironment::none(),
+    )
     .unwrap();
     sum.input_pin("a").unwrap().connect(wired.clone()).unwrap();
     sum.input_pin("b").unwrap().connect(wired).unwrap();
@@ -68,7 +75,14 @@ fn a_value_wired_into_two_inputs_is_one_field() {
 fn a_function_read_twice_is_resolved_once() {
     let mut graph = IrGraph::new();
     let half = graph.add_node(
-        HirValueFunction::new("fn main() -> f32 { return 0.5; }", "main", single(), vec![], Vec::new(), CodeEnvironment::none())
+        HirValueFunction::new(
+            "fn main() -> f32 { return 0.5; }",
+            "main",
+            single(),
+            vec![],
+            Vec::new(),
+            CodeEnvironment::none(),
+        )
         .unwrap(),
     );
     let sum = sum_of_twice(&mut graph, half, single());
@@ -95,7 +109,14 @@ fn function_of_a_position(
     encoding: Encoding,
 ) -> OutputPin<TypedAtConstruction> {
     graph.add_node(
-        HirValueFunction::new(wgsl, "main", of_a_position_computing(encoding), vec![], Vec::new(), CodeEnvironment::none())
+        HirValueFunction::new(
+            wgsl,
+            "main",
+            of_a_position_computing(encoding),
+            vec![],
+            Vec::new(),
+            CodeEnvironment::none(),
+        )
         .unwrap(),
     )
 }
@@ -271,7 +292,9 @@ fn reading_keys(
 }
 
 fn keyframe_table(graph: &mut IrGraph, index: usize) -> OutputPin<TypedAtConstruction> {
-    let slot_type = NamedTable::KeyframeTable(ValueType::Number).slot_type().unwrap();
+    let slot_type = NamedTable::KeyframeTable(ValueType::Number)
+        .slot_type()
+        .unwrap();
     graph.add_node(HirParameterDyn::new(index, DataType::Slot(slot_type)))
 }
 
@@ -312,8 +335,16 @@ fn two_functions_reading_two_tables_bind_both() {
         "main",
         of_a_position(),
         vec![
-            (SlotId::new("a").unwrap(), of_a_position(), InputKind::Ordinary),
-            (SlotId::new("b").unwrap(), of_a_position(), InputKind::Ordinary),
+            (
+                SlotId::new("a").unwrap(),
+                of_a_position(),
+                InputKind::Ordinary,
+            ),
+            (
+                SlotId::new("b").unwrap(),
+                of_a_position(),
+                InputKind::Ordinary,
+            ),
         ],
         Vec::new(),
         CodeEnvironment::none(),

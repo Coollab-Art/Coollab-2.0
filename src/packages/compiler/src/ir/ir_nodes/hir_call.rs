@@ -10,7 +10,8 @@ use runtime::operations::prelude::{
     DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint, StaticValueType,
 };
 use slots::{
-    Accepts, BoundTypes, ClockRole, Genericity, InheritedRole, InputSlot, Interface, OutputSlot, Role,
+    Accepts, BoundTypes, ClockRole, Genericity, InheritedRole, InputSlot, Interface, OutputSlot,
+    Role,
 };
 use std::num::NonZeroU32;
 use utils::{Result, internal_error};
