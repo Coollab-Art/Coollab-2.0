@@ -25,9 +25,9 @@ pub(crate) use enum_position::{
 };
 pub use function_shader::ImageFilter;
 pub(crate) use function_shader::{
-    FunctionLeaf, FunctionShader, LeafKind, LeafName, LeafNames, REFERENCE_FRAME_HEIGHT_IN_PIXELS,
-    conversions_wgsl, encoding_read_as, footprint_wgsl, linear_sampler,
-    needs_the_fragment_stage_error, reads_images_of, sampler_name,
+    FunctionLeaf, FunctionShader, LeafBinding, LeafBindingKind, LeafKind, LeafName, LeafNames,
+    REFERENCE_FRAME_HEIGHT_IN_PIXELS, conversions_wgsl, encoding_read_as, footprint_wgsl,
+    linear_sampler, needs_the_fragment_stage_error, reads_images_of,
 };
 pub use hir_all_in_one_compute_pass::*;
 pub use hir_bake::*;

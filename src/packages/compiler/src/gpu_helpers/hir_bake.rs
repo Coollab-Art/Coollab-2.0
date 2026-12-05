@@ -1,6 +1,6 @@
 use super::function_shader::{
-    FunctionLeaf, FunctionShader, ImageFilter, LeafKind, UNIFORM_STRUCT, UNIFORM_VARIABLE,
-    encoding_read_as, fragment_footprint_wgsl, linear_sampler, sampler_name,
+    FunctionShader, ImageFilter, LeafBinding, LeafBindingKind, UNIFORM_STRUCT, UNIFORM_VARIABLE,
+    encoding_read_as, fragment_footprint_wgsl, linear_sampler,
 };
 use super::{HirFullscreenPass, HirInitialColorAttachment, TextureReads, UniformFields};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
@@ -119,13 +119,14 @@ impl TypedHirNode for HirBake {
                 .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
-        let BakeShader { composed, leaves } = shader;
+        let BakeShader { composed, function } = shader;
+        let bindings = function.own_bindings();
         // The pass's pins are named after the fields and bindings as the shader writes them.
         let field = |prelude_name: &str| composed.member(UNIFORM_STRUCT, prelude_name);
-        let reads = (leaves.iter())
-            .filter_map(|leaf| match &leaf.kind {
-                LeafKind::Image { accepts, .. } => Some((leaf.name.as_str(), accepts)),
-                LeafKind::Value(_) => None,
+        let reads = (bindings.iter())
+            .filter_map(|binding| match binding.kind {
+                LeafBindingKind::Texture(accepts) => Some((binding.name.as_str(), accepts)),
+                LeafBindingKind::Field(_) | LeafBindingKind::Sampler => None,
             })
             .map(|(name, accepts)| Ok((composed.binding(name)?.to_owned(), accepts.clone())))
             .collect::<Result<Vec<_>>>()?;
@@ -138,21 +139,20 @@ impl TypedHirNode for HirBake {
         pass.color_attachment.connect(color_attachment);
         pass.input_pin(field(WIDTH_FIELD)?)?.connect(size.width)?;
         pass.input_pin(field(HEIGHT_FIELD)?)?.connect(size.height)?;
-        for leaf in leaves {
-            match leaf.kind {
-                LeafKind::Value(encoding) => {
-                    let field = field(leaf.name.as_str())?;
-                    pass.declare_uniform_field(field, encoding, None)?;
-                    pass.input_pin(field)?.connect(leaf.producer)?;
+        for LeafBinding { name, leaf, kind } in bindings {
+            match kind {
+                LeafBindingKind::Field(encoding) => {
+                    let field = field(&name)?;
+                    pass.declare_uniform_field(field, *encoding, None)?;
+                    pass.input_pin(field)?.connect(leaf.producer.clone())?;
                 }
-                LeafKind::Image { filter, .. } => {
-                    pass.input_pin(composed.binding(leaf.name.as_str())?)?
-                        .connect(leaf.producer)?;
-                    if filter == ImageFilter::Hardware {
-                        let sampler = graph.add_node(linear_sampler());
-                        pass.input_pin(composed.binding(&sampler_name(leaf.name.as_str()))?)?
-                            .connect(sampler)?;
-                    }
+                LeafBindingKind::Texture(_) => {
+                    pass.input_pin(composed.binding(&name)?)?
+                        .connect(leaf.producer.clone())?;
+                }
+                LeafBindingKind::Sampler => {
+                    pass.input_pin(composed.binding(&name)?)?
+                        .connect(graph.add_node(linear_sampler()))?;
                 }
             }
         }
@@ -164,8 +164,8 @@ impl TypedHirNode for HirBake {
 struct BakeShader {
     /// Writing each pixel in its ValueFunction type's encoding.
     composed: ComposedShader,
-    /// Each by its prelude name.
-    leaves: Vec<FunctionLeaf>,
+    /// What it composes, whose leaves it binds as [`FunctionShader::own_bindings`] says.
+    function: FunctionShader,
 }
 
 impl BakeShader {
@@ -176,7 +176,7 @@ impl BakeShader {
         function_type: &ValueFunctionType,
     ) -> Result<Self> {
         let function = FunctionShader::of(graph, function, function_type, ImageFilter::default())?;
-        let (composed, leaves) = function.compose(
+        let composed = function.compose(
             &[(WIDTH_FIELD, "f32"), (HEIGHT_FIELD, "f32")],
             |written, root| {
                 let inputs = written.prelude_item(UNIFORM_VARIABLE)?;
@@ -190,7 +190,7 @@ impl BakeShader {
                 )
             },
         )?;
-        Ok(Self { composed, leaves })
+        Ok(Self { composed, function })
     }
 }
 

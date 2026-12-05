@@ -2,6 +2,7 @@ use crate::gpu_helpers::footprint_wgsl;
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::shader_interface::{FragmentStageUse, fragment_stage_uses};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
     CodeEnvironment, FunctionSignature, PartFunction, PartNames, SignatureArgument, WgslComposer,
@@ -294,6 +295,29 @@ impl HirValueFunction {
     /// Errs on code that does not compile, each input bound to a stub of its type, or declares no
     /// `fn <function>` of its declared type's parameters and result, naming its line in its WGSL.
     pub fn verify(&self) -> Result<()> {
+        let (composer, part) = self.composed_alone()?;
+        self.verify_signature(&composer, &part)?;
+        Ok(())
+    }
+
+    /// Why its own code needs the fragment stage - a derivative, a sample choosing its own level -
+    /// in its function or a helper it calls, each named as its code wrote it; empty when it runs
+    /// in any stage. What is wired into its inputs is not its code: each is asked on its own.
+    pub(crate) fn fragment_stage_uses(&self) -> Result<Vec<FragmentStageUse>> {
+        let (composer, part) = self.composed_alone()?;
+        let function = self.verify_signature(&composer, &part)?;
+        Ok(fragment_stage_uses(composer.module(), function.handle())
+            .into_iter()
+            .map(|found| FragmentStageUse {
+                function: (part.written_name_of(&found.function))
+                    .map_or(found.function.clone(), str::to_owned),
+                what: found.what,
+            })
+            .collect())
+    }
+
+    /// Its code composed alone, each input bound to a stub of its type, and its part.
+    fn composed_alone(&self) -> Result<(WgslComposer, PartNames)> {
         let mut composer = WgslComposer::new(footprint_wgsl())?;
         let reads = (self.inputs.iter())
             .map(|input| (input.id.as_str(), &input.reads))
@@ -314,8 +338,7 @@ impl HirValueFunction {
         let part = composer
             .add_part(&self.wgsl, &stubs, &self.environment)
             .context("checking the ValueFunction")?;
-        self.verify_signature(&composer, &part)?;
-        Ok(())
+        Ok((composer, part))
     }
 
     /// The function computing it in `part`, its code as `composer` composed it, verified to take
