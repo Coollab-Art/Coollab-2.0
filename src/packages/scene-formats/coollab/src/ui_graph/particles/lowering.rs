@@ -5,9 +5,7 @@ use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
 use crate::built_in::default_particle_renderer;
 use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of};
-use crate::ui_graph::wiring::{
-    NodeWires, Target, connect_and_plug, converted_producer,
-};
+use crate::ui_graph::wiring::{NodeWires, Target, connect_and_plug, converted_producer};
 use crate::ui_graph::{InputsFrom, UiNodeIndex};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use compiler::BoundSlots;
@@ -15,13 +13,13 @@ use compiler::hir_graph::HirGraph;
 use compiler::image::HirAddedImages;
 use compiler::ir::{HirConstant, HirConstantDyn, argument_pin};
 use compiler::particles::HirParticleSystem;
+use compiler::pin::PinType;
 use compiler::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, OutputPin, OutputPins,
     TypedAtConstruction,
 };
-use compiler::plug_unwired_value_inputs_with_stored_reads;
-use compiler::pin::PinType;
 use compiler::plug_unwired_value_inputs_with_constants;
+use compiler::plug_unwired_value_inputs_with_stored_reads;
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
 use runtime::{NodeId, UiNodePath, ValueKey};
 use slots::prelude::{ColorValue, Value};
@@ -412,7 +410,9 @@ fn connect_rule_inputs(
             system.apply_wired(member.id(), &input.contract.id, &wired.leaf_type())?;
         }
         let target = Target {
-            pin_type: system.rule_input(member.id(), &input.contract.id)?.pin_type(),
+            pin_type: system
+                .rule_input(member.id(), &input.contract.id)?
+                .pin_type(),
             contract: Some(&input.contract),
             accepts: None,
         };

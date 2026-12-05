@@ -233,12 +233,14 @@ pub(super) fn rule_argument(
     input: &BoundInput,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let owner = (input.rule.clone(), input.slot.clone(), input.leaf.clone());
-    (rule_arguments.get(&owner)).cloned().with_internal_context(|| {
-        format!(
-            "no argument for the input `{}` of the rule {}",
-            input.slot, input.rule
-        )
-    })
+    (rule_arguments.get(&owner))
+        .cloned()
+        .with_internal_context(|| {
+            format!(
+                "no argument for the input `{}` of the rule {}",
+                input.slot, input.rule
+            )
+        })
 }
 
 /// A duration as a number of seconds, what a kernel's `dt` holds.

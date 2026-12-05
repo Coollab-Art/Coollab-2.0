@@ -210,7 +210,21 @@ fn force() -> Vector {
 ```
 ````
 
+### Function inputs in a rule
+
+A rule reads a function input as any Brick does, at points of its own choosing: Push by Image compares `image(q)` on both sides of the particle, Attractor to an SDF follows `shape(q)` down to its edge. What is wired into it decides how it is provided, the same code either way:
+
+- **A function computed in a shader** (a shape, a noise, a chain of Bricks) is pasted into the rule's code, exact at every point.
+- **Stored data** (an image file, an ISF's output) is read from its pixels, filtered between them, placed as Image pixels places them: its height spanning the scene from bottom to top. A function only a fragment shader can compute (one calling `fwidth` or `dpdx`, or sampling a texture at its implicit level) is first baked into such an image, at the render size; one that nothing can bake is refused, the error naming what it calls.
+- **Nothing wired**: a transparent colour, or the type's zero value.
+
+A function wired into a value input of a rule is lifted, read at each particle's position: a noise into Gravity's `strength` makes it vary over the scene. Only functions of the position lift into a rule for now.
+
 In a node graph, the same Brick is placed as a scene: an output computing one value a graph holds, of nothing or of the position, is a function there, in the dimension the graph places it in - a force a `Position -> Displacement` vector field, an `init` setting the position a `Position`. The others are no pin: an output whose role means nothing on a wire (`emit_count`, `ended`, `kill`, `spawn`, `interact`), and, for now, one reading anything but the position. A Brick none of whose outputs a graph wires is placed in particle scenes only.
+
+## The footprint
+
+`footprint()` is the size, in scene units, of the area one evaluation stands for - always greater than 0. A function reads it to antialias an edge, pick a level of detail, or size a step: drawing a shape fades its edge over one footprint, and Attractor to an SDF measures the slope of its shape over one. In an image it is one pixel (`fwidth` of the position); in a particle system, `2 / 1024`: one pixel of an image 1024 pixels high, whatever the resolution the scene is rendered at, so a simulation behaves the same in the preview and in a 4K export.
 
 ## Lengths and positions: the scene frame
 
@@ -385,4 +399,4 @@ fn main(p: vec2f) -> f32 {
 
 ## Not yet
 
-A Brick has a single output playing no simulation role; several outputs and generic types come later. In a node graph, a Brick playing simulation roles shows only its outputs of the 2D roles a graph holds, and none of a Brick reading an image.
+A Brick has a single output playing no simulation role; several outputs and generic types come later. In a node graph, a Brick playing simulation roles shows only its outputs of the 2D roles a graph holds.

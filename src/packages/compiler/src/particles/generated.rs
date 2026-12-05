@@ -179,7 +179,10 @@ fn called_encoding(input: &InputSlot) -> Result<Encoding> {
 /// reads it declares it: never called.
 fn unbound_function_wgsl(input: &InputSlot) -> Result<String> {
     let function = function_input_type(input)?;
-    let zero = format!("{}()", crate::uniform_field::wgsl_type_of(&function.encoding)?);
+    let zero = format!(
+        "{}()",
+        crate::uniform_field::wgsl_type_of(&function.encoding)?
+    );
     function.wgsl_function_returning(input.contract.id.as_str(), &zero)
 }
 

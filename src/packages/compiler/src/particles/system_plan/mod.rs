@@ -7,8 +7,8 @@ mod order;
 mod tests;
 
 use super::ParticleShape;
-use super::rule_functions::RuleFunction;
 use super::is_filtered;
+use super::rule_functions::RuleFunction;
 use super::{
     CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, ReflectedRule,
     RuleDeclaration, SimulationRole, SizePart, Stage, StageMember, role_encoding,

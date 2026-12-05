@@ -5,6 +5,7 @@ use super::drawn::{drawn_columns, drawn_contract, drawn_output_id, drawn_table};
 use super::fixed_population::{
     AttributeColumn, CalleeParts, attribute_columns, callee_graph, output_contract, output_table,
 };
+use super::generated::{function_input_type, lifted_input_type};
 use super::kernels::rule_input_name;
 use super::pool::{
     DEFAULT_INITIAL_CAPACITY, MIN_RATE, PoolParts, StepsRate, pool_callee_graph, pool_output_table,
@@ -25,7 +26,6 @@ use super::{
     AttributeKey, Conflict, DeclaredSystem, Dimension, Mode, ParticleFilter, ParticleSystemPlan,
     RuleInstance, SpawnSource, Writer, find_conflicts, plan_particle_system,
 };
-use super::generated::{function_input_type, lifted_input_type};
 use super::{ParticleShape, RuleInputKind};
 use crate::Callee;
 use crate::connect_role_inputs;
@@ -37,8 +37,8 @@ use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::prelude::FrequencyValue;
 use slots::{
-    Accepts, BoundTypes, BundleContract, ClockRole, Encoding, FloatWidth, Form, InheritedRole, InputSlot,
-    InputSlotContract, Interface, LeafType, OutputSlot, Role, SlotId, Table, ValueType,
+    Accepts, BoundTypes, BundleContract, ClockRole, Encoding, FloatWidth, Form, InheritedRole,
+    InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, Role, SlotId, Table, ValueType,
     ValueTypeFamily,
 };
 use std::num::NonZeroU32;
@@ -250,9 +250,12 @@ impl HirParticleSystem {
         let plan = plan_particle_system(&source)?;
         let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
             rule_slots(&source.rules)?.into_iter().unzip();
-        let rule_inputs = rule_slots.iter().map(argument_pin).collect::<Result<Vec<_>>>()?;
-        let takes_a_function = (rule_slots.iter())
-            .any(|slot| RuleInputKind::of(slot) == RuleInputKind::Function);
+        let rule_inputs = rule_slots
+            .iter()
+            .map(argument_pin)
+            .collect::<Result<Vec<_>>>()?;
+        let takes_a_function =
+            (rule_slots.iter()).any(|slot| RuleInputKind::of(slot) == RuleInputKind::Function);
         let min_rate = highest_min_rate(
             (rules.iter()).filter_map(|rule| rule.rule.declaration.min_rate.as_ref()),
         );
@@ -431,7 +434,12 @@ impl HirParticleSystem {
     /// Reads the function of `wired` wired into the run-time input `slot` of the rule placed by
     /// `rule`: a function input reads it as its code calls it; a value input lifts it, read at the
     /// particle's position - an unsupported error on a function of anything else.
-    pub fn apply_wired(&mut self, rule: &UiNodePath, slot: &SlotId, wired: &LeafType) -> Result<()> {
+    pub fn apply_wired(
+        &mut self,
+        rule: &UiNodePath,
+        slot: &SlotId,
+        wired: &LeafType,
+    ) -> Result<()> {
         let input = (self.rules.iter())
             .find(|candidate| candidate.id == *rule)
             .and_then(|candidate| {
@@ -710,18 +718,22 @@ impl HirParticleSystem {
                 .internal_context("a rule input without its owner")?;
             let PinType::ValueFunction(read) = pin.pin_type() else {
                 resolved.inputs.push(slot.clone());
-                resolved
-                    .owners
-                    .push((rule.clone(), input.clone(), None));
+                resolved.owners.push((rule.clone(), input.clone(), None));
                 resolved
                     .arguments
                     .push((slot.contract.id.clone(), pin.require_producer()?));
                 continue;
             };
             let label = slot.label();
-            let shader =
-                resolve_function(graph, pin, &read, self.image_filter, render_size.clone(), &label)
-                    .map_err(|error| error.attach(rule.clone()))?;
+            let shader = resolve_function(
+                graph,
+                pin,
+                &read,
+                self.image_filter,
+                render_size.clone(),
+                &label,
+            )
+            .map_err(|error| error.attach(rule.clone()))?;
             let application = match pin_kind_of(&self.rules, rule, input)? {
                 RuleInputKind::Function => RuleFunctionApplication::Called,
                 RuleInputKind::Value => RuleFunctionApplication::LiftedAtPosition,
@@ -2122,15 +2134,16 @@ fn force() -> Vector { var pushed = Vector(); pushed.x = curve(0.5); return push
     /// with no bake.
     #[test]
     fn a_disk_wired_into_a_rules_shape_is_composed_into_its_kernel() {
-        let executable = compiled_with_wired(ATTRACTED_BY_A_SHAPE, &[SHAPE_INPUT], "shape", |graph, _| {
-            function(
-                graph,
-                "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
-                Encoding::SignedDistance(FloatWidth::F32),
-                Form::IMAGE,
-            )
-        })
-        .unwrap();
+        let executable =
+            compiled_with_wired(ATTRACTED_BY_A_SHAPE, &[SHAPE_INPUT], "shape", |graph, _| {
+                function(
+                    graph,
+                    "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
+                    Encoding::SignedDistance(FloatWidth::F32),
+                    Form::IMAGE,
+                )
+            })
+            .unwrap();
         let modules = shader_modules(&executable);
         assert!(!modules.iter().any(is_fragment), "{modules:?}");
         assert!(
@@ -2144,38 +2157,43 @@ fn force() -> Vector { var pushed = Vector(); pushed.x = curve(0.5); return push
     #[test]
     fn a_function_calling_a_derivative_wired_into_a_rule_is_baked() {
         const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
-        let executable = compiled_with_wired(COLOR_FROM_IMAGE, &[IMAGE_INPUT], "image", |graph, _| {
-            function(
-                graph,
-                "fn main(position: vec2f) -> vec4f { return vec4f(dpdx(position.x)); }",
-                Encoding::linear_float_color(slots::AlphaEncoding::Premultiplied),
-                Form::IMAGE,
-            )
-        })
-        .unwrap();
+        let executable =
+            compiled_with_wired(COLOR_FROM_IMAGE, &[IMAGE_INPUT], "image", |graph, _| {
+                function(
+                    graph,
+                    "fn main(position: vec2f) -> vec4f { return vec4f(dpdx(position.x)); }",
+                    Encoding::linear_float_color(slots::AlphaEncoding::Premultiplied),
+                    Form::IMAGE,
+                )
+            })
+            .unwrap();
         let modules = shader_modules(&executable);
         let baked = (modules.iter()).find(|module| is_fragment(module));
-        assert!(baked.is_some_and(|(_, code)| code.contains("dpdx")), "{modules:?}");
+        assert!(
+            baked.is_some_and(|(_, code)| code.contains("dpdx")),
+            "{modules:?}"
+        );
     }
 
     /// A function needing the fragment stage that nothing bakes - of a Number - is refused, naming
     /// what needs it.
     #[test]
     fn a_function_calling_a_derivative_nothing_bakes_is_refused_with_its_reason() {
-        let compiled = compiled_with_wired(PUSHED_ALONG_A_CURVE, &[CURVE_INPUT], "curve", |graph, _| {
-            let parameters = slots::Parameters::new(vec![slots::Parameter {
-                id: "t".into(),
-                value_type: ValueType::Number,
-            }])
-            .unwrap();
-            function(
-                graph,
-                "fn main(t: f32) -> f32 { return dpdx(t); }",
-                Encoding::Number(FloatWidth::F32),
-                Form::Function { parameters },
-            )
-        });
-        let error = compiled.err().expect("a derivative in a compute kernel");
+        let compiled =
+            compiled_with_wired(PUSHED_ALONG_A_CURVE, &[CURVE_INPUT], "curve", |graph, _| {
+                let parameters = slots::Parameters::new(vec![slots::Parameter {
+                    id: "t".into(),
+                    value_type: ValueType::Number,
+                }])
+                .unwrap();
+                function(
+                    graph,
+                    "fn main(t: f32) -> f32 { return dpdx(t); }",
+                    Encoding::Number(FloatWidth::F32),
+                    Form::Function { parameters },
+                )
+            });
+        let error = compiled.expect_err("a derivative in a compute kernel");
         assert!(error.to_string().contains("dpdx"), "{error}");
     }
 
@@ -2184,15 +2202,16 @@ fn force() -> Vector { var pushed = Vector(); pushed.x = curve(0.5); return push
     #[test]
     fn a_shape_drawn_into_a_particle_kernel_reads_the_systems_footprint() {
         const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
-        let executable = compiled_with_wired(COLOR_FROM_IMAGE, &[IMAGE_INPUT], "image", |graph, _| {
-            function(
-                graph,
-                "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
-                Encoding::SignedDistance(FloatWidth::F32),
-                Form::IMAGE,
-            )
-        })
-        .unwrap();
+        let executable =
+            compiled_with_wired(COLOR_FROM_IMAGE, &[IMAGE_INPUT], "image", |graph, _| {
+                function(
+                    graph,
+                    "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
+                    Encoding::SignedDistance(FloatWidth::F32),
+                    Form::IMAGE,
+                )
+            })
+            .unwrap();
         let modules = shader_modules(&executable);
         assert!(!modules.iter().any(is_fragment), "{modules:?}");
         // 2 / 1024, however naga writes it.

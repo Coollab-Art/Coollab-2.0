@@ -13,6 +13,7 @@ use super::grid::{
     GRID_BINDINGS, GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_HASH, GRID_RANGES,
     GRID_SLOTS, GRID_SORTED_POSITIONS, cell_count_around, grid_functions_wgsl,
 };
+use super::rule_functions::{RuleFunction, RuleFunctionApplication};
 use super::system_plan::{attribute_key, sorted, source_hash, stage_written_members};
 use super::{
     AttributeKey, Birth, Composition, Derived, Dimension, Field, GridKind, GridPlan, Mode,
@@ -20,7 +21,6 @@ use super::{
     StageMember, StageOutput, StageParameter, Storage, SystemSource, Writer, attribute_wgsl_type,
     force_encoding, role_code_encoding, role_encoding,
 };
-use super::rule_functions::{RuleFunction, RuleFunctionApplication};
 use super::{ParticleShape, is_filtered};
 use crate::gpu_helpers::{
     HirAllInOneComputePass, ImageFilter, LeafKind, LeafNames, TextureReads, UniformFields,
@@ -30,9 +30,7 @@ use crate::hir_graph::HirGraph;
 use crate::ir::parameter_wgsl_type as function_parameter_wgsl_type;
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
-use crate::wgsl_composer::{
-    CodeEnvironment, PartFunction, PartNames, WgslComposer, WrittenNames,
-};
+use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartNames, WgslComposer, WrittenNames};
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::operations::prelude::DtyCount;

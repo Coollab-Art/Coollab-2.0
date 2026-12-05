@@ -64,7 +64,9 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf) -> Result<InputSlot> {
         LeafKind::Value(_) => Accepts::of_cpu_value(*produced.value_type()),
         LeafKind::Image { accepts, .. } => accepts.clone(),
     };
-    Ok(InputSlot::new(InputSlotContract::new(id, produced, accepts)))
+    Ok(InputSlot::new(InputSlotContract::new(
+        id, produced, accepts,
+    )))
 }
 
 /// What is wired into `pin`, called as `read`: composed as it is when it runs in any stage, else
