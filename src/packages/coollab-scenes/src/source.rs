@@ -463,7 +463,7 @@ mod tests {
     fn each_source_serializes_tagged_by_its_entry_and_its_format() {
         let module: CopySource<FileOnDisk> = CopySource::Module(ModuleText {
             text: std::sync::Arc::from("module"),
-            dimension: None,
+            variant: None,
         });
         let built_in: CopySource<FileOnDisk> =
             CopySource::Scene(SceneCopySource::BuiltIn(BuiltInSource {

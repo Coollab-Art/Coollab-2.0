@@ -7,11 +7,12 @@
 
 use super::{Document, EntryInProject, NodeId, SceneId, UiNode, input_id};
 use compiler::{
-    ModulePath, ModuleResolver, ResolvedModule, SharedModuleResolver, module_file_read_by,
+    GenericBindings, ModulePath, ModuleResolver, ModuleVariant, ResolvedModule, SharedModuleResolver,
+    module_file_read_by,
 };
 use coollab_scenes::CopySource;
 use serde::{Deserialize, Serialize};
-use slots::{Dimension, InputSlot, LibraryEntryId};
+use slots::{InputSlot, LibraryEntryId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
@@ -56,8 +57,8 @@ pub(super) struct CopiedModules(BTreeMap<SceneId, CopiedModule>);
 
 struct CopiedModule {
     text: Arc<str>,
-    /// The dimension of the code reading it, for a file of a module written once per dimension.
-    dimension: Option<Dimension>,
+    /// What it is written for, for a file of a module written once per variant.
+    variant: Option<ModuleVariant>,
     /// The copies its own imports resolve to, by path.
     imports: BTreeMap<ModulePath, Vec<SceneId>>,
 }
@@ -72,7 +73,7 @@ impl CopiedModules {
                 };
                 let module = CopiedModule {
                     text: module.text.clone(),
-                    dimension: module.dimension,
+                    variant: module.variant.clone(),
                     imports: entry.dependencies.modules.clone(),
                 };
                 Some((*id, module))
@@ -98,7 +99,7 @@ impl CopiedModules {
             imports.hash(hasher);
             for id in &reached {
                 let module = self.0.get(id);
-                let module = module.map(|module| (&module.text, module.dimension, &module.imports));
+                let module = module.map(|module| (&module.text, &module.variant, &module.imports));
                 (id, module).hash(hasher);
             }
         })
@@ -115,12 +116,12 @@ impl ModuleResolver for CopyImports {
     fn resolve(
         &self,
         path: &ModulePath,
-        dimension: Option<Dimension>,
+        bindings: &GenericBindings,
     ) -> Result<Option<ResolvedModule<'_>>> {
         let copies = (self.imports.get(path).into_iter().flatten())
             .filter_map(|id| self.modules.0.get(id))
-            .map(|module| (module.dimension, module));
-        let module = module_file_read_by(path, copies, dimension)?;
+            .map(|module| (module.variant.clone(), module));
+        let module = module_file_read_by(path, copies, bindings)?;
         Ok(module.map(|module| ResolvedModule {
             wgsl: module.text.clone(),
             imports: Box::new(CopyImports {
@@ -423,7 +424,7 @@ fn main(p: vec2f) -> f32 {{
         let shapes = "coollab::shapes".parse().unwrap();
         assert!(
             resolver_of(&modules, imports)
-                .resolve(&shapes, None)
+                .resolve(&shapes, &GenericBindings::default())
                 .unwrap()
                 .is_none()
         );

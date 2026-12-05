@@ -99,7 +99,7 @@ impl LibraryEntry {
     pub fn of_module(location: &EntryLocation, text: &str) -> Result<Self> {
         let source = CopySource::Module(ModuleText {
             text: Arc::from(text),
-            dimension: location.written_for_dimension(),
+            variant: location.module_variant(),
         });
         let (entry, _) = Self::from_source(location, source, &SharedModuleResolver::none())?;
         Ok(entry)
@@ -183,7 +183,7 @@ impl LibraryEntry {
             }
             let path = location.module_path()?;
             // The two files of a module written per dimension are entries apart.
-            let file_of_a_dimension = (location.written_for_dimension())
+            let file_of_a_dimension = (location.module_variant())
                 .and_then(|_| location.file_stem())
                 .map(EntryId::new);
             let ids = (path.segments().iter().skip(1))

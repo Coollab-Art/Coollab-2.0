@@ -2,13 +2,15 @@
 //! package, and its modules are the `.wgsl` files under its `Modules/` folder, named by their
 //! path there (`Modules/noise/value.wgsl` of the shipped library is `coollab::noise::value`). An
 //! import names its package in full, so a user's Brick imports `coollab::...` as a shipped one
-//! does. A module written once per dimension is a folder of two files, `2d.wgsl` and `3d.wgsl`,
-//! of which an import reads the one of its importer's dimension. See
+//! does. A module written once per variant is a folder of files (`compiler::ModuleVariant`): per
+//! dimension `2d.wgsl` and `3d.wgsl`, per binding of a generic parameter `Angle.wgsl`, ...,
+//! `Any.wgsl`, of which an import reads the one of its importer's dimension or binding. See
 //! `313-Entry Ids and Packages.md`.
 
 use crate::LibraryEntry;
-use compiler::particles::Dimension;
-use compiler::{ModulePath, ModuleResolver, ResolvedModule, module_file_read_by};
+use compiler::{
+    GenericBindings, ModulePath, ModuleResolver, ModuleVariant, ResolvedModule, module_file_read_by,
+};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use utils::Result;
@@ -22,7 +24,7 @@ pub const MODULES_FOLDER: &str = "Modules";
 pub struct LibraryModules {
     /// Each module's text, shared with its entry's source: never copied. By its path, then by the
     /// dimension its file is written for, `None` for a module of one file.
-    texts: HashMap<ModulePath, BTreeMap<Option<Dimension>, Arc<str>>>,
+    texts: HashMap<ModulePath, BTreeMap<Option<ModuleVariant>, Arc<str>>>,
 }
 
 impl LibraryModules {
@@ -39,15 +41,15 @@ impl LibraryModules {
     pub fn insert(&mut self, entry: &LibraryEntry) {
         if let Some((path, module)) = entry.module() {
             (self.texts.entry(path.clone()).or_default())
-                .insert(module.dimension, module.text.clone());
+                .insert(module.variant.clone(), module.text.clone());
         }
     }
 
-    /// Removes the module at `path`, the file of `dimension` of one written once per dimension,
-    /// if it has it.
-    pub fn remove(&mut self, path: &ModulePath, dimension: Option<Dimension>) {
+    /// Removes the module at `path`, the file of `variant` of one written once per variant, if
+    /// it has it.
+    pub fn remove(&mut self, path: &ModulePath, variant: Option<ModuleVariant>) {
         if let Some(files) = self.texts.get_mut(path) {
-            files.remove(&dimension);
+            files.remove(&variant);
             if files.is_empty() {
                 self.texts.remove(path);
             }
@@ -55,16 +57,16 @@ impl LibraryModules {
     }
 }
 
-/// A module's own imports resolve through the same libraries, in the dimension of its importer.
+/// A module's own imports resolve through the same libraries, as its importer is bound.
 impl ModuleResolver for LibraryModules {
     fn resolve(
         &self,
         path: &ModulePath,
-        dimension: Option<Dimension>,
+        bindings: &GenericBindings,
     ) -> Result<Option<ResolvedModule<'_>>> {
         let files = (self.texts.get(path).into_iter().flatten())
-            .map(|(written_for, text)| (*written_for, text));
-        let text = module_file_read_by(path, files, dimension)?;
+            .map(|(written_for, text)| (written_for.clone(), text));
+        let text = module_file_read_by(path, files, bindings)?;
         Ok(text.map(|text| ResolvedModule {
             wgsl: text.clone(),
             imports: Box::new(self),

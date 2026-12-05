@@ -41,7 +41,7 @@ pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;
 #[cfg(any(test, feature = "test-support"))]
 pub use module::shipped_modules;
-pub use module::{ModuleText, written_for_dimension};
+pub use module::ModuleText;
 pub use particle_scene::{
     HeldRule, ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes, RuleReflection,
 };

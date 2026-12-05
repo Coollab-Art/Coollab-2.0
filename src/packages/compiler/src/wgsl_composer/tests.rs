@@ -4,7 +4,7 @@ use crate::ir::*;
 use crate::shader_interface::TextureReads;
 use crate::test_utils::codegen_blocking;
 use slots::prelude::IntegerValue;
-use slots::{Accepts, Encoding, FloatWidth};
+use slots::{Accepts, Encoding, FloatWidth, GenericName, ValueType};
 
 const PRELUDE: &str = r"
 struct Settings { gravity: f32 }
@@ -370,7 +370,7 @@ fn compose_importing(parts: &[(&str, &SharedModuleResolver)]) -> Result<String> 
 }
 
 fn test_modules(
-    modules: &'static [(&'static str, Option<Dimension>, &'static str)],
+    modules: &'static [(&'static str, Option<ModuleVariant>, &'static str)],
 ) -> SharedModuleResolver {
     SharedModuleResolver::new(StaticModules(modules))
 }
@@ -625,15 +625,15 @@ fn entry_calling(written: &WrittenNames, parts: &[PartNames]) -> Result<String> 
 }
 
 /// `user::turn`, of a file per dimension.
-const DIMENSION_MODULES: &[(&str, Option<Dimension>, &str)] = &[
+const DIMENSION_MODULES: &[(&str, Option<ModuleVariant>, &str)] = &[
     (
         "user::turn",
-        Some(Dimension::Two),
+        Some(ModuleVariant::Dimension(Dimension::Two)),
         "fn perpendicular(v: Vector) -> Vector { return Vector(-v.y, v.x); }",
     ),
     (
         "user::turn",
-        Some(Dimension::Three),
+        Some(ModuleVariant::Dimension(Dimension::Three)),
         "fn perpendicular(v: Vector) -> Vector { return Vector(-v.y, v.x, 0.0); }",
     ),
 ];
@@ -688,14 +688,100 @@ fn main() {{
 #[test]
 fn a_module_s_file_is_the_one_of_its_importer_s_dimension() {
     let path: ModulePath = "user::shapes".parse().unwrap();
-    let per_dimension = [(Some(Dimension::Two), "2d"), (Some(Dimension::Three), "3d")];
-    let read_by = |dimension| module_file_read_by(&path, per_dimension, dimension);
+    let in_2d = GenericBindings::of_dimension(Some(Dimension::Two));
+    let dimension = |dimension| Some(ModuleVariant::Dimension(dimension));
+    let per_dimension = [(dimension(Dimension::Two), "2d"), (dimension(Dimension::Three), "3d")];
+    let read_by = |dimension| {
+        module_file_read_by(&path, per_dimension.clone(), &GenericBindings::of_dimension(dimension))
+    };
     assert_eq!(read_by(Some(Dimension::Three)).unwrap(), Some("3d"));
     assert!(read_by(None).is_err());
     assert_eq!(
-        module_file_read_by(&path, [(None, "one")], Some(Dimension::Two)).unwrap(),
+        module_file_read_by(&path, [(None, "one")], &in_2d).unwrap(),
         Some("one")
     );
-    let both = [(None, "one"), (Some(Dimension::Two), "2d")];
-    assert!(module_file_read_by(&path, both, Some(Dimension::Two)).is_err());
+    let both = [(None, "one"), (dimension(Dimension::Two), "2d")];
+    assert!(module_file_read_by(&path, both, &in_2d).is_err());
+}
+
+/// Code of one generic parameter reads the file of a module written per binding named after its
+/// binding's ValueType, else its family, else `Any`; code of none, or of two, refuses it.
+#[test]
+fn a_module_s_file_is_the_one_of_its_importer_s_binding() {
+    let path: ModulePath = "coollab::mix".parse().unwrap();
+    let binding = |name: &'static str| Some(ModuleVariant::Binding(name.into()));
+    let files = [
+        (binding("Angle"), "angle"),
+        (binding("Direction"), "direction"),
+        (binding("Any"), "any"),
+    ];
+    let t = |name: &str| GenericName::new(name).unwrap();
+    let bound_to = |value_type| GenericBindings {
+        dimension: Some(Dimension::Two),
+        parameters: [(t("T"), value_type)].into(),
+    };
+    let read_by = |bindings: &GenericBindings| module_file_read_by(&path, files.clone(), bindings);
+    assert_eq!(read_by(&bound_to(ValueType::Angle)).unwrap(), Some("angle"));
+    assert_eq!(read_by(&bound_to(ValueType::Direction3D)).unwrap(), Some("direction"));
+    assert_eq!(read_by(&bound_to(ValueType::Number)).unwrap(), Some("any"));
+    assert!(read_by(&GenericBindings::of_dimension(Some(Dimension::Two))).is_err());
+    let two_parameters = GenericBindings {
+        dimension: None,
+        parameters: [(t("T"), ValueType::Angle), (t("U"), ValueType::Angle)].into(),
+    };
+    assert!(read_by(&two_parameters).is_err());
+    let without_any = [(binding("Angle"), "angle")];
+    assert!(module_file_read_by(&path, without_any, &bound_to(ValueType::Number)).is_err());
+}
+
+/// `coollab::mix`, one file per binding: the circular one for an `Angle`, the linear one for any
+/// other.
+const MIX_MODULES: &[(&str, Option<ModuleVariant>, &str)] = &[
+    (
+        "coollab::mix",
+        Some(ModuleVariant::Binding(std::borrow::Cow::Borrowed("Angle"))),
+        "fn mix_values(a: T, b: T, t: f32) -> T { let d = fract((b - a) / 6.2831853 + 0.5) - 0.5; return a + d * 6.2831853 * t; }",
+    ),
+    (
+        "coollab::mix",
+        Some(ModuleVariant::Binding(std::borrow::Cow::Borrowed("Any"))),
+        "fn mix_values(a: T, b: T, t: f32) -> T { return mix(a, b, T(t)); }",
+    ),
+];
+
+/// A part generic over `T` names it as the WGSL type of its binding, and imports the file of
+/// `coollab::mix` of that binding: bound to two ValueTypes, it composes twice, each its own mix.
+#[test]
+fn coollab_mix_is_resolved_per_binding() {
+    let part = "import coollab::mix::mix_values;\nfn halfway(a: T, b: T) -> T { return mix_values(a, b, 0.5); }";
+    let mut composer = WgslComposer::new("").unwrap();
+    let environment = |value_type| {
+        CodeEnvironment::new(test_modules(MIX_MODULES), None)
+            .with_parameters([(GenericName::new("T").unwrap(), value_type)].into())
+    };
+    let angle = composer
+        .add_part(part, &[], &environment(ValueType::Angle))
+        .unwrap();
+    let colour = composer
+        .add_part(part, &[], &environment(ValueType::Color))
+        .unwrap();
+    let wgsl = composer
+        .finish(|written| {
+            let halfway = |part: &PartNames| written.part_item(part, "halfway").map(str::to_owned);
+            Ok(format!(
+                r"@group(0) @binding(0) var<storage, read_write> out: vec4f;
+@compute @workgroup_size(1)
+fn main() {{
+    out = {}(vec4f(0.0), vec4f(1.0)) + vec4f({}(0.1, 6.0));
+}}
+",
+                halfway(&colour)?,
+                halfway(&angle)?
+            ))
+        })
+        .unwrap()
+        .wgsl;
+    parse_validated_wgsl(&wgsl, "the composed shader").unwrap();
+    assert_eq!(functions_named(&wgsl, "mix_values"), 2, "{wgsl}");
+    assert!(wgsl.contains("fract"), "the Angle's own mix: {wgsl}");
 }

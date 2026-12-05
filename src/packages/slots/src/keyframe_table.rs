@@ -270,12 +270,32 @@ pub fn keyframe_member_shader_encoding(leaf: &LeafType) -> Result<Encoding> {
 }
 
 /// The encoding a shader works on a value of `leaf` in: a colour in linear light, its alpha
-/// premultiplied; any other ValueType in its own shader encoding (`Encoding::of_shader_value`).
-/// An unsupported error for one a shader holds no way.
+/// premultiplied, light relative to the scene's; an angle in radians; a member of a family as its
+/// family's code names it (`ValueTypeFamily::shader_encoding`); any other ValueType in its own
+/// shader encoding (`Encoding::of_shader_value`). An unsupported error for one a shader holds no
+/// way.
 pub fn working_shader_encoding(leaf: &LeafType) -> Result<Encoding> {
     let value_type = *leaf.value_type();
-    if value_type == ValueType::Color {
-        return Ok(Encoding::linear_float_color(leaf.working_alpha()));
+    let width = crate::FloatWidth::F32;
+    match value_type {
+        ValueType::Color => return Ok(Encoding::linear_float_color(leaf.working_alpha())),
+        ValueType::Radiance => {
+            return Ok(Encoding::Radiance {
+                width,
+                unit: crate::RadianceUnit::Relative,
+                alpha: leaf.working_alpha(),
+            });
+        }
+        ValueType::Angle => {
+            return Ok(Encoding::Angle {
+                width,
+                unit: crate::AngleUnit::Radians,
+            });
+        }
+        _ => {}
+    }
+    if let Some((family, dimension)) = value_type.family() {
+        return Ok(family.shader_encoding(dimension));
     }
     Encoding::of_shader_value(value_type)
         .ok_or_else(|| utils::unsupported_error!("a {} in a shader", value_type.label()))

@@ -2,12 +2,14 @@
 //! Bricks and other modules import, never placed. Its own imports are at its top, in WESL's
 //! syntax (`compiler::imported_modules`).
 //!
-//! A module may be written once per dimension, as a folder of two files, `2d.wgsl` and `3d.wgsl`
-//! ([`written_for_dimension`]): `Modules/dimension/2d.wgsl` and `3d.wgsl` are the one module
-//! `coollab::dimension`, whose importer reads the file of its own dimension.
+//! A module may be written once per variant, as a folder of files (`compiler::ModuleVariant`):
+//! per dimension, `Modules/dimension/2d.wgsl` and `3d.wgsl` are the one module
+//! `coollab::dimension`, whose importer reads the file of its own dimension; per binding of its
+//! importer's generic parameter, `Modules/mix/Angle.wgsl`, `Color.wgsl`, ..., `Any.wgsl` are the
+//! one module `coollab::mix`, whose importer reads the file of its binding.
 
 use compiler::particles::Dimension;
-use compiler::{ModulePath, imported_modules};
+use compiler::{ModulePath, ModuleVariant, imported_modules};
 use scene_format::{EntryDeclaration, FileFormat, ReadBy};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -19,20 +21,11 @@ use utils::{Result, ResultExt, without_bom};
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ModuleText {
     pub text: Arc<str>,
-    /// The dimension of the code reading it, for a file of a module written once per dimension;
-    /// `None` for a module of one file.
+    /// What it is written for, for a file of a module written once per variant; `None` for a
+    /// module of one file.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub dimension: Option<Dimension>,
-}
-
-/// The dimension a module's file is written for, by its name without the extension: `2d`, `3d`;
-/// `None` for a module of one file (`317-Dimension Generic.md`).
-pub fn written_for_dimension(file_stem: &str) -> Option<Dimension> {
-    match file_stem {
-        "2d" => Some(Dimension::Two),
-        "3d" => Some(Dimension::Three),
-        _ => None,
-    }
+    #[schemars(with = "Option<String>")]
+    pub variant: Option<ModuleVariant>,
 }
 
 impl ModuleText {
@@ -65,8 +58,8 @@ impl FileFormat for ModuleText {
             .with_context(|| format!("could not read '{}'", path.display()))?;
         Ok(Self {
             text: Arc::from(without_bom(&text)),
-            dimension: (path.file_stem().and_then(|stem| stem.to_str()))
-                .and_then(written_for_dimension),
+            variant: (path.file_stem().and_then(|stem| stem.to_str()))
+                .and_then(ModuleVariant::of_file_stem),
         })
     }
 
@@ -94,12 +87,12 @@ pub fn shipped_modules() -> compiler::SharedModuleResolver {
         ),
         (
             "coollab::dimension",
-            Some(Dimension::Two),
+            Some(ModuleVariant::Dimension(Dimension::Two)),
             include_str!("../../../../apps/editor/res/Library/Modules/dimension/2d.wgsl"),
         ),
         (
             "coollab::dimension",
-            Some(Dimension::Three),
+            Some(ModuleVariant::Dimension(Dimension::Three)),
             include_str!("../../../../apps/editor/res/Library/Modules/dimension/3d.wgsl"),
         ),
     ]))

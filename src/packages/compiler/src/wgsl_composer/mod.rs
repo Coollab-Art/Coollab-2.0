@@ -26,7 +26,8 @@ use modules::Modules;
 #[cfg(any(test, feature = "test-support"))]
 pub use modules::StaticModules;
 pub use modules::{
-    CodeEnvironment, ModuleResolver, ResolvedModule, SharedModuleResolver, module_file_read_by,
+    ANY_BINDING_FILE, CodeEnvironment, GenericBindings, ModuleResolver, ModuleVariant,
+    ResolvedModule, SharedModuleResolver, module_file_read_by,
 };
 use naga::common::wgsl::TypeContext;
 use naga::compact::{KeepUnused, compact};
@@ -35,7 +36,7 @@ use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::proc::{CaseInsensitiveKeywordSet, NameKey, Namer};
 use naga::{FastHashMap, Function, Handle, Module, TypeInner};
 use shader_utils::naga_module_to_wgsl;
-use slots::{Dimension, ValueTypeFamily};
+use slots::{Dimension, GenericBound, LeafType, ValueTypeFamily, working_shader_encoding};
 use std::collections::HashMap;
 use strum::IntoEnumIterator;
 use stubs::stubs_of;
@@ -51,12 +52,12 @@ pub struct WgslComposer {
     modules: Modules,
 }
 
-/// What makes two parts one: its WGSL, its dimension and the items bound to the names it uses but
+/// What makes two parts one: its WGSL, its bindings and the items bound to the names it uses but
 /// does not declare (the functions bound to it, the items it imports).
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct PartKey {
     wgsl: String,
-    dimension: Option<Dimension>,
+    bindings: GenericBindings,
     bound: Vec<(String, Item)>,
 }
 
@@ -95,14 +96,15 @@ impl WgslComposer {
     ///
     /// The same WGSL with the same `bound_functions` and imports resolving to the same modules is
     /// the part added before, unless it declares a global variable of its own, which each copy
-    /// holds apart. A part calls only parts added before it, so no call cycle can be built.
+    /// holds apart. A part calls only parts added before it, so no call cycle can be built. Its
+    /// generic parameters are named as WGSL types, as `environment` binds them (`aliases_wgsl`).
     pub fn add_part(
         &mut self,
         part_wgsl: &str,
         bound_functions: &[(&str, PartFunction)],
         environment: &CodeEnvironment,
     ) -> Result<PartNames> {
-        let (modules, dimension) = (&environment.modules, environment.dimension);
+        let (modules, bindings) = (&environment.modules, &environment.bindings);
         if let Some(name) = first_duplicate(bound_functions.iter().map(|(name, _)| name)) {
             return Err(internal_error!(
                 "two functions bound to `{name}` in one part"
@@ -127,10 +129,10 @@ impl WgslComposer {
         let mut bound: Vec<(String, Item)> = (bound_functions.iter())
             .map(|(name, PartFunction(function))| ((*name).to_owned(), Item::Function(*function)))
             .collect();
-        bound.extend(self.resolve_imports(&imports, modules, dimension, &mut Vec::new())?);
+        bound.extend(self.resolve_imports(&imports, modules, bindings, &mut Vec::new())?);
         let key = PartKey {
             wgsl: part_wgsl.to_owned(),
-            dimension,
+            bindings: bindings.clone(),
             bound,
         };
         if let Some(names) = self.added.get(&key) {
@@ -146,7 +148,7 @@ impl WgslComposer {
         let (stubs, bound_by_stubs) = stubs_of(&self.composed, &key.bound, prelude_structs)?;
         // The aliases, the prelude and the stubs come after the part, so it keeps its own line
         // numbers.
-        let aliases = (dimension.map(family_aliases_wgsl).transpose()?).unwrap_or_default();
+        let aliases = aliases_wgsl(bindings)?;
         let source = format!("{body}\n{aliases}{}\n{stubs}", self.prelude_wgsl);
         let (part, _) = parse_validated_wgsl(&source, "the part")?;
         verify_declares_no_interface(&part, "the part", self.prelude_items.items())?;
@@ -282,6 +284,22 @@ impl WgslComposer {
             members,
         })
     }
+}
+
+/// The WGSL naming, as `bindings` binds them, each ValueType family ([`family_aliases_wgsl`]) in
+/// its dimension, and each generic parameter: `alias T = f32;` for a `T` bound to a `Number`, the
+/// WGSL type of its ValueType in the encoding a shader works on it in
+/// (`slots::working_shader_encoding`, a colour linear and premultiplied).
+pub(crate) fn aliases_wgsl(bindings: &GenericBindings) -> Result<String> {
+    let mut aliases =
+        (bindings.dimension.map(family_aliases_wgsl).transpose()?).unwrap_or_default();
+    for (name, value_type) in &bindings.parameters {
+        let leaf =
+            GenericBound::Interpolable.bound_leaf(&LeafType::single(*value_type), *value_type)?;
+        let wgsl_type = wgsl_type_of(&working_shader_encoding(&leaf)?)?;
+        aliases += &format!("alias {name} = {wgsl_type};\n");
+    }
+    Ok(aliases)
 }
 
 /// The WGSL declaring each ValueType family (`slots::ValueTypeFamily`) an alias of the WGSL type

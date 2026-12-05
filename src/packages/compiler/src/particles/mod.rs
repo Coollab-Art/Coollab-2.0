@@ -433,12 +433,12 @@ fn random_in_ball(rng: ptr<function, u32>) -> Vector { return Vector(random(rng)
         ),
         (
             "test::dimension",
-            Some(Dimension::Two),
+            Some(crate::ModuleVariant::Dimension(Dimension::Two)),
             "fn largest_side(size: vec2<f32>) -> f32 { return max(size.x, size.y); }\n",
         ),
         (
             "test::dimension",
-            Some(Dimension::Three),
+            Some(crate::ModuleVariant::Dimension(Dimension::Three)),
             "fn largest_side(size: vec3<f32>) -> f32 { return max(max(size.x, size.y), size.z); }\n",
         ),
     ]))
