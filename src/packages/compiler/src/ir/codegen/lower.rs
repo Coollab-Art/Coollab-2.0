@@ -422,6 +422,7 @@ impl Lower for HirPackColumns {
                 .map(|column| Ok(InputPin::new(codegen.lower_untyped_pin(column)?.from)))
                 .collect::<Result<_>>()?,
             encodings: self.encodings.clone(),
+            sorted_by: self.sorted_by,
         };
         Ok(codegen.add_operation(
             Operation::PackRows(operation),

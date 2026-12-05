@@ -5,18 +5,24 @@ use runtime::operations::prelude::*;
 use slots::{Accepts, Encoding};
 
 /// The rows of a Table's columns packed into one buffer of floats (`OpPackRows`): `columns[i]`
-/// written in `encodings[i]`. What `HirPackRows` expands into.
+/// written in `encodings[i]`, sorted by `columns[sorted_by]` when it is set. What `HirPackRows`
+/// expands into.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirPackColumns {
     pub label: Option<String>,
     pub(crate) columns: Vec<InputPin<TypedAtConstruction>>,
     pub(crate) encodings: Vec<Encoding>,
+    pub(crate) sorted_by: Option<usize>,
 }
 
 impl HirPackColumns {
     /// One pin per column, `column_<index>` of `column_types[index]`, each taken as it arrives.
-    pub fn new(column_types: Vec<DataType>, encodings: Vec<Encoding>) -> Self {
+    pub fn new(
+        column_types: Vec<DataType>,
+        encodings: Vec<Encoding>,
+        sorted_by: Option<usize>,
+    ) -> Self {
         let columns = (column_types.into_iter().enumerate())
             .map(|(index, data_type)| {
                 InputPin::new_typed(&format!("column_{index}"), data_type)
@@ -27,6 +33,7 @@ impl HirPackColumns {
             label: None,
             columns,
             encodings,
+            sorted_by,
         }
     }
 

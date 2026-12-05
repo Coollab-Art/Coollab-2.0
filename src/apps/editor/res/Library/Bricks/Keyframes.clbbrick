@@ -34,30 +34,25 @@ fn main() -> f32 {
     if count == 0u {
         return 0.0;
     }
-    // The rows are in the order the user made them, not sorted by position.
-    var first = keys_position(0u);
-    var last = first;
-    for (var row = 1u; row < count; row++) {
-        first = min(first, keys_position(row));
-        last = max(last, keys_position(row));
-    }
+    // The rows are packed sorted by position.
+    let first = keys_position(0u);
+    let last = keys_position(count - 1u);
     let x = keyframe_extrapolated(t(), first, last, extrapolation());
-    // The last key at or before `x`, the first after it: keys at one position jump there.
-    var before = count;
-    var after = count;
-    for (var row = 0u; row < count; row++) {
-        let position = keys_position(row);
-        if position <= x {
-            if before == count || position >= keys_position(before) {
-                before = row;
-            }
-        } else if after == count || position < keys_position(after) {
-            after = row;
+    // The first key after `x`, and the last at or before it: keys at one position jump there.
+    var after = 0u;
+    var end = count;
+    while after < end {
+        let middle = (after + end) / 2u;
+        if keys_position(middle) <= x {
+            after = middle + 1u;
+        } else {
+            end = middle;
         }
     }
-    if before == count {
-        return keys_value(after);
+    if after == 0u {
+        return keys_value(0u);
     }
+    let before = after - 1u;
     if after == count {
         return keys_value(before);
     }

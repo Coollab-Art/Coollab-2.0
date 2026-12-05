@@ -6,12 +6,14 @@ use slots::prelude::{NumberValue, Value};
 /// The rows of a Table's columns packed into one buffer of 32-bit floats, as a shader reads a
 /// Table through a single storage binding: the row count first, then each row's members one after
 /// the other, each in its encoding of `encodings` (a colour linear and premultiplied, an option
-/// its index), `columns[i]` in `encodings[i]`. Recomputed only when a column changes - for an
-/// authored table, when its version does.
+/// its index), `columns[i]` in `encodings[i]`. The rows are sorted by `columns[sorted_by]` when it
+/// is set, stably - a KeyframeTable's keys by their position, whatever order the user wrote them
+/// in. Recomputed only when a column changes - for an authored table, when its version does.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpPackRows {
     pub columns: Vec<InputPin<DtyAnyBuffer>>,
     pub encodings: Vec<Encoding>,
+    pub sorted_by: Option<usize>,
 }
 
 impl Execute for OpPackRows {
@@ -33,29 +35,30 @@ impl Execute for OpPackRows {
                 column.capacity()
             ));
         }
-        let packed = pack_rows(&columns, &self.encodings, row_count)?;
-        Ok(ExecuteOutcome::Ready(vec![Data::Buffer(BufferData::from_cpu(
-            ctx.output_key(0),
-            packed,
-        ))]))
+        let packed = pack_rows(&columns, &self.encodings, self.sorted_by, row_count)?;
+        Ok(ExecuteOutcome::Ready(vec![Data::Buffer(
+            BufferData::from_cpu(ctx.output_key(0), packed),
+        )]))
     }
 }
 
 /// [`OpPackRows`]'s floats: the row count, then each row.
-fn pack_rows(columns: &[BufferData], encodings: &[Encoding], row_count: usize) -> Result<Vec<f32>> {
+fn pack_rows(
+    columns: &[BufferData],
+    encodings: &[Encoding],
+    sorted_by: Option<usize>,
+    row_count: usize,
+) -> Result<Vec<f32>> {
     #[expect(
         clippy::cast_precision_loss,
         reason = "a row count past 2^24 is not a Table a shader reads"
     )]
     let mut bytes = Vec::from(bytemuck::bytes_of(&(row_count as f32)));
-    for row in 0..row_count {
+    for row in row_order(columns, sorted_by, row_count)? {
         for (column, encoding) in columns.iter().zip(encodings) {
             let value = match column.element_value(row)? {
                 // An option, stored as its index, read as a number.
-                #[expect(
-                    clippy::cast_precision_loss,
-                    reason = "an option's index is small"
-                )]
+                #[expect(clippy::cast_precision_loss, reason = "an option's index is small")]
                 Value::Integer(index) if matches!(encoding, Encoding::Number(_)) => {
                     Value::Number(NumberValue(index.0 as f64))
                 }
@@ -65,6 +68,27 @@ fn pack_rows(columns: &[BufferData], encodings: &[Encoding], row_count: usize) -
         }
     }
     Ok(bytemuck::pod_collect_to_vec(&bytes))
+}
+
+/// The rows in the order they are packed: by their number in `columns[sorted_by]`, stably.
+fn row_order(
+    columns: &[BufferData],
+    sorted_by: Option<usize>,
+    row_count: usize,
+) -> Result<Vec<usize>> {
+    let Some(sorted_by) = sorted_by else {
+        return Ok((0..row_count).collect());
+    };
+    let column = (columns.get(sorted_by))
+        .with_internal_context(|| format!("no column {sorted_by} to sort the rows by"))?;
+    let mut keys = (0..row_count)
+        .map(|row| match column.element_value(row)? {
+            Value::Number(number) => Ok((number.0, row)),
+            value => Err(internal_error!("rows sorted by a {value:?}, not a number")),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    keys.sort_by(|(left, _), (right, _)| left.total_cmp(right));
+    Ok(keys.into_iter().map(|(_, row)| row).collect())
 }
 
 impl OpTraits for OpPackRows {
@@ -96,10 +120,22 @@ mod tests {
                 Encoding::Number(FloatWidth::F32),
                 Encoding::Number(FloatWidth::F32),
             ],
+            None,
             2,
         )
         .unwrap();
         assert_eq!(packed, [2.0, 0.0, 2.0, 1.0, 0.0]);
-        assert_eq!(pack_rows(&[], &[], 0).unwrap(), [0.0]);
+        assert_eq!(pack_rows(&[], &[], None, 0).unwrap(), [0.0]);
+    }
+
+    /// Keys written in any order are packed sorted by their position, two at one position in the
+    /// order they were written.
+    #[test]
+    fn rows_pack_sorted_by_their_column_stably() {
+        let positions = BufferData::from_cpu(Key::of(&0), vec![0.5_f64, 0.0, 0.5, -1.0]);
+        let values = BufferData::from_cpu(Key::of(&1), vec![1.0_f64, 2.0, 3.0, 4.0]);
+        let number = Encoding::Number(FloatWidth::F32);
+        let packed = pack_rows(&[positions, values], &[number, number], Some(0), 4).unwrap();
+        assert_eq!(packed, [4.0, -1.0, 4.0, 0.0, 2.0, 0.5, 1.0, 0.5, 3.0]);
     }
 }

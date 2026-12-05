@@ -51,7 +51,7 @@ impl TypedHirNode for HirPackRows {
             types.push(DataType::Slot(member.slot_type.clone()));
             columns.push(member_of(graph, table_type, &table, member)?);
         }
-        let mut packed = HirPackColumns::new(types, self.layout.encodings());
+        let mut packed = HirPackColumns::new(types, self.layout.encodings(), self.layout.sorted_by);
         packed.label = self.label;
         for (index, column) in columns.into_iter().enumerate() {
             packed

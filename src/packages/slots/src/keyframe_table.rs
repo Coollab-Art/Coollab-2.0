@@ -18,7 +18,7 @@ use utils::{Result, ResultExt, user_error};
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum NamedTable {
     /// The keys of a function of a number giving a `T`, shaped by hand (a Keyframes, a Color
-    /// Gradient): one row per key, sorted by `position`.
+    /// Gradient): one row per key, in any order - packed for a shader sorted by `position`.
     KeyframeTable(ValueType),
 }
 
@@ -133,8 +133,16 @@ impl NamedTable {
             )?,
         ];
         if KeyframeTable::has_handles(value_type) {
-            columns.push(column(KeyframeTable::LEFT_HANDLE, ValueType::Vector2, Vec::new())?);
-            columns.push(column(KeyframeTable::RIGHT_HANDLE, ValueType::Vector2, Vec::new())?);
+            columns.push(column(
+                KeyframeTable::LEFT_HANDLE,
+                ValueType::Vector2,
+                Vec::new(),
+            )?);
+            columns.push(column(
+                KeyframeTable::RIGHT_HANDLE,
+                ValueType::Vector2,
+                Vec::new(),
+            )?);
         }
         Ok(columns)
     }
@@ -201,8 +209,9 @@ impl TableRows {
             .map(|(index, row)| {
                 let in_row = || format!("in the row {}", index + 1);
                 let serde_json::Value::Object(cells) = row else {
-                    return Err(user_error!("a row written as {row}")
-                        .fix("write it as an object of cells by column: `{position: 0, value: 1}`"))
+                    return Err(user_error!("a row written as {row}").fix(
+                        "write it as an object of cells by column: `{position: 0, value: 1}`",
+                    ))
                     .with_context(in_row);
                 };
                 cells
@@ -229,7 +238,11 @@ impl TableRows {
 }
 
 /// `payload` as a value of a column of `leaf`, an Enum's an option of `options` named by its id.
-fn cell_value(leaf: &LeafType, options: &[EnumOption], payload: &serde_json::Value) -> Result<Value> {
+fn cell_value(
+    leaf: &LeafType,
+    options: &[EnumOption],
+    payload: &serde_json::Value,
+) -> Result<Value> {
     if *leaf.value_type() != ValueType::Enum {
         return Value::from_payload(*leaf.value_type(), payload);
     }
@@ -238,7 +251,8 @@ fn cell_value(leaf: &LeafType, options: &[EnumOption], payload: &serde_json::Val
     };
     let option = (options.iter())
         .find(|option| {
-            option.as_string == *name || OptionId::normalized_from(&option.as_string).as_str() == name
+            option.as_string == *name
+                || OptionId::normalized_from(&option.as_string).as_str() == name
         })
         .ok_or_else(|| {
             let known = (options.iter())
@@ -308,9 +322,12 @@ mod tests {
     #[test]
     fn a_colour_key_has_no_handles_and_a_number_key_has_both() {
         let ids = |value_type| {
-            (NamedTable::KeyframeTable(value_type).columns().unwrap().into_iter())
-                .map(|(id, _, _)| id.as_str().to_owned())
-                .collect::<Vec<_>>()
+            (NamedTable::KeyframeTable(value_type)
+                .columns()
+                .unwrap()
+                .into_iter())
+            .map(|(id, _, _)| id.as_str().to_owned())
+            .collect::<Vec<_>>()
         };
         assert!(!ids(ValueType::Color).contains(&KeyframeTable::LEFT_HANDLE.to_owned()));
         assert!(ids(ValueType::Number).contains(&KeyframeTable::LEFT_HANDLE.to_owned()));
@@ -348,7 +365,9 @@ mod tests {
 
     #[test]
     fn a_keyframe_table_is_a_table_named_after_its_parameter() {
-        let slot_type = NamedTable::KeyframeTable(ValueType::Color).slot_type().unwrap();
+        let slot_type = NamedTable::KeyframeTable(ValueType::Color)
+            .slot_type()
+            .unwrap();
         assert_eq!(
             slot_type.named_table(),
             Some(NamedTable::KeyframeTable(ValueType::Color))

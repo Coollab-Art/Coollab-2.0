@@ -4,7 +4,7 @@
 //! `keys_<member>(i)` for a Table input `keys`, as an input of a single value is read as `x()`.
 
 use crate::uniform_field::wgsl_type_of;
-use slots::{Encoding, NamedTable, SlotId, Table, keyframe_member_shader_encoding};
+use slots::{Encoding, KeyframeTable, NamedTable, SlotId, Table, keyframe_member_shader_encoding};
 use utils::{OptionExt, Result, unsupported_error};
 
 /// How the rows of a Table are packed: its row count, then each row's members one after the other,
@@ -16,6 +16,9 @@ pub struct RowLayout {
     pub table: Table,
     /// Each member, in order, and its encoding.
     pub members: Vec<(SlotId, Encoding)>,
+    /// The index in `members` of the member its rows are packed sorted by, stably: a
+    /// KeyframeTable's `position`, which its code binary-searches.
+    pub sorted_by: Option<usize>,
 }
 
 impl RowLayout {
@@ -24,10 +27,21 @@ impl RowLayout {
     pub fn of_named(named: &NamedTable) -> Result<Self> {
         let table = (named.slot_type()?.as_table())
             .with_internal_context(|| format!("the {} is no Table", named.label()))?;
-        let members = (named.columns()?.into_iter())
+        let members: Vec<_> = (named.columns()?.into_iter())
             .map(|(id, leaf, _)| Ok((id, keyframe_member_shader_encoding(&leaf)?)))
             .collect::<Result<_>>()?;
-        Ok(Self { table, members })
+        let sorted_by = match named {
+            NamedTable::KeyframeTable(_) => Some(
+                (members.iter())
+                    .position(|(id, _): &(SlotId, Encoding)| id.as_str() == KeyframeTable::POSITION)
+                    .internal_context("a KeyframeTable has no position")?,
+            ),
+        };
+        Ok(Self {
+            table,
+            members,
+            sorted_by,
+        })
     }
 
     /// The encodings of its members, in order, as `runtime::OpPackRows` writes them.
