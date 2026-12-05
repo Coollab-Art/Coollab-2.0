@@ -11,7 +11,7 @@ Tip: with Drag, particles gather on the bright lines and stay there instead of o
 ```json5
 {
     inputs: [
-        {id: "image", label: "Image", type: {parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Straight"}}},
+        {id: "image", label: "Image", type: {parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}},
         {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 1},
         {id: "reach", label: "Reach", type: {value_type: "Number"}, default: 0.05, domain: {min: {Exclusive: 0}, max: "Unbounded"}},
     ],
@@ -21,8 +21,8 @@ Tip: with Drag, particles gather on the bright lines and stay there instead of o
 
 ```wgsl
 fn brightness_at(position: vec2<f32>) -> f32 {
-    let color = image(position);
-    return luminance(color.rgb) * color.a;
+    // Premultiplied, its light is already what it shows over black.
+    return luminance(image(position).rgb);
 }
 
 fn force(position: Vector) -> Vector {
