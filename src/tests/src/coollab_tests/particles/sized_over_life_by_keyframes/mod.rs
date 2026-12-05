@@ -72,7 +72,7 @@ pub fn test() -> Result<Project> {
     let mut next_row = 0;
     let keys = AuthoredTable::of_named(&named, &keys, || {
         next_row += 1;
-        RowId::from_raw(next_row)
+        Ok(RowId::from_raw(next_row))
     })?;
     let mut tables = AuthoredTables::new();
     tables.set(

@@ -54,7 +54,7 @@ use crate::command::server::{Server, task_event};
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::debug_options::{self, DebugMenu};
 use crate::directories::Directories;
-use crate::document::{AssetId, Document, NodeId, NodeIdMinter, SceneId};
+use crate::document::{AssetId, Document, NodeId, NodeIdMinter, SceneId, TableAt};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -594,7 +594,7 @@ pub struct GpuLane {
     /// change of each it holds (`Document::table_changed_at`): `None`, and
     /// none, until they are filled in, after a simulation with none lands.
     pub tables_of: Option<u64>,
-    pub tables_held: BTreeMap<SceneId, Option<u64>>,
+    pub tables_held: BTreeMap<TableAt, Option<u64>>,
     /// A recompile keeps it; a restart starts it over.
     pub clock: PreviewClock,
 }

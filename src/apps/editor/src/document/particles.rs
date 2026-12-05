@@ -126,6 +126,7 @@ impl Document {
             | Edit::UpdateAsset { .. }
             | Edit::RemoveAsset(_)
             | Edit::AddTable { .. }
+            | Edit::AddNodeTable { .. }
             | Edit::AddRow { .. }
             | Edit::RemoveRow { .. }
             | Edit::SetCell { .. }

@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, SceneId};
+use crate::document::{Edit, SceneId, TableAt};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
@@ -21,7 +21,7 @@ pub struct RemoveColumn {
 
 impl Command for RemoveColumn {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let column = column_of(ctx.document, self.scene, &self.column)?.id;
+        let column = column_of(ctx.document, &TableAt::Scene(self.scene), &self.column)?.id;
         ctx.apply(Edit::RemoveColumn {
             scene: self.scene,
             column,
@@ -30,7 +30,7 @@ impl Command for RemoveColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_column(ctx, self.scene, &self.column)
+        require_column(ctx, &TableAt::Scene(self.scene), &self.column)
     }
 
     fn display_name(&self) -> String {

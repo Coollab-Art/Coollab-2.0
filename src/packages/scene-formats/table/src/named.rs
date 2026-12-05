@@ -21,7 +21,7 @@ impl AuthoredTable {
     pub fn of_named(
         named: &NamedTable,
         rows: &TableRows,
-        mut new_row_id: impl FnMut() -> RowId,
+        mut new_row_id: impl FnMut() -> Result<RowId>,
     ) -> Result<Self> {
         let columns: Vec<Column> = (named.columns()?.into_iter().enumerate())
             .map(|(rank, (id, leaf, _))| Column {
@@ -50,7 +50,7 @@ impl AuthoredTable {
                     })
                     .collect::<Result<BTreeMap<_, _>>>()?;
                 Ok(Row {
-                    id: new_row_id(),
+                    id: new_row_id()?,
                     cells,
                 })
             })
@@ -80,7 +80,7 @@ fn absent_cells(named: &NamedTable, rows: &TableRows) -> Result<TableCells> {
     let mut next = 0;
     let table = AuthoredTable::of_named(named, rows, || {
         next += 1;
-        RowId::from_raw(next)
+        Ok(RowId::from_raw(next))
     })?;
     table.cells()
 }
@@ -101,10 +101,16 @@ fn cell_text(value: &Value) -> Result<String> {
         Value::Vector3(vector) => joined(&vector.0.to_array()),
         Value::Vector4(vector) => joined(&vector.0.to_array()),
         // A column holds a colour within [0, 1], straight, as a CSV writes it.
-        Value::Color(color) => joined(&color.channels().map(|channel| f64::from(channel.clamp(0.0, 1.0)))),
+        Value::Color(color) => joined(
+            &color
+                .channels()
+                .map(|channel| f64::from(channel.clamp(0.0, 1.0))),
+        ),
         Value::Enum(option) => format!(
             "{}",
-            option.as_int().internal_context("an option set by its label alone")?
+            option
+                .as_int()
+                .internal_context("an option set by its label alone")?
         ),
         value => {
             return Err(unsupported_error!(

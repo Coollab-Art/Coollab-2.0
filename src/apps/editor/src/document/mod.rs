@@ -25,6 +25,7 @@ mod projection;
 mod scene;
 mod scene_file;
 mod store;
+mod table_at;
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(
     not(test),
@@ -52,6 +53,7 @@ pub use person::{Person, session_name};
 pub use plugging::{ProjectedPlug, WirePlug};
 pub use scene::*;
 pub use scene_file::*;
+pub use table_at::TableAt;
 
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
@@ -96,7 +98,7 @@ pub struct Document {
     assets: BTreeMap<AssetId, Asset>,
     /// The `revision` each authored table last changed at: what tells what
     /// reads its cells to read them again.
-    table_changed_at: BTreeMap<SceneId, u64>,
+    table_changed_at: BTreeMap<TableAt, u64>,
     /// Who each session that wrote to the document is, by session.
     sessions: BTreeMap<String, Person>,
     /// Who misses which linked file: the persons, by machine, by asset.
@@ -287,18 +289,47 @@ impl Document {
         self.assets.get(&id)
     }
 
-    /// The authored tables.
-    pub fn tables(&self) -> impl Iterator<Item = (SceneId, &AuthoredTable)> {
-        self.scenes
-            .iter()
-            .filter_map(|(id, scene)| Some((*id, scene.table()?)))
+    /// The authored tables: the scenes', and those the UiNodes hold for their unwired Table
+    /// inputs.
+    pub fn tables(&self) -> impl Iterator<Item = (TableAt, &AuthoredTable)> {
+        let of_scenes = (self.scenes.iter())
+            .filter_map(|(id, scene)| Some((TableAt::Scene(*id), scene.table()?)));
+        let of_nodes = self.scenes.iter().flat_map(|(scene, in_project)| {
+            (in_project.graph_source().into_iter()).flat_map(move |source| {
+                source.graph.nodes().flat_map(move |(node, ui_node)| {
+                    (ui_node.payload.tables().iter()).map(move |(slot, table)| {
+                        let at = TableAt::NodeInput {
+                            scene: *scene,
+                            node,
+                            slot: slot.clone(),
+                        };
+                        (at, table)
+                    })
+                })
+            })
+        });
+        of_scenes.chain(of_nodes)
     }
 
-    /// The [`Self::revision`] the authored table `scene` last changed at - its
+    /// The authored table at `table`; `None` once it is not there, or for a UiNode's input
+    /// holding none yet.
+    pub fn authored_table(&self, table: &TableAt) -> Option<&AuthoredTable> {
+        match table {
+            TableAt::Scene(scene) => self.scene(*scene)?.table(),
+            TableAt::NodeInput { scene, node, slot } => {
+                if self.scene_of(*node) != Some(*scene) {
+                    return None;
+                }
+                self.node(*node)?.payload.tables().get(slot)
+            }
+        }
+    }
+
+    /// The [`Self::revision`] the authored table `table` last changed at - its
     /// cells or its columns: what tells whether it changed, within this
     /// session.
-    pub fn table_changed_at(&self, scene: SceneId) -> Option<u64> {
-        self.table_changed_at.get(&scene).copied()
+    pub fn table_changed_at(&self, table: &TableAt) -> Option<u64> {
+        self.table_changed_at.get(table).copied()
     }
 
     /// Who the session `session` is, if it recorded it.

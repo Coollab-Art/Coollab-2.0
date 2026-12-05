@@ -3,7 +3,9 @@
 //! a CSV. An authored table's cells are the document's
 //! (`document::store`): a cell or row edit is a data change the module reads
 //! again by the table's version, with no recompile; a column edit changes
-//! its scene's interface, and recompiles.
+//! its scene's interface, and recompiles. The rows and cells of a table a UiNode holds for one
+//! of its Table inputs (`TableAt::NodeInput`, a Keyframes' keys) are edited alike, its columns
+//! never: they are its input's.
 
 pub(in crate::command) mod add_column;
 pub(in crate::command) mod add_row;
@@ -32,12 +34,13 @@ pub use set_cell::SetCell;
 pub use set_column::SetColumn;
 
 use crate::command::{Availability, CommandCompletion, CommandContext};
-use crate::document::{AssetId, Document, SceneId};
+use crate::document::{AssetId, Document, Edit, NodeId, SceneId, TableAt};
 use crate::node_graph::NodeGraphState;
 use crate::preview_png::WriteMode;
 use crate::random::random_u64;
 use coollab_scenes::{CopySource, SceneCopySource};
-use slots::{SlotId, ValueType};
+use slots::{SlotId, SlotPath, ValueType};
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use table::{
     AuthoredTable, COLUMN_VALUE_TYPES, Column, ColumnAlpha, RowId, RowsLocation, TableSource,
@@ -98,23 +101,96 @@ pub fn csv_table_of(document: &Document, scene: SceneId) -> Result<&TableSource<
     }
 }
 
-/// The column of the table at `scene` whose member is `column`.
-fn column_of<'a>(document: &'a Document, scene: SceneId, column: &SlotId) -> Result<&'a Column> {
-    let found = table_of(document, scene)?
+/// The table at `at` as a command edits it: a UiNode's input holding none yet reads the rows its
+/// input declares, which [`hold_table`] makes it hold - here each under an id `new_row_id` draws.
+fn edited_table<'a>(
+    document: &'a Document,
+    at: &TableAt,
+    new_row_id: impl FnMut() -> Result<RowId>,
+) -> Result<Cow<'a, AuthoredTable>> {
+    match at {
+        TableAt::Scene(scene) => table_of(document, *scene).map(Cow::Borrowed),
+        TableAt::NodeInput { node, slot, .. } => match document.authored_table(at) {
+            Some(table) => Ok(Cow::Borrowed(table)),
+            None => declared_table(document, *node, slot, new_row_id).map(Cow::Owned),
+        },
+    }
+}
+
+/// The table the input `slot` of the UiNode `node` reads while it holds none: the rows its input
+/// declares, each under an id `new_row_id` draws.
+fn declared_table(
+    document: &Document,
+    node: NodeId,
+    slot: &SlotPath,
+    new_row_id: impl FnMut() -> Result<RowId>,
+) -> Result<AuthoredTable> {
+    let ui_node = document.node(node).ok_or_else(|| {
+        user_error!("node {node} is no longer in the project")
+            .fix("pick another node: someone may have removed this one")
+    })?;
+    let input = (ui_node.payload.interface())
+        .and_then(|interface| interface.input(slot.slot.as_str()))
+        .ok_or_else(|| {
+            user_error!("node {node} has no input '{slot}'")
+                .fix("pick one of its inputs: its scene may have changed")
+        })?;
+    let named = (input.contract.slot_type().named_table()).ok_or_else(|| {
+        user_error!("the input '{slot}' of node {node} takes no table of its own")
+            .fix("pick an input taking keys, as a Keyframes' `keys`")
+    })?;
+    AuthoredTable::of_named(
+        &named,
+        &input.default_rows.clone().unwrap_or_default(),
+        new_row_id,
+    )
+}
+
+/// Makes the UiNode's input `at` hold the table it reads, its declared rows, where it holds none
+/// yet: what a first edit of it does, in its undo entry. Nothing for any other table.
+fn hold_table(ctx: &mut CommandContext, at: &TableAt) -> Result<()> {
+    let TableAt::NodeInput { node, slot, .. } = at else {
+        return Ok(());
+    };
+    if ctx.document.authored_table(at).is_some() {
+        return Ok(());
+    }
+    let table = declared_table(ctx.document, *node, slot, || Ok(RowId::from_raw(new_id()?)))?;
+    ctx.apply(Edit::AddNodeTable {
+        node: *node,
+        slot: slot.clone(),
+        table,
+    })
+}
+
+/// The ids a table a command only reads draws for its rows: never written anywhere.
+fn counted_row_ids() -> impl FnMut() -> Result<RowId> {
+    let mut next = 0;
+    move || {
+        next += 1;
+        Ok(RowId::from_raw(next))
+    }
+}
+
+/// The column of the table at `at` whose member is `column`.
+fn column_of(document: &Document, at: &TableAt, column: &SlotId) -> Result<Column> {
+    let found = edited_table(document, at, counted_row_ids())?
         .columns_by_slot_id()
-        .remove(column);
+        .remove(column)
+        .cloned();
     found.ok_or_else(|| {
-        user_error!("table {scene} has no column `{column}`")
+        user_error!("{at} has no column `{column}`")
             .fix("pick one of its columns: someone may have removed this one")
     })
 }
 
-/// The id of row `row` (from 0) of the table at `scene`.
-fn row_id(document: &Document, scene: SceneId, row: usize) -> Result<RowId> {
-    let table = table_of(document, scene)?;
+/// The id of row `row` (from 0) of the table at `at`: once a UiNode's input holds its table
+/// ([`hold_table`]), the one it holds.
+fn row_id(document: &Document, at: &TableAt, row: usize) -> Result<RowId> {
+    let table = edited_table(document, at, counted_row_ids())?;
     let found = table.rows.get(row).map(|row| row.id);
     found.ok_or_else(|| {
-        user_error!("table {scene} has {} rows, no row {row}", table.rows.len())
+        user_error!("{at} has {} rows, no row {row}", table.rows.len())
             .fix("pick one of its rows: someone may have removed this one")
     })
 }
@@ -145,14 +221,14 @@ fn require_csv_table(ctx: &CommandContext, scene: Option<SceneId>) -> Availabili
     Availability::from(&csv_table_of(ctx.document, scene))
 }
 
-/// Available while `scene` is an authored table with a column `column`.
-fn require_column(ctx: &CommandContext, scene: SceneId, column: &SlotId) -> Availability {
-    Availability::from(&column_of(ctx.document, scene, column))
+/// Available while `at` is an authored table with a column `column`.
+fn require_column(ctx: &CommandContext, at: &TableAt, column: &SlotId) -> Availability {
+    Availability::from(&column_of(ctx.document, at, column))
 }
 
-/// Available while `scene` is an authored table with a row `row`.
-fn require_row(ctx: &CommandContext, scene: SceneId, row: usize) -> Availability {
-    Availability::from(&row_id(ctx.document, scene, row))
+/// Available while `at` is an authored table with a row `row`.
+fn require_row(ctx: &CommandContext, at: &TableAt, row: usize) -> Availability {
+    Availability::from(&row_id(ctx.document, at, row))
 }
 
 /// Available while a column can be declared as `value_type` ([`COLUMN_VALUE_TYPES`]),

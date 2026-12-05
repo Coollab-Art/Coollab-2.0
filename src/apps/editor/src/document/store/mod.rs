@@ -40,8 +40,8 @@ pub(super) use nodes::{
     set_filter, set_kind, set_pin_value, set_pos, set_split,
 };
 pub(super) use tables::{
-    add_column, convert_to_authored_table, insert_row, insert_table_scene, read_table,
-    remove_column, remove_row, set_cell, set_column,
+    add_column, convert_to_authored_table, insert_node_table, insert_row, insert_table_scene,
+    read_table, remove_column, remove_row, set_cell, set_column,
 };
 pub(super) use undo::keep_others_changes;
 pub(super) use wires::{
@@ -65,7 +65,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use slots::Conversion;
 use std::collections::{BTreeMap, BTreeSet};
-use tables::{ColumnFields, authored_table};
+use tables::{ColumnFields, TableFields, authored_table};
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 use wires::{WireFields, parse_wire};
 
@@ -93,6 +93,8 @@ const KIND_VARIANT: &str = "kind";
 const POS: &str = "pos";
 const PIN_VALUES: &str = "pin_values";
 const SPLIT_PINS: &str = "split_pins";
+/// The tables a UiNode holds for its unwired Table inputs, by input.
+const TABLES: &str = "tables";
 const ENABLED: &str = "enabled";
 const FILTER: &str = "filter";
 const ASSETS: &str = "assets";

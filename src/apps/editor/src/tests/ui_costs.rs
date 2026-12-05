@@ -5,9 +5,10 @@
 use super::particles::{SPRAY, add_particle_scene, place_spray};
 use super::reload_rule_file;
 use super::rule_reflection::reflection_of;
+use super::tables::keys_of;
 use super::{node_pos, place, preview, reload_entries, reload_library_file};
 use crate::command::commands::canvas::Select;
-use crate::command::commands::graph;
+use crate::command::commands::{graph, table};
 use crate::document::test_support::{SPRAY_SIZED, location};
 use crate::document::{NodeId, output_id};
 use crate::test_harness::TestEditor;
@@ -84,6 +85,36 @@ fn moving_a_bricks_slider_recompiles_nothing() {
     }
     editor.settle();
     assert_eq!(editor.compiles_ended(), compiles);
+}
+
+/// A key of a Keyframes is a row of the table its UiNode holds, read by its version: adding and
+/// editing keys recompiles nothing, the first edit making it hold its keys included.
+#[test]
+fn editing_a_keyframes_key_recompiles_nothing() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "Bricks/Keyed.clbbrick", Pos2::ZERO);
+    editor.settle();
+    let compiles = editor.compiles_ended();
+    let keys = keys_of(&editor, node);
+    for step in 0..10 {
+        editor
+            .run_command(table::SetCell {
+                table: keys.clone(),
+                row: 0,
+                column: SlotId::new("position").unwrap(),
+                text: format!("{}", f64::from(step) / 20.0),
+            })
+            .unwrap();
+    }
+    editor
+        .run_command(table::AddRow {
+            table: Some(keys),
+            at: None,
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(editor.compiles_ended(), compiles);
+    assert!(editor.take_error().is_none());
 }
 
 /// Editing a module recompiles only the shaders it is in: of three Bricks each baked into an image

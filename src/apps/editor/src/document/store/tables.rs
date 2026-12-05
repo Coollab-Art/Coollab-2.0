@@ -1,14 +1,14 @@
 use super::{
-    ALPHA, COLUMN_ORDER, COLUMNS, KIND, NAME, ORIGIN, ROLE, ROW_ORDER, ROWS, SCENES, SOURCE,
-    SceneFields, SourceFields, TABLE_SCENE, VALUE_TYPE, child_list, child_map, from_loro,
-    new_scene, scene, to_loro, write_fields,
+    ALPHA, COLUMN_ORDER, COLUMNS, KIND, NAME, NODES, ORIGIN, ROLE, ROW_ORDER, ROWS, SCENES, SOURCE,
+    SceneFields, SourceFields, TABLE_SCENE, TABLES, VALUE_TYPE, child_list, child_map, from_loro,
+    new_scene, scene, scene_child, to_loro, write_fields,
 };
-use crate::document::{Origin, SceneId};
+use crate::document::{NodeId, Origin, SceneId, TableAt};
 use loro::{LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
 use runtime::ColumnId;
 use scene_format::EntryMetadata;
 use serde::{Deserialize, Serialize};
-use slots::{Role, ValueType};
+use slots::{Role, SlotPath, ValueType};
 use std::collections::BTreeMap;
 use table::{AuthoredTable, Column, ColumnAlpha, Row, RowId};
 use utils::{OptionExt, Result, ResultExt};
@@ -37,6 +37,22 @@ impl ColumnFields {
             role: column.role.clone(),
             creation_rank: column.creation_rank,
         }
+    }
+}
+
+/// An authored table as its map holds it, where a UiNode holds it for one of its inputs
+/// ([`insert_node_table`]): a scene's is [`SourceFields::Table`].
+#[derive(Deserialize)]
+pub(super) struct TableFields {
+    columns: BTreeMap<String, ColumnFields>,
+    column_order: Vec<String>,
+    rows: BTreeMap<String, BTreeMap<String, String>>,
+    row_order: Vec<String>,
+}
+
+impl TableFields {
+    pub(super) fn read(self) -> Result<AuthoredTable> {
+        authored_table(self.columns, &self.column_order, self.rows, &self.row_order)
     }
 }
 
@@ -70,19 +86,47 @@ fn write_table(scene: &LoroMap, table: &AuthoredTable) -> Result<()> {
     let context = "could not write a table";
     scene.insert(KIND, TABLE_SCENE).internal_context(context)?;
     scene.delete(SOURCE).internal_context(context)?;
-    let columns = scene
+    write_table_parts(scene, table)
+}
+
+/// The table the UiNode `node` of the scene `scene` holds for its input `slot` while nothing is
+/// wired into it, holding `table` from now on.
+pub(in crate::document) fn insert_node_table(
+    doc: &LoroDoc,
+    scene: SceneId,
+    node: NodeId,
+    slot: &SlotPath,
+    table: &AuthoredTable,
+) -> Result<()> {
+    let tables = child_map(&node_map(doc, scene, node)?, TABLES)
+        .with_internal_context(|| format!("node {node} in the document holds no tables"))?;
+    let map = tables
+        .insert_container(&slot.to_string(), LoroMap::new())
+        .internal_context("could not write a node's table")?;
+    write_table_parts(&map, table)
+}
+
+fn node_map(doc: &LoroDoc, scene: SceneId, node: NodeId) -> Result<LoroMap> {
+    child_map(&scene_child(doc, scene, NODES)?, &node.to_string())
+        .with_internal_context(|| format!("node {node} is not in scene {scene}"))
+}
+
+/// Its columns and rows, each in its order, into `map`.
+fn write_table_parts(map: &LoroMap, table: &AuthoredTable) -> Result<()> {
+    let context = "could not write a table";
+    let columns = map
         .insert_container(COLUMNS, LoroMap::new())
         .internal_context(context)?;
-    let column_order = scene
+    let column_order = map
         .insert_container(COLUMN_ORDER, LoroMovableList::new())
         .internal_context(context)?;
     for (at, column) in table.columns.iter().enumerate() {
         insert_column(&columns, &column_order, column, at)?;
     }
-    let rows = scene
+    let rows = map
         .insert_container(ROWS, LoroMap::new())
         .internal_context(context)?;
-    let row_order = scene
+    let row_order = map
         .insert_container(ROW_ORDER, LoroMovableList::new())
         .internal_context(context)?;
     for (at, row) in table.rows.iter().enumerate() {
@@ -131,7 +175,7 @@ pub(in crate::document) fn add_column(
     column: &Column,
     at: usize,
 ) -> Result<()> {
-    let (columns, order) = table_part(doc, scene, COLUMNS, COLUMN_ORDER)?;
+    let (columns, order) = table_part(doc, &TableAt::Scene(scene), COLUMNS, COLUMN_ORDER)?;
     insert_column(&columns, &order, column, at)
 }
 
@@ -142,7 +186,7 @@ pub(in crate::document) fn set_column(
     scene: SceneId,
     column: &Column,
 ) -> Result<()> {
-    let (columns, _) = table_part(doc, scene, COLUMNS, COLUMN_ORDER)?;
+    let (columns, _) = table_part(doc, &TableAt::Scene(scene), COLUMNS, COLUMN_ORDER)?;
     let map = child_map(&columns, &column.id.to_string())
         .with_internal_context(|| format!("column {} is not in table {scene}", column.id))?;
     let values: [LoroValue; 4] = [
@@ -165,7 +209,7 @@ pub(in crate::document) fn remove_column(
     scene: SceneId,
     column: ColumnId,
 ) -> Result<()> {
-    let (columns, order) = table_part(doc, scene, COLUMNS, COLUMN_ORDER)?;
+    let (columns, order) = table_part(doc, &TableAt::Scene(scene), COLUMNS, COLUMN_ORDER)?;
     let key = column.to_string();
     columns
         .delete(&key)
@@ -175,16 +219,16 @@ pub(in crate::document) fn remove_column(
 
 pub(in crate::document) fn insert_row(
     doc: &LoroDoc,
-    scene: SceneId,
+    table: &TableAt,
     row: &Row,
     at: usize,
 ) -> Result<()> {
-    let (rows, order) = table_part(doc, scene, ROWS, ROW_ORDER)?;
+    let (rows, order) = table_part(doc, table, ROWS, ROW_ORDER)?;
     insert_row_in(&rows, &order, row, at)
 }
 
-pub(in crate::document) fn remove_row(doc: &LoroDoc, scene: SceneId, row: RowId) -> Result<()> {
-    let (rows, order) = table_part(doc, scene, ROWS, ROW_ORDER)?;
+pub(in crate::document) fn remove_row(doc: &LoroDoc, table: &TableAt, row: RowId) -> Result<()> {
+    let (rows, order) = table_part(doc, table, ROWS, ROW_ORDER)?;
     let key = row.to_string();
     rows.delete(&key)
         .internal_context("could not remove a row")?;
@@ -194,14 +238,14 @@ pub(in crate::document) fn remove_row(doc: &LoroDoc, scene: SceneId, row: RowId)
 /// One cell, as text; `None` puts it back to its column's start.
 pub(in crate::document) fn set_cell(
     doc: &LoroDoc,
-    scene: SceneId,
+    table: &TableAt,
     row: RowId,
     column: ColumnId,
     text: Option<&str>,
 ) -> Result<()> {
-    let (rows, _) = table_part(doc, scene, ROWS, ROW_ORDER)?;
+    let (rows, _) = table_part(doc, table, ROWS, ROW_ORDER)?;
     let cells = child_map(&rows, &row.to_string())
-        .with_internal_context(|| format!("row {row} is not in table {scene}"))?;
+        .with_internal_context(|| format!("row {row} is not in {table}"))?;
     let key = column.to_string();
     match text {
         Some(text) => cells.insert(&key, text),
@@ -210,17 +254,25 @@ pub(in crate::document) fn set_cell(
     .internal_context("could not write a cell")
 }
 
-/// A map of the table `scene` and the list ordering it.
+/// A map of the table `table` and the list ordering it.
 fn table_part(
     doc: &LoroDoc,
-    scene: SceneId,
+    table: &TableAt,
     map: &str,
     order: &str,
 ) -> Result<(LoroMap, LoroMovableList)> {
-    let scene_map = self::scene(doc, scene)?;
-    let not_a_table = || format!("scene {scene} in the document is not a table");
-    let map = child_map(&scene_map, map).with_internal_context(not_a_table)?;
-    let order = child_list(&scene_map, order).with_internal_context(not_a_table)?;
+    let table_map = match table {
+        TableAt::Scene(scene) => self::scene(doc, *scene)?,
+        TableAt::NodeInput { scene, node, slot } => {
+            let tables = child_map(&node_map(doc, *scene, *node)?, TABLES)
+                .with_internal_context(|| format!("node {node} in the document holds no tables"))?;
+            child_map(&tables, &slot.to_string())
+                .with_internal_context(|| format!("node {node} holds no table for '{slot}'"))?
+        }
+    };
+    let not_a_table = || format!("{table} in the document is not a table");
+    let map = child_map(&table_map, map).with_internal_context(not_a_table)?;
+    let order = child_list(&table_map, order).with_internal_context(not_a_table)?;
     Ok((map, order))
 }
 

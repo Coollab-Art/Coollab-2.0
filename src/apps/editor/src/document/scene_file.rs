@@ -15,8 +15,8 @@ use egui_noodle::{InputId, Wire};
 use persistence::Migration;
 use scene_format::EntryMetadata;
 use serde::{Deserialize, Serialize};
-use slots::Conversion;
 use slots::prelude::Value;
+use slots::{Conversion, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use table::AuthoredTable;
@@ -89,6 +89,8 @@ pub struct PortableNode {
     pub pos: Pos2,
     pub pin_values: BTreeMap<InputId, Value>,
     pub split_pins: BTreeSet<PinAddress>,
+    /// The tables it holds for its unwired Table inputs (`UiNode::tables`).
+    pub tables: BTreeMap<SlotPath, AuthoredTable>,
     pub enabled: bool,
     /// Its sources by the ids of the UiNodes beside it, which a paste maps to their copies.
     pub filter: ParticleFilter<NodeId>,
@@ -132,6 +134,7 @@ impl PortableNodes {
                     pos: node.pos,
                     pin_values: node.payload.pin_values.clone(),
                     split_pins: node.payload.split_pins.clone(),
+                    tables: node.payload.tables.clone(),
                     enabled: node.payload.enabled,
                     filter: node.payload.filter.clone(),
                 })

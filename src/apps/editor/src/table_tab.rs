@@ -8,7 +8,7 @@ use crate::command::CommandQueue;
 use crate::command::commands::history;
 use crate::command::commands::table as table_commands;
 use crate::command_button::command_button;
-use crate::document::{Document, SceneId};
+use crate::document::{Document, SceneId, TableAt};
 use crate::number_widget::NumberWidget;
 use crate::widgets::{self, Enabled};
 use egui::{Button, Response, TextEdit, Ui};
@@ -88,7 +88,10 @@ fn show_table(ui: &mut Ui, scene: SceneId, table: &AuthoredTable, commands: &mut
                                 .on_hover_text("Remove this row")
                                 .clicked()
                             {
-                                commands.push(table_commands::RemoveRow { scene, row: index });
+                                commands.push(table_commands::RemoveRow {
+                                    table: TableAt::Scene(scene),
+                                    row: index,
+                                });
                             }
                         });
                         for (column, slot_id) in table.columns.iter().zip(&slot_ids) {
@@ -231,7 +234,7 @@ fn show_cell(
     commands: &mut CommandQueue,
 ) {
     let set_cell = |text: String| table_commands::SetCell {
-        scene,
+        table: TableAt::Scene(scene),
         row,
         column: slot_id.clone(),
         text,

@@ -531,6 +531,13 @@ fn add_portable_nodes(
                 value: Some(value),
             })?;
         }
+        for (slot, table) in node.tables {
+            ctx.apply(Edit::AddNodeTable {
+                node: id,
+                slot,
+                table,
+            })?;
+        }
         if !node.enabled {
             ctx.apply(Edit::SetEnabled { id, enabled: false })?;
         }

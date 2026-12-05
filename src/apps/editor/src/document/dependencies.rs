@@ -7,8 +7,8 @@
 
 use super::{Document, EntryInProject, NodeId, SceneId, UiNode, input_id};
 use compiler::{
-    GenericBindings, ModulePath, ModuleResolver, ModuleVariant, ResolvedModule, SharedModuleResolver,
-    module_file_read_by,
+    GenericBindings, ModulePath, ModuleResolver, ModuleVariant, ResolvedModule,
+    SharedModuleResolver, module_file_read_by,
 };
 use coollab_scenes::CopySource;
 use serde::{Deserialize, Serialize};

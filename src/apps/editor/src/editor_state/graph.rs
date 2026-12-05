@@ -10,7 +10,7 @@ use super::EditorState;
 use super::GpuLane;
 use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
-use crate::document::{NodeId, SceneId, TranslatedParticleScene, table_id};
+use crate::document::{NodeId, SceneId, TranslatedParticleScene};
 use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::{GraphPng, PNG_ENCODING};
@@ -572,25 +572,23 @@ impl EditorState {
         // TODO(Tables) a table's cells are copied whole at each change, a
         // drag in a number cell included: fine for hand-sized tables, a
         // per-cell update of the store beyond.
-        for (scene, table) in self.document.tables() {
-            let changed_at = self.document.table_changed_at(scene);
-            if tables_held.get(&scene) != Some(&changed_at) {
+        for (at, table) in self.document.tables() {
+            let changed_at = self.document.table_changed_at(&at);
+            if tables_held.get(&at) != Some(&changed_at) {
                 match table.cells() {
-                    Ok(cells) => store.set(table_id(scene), cells),
+                    Ok(cells) => store.set(at.id(), cells),
                     Err(error) => self
                         .errors
                         .report(error.context("filling in the table's cells"), None),
                 }
-                tables_held.insert(scene, changed_at);
+                tables_held.insert(at, changed_at);
             }
         }
-        tables_held.retain(|scene, _| {
-            let is_held = self
-                .document
-                .scene(*scene)
-                .is_some_and(|scene| scene.table().is_some());
+        // A UiNode's input whose table is gone reads its declared rows again.
+        tables_held.retain(|at, _| {
+            let is_held = self.document.authored_table(at).is_some();
             if !is_held {
-                store.remove(table_id(*scene));
+                store.remove(at.id());
             }
             is_held
         });

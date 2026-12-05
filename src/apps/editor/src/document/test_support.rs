@@ -309,6 +309,34 @@ fn main(p: vec2f) -> f32 {
 ```
 "#;
 
+/// A stand-in for the shipped `Bricks/Color Gradient.clbbrick`, importing no module: the colour of
+/// the key a pixel's x falls on, its keys a table its UiNode holds once edited.
+pub const KEYED_BRICK: &str = r#"
+```json5
+{
+    inputs: [
+        {
+            id: "keys",
+            type: "KeyframeTable<Color>",
+            default: [
+                {position: 0, value: {r: 0, g: 0, b: 0, a: 1}, interpolation: "Linear"},
+                {position: 1, value: {r: 1, g: 1, b: 1, a: 1}, interpolation: "Linear"},
+            ],
+        },
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    let count = keys_count();
+    let row = min(u32(max(p.x * 0.5 + 0.5, 0.0) * f32(count)), count - 1u);
+    return keys_value(row);
+}
+```
+"#;
+
 /// A stand-in for the shipped `Bricks/Outline.clbbrick`, `coollab::Outline` in the test
 /// library ([`library`]). Its shape, a role input, declares no default: it takes its
 /// ValueType's, `coollab::Disk`, lifted.
@@ -472,6 +500,7 @@ pub fn library() -> SceneLibrary {
         ("Bricks/Plot.clbbrick", PLOT_BRICK),
         ("Bricks/Half.clbbrick", HALF_BRICK),
         ("Bricks/Rings.clbbrick", RINGS_BRICK),
+        ("Bricks/Keyed.clbbrick", KEYED_BRICK),
     ] {
         library.add_or_replace_entry(brick_entry(path, text));
     }

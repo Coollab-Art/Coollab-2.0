@@ -1,6 +1,6 @@
 use super::{
-    ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, child_map,
-    from_loro, scene_child, to_loro,
+    ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, TABLES,
+    TableFields, child_map, from_loro, scene_child, to_loro,
 };
 use crate::document::{NodeId, PinAddress, SceneId, UiNodeKind};
 use compiler::particles::ParticleFilter;
@@ -8,8 +8,10 @@ use egui::Pos2;
 use egui_noodle::InputId;
 use loro::{Container, LoroDoc, LoroMap, LoroValue, ValueOrContainer};
 use serde::{Deserialize, Deserializer};
+use slots::SlotPath;
 use slots::prelude::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use table::AuthoredTable;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// A UiNode as the document holds it.
@@ -21,6 +23,8 @@ pub(in crate::document) struct StoredNode {
     pub pin_values: BTreeMap<InputId, Value>,
     /// By `PinAddress::key`: read with [`Self::split_pins`].
     split_pins: BTreeMap<String, bool>,
+    /// By `SlotPath`: read with [`Self::take_tables`].
+    tables: BTreeMap<String, TableFields>,
     pub enabled: bool,
     pub filter: ParticleFilter<NodeId>,
 }
@@ -30,6 +34,14 @@ impl StoredNode {
         self.split_pins
             .keys()
             .map(|key| PinAddress::from_key(key))
+            .collect()
+    }
+
+    /// The tables it holds for its unwired Table inputs, by input.
+    pub fn take_tables(&mut self) -> Result<BTreeMap<SlotPath, AuthoredTable>> {
+        std::mem::take(&mut self.tables)
+            .into_iter()
+            .map(|(slot, table)| Ok((SlotPath::parse(&slot)?, table.read()?)))
             .collect()
     }
 }
@@ -50,6 +62,8 @@ pub(in crate::document) fn insert_node(
         .internal_context("could not write a node's pin values")?;
     node.insert_container(SPLIT_PINS, LoroMap::new())
         .internal_context("could not write a node's split pins")?;
+    node.insert_container(TABLES, LoroMap::new())
+        .internal_context("could not write a node's tables")?;
     write_enabled(&node, true)?;
     write_filter(&node, &ParticleFilter::default())
 }

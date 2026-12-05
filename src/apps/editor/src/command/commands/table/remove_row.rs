@@ -1,9 +1,9 @@
-use super::{require_row, row_id};
+use super::{hold_table, require_row, row_id};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, SceneId};
+use crate::document::{Edit, TableAt};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -13,22 +13,23 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RemoveRow {
-    pub scene: SceneId,
+    pub table: TableAt,
     pub row: usize,
 }
 
 impl Command for RemoveRow {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let row = row_id(ctx.document, self.scene, self.row)?;
+        hold_table(ctx, &self.table)?;
+        let row = row_id(ctx.document, &self.table, self.row)?;
         ctx.apply(Edit::RemoveRow {
-            scene: self.scene,
+            table: self.table,
             row,
         })?;
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_row(ctx, self.scene, self.row)
+        require_row(ctx, &self.table, self.row)
     }
 
     fn display_name(&self) -> String {

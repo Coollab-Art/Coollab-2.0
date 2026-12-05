@@ -9,7 +9,7 @@ use crate::command::commands::graph::{AddNode, Connect, SetPinValue};
 use crate::command::commands::{canvas, preview, project, table};
 use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::input;
-use crate::document::{NodeId, SceneId, output_id};
+use crate::document::{NodeId, SceneId, TableAt, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use ::table::{AuthoredTable, ColumnAlpha, CsvCells};
@@ -138,7 +138,7 @@ fn a_cell_edit_is_read_again_without_a_recompile() {
     editor
         .run_command_from_json(
             "table.set_cell",
-            serde_json::json!({ "scene": scene, "row": 1, "column": "y", "text": "0.1" }),
+            serde_json::json!({ "table": { "Scene": scene }, "row": 1, "column": "y", "text": "0.1" }),
         )
         .unwrap();
     editor.settle();
@@ -159,7 +159,7 @@ fn rows_are_added_and_removed() {
 
     editor
         .run_command(table::AddRow {
-            scene: Some(scene),
+            table: Some(TableAt::Scene(scene)),
             at: Some(0),
         })
         .unwrap();
@@ -167,12 +167,18 @@ fn rows_are_added_and_removed() {
     assert_eq!(cell(&editor, scene, 0, "x"), "0");
 
     editor
-        .run_command(table::RemoveRow { scene, row: 0 })
+        .run_command(table::RemoveRow {
+            table: TableAt::Scene(scene),
+            row: 0,
+        })
         .unwrap();
     assert_eq!(authored(&editor, scene).rows.len(), count);
     assert!(matches!(
         editor
-            .try_run_command(table::RemoveRow { scene, row: count })
+            .try_run_command(table::RemoveRow {
+                table: TableAt::Scene(scene),
+                row: count
+            })
             .unwrap(),
         CommandCompletion::Unavailable { .. }
     ));
@@ -294,7 +300,7 @@ fn an_imported_csv_is_made_editable() {
     assert!(matches!(
         editor
             .try_run_command(table::SetCell {
-                scene,
+                table: TableAt::Scene(scene),
                 row: 0,
                 column: id("weight"),
                 text: "5".to_owned(),
@@ -309,7 +315,7 @@ fn an_imported_csv_is_made_editable() {
     assert_eq!(interface_columns(&editor, scene), ["word", "weight"]);
     editor
         .run_command(table::SetCell {
-            scene,
+            table: TableAt::Scene(scene),
             row: 0,
             column: id("weight"),
             text: "5".to_owned(),
@@ -376,7 +382,7 @@ fn a_table_is_exported_as_a_csv() {
 
     editor
         .run_command(table::SetCell {
-            scene,
+            table: TableAt::Scene(scene),
             row: 0,
             column: id("weight"),
             text: "4".to_owned(),
@@ -508,7 +514,7 @@ fn a_table_is_there_again_after_a_restart() {
     let scene = new_table(&mut editor);
     editor
         .run_command(table::SetCell {
-            scene,
+            table: TableAt::Scene(scene),
             row: 2,
             column: id("x"),
             text: "7".to_owned(),
@@ -885,4 +891,46 @@ fn a_table_into_an_input_of_a_table_draws_its_wire_single() {
     );
     let line = editor.node_graph().canvas.layout().wire(wire).unwrap().line;
     assert_eq!(line, egui_noodle::WireLine::Single);
+}
+
+/// A UiNode of keys (a Keyframes) holds none of its own until the first edit of one, which makes it hold the
+/// keys its input declares, that one edited, in one undo entry: undoing it gives back the
+/// declared keys.
+#[test]
+fn a_ui_node_holds_its_keys_once_one_is_edited() {
+    let mut editor = TestEditor::new();
+    let node = super::place(&mut editor, "Bricks/Keyed.clbbrick", Pos2::ZERO);
+    editor.settle();
+    let keys = keys_of(&editor, node);
+    assert!(editor.document().authored_table(&keys).is_none());
+
+    editor
+        .run_command(table::SetCell {
+            table: keys.clone(),
+            row: 1,
+            column: SlotId::new("value").unwrap(),
+            text: "0.5 0.5 0.5 1".to_owned(),
+        })
+        .unwrap();
+    editor.settle();
+    let held = editor.document().authored_table(&keys).unwrap();
+    assert_eq!(held.rows.len(), 2, "the two keys it declares");
+    let value = held.columns_by_slot_id()[&SlotId::new("value").unwrap()];
+    assert_eq!(
+        AuthoredTable::cell(&held.rows[1], value).unwrap(),
+        "0.5 0.5 0.5 1"
+    );
+
+    undo(&mut editor);
+    editor.settle();
+    assert!(editor.document().authored_table(&keys).is_none());
+}
+
+/// Where the keys of the Keyframes UiNode `node` are.
+pub(super) fn keys_of(editor: &TestEditor, node: NodeId) -> TableAt {
+    TableAt::NodeInput {
+        scene: editor.document().scene_of(node).unwrap(),
+        node,
+        slot: slots::SlotPath::of_slot(SlotId::new("keys").unwrap()),
+    }
 }

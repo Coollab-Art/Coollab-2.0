@@ -26,6 +26,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use strum::IntoEnumIterator;
+use table::AuthoredTable;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// A UiNode the user placed: what kind it is and what they authored on it,
@@ -51,6 +52,11 @@ pub struct UiNode {
     /// two people splitting two pins both keep theirs. A split whose pin is
     /// gone after a reload stays, like a wire into a missing input.
     pub(super) split_pins: BTreeSet<PinAddress>,
+    /// The tables it holds for its Table inputs while nothing is wired into them (a Keyframes'
+    /// keys), by input: one only once the user edits it, its input reading its declared rows
+    /// until then. Beside `kind`, like `pin_values`: editing one never recompiles, the
+    /// executable reads it by its version (`TableAt::NodeInput`).
+    pub(super) tables: BTreeMap<SlotPath, AuthoredTable>,
     /// Whether it takes part in its scene: a disabled rule or Table of
     /// particles is left out of its particle system, kept with its wiring
     /// and shown disabled. Beside `kind`, since it is meant for every UiNode, which
@@ -184,6 +190,7 @@ pub struct AuthoredUiNode {
     pub kind: UiNodeKind,
     pub pin_values: BTreeMap<InputId, Value>,
     pub split_pins: BTreeSet<PinAddress>,
+    pub tables: BTreeMap<SlotPath, AuthoredTable>,
     pub enabled: bool,
     pub filter: ParticleFilter<NodeId>,
 }
@@ -195,6 +202,7 @@ impl AuthoredUiNode {
             kind,
             pin_values: BTreeMap::new(),
             split_pins: BTreeSet::new(),
+            tables: BTreeMap::new(),
             enabled: true,
             filter: ParticleFilter::default(),
         }
@@ -216,6 +224,7 @@ impl UiNode {
             kind,
             pin_values,
             split_pins,
+            tables,
             enabled,
             filter,
         } = authored;
@@ -223,6 +232,7 @@ impl UiNode {
             kind,
             pin_values,
             split_pins,
+            tables,
             enabled,
             filter,
             // Read just below.
@@ -357,6 +367,11 @@ impl UiNode {
 
     pub fn split_pins(&self) -> &BTreeSet<PinAddress> {
         &self.split_pins
+    }
+
+    /// The tables it holds for its unwired Table inputs, by input.
+    pub fn tables(&self) -> &BTreeMap<SlotPath, AuthoredTable> {
+        &self.tables
     }
 
     pub fn enabled(&self) -> bool {

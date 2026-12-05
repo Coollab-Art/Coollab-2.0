@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, SceneId};
+use crate::document::{Edit, SceneId, TableAt};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{Role, SlotId, ValueType};
@@ -49,7 +49,7 @@ impl Command for SetColumn {
             value_type: self.value_type,
             alpha: ColumnAlpha::for_value_type(self.value_type, self.alpha),
             role: self.role,
-            ..column_of(ctx.document, self.scene, &self.column)?.clone()
+            ..column_of(ctx.document, &TableAt::Scene(self.scene), &self.column)?
         };
         // In the same undo entry, so the table never holds a cell its
         // column's type does not read.
@@ -61,7 +61,7 @@ impl Command for SetColumn {
         })?;
         for (row, text) in cells {
             ctx.apply(Edit::SetCell {
-                scene: self.scene,
+                table: TableAt::Scene(self.scene),
                 row,
                 column: id,
                 text,
@@ -72,7 +72,7 @@ impl Command for SetColumn {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         require_column_type(self.value_type, self.alpha)
-            .and_then(|| require_column(ctx, self.scene, &self.column))
+            .and_then(|| require_column(ctx, &TableAt::Scene(self.scene), &self.column))
     }
 
     fn display_name(&self) -> String {

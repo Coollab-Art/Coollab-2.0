@@ -5,7 +5,7 @@
 
 use super::{
     Asset, AssetId, AuthoredSceneSpec, Dependencies, Document, NodeId, Origin, Person, PinAddress,
-    PortableScene, SceneId, UiNodeKind, store,
+    PortableScene, SceneId, TableAt, UiNodeKind, store,
 };
 use compiler::particles::ParticleFilter;
 use compiler::particles::ParticleShape;
@@ -14,8 +14,8 @@ use egui::Pos2;
 use egui_noodle::{InPin, InputId, Wire};
 use runtime::ColumnId;
 use scene_format::EntryMetadata;
-use slots::Conversion;
 use slots::prelude::Value;
+use slots::{Conversion, SlotPath};
 use table::{AuthoredTable, Column, Row, RowId, RowsLocation, TableSource};
 use utils::{OptionExt, Result, internal_error};
 
@@ -99,20 +99,27 @@ pub enum Edit {
         scene: SceneId,
         column: ColumnId,
     },
+    /// The table the UiNode `node` holds for its input `slot` while nothing is wired into it,
+    /// holding `table`: what its first edit makes of the rows it declares. Recompiles nothing.
+    AddNodeTable {
+        node: NodeId,
+        slot: SlotPath,
+        table: AuthoredTable,
+    },
     AddRow {
-        scene: SceneId,
+        table: TableAt,
         row: Row,
         at: usize,
     },
     RemoveRow {
-        scene: SceneId,
+        table: TableAt,
         row: RowId,
     },
     /// One cell, as text; `None` puts it back to its column's start.
     /// Recompiles nothing: the executable reads the cells by the table's
     /// version.
     SetCell {
-        scene: SceneId,
+        table: TableAt,
         row: RowId,
         column: ColumnId,
         text: Option<String>,
@@ -250,6 +257,11 @@ impl Edit {
                 .table()
                 .with_internal_context(|| format!("{doing} scene {id}, which is not a table"))
         };
+        let verify_authored_table = |table: &TableAt, doing: &str| {
+            document
+                .authored_table(table)
+                .with_internal_context(|| format!("{doing} {table}, which is not there"))
+        };
         let verify_assets = |source: &CopySource<AssetId>, doing: &str| match source
             .files_by_name()
             .map(|(_, asset)| asset)
@@ -364,46 +376,65 @@ impl Edit {
             }
             Edit::SetColumn { scene, column } => {
                 if !has_column(verify_table(scene, "declaring a column of")?, column.id) {
-                    return Err(missing_column(scene, column.id));
+                    return Err(missing_column(&TableAt::Scene(scene), column.id));
                 }
                 store::set_column(loro, scene, &column)?;
             }
             Edit::RemoveColumn { scene, column } => {
                 if !has_column(verify_table(scene, "removing a column of")?, column) {
-                    return Err(missing_column(scene, column));
+                    return Err(missing_column(&TableAt::Scene(scene), column));
                 }
                 store::remove_column(loro, scene, column)?;
             }
-            Edit::AddRow { scene, row, at } => {
-                let table = verify_table(scene, "adding a row to")?;
+            Edit::AddNodeTable { node, slot, table } => {
+                let scene = scene_of(node, "adding a table to")?;
+                let held = TableAt::NodeInput {
+                    scene,
+                    node,
+                    slot: slot.clone(),
+                };
+                if document.authored_table(&held).is_some() {
+                    return Err(internal_error!("adding {held}, which is already there"));
+                }
+                store::insert_node_table(loro, scene, node, &slot, &table)?;
+            }
+            Edit::AddRow {
+                table: at_table,
+                row,
+                at,
+            } => {
+                let table = verify_authored_table(&at_table, "adding a row to")?;
                 if at > table.rows.len() || has_row(table, row.id) {
                     return Err(internal_error!(
-                        "adding row {} at {at} to table {scene}, which has it or fewer rows",
+                        "adding row {} at {at} to {at_table}, which has it or fewer rows",
                         row.id
                     ));
                 }
-                store::insert_row(loro, scene, &row, at)?;
+                store::insert_row(loro, &at_table, &row, at)?;
             }
-            Edit::RemoveRow { scene, row } => {
-                if !has_row(verify_table(scene, "removing a row of")?, row) {
-                    return Err(missing_row(scene, row));
+            Edit::RemoveRow {
+                table: at_table,
+                row,
+            } => {
+                if !has_row(verify_authored_table(&at_table, "removing a row of")?, row) {
+                    return Err(missing_row(&at_table, row));
                 }
-                store::remove_row(loro, scene, row)?;
+                store::remove_row(loro, &at_table, row)?;
             }
             Edit::SetCell {
-                scene,
+                table: at_table,
                 row,
                 column,
                 text,
             } => {
-                let table = verify_table(scene, "setting a cell of")?;
+                let table = verify_authored_table(&at_table, "setting a cell of")?;
                 if !has_row(table, row) {
-                    return Err(missing_row(scene, row));
+                    return Err(missing_row(&at_table, row));
                 }
                 if !has_column(table, column) {
-                    return Err(missing_column(scene, column));
+                    return Err(missing_column(&at_table, column));
                 }
-                store::set_cell(loro, scene, row, column, text.as_deref())?;
+                store::set_cell(loro, &at_table, row, column, text.as_deref())?;
             }
             Edit::RecordSession { session, person } => {
                 store::insert_session(loro, &session, &person)?;
@@ -564,12 +595,12 @@ fn has_row(table: &AuthoredTable, id: RowId) -> bool {
     table.rows.iter().any(|row| row.id == id)
 }
 
-fn missing_column(scene: SceneId, column: ColumnId) -> utils::Error {
-    internal_error!("table {scene} has no column {column}")
+fn missing_column(table: &TableAt, column: ColumnId) -> utils::Error {
+    internal_error!("{table} has no column {column}")
 }
 
-fn missing_row(scene: SceneId, row: RowId) -> utils::Error {
-    internal_error!("table {scene} has no row {row}")
+fn missing_row(table: &TableAt, row: RowId) -> utils::Error {
+    internal_error!("{table} has no row {row}")
 }
 
 #[cfg(test)]
@@ -927,7 +958,7 @@ mod tests {
                 },
             },
             Edit::AddRow {
-                scene,
+                table: TableAt::Scene(scene),
                 row: Row {
                     id: second_row,
                     cells: BTreeMap::new(),
@@ -935,19 +966,19 @@ mod tests {
                 at: 1,
             },
             Edit::SetCell {
-                scene,
+                table: TableAt::Scene(scene),
                 row: second_row,
                 column: y.id,
                 text: Some("tall".to_owned()),
             },
             Edit::SetCell {
-                scene,
+                table: TableAt::Scene(scene),
                 row: second_row,
                 column: y.id,
                 text: None,
             },
             Edit::RemoveRow {
-                scene,
+                table: TableAt::Scene(scene),
                 row: FIRST_ROW,
             },
             Edit::RemoveColumn { scene, column: X },
@@ -1095,7 +1126,7 @@ mod tests {
         second.import(&[first.export()]).unwrap();
         for (document, column, text) in [(&mut first, X, "5"), (&mut second, y.id, "7")] {
             Edit::SetCell {
-                scene,
+                table: TableAt::Scene(scene),
                 row: FIRST_ROW,
                 column,
                 text: Some(text.to_owned()),
@@ -1144,9 +1175,9 @@ mod tests {
                 .compile_hash()
         };
         let before = key(&document);
-        let changed_at = document.table_changed_at(scene);
+        let changed_at = document.table_changed_at(&TableAt::Scene(scene));
         Edit::SetCell {
-            scene,
+            table: TableAt::Scene(scene),
             row: FIRST_ROW,
             column: X,
             text: Some("2".to_owned()),
@@ -1154,7 +1185,10 @@ mod tests {
         .apply(&mut document)
         .unwrap();
         assert_eq!(key(&document), before);
-        assert_ne!(document.table_changed_at(scene), changed_at);
+        assert_ne!(
+            document.table_changed_at(&TableAt::Scene(scene)),
+            changed_at
+        );
 
         Edit::SetColumn {
             scene,

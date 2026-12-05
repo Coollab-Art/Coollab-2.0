@@ -15,7 +15,7 @@ use crate::command::commands::{canvas, history, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
 use crate::document::{
-    NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
+    NodeId, PinKind, PortableNode, PortableNodes, SceneId, TableAt, UiNodeKind, input_id, output_id,
 };
 use crate::errors::StatusKey;
 use crate::placeable;
@@ -1163,7 +1163,7 @@ fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId
         .unwrap();
     editor
         .run_command(table::AddRow {
-            scene: Some(table),
+            table: Some(TableAt::Scene(table)),
             at: None,
         })
         .unwrap();
@@ -1351,6 +1351,7 @@ fn paste_rule_holding(
             pos: Pos2::ZERO,
             pin_values: [(input_id("offset"), held.clone())].into(),
             split_pins: Default::default(),
+            tables: Default::default(),
             enabled: true,
             filter: Default::default(),
         }],
