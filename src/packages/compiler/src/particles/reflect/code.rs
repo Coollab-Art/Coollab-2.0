@@ -32,8 +32,12 @@ pub(super) fn reflect_code(
     // The inputs' functions after the code, so its lines stay the file's.
     let part_wgsl = format!("{}\n{}", source.wgsl, slot_functions_wgsl(inputs)?);
     // Composed as a kernel composes it.
+    // TODO(Particles) Reflection parses the whole prelude, the encoding and value conversions'
+    // bodies included, for each rule and dimension, where declarations would do: a prelude of
+    // stubs of the same signatures, kept in step with the real one by a test comparing their
+    // declared names and types.
     let (composer, part) = {
-        let mut composer = WgslComposer::new(&rule_prelude_wgsl())?;
+        let mut composer = WgslComposer::new(rule_prelude_wgsl())?;
         let environment = CodeEnvironment::new(source.modules.clone(), Some(dimension));
         let part =
             (composer.add_part(&part_wgsl, &[], &environment)).context("in the wgsl block")?;

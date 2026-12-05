@@ -294,7 +294,7 @@ impl HirValueFunction {
     /// Errs on code that does not compile, each input bound to a stub of its type, or declares no
     /// `fn <function>` of its declared type's parameters and result, naming its line in its WGSL.
     pub fn verify(&self) -> Result<()> {
-        let mut composer = WgslComposer::new(&footprint_wgsl())?;
+        let mut composer = WgslComposer::new(footprint_wgsl())?;
         let reads = (self.inputs.iter())
             .map(|input| (input.id.as_str(), &input.reads))
             .chain(

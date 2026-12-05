@@ -796,7 +796,7 @@ fn texel_conversion_wgsl() -> String {
     };
     constants(&mut TexelStep::IN_ORDER.iter().map(|step| step.flag_name()))
         + &constants(&mut ValueConversionFlag::iter().map(<&str>::from))
-        + &encoding_conversion_wgsl()
+        + encoding_conversion_wgsl()
         + value_conversion_wgsl()
         + &converted_wgsl()
         + include_str!("texel_conversion.wgsl")
@@ -837,12 +837,15 @@ fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, is_after_filt
 /// The WGSL functions converting a texel between two encodings of its ValueType,
 /// one per step: `encoding_conversion.wgsl`'s, which an image's conversion
 /// and [`TexelConversion::wgsl_applied_to`] call.
-pub fn encoding_conversion_wgsl() -> String {
-    format!("const REFERENCE_WHITE_IN_NITS: f32 = {REFERENCE_WHITE_IN_NITS:?};\n")
-        + &format!(
-            "const MAX_UNBOUNDED_STRAIGHT_CHANNEL: f32 = {MAX_UNBOUNDED_STRAIGHT_CHANNEL:?};\n"
-        )
-        + include_str!("encoding_conversion.wgsl")
+pub fn encoding_conversion_wgsl() -> &'static str {
+    static WGSL: LazyLock<String> = LazyLock::new(|| {
+        format!("const REFERENCE_WHITE_IN_NITS: f32 = {REFERENCE_WHITE_IN_NITS:?};\n")
+            + &format!(
+                "const MAX_UNBOUNDED_STRAIGHT_CHANNEL: f32 = {MAX_UNBOUNDED_STRAIGHT_CHANNEL:?};\n"
+            )
+            + include_str!("encoding_conversion.wgsl")
+    });
+    &WGSL
 }
 
 /// The WGSL functions converting one number as a wire's value conversion says

@@ -1,8 +1,9 @@
 //! Which textures a shader may read above mip level 0, and through which
 //! samplers: only those need a mip chain (`240-Mipmaps Where Read.md`).
 
+use super::calls::for_each_call;
 use naga::Handle;
-use naga::ir::{Expression, Function, ImageQuery, Literal, SampleLevel, Statement, TypeInner};
+use naga::ir::{Expression, Function, ImageQuery, Literal, SampleLevel, TypeInner};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A set of a module's texture globals, or of its sampler globals.
@@ -185,38 +186,6 @@ fn every_global(module: &naga::Module, kind: GlobalKind) -> Globals {
         .filter(|(_, global)| kind_of(module, global.ty) == Some(kind))
         .map(|(handle, _)| handle)
         .collect()
-}
-
-fn for_each_call(
-    block: &naga::Block,
-    callback: &mut impl FnMut(Handle<Function>, &[Handle<Expression>]),
-) {
-    for statement in block.iter() {
-        match statement {
-            Statement::Call {
-                function,
-                arguments,
-                ..
-            } => callback(*function, arguments),
-            Statement::Block(inner) => for_each_call(inner, callback),
-            Statement::If { accept, reject, .. } => {
-                for_each_call(accept, callback);
-                for_each_call(reject, callback);
-            }
-            Statement::Switch { cases, .. } => {
-                for case in cases {
-                    for_each_call(&case.body, callback);
-                }
-            }
-            Statement::Loop {
-                body, continuing, ..
-            } => {
-                for_each_call(body, callback);
-                for_each_call(continuing, callback);
-            }
-            _ => {}
-        }
-    }
 }
 
 #[cfg(test)]

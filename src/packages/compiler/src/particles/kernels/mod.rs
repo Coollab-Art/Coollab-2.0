@@ -543,7 +543,7 @@ fn compose_kernel(
         let slot_functions = slot_bound_functions_wgsl(&inputs, |input| {
             let slot = &input.contract.id;
             if composed.iter().any(|(bound, _)| *bound == slot.as_str()) {
-                return None;
+                return SlotBinding::Composed;
             }
             let owner = RuleArgumentOwner {
                 rule: rule.id.clone(),
@@ -551,11 +551,11 @@ fn compose_kernel(
                 leaf: None,
             };
             let is_bound = (interface.bound_inputs.iter()).any(|bound| bound.owner == owner);
-            Some(if is_bound {
+            if is_bound {
                 SlotBinding::Uniform(rule_input_name(index, slot))
             } else {
                 SlotBinding::Unread
-            })
+            }
         })?;
         let part = composer.add_part(
             &format!("{}\n{slot_functions}", rule.declaration.wgsl()),
@@ -754,7 +754,7 @@ fn kernel_interface(
     };
     // Its conversions also convert an attribute between its storage and a rule's view of it
     // (`converted_wgsl`).
-    wgsl += &rule_prelude_wgsl();
+    wgsl += rule_prelude_wgsl();
     let part = purpose.update_part();
     let traversed = part.and_then(|part| part.grid(plan));
     if traversed.is_some() {

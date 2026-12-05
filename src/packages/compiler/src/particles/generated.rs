@@ -44,20 +44,23 @@ pub(super) fn random_mix_wgsl() -> &'static str {
 /// frame: no kernel sets it, so every invocation evaluates at the same scale), and what a ValueFunction composed into it calls, the conversions between encodings and
 /// `luminance(rgb)`, the luminance of a linear colour, Rec. 709's, as the runtime reads it - so a
 /// rule naming something of its own like one of them is refused where it wrote it.
-pub(super) fn rule_prelude_wgsl() -> String {
-    format!(
-        "{}{}{}",
-        random_mix_wgsl(),
-        footprint_wgsl(),
-        conversions_wgsl()
-    )
+pub(super) fn rule_prelude_wgsl() -> &'static str {
+    static WGSL: LazyLock<String> = LazyLock::new(|| {
+        format!(
+            "{}{}{}",
+            random_mix_wgsl(),
+            footprint_wgsl(),
+            conversions_wgsl()
+        )
+    });
+    &WGSL
 }
 
 /// The names [`rule_prelude_wgsl`] declares - its functions, their helpers', its globals and its
 /// constants - read off it once: what no input of a rule may be named.
 pub(super) fn built_in_names() -> Result<&'static [String]> {
     static NAMES: LazyLock<Result<Vec<String>>> = LazyLock::new(|| {
-        let module = parse_wgsl_we_wrote(&rule_prelude_wgsl(), "the rule prelude")?;
+        let module = parse_wgsl_we_wrote(rule_prelude_wgsl(), "the rule prelude")?;
         let functions = (module.functions.iter()).filter_map(|(_, function)| function.name.clone());
         let globals =
             (module.global_variables.iter()).filter_map(|(_, global)| global.name.clone());
@@ -169,11 +172,15 @@ fn unbound_function_wgsl(input: &InputSlot) -> Result<String> {
 }
 
 /// How a kernel reads an input of a rule it composes.
+#[derive(PartialEq, Eq)]
 pub(super) enum SlotBinding {
     /// Through a field of the `parameters` uniform, named so.
     Uniform(String),
     /// Not at all: no stage the kernel calls reads it.
     Unread,
+    /// Through the function wired into it, which the kernel composes and binds to its name
+    /// (`RuleFunction`).
+    Composed,
 }
 
 /// The functions of each input: a value's returning its default; a function input's a
@@ -196,21 +203,22 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
 
 /// The functions of each input, reading what the kernel binds of it as `binding` says - a value's
 /// field of the `parameters` uniform - or as reflection compiles them, for an input no stage the
-/// kernel calls reads, which the kernel binds nothing of; nothing for an input `binding` gives
-/// `None`, whose function the kernel composes and binds to its name (`RuleFunction`).
+/// kernel calls reads, which the kernel binds nothing of; nothing for an input whose function the
+/// kernel composes.
 /// A Bool and an Event are stored as a `u32`, which a uniform can hold. An Event reads whether it
 /// fired in this step: in a frame cut into substeps, the first only, which its call gives an
 /// untriggered event in the others (`OpCall`).
 pub(super) fn slot_bound_functions_wgsl(
     inputs: &[&InputSlot],
-    binding: impl Fn(&InputSlot) -> Option<SlotBinding>,
+    binding: impl Fn(&InputSlot) -> SlotBinding,
 ) -> Result<String> {
     let mut wgsl = String::new();
     for input in inputs {
         let id = &input.contract.id;
-        let Some(binding) = binding(input) else {
+        let binding = binding(input);
+        if binding == SlotBinding::Composed {
             continue;
-        };
+        }
         if RuleInputKind::of(input) == RuleInputKind::Function {
             wgsl += &unbound_function_wgsl(input)?;
             wgsl += "\n";
@@ -218,7 +226,7 @@ pub(super) fn slot_bound_functions_wgsl(
         }
         let (ty, literal) = default_literal(input)?;
         let read = match (binding, ty) {
-            (SlotBinding::Unread, _) => literal,
+            (SlotBinding::Unread | SlotBinding::Composed, _) => literal,
             (SlotBinding::Uniform(field), "bool") => format!("parameters.{field} != 0u"),
             (SlotBinding::Uniform(field), _) => format!("parameters.{field}"),
         };

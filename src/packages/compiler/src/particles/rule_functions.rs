@@ -7,17 +7,14 @@
 use super::kernels::rule_input_name;
 use crate::gpu_helpers::{
     FunctionLeaf, FunctionShader, HirBake, ImageFilter, LeafKind, LeafNames,
-    REFERENCE_FRAME_HEIGHT_IN_PIXELS, needs_the_fragment_stage_error,
+    needs_the_fragment_stage_error,
 };
+use crate::image::HirReferenceFrameSize;
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
-use slots::prelude::IntegerValue;
-use slots::{
-    Accepts, InputSlot, InputSlotContract, ResolvedConversion, Rounding, SlotId, SlotType,
-    WireReading,
-};
+use slots::{Accepts, InputSlot, InputSlotContract, SlotId, SlotType};
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// How a rule reads one of its run-time inputs.
@@ -84,9 +81,10 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf) -> Result<InputSlot> {
 
 /// What is wired into `pin`, called as `read`: composed as it is when it runs in any stage, else
 /// baked - a function of a 2D position - and read from its image, `filter` filtering both. The
-/// bake covers the frame `render_size` frames, at [`REFERENCE_FRAME_HEIGHT_IN_PIXELS`] high, so
-/// a simulation reading it behaves the same at every output resolution. A user error naming why
-/// it needs the fragment stage where nothing bakes it; `input` names the input in it.
+/// bake covers the frame `render_size` frames, at the reference frame's size
+/// ([`HirReferenceFrameSize`]), so a simulation reading it behaves the same at every output
+/// resolution. A user error naming why it needs the fragment stage where nothing bakes it;
+/// `input` names the input in it.
 pub(super) fn resolve_function(
     graph: &mut IrGraph,
     pin: &InputPin<TypedAtConstruction>,
@@ -108,46 +106,15 @@ pub(super) fn resolve_function(
         .with_internal_context(|| format!("baking {consumer}, which takes the render size"))?;
     bake.label = Some(format!("bake of {consumer}"));
     bake.function.connect(pin.require_producer()?)?;
-    bake.render_size.connect(reference_frame_size(
-        graph,
-        render_size.try_typed::<DtyImageSize>()?,
-    )?);
+    let reference_frame = {
+        let mut size = HirReferenceFrameSize::new();
+        size.render_size
+            .connect(render_size.try_typed::<DtyImageSize>()?);
+        graph.add_node(size)?
+    };
+    bake.render_size.connect(reference_frame);
     let baked = graph.add_node(bake)?;
     let mut reading = InputPin::new_typed("baked", read.pin_type());
     reading.connect(baked)?;
     FunctionShader::of(graph, &reading, read, filter)
-}
-
-/// The size of the reference frame of the aspect of `render_size`: as wide as that aspect makes
-/// it, [`REFERENCE_FRAME_HEIGHT_IN_PIXELS`] high.
-fn reference_frame_size(
-    graph: &mut IrGraph,
-    render_size: OutputPin<DtyImageSize>,
-) -> Result<OutputPin<DtyImageSize>> {
-    let size = {
-        let mut size = HirSplitImageSize::new();
-        size.size.connect(render_size);
-        graph.add_node(size)
-    };
-    let width = {
-        let mut width = HirMathExpression::new(format!(
-            "{REFERENCE_FRAME_HEIGHT_IN_PIXELS} * {{width}} / {{height}}"
-        ));
-        width.input_pin("width")?.connect(size.width)?;
-        width.input_pin("height")?.connect(size.height)?;
-        let width = graph.add_node(width);
-        let mut whole = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
-        whole.conversion =
-            ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Round));
-        whole.input.connect(width)?;
-        graph.add_node(whole)
-    };
-    let mut reference = HirImageSizeFromComponents::new();
-    reference.width.connect(width);
-    reference
-        .height
-        .connect(graph.add_node(HirConstant::new(IntegerValue(
-            REFERENCE_FRAME_HEIGHT_IN_PIXELS.into(),
-        ))));
-    Ok(graph.add_node(reference))
 }

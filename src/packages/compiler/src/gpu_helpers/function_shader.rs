@@ -22,6 +22,7 @@ use runtime::operations::prelude::DataType;
 use slots::{Accepts, AlphaEncoding, Application, Encoding, Form, ValueType, ValueTypeStep};
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::LazyLock;
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
 /// The struct of the uniform block a shader [`FunctionShader::compose`] composes reads its single
@@ -44,10 +45,13 @@ pub(crate) const REFERENCE_FRAME_HEIGHT_IN_PIXELS: u32 = 1024;
 /// ([`REFERENCE_FRAME_HEIGHT_IN_PIXELS`], 2 scene units high), which a fragment entry point
 /// replaces before it calls a ValueFunction ([`fragment_footprint_wgsl`]). See
 /// `321-Function Inputs in Particle Kernels.md`.
-pub(crate) fn footprint_wgsl() -> String {
-    format!(
-        "var<private> {FOOTPRINT_VARIABLE}: f32 = 2.0 / {REFERENCE_FRAME_HEIGHT_IN_PIXELS}.0;\nfn footprint() -> f32 {{ return {FOOTPRINT_VARIABLE}; }}\n"
-    )
+pub(crate) fn footprint_wgsl() -> &'static str {
+    static WGSL: LazyLock<String> = LazyLock::new(|| {
+        format!(
+            "var<private> {FOOTPRINT_VARIABLE}: f32 = 2.0 / {REFERENCE_FRAME_HEIGHT_IN_PIXELS}.0;\nfn footprint() -> f32 {{ return {FOOTPRINT_VARIABLE}; }}\n"
+        )
+    });
+    &WGSL
 }
 
 /// The statement a fragment entry point sets the footprint with, `point` the 2D point it
@@ -62,8 +66,10 @@ pub(crate) fn fragment_footprint_wgsl(written: &WrittenNames, point: &str) -> Re
 /// What converting a value between encodings, or on a function's wire, calls, which the prelude
 /// of a shader composing a [`FunctionShader`] declares beside [`footprint_wgsl`]; compacted away
 /// when nothing calls it.
-pub(crate) fn conversions_wgsl() -> String {
-    encoding_conversion_wgsl() + value_conversion_wgsl()
+pub(crate) fn conversions_wgsl() -> &'static str {
+    static WGSL: LazyLock<String> =
+        LazyLock::new(|| encoding_conversion_wgsl().to_owned() + value_conversion_wgsl());
+    &WGSL
 }
 
 /// How a function reading an image (`LeafKind::Image`) filters it between its texels: by hand by
@@ -346,7 +352,7 @@ impl FunctionShader {
             prelude += &format!("@group(0) @binding({binding}) {declaration}\n");
             binding += 1;
         }
-        Ok(prelude + &footprint_wgsl() + &conversions_wgsl())
+        Ok(prelude + footprint_wgsl() + conversions_wgsl())
     }
 }
 
