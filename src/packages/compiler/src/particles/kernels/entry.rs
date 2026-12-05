@@ -36,9 +36,8 @@ pub(super) struct Entry<'a> {
     pub(super) parts: &'a HashMap<UiNodePath, (usize, PartNames)>,
     /// The part of the condition of each rule whose filter has one.
     pub(super) conditions: &'a HashMap<UiNodePath, PartNames>,
-    /// The part of each function lifted into an input of a rule, by the rule
-    /// (`add_lifted_at_position`).
-    /// The part of each function lifted into an input of a rule, by its slot.
+    /// The part of each function lifted into an input of a rule
+    /// (`add_lifted_at_particle_position`), by the rule, then by the input's slot.
     pub(super) lifts: &'a HashMap<UiNodePath, Vec<(SlotId, PartNames)>>,
     /// The particle's position, as the rules' code reads it, which a lifted function is called
     /// at; `None` in a kernel running no particle.
