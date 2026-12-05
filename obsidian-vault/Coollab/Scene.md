@@ -120,3 +120,8 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 - A Brick's output following the dimension still declares the 2D encoding in its `Produces::Fixed` (`bound_leaf_produces`, its `TODO(Slots)`): a slot's type follows the bound dimension (`follows_dimension`), its encoding does not. Harmless while no reader takes a Brick's output in 3D; the 3D renderer will. An encoding resolved per dimension, beside the type, would finish it?
 - A family-typed default is held in its 3D form and projected to the bound dimension in three places - `Brick::graph`, the editor's `UiNode::in_bound_dimension` and the inspector - each calling `Value::as_family_member` on its own. One "an input's value in this placement" query, answered once from the interface and the bound dimension, would replace them?
+
+## Design friction, from step 4d of the functions plan (Keyframes)
+
+- A generic input's contract declares its parameter's unbound ValueType (`Genericity::Parameter`, `GenericBound::unbound_value_type`: a Mix's `T` reads as a Number), so any code reading `InputSlotContract::leaf().slot_type` gets a type that is not the one placed: the wiring read a colour wired into a Mix as a Number, inserting a luminance reading the codegen then refused (fixed in `wiring.rs`'s `plugged_types`, reading the pin's bound type there). Every other reader of a contract's leaf type has the same trap. A contract bound by the placement (`Interface::bind` giving bound contracts, not only `BoundTypes`) would make the unbound type unreachable where a placement exists?
+- A Value UiNode of an Angle is refused ("a single value of Angle", `slots::table.rs`), so a test or a user wanting a constant angle places a Brick computing one. Every ValueType a Value UiNode offers should build?

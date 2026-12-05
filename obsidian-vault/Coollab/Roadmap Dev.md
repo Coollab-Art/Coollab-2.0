@@ -36,13 +36,13 @@ Problem : it might be too complex of a system for people who just want to patch 
 
 ### User Documentation
 
-
-
 - very important to keep it updated when we change things. And ideally have it nicely integrated inside the software, eg having it contextually when hovering some UI elements or a given node. And also have interactive examples/tutorials directly in the software?
 
 - need its own kinds of tests? Eg asserting that everything has a documentation?
 
 - A shortcuts cheatsheet inside the editor (a Help menu entry, or a command in the palette), listing every keyboard shortcut and canvas gesture. Generated from the keymap and from `egui-noodle`'s `docs/shortcuts.md`, so it can't drift the way a hand-written list in the release notes does (see `2.0.0-alpha.1`'s Highlights in `CHANGELOG.md`)
+
+- For particles: Would be nice to have presets / examples with a few rules already setup, so you can learn. This is it's whole system on its own, not specific to particles
 
 ### Launcher / Auto-updates
 
@@ -101,8 +101,6 @@ during Play you must keep the screen on
 
 - In release  (or should it be a separate flag?) don't hot reload the built in nodes, only the folder with the ones added by the user. Should we include_dir! the built-in nodes to bake them in the exe? If there are many isn't it a problem?
 
-### Reintroduce v1's nodes? Or export scenes from v1 to v2
-
 ### Expose 3D nodes
 
 ### Audio-reactive
@@ -114,23 +112,7 @@ during Play you must keep the screen on
 
 ### Particles
 
-- A particle system steps through a call placed inside its scene, every frame in substeps at a minimum rate of R Hz, R a scene input defaulting to the maximum over its rules' minimum rates; its rules are written dt-independent and nothing is interpolated (the call's mode and why not a fixed rate: `272-Substepped Calls.md`)
-- Maybe in the particles menu we grey out the rules that would override something already init/updated by another rule. And maybe if you place it it automatically disables the other one?
-- also animating the vertices of a mesh as particles would be cool. A mesh is a Bundle of Tables (`{vertices, triangles}`), which Bundles allow since `255-Bundles Erased at Codegen.md`: animate the vertices' position column and keep the triangles the same
-- Would be nice to have presets / examples with a few rules already setup, so you can learn. This is it's whole system on its own, not specific to particles
-- Init particles from image (only the opaque parts, and inherit color)
-- both 2D and 3D particles (how to implement effects independently of the dimension? Since they are very similar between 2D and 3D in most cases)
-- Particle rendering with order independent transparenct ? Moments etc ? And/or just additive ?
-- Fun options like colorize based on velocity (maybe need a generic system to get an attribute, compute something from it, then assign to another attribute)
-- Each rule is just a floating rect, a sink node with no output pin, but it has input pins so we can drive each param programmatically
-- what would the thumbnails of particle rules look like? I guess we have to do icons?
 - Optical flow? Not particle specific, just something that detects movement, and then use that to move particles
-- Also you can create you own rules by combining several rules and saving them as a "scene", and then import that particule rule scene in another particle scene to apply its effects, and then add stuff on top of it
-- Resizable buffers? In case we keep adding particles. It's nice if there is no hard limit (but beware performance!)
-- Constrain particles to a sphere / any mesh / any sdf https://youtu.be/WS2Ww6zYgJw?list=PLePEhKFTqrlyKpF6A8-lRgxs05SyrMs9i
-- Needs to work with gaussian splats too!
-- Particle systems with a finite lifespan? Eg an explosion that spawns particles for a few frames, and then stops, and we can remove the particle system once all its particles are dead. Maybe reuse the duration / finished_event roles?
-- Particles that spawn other particle systems (eg fireworks)
 - Use cases:
   - starfield hyperspeed passing by
   - mesh dissolving
@@ -141,14 +123,6 @@ during Play you must keep the screen on
 ### Animation features
 
 #### Timeline 
-
-#### Keyframed curves
-
-#### Oscillators
-
-### Passing functions to functions
-
-And injecting code in shaders, v1 style
 
 ### Expose Text nodes
 
