@@ -488,6 +488,8 @@ impl Calls<'_> {
                 }
                 // The hand filter premultiplies each texel itself; a hardware sampler filters
                 // what it is given.
+                // TODO(Color) a hardware sampler blends an sRGB-encoded image's colours in sRGB,
+                // not in linear light: to settle with the conversions in files (the plan's step 8).
                 let accepts = match self.filter {
                     ImageFilter::Hardware => Accepts::only(premultiplied(read.encoding)),
                     ImageFilter::ByHand => Accepts::only(read.encoding),
