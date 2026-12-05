@@ -3,7 +3,7 @@ use super::reflected::{
     CustomAttribute, NeighborReach, NeighborSum, Neighbors, Stage, StageParameter,
 };
 use super::rule::drive_toggle_id;
-use crate::particles::generated::{rule_prelude_wgsl, slot_function_name, slot_functions_wgsl};
+use crate::particles::generated::{rule_prelude_wgsl, slot_functions_wgsl};
 use crate::particles::taint::{StageReach, slots_reaching_result};
 use crate::particles::{Dimension, ParticleRuleSource, RoleOptions, RuleOutput};
 use crate::shader_interface::called_functions;
@@ -49,7 +49,7 @@ pub(super) fn reflect_code(
     };
     let slot_functions: HashMap<Handle<Function>, usize> = (inputs.iter().enumerate())
         .filter_map(|(slot, input)| {
-            let function = part.find_function(&slot_function_name(input))?;
+            let function = part.find_function(input.contract.id.as_str())?;
             Some((function.handle(), slot))
         })
         .collect();

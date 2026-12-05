@@ -1137,7 +1137,11 @@ fn constant_function_into(rule: &RuleInstance, slot: &str) -> RuleFunction {
     let input = (rule.reflected.inputs().iter())
         .find(|input| input.contract.id.as_str() == slot)
         .unwrap();
-    let read = crate::particles::generated::function_input_type(input).unwrap();
+    let read = crate::particles::generated::called_type(
+        input,
+        crate::particles::generated::declared_form(input).unwrap(),
+    )
+    .unwrap();
     let mut graph = IrGraph::new();
     let mut pin = InputPin::new_typed(slot, read.pin_type());
     pin.connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)))
@@ -1147,7 +1151,7 @@ fn constant_function_into(rule: &RuleInstance, slot: &str) -> RuleFunction {
         slot: input.contract.id.clone(),
         shader: FunctionShader::of(&graph, &pin, &read, ImageFilter::default()).unwrap(),
         read,
-        read_as: RuleInputRead::Function,
+        read_as: FunctionRead::Called,
     }
 }
 

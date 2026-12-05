@@ -13,7 +13,9 @@ use crate::pin::{OutputPin, OutputPins, TypedAtConstruction};
 use runtime::UiNodePath;
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
-use slots::{ClockRole, Encoding, Form, InheritedRole, IntWidth, Role, SlotId};
+use slots::{
+    ClockRole, Encoding, Form, InheritedRole, InputSlot, IntWidth, Interface, Role, SlotId,
+};
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use utils::{OptionExt, Result, ResultExt};
@@ -227,6 +229,52 @@ pub struct RuleArgumentOwner {
     pub rule: UiNodePath,
     pub slot: SlotId,
     pub leaf: Option<LeafName>,
+}
+
+/// An argument of a system's call feeding its rules: its slot, what it feeds and what feeds it.
+#[derive(Clone, Debug)]
+pub(super) struct RuleArgument {
+    pub slot: InputSlot,
+    pub owner: RuleArgumentOwner,
+    pub producer: OutputPin<TypedAtConstruction>,
+}
+
+/// Each parameter of a callee of `interface`, `positional` its positional parameters in order, by
+/// its slot.
+pub(super) fn parameters_by_slot(
+    interface: &Interface,
+    positional: Vec<OutputPin<TypedAtConstruction>>,
+) -> HashMap<SlotId, OutputPin<TypedAtConstruction>> {
+    (interface.positional_inputs())
+        .map(|input| input.contract.id.clone())
+        .zip(positional)
+        .collect()
+}
+
+/// The parameter of slot `id` among `parameters`.
+pub(super) fn parameter(
+    parameters: &HashMap<SlotId, OutputPin<TypedAtConstruction>>,
+    id: &str,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    (parameters.get(&SlotId::new(id)?))
+        .cloned()
+        .with_internal_context(|| format!("a system's callee takes no argument `{id}`"))
+}
+
+/// Each of `rule_arguments` by what it feeds, from the parameter of its slot among `parameters`,
+/// a callee's by its slot.
+pub(super) fn rule_arguments_from(
+    rule_arguments: &[RuleArgument],
+    parameters: &HashMap<SlotId, OutputPin<TypedAtConstruction>>,
+) -> Result<RuleArguments> {
+    (rule_arguments.iter())
+        .map(|argument| {
+            let id = &argument.slot.contract.id;
+            let parameter = (parameters.get(id))
+                .with_internal_context(|| format!("a system's callee takes no argument `{id}`"))?;
+            Ok((argument.owner.clone(), parameter.clone()))
+        })
+        .collect()
 }
 
 /// The call's argument for each rule's run-time input, or leaf of the function wired into one.

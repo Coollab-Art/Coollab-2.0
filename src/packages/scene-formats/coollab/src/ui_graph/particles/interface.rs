@@ -8,8 +8,8 @@ use crate::graph_scene::{inherited_roles, input_slots};
 use crate::ui_graph::{UiGraph, UiNodeIndex, at_node, node_at};
 use compiler::image::ADDED_LIGHT_ENCODING;
 use compiler::particles::{
-    AttributeKey, Conflict, HirParticleSystem, MinRateFrom, compile_time_toggle, drive_toggle,
-    drive_toggle_id,
+    AttributeKey, Conflict, HirParticleSystem, MinRateFrom, ParticleSources, compile_time_toggle,
+    drive_toggle, drive_toggle_id,
 };
 use compiler::pin::InputPinGroup;
 use runtime::NodeId;
@@ -65,12 +65,13 @@ pub(crate) fn driven_roles(system_nodes: &ParticleSystemUiNodes) -> Vec<ElementR
     ElementRole::iter().filter(|role| drives(*role)).collect()
 }
 
-/// Its system, of `system_nodes` (verified), unwired. A user error on rules
-/// in conflict (`HirParticleSystem::conflicts`), naming their UiNodes - a
-/// pack's as the pack.
+/// Its system, of `system_nodes` (verified) made of `sources` - theirs, with the functions wired
+/// into its rules lifted, if any - unwired. A user error on rules in conflict
+/// (`HirParticleSystem::conflicts`), naming their UiNodes - a pack's as the pack.
 pub(super) fn particle_system(
     parts: ParticleSceneParts,
     system_nodes: &ParticleSystemUiNodes,
+    sources: ParticleSources,
 ) -> Result<HirParticleSystem> {
     let located = |error| system_nodes.located(error);
     let conflicts =
@@ -82,7 +83,6 @@ pub(super) fn particle_system(
             None => conflict_within_a_pack(parts.ui_graph, conflict),
         });
     }
-    let sources = system_nodes.sources()?;
     let mut system = HirParticleSystem::new(parts.settings.dimension, sources, MinRateFrom::Input)
         .map_err(located)?;
     system.label = Some(PARTICLES_OUTPUT.to_owned());
@@ -184,7 +184,8 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
     let parts = system_nodes.parts;
     let mut inputs = input_slots(parts.ui_graph)?;
     system_nodes.verify()?;
-    let system = particle_system(parts, system_nodes)?;
+    // What it reads and gives does not depend on what is lifted into its rules.
+    let system = particle_system(parts, system_nodes, system_nodes.sources()?)?;
     inputs.push(min_rate_slot()?);
     let mut outputs = system.readable_outputs();
     // A pack's roles are those of the scene it places, among `roles`.
@@ -227,7 +228,6 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
     let system_roles: Vec<InheritedRole> = (system.input_pins().iter())
         .filter_map(|pin| pin.role()?.inherited().cloned())
         .collect();
-    // The system's include the render size where a rule input may need a function baked.
     for role in system_roles.into_iter().chain(renderer_roles) {
         if !roles.contains(&role) {
             roles.push(role);

@@ -129,30 +129,22 @@ impl RuleInputKind {
     }
 }
 
-/// The function rule code reads `input` through, named like it.
-pub(super) fn slot_function_name(input: &InputSlot) -> String {
-    input.contract.id.to_string()
-}
-
-/// The type `input`, a function input, is called as by its code: what it declares it returns, in
-/// the encoding it declares, of its parameters.
-pub(crate) fn function_input_type(input: &InputSlot) -> Result<ValueFunctionType> {
-    let id = &input.contract.id;
-    let leaf = (input.contract.leaf())
-        .with_internal_context(|| format!("the function input `{id}` is a Bundle"))?;
-    Ok(ValueFunctionType {
-        encoding: called_encoding(input)?,
-        form: leaf.slot_type.form().clone(),
-    })
-}
-
-/// The type a function of `form` lifted into `input`, a value input, is called as: what its code
-/// reads the value as, of the function's parameters.
-pub(crate) fn lifted_input_type(input: &InputSlot, form: Form) -> Result<ValueFunctionType> {
+/// The type rule code calls `input` as, a function of `form`'s parameters - a function input's
+/// own (`declared_form`), or those of the function lifted into a value input: what it reads the
+/// value as.
+pub(crate) fn called_type(input: &InputSlot, form: Form) -> Result<ValueFunctionType> {
     Ok(ValueFunctionType {
         encoding: called_encoding(input)?,
         form,
     })
+}
+
+/// The form `input`, a function input, declares.
+pub(crate) fn declared_form(input: &InputSlot) -> Result<Form> {
+    let id = &input.contract.id;
+    let leaf = (input.contract.leaf())
+        .with_internal_context(|| format!("the function input `{id}` is a Bundle"))?;
+    Ok(leaf.slot_type.form().clone())
 }
 
 /// The encoding `input`'s code reads it in: for a ValueType with an encoding choice, the one it
@@ -171,7 +163,7 @@ fn called_encoding(input: &InputSlot) -> Result<Encoding> {
 /// A function input's function as reflection compiles it, and as a kernel calling no stage that
 /// reads it declares it: never called.
 fn unbound_function_wgsl(input: &InputSlot) -> Result<String> {
-    let function = function_input_type(input)?;
+    let function = called_type(input, declared_form(input)?)?;
     let zero = format!("{}()", wgsl_type_of(&function.encoding)?);
     function.wgsl_function_returning(input.contract.id.as_str(), &zero)
 }

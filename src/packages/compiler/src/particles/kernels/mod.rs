@@ -13,7 +13,7 @@ use super::grid::{
     GRID_BINDINGS, GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_HASH, GRID_RANGES,
     GRID_SLOTS, GRID_SORTED_POSITIONS, cell_count_around, grid_functions_wgsl,
 };
-use super::rule_functions::{RuleFunction, RuleInputRead, rule_leaf_names};
+use super::rule_functions::{FunctionRead, RuleFunction, rule_leaf_names};
 use super::step::RuleArgumentOwner;
 use super::system_plan::{attribute_key, sorted, source_hash, stage_written_members};
 use super::{
@@ -527,19 +527,12 @@ fn compose_kernel(
             let root =
                 (function.shader).add_to(&mut composer, &rule_leaf_names(index, &function.slot))?;
             let bound = match function.read_as {
-                RuleInputRead::Function => root,
-                RuleInputRead::Lifted => {
+                FunctionRead::Called => root,
+                FunctionRead::Lifted => {
                     let (part, lifted) =
                         add_lifted_at_particle_position(&mut composer, function, root)?;
                     lifted_parts.push(part);
                     lifted
-                }
-                RuleInputRead::Value => {
-                    return Err(internal_error!(
-                        "a function wired into the value `{}` of {}, read as a value",
-                        function.slot,
-                        rule.id
-                    ));
                 }
             };
             composed.push((function.slot.as_str(), bound));

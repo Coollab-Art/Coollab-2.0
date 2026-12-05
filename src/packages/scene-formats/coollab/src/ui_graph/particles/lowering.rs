@@ -5,14 +5,14 @@ use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
 use crate::built_in::default_particle_renderer;
 use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of};
-use crate::ui_graph::wiring::{NodeWires, Target, connect_and_plug, converted_producer};
+use crate::ui_graph::wiring::{NodeWires, Target, Wire, connect_and_plug, converted_producer};
 use crate::ui_graph::{InputsFrom, UiNodeIndex};
 use crate::ui_node_kind::{UiNodeKind, graph_ui_node_pin_id};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirAddedImages;
 use compiler::ir::{HirConstant, argument_pin};
-use compiler::particles::{HirParticleSystem, RuleInputKind};
+use compiler::particles::{HirParticleSystem, ParticleRuleInstance, RuleInputKind};
 use compiler::pin::PinType;
 use compiler::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, OutputPin, OutputPins,
@@ -102,14 +102,23 @@ fn lower_particles(
     let compiled = parts.ui_graph;
     let system_nodes = ParticleSystemUiNodes::of(parts);
     system_nodes.verify()?;
-    let mut system = particle_system(parts, &system_nodes)?;
-    system.min_rate_input()?.connect(min_rate);
     let (scenes, mut warnings) = lower_scenes(&system_nodes, &mut graph, inputs)?;
+    let rule_wires = wire_rules(&system_nodes, &mut graph, &scenes)?;
+    let mut sources = system_nodes.sources()?;
+    for rule in &mut sources.rules {
+        let member = (system_nodes.member(&rule.id))
+            .with_internal_context(|| format!("the rule {} is no member", rule.id))?;
+        lift_wired_functions(rule, rule_wires.get(&rule.id))
+            .map_err(at_member(compiled, member))?;
+    }
+    let mut system = particle_system(parts, &system_nodes, sources)?;
+    system.min_rate_input()?.connect(min_rate);
     warnings.extend(connect_members(
         &system_nodes,
         &mut graph,
         &scenes,
         &mut system,
+        rule_wires,
     )?);
     plug_unwired_rule_inputs(&system_nodes, &mut graph, &mut system)?;
     for (table_source, warning) in system.left_out_columns() {
@@ -262,6 +271,7 @@ fn connect_members(
     graph: &mut HirGraph,
     scenes: &LoweredScenes,
     system: &mut HirParticleSystem,
+    mut rule_wires: RuleWires,
 ) -> Result<Vec<Error>> {
     let compiled = system_nodes.parts.ui_graph;
     let mut warnings = Vec::new();
@@ -285,7 +295,8 @@ fn connect_members(
                     .connect(table_wired_into(graph)?)?;
             }
             MemberKind::Rule(_) => {
-                let warned = connect_rule_inputs(scene, member, graph, system).map_err(&located)?;
+                let wires = rule_wires.remove(member.id()).unwrap_or_default();
+                let warned = connect_rule_inputs(member, wires, graph, system).map_err(&located)?;
                 warnings.extend(warned.into_iter().map(&located));
             }
             MemberKind::Renderer(_) => {}
@@ -364,28 +375,56 @@ fn plug_unwired_rule_inputs(
     })
 }
 
-/// Connects what is wired into the rule `member`, a UiNode of the scene `scene` lowers, into
-/// the inputs on `system` of its rule, which `system` knows by the member's id, through the
-/// conversions its wires chose - a function input nothing is wired into fed its default
-/// function, as a Brick placed as a scene is. Also the warnings of its wires.
-fn connect_rule_inputs(
+/// What is wired into each rule of a system, by its UiNode.
+type RuleWires = HashMap<UiNodePath, Vec<RuleWire>>;
+
+/// A wire into a rule's input: the input's id, its path and the wire.
+type RuleWire = (SlotId, SlotPath, Wire);
+
+/// What is wired into each rule member of `system_nodes`, each a UiNode of a scene of `scenes`,
+/// into `graph`: each a wire into one of its inputs - a function input nothing is wired into fed
+/// its default function, as a Brick placed as a scene is. A user error, naming its UiNode, on a
+/// wire into an input it no longer declares, or that takes none.
+fn wire_rules(
+    system_nodes: &ParticleSystemUiNodes,
+    graph: &mut HirGraph,
+    scenes: &LoweredScenes,
+) -> Result<RuleWires> {
+    let compiled = system_nodes.parts.ui_graph;
+    let mut rule_wires = HashMap::new();
+    for member in &system_nodes.members {
+        if !matches!(member.kind, MemberKind::Rule(_)) {
+            continue;
+        }
+        let scene = lowered_scene(scenes, member.id().enclosing())?;
+        let wires = rule_wires_of(scene, member, graph).map_err(at_member(compiled, member))?;
+        rule_wires.insert(member.id().clone(), wires);
+    }
+    Ok(rule_wires)
+}
+
+/// What is wired into the rule `member`, a UiNode of the scene `scene` lowers ([`wire_rules`]).
+fn rule_wires_of(
     scene: &SceneLowering,
     member: &Member,
     graph: &mut HirGraph,
-    system: &mut HirParticleSystem,
-) -> Result<Vec<Error>> {
+) -> Result<Vec<RuleWire>> {
     let (_, reflected) = (member.rule())
-        .internal_context("connecting the inputs of a member placing no rule")?
+        .internal_context("wiring the inputs of a member placing no rule")?
         .reflected()?;
     let UiNodeKind::Rule(call) = &scene.ui_node(member.index)?.kind else {
         return Err(internal_error!("a rule member of a UiNode placing no rule"));
     };
     let mut wired = scene.wires_into(graph, member.index, None)?;
-    let takes_a_default_function = (reflected.inputs().iter()).any(|input| {
-        RuleInputKind::of(input) == RuleInputKind::Function
-            && !wired.contains_key(&SlotPath::of_slot(input.contract.id.clone()))
+    // Its scene is where its defaults resolve, which only an input that may place a function reads
+    // (`places_a_function`, which reads the carrier its scene's interface declares).
+    let may_place_a_function = (reflected.inputs().iter()).any(|input| {
+        RuleInputKind::of(input) == RuleInputKind::Function || input.default_function.is_some()
     });
-    if takes_a_default_function {
+    if may_place_a_function {
+        // TODO(Particles) A rule UiNode picks no scene in place of an input's default function, as
+        // a placed scene does (`PlacedScene::picks`): `RuleCall` holds none yet, nor does the
+        // Inspector offer the pick on a rule.
         let defaults = scene.wired_default_functions(
             graph,
             scene.scenes.get(call.entry.entry())?,
@@ -395,7 +434,7 @@ fn connect_rule_inputs(
         )?;
         wired.extend(defaults);
     }
-    let mut warnings = Vec::new();
+    let mut wires = Vec::new();
     for (path, wire) in wired {
         // The reflection's, not the declaration's: their types in the system's dimension.
         let input = (reflected.inputs().iter())
@@ -408,26 +447,53 @@ fn connect_rule_inputs(
         if !input.contract.takes_a_wire() {
             return Err(refused_wire_into_value_only(&input.label()).fix("remove the wire"));
         }
-        // A function wired into a value input is lifted, read at each particle's position.
-        if let PinType::ValueFunction(wired) = wire.producer.pin_type() {
-            system.retype_for_lifted_function(
-                member.id(),
-                &input.contract.id,
-                &wired.leaf_type(),
-            )?;
+        wires.push((input.contract.id.clone(), path, wire));
+    }
+    Ok(wires)
+}
+
+/// Lifts into `rule` each function `wires` wire into one of its value inputs, read at each
+/// particle's position (`ParticleRuleInstance::lift_into`).
+fn lift_wired_functions(
+    rule: &mut ParticleRuleInstance,
+    wires: Option<&Vec<RuleWire>>,
+) -> Result<()> {
+    for (slot, _, wire) in wires.into_iter().flatten() {
+        let is_value = (rule.reflected.inputs().iter()).any(|input| {
+            input.contract.id == *slot && RuleInputKind::of(input) == RuleInputKind::Value
+        });
+        if let (true, PinType::ValueFunction(wired)) = (is_value, wire.producer.pin_type()) {
+            rule.lift_into(slot, wired.form)?;
         }
+    }
+    Ok(())
+}
+
+/// Connects `wires`, what is wired into the rule `member`, into the inputs on `system` of its
+/// rule, which `system` knows by the member's id, through the conversions its wires chose. Also
+/// the warnings of its wires.
+fn connect_rule_inputs(
+    member: &Member,
+    wires: Vec<RuleWire>,
+    graph: &mut HirGraph,
+    system: &mut HirParticleSystem,
+) -> Result<Vec<Error>> {
+    let (_, reflected) = (member.rule())
+        .internal_context("connecting the inputs of a member placing no rule")?
+        .reflected()?;
+    let mut warnings = Vec::new();
+    for (slot, path, wire) in wires {
+        let input = (reflected.inputs().iter())
+            .find(|input| input.contract.id == slot)
+            .with_internal_context(|| format!("a wire into no input `{slot}` of the rule"))?;
         let target = Target {
-            pin_type: system
-                .rule_input(member.id(), &input.contract.id)?
-                .pin_type(),
+            pin_type: system.rule_input(member.id(), &slot)?.pin_type(),
             contract: Some(&input.contract),
             accepts: None,
         };
         let (producer, warning) = converted_producer(graph, &wire, &target, &path)?;
         warnings.extend(warning);
-        system
-            .rule_input(member.id(), &input.contract.id)?
-            .connect(producer)?;
+        system.rule_input(member.id(), &slot)?.connect(producer)?;
     }
     Ok(warnings)
 }

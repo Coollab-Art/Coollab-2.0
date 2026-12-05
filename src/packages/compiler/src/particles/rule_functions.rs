@@ -32,6 +32,16 @@ pub(crate) enum RuleInputRead {
     Function,
 }
 
+/// How a rule reads the function wired into one of its inputs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum FunctionRead {
+    /// A function input's, which its code calls.
+    Called,
+    /// A value input's, called at the particle's position, which the stages reading it therefore
+    /// read.
+    Lifted,
+}
+
 /// The function wired into the run-time input `slot` of the rule placed by `rule`.
 #[derive(Clone, Debug)]
 pub struct RuleFunction {
@@ -41,8 +51,7 @@ pub struct RuleFunction {
     /// The type the rule reads it as: its function input's, or the value input's over the
     /// function's parameters.
     pub(crate) read: ValueFunctionType,
-    /// [`RuleInputRead::Lifted`] or [`RuleInputRead::Function`].
-    pub(crate) read_as: RuleInputRead,
+    pub(crate) read_as: FunctionRead,
 }
 
 /// How the kernels and the system's call name the leaves of the function wired into the input
@@ -83,7 +92,7 @@ pub(super) fn resolve_function(
     pin: &InputPin<TypedAtConstruction>,
     read: &ValueFunctionType,
     filter: ImageFilter,
-    render_size: Option<OutputPin<TypedAtConstruction>>,
+    render_size: OutputPin<TypedAtConstruction>,
     input: &str,
 ) -> Result<FunctionShader> {
     let shader = FunctionShader::of(graph, pin, read, filter)?;
@@ -92,10 +101,9 @@ pub(super) fn resolve_function(
         return Ok(shader);
     }
     let consumer = format!("the particle rule's input `{input}`");
-    // Taken only where a bake is possible (`HirParticleSystem::take_the_render_size`).
-    let Some(render_size) = render_size else {
+    if !read.leaf_type().is_image() {
         return Err(needs_the_fragment_stage_error(&uses, &consumer));
-    };
+    }
     let mut bake = HirBake::new(read.clone())
         .with_internal_context(|| format!("baking {consumer}, which takes the render size"))?;
     bake.label = Some(format!("bake of {consumer}"));

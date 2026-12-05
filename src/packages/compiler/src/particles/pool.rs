@@ -23,8 +23,9 @@ use super::kernels::{
 };
 use super::shape::{shape_member, shape_member_contract};
 use super::step::{
-    AttributeBuffers, RuleArgumentOwner, RuleArguments, add_update, attribute_buffer, buffer_state,
-    connect_random_seeds, rule_argument, seconds, takes_field,
+    AttributeBuffers, RuleArgument, RuleArguments, add_update, attribute_buffer, buffer_state,
+    connect_random_seeds, parameter, parameters_by_slot, rule_argument, rule_arguments_from,
+    seconds, takes_field,
 };
 use super::system_plan::sorted;
 use super::system_sources::PoolTableSpawner;
@@ -47,6 +48,7 @@ use slots::{
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType, Member, OutputSlot,
     OutputSlotContract, Produces, Role, SlotId, SlotType, Table, ValueType,
 };
+use std::collections::HashMap;
 use std::num::{NonZeroU32, NonZeroUsize};
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
@@ -176,10 +178,10 @@ pub(super) struct PoolParts<'a> {
     pub interface: &'a Interface,
     /// The types each Table spawner's generic Table input is bound to.
     pub bound_types: &'a BoundTypes,
-    /// What each argument of its rules' inputs feeds - an input, or a leaf of the function wired
-    /// into one - in the interface's order.
-    pub argument_owners: &'a [RuleArgumentOwner],
-    /// In the interface's order.
+    /// The arguments of its rules' inputs, each feeding an input or a leaf of the function wired
+    /// into one.
+    pub rule_arguments: &'a [RuleArgument],
+    /// Each taking its Table through the slot `table_slot_id` names by its index.
     pub table_spawners: &'a [PoolTableSpawner],
     /// The filters of its renderers drawing some of its particles alone.
     pub renderer_filters: &'a [ParticleFilter],
@@ -209,15 +211,8 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<HirGraph> {
         graph.declare_parameters(&parts.interface.inputs, parts.bound_types)?;
     let states = FrameStates::new(parts.initial_capacity);
     let step_interface = step_interface(&parts)?;
-    let mut positional = positional.into_iter();
-    let rule_arguments: Vec<_> = positional
-        .by_ref()
-        .take(parts.argument_owners.len())
-        .collect();
-    let tables: Vec<_> = positional
-        .by_ref()
-        .take(parts.table_spawners.len())
-        .collect();
+    let parameters = parameters_by_slot(parts.interface, positional);
+    let tables = table_parameters(&parameters, parts.table_spawners.len())?;
     let (update_rate, floor) = match &parts.min_rate {
         StepsRate::Constant(min_rate) => (
             UpdateRate::min_with_default_cap(graph.add_node(HirConstant::new(min_rate.clone()))),
@@ -225,10 +220,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<HirGraph> {
         ),
         StepsRate::Input { floor } => (
             UpdateRate::min_with_default_cap(
-                positional
-                    .next()
-                    .internal_context("a pool's rate input follows its rules' inputs")?
-                    .try_typed::<DtyFrequency>()?,
+                parameter(&parameters, MIN_RATE)?.try_typed::<DtyFrequency>()?,
             ),
             floor.clone(),
         ),
@@ -263,9 +255,12 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<HirGraph> {
         if let Some(floor) = floor {
             steps.floor_min_rate(graph.add_node(HirConstant::new(floor)))?;
         }
-        let slots = (parts.interface.positional_inputs()).map(|slot| slot.contract.id.clone());
-        for (slot, value) in slots.zip(rule_arguments.into_iter().chain(tables)) {
-            steps.input_pin(slot.as_str())?.connect(value)?;
+        let forwarded = (parts.rule_arguments.iter())
+            .map(|argument| Ok(argument.slot.contract.id.clone()))
+            .chain((0..parts.table_spawners.len()).map(table_slot_id));
+        for slot in forwarded {
+            let slot = slot?;
+            (steps.input_pin(slot.as_str())?).connect(parameter(&parameters, slot.as_str())?)?;
         }
         steps.input_pin(CAPACITY)?.connect(capacity)?;
         // The call gives it untriggered after a frame's first step. Not a reseed of the deaths
@@ -316,6 +311,21 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<HirGraph> {
     Ok(graph)
 }
 
+/// The slot of the Table of a pool's Table spawner at `index`.
+pub(super) fn table_slot_id(index: usize) -> Result<SlotId> {
+    SlotId::new(format!("spawner{index}_table"))
+}
+
+/// The parameter of each of a pool's `count` Table spawners' Tables, in order.
+fn table_parameters(
+    parameters: &HashMap<SlotId, OutputPin<TypedAtConstruction>>,
+    count: usize,
+) -> Result<Vec<OutputPin<TypedAtConstruction>>> {
+    (0..count)
+        .map(|index| parameter(parameters, table_slot_id(index)?.as_str()))
+        .collect()
+}
+
 /// The inner callee's interface: the rules' run-time inputs, the Tables, the capacity, whether the
 /// step is its frame's first - an Event, which its call gives untriggered after a frame's first
 /// step - the births presized for up to its frame, the frame delta its `dt` reads and, when a rule
@@ -344,11 +354,16 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
         )?));
     }
     Ok(Interface {
-        // The rules' run-time inputs and the Tables come first, the outer callee's minimum rate
-        // after them.
-        inputs: (parts.interface.positional_inputs())
-            .take(parts.argument_owners.len() + parts.table_spawners.len())
-            .cloned()
+        // The rules' arguments and the Tables, which the outer callee forwards.
+        inputs: (parts.rule_arguments.iter())
+            .map(|argument| Ok(argument.slot.clone()))
+            .chain((0..parts.table_spawners.len()).map(|index| {
+                let id = table_slot_id(index)?;
+                (parts.interface.input(id.as_str()).cloned())
+                    .with_internal_context(|| format!("a pool's callee takes no Table `{id}`"))
+            }))
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
             .chain([
                 integer(CAPACITY)?,
                 frame_start,
@@ -415,14 +430,9 @@ fn table_column(
 fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph> {
     let mut graph = HirGraph::new();
     let (positional, roles) = graph.declare_parameters(&interface.inputs, parts.bound_types)?;
-    let mut positional = positional.into_iter();
-    let rule_arguments: RuleArguments = (parts.argument_owners.iter().cloned())
-        .zip(positional.by_ref())
-        .collect();
-    let tables: Vec<_> = positional
-        .by_ref()
-        .take(parts.table_spawners.len())
-        .collect();
+    let parameters = parameters_by_slot(interface, positional);
+    let rule_arguments = rule_arguments_from(parts.rule_arguments, &parameters)?;
+    let tables = table_parameters(&parameters, parts.table_spawners.len())?;
     let table_of =
         |id: &UiNodePath| -> Result<(&PoolTableSpawner, OutputPin<TypedAtConstruction>)> {
             let index = (parts.table_spawners.iter())
@@ -430,16 +440,9 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
                 .with_internal_context(|| format!("no Table spawner {id} in the pool"))?;
             Ok((&parts.table_spawners[index], tables[index].clone()))
         };
-    let capacity = positional
-        .next()
-        .internal_context("a pool's steps take its capacity after the rules' inputs")?
-        .try_typed::<DtyInteger>()?;
-    let frame_start = positional
-        .next()
-        .internal_context("a pool's steps take whether a frame starts after its capacity")?;
-    let births_presized = positional
-        .next()
-        .internal_context("a pool's steps take the births presized after whether a frame starts")?;
+    let capacity = parameter(&parameters, CAPACITY)?.try_typed::<DtyInteger>()?;
+    let frame_start = parameter(&parameters, FRAME_START)?;
+    let births_presized = parameter(&parameters, BIRTHS_PRESIZED)?;
     let frame_delta = roles
         .producer_of(&InheritedRole::Clock(ClockRole::FrameDelta))
         .internal_context("a particle system's callee reads its frame delta")?;

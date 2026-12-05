@@ -14,7 +14,7 @@ use runtime::{NodeId, UiNodePath};
 use scene_format::SceneId;
 use slots::prelude::FrequencyValue;
 use slots::{ElementRole, InputSlot, Interface, SlotId, Table, ValueType};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, first_per_key, internal_error, user_error};
@@ -97,6 +97,8 @@ impl RuleMember {
             reflected: reflected.clone(),
             undriven: self.undriven.clone(),
             filter: self.filter.clone(),
+            // What is wired into it is known once its scene is lowered (`lift_wired_functions`).
+            lifted_inputs: HashMap::new(),
         })
     }
 }

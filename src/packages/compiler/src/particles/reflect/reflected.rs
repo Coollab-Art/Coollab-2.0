@@ -241,6 +241,28 @@ impl ReflectedRule {
         self.stages.iter().find(|stage| stage.kind == kind)
     }
 
+    /// Where its code reads its input `slot` other than in a stage running on one particle -
+    /// once a system, or once a spawner - for its author; `None` where every read is a
+    /// particle's. A function lifted into such an input would have no position to be called at.
+    pub fn read_beyond_a_particle(&self, slot: &SlotId) -> Option<String> {
+        if let Some(Neighbors {
+            reach: NeighborReach::Radius(radius),
+            ..
+        }) = &self.neighbors
+            && radius == slot
+        {
+            return Some("the grid its neighbours are found in".to_owned());
+        }
+        (self.stages.iter())
+            .find(|stage| !stage.kind.reads_an_element() && stage.reads.contains(slot))
+            .map(|stage| {
+                format!(
+                    "its `{}`, run once a step for the whole spawner",
+                    stage.function_name
+                )
+            })
+    }
+
     /// Whether one of its stages draws random numbers: a kernel calling it then reads the step
     /// index.
     pub fn draws_random(&self) -> bool {

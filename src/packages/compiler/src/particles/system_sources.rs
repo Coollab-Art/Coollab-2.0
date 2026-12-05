@@ -12,11 +12,11 @@ use super::{
 };
 use runtime::UiNodePath;
 use slots::prelude::FrequencyValue;
-use slots::{ElementRole, Encoding, FloatWidth, SlotId, Table, ValueType};
-use std::collections::HashSet;
+use slots::{ElementRole, Encoding, FloatWidth, Form, SlotId, Table, ValueType, ValueTypeFamily};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use strum::IntoEnumIterator;
-use utils::{Result, internal_error};
+use utils::{OptionExt, Result, internal_error, unsupported_error, user_error};
 
 /// A rule placed in a system: by the UiNode placing it, its code reflected in the system's
 /// dimension, with the roles whose `drive_<role>` toggle is off and the particles its stages run
@@ -31,11 +31,14 @@ pub struct ParticleRuleInstance {
     pub reflected: Arc<ReflectedRule>,
     pub undriven: HashSet<ElementRole>,
     pub filter: ParticleFilter,
+    /// Its value inputs a function is wired into, each with that function's form: read at the
+    /// particle's position ([`Self::lift_into`]).
+    pub lifted_inputs: HashMap<SlotId, Form>,
 }
 
 impl ParticleRuleInstance {
-    /// `rule`, placed by `id` in a system of `dimension`, driving every role and filtering
-    /// nothing. An error where it does not compile there.
+    /// `rule`, placed by `id` in a system of `dimension`, driving every role, filtering nothing
+    /// and lifting nothing. An error where it does not compile there.
     pub fn new(id: UiNodePath, rule: Arc<ParticleRule>, dimension: Dimension) -> Result<Self> {
         Ok(Self {
             id,
@@ -43,7 +46,40 @@ impl ParticleRuleInstance {
             rule,
             undriven: HashSet::new(),
             filter: ParticleFilter::default(),
+            lifted_inputs: HashMap::new(),
         })
+    }
+
+    /// Lifts a function of `form` wired into its value input `slot`: read at the position of the
+    /// particle a stage runs on, which those reading it therefore read. An unsupported error on a
+    /// function of anything but the position, a user error on an input read beyond a particle
+    /// (`ReflectedRule::read_beyond_a_particle`), where no position is there to call it at.
+    pub fn lift_into(&mut self, slot: &SlotId, form: Form) -> Result<()> {
+        let input = (self.reflected.inputs().iter())
+            .find(|input| input.contract.id == *slot)
+            .with_internal_context(|| format!("lifting a function into no input `{slot}`"))?;
+        let position = ValueTypeFamily::Position.in_dimension(self.reflected.dimension);
+        if !form.is_function_of(position) {
+            let parameters =
+                (form.parameters()).map_or_else(|| "nothing".to_owned(), ToString::to_string);
+            return Err(unsupported_error!(
+                "a function of {parameters} wired into the value '{}' of a particle rule",
+                input.label()
+            )
+            .fix(format!(
+                "wire a function of a single {}: the particle's position",
+                position.label()
+            )));
+        }
+        if let Some(read) = self.reflected.read_beyond_a_particle(slot) {
+            return Err(user_error!(
+                "a function wired into '{}', which {read} reads: no particle's position is there to call it at",
+                input.label()
+            )
+            .fix("wire a single value into it"));
+        }
+        self.lifted_inputs.insert(slot.clone(), form);
+        Ok(())
     }
 
     /// It as its declaration says.
@@ -424,8 +460,7 @@ pub(super) fn system_source<'a>(
                     reflected: &rule.reflected,
                     undriven: rule.undriven.clone(),
                     filter: rule.filter.clone(),
-                    // Known to its HirParticleSystem alone (`HirParticleSystem::source`).
-                    lifted_inputs: HashSet::new(),
+                    lifted_inputs: rule.lifted_inputs.keys().cloned().collect(),
                 })
             })
             .collect::<Result<_>>()?,

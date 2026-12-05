@@ -9,8 +9,9 @@ use super::kernels::{
 };
 use super::shape::{is_shape_member, shape_member, shape_member_contract};
 use super::step::{
-    AttributeBuffers, RuleArgumentOwner, RuleArguments, add_update, attribute_buffer, buffer_state,
-    connect_random_seeds, rule_argument, seconds, takes_field,
+    AttributeBuffers, RuleArgument, add_update, attribute_buffer, buffer_state,
+    connect_random_seeds, parameter, parameters_by_slot, rule_argument, rule_arguments_from,
+    seconds, takes_field,
 };
 use super::system_sources::NotCopied;
 use super::{
@@ -187,9 +188,9 @@ pub(super) struct CalleeParts<'a> {
     pub output_table: &'a Table,
     pub interface: &'a Interface,
     pub bound_types: &'a BoundTypes,
-    /// What each argument of its rules' inputs feeds - an input, or a leaf of the function wired
-    /// into one - in the interface's order.
-    pub argument_owners: &'a [RuleArgumentOwner],
+    /// The arguments of its rules' inputs, each feeding an input or a leaf of the function wired
+    /// into one.
+    pub rule_arguments: &'a [RuleArgument],
     pub renderer_filters: &'a [ParticleFilter],
 }
 
@@ -199,13 +200,9 @@ pub(super) fn callee_graph(parts: CalleeParts) -> Result<HirGraph> {
     let mut graph = HirGraph::new();
     let (positional, roles) =
         graph.declare_parameters(&parts.interface.inputs, parts.bound_types)?;
-    let mut positional = positional.into_iter();
-    let population = positional
-        .next()
-        .internal_context("a particle system's callee takes its population first")?;
-    let rule_arguments: RuleArguments = (parts.argument_owners.iter().cloned())
-        .zip(positional)
-        .collect();
+    let parameters = parameters_by_slot(parts.interface, positional);
+    let population = parameter(&parameters, "population")?;
+    let rule_arguments = rule_arguments_from(parts.rule_arguments, &parameters)?;
     let frame_delta = roles
         .producer_of(&InheritedRole::Clock(ClockRole::FrameDelta))
         .internal_context("a particle system's callee reads its frame delta")?;
