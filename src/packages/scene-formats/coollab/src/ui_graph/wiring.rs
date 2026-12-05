@@ -18,8 +18,7 @@ use slots::prelude::{ColorValue, Value};
 use slots::{
     Accepts, Bundle, Carrier, Conversion, ConvertedInto, Encoding, Form, InputSlotContract,
     Interface, LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd,
-    PlugTo,
-    SlotId, SlotPath, SlotType, TableRows, plug, refusal_error,
+    PlugTo, SlotId, SlotPath, SlotType, TableRows, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use table::named_table_read;

@@ -116,6 +116,6 @@ pub use roles::{RoleProducers, connect_role_inputs, role_input};
 pub use wgsl_composer::StaticModules;
 pub use wgsl_composer::{
     ANY_BINDING_FILE, CodeEnvironment, GenericBindings, ModulePath, ModuleResolver, ModuleVariant,
-    PartNames, ResolvedModule, SharedModuleResolver,
-    WgslComposer, WrittenNames, family_aliases_wgsl, imported_modules, module_file_read_by,
+    PartNames, ResolvedModule, SharedModuleResolver, WgslComposer, WrittenNames,
+    family_aliases_wgsl, imported_modules, module_file_read_by,
 };

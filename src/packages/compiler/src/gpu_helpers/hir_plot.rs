@@ -82,7 +82,10 @@ pub(super) fn is_of_one_number(function: &ValueFunctionType) -> bool {
 
 impl DataOutputNode for HirPlot {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Leaf(LeafType::holding(&PLOT_ENCODING, Form::IMAGE)))
+        DataType::Slot(SlotType::Leaf(LeafType::holding(
+            &PLOT_ENCODING,
+            Form::IMAGE,
+        )))
     }
 }
 
@@ -122,8 +125,14 @@ impl TypedHirNode for HirPlot {
             encoding: PLOT_ENCODING,
             render_size,
             fields: vec![
-                (ARGUMENTS_FIELD, self.plotted_arguments.require_producer()?.into_output_pin()),
-                (VALUES_FIELD, self.plotted_values.require_producer()?.into_output_pin()),
+                (
+                    ARGUMENTS_FIELD,
+                    self.plotted_arguments.require_producer()?.into_output_pin(),
+                ),
+                (
+                    VALUES_FIELD,
+                    self.plotted_values.require_producer()?.into_output_pin(),
+                ),
             ],
             label: self.label.unwrap_or_else(|| "Plot".to_owned()),
         };

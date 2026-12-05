@@ -286,11 +286,18 @@ mod tests {
 
     /// 0 at the centre, 1 at `radius`.
     fn radial_gradient() -> HirValueFunction {
-        HirValueFunction::new("fn main(position: vec2f) -> f32 { return length(position) / radius(); }", "main", of_a_position(Encoding::Number(FloatWidth::F32)), vec![(
-            SlotId::new("radius").unwrap(),
-            number(),
-            InputKind::Ordinary,
-        )], Vec::new(), CodeEnvironment::none())
+        HirValueFunction::new(
+            "fn main(position: vec2f) -> f32 { return length(position) / radius(); }",
+            "main",
+            of_a_position(Encoding::Number(FloatWidth::F32)),
+            vec![(
+                SlotId::new("radius").unwrap(),
+                number(),
+                InputKind::Ordinary,
+            )],
+            Vec::new(),
+            CodeEnvironment::none(),
+        )
         .unwrap()
     }
 
@@ -383,15 +390,29 @@ mod tests {
     fn a_function_computing_another_encoding_than_its_caller_reads_is_converted() {
         let mut graph = HirGraph::new();
         let straight = graph.add_node(
-            HirValueFunction::new("fn main(position: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 0.5); }", "main", of_a_position(Encoding::linear_float_color(AlphaEncoding::Straight)), vec![], Vec::new(), CodeEnvironment::none())
+            HirValueFunction::new(
+                "fn main(position: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 0.5); }",
+                "main",
+                of_a_position(Encoding::linear_float_color(AlphaEncoding::Straight)),
+                vec![],
+                Vec::new(),
+                CodeEnvironment::none(),
+            )
             .unwrap(),
         );
         let darkened = {
-            let mut darken = HirValueFunction::new("fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }", "main", of_a_position(COLOR), vec![(
-                SlotId::new("color").unwrap(),
+            let mut darken = HirValueFunction::new(
+                "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
+                "main",
                 of_a_position(COLOR),
-                InputKind::Ordinary,
-            )], Vec::new(), CodeEnvironment::none())
+                vec![(
+                    SlotId::new("color").unwrap(),
+                    of_a_position(COLOR),
+                    InputKind::Ordinary,
+                )],
+                Vec::new(),
+                CodeEnvironment::none(),
+            )
             .unwrap();
             darken
                 .input_pin("color")
@@ -407,7 +428,14 @@ mod tests {
 
     /// A disk of radius 0.5: negative inside.
     fn disk() -> HirValueFunction {
-        HirValueFunction::new("fn main(position: vec2f) -> f32 { return length(position) - 0.5; }", "main", of_a_position(Encoding::SignedDistance(FloatWidth::F32)), vec![], Vec::new(), CodeEnvironment::none())
+        HirValueFunction::new(
+            "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
+            "main",
+            of_a_position(Encoding::SignedDistance(FloatWidth::F32)),
+            vec![],
+            Vec::new(),
+            CodeEnvironment::none(),
+        )
         .unwrap()
     }
 
@@ -417,11 +445,18 @@ mod tests {
         let mut graph = HirGraph::new();
         let disk = graph.add_node(disk());
         let darkened = {
-            let mut darken = HirValueFunction::new("fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }", "main", of_a_position(COLOR), vec![(
-                SlotId::new("color").unwrap(),
+            let mut darken = HirValueFunction::new(
+                "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
+                "main",
                 of_a_position(COLOR),
-                InputKind::Ordinary,
-            )], Vec::new(), CodeEnvironment::none())
+                vec![(
+                    SlotId::new("color").unwrap(),
+                    of_a_position(COLOR),
+                    InputKind::Ordinary,
+                )],
+                Vec::new(),
+                CodeEnvironment::none(),
+            )
             .unwrap();
             darken.input_pin("color").unwrap().connect(disk).unwrap();
             graph.add_node(darken)
@@ -452,10 +487,17 @@ mod tests {
     fn a_constant_function_at_the_root_fills_the_image() {
         let mut graph = HirGraph::new();
         let red = graph.add_node(
-            HirValueFunction::new("fn main() -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }", "main", ValueFunctionType {
-                encoding: COLOR,
-                form: Form::Value,
-            }, vec![], Vec::new(), CodeEnvironment::none())
+            HirValueFunction::new(
+                "fn main() -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
+                "main",
+                ValueFunctionType {
+                    encoding: COLOR,
+                    form: Form::Value,
+                },
+                vec![],
+                Vec::new(),
+                CodeEnvironment::none(),
+            )
             .unwrap(),
         );
         graph.set_output(red);
@@ -468,10 +510,17 @@ mod tests {
     fn a_number_function_at_the_root_is_refused() {
         let mut graph = HirGraph::new();
         let half = graph.add_node(
-            HirValueFunction::new("fn main() -> f32 { return 0.5; }", "main", ValueFunctionType {
-                encoding: Encoding::Number(FloatWidth::F32),
-                form: Form::Value,
-            }, vec![], Vec::new(), CodeEnvironment::none())
+            HirValueFunction::new(
+                "fn main() -> f32 { return 0.5; }",
+                "main",
+                ValueFunctionType {
+                    encoding: Encoding::Number(FloatWidth::F32),
+                    form: Form::Value,
+                },
+                vec![],
+                Vec::new(),
+                CodeEnvironment::none(),
+            )
             .unwrap(),
         );
         graph.set_output(half);
@@ -480,7 +529,14 @@ mod tests {
 
     /// A function of `wgsl`, computing a number of a position, read by nothing.
     fn number_of_a_position(wgsl: &str) -> HirValueFunction {
-        HirValueFunction::new(wgsl, "main", of_a_position(Encoding::Number(FloatWidth::F32)), vec![], Vec::new(), CodeEnvironment::none())
+        HirValueFunction::new(
+            wgsl,
+            "main",
+            of_a_position(Encoding::Number(FloatWidth::F32)),
+            vec![],
+            Vec::new(),
+            CodeEnvironment::none(),
+        )
         .unwrap()
     }
 
@@ -510,10 +566,17 @@ mod tests {
     fn a_function_of_the_wrong_signature_does_not_compile() {
         let mut graph = HirGraph::new();
         let red = graph.add_node(
-            HirValueFunction::new("fn main() -> f32 { return 1.0; }", "main", ValueFunctionType {
-                encoding: COLOR,
-                form: Form::Value,
-            }, vec![], Vec::new(), CodeEnvironment::none())
+            HirValueFunction::new(
+                "fn main() -> f32 { return 1.0; }",
+                "main",
+                ValueFunctionType {
+                    encoding: COLOR,
+                    form: Form::Value,
+                },
+                vec![],
+                Vec::new(),
+                CodeEnvironment::none(),
+            )
             .unwrap(),
         );
         graph.set_output(red);
@@ -556,10 +619,17 @@ mod tests {
     fn a_constant_function_into_a_function_input_ignores_its_arguments() {
         let mut graph = HirGraph::new();
         let red = graph.add_node(
-            HirValueFunction::new("fn main() -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }", "main", ValueFunctionType {
-                encoding: COLOR,
-                form: Form::Value,
-            }, vec![], Vec::new(), CodeEnvironment::none())
+            HirValueFunction::new(
+                "fn main() -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
+                "main",
+                ValueFunctionType {
+                    encoding: COLOR,
+                    form: Form::Value,
+                },
+                vec![],
+                Vec::new(),
+                CodeEnvironment::none(),
+            )
             .unwrap(),
         );
         let baked = {

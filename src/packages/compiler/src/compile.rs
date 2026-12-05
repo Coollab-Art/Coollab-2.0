@@ -3,9 +3,7 @@
 //! (`258-Scenes Hand Out a Graph.md`).
 
 use crate::encodings::{image_conversion, insert_conversions};
-use crate::gpu_helpers::{
-    HirBake, HirPlot, HirRamp, encoding_read_as, is_a_ramp, is_plotted,
-};
+use crate::gpu_helpers::{HirBake, HirPlot, HirRamp, encoding_read_as, is_a_ramp, is_plotted};
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode};
 use crate::ir::{
     HirConvertImage, IrGraph, ValueFunctionType, codegen, verify_value_functions_stay_in_their_unit,
