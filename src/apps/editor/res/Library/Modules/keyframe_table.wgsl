@@ -58,70 +58,60 @@ fn keyframe_bezier(x: f32, start: vec2<f32>, out_handle: vec2<f32>, in_handle: v
 }
 
 /// The smallest root in [0, 1] of `a u^3 + b u^2 + c u + d`, which the segment's ends make
-/// exist; solved in closed form, degenerating to the quadratic and the linear case when the
-/// leading terms vanish. Where rounding loses every root, the end nearer one.
+/// exist: the cubic is cut where it turns (the roots of its derivative), each piece monotonic, and
+/// the first piece changing sign is bisected. Bisection keeps f32 precision where a closed form
+/// loses it: a cubic term near 0 but not 0 makes Cardano's divide by it. Where rounding loses
+/// every sign change (a double root grazing 0), the cut nearest a root.
 fn smallest_root_in_unit(a: f32, b: f32, c: f32, d: f32) -> f32 {
-    let scale = max(max(abs(a), abs(b)), max(abs(c), abs(d)));
-    if scale == 0.0 {
-        return 0.0;
-    }
-    var roots = array<f32, 3>(2.0, 2.0, 2.0);
-    if abs(a) < 1e-5 * scale {
-        if abs(b) < 1e-5 * scale {
-            // Vertical when c is 0 too: the segment's start.
-            if abs(c) < 1e-5 * scale {
-                return 0.0;
+    // Where the derivative, 3a u^2 + 2b u + c, is 0, in the form that keeps its precision when its
+    // leading term vanishes; 2 for a root it lacks.
+    var turns = array<f32, 2>(2.0, 2.0);
+    let discriminant = 4.0 * b * b - 12.0 * a * c;
+    if discriminant >= 0.0 {
+        let half = -0.5 * (2.0 * b + select(-1.0, 1.0, b >= 0.0) * sqrt(discriminant));
+        if half != 0.0 {
+            turns[0] = c / half;
+            if a != 0.0 {
+                turns[1] = half / (3.0 * a);
             }
-            roots[0] = -d / c;
-        } else {
-            let discriminant = c * c - 4.0 * b * d;
-            // A double root grazing 0 lost to rounding.
-            let root = sqrt(max(discriminant, 0.0));
-            roots[0] = (-c - root) / (2.0 * b);
-            roots[1] = (-c + root) / (2.0 * b);
-        }
-    } else {
-        // u^3 + p u^2 + q u + r, its roots shifted by p / 3 (Cardano's, or the trigonometric
-        // form when it has three).
-        let p = b / a;
-        let q = c / a;
-        let r = d / a;
-        let shift = p / 3.0;
-        let big_q = (3.0 * q - p * p) / 9.0;
-        let big_r = (9.0 * p * q - 27.0 * r - 2.0 * p * p * p) / 54.0;
-        let discriminant = big_q * big_q * big_q + big_r * big_r;
-        if discriminant >= 0.0 {
-            let root = sqrt(discriminant);
-            let s = cube_root(big_r + root);
-            let t = cube_root(big_r - root);
-            roots[0] = s + t - shift;
-            // The double root when there is one, which the check below drops otherwise.
-            roots[1] = -(s + t) / 2.0 - shift;
-        } else {
-            let theta = acos(clamp(big_r / sqrt(-big_q * big_q * big_q), -1.0, 1.0));
-            let m = 2.0 * sqrt(-big_q);
-            roots[0] = m * cos(theta / 3.0) - shift;
-            roots[1] = m * cos((theta + 6.2831855) / 3.0) - shift;
-            roots[2] = m * cos((theta + 12.566371) / 3.0) - shift;
         }
     }
-    let tolerance = 1e-4;
-    var smallest = 2.0;
-    for (var index = 0; index < 3; index++) {
-        let root = roots[index];
-        let residual = ((a * root + b) * root + c) * root + d;
-        if root >= -tolerance && root <= 1.0 + tolerance && abs(residual) <= 1e-3 * scale {
-            smallest = min(smallest, root);
+    var cuts = array<f32, 4>(0.0, min(turns[0], turns[1]), max(turns[0], turns[1]), 1.0);
+    var nearest = 0.0;
+    var nearest_residual = abs(d);
+    var low = 0.0;
+    for (var index = 1; index < 4; index++) {
+        let high = cuts[index];
+        if high <= low || high > 1.0 {
+            continue;
         }
+        let at_low = cubic(a, b, c, d, low);
+        let at_high = cubic(a, b, c, d, high);
+        if abs(at_high) < nearest_residual {
+            nearest = high;
+            nearest_residual = abs(at_high);
+        }
+        if at_low == 0.0 {
+            return low;
+        }
+        if (at_low < 0.0) != (at_high < 0.0) {
+            var below = low;
+            var above = high;
+            for (var iteration = 0; iteration < 24; iteration++) {
+                let middle = 0.5 * (below + above);
+                if (cubic(a, b, c, d, middle) < 0.0) == (at_low < 0.0) {
+                    below = middle;
+                } else {
+                    above = middle;
+                }
+            }
+            return 0.5 * (below + above);
+        }
+        low = high;
     }
-    if smallest > 1.0 + tolerance {
-        // No root left by rounding: the end whose x is nearer.
-        let at_one = a + b + c + d;
-        return select(1.0, 0.0, abs(d) <= abs(at_one));
-    }
-    return clamp(smallest, 0.0, 1.0);
+    return nearest;
 }
 
-fn cube_root(x: f32) -> f32 {
-    return sign(x) * pow(abs(x), 1.0 / 3.0);
+fn cubic(a: f32, b: f32, c: f32, d: f32, u: f32) -> f32 {
+    return ((a * u + b) * u + c) * u + d;
 }
