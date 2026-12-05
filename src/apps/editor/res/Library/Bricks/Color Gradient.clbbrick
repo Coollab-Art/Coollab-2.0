@@ -1,0 +1,66 @@
+```md
+A colour for each number: colours placed along `t`, and between two of them a blend from one to the next, or the first held until the next. What colours a value - a map of heights, an age, a distance - or paints a ramp.
+
+- **Colors**: each colour's position along `t`, the colour, and whether the stretch it starts blends to the next colour or holds until it.
+```
+
+```json5
+{
+    inputs: [
+        {
+            id: "keys",
+            label: "Colors",
+            type: "KeyframeTable<Color>",
+            default: [
+                {position: 0, value: {r: 0, g: 0, b: 0, a: 1}, interpolation: "Linear"},
+                {position: 1, value: {r: 1, g: 1, b: 1, a: 1}, interpolation: "Linear"},
+            ],
+        },
+    ],
+    // Linear and premultiplied, as each key's colour is read.
+    outputs: [{id: "main", type: {parameters: [{id: "t", type: "Number"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
+    categories: ["Color"],
+    keywords: ["gradient", "color ramp", "color map", "palette"],
+}
+```
+
+```wgsl
+import coollab::keyframe_table::{CLAMP, LINEAR, keyframe_extrapolated, keyframe_fraction};
+import coollab::oklab::oklab_mix;
+
+fn main(t: f32) -> vec4<f32> {
+    let count = keys_count();
+    if count == 0u {
+        return vec4<f32>(0.0);
+    }
+    // The rows are in the order the user made them, not sorted by position.
+    var first = keys_position(0u);
+    var last = first;
+    for (var row = 1u; row < count; row++) {
+        first = min(first, keys_position(row));
+        last = max(last, keys_position(row));
+    }
+    let x = keyframe_extrapolated(t, first, last, CLAMP);
+    // The last key at or before `x`, the first after it: keys at one position jump there.
+    var before = count;
+    var after = count;
+    for (var row = 0u; row < count; row++) {
+        let position = keys_position(row);
+        if position <= x {
+            if before == count || position >= keys_position(before) {
+                before = row;
+            }
+        } else if after == count || position < keys_position(after) {
+            after = row;
+        }
+    }
+    if before == count {
+        return keys_value(after);
+    }
+    if after == count || keys_interpolation(before) != LINEAR {
+        return keys_value(before);
+    }
+    let fraction = keyframe_fraction(x, keys_position(before), keys_position(after));
+    return oklab_mix(keys_value(before), keys_value(after), fraction);
+}
+```

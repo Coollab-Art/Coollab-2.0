@@ -1,0 +1,28 @@
+```md
+Between two values: `a` at 0, `b` at 1, and a blend of the two in between - of numbers, colours, angles, positions, directions or rotations, each mixed its own way. Two colours mix as the eye sees a blend, without darkening on the way; two angles go around the circle the shortest way.
+
+- **A** and **B**: the two values, of one type.
+- **T**: how far from `a` to `b`.
+```
+
+```json5
+{
+    generics: {T: "Interpolable"},
+    inputs: [
+        {id: "a", type: "T"},
+        {id: "b", type: "T"},
+        {id: "t", type: "Percentage", default: 0.5},
+    ],
+    outputs: [{id: "main", type: "T"}],
+    categories: ["Math"],
+    keywords: ["lerp", "blend", "interpolate"],
+}
+```
+
+```wgsl
+import coollab::mix::mix_values;
+
+fn main() -> T {
+    return mix_values(a(), b(), t());
+}
+```

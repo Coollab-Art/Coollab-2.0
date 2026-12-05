@@ -1,16 +1,24 @@
 ```md
-Fades every particle over its life, from one opacity at its birth to another once its lifetime is over.
+Fades every particle over its life: its opacity at each moment, which its age picks from a curve - 0 at its birth, 1 once its lifetime is over.
 
-- **Start** and **End**: its opacity at its birth and at the end of its life, from 0 (invisible) to 1.
+- **Opacity**: its opacity at each moment of its life, from 0 (invisible) to 1. A Keyframes going from 1 to 0 until something else is wired into it.
 
-Tip: Init Lifetime says how long that life is; a particle living forever (Never Die) keeps its start opacity.
+Tip: Init Lifetime says how long that life is; a particle living forever (Never Die) keeps the opacity of its birth.
 ```
 
 ```json5
 {
+    keywords: ["fade", "alpha", "transparency"],
     inputs: [
-        {id: "start", label: "Start", type: {value_type: "Percentage"}, default: 1},
-        {id: "end", label: "End", type: {value_type: "Percentage"}, default: 0},
+        {
+            id: "opacity",
+            label: "Opacity",
+            type: {parameters: [{id: "age", type: "Percentage"}], returns: "Percentage"},
+            default: {
+                function: "coollab::Keyframes",
+                inputs: {keys: [{position: 0, value: 1, interpolation: "Linear"}, {position: 1, value: 0, interpolation: "Linear"}]},
+            },
+        },
     ],
     outputs: [{role: "evolve", type: {parameters: [{role: "normalized_age"}], returns: {role: "opacity"}}}],
 }
@@ -18,6 +26,6 @@ Tip: Init Lifetime says how long that life is; a particle living forever (Never 
 
 ```wgsl
 fn evolve(normalized_age: f32) -> f32 {
-    return mix(start(), end(), normalized_age);
+    return opacity(normalized_age);
 }
 ```

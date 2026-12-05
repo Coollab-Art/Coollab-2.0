@@ -3,10 +3,10 @@
 //! Velocity at Random), pulled toward a point right of the centre (Attractor) and slowed (Drag), so
 //! they settle around it rather than orbit it, turning from yellow to red and shrinking over the
 //! lives Init Lifetime gives them (Color over Life, Size over Life from the size Init Size gives
-//! them), dying at their end. Frame 90
-//! shows a cluster around the point, of the particles longest pulled, smaller and redder, the
-//! yellow newborns still spread over the image - which only the attraction can gather: without it,
-//! they would drift apart.
+//! them - copies of those rules from before they read a function of the age), dying at their end.
+//! Frame 90 shows a cluster around the point, of the particles longest pulled, smaller and redder,
+//! the yellow newborns still spread over the image - which only the attraction can gather: without
+//! it, they would drift apart.
 
 use crate::Result;
 use crate::graph_tests::particles::rule_instance;
@@ -50,8 +50,10 @@ fn attractor() -> Result<Box<dyn ErasedHirNode>> {
     let attractor = rule_instance(4, shipped!("Attractor"))?;
     let lifetime = rule_instance(6, shipped!("Init Lifetime"))?;
     let size = rule_instance(7, shipped!("Init Size"))?;
-    let color = rule_instance(8, shipped!("Color over Life"))?;
-    let shrink = rule_instance(9, shipped!("Size over Life"))?;
+    // Their shipped versions mix by their age two values fed here, as these copies of the shipped
+    // ones before they took a function do: building a Keyframes is no graph test's.
+    let color = rule_instance(8, include_str!("color_over_life.clbbrick"))?;
+    let shrink = rule_instance(9, include_str!("size_over_life.clbbrick"))?;
     let drag = rule_instance(10, shipped!("Drag"))?;
     let rules = vec![
         spawn, position, velocity, attractor, lifetime, size, color, shrink, drag,

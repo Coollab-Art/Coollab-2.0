@@ -1,17 +1,24 @@
 ```md
-Grows or shrinks every particle over its life: the size it was born with, times a multiplier going from one value at its birth to another once its lifetime is over.
+Grows or shrinks every particle over its life: the size it was born with, times a multiplier its age picks from a curve - 0 at its birth, 1 once its lifetime is over.
 
-- **Start** and **End**: the multiplier at its birth and at the end of its life: 1 keeps the size it was born with, 0 shrinks it to nothing.
+- **Size**: the multiplier at each moment of its life: 1 keeps the size it was born with, 0 shrinks it to nothing. A Keyframes going from 1 to 0 until something else is wired into it.
 
-Tip: Init Size gives the size it is born with, and Init Lifetime how long its life is; a particle living forever (Never Die) keeps its start multiplier.
+Tip: Init Size gives the size it is born with, and Init Lifetime how long its life is; a particle living forever (Never Die) keeps the multiplier of its birth.
 ```
 
 ```json5
 {
     keywords: ["grow", "shrink", "radius", "scale"],
     inputs: [
-        {id: "start", label: "Start", type: {value_type: "Number"}, default: 1, editing: {soft_range: {min: 0}}},
-        {id: "end", label: "End", type: {value_type: "Number"}, default: 0, editing: {soft_range: {min: 0}}},
+        {
+            id: "size",
+            label: "Size",
+            type: {parameters: [{id: "age", type: "Percentage"}], returns: "Number"},
+            default: {
+                function: "coollab::Keyframes",
+                inputs: {keys: [{position: 0, value: 1, interpolation: "Linear"}, {position: 1, value: 0, interpolation: "Linear"}]},
+            },
+        },
     ],
     outputs: [{role: "evolve", type: {parameters: [{role: "normalized_age"}], returns: {role: "scale"}}}],
 }
@@ -19,6 +26,6 @@ Tip: Init Size gives the size it is born with, and Init Lifetime how long its li
 
 ```wgsl
 fn evolve(normalized_age: f32) -> Vector {
-    return Vector(mix(start(), end(), normalized_age));
+    return Vector(size(normalized_age));
 }
 ```

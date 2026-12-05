@@ -8,7 +8,9 @@
 //! for that binding ([`super::Brick::graph`]).
 
 use serde_json::Value as Json;
-use slots::{Generic, GenericBound, GenericName, ValueType};
+use slots::{
+    Encoding, Generic, GenericBound, GenericName, LeafType, ValueType, working_shader_encoding,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result, ResultExt, user_error};
 
@@ -70,7 +72,7 @@ pub(super) fn bind_generics(
     if generics.declared.is_empty() {
         return Ok(generics);
     }
-    let written: BTreeMap<String, (Generic, String, bool)> = (generics.declared.iter())
+    let written: BTreeMap<String, (Generic, String, WorkingEncoding)> = (generics.declared.iter())
         .map(|generic| {
             let binding = generics.bindings[&generic.name];
             let name = serde_json::to_value(binding)?
@@ -79,7 +81,7 @@ pub(super) fn bind_generics(
                 .with_internal_context(|| format!("{binding:?} is written as no name"))?;
             Ok((
                 generic.name.to_string(),
-                (generic.clone(), name, binding.is_color()),
+                (generic.clone(), name, working_encoding(binding)?),
             ))
         })
         .collect::<Result<_>>()?;
@@ -114,41 +116,58 @@ pub(super) fn bind_generics(
 /// the names of those it names.
 fn substitute_slot(
     slot: &mut Json,
-    written: &BTreeMap<String, (Generic, String, bool)>,
+    written: &BTreeMap<String, (Generic, String, WorkingEncoding)>,
     found: &mut BTreeSet<String>,
 ) {
     let Json::Object(object) = slot else {
         return;
     };
-    let names_a_colour = (object.get("type").and_then(Json::as_str))
+    let encoding = (object.get("type").and_then(Json::as_str))
         .and_then(|name| written.get(name))
-        .is_some_and(|(_, _, is_colour)| *is_colour);
+        .map(|(_, _, encoding)| encoding.clone())
+        .unwrap_or_default();
     if let Some(declared) = object.get_mut("type") {
         substitute_type(declared, written, found);
     }
-    if names_a_colour {
-        let is_color = object.get("type").and_then(Json::as_str) == Some("Color");
-        for (key, value) in working_colour_encoding(is_color) {
-            object.entry(key).or_insert(value);
-        }
+    for (key, value) in encoding {
+        object.entry(key).or_insert(value);
     }
 }
 
-/// What a declaration writes beside a colour a parameter is bound to, so that its code reads it
-/// as a shader works on it: its alpha premultiplied, and a `Color` in linear light (`Radiance`
-/// always is).
-fn working_colour_encoding(is_color: bool) -> Vec<(&'static str, Json)> {
-    let mut encoding = vec![("alpha", Json::String("Premultiplied".to_owned()))];
-    if is_color {
-        encoding.push(("space", Json::String("LinearSrgb".to_owned())));
-    }
-    encoding
+/// What a declaration writes beside a type, by key, to read it in an encoding (`space`, `alpha`,
+/// `unit`).
+type WorkingEncoding = Vec<(&'static str, Json)>;
+
+/// What a declaration writes beside a ValueType a parameter is bound to, so that its code reads it
+/// as a shader works on it (`slots::working_shader_encoding`): a colour linear and premultiplied,
+/// an angle in radians, a 3D direction in the scene's frame. Nothing for a ValueType of no choice.
+fn working_encoding(binding: ValueType) -> Result<WorkingEncoding> {
+    let leaf = match binding.is_color() {
+        true => LeafType::single(binding).with_alpha(),
+        false => LeafType::single(binding),
+    };
+    Ok(match working_shader_encoding(&leaf)? {
+        Encoding::Color { space, alpha, .. } => {
+            vec![("space", written(space)?), ("alpha", written(alpha)?)]
+        }
+        Encoding::Radiance { alpha, .. } => vec![("alpha", written(alpha)?)],
+        Encoding::Angle { unit, .. } | Encoding::Rotation2D { unit, .. } => {
+            vec![("unit", written(unit)?)]
+        }
+        Encoding::Direction3D { space, .. } => vec![("space", written(space)?)],
+        _ => Vec::new(),
+    })
+}
+
+/// `value` as a declaration writes it.
+fn written(value: impl serde::Serialize) -> Result<Json> {
+    serde_json::to_value(value).internal_context("writing an encoding in a declaration")
 }
 
 /// [`substitute_slot`] in a type: a name, or a function's object of `parameters` and `returns`.
 fn substitute_type(
     declared: &mut Json,
-    written: &BTreeMap<String, (Generic, String, bool)>,
+    written: &BTreeMap<String, (Generic, String, WorkingEncoding)>,
     found: &mut BTreeSet<String>,
 ) {
     match declared {
@@ -165,13 +184,13 @@ fn substitute_type(
             }
             let returned = match function.get_mut("returns") {
                 Some(Json::String(name)) => {
-                    let is_colour =
-                        (written.get(name.as_str())).is_some_and(|(_, _, colour)| *colour);
+                    let encoding = (written.get(name.as_str()))
+                        .map(|(_, _, encoding)| encoding.clone())
+                        .unwrap_or_default();
                     (substitute_name(name, written, found)).map(|substituted| {
-                        if !is_colour {
+                        if encoding.is_empty() {
                             return Json::String(substituted);
                         }
-                        let encoding = working_colour_encoding(substituted == "Color");
                         let mut returned = serde_json::Map::new();
                         returned.insert("type".to_owned(), Json::String(substituted));
                         for (key, value) in encoding {
@@ -198,7 +217,7 @@ fn substitute_type(
 /// Table (`KeyframeTable<T>`). `None` for a name naming none.
 fn substitute_name(
     name: &str,
-    written: &BTreeMap<String, (Generic, String, bool)>,
+    written: &BTreeMap<String, (Generic, String, WorkingEncoding)>,
     found: &mut BTreeSet<String>,
 ) -> Option<String> {
     if let Some((_, binding, _)) = written.get(name) {

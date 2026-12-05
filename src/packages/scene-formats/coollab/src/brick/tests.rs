@@ -943,3 +943,49 @@ fn a_brick_with_generics_and_a_table_input_reads() {
     verify_functions(&as_colours, |_| true).unwrap();
     assert!(read(&FIRST_KEY.replace("keys_value", "keys_colour")).is_err());
 }
+
+/// The shipped Brick or rule at `path` in the library.
+macro_rules! shipped {
+    ($path:literal) => {
+        include_str!(concat!(
+            "../../../../../apps/editor/res/Library/",
+            $path,
+            ".clbbrick"
+        ))
+    };
+}
+
+/// The shipped Keyframes, Color Gradient and Mix read - Mix bound to each family of mix - and so
+/// do the rules over a particle's life, which take one as their functions' defaults.
+#[test]
+fn the_shipped_keyframes_gradient_and_mix_read() {
+    for text in [
+        shipped!("Bricks/Keyframes"),
+        shipped!("Bricks/Color Gradient"),
+        shipped!("Bricks/Mix"),
+    ] {
+        read(text).unwrap();
+    }
+    for value_type in [
+        ValueType::Angle,
+        ValueType::Color,
+        // TODO(Bricks) a Radiance, once a Brick reads one (`DeclaredEncoding::chosen_shader_encoding`).
+        ValueType::Direction3D,
+        ValueType::Rotation2D,
+        ValueType::Rotation3D,
+        ValueType::Position2D,
+    ] {
+        let bound = parse_brick_bound(shipped!("Bricks/Mix"), &[(t(), value_type)].into())
+            .unwrap()
+            .brick(&shipped_modules())
+            .unwrap();
+        verify_functions(&bound, |_| true).unwrap_or_else(|error| panic!("{value_type:?}: {error}"));
+    }
+    for text in [
+        shipped!("Particles/Size over Life"),
+        shipped!("Particles/Opacity over Life"),
+        shipped!("Particles/Color over Life"),
+    ] {
+        rule(text).unwrap();
+    }
+}

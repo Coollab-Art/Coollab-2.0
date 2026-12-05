@@ -4,7 +4,7 @@ use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     Accepts, AlphaEncoding, AngleUnit, ByDimension, Carrier, ColorRange, ColorSpace, ColorStorage,
     Condition, CoordinateSpace, DeclaredType, Dimension, DirectionStorage, Domain, EditingSpec,
-    Encoding, FloatWidth, Form, InputPart, InputSlot, InputSlotContract, Interface, LeafInput,
+    Encoding, FloatWidth, Form, InputPart, IntWidth, InputSlot, InputSlotContract, Interface, LeafInput,
     LeafType, OptionId, Role, SlotId, SlotType, TimeEncoding, ValueType,
     ValueTypeFamily,
 };
@@ -217,6 +217,8 @@ impl DeclaredEncoding {
     pub fn shader_encoding(&self, slot_type: &LeafType) -> Result<Encoding> {
         match self.chosen_shader_encoding(slot_type)? {
             Some(declared) => Ok(declared),
+            // An option by its number (`EnumOption::as_int`), as an ISF's `long` reads it.
+            None if *slot_type.value_type() == ValueType::Enum => Ok(Encoding::Integer(IntWidth::I32)),
             None => {
                 let value_type = *slot_type.value_type();
                 Encoding::of_shader_value(value_type)

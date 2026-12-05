@@ -68,12 +68,13 @@ impl FileFormat for ModuleText {
     }
 }
 
-/// What the modules of the shipped library a test's Bricks import resolve through:
-/// `coollab::random`, `coollab::dimension` - a file per dimension - and `coollab::particle_shape`,
-/// read from the editor's resources as its library reads them.
+/// What the modules of the shipped library a test's Bricks import resolve through, read from the
+/// editor's resources as its library reads them: `coollab::dimension` a file per dimension,
+/// `coollab::mix` a file per binding of its importer's generic parameter.
 #[cfg(any(test, feature = "test-support"))]
 pub fn shipped_modules() -> compiler::SharedModuleResolver {
     use compiler::particles::Dimension;
+    use std::borrow::Cow;
     compiler::SharedModuleResolver::new(compiler::StaticModules(&[
         (
             "coollab::random",
@@ -94,6 +95,51 @@ pub fn shipped_modules() -> compiler::SharedModuleResolver {
             "coollab::dimension",
             Some(ModuleVariant::Dimension(Dimension::Three)),
             include_str!("../../../../apps/editor/res/Library/Modules/dimension/3d.wgsl"),
+        ),
+        (
+            "coollab::oklab",
+            None,
+            include_str!("../../../../apps/editor/res/Library/Modules/oklab.wgsl"),
+        ),
+        (
+            "coollab::keyframe_table",
+            None,
+            include_str!("../../../../apps/editor/res/Library/Modules/keyframe_table.wgsl"),
+        ),
+        (
+            "coollab::mix",
+            Some(ModuleVariant::Binding(Cow::Borrowed("Any"))),
+            include_str!("../../../../apps/editor/res/Library/Modules/mix/Any.wgsl"),
+        ),
+        (
+            "coollab::mix",
+            Some(ModuleVariant::Binding(Cow::Borrowed("Angle"))),
+            include_str!("../../../../apps/editor/res/Library/Modules/mix/Angle.wgsl"),
+        ),
+        (
+            "coollab::mix",
+            Some(ModuleVariant::Binding(Cow::Borrowed("Color"))),
+            include_str!("../../../../apps/editor/res/Library/Modules/mix/Color.wgsl"),
+        ),
+        (
+            "coollab::mix",
+            Some(ModuleVariant::Binding(Cow::Borrowed("Radiance"))),
+            include_str!("../../../../apps/editor/res/Library/Modules/mix/Radiance.wgsl"),
+        ),
+        (
+            "coollab::mix",
+            Some(ModuleVariant::Binding(Cow::Borrowed("Direction"))),
+            include_str!("../../../../apps/editor/res/Library/Modules/mix/Direction.wgsl"),
+        ),
+        (
+            "coollab::mix",
+            Some(ModuleVariant::Binding(Cow::Borrowed("Rotation2D"))),
+            include_str!("../../../../apps/editor/res/Library/Modules/mix/Rotation2D.wgsl"),
+        ),
+        (
+            "coollab::mix",
+            Some(ModuleVariant::Binding(Cow::Borrowed("Rotation3D"))),
+            include_str!("../../../../apps/editor/res/Library/Modules/mix/Rotation3D.wgsl"),
         ),
     ]))
 }

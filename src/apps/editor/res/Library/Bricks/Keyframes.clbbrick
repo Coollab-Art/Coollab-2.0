@@ -1,0 +1,78 @@
+```md
+A number shaped by keys: as `t` goes along, the value of each key it reaches, and between two keys a curve from one to the next - held until the next key, a straight line, or a Bezier curve its handles draw. What turns a time into an animation, or reshapes any number into another.
+
+- **Keys**: each key's position along `t`, its value, and how the segment it starts goes to the next key.
+- **Extrapolation**: before the first key and after the last: held at the nearest key, repeated, or repeated back and forth.
+```
+
+```json5
+{
+    inputs: [
+        {
+            id: "keys",
+            type: "KeyframeTable<Number>",
+            default: [
+                {position: 0, value: 0, interpolation: "Linear"},
+                {position: 1, value: 1, interpolation: "Linear"},
+            ],
+        },
+        {id: "extrapolation", type: "Enum", options: ["clamp", "repeat", "ping_pong"]},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "t", type: "Number"}], returns: "Number"}}],
+    categories: ["Math"],
+    keywords: ["curve", "animation", "envelope", "easing", "ramp", "remap"],
+}
+```
+
+```wgsl
+import coollab::keyframe_table::{BEZIER, LINEAR, keyframe_bezier, keyframe_extrapolated, keyframe_fraction};
+
+fn main(t: f32) -> f32 {
+    let count = keys_count();
+    if count == 0u {
+        return 0.0;
+    }
+    // The rows are in the order the user made them, not sorted by position.
+    var first = keys_position(0u);
+    var last = first;
+    for (var row = 1u; row < count; row++) {
+        first = min(first, keys_position(row));
+        last = max(last, keys_position(row));
+    }
+    let x = keyframe_extrapolated(t, first, last, extrapolation());
+    // The last key at or before `x`, the first after it: keys at one position jump there.
+    var before = count;
+    var after = count;
+    for (var row = 0u; row < count; row++) {
+        let position = keys_position(row);
+        if position <= x {
+            if before == count || position >= keys_position(before) {
+                before = row;
+            }
+        } else if after == count || position < keys_position(after) {
+            after = row;
+        }
+    }
+    if before == count {
+        return keys_value(after);
+    }
+    if after == count {
+        return keys_value(before);
+    }
+    let interpolation = keys_interpolation(before);
+    if interpolation == LINEAR {
+        let fraction = keyframe_fraction(x, keys_position(before), keys_position(after));
+        return mix(keys_value(before), keys_value(after), fraction);
+    }
+    if interpolation == BEZIER {
+        return keyframe_bezier(
+            x,
+            vec2<f32>(keys_position(before), keys_value(before)),
+            keys_right_handle(before),
+            keys_left_handle(after),
+            vec2<f32>(keys_position(after), keys_value(after)),
+        );
+    }
+    return keys_value(before);
+}
+```
