@@ -1,7 +1,7 @@
-//! Four million particles reading an image each step, for the benchmark to time (`cargo bench -p
-//! tests`, `guidelines/profiling.md`) both ways a rule's kernel can filter a baked image
-//! (`compiler::gpu_helpers::ImageFilter`), which chose the default. In an `_extras` group: heavy on
-//! a software GPU, so out of the everyday run.
+//! Ten million particles reading an image each step, for the benchmark to time (`cargo bench -p
+//! tests`, `guidelines/profiling.md`) both ways a rule's kernel can filter an image
+//! (`compiler::gpu_helpers::ImageFilter`). In an `_extras` group: heavy on a software GPU, so out
+//! of the everyday run.
 
 use crate::graph_tests;
 

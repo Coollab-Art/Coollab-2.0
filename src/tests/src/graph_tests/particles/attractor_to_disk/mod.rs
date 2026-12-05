@@ -96,7 +96,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 }
 
 /// A disk of radius 0.6 at the centre, as a shape.
-pub(super) fn disk(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
+fn disk(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
     let disk = HirValueFunction::new(
         "fn main(position: vec2f) -> f32 { return length(position) - 0.6; }",
         "main",
@@ -112,7 +112,7 @@ pub(super) fn disk(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction
 
 /// Every other pixel of every other row of `test_pattern_small.png`, whatever its colour: an
 /// even grid over it.
-pub(super) fn grid(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
+fn grid(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
     let image = {
         let mut decode = HirDecodeImage::new();
         decode

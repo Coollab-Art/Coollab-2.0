@@ -1,1 +1,6 @@
-[{ inputs: { render_size: [160, 90] } }]
+[
+    {
+        // Small, so drawing the particles costs little beside the step the benchmark times.
+        inputs: { render_size: [160, 90] },
+    },
+]

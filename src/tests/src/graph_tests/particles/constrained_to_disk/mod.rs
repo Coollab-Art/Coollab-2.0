@@ -8,19 +8,21 @@
 //! the shape wrong; a grid left out of the disk, the shape not read at all.
 
 use crate::Result;
-use crate::graph_tests::particles::attractor_to_disk::{disk, grid};
 use crate::graph_tests::particles::rule_instance;
+use compiler::CodeEnvironment;
 use compiler::hir_graph::*;
-use compiler::image::HirImagePixels;
+use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleSources,
 };
+use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use runtime::{NodeId, UiNodePath};
-use slots::SlotId;
 use slots::prelude::*;
+use slots::{Encoding, FloatWidth, Form, SlotId};
+use std::sync::Arc;
 
 /// The text of the shipped rule file at `path`, in `res/Library`, without its
 /// extension.
@@ -92,4 +94,45 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
     graph.set_output(sprites);
     Ok(Box::new(graph))
+}
+
+/// A disk of radius 0.6 at the centre, as a shape.
+fn disk(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
+    let disk = HirValueFunction::new(
+        "fn main(position: vec2f) -> f32 { return length(position) - 0.6; }",
+        "main",
+        ValueFunctionType {
+            encoding: Encoding::SignedDistance(FloatWidth::F32),
+            form: Form::IMAGE,
+        },
+        Vec::new(),
+        CodeEnvironment::none(),
+    )?;
+    Ok(graph.add_node(disk))
+}
+
+/// Every other pixel of every other row of `test_pattern_small.png`, whatever its colour: an
+/// even grid over it.
+fn grid(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
+    let image = {
+        let mut decode = HirDecodeImage::new();
+        decode
+            .data
+            .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(
+                include_bytes!("../../../../test-images/test_pattern_small.png").to_vec(),
+            ))));
+        graph.add_node(decode)
+    };
+    let mut pixels = HirImagePixels::new()?;
+    pixels.image.connect(image)?;
+    pixels
+        .keep_by
+        .connect(graph.add_node(HirConstant::new(KeepPixelsBy::All)));
+    pixels
+        .threshold
+        .connect(graph.add_node(HirConstant::new(HirImagePixels::DEFAULT_THRESHOLD)));
+    pixels
+        .stride
+        .connect(graph.add_node(HirConstant::new(IntegerValue(2))));
+    Ok(graph.add_node(pixels))
 }
