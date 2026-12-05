@@ -54,7 +54,6 @@ impl Document {
     /// missing files brought in line.
     fn project_nodes_and_wires(&mut self, touched: &Touched) -> Result<Changes> {
         let mut changes = Changes::default();
-        self.revision += 1;
         if touched.sessions {
             self.sessions = store::sessions(&self.loro)?;
         }
@@ -65,19 +64,27 @@ impl Document {
         // Their graph changed, but none of their pins: derived again, not
         // rewired.
         let mut scenes_to_derive = BTreeSet::new();
+        let mut only_moved = touched.only_nodes();
         for (&scene, nodes) in &touched.nodes {
             for &node in nodes {
-                match self.project_node(scene, node, &mut changes)? {
+                let change = self.project_node(scene, node, &mut changes)?;
+                only_moved &= change == NodeChange::Layout;
+                match change {
                     NodeChange::Pins => {
                         scenes_to_rewire.insert(scene);
                     }
                     NodeChange::Graph => {
                         scenes_to_derive.insert(scene);
                     }
-                    // A move or a pin value: nothing it compiles to.
-                    NodeChange::Nothing => {}
+                    // Nothing it compiles to.
+                    NodeChange::Values | NodeChange::Layout => {}
                 }
             }
+        }
+        // Where a UiNode sits means nothing: no cache of what the document
+        // means has to derive it again.
+        if !only_moved {
+            self.revision += 1;
         }
         for (&scene, inputs) in &touched.wires {
             for &input in inputs {
@@ -143,11 +150,11 @@ impl Document {
                 changes.note_node(scene, id);
                 return Ok(NodeChange::Pins);
             }
-            return Ok(NodeChange::Nothing);
+            return Ok(NodeChange::Layout);
         };
         let previous = self.scene_of(id);
         if previous == Some(scene) && self.projected.get(&id) == Some(&raw) {
-            return Ok(NodeChange::Nothing);
+            return Ok(NodeChange::Layout);
         }
         if let Some(previous) = previous
             && previous != scene
@@ -167,13 +174,15 @@ impl Document {
         }) else {
             return Err(internal_error!("node {id} is in {scene}, not a graph"));
         };
-        let change = graph.set_node(id, node, (entries, placed_in))?;
-        self.interfaces_read.insert(id);
-        Ok(if previous == Some(scene) {
-            change
-        } else {
-            NodeChange::Pins
-        })
+        let change = match graph.set_node(id, node, (entries, placed_in))? {
+            change if previous == Some(scene) => change,
+            _ => NodeChange::Pins,
+        };
+        // Its interface is read again only with its pins.
+        if change == NodeChange::Pins {
+            self.interfaces_read.insert(id);
+        }
+        Ok(change)
     }
 
     /// The authored table `scene` read again, its rows edited: its columns
@@ -513,9 +522,10 @@ enum NodeChange {
     /// What its graph compiles to, or what only its graph's interface reads
     /// (the default set on an Input), none of its pins: derived again.
     Graph,
-    /// Nothing its graph reads: its position, a pin's value, a Value's
-    /// value.
-    Nothing,
+    /// Nothing its graph reads: a pin's value, a Value's value.
+    Values,
+    /// Nothing it means: where it sits, or nothing at all.
+    Layout,
 }
 
 /// What the pins of a UiNode of `kind` come from. For one placing a scene: that scene, what it
@@ -538,7 +548,7 @@ impl GraphSource {
     /// splits other inputs; the graph alone when only what its kind
     /// compiles to did (`UiNodeKind::compile_hash`), or what only its
     /// graph's interface reads, an Input's default among it
-    /// (`UiNodeKind::interface_only_hash`).
+    /// (`UiNodeKind::interface_only_hash`); else its values, or only where it sits.
     /// A UiNode new or placing something else reads its pins at once, from `entries`, as placed in
     /// a scene such as `placed_in`.
     fn set_node(
@@ -574,7 +584,13 @@ impl GraphSource {
                 ) {
                     (true, _) => NodeChange::Pins,
                     (false, true) => NodeChange::Graph,
-                    (false, false) => NodeChange::Nothing,
+                    (false, false)
+                        if existing.payload.kind != node.kind
+                            || existing.payload.pin_values != node.pin_values =>
+                    {
+                        NodeChange::Values
+                    }
+                    (false, false) => NodeChange::Layout,
                 };
                 existing.payload.kind = node.kind;
                 existing.payload.split_pins = split_pins;

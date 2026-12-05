@@ -101,8 +101,9 @@ pub struct Document {
     sessions: BTreeMap<String, Person>,
     /// Who misses which linked file: the persons, by machine, by asset.
     missing: BTreeMap<AssetId, BTreeMap<String, String>>,
-    /// Bumped by every projection: what tells a cache of something derived
-    /// from the document to derive it again.
+    /// Bumped by every projection but one that only moved UiNodes: what tells a
+    /// cache of something derived from the document to derive it again. Where a
+    /// UiNode sits means nothing, and the canvas reads it from the graph.
     revision: u64,
     /// The UiNodes whose interface was read again, or that are gone, since the last
     /// [`Self::take_interfaces_read`]: whose interface status is to show again.
@@ -204,7 +205,8 @@ impl Document {
         (self.ui_graphs_built).load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// Moves whenever the document might have changed.
+    /// Moves whenever what the document means might have changed: not when
+    /// UiNodes only moved.
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -1077,6 +1079,25 @@ mod tests {
         let revision = other.revision();
         other.import(&[everything]).unwrap();
         assert_eq!(other.revision(), revision);
+    }
+
+    /// Where a UiNode sits means nothing: moving it derives nothing again,
+    /// while removing it does.
+    #[test]
+    fn moving_a_node_leaves_the_revision() {
+        let (mut document, mut minter) = document();
+        let id = place(&mut document, &mut minter, "generator.fs");
+        let revision = document.revision();
+        Edit::MoveNode {
+            id,
+            to: egui::pos2(40.0, 10.0),
+        }
+        .apply(&mut document)
+        .unwrap();
+        assert_eq!(document.revision(), revision);
+        assert_eq!(document.node(id).unwrap().pos, egui::pos2(40.0, 10.0));
+        Edit::RemoveNode(id).apply(&mut document).unwrap();
+        assert_ne!(document.revision(), revision);
     }
 
     /// Two sessions must never mint the same id, or a document merged from

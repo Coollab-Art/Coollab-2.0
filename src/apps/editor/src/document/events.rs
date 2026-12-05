@@ -50,6 +50,29 @@ impl Touched {
             && !self.unknown
     }
 
+    /// Whether nothing but UiNodes changed.
+    pub fn only_nodes(&self) -> bool {
+        let Self {
+            scenes,
+            nodes: _,
+            wires,
+            table_rows,
+            metadata,
+            assets,
+            sessions,
+            missing,
+            unknown,
+        } = self;
+        scenes.is_empty()
+            && wires.is_empty()
+            && table_rows.is_empty()
+            && metadata.is_empty()
+            && !assets
+            && !sessions
+            && !missing
+            && !unknown
+    }
+
     /// Notes what one event's diffs touched. What it can't place - a path,
     /// a key or a kind of diff this version doesn't write - is `unknown`.
     fn note(&mut self, event: &DiffEvent<'_>) {
