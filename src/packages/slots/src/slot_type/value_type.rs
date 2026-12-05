@@ -182,6 +182,55 @@ impl ValueType {
         }
     }
 
+    /// Whether two values of it mix into one between them (`Bound::Interpolable`): a number, an
+    /// angle, a colour, a position, a direction, a rotation - not a text, a bool, an option nor an
+    /// event, which have nothing between two of them.
+    pub fn is_interpolable(self) -> bool {
+        match self {
+            ValueType::Number
+            | ValueType::Percentage
+            | ValueType::SignedPercentage
+            | ValueType::Length
+            | ValueType::SignedDistance
+            | ValueType::Frequency
+            | ValueType::Angle
+            | ValueType::Color
+            | ValueType::Radiance
+            | ValueType::Position2D
+            | ValueType::Position3D
+            | ValueType::Displacement2D
+            | ValueType::Displacement3D
+            | ValueType::Direction2D
+            | ValueType::Direction3D
+            | ValueType::Rotation2D
+            | ValueType::Rotation3D
+            | ValueType::Size2D
+            | ValueType::Vector2
+            | ValueType::Vector3
+            | ValueType::Vector4 => true,
+            ValueType::Integer
+            | ValueType::Index
+            | ValueType::Bool
+            | ValueType::Text
+            | ValueType::RichText
+            | ValueType::Path
+            | ValueType::Enum
+            | ValueType::Event
+            | ValueType::ImageSize
+            | ValueType::ImageEncoding
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::Date
+            | ValueType::Depth
+            | ValueType::RelativeDepth
+            | ValueType::IntVector2
+            | ValueType::IntVector3
+            | ValueType::IntVector4
+            | ValueType::Matrix3
+            | ValueType::Matrix4 => false,
+        }
+    }
+
     /// `Color` or `Radiance`: what a colour encoding stores.
     pub fn is_color(&self) -> bool {
         matches!(self, ValueType::Color | ValueType::Radiance)

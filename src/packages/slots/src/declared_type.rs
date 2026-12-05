@@ -4,11 +4,12 @@
 //! returns declared with the encoding its code computes it in when it has a choice
 //! (`returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`). A ValueType may be
 //! named without its dimension (`"Direction"`, a [`crate::ValueTypeFamily`]) - a single value's,
-//! a parameter's, what a function returns - which each dimension reads as its own.
+//! a parameter's, what a function returns - which each dimension reads as its own. A named Table
+//! is written by its name and its parameter: `"KeyframeTable<Color>"` ([`NamedTable`]).
 
 use crate::{
     AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredSpace, DeclaredValueType, Dimension, Form,
-    LeafType, Parameter, Parameters, ValueType, ValueTypeFamily, Wrappers,
+    LeafType, NamedTable, Parameter, Parameters, ValueType, ValueTypeFamily, Wrappers,
 };
 use serde::Deserialize;
 use std::borrow::Cow;
@@ -24,6 +25,8 @@ pub enum DeclaredType {
     /// One value, maybe wrapped, or a list.
     Value(DeclaredLeaf),
     Function(DeclaredFunction),
+    /// A Table known by its name (`"KeyframeTable<Color>"`).
+    Table(NamedTable),
 }
 
 /// A leaf type a file declares, its ValueType maybe named without its dimension.
@@ -86,6 +89,10 @@ impl DeclaredType {
                 let parameters = Parameters::new(parameters).context("in its `parameters`")?;
                 Ok((function.returns.leaf_type(dimension)?).in_form(Form::Function { parameters }))
             }
+            DeclaredType::Table(named) => Err(user_error!(
+                "a {} is read as a Table, no leaf",
+                named.label()
+            )),
         }
     }
 
@@ -99,6 +106,7 @@ impl DeclaredType {
     ) -> Result<DeclaredEncoding> {
         match self {
             DeclaredType::Value(leaf) => Ok(leaf.encoding_in(beside, dimension)),
+            DeclaredType::Table(_) => Ok(beside),
             DeclaredType::Function(function) => {
                 if beside != DeclaredEncoding::default() {
                     return Err(user_error!(
@@ -122,7 +130,7 @@ impl DeclaredType {
                 value_type: DeclaredValueType::Family(family),
                 ..
             }) => Some(*family),
-            DeclaredType::Value(_) | DeclaredType::Function(_) => None,
+            DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Table(_) => None,
         }
     }
 
@@ -162,6 +170,7 @@ impl DeclaredType {
                 .map(|parameter| parameter.value_type)
                 .chain([function.returns.declared_leaf.value_type])
                 .collect(),
+            DeclaredType::Table(named) => vec![DeclaredValueType::Exact(named.parameter())],
         }
     }
 }
@@ -233,6 +242,8 @@ impl TryFrom<serde_json::Value> for DeclaredType {
     fn try_from(declared: serde_json::Value) -> Result<Self> {
         let declared = if declared.get("returns").is_some() {
             DeclaredType::Function(serde_json::from_value(declared)?)
+        } else if let Some(named) = declared.as_str().and_then(named_table) {
+            DeclaredType::Table(named?)
         } else {
             DeclaredType::Value(leaf_of(declared)?)
         };
@@ -260,6 +271,20 @@ impl TryFrom<serde_json::Value> for DeclaredValue {
             encoding: DeclaredEncoding::new(parts.space, parts.alpha, parts.unit),
         })
     }
+}
+
+/// The named Table `name` writes (`KeyframeTable<Color>`); `None` for a name of no named Table.
+/// A user error on a parameter that is no ValueType's name.
+fn named_table(name: &str) -> Option<Result<NamedTable>> {
+    let parameter = name.strip_prefix("KeyframeTable<")?.strip_suffix('>')?;
+    Some(match DeclaredValueType::from_name(parameter) {
+        Ok(DeclaredValueType::Exact(value_type)) => Ok(NamedTable::KeyframeTable(value_type)),
+        Ok(DeclaredValueType::Family(family)) => Err(user_error!(
+            "a KeyframeTable of a `{family}`, named without its dimension"
+        )
+        .fix("name its ValueType with its dimension")),
+        Err(error) => Err(error.context(format!("in `{name}`"))),
+    })
 }
 
 /// A ValueType's name, or a [`LeafType`]'s object. A user error for a function's.

@@ -119,7 +119,7 @@ mod tests {
     use super::*;
     use slots::{
         AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ChannelWidth, ColorAccepts,
-        ColorParts, ColorSpace, FloatWidth, InputSlot, InputSlotContract, LeafType, OutputSlot,
+        ColorParts, ColorSpace, FloatWidth, Generic, InputSlot, InputSlotContract, LeafType, OutputSlot,
         OutputSlotContract, Part, RadianceParts, RadianceToColor, SlotId, ValueType,
     };
 
@@ -164,7 +164,7 @@ mod tests {
                 radiance_to_color: RadianceToColor::default(),
             }),
         )
-        .generic();
+        .generic_over(Generic::any_colour_of(&SlotId::new("image").unwrap()).unwrap());
         let blurred = OutputSlotContract::same_as(SlotId::new("blurred").unwrap(), &image);
         let blur = Interface {
             inputs: vec![InputSlot::new(image)],

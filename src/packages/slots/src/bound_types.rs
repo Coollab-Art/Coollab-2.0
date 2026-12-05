@@ -3,15 +3,17 @@
 //! received. A type is bound when a UiNode is placed (`Interface::bind`),
 //! from the types of the outputs wired in: the call needs its pins' types to
 //! be wired at all, and a compiled scene is compiled once per set of bound
-//! types. A generic input is a Bundle (any Table holding its members) or
-//! "any colour" (a `Color` or `Radiance`, one value or an image). The encodings those parts are produced in are resolved later,
-//! after expansion (`resolve_produced`). See `260-Generic Interfaces.md`.
+//! types. A generic input is a Bundle (any Table holding its members), or a slot naming a
+//! generic parameter (`T`, `KeyframeTable<T>`), every slot naming it bound to the same type within
+//! its bound - "any colour" (a `Color` or `Radiance`, one value or an image), anything
+//! `Interpolable`. The encodings those parts are produced in are resolved later, after expansion
+//! (`resolve_produced`). See `260-Generic Interfaces.md`.
 
 use crate::prelude::Value;
 use crate::{
-    Accepts, Dimension, InputSlotContract, Interface, LeafType, MemberPath, OutputContent,
-    OutputSlotContract, Produces, SlotId, SlotType, ValueType, ValueTypeStep,
-    columns_added_produces, same_as_produces,
+    Accepts, GenericBound, Dimension, Generic, GenericName, Genericity, InputSlotContract, Interface,
+    KeyframeTable, MemberPath, OutputContent, OutputSlotContract, Produces, SlotId,
+    SlotType, ValueType, columns_added_produces, same_as_produces, working_shader_encoding,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error, user_error};
@@ -26,6 +28,8 @@ pub struct BoundTypes {
     types: BTreeMap<SlotId, SlotType>,
     /// `None` for a scene with no slot following the dimension.
     dimension: Option<Dimension>,
+    /// What each generic parameter its slots name is bound to.
+    parameters: BTreeMap<GenericName, ValueType>,
 }
 
 impl BoundTypes {
@@ -35,7 +39,7 @@ impl BoundTypes {
     pub fn binding(input: SlotId, bound: SlotType) -> Self {
         Self {
             types: BTreeMap::from([(input, bound)]),
-            dimension: None,
+            ..Self::default()
         }
     }
 
@@ -51,7 +55,18 @@ impl BoundTypes {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.types.is_empty() && self.dimension.is_none()
+        self.types.is_empty() && self.dimension.is_none() && self.parameters.is_empty()
+    }
+
+    /// What the generic parameter `name` is bound to; `None` for a parameter its scene's slots do
+    /// not name.
+    pub fn parameter(&self, name: &GenericName) -> Option<ValueType> {
+        self.parameters.get(name).copied()
+    }
+
+    /// Each generic parameter and what it is bound to, by name.
+    pub fn parameters(&self) -> impl Iterator<Item = (&GenericName, ValueType)> {
+        self.parameters.iter().map(|(name, bound)| (name, *bound))
     }
 
     /// The type the generic input `input` is bound to.
@@ -71,14 +86,14 @@ impl FromIterator<(SlotId, SlotType)> for BoundTypes {
     fn from_iter<I: IntoIterator<Item = (SlotId, SlotType)>>(bindings: I) -> Self {
         Self {
             types: bindings.into_iter().collect(),
-            dimension: None,
+            ..Self::default()
         }
     }
 }
 
 impl Interface {
     pub fn is_generic(&self) -> bool {
-        self.inputs.iter().any(|input| input.contract.generic)
+        self.inputs.iter().any(|input| input.contract.is_generic())
     }
 
     /// Whether one of its slots follows the dimension (`InputSlotContract::follows_dimension`).
@@ -138,26 +153,30 @@ impl Interface {
     }
 
     /// Binds each generic input to the type `wired` gives for it, what is
-    /// wired into it whole: a Bundle to that type, "any colour" to the
-    /// colour ValueType of what is wired into it, a `Color` when nothing
-    /// is (`bound_colour`); and its dimension-following slots as
+    /// wired into it whole: a Bundle generic by subtype to that type; each generic parameter to
+    /// the ValueType what is wired into the slots naming it binds it to, all the same one
+    /// ([`GenericBound::binding_of`]), its bound's unbound one when nothing is
+    /// ([`GenericBound::unbound_value_type`]); and its dimension-following slots as
     /// [`Self::bound_dimension`] says, `placed_in` the dimension of the scene placing it where it
-    /// has one. Errs, as the user's, on a generic Bundle wired nothing, or a type its declared
-    /// one is no supertype of.
+    /// has one. Errs, as the user's, on a generic Bundle wired nothing, a type its declared one is
+    /// no supertype of, a type a parameter's bound admits not, or two slots of one parameter wired
+    /// two types.
     pub fn bind(
         &self,
         placed_in: Option<Dimension>,
         wired: impl Fn(&SlotId) -> Option<SlotType>,
     ) -> Result<BoundTypes> {
         let mut types = BTreeMap::new();
+        let parameters = self.bound_parameters(&wired)?;
         for input in self.inputs.iter().map(|input| &input.contract) {
-            if !input.generic {
+            let Some(genericity) = &input.generic else {
                 continue;
-            }
+            };
             let declared = input.slot_type();
-            if let Some(leaf) = input.leaf() {
-                let bound = bound_colour(&input.id, &leaf.slot_type, wired(&input.id))?;
-                types.insert(input.id.clone(), bound);
+            if let Genericity::Parameter(generic) = genericity {
+                let binding = (parameters.get(&generic.name).copied())
+                    .with_internal_context(|| format!("`{}` was not bound", generic.name))?;
+                types.insert(input.id.clone(), bound_to(&declared, generic.bound, binding)?);
                 continue;
             }
             let Some(bound) = wired(&input.id) else {
@@ -179,43 +198,91 @@ impl Interface {
         Ok(BoundTypes {
             types,
             dimension: self.bound_dimension(placed_in, wired)?,
+            parameters,
         })
+    }
+
+    /// What each generic parameter its inputs name is bound to by what `wired` wires into them.
+    fn bound_parameters(
+        &self,
+        wired: &impl Fn(&SlotId) -> Option<SlotType>,
+    ) -> Result<BTreeMap<GenericName, ValueType>> {
+        let mut parameters: BTreeMap<GenericName, (ValueType, Option<(SlotId, SlotType)>)> =
+            BTreeMap::new();
+        for input in self.inputs.iter().map(|input| &input.contract) {
+            let Some(generic) = input.parameter() else {
+                continue;
+            };
+            let found = parameters
+                .entry(generic.name.clone())
+                .or_insert((generic.bound.unbound_value_type(), None));
+            let Some(wired) = wired(&input.id) else {
+                continue;
+            };
+            let binding = binding_of(input, generic, &wired)?;
+            match &found.1 {
+                Some((other_input, other)) if found.0 != binding => {
+                    return Err(user_error!(
+                        "'{other_input}' is wired a {other} and '{}' a {wired}, which `{}` cannot both be",
+                        input.id,
+                        generic.name
+                    )
+                    .fix("wire values of one type into them"));
+                }
+                Some(_) => {}
+                None => *found = (binding, Some((input.id.clone(), wired))),
+            }
+        }
+        Ok((parameters.into_iter())
+            .map(|(name, (binding, _))| (name, binding))
+            .collect())
     }
 }
 
-/// What the "any colour" input `input`, declared `declared`, is bound to
-/// with `wired` wired into it: its declared form and alpha, of `Radiance`
-/// when `Radiance` is wired, else of `Color` - a `Color` or a grey wired, a
-/// shape, drawn (`ValueTypeStep::Drawn`), or nothing, which an image black or a
-/// value set on it plugs. A user error on a type that is no colour.
-fn bound_colour(input: &SlotId, declared: &LeafType, wired: Option<SlotType>) -> Result<SlotType> {
-    let declared_type = SlotType::Leaf(declared.clone());
-    let is_drawn = |wired: &SlotType| {
-        wired.as_leaf().is_some_and(|leaf| {
-            leaf.is_image()
-                && ValueTypeStep::between(leaf.value_type(), &ValueType::Color)
-                    == Some(ValueTypeStep::Drawn)
-        })
-    };
-    let value_type = match wired {
-        None => ValueType::Color,
-        Some(wired) if is_drawn(&wired) => ValueType::Color,
-        Some(wired) if !wired.is_subtype_of(&declared_type) => {
-            return Err(
-                user_error!("'{input}' takes any colour, but a {wired} is wired into it")
-                    .fix("wire a colour into it"),
-            );
+/// What the generic parameter `generic`, named by `input`, is bound to with `wired` wired into it:
+/// a leaf's ValueType, or the parameter of the named Table (`KeyframeTable<T>`) wired - the
+/// ValueType of its values for a Table of the same members known by no name. A user error where
+/// its bound admits none.
+fn binding_of(input: &InputSlotContract, generic: &Generic, wired: &SlotType) -> Result<ValueType> {
+    let declared = input.slot_type();
+    let binding = match (&declared, wired) {
+        (SlotType::Leaf(declared), SlotType::Leaf(wired)) => {
+            generic.bound.binding_of(declared, wired)
         }
-        Some(wired) => match wired.as_leaf().map(LeafType::value_type) {
-            Some(ValueType::Radiance) => ValueType::Radiance,
-            Some(_) | None => ValueType::Color,
-        },
+        (SlotType::Bundle { .. }, SlotType::Bundle { bundle, .. }) => {
+            let value = bundle.name().map(|named| named.parameter()).or_else(|| {
+                (bundle.members().iter())
+                    .find(|member| member.id.as_str() == KeyframeTable::VALUE)
+                    .and_then(|member| member.slot_type.as_leaf())
+                    .map(|leaf| *leaf.value_type())
+            });
+            value.filter(|value_type| generic.bound.admits(*value_type))
+        }
+        (SlotType::Leaf(_), SlotType::Bundle { .. })
+        | (SlotType::Bundle { .. }, SlotType::Leaf(_)) => None,
     };
-    Ok(SlotType::Leaf(LeafType::new(
-        value_type,
-        declared.form().clone(),
-        declared.wrappers(),
-    )?))
+    binding.ok_or_else(|| {
+        user_error!(
+            "'{}' takes any {}, but a {wired} is wired into it",
+            input.id,
+            generic.bound.label()
+        )
+        .fix(format!("wire a {} into it", generic.bound.label()))
+    })
+}
+
+/// `declared`, a slot naming a parameter of `bound`, once it is bound to `binding`: a leaf of its
+/// ValueType ([`GenericBound::bound_leaf`]), a named Table of that parameter.
+fn bound_to(declared: &SlotType, bound: GenericBound, binding: ValueType) -> Result<SlotType> {
+    match declared {
+        SlotType::Leaf(leaf) => Ok(SlotType::Leaf(bound.bound_leaf(leaf, binding)?)),
+        SlotType::Bundle { bundle, optional } => {
+            let named = bundle.name().with_internal_context(|| {
+                format!("a {declared}, of no named Table, names a generic parameter")
+            })?;
+            Ok(named.with_parameter(binding).slot_type()?.optional_if(*optional))
+        }
+    }
 }
 
 impl InputSlotContract {
@@ -230,7 +297,7 @@ impl InputSlotContract {
 
     /// [`Self::bound_type`]; `None` for a generic one `bound_types` does not bind yet.
     pub fn bound_type_if_bound(&self, bound_types: &BoundTypes) -> Option<SlotType> {
-        if self.generic {
+        if self.is_generic() {
             return bound_types.type_of(&self.id).cloned();
         }
         Some(match self.leaf_in(bound_types.dimension()) {
@@ -282,19 +349,34 @@ impl InputSlotContract {
     /// in the type it is bound to, which may find a member by its role under
     /// another id - its other parts are listed nowhere: they take what
     /// arrives; "any colour" what it declares, for the colour ValueType it is
-    /// bound to (`ColorAccepts::of_value_type`).
+    /// bound to (`ColorAccepts::of_value_type`); any other leaf naming a generic parameter the
+    /// encoding a shader works on its binding in (`working_shader_encoding`); a named Table naming
+    /// one what each of its columns declares.
     pub fn bound_leaf_accepts(
         &self,
         bound_types: &BoundTypes,
     ) -> Result<Vec<(MemberPath, Accepts)>> {
         let leaf = self.leaf_in(bound_types.dimension());
-        if !self.generic {
+        if !self.is_generic() {
             return Ok(match leaf {
                 Some(leaf) => vec![(MemberPath::root(), leaf.accepts.clone())],
                 None => self.leaf_accepts(),
             });
         }
         let bound = self.bound_type(bound_types)?;
+        if let Some(Generic {
+            bound: GenericBound::Interpolable,
+            ..
+        }) = self.parameter()
+        {
+            return match &bound {
+                SlotType::Leaf(leaf) => Ok(vec![(
+                    MemberPath::root(),
+                    Accepts::only(working_shader_encoding(leaf)?),
+                )]),
+                SlotType::Bundle { .. } => Ok(self.leaf_accepts()),
+            };
+        }
         if let Some(leaf) = leaf {
             let (Accepts::Color(colors), Some(bound)) = (&leaf.accepts, bound.as_leaf()) else {
                 return Err(internal_error!(
@@ -332,28 +414,25 @@ impl OutputSlotContract {
             OutputContent::ColumnsAdded(columns_added) => bound_types
                 .require(&columns_added.base.input)?
                 .with_columns_of(bound_types.require(&columns_added.columns_from.input)?),
-            OutputContent::ValueTypeOf(value_type_of) => {
-                let bound = bound_types.require(&value_type_of.input)?;
-                let value_type = bound
-                    .as_leaf()
-                    .map(LeafType::value_type)
-                    .with_internal_context(|| {
-                        format!(
-                            "`{}`, of one colour, is bound to a {bound}",
-                            value_type_of.input
-                        )
-                    })?;
-                Ok(SlotType::Leaf(LeafType::new(
-                    *value_type,
-                    value_type_of.declared.form().clone(),
-                    value_type_of.declared.wrappers(),
-                )?))
+            OutputContent::Leaf(leaves) => {
+                let declared = &leaves.get(bound_types.dimension()).slot_type;
+                Ok(SlotType::Leaf(match self.bound_parameter(bound_types)? {
+                    Some((generic, binding)) => generic.bound.bound_leaf(declared, binding)?,
+                    None => declared.clone(),
+                }))
             }
-            OutputContent::Leaf(leaves) => Ok(SlotType::Leaf(
-                leaves.get(bound_types.dimension()).slot_type.clone(),
-            )),
             OutputContent::Bundle(_) => Ok(self.slot_type()),
         }
+    }
+
+    /// Its generic parameter and what `bound_types` binds it to; `None` for an output naming none.
+    fn bound_parameter(&self, bound_types: &BoundTypes) -> Result<Option<(&Generic, ValueType)>> {
+        let Some(generic) = &self.generic else {
+            return Ok(None);
+        };
+        let binding = (bound_types.parameter(&generic.name))
+            .with_internal_context(|| format!("`{}` is not bound", generic.name))?;
+        Ok(Some((generic, binding)))
     }
 
     /// `leaf_produces` at a placement binding its scene's inputs `bound_types`:
@@ -374,11 +453,18 @@ impl OutputSlotContract {
                 &columns_added.base.input,
                 &columns_added.columns_from.input,
             )),
-            OutputContent::Leaf(leaves) => Ok(vec![(
-                MemberPath::root(),
-                leaves.get(bound_types.dimension()).produces.clone(),
-            )]),
-            OutputContent::Bundle(_) | OutputContent::ValueTypeOf(_) => Ok(self.leaf_produces()),
+            OutputContent::Leaf(leaves) => {
+                let produces = &leaves.get(bound_types.dimension()).produces;
+                // What a generic one computes is in the encoding a shader works on its binding in.
+                let produces = match (produces, &self.bound_type(bound_types)?) {
+                    (Produces::Fixed(_), SlotType::Leaf(bound)) if self.generic.is_some() => {
+                        Produces::Fixed(working_shader_encoding(bound)?)
+                    }
+                    (produces, _) => produces.clone(),
+                };
+                Ok(vec![(MemberPath::root(), produces)])
+            }
+            OutputContent::Bundle(_) => Ok(self.leaf_produces()),
         }
     }
 }
@@ -394,6 +480,78 @@ mod tests {
 
     fn id(text: &str) -> SlotId {
         SlotId::new(text).unwrap()
+    }
+
+    fn generic(bound: GenericBound) -> Generic {
+        Generic::new(t(), bound)
+    }
+
+    fn t() -> GenericName {
+        GenericName::new("T").unwrap()
+    }
+
+    fn any_colour() -> Generic {
+        generic(GenericBound::ColorOrRadiance)
+    }
+
+    /// A Mix's interface: `a` and `b` of one Interpolable `T`, the result a `T`.
+    fn mixes() -> Interface {
+        let of_t = |name: &str| {
+            InputSlotContract::new(
+                id(name),
+                LeafType::single(ValueType::Number),
+                Accepts::only(Encoding::Number(FloatWidth::F32)),
+            )
+            .generic_over(generic(GenericBound::Interpolable))
+        };
+        let mixed = OutputSlotContract::new(
+            id("mixed"),
+            LeafType::single(ValueType::Number),
+            Produces::Fixed(Encoding::Number(FloatWidth::F32)),
+        )
+        .generic_over(generic(GenericBound::Interpolable));
+        Interface {
+            inputs: vec![InputSlot::new(of_t("a")), InputSlot::new(of_t("b"))],
+            outputs: vec![OutputSlot::new(mixed)],
+            functions: Vec::new(),
+        }
+    }
+
+    fn wired(a: Option<ValueType>, b: Option<ValueType>) -> impl Fn(&SlotId) -> Option<SlotType> {
+        move |slot: &SlotId| {
+            let value_type = if slot.as_str() == "a" { a } else { b };
+            value_type.map(SlotType::single)
+        }
+    }
+
+    #[test]
+    fn a_parameter_is_bound_by_the_inputs_naming_it() {
+        let interface = mixes();
+        let angles = (interface.bind(None, wired(Some(ValueType::Angle), Some(ValueType::Angle))))
+            .unwrap();
+        assert_eq!(angles.parameter(&t()), Some(ValueType::Angle));
+        assert_eq!(
+            interface.outputs[0].contract.bound_type(&angles).unwrap(),
+            SlotType::single(ValueType::Angle)
+        );
+        let one_wired = interface.bind(None, wired(None, Some(ValueType::Color))).unwrap();
+        assert_eq!(one_wired.parameter(&t()), Some(ValueType::Color));
+        let none_wired = interface.bind(None, wired(None, None)).unwrap();
+        assert_eq!(none_wired.parameter(&t()), Some(ValueType::Number));
+    }
+
+    #[test]
+    fn a_parameter_wired_two_types_is_refused() {
+        let interface = mixes();
+        let disagreeing = wired(Some(ValueType::Angle), Some(ValueType::Color));
+        assert!(interface.bind(None, disagreeing).is_err());
+    }
+
+    #[test]
+    fn interpolable_refuses_text() {
+        let interface = mixes();
+        let text = wired(Some(ValueType::Text), None);
+        assert!(interface.bind(None, text).is_err());
     }
 
     fn column(name: &str, value_type: ValueType, role: Option<Role>) -> InputSlotContract {
@@ -591,7 +749,7 @@ mod tests {
     /// A blur's interface: an image of any colour, and the same out.
     fn blurs() -> Interface {
         let image = InputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, srgb_any_width())
-            .generic();
+            .generic_over(any_colour());
         let blurred = OutputSlotContract::same_as(id("blurred"), &image);
         Interface {
             inputs: vec![InputSlot::new(image)],
@@ -670,7 +828,7 @@ mod tests {
             );
         }
         let not_generic = InputSlotContract {
-            generic: false,
+            generic: None,
             ..input
         };
         interface.inputs[0] = InputSlot::new(not_generic);
@@ -710,7 +868,9 @@ mod tests {
     fn a_generic_leaf_input_is_any_colour() {
         let verifies = |slot_type: LeafType, accepts: Accepts| {
             Signature {
-                inputs: vec![InputSlotContract::new(id("x"), slot_type, accepts).generic()],
+                inputs: vec![
+                    InputSlotContract::new(id("x"), slot_type, accepts).generic_over(any_colour()),
+                ],
                 outputs: Vec::new(),
             }
             .verify()

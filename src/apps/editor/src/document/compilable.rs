@@ -73,7 +73,7 @@ fn derive_scene(
             .filter_map(|input| {
                 let copy = dependencies
                     .default_functions
-                    .get(input.default_function.as_ref()?)?;
+                    .get(&input.default_function.as_ref()?.entry)?;
                 Some((input.contract.id.clone(), *copy))
             })
             .collect();

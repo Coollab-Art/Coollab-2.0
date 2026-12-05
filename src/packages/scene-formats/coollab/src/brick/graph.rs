@@ -8,7 +8,7 @@ use compiler::pin::{InputPin, InputPinGroup};
 use compiler::{CodeEnvironment, SharedModuleResolver};
 use scene_format::InlinedOutput;
 use slots::{
-    BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
+    BoundTypes, ByDimension, DefaultFunction, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
     DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType, ElementRole,
     InputKind, InputSlot, LeafOutput, OutputSlot, OutputSlotContract, Produces, Role,
     SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose, declared_input_slots,
@@ -292,11 +292,12 @@ pub(super) fn graph_inputs(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>>
             if slot.default_function.is_none()
                 && let Some(leaf) = slot.contract.leaf_in(Dimension::default())
             {
-                slot.default_function = if slot.contract.input_kind() == InputKind::Role {
+                let entry = if slot.contract.input_kind() == InputKind::Role {
                     role_default_function(&leaf.slot_type)?
                 } else {
                     type_default_function(&leaf.slot_type)?
                 };
+                slot.default_function = entry.map(DefaultFunction::of_entry);
             }
             Ok(slot)
         })

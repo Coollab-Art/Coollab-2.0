@@ -10,7 +10,7 @@ use runtime::operations::prelude::{
     DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint, StaticValueType,
 };
 use slots::{
-    Accepts, BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role,
+    Accepts, BoundTypes, ClockRole, Genericity, InheritedRole, InputSlot, Interface, OutputSlot, Role,
 };
 use std::num::NonZeroU32;
 use utils::{Result, internal_error};
@@ -365,7 +365,7 @@ pub fn argument_pin(
     pin.role = slot.contract.role.clone();
     pin.accepts = slot.contract.bound_leaf_accepts(bound_types)?;
     // A generic Bundle's members its contract does not list take what arrives, as it arrives.
-    if slot.contract.generic {
+    if slot.contract.generic == Some(Genericity::Subtype) {
         pin = pin.with_part_accepts(Accepts::Any);
     }
     if let Some(default) = &slot.default {

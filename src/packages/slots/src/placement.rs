@@ -86,7 +86,7 @@ impl Interface {
                 return Some(from.slot_type.clone());
             }
             let contract = &self.input(slot.as_str())?.contract;
-            wired(slot).or_else(|| contract.generic.then(|| contract.slot_type()))
+            wired(slot).or_else(|| contract.is_generic().then(|| contract.slot_type()))
         });
         let placement = match placement {
             Ok(placement) => placement,

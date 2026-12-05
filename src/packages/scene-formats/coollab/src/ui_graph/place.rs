@@ -468,7 +468,8 @@ impl<'a> SceneLowering<'a> {
                     };
                     let default = scene.default_function(id).ok_or_else(|| {
                         user_error!(
-                            "the project holds no copy of '{declared}', its default function"
+                            "the project holds no copy of '{}', its default function",
+                            declared.entry
                         )
                         .fix("wire a function into it, or place it from the library again")
                     });

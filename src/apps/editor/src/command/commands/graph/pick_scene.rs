@@ -181,7 +181,7 @@ impl DefaultFunctions for LibraryDefaults<'_> {
     }
 
     fn default_of(&self, _: &LibraryEntryId, input: &InputSlot) -> Option<LibraryEntryId> {
-        input.default_function.clone()
+        (input.default_function.as_ref()).map(|default| default.entry.clone())
     }
 }
 

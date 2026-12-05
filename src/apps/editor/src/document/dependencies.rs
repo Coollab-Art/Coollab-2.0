@@ -195,7 +195,7 @@ impl Document {
                 let wired = self.wired_inputs(node);
                 inputs
                     .filter(|input| !wired.contains(&input_id(input.contract.id.as_str())))
-                    .filter_map(|input| input.default_function.as_ref())
+                    .filter_map(|input| Some(&input.default_function.as_ref()?.entry))
                     .collect()
             };
         let placed = placed.entries();

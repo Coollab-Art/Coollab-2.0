@@ -195,7 +195,7 @@ impl Interface {
                 FunctionConstraint::OnRow { table, .. } => {
                     if !self
                         .input(table.as_str())
-                        .is_some_and(|input| input.contract.generic)
+                        .is_some_and(|input| input.contract.is_generic())
                     {
                         return Err(user_error!(
                             "the function `{}` is called on the rows of `{table}`, which is no generic input",

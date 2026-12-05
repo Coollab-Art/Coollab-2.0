@@ -6,7 +6,7 @@ pub use form::*;
 pub use paths::*;
 pub use value_type::*;
 
-use crate::{AlphaEncoding, ElementRole, Encoding, Role, SlotId};
+use crate::{AlphaEncoding, ElementRole, Encoding, NamedTable, Role, SlotId};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::ops::Range;
@@ -52,6 +52,9 @@ pub struct Bundle {
     /// Shared: a Bundle type is cloned with every pin and HirNode carrying it.
     members: Arc<[Member]>,
     shared_extent: bool,
+    /// The name it is known by (`KeyframeTable<Color>`), which a widget picks its look by: no
+    /// part of its matching, which stays structural.
+    named: Option<NamedTable>,
 }
 
 /// A member of a Bundle: what matching needs of it. Found by its role when
@@ -443,6 +446,13 @@ impl fmt::Display for SlotType {
                 };
                 (wrappers.optional, described)
             }
+            SlotType::Bundle {
+                bundle:
+                    Bundle {
+                        named: Some(named), ..
+                    },
+                optional,
+            } => (*optional, named.label()),
             SlotType::Bundle { bundle, optional } => {
                 let members: Vec<&str> = bundle
                     .members()
@@ -661,15 +671,34 @@ impl Bundle {
         Ok(Self {
             members: members.into(),
             shared_extent,
+            named: None,
         })
     }
 
     /// Members `BundleContract::new` already verified through [`Self::new`].
-    pub(crate) fn from_verified_members(members: Vec<Member>, shared_extent: bool) -> Self {
+    pub(crate) fn from_verified_members(
+        members: Vec<Member>,
+        shared_extent: bool,
+        named: Option<NamedTable>,
+    ) -> Self {
         Self {
             members: members.into(),
             shared_extent,
+            named,
         }
+    }
+
+    /// It, known as `named`.
+    pub fn named(self, named: NamedTable) -> Self {
+        Self {
+            named: Some(named),
+            ..self
+        }
+    }
+
+    /// The name it is known by, if any.
+    pub fn name(&self) -> Option<NamedTable> {
+        self.named
     }
 
     pub fn members(&self) -> &[Member] {
@@ -795,12 +824,17 @@ struct BundleParts {
     members: Vec<Member>,
     #[serde(default)]
     shared_extent: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    named: Option<NamedTable>,
 }
 
 impl TryFrom<BundleParts> for Bundle {
     type Error = utils::Error;
     fn try_from(parts: BundleParts) -> Result<Self> {
-        Bundle::new(parts.members, parts.shared_extent)
+        Ok(Bundle {
+            named: parts.named,
+            ..Bundle::new(parts.members, parts.shared_extent)?
+        })
     }
 }
 
@@ -809,6 +843,7 @@ impl From<Bundle> for BundleParts {
         Self {
             members: bundle.members.to_vec(),
             shared_extent: bundle.shared_extent,
+            named: bundle.named,
         }
     }
 }

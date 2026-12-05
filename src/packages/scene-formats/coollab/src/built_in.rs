@@ -844,7 +844,7 @@ mod tests {
         for input in interface
             .inputs
             .iter()
-            .filter(|input| input.contract.generic)
+            .filter(|input| input.contract.is_generic())
         {
             call.input_pin(input.contract.id.as_str())
                 .unwrap()

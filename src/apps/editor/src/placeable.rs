@@ -275,7 +275,7 @@ fn output_plugging(
         Some((input, slot_type)) if *input == slot => Some(slot_type.clone()),
         _ => {
             let contract = &interface.input(slot.as_str())?.contract;
-            contract.generic.then(|| contract.slot_type())
+            contract.is_generic().then(|| contract.slot_type())
         }
     })?;
     let mut first_refusal = None;

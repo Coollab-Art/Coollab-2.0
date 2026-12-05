@@ -1,11 +1,11 @@
 use super::{
     BundleContract, Condition, InputContent, InputSlotContract, LeafInput, LeafOutput,
-    OutputContent, OutputSlotContract, SameAsInput, Signature, ValueTypeOf,
+    OutputContent, OutputSlotContract, SameAsInput, Signature,
 };
 use crate::{
     Accepts, AlphaEncoding, AlphaRemoval, ByDimension, ColorProduces, ConvertedInto, Domain,
     Encoding, InheritedRole, LeafType, OptionId, Produced, Produces, Role, Side, SlotId, SlotType,
-    ValueType,
+    ValueType, Generic, GenericBound, Genericity,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -54,7 +54,7 @@ impl Signature {
             InputContent::Bundle(bundle) => {
                 // A generic input's bound may be a Table of no column, which
                 // every Table is a subtype of.
-                if !input.generic {
+                if input.generic != Some(Genericity::Subtype) {
                     verify_not_empty(bundle)?;
                 }
                 for member in bundle.members() {
@@ -78,11 +78,25 @@ impl Signature {
         let slot_type = SlotType::Leaf(leaf.slot_type.clone());
         // "Any colour" accepts what it declares when bound to a
         // `Color`, its `Radiance` part checked on its own.
-        let accepted_value_type = if input.generic {
-            verify_any_colour(leaf)?;
-            &ValueType::Color
-        } else {
-            leaf.slot_type.value_type()
+        let accepted_value_type = match &input.generic {
+            Some(Genericity::Subtype) => {
+                return Err(user_error!(
+                    "a leaf is generic by subtype, which only a Bundle is"
+                )
+                .fix("make it generic over a parameter of a bound"));
+            }
+            Some(Genericity::Parameter(Generic {
+                bound: GenericBound::ColorOrRadiance,
+                ..
+            })) => {
+                verify_any_colour(leaf)?;
+                &ValueType::Color
+            }
+            Some(Genericity::Parameter(Generic {
+                bound: GenericBound::Interpolable,
+                ..
+            }))
+            | None => leaf.slot_type.value_type(),
         };
         self.verify_accepts(leaf, accepted_value_type)?;
         self.verify_same_encoding_as(leaf)?;
@@ -122,10 +136,9 @@ impl Signature {
                     }
                     if matches!(
                         member.content,
-                        OutputContent::SameAs(_)
-                            | OutputContent::ColumnsAdded(_)
-                            | OutputContent::ValueTypeOf(_)
-                    ) {
+                        OutputContent::SameAs(_) | OutputContent::ColumnsAdded(_)
+                    ) || member.generic.is_some()
+                    {
                         return Err(user_error!(
                             "the member `{}` is what an input received: only a whole output is",
                             member.id
@@ -152,9 +165,9 @@ impl Signature {
                     ));
                 }
             }
-            OutputContent::ValueTypeOf(value_type_of) => {
-                self.verify_value_type_of(value_type_of)?
-            }
+        }
+        if let Some(generic) = &output.generic {
+            self.verify_generic_output(output, generic)?;
         }
         if let Some(role) = &output.role {
             self.verify_role(&slot_type, role, Side::Output)?;
@@ -210,7 +223,7 @@ impl Signature {
                 same_as.input
             ));
         };
-        if !input.generic {
+        if !input.is_generic() {
             return Err(user_error!(
                 "it gives what `{}` received, which is not generic",
                 same_as.input
@@ -228,26 +241,23 @@ impl Signature {
         Ok(())
     }
 
-    /// What `value_type_of` gives is an image of `Radiance` until bound, of the
-    /// ValueType of a generic input of one colour.
-    fn verify_value_type_of(&self, value_type_of: &ValueTypeOf) -> Result<()> {
-        if *value_type_of.declared.value_type() != ValueType::Radiance
-            || !value_type_of.declared.is_image()
-        {
+    /// `output`, of the type `generic` is bound to, is a leaf, and an input names `generic`.
+    fn verify_generic_output(&self, output: &OutputSlotContract, generic: &Generic) -> Result<()> {
+        if output.leaf().is_none() {
             return Err(user_error!(
-                "it is of the colour kind of `{}`, but declared a {}",
-                value_type_of.input,
-                SlotType::Leaf(value_type_of.declared.clone())
+                "it is of the type `{}` is bound to, but is no leaf",
+                generic.name
+            ));
+        }
+        let named = (self.inputs.iter()).any(|input| input.parameter() == Some(generic));
+        if !named {
+            return Err(user_error!(
+                "it is of the type `{}` is bound to, which no input names",
+                generic.name
             )
-            .fix("declare it an image of `Radiance`"));
+            .fix(format!("type an input `{}`, which binds it", generic.name)));
         }
-        match self.input(&value_type_of.input) {
-            Some(input) if input.generic && input.leaf().is_some() => Ok(()),
-            Some(_) | None => Err(user_error!(
-                "it is of the colour kind of `{}`, which is no generic colour input",
-                value_type_of.input
-            )),
-        }
+        Ok(())
     }
 
     /// The input `input` shares its encoding with exists, and is of its ValueType.
@@ -513,7 +523,7 @@ fn verify_any_colour(input: &LeafInput) -> Result<()> {
 /// A member is received with its Bundle, whole: whether it is used, and
 /// whether it shapes the code, are the Bundle's.
 fn verify_bundle_member(member: &InputSlotContract) -> Result<()> {
-    if member.generic {
+    if member.is_generic() {
         return Err(user_error!("a Bundle member is received with its Bundle")
             .fix("make the whole input generic"));
     }

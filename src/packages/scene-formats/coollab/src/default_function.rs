@@ -332,7 +332,7 @@ mod tests {
         }
 
         fn default_of(&self, _: &String, input: &InputSlot) -> Option<String> {
-            input.default_function.as_ref().map(ToString::to_string)
+            (input.default_function.as_ref()).map(|default| default.entry.to_string())
         }
     }
 

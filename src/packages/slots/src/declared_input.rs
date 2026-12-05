@@ -5,11 +5,13 @@ use crate::{
     Accepts, AlphaEncoding, AngleUnit, ByDimension, Carrier, ColorRange, ColorSpace, ColorStorage,
     Condition, CoordinateSpace, DeclaredType, Dimension, DirectionStorage, Domain, EditingSpec,
     Encoding, FloatWidth, Form, InputPart, InputSlot, InputSlotContract, Interface, LeafInput,
-    LeafType, LibraryEntryId, OptionId, Role, SlotId, SlotType, TimeEncoding, ValueType,
+    LeafType, OptionId, Role, SlotId, SlotType, TimeEncoding, ValueType,
     ValueTypeFamily,
 };
+use crate::{DefaultFunction, NamedTable, TableRows};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
+use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -65,8 +67,18 @@ pub enum DeclaredDefault<'a> {
     /// dimension takes a 2D or a 3D value, which each dimension reads as its own.
     Value(&'a serde_json::Value),
     /// The entry a function input, or a role input, places while nothing is wired into it,
-    /// written with its package (`"coollab::Disk"`).
-    Function(LibraryEntryId),
+    /// written with its package (`"coollab::Disk"`), and what it sets of that function's unwired
+    /// inputs (`{function: "coollab::Keyframes", inputs: {keys: [..]}}`).
+    Function(DefaultFunction),
+}
+
+/// A default function as a file writes it whole: `{function: "coollab::Keyframes", inputs: {..}}`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenDefaultFunction {
+    function: String,
+    #[serde(default)]
+    inputs: BTreeMap<SlotId, serde_json::Value>,
 }
 
 /// A space a file declares its code reads a value in: a colour's, or a 3D direction's frame.
@@ -261,24 +273,38 @@ impl DeclaredInput {
     }
 
     /// What it starts at, its `default` told by its type: a function input's, and a role input's
-    /// written as a string, names an entry. A user error for a function input's naming none.
+    /// written as a string or an object `{function, inputs}`, names an entry - the second
+    /// setting some of its unwired inputs. A user error for a function input's naming none.
     pub fn default(&self) -> Result<DeclaredDefault<'_>> {
         let Some(written) = &self.written_default else {
             return Ok(DeclaredDefault::None);
         };
         let is_function = matches!(self.declared_type, DeclaredType::Function(_));
-        let names_a_function = is_function || (self.role.is_some() && written.is_string());
+        let names_a_function = is_function
+            || (self.role.is_some() && (written.is_string() || written.is_object()));
         if !names_a_function {
             return Ok(DeclaredDefault::Value(written));
         }
-        let serde_json::Value::String(reference) = written else {
-            return Err(user_error!("its default names no entry").fix(
-                r#"name the function it places with its package, `default: "coollab::Disk"`"#,
-            ));
+        let fix = r#"name the function it places with its package, `default: "coollab::Disk"`, or `default: {function: "coollab::Keyframes", inputs: {keys: [..]}}` to set its inputs"#;
+        let (reference, inputs) = match written {
+            serde_json::Value::String(reference) => (reference.as_str(), BTreeMap::new()),
+            serde_json::Value::Object(object) => {
+                let written: WrittenDefaultFunction = serde_json::from_value(
+                    serde_json::Value::Object(object.clone()),
+                )
+                .context("reading its default function")
+                .fix(fix)?;
+                return Ok(DeclaredDefault::Function(DefaultFunction {
+                    entry: (written.function.parse()).context("its default names no entry")?,
+                    inputs: written.inputs,
+                }));
+            }
+            _ => return Err(user_error!("its default names no entry").fix(fix)),
         };
-        Ok(DeclaredDefault::Function(
-            reference.parse().context("its default names no entry")?,
-        ))
+        Ok(DeclaredDefault::Function(DefaultFunction {
+            entry: reference.parse().context("its default names no entry")?,
+            inputs,
+        }))
     }
 
     /// What it declares of its encoding in `dimension`: beside its type for a single value,
@@ -291,13 +317,41 @@ impl DeclaredInput {
     }
 
     fn slot(&self) -> Result<InputSlot> {
-        let mut slot = self.slot_without_role()?;
+        let mut slot = match &self.declared_type {
+            DeclaredType::Table(named) => self.table_slot(named)?,
+            DeclaredType::Value(_) | DeclaredType::Function(_) => self.slot_without_role()?,
+        };
         if let Some(part) = self.role {
             slot.contract = slot.contract.with_role(Role::Archetype(part.part()));
         }
         if let DeclaredDefault::Function(entry) = self.default()? {
             slot.default_function = Some(entry);
         }
+        Ok(slot)
+    }
+
+    /// Its slot, a Table input taking a `named` Table, starting as the rows its default writes:
+    /// no identity, domain, options nor editing, which only a value has.
+    fn table_slot(&self, named: &NamedTable) -> Result<InputSlot> {
+        if self.identity.is_some()
+            || self.domain.is_some()
+            || !self.options.is_empty()
+            || !is_default_editing(&self.editing)
+        {
+            return Err(user_error!(
+                "a Table input declares an identity, a domain, options or how it is edited"
+            )
+            .fix("remove them: a Table's widget is its type's"));
+        }
+        let mut contract = named.input_contract(self.id.clone())?;
+        contract.used_when = self.used_when.clone();
+        let mut slot = InputSlot::new(contract);
+        slot.label = self.label.clone();
+        slot.description = self.description.clone();
+        slot.default_rows = (self.written_default.as_ref())
+            .map(|written| TableRows::read(named, written))
+            .transpose()
+            .context("reading its default rows")?;
         Ok(slot)
     }
 
@@ -886,7 +940,9 @@ mod tests {
             ]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
-        let named = |slot: &InputSlot| slot.default_function.as_ref().map(ToString::to_string);
+        let named = |slot: &InputSlot| {
+            (slot.default_function.as_ref()).map(|default| default.entry.to_string())
+        };
         assert_eq!(named(&slots[0]).as_deref(), Some("coollab::Disk"));
         assert_eq!(named(&slots[1]).as_deref(), Some("user::Gradient"));
         assert_eq!(named(&slots[2]), None);

@@ -4,7 +4,9 @@ use crate::{
     InheritedRole, InputContent, InputSlotContract, LeafType, LibraryEntryId, OptionId,
     OutputContent, OutputSlotContract, Produces, Role, Signature, SlotId, SlotPath, SoftRange,
 };
+use crate::TableRows;
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use utils::{Result, ResultExt, to_title_case, user_error};
 
 /// An input as its author declares it: what binds the compiled code, what
@@ -29,7 +31,30 @@ pub struct InputSlot {
     /// input of a single value, one of a ValueType no function stands in for (a role `Number`),
     /// and one placing nothing (an ISF's image, transparent). Outside the contract
     /// for the reason `default` is: a project resolves it against the copies it holds.
-    pub default_function: Option<LibraryEntryId>,
+    pub default_function: Option<DefaultFunction>,
+    /// The rows a Table input starts as where nothing is wired into it; `None` for any other
+    /// input, and a Table input starting empty. Outside the contract for the reason `default` is.
+    pub default_rows: Option<TableRows>,
+}
+
+/// The function an input places while nothing is wired into it, and what it sets of that
+/// function's own unwired inputs: a Size over Life's Keyframes, and its keys.
+#[derive(Clone, PartialEq, Debug)]
+pub struct DefaultFunction {
+    pub entry: LibraryEntryId,
+    /// By input id, as written: read against the inputs of the function where it is placed (a
+    /// value as its ValueType holds it, a Table's rows), which only then are known.
+    pub inputs: BTreeMap<SlotId, serde_json::Value>,
+}
+
+impl DefaultFunction {
+    /// `entry`, its inputs at their own defaults.
+    pub fn of_entry(entry: LibraryEntryId) -> Self {
+        Self {
+            entry,
+            inputs: BTreeMap::new(),
+        }
+    }
 }
 
 /// An output as its author declares it.
@@ -61,6 +86,7 @@ impl InputSlot {
             identity: None,
             editing_spec: EditingSpec::default(),
             default_function: None,
+            default_rows: None,
         }
     }
 

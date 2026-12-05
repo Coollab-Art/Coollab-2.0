@@ -138,7 +138,7 @@ fn shown_value_type<'a>(
     let any_colour: Vec<&InputSlotContract> = inputs
         .iter()
         .map(|input| &input.contract)
-        .filter(|contract| contract.generic)
+        .filter(|contract| contract.is_generic())
         .collect();
     let shown_with = |radiance: Option<&SlotId>| {
         let wired = wired_type(ui_graph, scenes, index, &|input: &SlotId| {

@@ -10,7 +10,7 @@ use crate::theme::Theme;
 use coollab_scenes::MainTab;
 use egui::Color32;
 use egui_noodle::{PinLook, PinShape};
-use slots::{Form, OutputContent, Side, SlotPath, SlotType};
+use slots::{Form, OutputContent, Side, SlotId, SlotPath, SlotType};
 
 /// What a type is for the user, matching the nodes menu's main tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumIter)]
@@ -79,28 +79,31 @@ impl Family {
         let Some(interface) = node.interface() else {
             return Family::Unbound;
         };
-        // Each with the generic input whose binding gives it its type, if any:
-        // until then, it is only known as its declared bound.
+        // Each with whether what gives it its type - a generic input, a generic parameter - is
+        // bound: until then, it is only known as its declared bound.
+        let bound_types = node.bound_types();
+        let is_bound = |input: &SlotId| bound_types.type_of(input).is_some();
         let main = (interface.main_outputs().first())
             .map(|output| {
-                let follows = match &output.contract.content {
-                    OutputContent::SameAs(same_as) => Some(&same_as.input),
-                    OutputContent::ColumnsAdded(added) => Some(&added.base.input),
-                    OutputContent::ValueTypeOf(value_type_of) => Some(&value_type_of.input),
-                    OutputContent::Leaf(_) | OutputContent::Bundle(_) => None,
+                let contract = &output.contract;
+                let bound = match &contract.content {
+                    OutputContent::SameAs(same_as) => is_bound(&same_as.input),
+                    OutputContent::ColumnsAdded(added) => is_bound(&added.base.input),
+                    OutputContent::Leaf(_) | OutputContent::Bundle(_) => (contract.generic.as_ref())
+                        .is_none_or(|generic| bound_types.parameter(&generic.name).is_some()),
                 };
-                (Side::Output, &output.contract.id, follows)
+                (Side::Output, &contract.id, bound)
             })
             .or_else(|| {
                 (interface.main_inputs().first()).map(|input| {
                     let id = &input.contract.id;
-                    (Side::Input, id, input.contract.generic.then_some(id))
+                    (Side::Input, id, !input.contract.is_generic() || is_bound(id))
                 })
             });
-        let Some((side, id, follows)) = main else {
+        let Some((side, id, bound)) = main else {
             return Family::Unbound;
         };
-        if follows.is_some_and(|input| node.bound_types().type_of(input).is_none()) {
+        if !bound {
             return Family::Unbound;
         }
         (node.pin_type_at(side, &SlotPath::of_slot(id.clone())))

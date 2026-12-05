@@ -1,0 +1,219 @@
+//! A generic parameter a scene declares (`T`), within a bound (`Interpolable`): the slots naming
+//! it take any ValueType the bound admits, all the same one at a placement, which binds it from
+//! what is wired into them (`Interface::bind`). A Bundle input taking any Table holding its
+//! members is generic too, structurally ([`Genericity::Subtype`]). See `260-Generic Interfaces.md`.
+
+use crate::{LeafType, SlotId, SlotType, ValueType, ValueTypeStep, Wrappers};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::str::FromStr;
+use utils::{Error, Result, user_error};
+
+/// The name of a generic parameter: `T`. An identifier starting with an uppercase letter, so it
+/// reads as a type in WGSL, which names it.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct GenericName(String);
+
+impl GenericName {
+    /// A user error for a name that is no identifier starting with an uppercase letter.
+    pub fn new(name: impl Into<String>) -> Result<Self> {
+        let name = name.into();
+        let mut characters = name.chars();
+        let starts_uppercase = characters
+            .next()
+            .is_some_and(|first| first.is_ascii_uppercase());
+        if !starts_uppercase || !characters.all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return Err(user_error!("`{name}` names no generic parameter")
+                .fix("name it with letters, digits and `_`, starting with an uppercase letter: `T`"));
+        }
+        Ok(Self(name))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for GenericName {
+    type Error = Error;
+    fn try_from(name: String) -> Result<Self> {
+        Self::new(name)
+    }
+}
+
+impl From<GenericName> for String {
+    fn from(name: GenericName) -> String {
+        name.0
+    }
+}
+
+impl fmt::Display for GenericName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// What a generic parameter may be bound to.
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter, strum::Display,
+)]
+pub enum GenericBound {
+    /// A ValueType two values of which mix into one between them
+    /// (`ValueType::is_interpolable`): what a Mix or a Keyframes takes.
+    Interpolable,
+    /// A `Color` or a `Radiance`, one value or an image: a blur of a `Color` gives one, of
+    /// `Radiance` `Radiance`. A number reaches it through the wire's grey, binding it to `Color`.
+    ColorOrRadiance,
+}
+
+impl GenericBound {
+    /// What the user reads it as, on a pin nothing binds yet.
+    pub fn label(self) -> &'static str {
+        match self {
+            GenericBound::Interpolable => "Interpolable",
+            GenericBound::ColorOrRadiance => "Color or Radiance",
+        }
+    }
+
+    pub fn admits(self, value_type: ValueType) -> bool {
+        match self {
+            GenericBound::Interpolable => value_type.is_interpolable(),
+            GenericBound::ColorOrRadiance => value_type.is_color(),
+        }
+    }
+
+    /// The ValueType its slots are known as until a placement binds them, and what a placement
+    /// wiring nothing into them binds it to.
+    pub fn unbound_value_type(self) -> ValueType {
+        match self {
+            GenericBound::Interpolable => ValueType::Number,
+            GenericBound::ColorOrRadiance => ValueType::Color,
+        }
+    }
+
+    /// The ValueType a slot naming it, declared `declared`, binds it to with `wired` wired into
+    /// it: its own, where the bound admits it; for a colour, `Radiance` for `Radiance` and `Color`
+    /// for what reads as a colour (a grey, a shape drawn). `None` where the bound admits nothing
+    /// `wired` reads as.
+    pub fn binding_of(self, declared: &LeafType, wired: &LeafType) -> Option<ValueType> {
+        let value_type = *wired.value_type();
+        match self {
+            GenericBound::Interpolable => value_type.is_interpolable().then_some(value_type),
+            GenericBound::ColorOrRadiance => {
+                if value_type == ValueType::Radiance {
+                    return Some(ValueType::Radiance);
+                }
+                let is_drawn = wired.is_image()
+                    && ValueTypeStep::between(&value_type, &ValueType::Color)
+                        == Some(ValueTypeStep::Drawn);
+                let any_colour = LeafType::new(
+                    ValueType::Radiance,
+                    declared.form().clone(),
+                    declared.wrappers(),
+                )
+                .ok()?;
+                let reads_as_colour = is_drawn
+                    || SlotType::Leaf(wired.clone()).is_subtype_of(&SlotType::Leaf(any_colour));
+                reads_as_colour.then_some(ValueType::Color)
+            }
+        }
+    }
+
+    /// `declared`, a leaf naming it, once bound to `value_type`: of its form, with alpha for a
+    /// colour - a colour mixes, blends and fades with its alpha - or as declared for "any colour",
+    /// whose declaration says.
+    pub fn bound_leaf(self, declared: &LeafType, value_type: ValueType) -> Result<LeafType> {
+        let wrappers = match self {
+            GenericBound::Interpolable => Wrappers {
+                with_alpha: value_type.is_color(),
+                ..declared.wrappers()
+            },
+            GenericBound::ColorOrRadiance => declared.wrappers(),
+        };
+        LeafType::new(value_type, declared.form().clone(), wrappers)
+    }
+}
+
+impl FromStr for GenericBound {
+    type Err = Error;
+    fn from_str(name: &str) -> Result<Self> {
+        use strum::IntoEnumIterator;
+        GenericBound::iter()
+            .find(|bound| bound.to_string() == name)
+            .ok_or_else(|| {
+                let known = GenericBound::iter()
+                    .map(|bound| format!("`{bound}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                user_error!("`{name}` is no bound").fix(format!("bound it by one of {known}"))
+            })
+    }
+}
+
+/// A generic parameter: its name, and what it may be bound to.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct Generic {
+    pub name: GenericName,
+    pub bound: GenericBound,
+}
+
+impl Generic {
+    pub fn new(name: GenericName, bound: GenericBound) -> Self {
+        Self { name, bound }
+    }
+
+    /// The parameter of the input `input` alone, of any colour: `T_image`, so that each such
+    /// input of a scene binds to what is wired into it, independently of the others.
+    pub fn any_colour_of(input: &SlotId) -> Result<Self> {
+        Ok(Self::new(
+            GenericName::new(format!("T_{input}"))?,
+            GenericBound::ColorOrRadiance,
+        ))
+    }
+}
+
+/// How an input is generic.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum Genericity {
+    /// A Bundle bound to the type of what is wired into it, a subtype of its declared one - which
+    /// a Table of no column makes "any Table" - rather than read as its declared type: a Sort
+    /// takes every Table whole, its extra columns included, and an output the same as it
+    /// (`OutputContent::SameAs`) gives them back.
+    Subtype,
+    /// Its ValueType is the parameter's binding: a leaf `T`, or a Table naming it
+    /// (`KeyframeTable<T>`, `NamedTable`). Declared as the parameter's unbound ValueType
+    /// ([`GenericBound::unbound_value_type`]).
+    Parameter(Generic),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_generic_name_starts_with_an_uppercase_letter() {
+        assert!(GenericName::new("T").is_ok());
+        assert!(GenericName::new("Item_2").is_ok());
+        assert!(GenericName::new("t").is_err());
+        assert!(GenericName::new("T-1").is_err());
+        assert!(GenericName::new("").is_err());
+    }
+
+    #[test]
+    fn a_bound_is_read_by_its_name() {
+        assert_eq!("Interpolable".parse::<GenericBound>().unwrap(), GenericBound::Interpolable);
+        assert!("Mixable".parse::<GenericBound>().is_err());
+    }
+
+    #[test]
+    fn any_colour_binds_a_grey_to_color_and_radiance_to_itself() {
+        let declared = LeafType::single(ValueType::Radiance);
+        let bound = |wired: ValueType| {
+            GenericBound::ColorOrRadiance.binding_of(&declared, &LeafType::single(wired))
+        };
+        assert_eq!(bound(ValueType::Number), Some(ValueType::Color));
+        assert_eq!(bound(ValueType::Radiance), Some(ValueType::Radiance));
+        assert_eq!(bound(ValueType::Text), None);
+    }
+}

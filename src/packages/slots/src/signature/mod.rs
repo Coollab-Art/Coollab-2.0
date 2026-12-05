@@ -2,7 +2,7 @@ use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
     Accepts, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, LeafType, Member,
-    MemberPath, OptionId, Produces, Role, SlotId, SlotType,
+    Generic, Genericity, MemberPath, NamedTable, OptionId, Produces, Role, SlotId, SlotType,
 };
 use serde::{Deserialize, Serialize};
 use utils::Result;
@@ -21,17 +21,13 @@ pub struct InputSlotContract {
     /// The value shapes the code, so it is part of the function's content id
     /// and changing it recompiles.
     pub compile_time: bool,
-    /// Bound, at each placement, to the type of what is wired into it, a
-    /// subtype of its declared one - which a Table of no column makes "any
-    /// Table" - rather than read as its declared type: a Sort takes every
-    /// Table whole, its extra columns included, and an output the same as it
-    /// (`OutputContent::SameAs`) gives them back. Its declared members still
-    /// accept what they list; the others take what arrives. A leaf input
-    /// is generic only as "any colour", declared `Radiance` and bound to
-    /// the colour ValueType wired into it: a blur of a `Color` gives one, of
-    /// `Radiance` `Radiance`. See [`BoundTypes`](crate::BoundTypes).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub generic: bool,
+    /// How it is bound, at each placement, to the type of what is wired into it rather than read
+    /// as its declared type: a Bundle to a subtype of it ([`Genericity::Subtype`]), whose declared
+    /// members still accept what they list and the others take what arrives; a slot naming a
+    /// generic parameter to the type the parameter is bound to ([`Genericity::Parameter`]). See
+    /// [`BoundTypes`](crate::BoundTypes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generic: Option<Genericity>,
     #[serde(default, skip_serializing_if = "Feeding::takes_a_wire")]
     pub feeding: Feeding,
     pub content: InputContent,
@@ -95,6 +91,10 @@ pub struct LeafInput {
 pub struct OutputSlotContract {
     pub id: SlotId,
     pub role: Option<Role>,
+    /// The generic parameter its leaf's ValueType is the binding of, an input naming it: a Mix's
+    /// `T`, an image Output of the colour its Input is bound to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generic: Option<Generic>,
     pub content: OutputContent,
 }
 
@@ -108,7 +108,6 @@ pub enum OutputContent {
     Bundle(BundleContract<OutputSlotContract>),
     SameAs(SameAsInput),
     ColumnsAdded(ColumnsAdded),
-    ValueTypeOf(ValueTypeOf),
 }
 
 /// An output of the type a generic input is bound to, each of its parts
@@ -134,19 +133,6 @@ pub struct ColumnsAdded {
     /// The two declared types merged, which it is known as until a
     /// placement binds them.
     pub declared: SlotType,
-}
-
-/// An image of the colour ValueType the generic "any colour" input `input` is
-/// bound to, of its own form and alpha, in whatever encoding its data
-/// carries (`Produces::AtRuntime`) rather than the one `input` received: a
-/// graph scene's image Output fed from its image Input through UiNodes that
-/// may convert what they pass on.
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub struct ValueTypeOf {
-    pub input: SlotId,
-    /// Its type until a placement binds `input`: an image of `Radiance`,
-    /// the widest colour ValueType.
-    pub declared: LeafType,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -199,6 +185,8 @@ pub struct BundleContract<Slot> {
     members: Vec<Slot>,
     shared_extent: bool,
     optional: bool,
+    /// The name its type is known by ([`Bundle::named`]).
+    named: Option<NamedTable>,
 }
 
 /// What every slot contract says of itself: what a Bundle needs of a member.
@@ -267,7 +255,7 @@ impl InputSlotContract {
             role: None,
             used_when: None,
             compile_time: false,
-            generic: false,
+            generic: None,
             feeding: Feeding::WireOrValue,
             content,
         }
@@ -295,11 +283,34 @@ impl InputSlotContract {
         }
     }
 
-    /// Made [`generic`](Self::generic): its declared type is a bound.
+    /// A Bundle made [`generic`](Self::generic) by subtype: bound to any subtype of its declared
+    /// type wired into it.
     pub fn generic(self) -> Self {
         Self {
-            generic: true,
+            generic: Some(Genericity::Subtype),
             ..self
+        }
+    }
+
+    /// Made of the type `generic` is bound to: its declared ValueType stands for it until a
+    /// placement binds it.
+    pub fn generic_over(self, generic: Generic) -> Self {
+        Self {
+            generic: Some(Genericity::Parameter(generic)),
+            ..self
+        }
+    }
+
+    /// Whether a placement binds its type ([`Self::generic`]).
+    pub fn is_generic(&self) -> bool {
+        self.generic.is_some()
+    }
+
+    /// The generic parameter it names, if any.
+    pub fn parameter(&self) -> Option<&Generic> {
+        match &self.generic {
+            Some(Genericity::Parameter(generic)) => Some(generic),
+            Some(Genericity::Subtype) | None => None,
         }
     }
 
@@ -457,6 +468,7 @@ impl OutputSlotContract {
         Self {
             id,
             role: None,
+            generic: None,
             content: OutputContent::Leaf(Box::new(leaves)),
         }
     }
@@ -477,6 +489,7 @@ impl OutputSlotContract {
         Self {
             id,
             role: None,
+            generic: None,
             content: OutputContent::Bundle(members),
         }
     }
@@ -486,6 +499,7 @@ impl OutputSlotContract {
         Self {
             id,
             role: None,
+            generic: None,
             content: OutputContent::SameAs(SameAsInput {
                 input: input.id.clone(),
                 declared: input.slot_type(),
@@ -509,6 +523,7 @@ impl OutputSlotContract {
         Ok(Self {
             id,
             role: None,
+            generic: None,
             content: OutputContent::ColumnsAdded(ColumnsAdded {
                 declared: base.declared.with_columns_of(&columns_from.declared)?,
                 base,
@@ -517,16 +532,24 @@ impl OutputSlotContract {
         })
     }
 
-    /// An output `declared` an image of `Radiance`, of the colour ValueType the
-    /// generic `input` is bound to ([`ValueTypeOf`]).
+    /// An output `declared` an image of `Radiance`, of the colour ValueType the generic parameter
+    /// `input` names is bound to, of its own form and alpha, in whatever encoding its data carries
+    /// (`Produces::AtRuntime`) rather than the one `input` received: a graph scene's image Output
+    /// fed from its image Input through UiNodes that may convert what they pass on. Of no
+    /// parameter for an input naming none.
     pub fn value_type_of(id: SlotId, input: &InputSlotContract, declared: LeafType) -> Self {
         Self {
-            id,
-            role: None,
-            content: OutputContent::ValueTypeOf(ValueTypeOf {
-                input: input.id.clone(),
-                declared,
-            }),
+            generic: input.parameter().cloned(),
+            ..Self::new(id, declared, Produces::AtRuntime)
+        }
+    }
+
+    /// Made of the type `generic` is bound to: its declared leaf stands for it until a placement
+    /// binds it.
+    pub fn generic_over(self, generic: Generic) -> Self {
+        Self {
+            generic: Some(generic),
+            ..self
         }
     }
 
@@ -553,8 +576,7 @@ impl OutputSlotContract {
             },
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
-            | OutputContent::ColumnsAdded(_)
-            | OutputContent::ValueTypeOf(_) => None,
+            | OutputContent::ColumnsAdded(_) => None,
         }
     }
 
@@ -567,8 +589,7 @@ impl OutputSlotContract {
             },
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
-            | OutputContent::ColumnsAdded(_)
-            | OutputContent::ValueTypeOf(_) => None,
+            | OutputContent::ColumnsAdded(_) => None,
         }
     }
 
@@ -579,8 +600,7 @@ impl OutputSlotContract {
             OutputContent::Leaf(leaves) => Some(leaves.get(dimension)),
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
-            | OutputContent::ColumnsAdded(_)
-            | OutputContent::ValueTypeOf(_) => None,
+            | OutputContent::ColumnsAdded(_) => None,
         }
     }
 
@@ -591,8 +611,7 @@ impl OutputSlotContract {
             OutputContent::Leaf(leaves) => Some(leaves.iter()),
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
-            | OutputContent::ColumnsAdded(_)
-            | OutputContent::ValueTypeOf(_) => None,
+            | OutputContent::ColumnsAdded(_) => None,
         };
         leaves.into_iter().flatten()
     }
@@ -603,8 +622,7 @@ impl OutputSlotContract {
             OutputContent::Leaf(leaves) => Some(leaves.iter_mut()),
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
-            | OutputContent::ColumnsAdded(_)
-            | OutputContent::ValueTypeOf(_) => None,
+            | OutputContent::ColumnsAdded(_) => None,
         };
         leaves.into_iter().flatten()
     }
@@ -615,8 +633,7 @@ impl OutputSlotContract {
             OutputContent::Leaf(leaves) => leaves.follows_dimension(),
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
-            | OutputContent::ColumnsAdded(_)
-            | OutputContent::ValueTypeOf(_) => false,
+            | OutputContent::ColumnsAdded(_) => false,
         }
     }
 
@@ -632,9 +649,6 @@ impl OutputSlotContract {
             OutputContent::Bundle(bundle) => bundle.slot_type(),
             OutputContent::SameAs(same_as) => same_as.declared.clone(),
             OutputContent::ColumnsAdded(columns_added) => columns_added.declared.clone(),
-            OutputContent::ValueTypeOf(value_type_of) => {
-                SlotType::Leaf(value_type_of.declared.clone())
-            }
         }
     }
 
@@ -654,9 +668,6 @@ impl OutputSlotContract {
                     &columns_added.base.input,
                     &columns_added.columns_from.input,
                 );
-            }
-            OutputContent::ValueTypeOf(_) => {
-                return vec![(MemberPath::root(), Produces::AtRuntime)];
             }
             OutputContent::Leaf(_) | OutputContent::Bundle(_) => {}
         }
@@ -718,9 +729,7 @@ impl SlotTree for OutputSlotContract {
                 members: &bundle.members,
                 optional: bundle.optional,
             },
-            OutputContent::SameAs(_)
-            | OutputContent::ColumnsAdded(_)
-            | OutputContent::ValueTypeOf(_) => Split::Unbound,
+            OutputContent::SameAs(_) | OutputContent::ColumnsAdded(_) => Split::Unbound,
         }
     }
     fn member(member: &Self) -> (&SlotId, &Self) {
@@ -748,7 +757,16 @@ impl<Slot: SlotContract> BundleContract<Slot> {
             members,
             shared_extent,
             optional: false,
+            named: None,
         })
+    }
+
+    /// It, its type known as `named`.
+    pub fn named(self, named: NamedTable) -> Self {
+        Self {
+            named: Some(named),
+            ..self
+        }
     }
 
     pub fn optional(self) -> Self {
@@ -767,6 +785,7 @@ impl<Slot: SlotContract> BundleContract<Slot> {
             bundle: Bundle::from_verified_members(
                 self.members.iter().map(member_of).collect(),
                 self.shared_extent,
+                self.named,
             ),
             optional: self.optional,
         }
@@ -789,6 +808,8 @@ struct BundleContractParts<Slot> {
     shared_extent: bool,
     #[serde(default)]
     optional: bool,
+    #[serde(default)]
+    named: Option<NamedTable>,
 }
 
 impl<Slot: SlotContract> TryFrom<BundleContractParts<Slot>> for BundleContract<Slot> {
@@ -796,6 +817,7 @@ impl<Slot: SlotContract> TryFrom<BundleContractParts<Slot>> for BundleContract<S
     fn try_from(parts: BundleContractParts<Slot>) -> Result<Self> {
         Ok(Self {
             optional: parts.optional,
+            named: parts.named,
             ..BundleContract::new(parts.members, parts.shared_extent)?
         })
     }

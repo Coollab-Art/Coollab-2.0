@@ -1,7 +1,6 @@
 pub use crate::val_angle::*;
 pub use crate::val_bool::*;
 pub use crate::val_color::*;
-pub use crate::val_color_gradient::*;
 pub use crate::val_date::*;
 pub use crate::val_depth::*;
 pub use crate::val_direction2d::*;

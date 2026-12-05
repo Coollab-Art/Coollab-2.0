@@ -13,7 +13,7 @@ use scene_format::{InterfaceState, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    Accepts, ArchetypePart, BundleContract, ChannelWidth, ClockRole, ColorAccepts, EditingSpec,
+    Accepts, ArchetypePart, BundleContract, ChannelWidth, ClockRole, ColorAccepts, EditingSpec, Generic,
     Encoding, FloatWidth, Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
     OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, SlotId, SlotPath,
     SlotType, ValueType,
@@ -787,7 +787,7 @@ impl OutputDeclaration {
     /// colour, or one wired what it does not take.
     pub fn shown_value_type(&self, wired: Option<SlotType>) -> Option<ValueType> {
         let pin = self.ui_node_pin().ok()?;
-        if !pin.contract.generic {
+        if !pin.contract.is_generic() {
             return None;
         }
         let interface = Interface {
@@ -841,7 +841,8 @@ fn own_value_slot(
 fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot> {
     let leaf = leaf_type(slot_type)?;
     let contract = if is_image_of_any_colour(leaf) {
-        InputSlotContract::new(id, leaf.clone(), any_colour_accepts(leaf)).generic()
+        let any_colour = Generic::any_colour_of(&id)?;
+        InputSlotContract::new(id, leaf.clone(), any_colour_accepts(leaf)).generic_over(any_colour)
     } else {
         InputSlotContract::new(id, leaf.clone(), accepts(leaf)?)
     };

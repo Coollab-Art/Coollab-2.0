@@ -1,6 +1,76 @@
 use egui::{Color32, Rect, Vec2};
-use slots::prelude::{ColorGradient, ColorStop, ColorValue};
+use slots::prelude::ColorValue;
 use utils::Clamped;
+
+// TODO(Editor) The prototype's own gradient, until it is reworked onto the rows of a
+// `slots::NamedTable::KeyframeTable` of colours (the functions plan's step 4d, its widgets).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColorStop {
+    pub position: f32,
+    pub color: ColorValue,
+}
+
+/// Its stops always sorted by position.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColorGradient {
+    pub stops: Vec<ColorStop>,
+}
+
+impl ColorGradient {
+    fn sort_stops(&mut self) {
+        self.stops.sort_by(|a, b| {
+            a.position
+                .partial_cmp(&b.position)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
+
+    /// `position` is clamped to 0.0..=1.0. 0 stops returns black; 1 stop returns that stop's color.
+    fn interpolate_color_at(&self, position: f32) -> ColorValue {
+        let position = position.clamped(0.0, 1.0);
+        let (Some(first), Some(last)) = (self.stops.first(), self.stops.last()) else {
+            return ColorValue::BLACK;
+        };
+        if position <= first.position {
+            return first.color;
+        }
+        if position >= last.position {
+            return last.color;
+        }
+        for pair in self.stops.windows(2) {
+            let [left, right] = pair else { continue };
+            if position >= left.position && position <= right.position {
+                let range = right.position - left.position;
+                if range <= 0.0 {
+                    return left.color;
+                }
+                let t = (position - left.position) / range;
+                let (a, b) = (left.color, right.color);
+                return ColorValue::new(
+                    a.r + (b.r - a.r) * t,
+                    a.g + (b.g - a.g) * t,
+                    a.b + (b.b - a.b) * t,
+                    a.a + (b.a - a.a) * t,
+                );
+            }
+        }
+        last.color
+    }
+
+    /// The new stop takes the gradient's interpolated color at `position`.
+    fn insert_stop(&mut self, position: f32) {
+        let color = self.interpolate_color_at(position);
+        self.stops.push(ColorStop { position, color });
+        self.sort_stops();
+    }
+
+    /// Out-of-bounds `index` is a no-op.
+    fn remove_stop(&mut self, index: usize) {
+        if index < self.stops.len() {
+            self.stops.remove(index);
+        }
+    }
+}
 
 const GRADIENT_BAR_HEIGHT: f32 = 30.0;
 const SEGMENT_WIDTH: f32 = 20.0;
