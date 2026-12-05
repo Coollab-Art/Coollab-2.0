@@ -812,3 +812,88 @@ fn a_wgsl_error_of_a_rule_names_its_line_in_the_file() {
         + 1;
     assert!(message.contains(&format!(":{line}:")), "{message}");
 }
+
+/// `a` and `b` mixed by `t`, of any Interpolable `T`.
+const GENERIC_MIX: &str = r#"
+```json5
+{
+    generics: {T: "Interpolable"},
+    inputs: [
+        {id: "a", type: "T"},
+        {id: "b", type: "T"},
+        {id: "t", type: "Number", default: 0.5},
+    ],
+    outputs: [{id: "main", type: "T"}],
+}
+```
+
+```wgsl
+fn main() -> T {
+    return a() + (b() - a()) * t();
+}
+```
+"#;
+
+fn t() -> slots::GenericName {
+    slots::GenericName::new("T").unwrap()
+}
+
+/// Its slots naming `T` are generic over it, read as a `Number` until a placement binds it; bound
+/// to a `Color` by what is wired into `a`, it is read again with `T` a colour, which composes.
+#[test]
+fn a_brick_with_generics_binds_its_slots_to_what_is_wired() {
+    let brick = read(GENERIC_MIX).unwrap();
+    let interface = brick.interface();
+    let generic_of = |id: &str| interface.input(id).unwrap().contract.parameter().cloned();
+    assert_eq!(generic_of("a").map(|generic| generic.name), Some(t()));
+    assert!(generic_of("t").is_none());
+    assert!(interface.outputs[0].contract.generic.is_some());
+    assert_eq!(computed(&brick, "main").encoding.value_type(), ValueType::Number);
+
+    let a = SlotId::new("a").unwrap();
+    let colour = SlotType::Leaf(slots::LeafType::single(ValueType::Color).with_alpha());
+    let bound = interface
+        .bind(None, |id| (*id == a).then(|| colour.clone()))
+        .unwrap();
+    assert_eq!(bound.parameter(&t()), Some(ValueType::Color));
+    brick.graph("mix", &bound, InlinedOutput::Computed).unwrap();
+    let as_colours = parse_brick_bound(GENERIC_MIX, &[(t(), ValueType::Color)].into())
+        .unwrap()
+        .brick(&shipped_modules())
+        .unwrap();
+    verify_functions(&as_colours, |_| true).unwrap();
+    assert_eq!(computed(&as_colours, "main").encoding.value_type(), ValueType::Color);
+}
+
+#[test]
+fn an_unknown_bound_is_refused() {
+    assert!(read(&GENERIC_MIX.replace("Interpolable", "Mixable")).is_err());
+}
+
+/// A default function may set the inputs of the function it places, read where it is placed.
+#[test]
+fn a_default_function_with_inputs_reads() {
+    let sized = r#"
+```json5
+{
+    inputs: [
+        {
+            id: "size",
+            type: {parameters: [{id: "t", type: "Percentage"}], returns: "Number"},
+            default: {function: "coollab::Keyframes", inputs: {keys: [{position: 0, value: 1}, {position: 1, value: 0}]}},
+        },
+    ],
+    outputs: [{id: "main", type: "Number"}],
+}
+```
+
+```wgsl
+fn main() -> f32 { return size(0.5); }
+```
+"#;
+    let brick = read(sized).unwrap();
+    let default = (brick.inputs[0].default_function.clone()).unwrap();
+    assert_eq!(default.entry.to_string(), "coollab::Keyframes");
+    assert!(default.inputs.contains_key(&SlotId::new("keys").unwrap()));
+    assert!(read(&sized.replace("function:", "entry:")).is_err());
+}

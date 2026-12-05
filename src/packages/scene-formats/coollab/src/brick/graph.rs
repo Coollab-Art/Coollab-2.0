@@ -29,6 +29,17 @@ impl Brick {
         bound: &BoundTypes,
         output: InlinedOutput,
     ) -> Result<HirGraph> {
+        if let Some(specialization) = &self.specialization
+            && (specialization.generics).is_bound_otherwise_by(|name| bound.parameter(name))
+        {
+            let bindings = (specialization.generics.declared.iter())
+                .filter_map(|generic| {
+                    let binding = bound.parameter(&generic.name)?;
+                    Some((generic.name.clone(), binding))
+                })
+                .collect();
+            return (specialization.bound_to(bindings)?).graph(scene_name, bound, output);
+        }
         let mut graph = HirGraph::new();
         let is_argument = |slot: &&InputSlot| {
             output == InlinedOutput::FunctionOfRoleInputs
@@ -174,7 +185,8 @@ fn output_function(
         declared.id.as_str(),
         computed_type,
         reads.to_vec(),
-        CodeEnvironment::new(modules.clone(), Some(dimension)),
+        CodeEnvironment::new(modules.clone(), Some(dimension))
+            .with_parameters(parsed.generics.bindings.clone()),
     )
     .context("in the wgsl block")
 }

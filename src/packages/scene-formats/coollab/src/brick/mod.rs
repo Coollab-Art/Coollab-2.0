@@ -44,6 +44,7 @@
 //! `coollab::dimension` resolving to that dimension's file.
 
 mod declaration;
+mod generics;
 mod graph;
 #[cfg(test)]
 mod tests;
@@ -71,8 +72,11 @@ use serde::{Deserialize, Serialize};
 use slots::{
     ByDimension, InputSlot, Interface, LibraryEntryId, OutputSlot, Role, error_in_both_dimensions,
 };
+use generics::{BrickGenerics, bind_generics};
+use slots::{GenericName, ValueType};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tasks::TaskContext;
 use utils::{Error, Result, ResultExt, user_error, without_bom};
 
@@ -107,6 +111,9 @@ pub struct BrickText {
 #[derive(Debug, Clone)]
 pub struct Brick {
     pub declaration: EntryDeclaration,
+    /// How its generic parameters are bound in this reading of it, and what reads it again for
+    /// another binding; `None` for a Brick of none.
+    specialization: Option<Arc<Specialization>>,
     /// As a graph reads them, following the dimension (`slots::declared_input_slots`). A
     /// function input's, or a role input's, `default_function` is the one it declares, else its
     /// type's ([`role_default_function`]). None for a Brick none of whose outputs a graph wires:
@@ -125,6 +132,38 @@ pub struct BrickOutput {
     /// What computes it, in each dimension for a Brick following the dimension, each input a pin
     /// of it, as declared: applied to what is wired into it where it is placed ([`Brick::graph`]).
     pub functions: ByDimension<HirValueFunction>,
+}
+
+/// A generic Brick's reading for one binding of its parameters, and what reads it for others,
+/// each once: lazily, as placements bind them.
+struct Specialization {
+    generics: BrickGenerics,
+    text: Arc<str>,
+    modules: SharedModuleResolver,
+    others: Mutex<HashMap<BTreeMap<GenericName, ValueType>, Arc<Brick>>>,
+}
+
+impl std::fmt::Debug for Specialization {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (formatter.debug_struct("Specialization"))
+            .field("bindings", &self.generics.bindings)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Specialization {
+    /// The Brick read for `bindings`, of each of its parameters, read once.
+    fn bound_to(&self, bindings: BTreeMap<GenericName, ValueType>) -> Result<Arc<Brick>> {
+        if let Some(brick) = utils::lock(&self.others).get(&bindings) {
+            return Ok(brick.clone());
+        }
+        let mut brick = parse_brick_bound(&self.text, &bindings)?.brick(&self.modules)?;
+        // Its reading is for `bindings`: it is never read again.
+        brick.specialization = None;
+        let brick = Arc::new(brick);
+        utils::lock(&self.others).insert(bindings, brick.clone());
+        Ok(brick)
+    }
 }
 
 impl Brick {
@@ -175,6 +214,9 @@ impl FileFormat for BrickText {
 /// simulation role as it is parsed, so a misspelt role fails the parse.
 pub struct ParsedBrick {
     code: DeclaredCode<BrickDeclaration>,
+    /// Its text, read again for each binding of its generic parameters.
+    text: Arc<str>,
+    generics: BrickGenerics,
     /// The ```wgsl block, shared by its rule and every function a graph places.
     wgsl: Arc<str>,
     outputs: Vec<DeclaredOutputKind>,
@@ -234,11 +276,31 @@ impl ParsedBrick {
         let outputs = wired_outputs(self)?;
         let follows_dimension = (inputs.iter()).any(|input| input.contract.follows_dimension())
             || (outputs.iter()).any(|(_, slot)| slot.contract.follows_dimension());
-        let outputs = brick_outputs(self, declared, outputs, follows_dimension, modules)?;
+        let mut outputs = brick_outputs(self, declared, outputs, follows_dimension, modules)?;
+        let mut inputs = inputs;
+        for input in &mut inputs {
+            if let Some(generic) = self.generics.inputs.get(input.contract.id.as_str()) {
+                input.contract = input.contract.clone().generic_over(generic.clone());
+            }
+        }
+        for output in &mut outputs {
+            if let Some(generic) = self.generics.outputs.get(output.slot.contract.id.as_str()) {
+                output.slot.contract.generic = Some(generic.clone());
+            }
+        }
+        let specialization = (!self.generics.declared.is_empty()).then(|| {
+            Arc::new(Specialization {
+                generics: self.generics.clone(),
+                text: self.text.clone(),
+                modules: modules.clone(),
+                others: Mutex::new(HashMap::new()),
+            })
+        });
         // Placed as a scene, a Brick none of whose outputs a graph wires has no pin its inputs
         // reach: they are its rule's, which a particle scene places.
         let brick = Brick {
             declaration: self.code.entry_declaration(),
+            specialization,
             inputs: if outputs.is_empty() {
                 Vec::new()
             } else {
@@ -429,9 +491,31 @@ fn read_unverified_brick(text: &str, modules: &SharedModuleResolver) -> Result<B
     parse_brick(text)?.brick(modules)
 }
 
-/// The blocks of the Brick `text`, each output told plain or playing a simulation role.
+/// The blocks of the Brick `text`, each output told plain or playing a simulation role, its
+/// generic parameters read as their bounds' unbound ValueTypes.
 fn parse_brick(text: &str) -> Result<ParsedBrick> {
-    let mut code: DeclaredCode<BrickDeclaration> = read_declared_code(text)?;
+    parse_brick_bound(text, &BTreeMap::new())
+}
+
+/// [`parse_brick`], its generic parameters read as `bindings` binds them, those it leaves out as
+/// their bounds' unbound ValueTypes ([`generics::bind_generics`]).
+fn parse_brick_bound(
+    text: &str,
+    bindings: &BTreeMap<GenericName, ValueType>,
+) -> Result<ParsedBrick> {
+    let DeclaredCode {
+        declaration: mut json,
+        description,
+        wgsl,
+    } = read_declared_code::<serde_json::Value>(text)?;
+    let generics = bind_generics(&mut json, bindings).context("in the json5 block")?;
+    let declaration: BrickDeclaration = serde_json::from_value(json)
+        .context("reading the json5 block")?;
+    let mut code = DeclaredCode {
+        declaration,
+        description,
+        wgsl,
+    };
     let outputs = (std::mem::take(&mut code.declaration.outputs).into_iter())
         .map(|output| {
             let named = match (&output.id, &output.role) {
@@ -449,6 +533,8 @@ fn parse_brick(text: &str) -> Result<ParsedBrick> {
         .context("in the json5 block")?;
     let parsed = ParsedBrick {
         wgsl: Arc::from(code.wgsl.as_str()),
+        text: Arc::from(text),
+        generics,
         code,
         outputs,
         attributes,

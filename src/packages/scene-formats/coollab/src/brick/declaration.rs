@@ -11,9 +11,11 @@ use serde::Deserialize;
 use slots::prelude::FrequencyValue;
 use slots::{
     AlphaEncoding, AngleUnit, ArchetypePart, DeclaredEncoding, DeclaredInput, DeclaredSpace,
-    DeclaredType, DeclaredValueType, EntryId, OutputPart, SimulationFunction,
+    DeclaredType, DeclaredValueType, EntryId, GenericBound, GenericName, OutputPart,
+    SimulationFunction,
     SimulationFunctionShape, SimulationRole, SlotId, names_of,
 };
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
 use utils::{Result, ResultExt, user_error};
@@ -78,6 +80,10 @@ pub(super) struct BrickDeclaration {
     /// out by [`parse_brick`].
     #[serde(default)]
     pub(super) attributes: Vec<AttributeShape>,
+    /// Read before the rest, which names them (`super::generics::bind_generics`).
+    #[serde(default)]
+    #[expect(dead_code, reason = "read from the json5 block whole, before it is deserialized")]
+    generics: BTreeMap<GenericName, GenericBound>,
 }
 
 impl DeclaresEntry for BrickDeclaration {
