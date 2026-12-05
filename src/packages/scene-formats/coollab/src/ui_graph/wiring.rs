@@ -480,11 +480,21 @@ fn plugged_types(wire: &Wire, target: &Target) -> Option<PluggedTypes> {
     ) else {
         return None;
     };
-    pin_type.as_leaf()?;
-    let declared_by_code = (target.contract)
-        .and_then(InputSlotContract::leaf)
-        .filter(|leaf| leaf.carrier == Carrier::Code)
-        .map(|leaf| SlotType::Leaf(leaf.slot_type.clone()));
+    let pin_leaf = pin_type.as_leaf()?;
+    let declared_by_code = (target.contract).and_then(|contract| {
+        let leaf = contract
+            .leaf()
+            .filter(|leaf| leaf.carrier == Carrier::Code)?;
+        // A generic input declares its parameter's unbound ValueType, its pin the bound one (a
+        // Mix's `T` a colour).
+        let declared = match &contract.generic {
+            Some(_) => pin_leaf.clone(),
+            None => leaf.slot_type.clone(),
+        };
+        Some(SlotType::Leaf(
+            declared.in_form(leaf.slot_type.form().clone()),
+        ))
+    });
     let into = declared_by_code.unwrap_or(pin_type);
     let into_form = into.as_leaf()?.form();
     let is_converted = ConvertedInto::of(into_form).is_some();

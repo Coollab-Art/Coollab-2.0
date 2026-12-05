@@ -753,3 +753,111 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     );
     assert!(compile_against(&previewed, &scenes).is_err());
 }
+
+const KEYED_CURVE_ID: SceneId = SceneId::from_raw(43);
+const SIZED_ID: SceneId = SceneId::from_raw(44);
+const MIX_ID: SceneId = SceneId::from_raw(45);
+
+/// A number shaped by keys along `t`: its first key's value, scaled by `t`.
+const KEYED_CURVE: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "t", type: "Number", default: 0, role: "modifier.input"},
+        {id: "keys", type: "KeyframeTable<Number>", default: [{position: 0, value: 1}]},
+    ],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return keys_value(0u) * t();
+}
+```
+"#;
+
+/// A disk whose radius is a function of a percentage, read halfway, defaulting to a keyed curve.
+const SIZED: &str = r#"
+```json5
+{
+    inputs: [
+        {
+            id: "size",
+            type: {parameters: [{id: "t", type: "Percentage"}], returns: "Number"},
+            default: {function: "coollab::KeyedCurve", inputs: {keys: [{position: 0, value: 0.5}, {position: 1, value: 0}]}},
+        },
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - size(0.5);
+}
+```
+"#;
+
+/// A function input whose default is a Brick of a role input is passed that Brick as the function
+/// of its role input - a Keyframes as a function of the age - its keys the rows the default sets.
+#[test]
+fn a_role_input_default_is_passed_as_the_function_of_its_role_input() {
+    let previewed = shown_last(vec![ui_node(SIZED_ID, "sized")], vec![]);
+    let mut scenes = scenes();
+    scenes.insert_keeping_compiles(brick_scene(KEYED_CURVE_ID, "Keyed Curve", KEYED_CURVE));
+    let defaults = BTreeMap::from([(SlotId::new("size").unwrap(), KEYED_CURVE_ID)]);
+    scenes.insert_keeping_compiles(
+        brick_scene(SIZED_ID, "Sized", SIZED).resolving_defaults_to(defaults),
+    );
+    let executable = compile_against(&previewed, &scenes).unwrap();
+    let reads = table_reads(&executable);
+    assert_eq!(reads.len(), 1);
+    assert_eq!(reads[0].absent.row_count, 2);
+}
+
+/// `a` and `b` mixed by `t`, of any Interpolable `T`.
+const MIX: &str = r#"
+```json5
+{
+    generics: {T: "Interpolable"},
+    inputs: [
+        {id: "a", type: "T"},
+        {id: "b", type: "T"},
+        {id: "t", type: "Percentage", default: 0.5},
+    ],
+    outputs: [{id: "main", type: "T"}],
+}
+```
+
+```wgsl
+fn main() -> T {
+    return a() + (b() - a()) * t();
+}
+```
+"#;
+
+/// Colours wired into a generic Mix bind its `T` to a colour, which its code reads as it is: no
+/// reading of the colour as its declared, unbound, number.
+#[test]
+fn colours_into_a_generic_brick_are_read_as_they_are() {
+    let colour = crate::ValueDeclaration {
+        label: "colour".to_owned(),
+        slot_type: SlotType::Leaf(slots::LeafType::single(slots::ValueType::Color).with_alpha()),
+        editing_spec: slots::EditingSpec::default(),
+    };
+    let previewed = shown_last(
+        vec![
+            ui_node_of(UiNodeKind::Value(colour.clone()), "a"),
+            ui_node_of(UiNodeKind::Value(colour), "b"),
+            ui_node(MIX_ID, "mix"),
+        ],
+        vec![
+            connection(0, GRAPH_UI_NODE_PIN, 2, "a"),
+            connection(1, GRAPH_UI_NODE_PIN, 2, "b"),
+        ],
+    );
+    let mut scenes = scenes();
+    scenes.insert_keeping_compiles(brick_scene(MIX_ID, "Mix", MIX));
+    compile_against(&previewed, &scenes).unwrap();
+}
