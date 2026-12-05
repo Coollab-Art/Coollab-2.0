@@ -27,7 +27,7 @@ use scene_format::{FileOnDisk, Scene, SceneHashes, Scenes};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
-use utils::{Error, RecentCache, Result, internal_error, session_hash_with};
+use utils::{Error, Result, internal_error, session_hash_with};
 
 /// A hash of what an entry is derived from: its name, its source, and of
 /// each asset it reads what the derived entry reads - where its file is, its
@@ -106,8 +106,7 @@ fn locate_on_disk(
 
 /// What is derived of a project's copies and tables: the `Scene` of each scene, and each particle
 /// rule declared, its reflection pending while a task reflects it again.
-#[derive(Clone, Derivative)]
-#[derivative(Default)]
+#[derive(Clone, Default)]
 pub struct DerivedEntries {
     pub scenes: Scenes,
     /// Each authored particle scene that loads, as `scenes` holds it too: what a particle scene
@@ -121,11 +120,6 @@ pub struct DerivedEntries {
     /// The rules whose reflection is wanted, for a task to run: a newer one of a rule replaces
     /// the one before.
     to_reflect: BTreeMap<RuleId, RuleToReflect>,
-    /// The latest reflections, by what each is reflected from ([`DerivedRule::source_hash`]): a
-    /// rule back to a version reflected recently - an undo, a redo - lands at once, with no task.
-    /// As many as the versions of the rules an undo or a redo of the last edits goes back to.
-    #[derivative(Default(value = "RecentCache::new(64)"))]
-    reflections: RecentCache<u64, Result<Arc<ParticleRule>>>,
 }
 
 /// A particle rule of the project: what a particle scene compiles, and the pins of the Rule
@@ -293,16 +287,14 @@ impl DerivedEntries {
             .collect()
     }
 
-    /// Lands `reflection`, of the rule `id` as it was when `source_hash` hashed it: kept among the
-    /// recent ones in any case, held by the rule only when it is still what the rule is. Returns
-    /// whether it was.
+    /// Lands `reflection`, of the rule `id` as it was when `source_hash` hashed it, held by the
+    /// rule only when it is still what the rule is. Returns whether it was.
     fn land_reflection(
         &mut self,
         id: RuleId,
         source_hash: u64,
         reflection: Result<Arc<ParticleRule>>,
     ) -> bool {
-        self.reflections.insert(source_hash, reflection.clone());
         let Some(derived) = self.rules.get_mut(&id) else {
             return false;
         };
@@ -386,9 +378,8 @@ pub(super) fn refresh_derived_entries(
 /// scene that is no rule-playing Brick.
 ///
 /// The rule is `id` of `scene`, named `name`, its imports resolved through `modules`, reflected
-/// from what `source_hash` hashes. Its declaration is read at once, cheap; its reflection lands at
-/// once too when one of what `source_hash` hashes is among the recent ones, and so does a
-/// declaration that does not load. A Brick whose blocks do not parse is no rule: its scene says why.
+/// from what `source_hash` hashes. Its declaration is read at once, cheap, and so is a declaration
+/// that does not load. A Brick whose blocks do not parse is no rule: its scene says why.
 fn want_rule_reflected<Location>(
     derived: &mut DerivedEntries,
     (id, name, source_hash): (RuleId, &str, u64),
@@ -412,22 +403,16 @@ fn want_rule_reflected<Location>(
         .map(Arc::new)
         .map_err(|error| does_not_load(name, error))
         .map(|declaration| {
-            let reflection = match derived.reflections.get(&source_hash) {
-                Some(reflection) => RuleReflection::Done(reflection.clone()),
-                None => {
-                    let to_reflect = RuleToReflect {
-                        id,
-                        name: name.to_owned(),
-                        source_hash,
-                        declaration: declaration.clone(),
-                    };
-                    derived.to_reflect.insert(id, to_reflect);
-                    RuleReflection::Pending { last }
-                }
+            let to_reflect = RuleToReflect {
+                id,
+                name: name.to_owned(),
+                source_hash,
+                declaration: declaration.clone(),
             };
+            derived.to_reflect.insert(id, to_reflect);
             HeldRule {
                 declaration,
-                reflection,
+                reflection: RuleReflection::Pending { last },
             }
         });
     let derived_rule = DerivedRule {
