@@ -8,7 +8,7 @@ use crate::shader_interface::{
 };
 use runtime::encoding_of_format;
 use runtime::operations::prelude::{
-    BindingAccess, DataType, DtyCount, DtyImageSize, ShaderStage, WriteMode,
+    BindingAccess, DataType, DtyCount, DtyImageSize, ShaderStage, WorkgroupsPastLimit, WriteMode,
 };
 use runtime::operations::wgpu;
 use utils::{OptionExt, Result, internal_error};
@@ -63,6 +63,8 @@ pub struct HirAllInOneComputePass {
     pub invocation_count_x: InputPin<DtyCount>,
     pub(crate) invocation_count_y: Option<InputPin<DtyCount>>,
     pub(crate) invocation_count_z: Option<InputPin<DtyCount>>,
+    /// Refused unless its shader computes its index from rows of workgroups.
+    pub workgroups_past_limit: WorkgroupsPastLimit,
     /// One flat, name-addressed pin per shader entry, built by `new` from the
     /// reflected interface - callers go through the inherited `input_pin(name)`.
     pub(crate) inputs: Vec<InputPin<TypedAtConstruction>>,
@@ -117,6 +119,7 @@ impl HirAllInOneComputePass {
             inputs,
             compute_wgsl: compute_wgsl.to_owned(),
             workgroup_size,
+            workgroups_past_limit: WorkgroupsPastLimit::Refused,
             interface,
             counted: Vec::new(),
             bounded: Vec::new(),
@@ -286,6 +289,7 @@ impl TypedHirNode for HirAllInOneComputePass {
         let compute_pass = {
             let mut pass = HirComputePass::new(self.workgroup_size)?;
             pass.label = self.label;
+            pass.workgroups_past_limit = self.workgroups_past_limit;
             pass.pipeline.connect(pipeline);
             pass.add_bindings(bindings);
             pass.invocation_count_x

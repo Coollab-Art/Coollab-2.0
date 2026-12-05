@@ -142,6 +142,7 @@ fn draw(
             invocation_count_y: None,
             invocation_count_z: None,
             workgroup_size: [1, 1, 1],
+            workgroups_past_limit: WorkgroupsPastLimit::Refused,
         })), // first + 4
     ]
 }
@@ -362,6 +363,7 @@ fn add_one_with(pipeline: Operand, values: Operand, count: Operand) -> Operation
         invocation_count_y: None,
         invocation_count_z: None,
         workgroup_size: [1, 1, 1],
+        workgroups_past_limit: WorkgroupsPastLimit::Refused,
     }))
 }
 
@@ -442,6 +444,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
             invocation_count_y: None,
             invocation_count_z: None,
             workgroup_size: [1, 1, 1],
+            workgroups_past_limit: WorkgroupsPastLimit::Refused,
         })), // 6
     ];
     let mut runtime = Runtime::new_headless().unwrap();
@@ -547,6 +550,7 @@ fn a_dispatch_by_a_count_bounding_no_buffer_is_refused() {
             invocation_count_y: None,
             invocation_count_z: None,
             workgroup_size: [1, 1, 1],
+            workgroups_past_limit: WorkgroupsPastLimit::Refused,
         })), // 5
         compute_shader(BOUNDED_WGSL), // 6
         layout(vec![
@@ -604,6 +608,7 @@ fn bounded_pass(pipeline: usize, count: Operand, zero: Operand) -> Operation {
         invocation_count_y: None,
         invocation_count_z: None,
         workgroup_size: [4, 1, 1],
+        workgroups_past_limit: WorkgroupsPastLimit::Refused,
     }))
 }
 
@@ -644,6 +649,7 @@ fn counted_dispatch_executable(appended: i64) -> Arc<Executable> {
             invocation_count_y: None,
             invocation_count_z: None,
             workgroup_size: [1, 1, 1],
+            workgroups_past_limit: WorkgroupsPastLimit::Refused,
         })), // 7
         compute_shader(BOUNDED_WGSL),                               // 8
         layout(vec![
@@ -750,6 +756,7 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
             invocation_count_y: None,
             invocation_count_z: None,
             workgroup_size: [1, 1, 1],
+            workgroups_past_limit: WorkgroupsPastLimit::Refused,
         })), // 7
         compute_shader(WRITE_COUNTED_WGSL),                        // 8
         layout(vec![storage_buffer(true), storage_buffer(false)]), // 9
@@ -764,6 +771,7 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
             invocation_count_y: None,
             invocation_count_z: None,
             workgroup_size: [4, 1, 1],
+            workgroups_past_limit: WorkgroupsPastLimit::Refused,
         })), // 11
         Operation::ReadBack(OpReadBack {
             data: vec![UntypedInputPin {
@@ -897,6 +905,7 @@ fn length_reading_executable(invocations: i64) -> Arc<Executable> {
             invocation_count_y: None,
             invocation_count_z: None,
             workgroup_size: [1, 1, 1],
+            workgroups_past_limit: WorkgroupsPastLimit::Refused,
         })), // 6
         Operation::ReadBack(OpReadBack {
             data: vec![UntypedInputPin { from: output_of(6) }],
@@ -1350,6 +1359,7 @@ fn fresh_copy_executable() -> Arc<Executable> {
             invocation_count_y: None,
             invocation_count_z: None,
             workgroup_size: [1, 1, 1],
+            workgroups_past_limit: WorkgroupsPastLimit::Refused,
         })), // 7
         Operation::StateWrite(OpStateWrite {
             id: VALUES,

@@ -5,7 +5,8 @@ use crate::ui_graph::UiConnection;
 use crate::ui_graph::tests::{PACK, particle_rule, with_pack, with_pack_of};
 use crate::ui_graph::{UiGraph, UiNodeIndex};
 use crate::ui_node_kind::graph_ui_node_pin_id;
-use crate::{BuiltInScene, PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind};
+use crate::{BrickText, BuiltInScene, PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind};
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::HirGraph;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
@@ -16,6 +17,7 @@ use scene_format::{FileOnDisk, Scene, SceneHashes, SceneId, Scenes};
 use shader_utils::NAGA_STACK_SIZE;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{ElementRole, Interface, Role, SlotId, SlotPath, SlotType, ValueType};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use table::{ColumnDeclaration, RowsLocation, TableSource};
 use tasks::{Config, Tasks};
@@ -929,6 +931,74 @@ fn a_force_rule_in_a_pack_reaches_its_pack_s_source_only() {
     assert_eq!(push.unwrap().filter.sources, [packed(1, 1)]);
     let (graph, warnings) =
         build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    compile(graph);
+}
+
+const ATTRACTOR: RuleId = RuleId::from_raw(14);
+const DISK: SceneId = SceneId::from_raw(15);
+
+/// A force toward the edge of a shape it reads, a function input.
+const ATTRACTOR_RULE: &str = r#"
+```json5
+{
+    inputs: [{id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{role: "force", type: {parameters: [{role: "position"}]}}],
+}
+```
+
+```wgsl
+fn force(position: Vector) -> Vector {
+    var pull = Vector();
+    pull.x = -shape(position.xy);
+    return pull;
+}
+```
+"#;
+
+const DISK_BRICK: &str = r#"
+```json5
+{
+    inputs: [{id: "radius", type: "Number", default: 0.5}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - radius();
+}
+```
+"#;
+
+/// A rule's function input nothing is wired into places the scene its rule's entry resolved its
+/// default to, as a Brick placed as a scene does; a project holding no copy of it is told so.
+#[test]
+fn an_unwired_function_input_of_a_rule_places_its_default() {
+    let brick_scene = |id: SceneId, name: &str, text: &str| {
+        let source = BrickText::new(text.to_owned()).with_modules(SharedModuleResolver::none());
+        Scene::from_source(id, name, SceneHashes::of_whole_source(0), source)
+    };
+    let mut rules = rules();
+    rules.insert(ATTRACTOR, Ok(particle_rule(ATTRACTOR_RULE).into()));
+    let ui_graph = graph(vec![
+        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+        UiNodeKind::Rule(RuleCall { entry: ATTRACTOR }),
+    ]);
+    let built = |scenes: &Scenes| {
+        build_particle_preview_graph(parts(&ui_graph, scenes, &rules, &ParticleScenes::new()))
+    };
+
+    let mut scenes = scenes();
+    scenes.insert_keeping_compiles(brick_scene(ATTRACTOR.entry(), "Attractor", ATTRACTOR_RULE));
+    assert!(built(&scenes).is_err());
+
+    scenes.insert_keeping_compiles(brick_scene(DISK, "Disk", DISK_BRICK));
+    let defaults = BTreeMap::from([(SlotId::new("shape").unwrap(), DISK)]);
+    scenes.insert_keeping_compiles(
+        brick_scene(ATTRACTOR.entry(), "Attractor", ATTRACTOR_RULE).resolving_defaults_to(defaults),
+    );
+    let (graph, warnings) = built(&scenes).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     compile(graph);
 }

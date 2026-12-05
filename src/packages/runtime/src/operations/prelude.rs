@@ -19,6 +19,7 @@ pub use crate::operations::gpu::{
     OpSortByKeys, OpUniformBuffer, OpUninitializedBuffer, OpUninitializedDepth,
     OpUninitializedImage, OpVertexBuffer, OpZeroedBuffer, PoolCounter, SamplerAddressMode,
     SamplerAddressModes, SamplerFilter, SortKeyWord, TargetFormat, Uniform, VertexBufferLayoutDesc,
+    WorkgroupsPastLimit,
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{

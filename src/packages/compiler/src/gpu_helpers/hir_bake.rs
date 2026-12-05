@@ -141,16 +141,16 @@ impl TypedHirNode for HirBake {
         for leaf in leaves {
             match leaf.kind {
                 LeafKind::Value(encoding) => {
-                    let field = field(&leaf.name)?;
+                    let field = field(leaf.name.as_str())?;
                     pass.declare_uniform_field(field, encoding, None)?;
                     pass.input_pin(field)?.connect(leaf.producer)?;
                 }
                 LeafKind::Image { filter, .. } => {
-                    pass.input_pin(composed.binding(&leaf.name)?)?
+                    pass.input_pin(composed.binding(leaf.name.as_str())?)?
                         .connect(leaf.producer)?;
                     if filter == ImageFilter::Hardware {
                         let sampler = graph.add_node(linear_sampler());
-                        pass.input_pin(composed.binding(&sampler_name(&leaf.name))?)?
+                        pass.input_pin(composed.binding(&sampler_name(leaf.name.as_str()))?)?
                             .connect(sampler)?;
                     }
                 }
@@ -175,7 +175,7 @@ impl BakeShader {
         function: &InputPin<TypedAtConstruction>,
         function_type: &ValueFunctionType,
     ) -> Result<Self> {
-        let function = FunctionShader::of(graph, function, function_type, ImageFilter::DEFAULT)?;
+        let function = FunctionShader::of(graph, function, function_type, ImageFilter::default())?;
         let (composed, leaves) = function.compose(
             &[(WIDTH_FIELD, "f32"), (HEIGHT_FIELD, "f32")],
             |written, root| {

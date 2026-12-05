@@ -6,7 +6,7 @@ use super::kernels::{BoundInput, Kernel, PLACEMENT, STEP, UpdateKernels, UpdateP
 use super::{
     AttributeKey, Derived, ParticleSystemPlan, PerGrid, RuleInstance, Storage, SystemSource,
 };
-use crate::gpu_helpers::{HirAllInOneComputePass, UniformFields};
+use crate::gpu_helpers::{HirAllInOneComputePass, LeafName, UniformFields};
 use crate::hir_graph::HirGraph;
 use crate::ir::*;
 use crate::pin::{OutputPin, OutputPins, TypedAtConstruction};
@@ -221,8 +221,13 @@ fn rebind_written(
 }
 
 /// What an argument of a system's callee feeds: the run-time input `slot` of the rule placed by
-/// `rule` - or, for a function wired into it, its leaf named so (`FunctionLeaf::name`).
-pub(super) type RuleArgumentOwner = (UiNodePath, SlotId, Option<String>);
+/// `rule` - or, for a function wired into it, its leaf `leaf`.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct RuleArgumentOwner {
+    pub rule: UiNodePath,
+    pub slot: SlotId,
+    pub leaf: Option<LeafName>,
+}
 
 /// The call's argument for each rule's run-time input, or leaf of the function wired into one.
 pub(super) type RuleArguments = HashMap<RuleArgumentOwner, OutputPin<TypedAtConstruction>>;
@@ -232,13 +237,12 @@ pub(super) fn rule_argument(
     rule_arguments: &RuleArguments,
     input: &BoundInput,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let owner = (input.rule.clone(), input.slot.clone(), input.leaf.clone());
-    (rule_arguments.get(&owner))
+    (rule_arguments.get(&input.owner))
         .cloned()
         .with_internal_context(|| {
             format!(
                 "no argument for the input `{}` of the rule {}",
-                input.slot, input.rule
+                input.owner.slot, input.owner.rule
             )
         })
 }

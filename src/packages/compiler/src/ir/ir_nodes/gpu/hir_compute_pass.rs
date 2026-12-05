@@ -35,6 +35,8 @@ pub struct HirComputePass {
     /// The shader's `@workgroup_size`, which a hand-assembled graph keeps in
     /// step with its pipeline's shader.
     pub(crate) workgroup_size: [u32; 3],
+    /// Refused unless its shader computes its index from rows of workgroups.
+    pub workgroups_past_limit: WorkgroupsPastLimit,
 }
 
 impl HirComputePass {
@@ -50,6 +52,7 @@ impl HirComputePass {
             label: None,
             bindings: Vec::new(),
             workgroup_size,
+            workgroups_past_limit: WorkgroupsPastLimit::Refused,
         }))
     }
 

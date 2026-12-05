@@ -23,6 +23,8 @@ struct ConstraintOut { position: Vector, velocity: Vector }
 
 // Which way the distance grows fastest, by central differences one footprint apart: out of the
 // shape, across its edge.
+// TODO(Particles) a copy of Attractor to an SDF's: one module both import, once a module can
+// call a function input of the Brick importing it.
 fn outward_at(at: vec2<f32>) -> vec2<f32> {
     let step = footprint();
     let gradient = vec2<f32>(

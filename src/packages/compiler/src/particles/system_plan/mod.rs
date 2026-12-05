@@ -53,6 +53,9 @@ pub struct RuleInstance<'a> {
     /// joins, at no cost; on any other stage, the filter is tested on each particle. Its
     /// spawning stages run unfiltered (`is_filtered`).
     pub filter: ParticleFilter,
+    /// Its value inputs a function is lifted into: called at the particle's position, which the
+    /// stages reading them therefore read.
+    pub lifted_inputs: HashSet<SlotId>,
 }
 
 impl RuleInstance<'_> {
@@ -1202,11 +1205,15 @@ fn stage_reads(
 }
 
 /// The attributes `stage` of `rule` reads through its parameters, the particle's and an
-/// `interact`'s neighbour's, a derived attribute as itself.
+/// `interact`'s neighbour's, a derived attribute as itself - and the position, where it reads an
+/// input a function is lifted into, which is called there.
 fn input_reads(rule: &RuleInstance, stage: &Stage) -> Vec<AttributeKey> {
     let mut reads = Vec::new();
+    let reads_a_lift = (stage.reads.iter()).any(|slot| rule.lifted_inputs.contains(slot));
+    let lifted_at = reads_a_lift.then_some(AttributeKey::Role(ElementRole::Position));
     for key in (stage.own_fields().chain(stage.other_fields()))
         .filter_map(|field| attribute_key(&rule.id, field))
+        .chain(lifted_at)
     {
         if !reads.contains(&key) {
             reads.push(key);

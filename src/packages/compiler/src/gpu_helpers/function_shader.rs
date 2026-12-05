@@ -3,13 +3,14 @@
 //! which the caller declares in its prelude where it binds the rest of its shader's resources
 //! (`FunctionLeaf`).
 
+use super::hir_constant_sampler::NO_ANISOTROPY;
 use crate::image::uv_of_position_wgsl;
 use crate::ir::{
     HirValueFunction, IrGraph, IrNode, ValueFunctionInput, ValueFunctionType, argument_name,
     output_spec, parameter_wgsl_type,
 };
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction};
-use crate::shader_interface::{FragmentStageUse, fragment_stage_uses};
+use crate::shader_interface::fragment_stage_uses;
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
     CodeEnvironment, ComposedShader, PartFunction, PartNames, WgslComposer, WrittenNames,
@@ -17,29 +18,34 @@ use crate::wgsl_composer::{
 use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
+use runtime::operations::prelude::DataType;
 use slots::{Accepts, AlphaEncoding, Application, Encoding, Form, ValueType, ValueTypeStep};
 use std::collections::HashMap;
-use utils::{Error, OptionExt, Result, unsupported_error, user_error};
+use std::fmt;
+use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
 /// The struct of the uniform block a shader [`FunctionShader::compose`] composes reads its single
 /// values from.
 pub(crate) const UNIFORM_STRUCT: &str = "Inputs";
 /// The name of the uniform block's variable.
 pub(crate) const UNIFORM_VARIABLE: &str = "inputs";
-/// The private variable holding the footprint, which each entry point sets before it calls a
-/// ValueFunction ([`footprint_wgsl`]).
+/// The private variable holding the footprint ([`footprint_wgsl`]).
 pub(crate) const FOOTPRINT_VARIABLE: &str = "footprint_of_the_entry";
+
+/// The height, in pixels, of the frame a simulation evaluates its functions in, whatever the
+/// output's resolution: a particle's footprint is one of its pixels, and a function it reads
+/// through the fragment stage is baked at it, so it behaves the same at every resolution.
+// TODO(Particles) a setting of the system.
+pub(crate) const REFERENCE_FRAME_HEIGHT_IN_PIXELS: u32 = 1024;
 
 /// The WGSL declaring the footprint: the size, in scene units, of the area one evaluation stands
 /// for, always greater than 0, which any ValueFunction reads through `footprint()` - to antialias
-/// an edge, pick a level of detail, size a filter. Each fragment entry point sets it
-/// ([`FOOTPRINT_VARIABLE`]) from `fwidth` of the point it evaluates, where control flow is
-/// uniform ([`fragment_footprint_wgsl`]). Every fragment shader composing a ValueFunction declares
-/// it in its prelude; a particle kernel declares a constant `footprint()` of its own instead
-/// (`particles::generated::PARTICLE_FOOTPRINT`).
+/// an edge, pick a level of detail, size a filter. It starts as one pixel of the reference frame
+/// ([`REFERENCE_FRAME_HEIGHT_IN_PIXELS`], 2 scene units high), which a fragment entry point
+/// replaces before it calls a ValueFunction ([`fragment_footprint_wgsl`]).
 pub(crate) fn footprint_wgsl() -> String {
     format!(
-        "var<private> {FOOTPRINT_VARIABLE}: f32;\nfn footprint() -> f32 {{ return {FOOTPRINT_VARIABLE}; }}\n"
+        "var<private> {FOOTPRINT_VARIABLE}: f32 = 2.0 / {REFERENCE_FRAME_HEIGHT_IN_PIXELS}.0;\nfn footprint() -> f32 {{ return {FOOTPRINT_VARIABLE}; }}\n"
     )
 }
 
@@ -59,23 +65,24 @@ pub(crate) fn conversions_wgsl() -> String {
     encoding_conversion_wgsl() + value_conversion_wgsl()
 }
 
-/// How a function reading an image (`FunctionLeaf::Image`) filters it between its texels.
+/// How a function reading an image (`LeafKind::Image`) filters it between its texels.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ImageFilter {
     /// A hardware sampler: one fetch, but its bilinear fraction is quantized with vendor-specific
-    /// precision, so its values differ slightly from one GPU to the next.
+    /// precision, so its values differ slightly from one GPU to the next. It filters what it is
+    /// given, so it reads the image in premultiplied light, which a conversion pass makes first.
     Hardware,
     /// Four `textureLoad`s mixed in the shader (`runtime::gpu::bilinear_filter`): the same values
-    /// on every GPU (`284-Image Inputs and Image Pixels.md`).
+    /// on every GPU (`284-Image Inputs and Image Pixels.md`), each texel premultiplied in the
+    /// filter.
     ByHand,
 }
 
-impl ImageFilter {
-    /// What a consumer reads an image with unless told otherwise: by hand, deterministic, for
-    /// little cost - 4 million particles reading an image 4 times per step took 3.49 ms of GPU per
-    /// frame by hand against 3.30 ms with a hardware sampler, sprites included (RTX 2060, the
-    /// `_extras_image_read_at_scale` bench).
-    pub const DEFAULT: ImageFilter = ImageFilter::ByHand;
+impl Default for ImageFilter {
+    /// By hand: the same values on every GPU, for little cost.
+    fn default() -> Self {
+        ImageFilter::ByHand
+    }
 }
 
 /// A ValueFunction wired into a consumer's pin, and every one it calls, resolved in the graph
@@ -96,12 +103,29 @@ pub(crate) struct FunctionShader {
 /// [`LeafNames`] says, and connects its producer to the pin binding it.
 #[derive(Clone, Debug)]
 pub(crate) struct FunctionLeaf {
-    pub(crate) name: String,
+    pub(crate) name: LeafName,
     pub(crate) producer: OutputPin<TypedAtConstruction>,
     pub(crate) kind: LeafKind,
 }
 
-#[derive(Clone, Debug)]
+/// The name of a [`FunctionLeaf`], apart from its function's other leaves' (`value_0`,
+/// `image_1`).
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct LeafName(String);
+
+impl LeafName {
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for LeafName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum LeafKind {
     /// A single value called as a constant function: a field of the caller's uniform block, in
     /// this encoding.
@@ -126,16 +150,24 @@ pub(crate) fn linear_sampler() -> super::HirConstantSampler {
     super::HirConstantSampler::new(
         SamplerFilter::Linear,
         MipmapMode::Nearest,
-        super::hir_constant_sampler::NO_ANISOTROPY,
+        NO_ANISOTROPY,
         SamplerAddressModes::default(),
     )
 }
 
 /// How the parts of a [`FunctionShader`] read its leaves from its caller's prelude: a value as
-/// `<uniform_variable>.<prefix><name>`, an image's texture (and sampler) as `<prefix><name>`.
-pub(crate) struct LeafNames<'a> {
-    pub(crate) uniform_variable: &'a str,
-    pub(crate) prefix: &'a str,
+/// `<uniform_variable>.<binding>`, an image's texture (and sampler) as `<binding>`
+/// ([`Self::binding`]).
+pub(crate) struct LeafNames {
+    pub(crate) uniform_variable: &'static str,
+    pub(crate) prefix: String,
+}
+
+impl LeafNames {
+    /// The name `leaf`'s field or texture is declared under in the caller's prelude.
+    pub(crate) fn binding(&self, leaf: &LeafName) -> String {
+        format!("{}{leaf}", self.prefix)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -155,7 +187,7 @@ enum Called {
         read: ValueFunctionType,
     },
     /// An image read at the position its caller passes, the leaf at this index.
-    Sampled {
+    Image {
         leaf: usize,
         read: ValueFunctionType,
     },
@@ -198,28 +230,68 @@ impl FunctionShader {
         composer: &mut WgslComposer,
         names: &LeafNames,
     ) -> Result<PartFunction> {
+        let (root, _) = self.add_parts(composer, names)?;
+        Ok(root)
+    }
+
+    /// [`Self::add_to`], with the part of each ValueFunction's own code and the index of its
+    /// call in `calls`.
+    fn add_parts(
+        &self,
+        composer: &mut WgslComposer,
+        names: &LeafNames,
+    ) -> Result<(PartFunction, Vec<(PartNames, usize)>)> {
         // Each one's callees come before it, so their parts are already added.
         let mut parts = Vec::with_capacity(self.calls.len());
-        for called in &self.calls {
-            parts.push(add_part(composer, called, &parts, &self.leaves, names)?);
+        let mut authors = Vec::new();
+        for (index, called) in self.calls.iter().enumerate() {
+            let (function, author) = add_part(composer, called, &parts, &self.leaves, names)?;
+            parts.push(function);
+            authors.extend(author.map(|author| (author, index)));
         }
-        part_of(&parts, self.root)
+        Ok((part_of(&parts, self.root)?, authors))
     }
 
     /// Why it needs the fragment stage - a derivative, a sample choosing its own level - in its
     /// own code or a function it calls; empty when it runs in any stage. A compute consumer bakes
     /// a function needing it, which it can never compose.
-    pub(crate) fn fragment_stage_uses(&self) -> Result<Vec<FragmentStageUse>> {
-        let mut composer = WgslComposer::new(&self.prelude_wgsl(&[]))?;
-        let root = self.add_to(&mut composer, &Self::OWN_NAMES)?;
-        Ok(fragment_stage_uses(composer.module(), root.handle()))
+    pub(crate) fn fragment_stage_uses(&self) -> Result<Vec<FunctionFragmentStageUse>> {
+        let mut composer = WgslComposer::new(&self.prelude_wgsl(&[])?)?;
+        let (root, authors) = self.add_parts(&mut composer, &Self::own_names())?;
+        let uses = fragment_stage_uses(composer.module(), root.handle());
+        Ok((uses.into_iter())
+            .map(|found| {
+                let author = (authors.iter()).find_map(|(part, index)| {
+                    Some((
+                        part.written_name_of(&found.function)?,
+                        self.calls.get(*index)?,
+                    ))
+                });
+                match author {
+                    Some((written, Called::Code { function, .. })) => FunctionFragmentStageUse {
+                        what: found.what,
+                        function: written.to_owned(),
+                        of: function.label.clone(),
+                    },
+                    Some((_, Called::Constant { .. } | Called::Image { .. })) | None => {
+                        FunctionFragmentStageUse {
+                            what: found.what,
+                            function: found.function,
+                            of: None,
+                        }
+                    }
+                }
+            })
+            .collect())
     }
 
     /// How a shader of its own ([`Self::compose`]) reads its leaves.
-    const OWN_NAMES: LeafNames<'static> = LeafNames {
-        uniform_variable: UNIFORM_VARIABLE,
-        prefix: "",
-    };
+    fn own_names() -> LeafNames {
+        LeafNames {
+            uniform_variable: UNIFORM_VARIABLE,
+            prefix: String::new(),
+        }
+    }
 
     /// The shader of its own: each function a part of it, the uniform block holding
     /// `consumer_fields` (each a name and a WGSL type) and the single values, its images bound
@@ -231,30 +303,30 @@ impl FunctionShader {
         consumer_fields: &[(&str, &str)],
         entry: impl FnOnce(&WrittenNames, &str) -> Result<String>,
     ) -> Result<(ComposedShader, Vec<FunctionLeaf>)> {
-        let mut composer = WgslComposer::new(&self.prelude_wgsl(consumer_fields))?;
-        let root = self.add_to(&mut composer, &Self::OWN_NAMES)?;
+        let mut composer = WgslComposer::new(&self.prelude_wgsl(consumer_fields)?)?;
+        let root = self.add_to(&mut composer, &Self::own_names())?;
         let composed = composer.finish(|written| entry(written, written.function(root)?))?;
         Ok((composed, self.leaves))
     }
 
     /// The prelude of a shader of its own: its uniform block, its textures and samplers, the
     /// footprint and the conversions.
-    fn prelude_wgsl(&self, consumer_fields: &[(&str, &str)]) -> String {
+    fn prelude_wgsl(&self, consumer_fields: &[(&str, &str)]) -> Result<String> {
         let mut members = (consumer_fields.iter())
             .map(|(name, ty)| format!("{name}: {ty}"))
             .collect::<Vec<_>>();
         let mut bindings = Vec::new();
+        let names = Self::own_names();
         for leaf in &self.leaves {
+            let name = names.binding(&leaf.name);
             match &leaf.kind {
                 LeafKind::Value(encoding) => {
-                    // Of a type `of` already wrote a function returning.
-                    let ty = wgsl_type_of(encoding).unwrap_or("f32");
-                    members.push(format!("{}: {ty}", leaf.name));
+                    members.push(format!("{name}: {}", wgsl_type_of(encoding)?));
                 }
                 LeafKind::Image { filter, .. } => {
-                    bindings.push(format!("var {}: texture_2d<f32>;", leaf.name));
+                    bindings.push(format!("var {name}: texture_2d<f32>;"));
                     if *filter == ImageFilter::Hardware {
-                        bindings.push(format!("var {}: sampler;", sampler_name(&leaf.name)));
+                        bindings.push(format!("var {}: sampler;", sampler_name(&name)));
                     }
                 }
             }
@@ -272,37 +344,38 @@ impl FunctionShader {
             prelude += &format!("@group(0) @binding({binding}) {declaration}\n");
             binding += 1;
         }
-        prelude + &footprint_wgsl() + &conversions_wgsl()
+        Ok(prelude + &footprint_wgsl() + &conversions_wgsl())
     }
+}
+
+/// Why a [`FunctionShader`] needs the fragment stage: one use, located by the function it is
+/// written in.
+#[derive(Clone, Debug)]
+pub(crate) struct FunctionFragmentStageUse {
+    /// What the code wrote, as WGSL spells it: `dpdx`, `textureSample`...
+    pub(crate) what: &'static str,
+    /// The function it is written in, by the name its author gave it.
+    pub(crate) function: String,
+    /// The label of the ValueFunction whose code it is, when it has one.
+    pub(crate) of: Option<String>,
 }
 
 /// The error a consumer that cannot bake a function gives for `uses`, why it needs the fragment
 /// stage, each located.
-pub(crate) fn needs_the_fragment_stage_error(uses: &[FragmentStageUse], consumer: &str) -> Error {
+pub(crate) fn needs_the_fragment_stage_error(
+    uses: &[FunctionFragmentStageUse],
+    consumer: &str,
+) -> Error {
     let reasons = (uses.iter())
-        .map(|found| {
-            format!(
-                "`{}` in `{}`",
-                found.what,
-                written_function_name(&found.function)
-            )
+        .map(|found| match &found.of {
+            Some(label) => format!("`{}` in `{}` of {label}", found.what, found.function),
+            None => format!("`{}` in `{}`", found.what, found.function),
         })
         .collect::<Vec<_>>()
         .join(", ");
     user_error!("{consumer} reads a function needing the fragment stage, through {reasons}").fix(
-        "compute it without derivatives nor `textureSample` (`textureSampleLevel` runs anywhere), or read it as a function of a 2D position, which is baked",
+        "compute it without derivatives or `textureSample` (`textureSampleLevel` runs anywhere), or read it as a function of a 2D position, which is baked",
     )
-}
-
-/// `name` without the prefix the composer names a part's items with apart (`p3_`).
-fn written_function_name(name: &str) -> &str {
-    let unprefixed = name.strip_prefix('p').and_then(|rest| {
-        let digits = rest.find(|character: char| !character.is_ascii_digit())?;
-        (digits > 0)
-            .then(|| rest[digits..].strip_prefix('_'))
-            .flatten()
-    });
-    unprefixed.unwrap_or(name)
 }
 
 /// What a pin is wired to, as a ValueFunction calls it.
@@ -322,18 +395,13 @@ fn wired_into<'a>(graph: &'a IrGraph, pin: &InputPin<TypedAtConstruction>) -> Re
         return Ok(Wired::Code(function));
     }
     let pin_type = output_spec(&graph.nodes, address)?.pin_type;
-    let is_image = (pin_type.as_data_slot())
-        .and_then(slots::SlotType::as_leaf)
-        .is_some_and(slots::LeafType::is_image);
-    let is_any_image = pin_type.as_data().is_some_and(|data| data.is_image());
+    let is_image = pin_type.as_data().is_some_and(DataType::is_image);
     match pin_type {
         PinType::ValueFunction(_) => Err(unsupported_error!(
             "calling the {pin_type} wired into `{}`, which no ValueFunction computes",
             pin.name
         )),
-        PinType::Data(_) if is_image || is_any_image => {
-            Ok(Wired::Image(OutputPin::new_typed(address, pin_type)))
-        }
+        PinType::Data(_) if is_image => Ok(Wired::Image(OutputPin::new_typed(address, pin_type))),
         PinType::Data(_) => Ok(Wired::Value(OutputPin::new_typed(address, pin_type))),
     }
 }
@@ -393,11 +461,17 @@ impl Calls<'_> {
                         PinType::ValueFunction(read.clone())
                     ));
                 }
+                // The hand filter premultiplies each texel itself; a hardware sampler filters
+                // what it is given.
+                let accepts = match self.filter {
+                    ImageFilter::Hardware => Accepts::only(premultiplied(read.encoding)),
+                    ImageFilter::ByHand => Accepts::only(read.encoding),
+                };
                 let kind = LeafKind::Image {
-                    accepts: Accepts::only(premultiplied(read.encoding)),
+                    accepts,
                     filter: self.filter,
                 };
-                Called::Sampled {
+                Called::Image {
                     leaf: self.leaf(producer, kind, "image"),
                     read: read.clone(),
                 }
@@ -415,29 +489,16 @@ impl Calls<'_> {
         &mut self,
         producer: OutputPin<TypedAtConstruction>,
         kind: LeafKind,
-        name: &str,
+        name_prefix: &str,
     ) -> usize {
-        let existing = (self.leaves.iter()).position(|leaf| {
-            leaf.producer.address == producer.address
-                && match (&leaf.kind, &kind) {
-                    (LeafKind::Value(one), LeafKind::Value(other)) => one == other,
-                    (
-                        LeafKind::Image { accepts, filter },
-                        LeafKind::Image {
-                            accepts: other_accepts,
-                            filter: other_filter,
-                        },
-                    ) => accepts == other_accepts && filter == other_filter,
-                    (LeafKind::Value(_), LeafKind::Image { .. })
-                    | (LeafKind::Image { .. }, LeafKind::Value(_)) => false,
-                }
-        });
+        let existing = (self.leaves.iter())
+            .position(|leaf| leaf.producer.address == producer.address && leaf.kind == kind);
         if let Some(index) = existing {
             return index;
         }
         let index = self.leaves.len();
         self.leaves.push(FunctionLeaf {
-            name: format!("{name}_{index}"),
+            name: LeafName(format!("{name_prefix}_{index}")),
             producer,
             kind,
         });
@@ -471,18 +532,19 @@ fn premultiplied(encoding: Encoding) -> Encoding {
     }
 }
 
-/// The part of `called` and its function, `parts` holding the function of each one before it in
-/// `FunctionShader::calls`, its leaves read as `names` says.
+/// The function of `called`, its parts added, `parts` holding the function of each one before it
+/// in `FunctionShader::calls`, its leaves read as `names` says; and for a ValueFunction, the part
+/// of its own code.
 fn add_part(
     composer: &mut WgslComposer,
     called: &Called,
     parts: &[PartFunction],
     leaves: &[FunctionLeaf],
     names: &LeafNames,
-) -> Result<PartFunction> {
+) -> Result<(PartFunction, Option<PartNames>)> {
     let leaf_name = |index: usize| -> Result<String> {
         let leaf = (leaves.get(index)).with_internal_context(|| format!("no leaf {index}"))?;
-        Ok(format!("{}{}", names.prefix, leaf.name))
+        Ok(names.binding(&leaf.name))
     };
     match called {
         Called::Code {
@@ -493,95 +555,125 @@ fn add_part(
             let bound = (bound_functions.iter())
                 .map(|(id, index)| Ok((id.as_str(), part_of(parts, *index)?)))
                 .collect::<Result<Vec<_>>>()?;
-            let main = add_placed_function(composer, function, &bound)?;
-            let computed = function.computed_type();
-            // A constant one called as a function ignores its arguments.
-            let called = if computed.form != Form::Value || read.form == Form::Value {
-                main
-            } else {
-                let wrapper = ValueFunctionType {
-                    encoding: computed.encoding,
-                    form: read.form.clone(),
-                }
-                .wgsl_function_returning("constant", "computed()")?;
-                composer
-                    .add_part(&wrapper, &[("computed", main)], &CodeEnvironment::none())?
-                    .function("constant")?
-            };
-            let (called, encoding) = read_as_value_type(composer, called, computed.encoding, read)?;
-            if encoding == read.encoding {
-                return Ok(called);
-            }
-            let converted = conversion_wgsl(
-                &encoding,
-                &read.encoding,
-                &format!("computed({})", read.wgsl_argument_list()?),
-            )?;
-            composer
-                .add_part(
-                    &read.wgsl_function_returning("converted", &converted)?,
-                    &[("computed", called)],
-                    &CodeEnvironment::none(),
-                )?
-                .function("converted")
+            let (main, author) = add_placed_function(composer, function, &bound)?;
+            Ok((read_as(composer, function, main, read)?, Some(author)))
         }
         Called::Constant { leaf, read } => {
             let constant = read.wgsl_function_returning(
                 "constant",
                 &format!("{}.{}", names.uniform_variable, leaf_name(*leaf)?),
             )?;
-            composer
-                .add_part(&constant, &[], &CodeEnvironment::none())?
-                .function("constant")
+            let part = composer.add_part(&constant, &[], &CodeEnvironment::none())?;
+            Ok((part.function("constant")?, None))
         }
-        Called::Sampled { leaf, read } => {
-            let filter = match &leaves.get(*leaf).map(|leaf| &leaf.kind) {
-                Some(LeafKind::Image { filter, .. }) => *filter,
-                _ => return Err(utils::internal_error!("the leaf {leaf} is no image")),
+        Called::Image { leaf, read } => {
+            let Some(LeafKind::Image { filter, .. }) = leaves.get(*leaf).map(|leaf| &leaf.kind)
+            else {
+                return Err(internal_error!("the leaf {leaf} is no image"));
             };
-            let sampled = read.wgsl_function(
-                "sampled",
-                &sampled_body_wgsl(&leaf_name(*leaf)?, filter, &read.encoding)?,
+            let image_read = read.wgsl_function(
+                "image_read",
+                &image_read_body_wgsl(&leaf_name(*leaf)?, *filter, &read.encoding)?,
             )?;
-            composer
-                .add_part(&sampled, &[], &CodeEnvironment::none())?
-                .function("sampled")
+            let part = composer.add_part(&image_read, &[], &CodeEnvironment::none())?;
+            Ok((part.function("image_read")?, None))
         }
     }
+}
+
+/// `main`, the function computing `function`, read as `read`: called as a function where it is
+/// constant, read as `read`'s ValueType ([`read_as_value_type`]) and converted to its encoding.
+fn read_as(
+    composer: &mut WgslComposer,
+    function: &HirValueFunction,
+    main: PartFunction,
+    read: &ValueFunctionType,
+) -> Result<PartFunction> {
+    let computed = function.computed_type();
+    // A constant one called as a function ignores its arguments.
+    let called = if computed.form != Form::Value || read.form == Form::Value {
+        main
+    } else {
+        let wrapper = ValueFunctionType {
+            encoding: computed.encoding,
+            form: read.form.clone(),
+        }
+        .wgsl_function_returning("constant", "computed()")?;
+        composer
+            .add_part(&wrapper, &[("computed", main)], &CodeEnvironment::none())?
+            .function("constant")?
+    };
+    let (called, encoding) = read_as_value_type(composer, called, computed.encoding, read)?;
+    if encoding == read.encoding {
+        return Ok(called);
+    }
+    let converted = conversion_wgsl(
+        &encoding,
+        &read.encoding,
+        &format!("computed({})", read.wgsl_argument_list()?),
+    )?;
+    composer
+        .add_part(
+            &read.wgsl_function_returning("converted", &converted)?,
+            &[("computed", called)],
+            &CodeEnvironment::none(),
+        )?
+        .function("converted")
 }
 
 /// The body of a function of the position `argument_0` reading the texture `texture` there,
 /// placed as `HirImagePixels` places its pixels (`compiler::image::uv_of_position_wgsl`),
 /// filtered as `filter` says, clamped to its edges, in premultiplied light, and returning it in
-/// `encoding`.
-fn sampled_body_wgsl(texture: &str, filter: ImageFilter, encoding: &Encoding) -> Result<String> {
+/// `encoding`: what the texture holds, premultiplied for a hardware sampler (`ImageFilter`).
+fn image_read_body_wgsl(texture: &str, filter: ImageFilter, encoding: &Encoding) -> Result<String> {
     let position = argument_name(0);
     let uv = uv_of_position_wgsl(&position, "size");
     // The texture's rows go down, the 2D space's y up.
     let texture_uv = "vec2<f32>(uv.x, 1.0 - uv.y)";
+    let ty = wgsl_type_of(encoding)?;
+    let is_straight_colour = ty == "vec4<f32>" && encoding.alpha() == Some(AlphaEncoding::Straight);
     let filtered = match filter {
         ImageFilter::Hardware => format!(
             "    let filtered = textureSampleLevel({texture}, {}, {texture_uv}, 0.0);\n",
             sampler_name(texture)
         ),
+        ImageFilter::ByHand if is_straight_colour => {
+            bilinear_filter_wgsl(texture, texture_uv, "0", |texel| {
+                format!("vec4<f32>({texel}.rgb * {texel}.a, {texel}.a)")
+            })
+        }
         ImageFilter::ByHand => bilinear_filter_wgsl(texture, texture_uv, "0", str::to_owned),
     };
-    let result = match (wgsl_type_of(encoding)?, encoding.alpha()) {
+    let result = if is_straight_colour {
         // A fully transparent colour stays transparent black.
-        ("vec4<f32>", Some(AlphaEncoding::Straight)) => {
-            "vec4<f32>(filtered.rgb / max(filtered.a, 1e-20), filtered.a)"
-        }
-        ("vec4<f32>", _) => "filtered",
-        ("vec3<f32>", _) => "filtered.xyz",
-        ("vec2<f32>", _) => "filtered.xy",
-        ("f32", _) => "filtered.x",
-        (ty, _) => {
+        "vec4<f32>(filtered.rgb / max(filtered.a, 1e-20), filtered.a)".to_owned()
+    } else {
+        let Some(components) = texel_components(encoding) else {
             return Err(unsupported_error!("reading an image of `{ty}`s"));
-        }
+        };
+        format!("filtered{components}")
     };
     Ok(format!(
         "let size = vec2<f32>(textureDimensions({texture}));\n    let uv = {uv};\n{filtered}    return {result};"
     ))
+}
+
+/// The components of a filtered texel a function of `encoding` reads, as a swizzle; `None` for
+/// an encoding no `texture_2d<f32>` gives: integers, booleans, matrices.
+fn texel_components(encoding: &Encoding) -> Option<&'static str> {
+    match wgsl_type_of(encoding).ok()? {
+        "vec4<f32>" => Some(""),
+        "vec3<f32>" => Some(".xyz"),
+        "vec2<f32>" => Some(".xy"),
+        "f32" => Some(".x"),
+        _ => None,
+    }
+}
+
+/// Whether a function of `encoding` reads an image wired into its pin (`Called::Image`): what
+/// a `texture_2d<f32>` gives.
+pub(crate) fn reads_images_of(encoding: &Encoding) -> bool {
+    texel_components(encoding).is_some()
 }
 
 /// The part computing `function` where it is placed, each of its inputs bound to the function
@@ -590,16 +682,17 @@ fn sampled_body_wgsl(texture: &str, filter: ImageFilter, encoding: &Encoding) ->
 /// the parameters it computes over. The entry keeps them in private variables of this instance,
 /// which each input reads at the point its own UiNode is evaluated at wherever its code calls it -
 /// inside a helper, a loop - without rewriting that code (`315-Lifting and the Domain Rule.md`).
+/// Returns it with the part of its own code.
 fn add_placed_function(
     composer: &mut WgslComposer,
     function: &HirValueFunction,
     bound: &[(&str, PartFunction)],
-) -> Result<PartFunction> {
+) -> Result<(PartFunction, PartNames)> {
     let is_applied = (function.inputs.iter()).any(|input| input.application != Application::Direct);
     if !is_applied && function.role_arguments.is_empty() {
         // Verified here, off the UI thread, by the composition that parses it anyway.
         let part = composer.add_part(function.wgsl(), bound, function.environment())?;
-        return function.verify_signature(composer, &part);
+        return Ok((function.verify_signature(composer, &part)?, part));
     }
     let bound_to = |name: &str| {
         (bound.iter())
@@ -649,7 +742,8 @@ fn add_placed_function(
     }
     let part = composer.add_part(function.wgsl(), &author_bound, function.environment())?;
     let main = function.verify_signature(composer, &part)?;
-    add_entry(composer, function, main, &point, &parameters, bound_to)
+    let entry = add_entry(composer, function, main, &point, &parameters, bound_to)?;
+    Ok((entry, part))
 }
 
 /// The part reading `input`'s lifted function, bound to `wired`, at the point its UiNode is
@@ -1034,7 +1128,7 @@ mod tests {
         let mut composer = WgslComposer::new(&prelude).unwrap();
         let names = LeafNames {
             uniform_variable: "parameters",
-            prefix: "disk_",
+            prefix: "disk_".to_owned(),
         };
         let root = shader.add_to(&mut composer, &names).unwrap();
         let composed = composer.finish(|written| {
@@ -1045,6 +1139,55 @@ mod tests {
             ))
         });
         assert!(composed.is_ok(), "{:?}", composed.err());
+    }
+
+    /// Every image a ValueFunction pin connects to (`PinType::connection_into`) is read by the
+    /// function its consumer composes, with either filter: none is refused only once it expands.
+    #[test]
+    fn every_image_a_function_pin_takes_is_read() {
+        use crate::ir::HirParameterDyn;
+        use runtime::operations::prelude::DataType;
+        use slots::{LeafType, SlotType, ValueType};
+        use strum::IntoEnumIterator;
+        let of_working_encoding = |value_type: ValueType, form: Form| {
+            ValueFunctionType::in_working_encoding(&LeafType::of(value_type, form)).ok()
+        };
+        let mut failures = Vec::new();
+        for produced in ValueType::iter() {
+            let Some(image) = of_working_encoding(produced, Form::IMAGE) else {
+                continue;
+            };
+            let produced_type: PinType = DataType::Slot(SlotType::Leaf(image.leaf_type())).into();
+            for read_value_type in ValueType::iter() {
+                let Some(read) = of_working_encoding(read_value_type, Form::IMAGE) else {
+                    continue;
+                };
+                if produced_type.connection_into(&read.pin_type()).is_none() {
+                    continue;
+                }
+                let mut graph = IrGraph::new();
+                let wired = graph.add_node(HirParameterDyn::new(0, produced_type.clone()));
+                let mut pin = InputPin::new_typed("function", read.pin_type());
+                pin.connect(wired).unwrap();
+                for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
+                    let composed = FunctionShader::of(&graph, &pin, &read, filter)
+                        .and_then(|shader| {
+                            shader.compose(&[], |written, root| {
+                                Ok(format!(
+                                    "@fragment fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {{ {} = 1.0; let read = {root}(pixel.xy); return vec4f(0.0); }}",
+                                    written.prelude_item(FOOTPRINT_VARIABLE)?
+                                ))
+                            })
+                        });
+                    if let Err(error) = composed {
+                        failures.push(format!(
+                            "{produced:?} read as {read_value_type:?}, {filter:?}: {error}"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
     }
 
     /// An image is a function of a position, read through a texture its caller binds.

@@ -1,6 +1,6 @@
 use super::code::{CodeReflection, SlotUse, reflect_code};
 use super::reflected::{Field, ReflectedRule, Stage, StageMember};
-use crate::particles::generated::{built_in_names, slot_function_names};
+use crate::particles::generated::{built_in_names, slot_function_name};
 use crate::particles::{
     ConstraintOptions, Dimension, MAX_ITERATIONS, ParticleRuleSource, RoleOptions, RuleOutput,
     highest_min_rate,
@@ -358,28 +358,27 @@ fn verify_input_names(inputs: &[InputSlot], outputs: &[RuleOutput]) -> Result<()
     let mut generated = Vec::new();
     for input in inputs {
         let id = input.contract.id.as_str();
-        for name in slot_function_names(input) {
-            let name = name.as_str();
-            if outputs.iter().any(|output| output.id.as_str() == name) {
-                return Err(user_error!(
-                    "the input `{id}` is read through `{name}`, an output's function"
-                )
-                .fix("rename it: its generated function would clash with the output's"));
-            }
-            if built_in_names.iter().any(|built_in| built_in == name) {
-                return Err(user_error!(
-                    "the input `{id}` is read through `{name}`, a built-in function's name"
-                )
-                .fix("rename it: the rule's code calls the built-in through that name"));
-            }
-            if RESERVED_SET.contains(name) || BUILTIN_IDENTIFIER_SET.contains(name) {
-                return Err(user_error!(
-                    "the input `{id}` is read through `{name}`, a word of WGSL"
-                )
-                .fix("rename it: it is read through a WGSL function of that name"));
-            }
-            generated.push(name.to_owned());
+        let name = slot_function_name(input);
+        let name = name.as_str();
+        if outputs.iter().any(|output| output.id.as_str() == name) {
+            return Err(user_error!(
+                "the input `{id}` is read through `{name}`, an output's function"
+            )
+            .fix("rename it: its generated function would clash with the output's"));
         }
+        if built_in_names.iter().any(|built_in| built_in == name) {
+            return Err(user_error!(
+                "the input `{id}` is read through `{name}`, a built-in function's name"
+            )
+            .fix("rename it: the rule's code calls the built-in through that name"));
+        }
+        if RESERVED_SET.contains(name) || BUILTIN_IDENTIFIER_SET.contains(name) {
+            return Err(
+                user_error!("the input `{id}` is read through `{name}`, a word of WGSL")
+                    .fix("rename it: it is read through a WGSL function of that name"),
+            );
+        }
+        generated.push(name.to_owned());
     }
     if let Some(duplicate) = first_duplicate(generated.iter()) {
         return Err(

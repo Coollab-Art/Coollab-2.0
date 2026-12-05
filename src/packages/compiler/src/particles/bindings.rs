@@ -43,8 +43,13 @@ impl Bindings {
         self.storage(access, name, &format!("array<{element}>"));
     }
 
-    pub fn texture(&mut self, name: &str, ty: &str) {
-        self.declare("var", name, ty);
+    /// A 2D texture of floats `name`.
+    pub fn texture(&mut self, name: &str) {
+        self.declare("var", name, "texture_2d<f32>");
+    }
+
+    pub fn sampler(&mut self, name: &str) {
+        self.declare("var", name, "sampler");
     }
 
     /// The declarations, in the order they were made.

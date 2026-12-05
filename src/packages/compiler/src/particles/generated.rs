@@ -4,9 +4,10 @@
 //! a placeholder where nothing calls it. What it calls besides them it imports
 //! (`coollab::random`, `coollab::dimension`), or the kernel declares (`rule_prelude_wgsl`).
 
-use crate::gpu_helpers::conversions_wgsl;
+use crate::gpu_helpers::{conversions_wgsl, footprint_wgsl};
 use crate::ir::ValueFunctionType;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
+use crate::uniform_field::wgsl_type_of;
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
@@ -39,26 +40,18 @@ pub(super) fn random_mix_wgsl() -> &'static str {
 }
 
 /// What a rule's text is reflected with, after its inputs' functions: what a kernel declares
-/// besides its bindings - `random_mix`, the footprint (`footprint()`: [`PARTICLE_FOOTPRINT`]),
-/// and what a ValueFunction composed into it calls, the conversions between encodings and
+/// besides its bindings - `random_mix`, the footprint (`footprint()`, one pixel of the reference
+/// frame: no kernel sets it, so every invocation evaluates at the same scale), and what a ValueFunction composed into it calls, the conversions between encodings and
 /// `luminance(rgb)`, the luminance of a linear colour, Rec. 709's, as the runtime reads it - so a
 /// rule naming something of its own like one of them is refused where it wrote it.
 pub(super) fn rule_prelude_wgsl() -> String {
     format!(
-        "{}fn footprint() -> f32 {{ return {PARTICLE_FOOTPRINT}; }}\n{}",
+        "{}{}{}",
         random_mix_wgsl(),
+        footprint_wgsl(),
         conversions_wgsl()
     )
 }
-
-/// The footprint a particle kernel evaluates its rules and the functions composed into them with,
-/// in scene units: one pixel of a reference frame 1024 pixels high, whatever the output's
-/// resolution, so a simulation behaves the same at every one - a drawn shape's edge about a pixel
-/// wide, a noise's detail the same at any export size. Constant, `footprint()` returns it rather
-/// than a variable each entry point sets (`gpu_helpers::footprint_wgsl`): every invocation of a
-/// kernel evaluates at the same scale.
-// TODO(Particles) a setting of the system, still in scene units.
-const PARTICLE_FOOTPRINT: &str = "2.0 / 1024.0";
 
 /// The names [`rule_prelude_wgsl`] declares - its functions, their helpers', its globals and its
 /// constants - read off it once: what no input of a rule may be named.
@@ -119,8 +112,8 @@ fn random_stream(rule: &UiNodePath, output: &str) -> u32 {
 /// What a rule's run-time input is, which says how its code reads it and how a kernel binds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RuleInputKind {
-    /// A value with a default, read through a function named like it, a field of the kernel's
-    /// `parameters` uniform - or, a function wired into it, that function lifted.
+    /// A value with a default, which its code reads through a function named like it: a field
+    /// of the kernel's `parameters` uniform, or the function wired into it, lifted.
     Value,
     /// A function - of a position, an image - with no default, which its code calls (`image(q)`):
     /// composed into the kernel, or read from what it is baked into (`RuleFunction`).
@@ -137,8 +130,8 @@ impl RuleInputKind {
 }
 
 /// The function rule code reads `input` through, named like it.
-pub(super) fn slot_function_names(input: &InputSlot) -> Vec<String> {
-    vec![input.contract.id.to_string()]
+pub(super) fn slot_function_name(input: &InputSlot) -> String {
+    input.contract.id.to_string()
 }
 
 /// The type `input`, a function input, is called as by its code: what it declares it returns, in
@@ -179,10 +172,7 @@ fn called_encoding(input: &InputSlot) -> Result<Encoding> {
 /// reads it declares it: never called.
 fn unbound_function_wgsl(input: &InputSlot) -> Result<String> {
     let function = function_input_type(input)?;
-    let zero = format!(
-        "{}()",
-        crate::uniform_field::wgsl_type_of(&function.encoding)?
-    );
+    let zero = format!("{}()", wgsl_type_of(&function.encoding)?);
     function.wgsl_function_returning(input.contract.id.as_str(), &zero)
 }
 
@@ -190,8 +180,6 @@ fn unbound_function_wgsl(input: &InputSlot) -> Result<String> {
 pub(super) enum SlotBinding {
     /// Through a field of the `parameters` uniform, named so.
     Uniform(String),
-    /// Through the function composed into the kernel, bound to its name (`RuleFunction`).
-    Composed,
     /// Not at all: no stage the kernel calls reads it.
     Unread,
 }
@@ -214,24 +202,23 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
     Ok(wgsl)
 }
 
-/// The functions of each input, reading what the kernel binds of it as `binding` says: a value's
-/// field of the `parameters` uniform; nothing for a function composed, which the kernel binds to
-/// its name - or as reflection compiles them, for an input no stage the kernel calls reads, which
-/// the kernel binds nothing of.
+/// The functions of each input, reading what the kernel binds of it as `binding` says - a value's
+/// field of the `parameters` uniform - or as reflection compiles them, for an input no stage the
+/// kernel calls reads, which the kernel binds nothing of; nothing for an input `binding` gives
+/// `None`, whose function the kernel composes and binds to its name (`RuleFunction`).
 /// A Bool and an Event are stored as a `u32`, which a uniform can hold. An Event reads whether it
 /// fired in this step: in a frame cut into substeps, the first only, which its call gives an
 /// untriggered event in the others (`OpCall`).
 pub(super) fn slot_bound_functions_wgsl(
     inputs: &[&InputSlot],
-    binding: impl Fn(&InputSlot) -> SlotBinding,
+    binding: impl Fn(&InputSlot) -> Option<SlotBinding>,
 ) -> Result<String> {
     let mut wgsl = String::new();
     for input in inputs {
         let id = &input.contract.id;
-        let binding = binding(input);
-        if let SlotBinding::Composed = binding {
+        let Some(binding) = binding(input) else {
             continue;
-        }
+        };
         if RuleInputKind::of(input) == RuleInputKind::Function {
             wgsl += &unbound_function_wgsl(input)?;
             wgsl += "\n";
@@ -239,7 +226,7 @@ pub(super) fn slot_bound_functions_wgsl(
         }
         let (ty, literal) = default_literal(input)?;
         let read = match (binding, ty) {
-            (SlotBinding::Unread | SlotBinding::Composed, _) => literal,
+            (SlotBinding::Unread, _) => literal,
             (SlotBinding::Uniform(field), "bool") => format!("parameters.{field} != 0u"),
             (SlotBinding::Uniform(field), _) => format!("parameters.{field}"),
         };
@@ -249,7 +236,7 @@ pub(super) fn slot_bound_functions_wgsl(
 }
 
 /// The WGSL type a uniform field holding `input` is declared as.
-pub(super) fn parameter_wgsl_type(input: &InputSlot) -> Result<&'static str> {
+pub(super) fn uniform_parameter_wgsl_type(input: &InputSlot) -> Result<&'static str> {
     let (ty, _) = default_literal(input)?;
     Ok(match ty {
         "bool" => "u32",

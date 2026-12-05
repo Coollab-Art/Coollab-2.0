@@ -267,8 +267,8 @@ impl State<'_> {
         summaries: &mut HashMap<Handle<Function>, Summary>,
     ) {
         let summary = match self.slot_functions.get(&function) {
-            // A slot function returns its slot, tainted by its arguments too: an image's sample
-            // depends on the uv it is given.
+            // A slot function returns its slot, tainted by its arguments too: a function input's
+            // value depends on where it is read - an image's, on the position it is read at.
             Some(slot) => Summary {
                 returned: (0..arguments.len())
                     .filter_map(|index| u32::try_from(index).ok())

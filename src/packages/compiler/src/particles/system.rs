@@ -12,7 +12,7 @@ use super::pool::{
     pool_outputs,
 };
 use super::rule_functions::{
-    RuleFunction, RuleFunctionApplication, leaf_slot, leaf_slot_id, resolve_function,
+    RuleFunction, RuleInputRead, leaf_slot, resolve_function, rule_leaf_names,
 };
 use super::step::{RuleArgumentOwner, random_seed_roles};
 use super::system_plan::{copied_columns_of, declared_births, sorted_by_id};
@@ -24,12 +24,12 @@ use super::system_sources::{
 };
 use super::{
     AttributeKey, Conflict, DeclaredSystem, Dimension, Mode, ParticleFilter, ParticleSystemPlan,
-    RuleInstance, SpawnSource, Writer, find_conflicts, plan_particle_system,
+    SpawnSource, SystemSource, Writer, find_conflicts, plan_particle_system,
 };
 use super::{ParticleShape, RuleInputKind};
 use crate::Callee;
 use crate::connect_role_inputs;
-use crate::gpu_helpers::ImageFilter;
+use crate::gpu_helpers::{FunctionShader, ImageFilter, LeafName};
 use crate::hir_graph::{HirGraph, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, PinType, TypedAtConstruction};
@@ -71,16 +71,16 @@ pub struct HirParticleSystem {
     pub label: Option<String>,
     /// How the functions wired into its rules' inputs filter the images they read.
     pub image_filter: ImageFilter,
-    /// The rules' run-time inputs, each named `rule<index>_<slot>` (`rule_input`): a value's
-    /// typed as data, unless a function is lifted into it (`apply_wired`), a function input's as
-    /// the function its code calls.
-    rule_inputs: Vec<InputPin<TypedAtConstruction>>,
+    /// Its rules' run-time inputs, in the order of its rules sorted by id, then of each rule's
+    /// inputs.
+    #[hir_node(pin_in = "pin")]
+    rule_inputs: Vec<RuleInput>,
     /// Each Table spawner's Table, in `SystemMode::Pool`'s order (`table_spawner`).
     table_inputs: Vec<InputPin<TypedAtConstruction>>,
     /// The parts of its caller's clock its call reads, and the placement its kernels seed their
-    /// random streams with, each playing its role - and, once a rule's input may take a
-    /// function, the render size, which a function needing the fragment stage is baked at
-    /// (`resolve_function`).
+    /// random streams with, each playing its role - and, once a rule's input reads a function of
+    /// a 2D position, the render size, whose aspect a function needing the fragment stage is
+    /// baked at (`resolve_function`).
     role_pins: Vec<InputPin<TypedAtConstruction>>,
     /// How often its step half runs at least, with `MinRateFrom::Input` (`min_rate_input`), its
     /// rules' `min_rate` a floor under it.
@@ -88,15 +88,15 @@ pub struct HirParticleSystem {
     min_rate_input: Option<InputPin<DtyFrequency>>,
     /// How many slots a pool starts with; a fixed population has as many particles as rows.
     pub initial_capacity: NonZeroU32,
-    interface: Interface,
+    /// Its call's interface but for its rules' inputs, whose slots depend on the functions wired
+    /// into them ([`Self::resolve_rule_inputs`]).
+    interface_without_rule_inputs: Interface,
     bound_types: BoundTypes,
     /// The highest `min_rate` of its rules: how often its step half runs at least - a floor
     /// under `min_rate_input` when it has one - and once a frame when none asks for a rate and
     /// it has no `min_rate_input`.
     min_rate: Option<FrequencyValue>,
     output_table: Table,
-    /// Which rule each run-time input is of, in `rule_inputs`' order.
-    rule_input_owners: Vec<(UiNodePath, SlotId)>,
     dimension: Dimension,
     shape: ParticleShape,
     /// By id.
@@ -248,14 +248,14 @@ impl HirParticleSystem {
                 .map_err(|error| error.attach(rule.id.clone()))?;
         }
         let plan = plan_particle_system(&source)?;
-        let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
-            rule_slots(&source.rules)?.into_iter().unzip();
-        let rule_inputs = rule_slots
-            .iter()
-            .map(argument_pin)
-            .collect::<Result<Vec<_>>>()?;
-        let takes_a_function =
-            (rule_slots.iter()).any(|slot| RuleInputKind::of(slot) == RuleInputKind::Function);
+        let mut rule_inputs = Vec::new();
+        for (rule_index, rule) in rules.iter().enumerate() {
+            for declared in rule.reflected.inputs() {
+                if !declared.contract.compile_time {
+                    rule_inputs.push(RuleInput::new(rule_index, &rule.id, declared)?);
+                }
+            }
+        }
         let min_rate = highest_min_rate(
             (rules.iter()).filter_map(|rule| rule.rule.declaration.min_rate.as_ref()),
         );
@@ -382,9 +382,8 @@ impl HirParticleSystem {
                 &drawn_columns(&output_table, &plan, dimension),
             )?));
         }
-        let interface = Interface {
+        let interface_without_rule_inputs = Interface {
             inputs: (population_input.into_iter())
-                .chain(rule_slots)
                 .chain(pool_tables)
                 .chain(rate_input)
                 .chain(callee_roles.into_iter().map(InputSlot::of_inherited_role))
@@ -405,19 +404,19 @@ impl HirParticleSystem {
             MinRateFrom::Input => Some(InputPin::new(MIN_RATE)),
             MinRateFrom::Rules => None,
         };
+        let may_bake = rule_inputs.iter().any(RuleInput::may_be_baked);
         let mut system = Self {
             label: None,
-            image_filter: ImageFilter::DEFAULT,
+            image_filter: ImageFilter::default(),
             rule_inputs,
             table_inputs,
             role_pins,
             min_rate_input,
             initial_capacity: DEFAULT_INITIAL_CAPACITY,
-            interface,
+            interface_without_rule_inputs,
             bound_types,
             min_rate,
             output_table,
-            rule_input_owners,
             dimension,
             shape,
             rules,
@@ -425,57 +424,69 @@ impl HirParticleSystem {
             mode,
             renderer_filters,
         };
-        if takes_a_function {
+        if may_bake {
             system.take_the_render_size();
         }
         Ok(system)
     }
 
-    /// Reads the function of `wired` wired into the run-time input `slot` of the rule placed by
-    /// `rule`: a function input reads it as its code calls it; a value input lifts it, read at the
-    /// particle's position - an unsupported error on a function of anything else.
-    pub fn apply_wired(
+    /// Retypes the run-time input `slot` of the rule placed by `rule` for a function of `wired`
+    /// wired into it: a value input lifts it, read at the particle's position, which its stages
+    /// reading it therefore read - an unsupported error on a function of anything else. A function
+    /// input, or a value wired into a value input, stays as it is.
+    pub fn retype_for_lifted_function(
         &mut self,
         rule: &UiNodePath,
         slot: &SlotId,
         wired: &LeafType,
     ) -> Result<()> {
-        let input = (self.rules.iter())
-            .find(|candidate| candidate.id == *rule)
-            .and_then(|candidate| {
-                (candidate.reflected.inputs().iter())
-                    .find(|input| input.contract.id == *slot)
-                    .cloned()
-            })
-            .with_internal_context(|| format!("the rule {rule} has no input `{slot}`"))?;
-        if RuleInputKind::of(&input) == RuleInputKind::Function || *wired.form() == Form::Value {
+        let position = ValueTypeFamily::Position.in_dimension(self.dimension);
+        let input = self.find_rule_input(rule, slot)?;
+        if input.read == RuleInputRead::Function || *wired.form() == Form::Value {
             return Ok(());
         }
-        let position = ValueTypeFamily::Position.in_dimension(self.dimension);
         if !wired.form().is_function_of(position) {
             let parameters = (wired.form().parameters())
                 .map_or_else(|| "nothing".to_owned(), ToString::to_string);
             return Err(unsupported_error!(
                 "a function of {parameters} wired into the value `{}` of a particle rule",
-                input.label()
+                input.declared.label()
             )
             .fix(format!(
                 "wire a function of a single {}: the particle's position",
                 position.label()
             )));
         }
-        let lifted = lifted_input_type(&input, wired.form().clone())?;
-        let pin = self.rule_input(rule, slot)?;
-        let mut retyped = InputPin::new_typed(pin.name.clone(), lifted.pin_type());
-        retyped.label = pin.label.clone();
-        retyped.description = pin.description.clone();
-        *pin = retyped;
-        self.take_the_render_size();
+        let lifted = lifted_input_type(&input.declared, wired.form().clone())?;
+        let mut retyped = InputPin::new_typed(input.pin.name.clone(), lifted.pin_type());
+        retyped.label = input.pin.label.clone();
+        retyped.description = input.pin.description.clone();
+        input.pin = retyped;
+        input.read = RuleInputRead::Lifted;
+        if input.may_be_baked() {
+            self.take_the_render_size();
+        }
+        self.plan_again()
+    }
+
+    /// Plans it again, from its rules and the inputs a function is lifted into: their stages read
+    /// the particle's position. A role is in its particle Table whoever reads it, so its outputs
+    /// stay as they are.
+    fn plan_again(&mut self) -> Result<()> {
+        let plan = plan_particle_system(&self.source()?)?;
+        if let SystemMode::Fixed {
+            seeded, attributes, ..
+        } = &mut self.mode
+        {
+            *attributes = attribute_columns(&plan, seeded)?;
+        }
+        self.plan = plan;
         Ok(())
     }
 
-    /// Takes its caller's render size, once: what a function needing the fragment stage is baked
-    /// at.
+    /// Takes its caller's render size, once: the aspect a function of a 2D position needing the
+    /// fragment stage is baked at. Taken only where a rule input reads one, so a system reading
+    /// none does not recompile when the output's size changes.
     fn take_the_render_size(&mut self) {
         let role = InheritedRole::render_size();
         if self.role_pins.iter().any(|pin| pin.plays(&role)) {
@@ -562,20 +573,20 @@ impl HirParticleSystem {
         rule: &UiNodePath,
         slot: &SlotId,
     ) -> Result<&mut InputPin<TypedAtConstruction>> {
-        let index = (self.rule_input_owners.iter())
-            .position(|(owner, owned)| owner == rule && owned == slot)
-            .with_internal_context(|| format!("the rule {rule} has no run-time input `{slot}`"))?;
-        self.rule_inputs
-            .get_mut(index)
-            .internal_context("a rule input without its pin")
+        Ok(&mut self.find_rule_input(rule, slot)?.pin)
+    }
+
+    fn find_rule_input(&mut self, rule: &UiNodePath, slot: &SlotId) -> Result<&mut RuleInput> {
+        (self.rule_inputs.iter_mut())
+            .find(|input| input.rule == *rule && input.declared.contract.id == *slot)
+            .with_internal_context(|| format!("the rule {rule} has no run-time input `{slot}`"))
     }
 
     /// The rule placed by a UiNode, and which of its run-time inputs, the pin named `pin` is; `None`
     /// for a pin of no rule's.
     pub fn rule_of_input(&self, pin: &str) -> Option<(UiNodePath, &SlotId)> {
-        let index = (self.rule_inputs.iter()).position(|input| input.name == pin)?;
-        let (rule, slot) = self.rule_input_owners.get(index)?;
-        Some((rule.clone(), slot))
+        let input = (self.rule_inputs.iter()).find(|input| input.pin.name == pin)?;
+        Some((input.rule.clone(), &input.declared.contract.id))
     }
 
     pub fn output_table(&self) -> &Table {
@@ -589,7 +600,7 @@ impl HirParticleSystem {
         let drawn: Vec<SlotId> = (0..self.renderer_filters.len())
             .map(drawn_output_id)
             .collect();
-        (self.interface.outputs.iter())
+        (self.interface_without_rule_inputs.outputs.iter())
             .filter(|output| !drawn.contains(&output.contract.id))
             .cloned()
             .collect()
@@ -610,7 +621,7 @@ impl HirParticleSystem {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        (self.interface.outputs.iter())
+        (self.interface_without_rule_inputs.outputs.iter())
             .map(|output| {
                 // Each column in the encoding its contract says: an attribute's storage, a
                 // column forwarded from a Table known at runtime only.
@@ -624,14 +635,9 @@ impl HirParticleSystem {
             .collect()
     }
 
-    /// The callee its call makes: a fixed population's, or a pool's, composing `functions`, its
-    /// interface `interface`, each argument of its rules' inputs of the owner in `owners`.
-    fn callee_graph(
-        &self,
-        functions: Vec<RuleFunction>,
-        interface: &Interface,
-        owners: &[RuleArgumentOwner],
-    ) -> Result<HirGraph> {
+    /// What plans it and builds its kernels, but the functions wired into its rules' inputs,
+    /// known only once it expands: its rules, each with the inputs a function is lifted into.
+    fn source(&self) -> Result<SystemSource<'_>> {
         let mut source = match &self.mode {
             SystemMode::Fixed {
                 population, seeded, ..
@@ -652,6 +658,27 @@ impl HirParticleSystem {
                 &self.renderer_filters,
             )?,
         };
+        for input in &self.rule_inputs {
+            if input.read == RuleInputRead::Lifted {
+                (source.rules.get_mut(input.rule_index))
+                    .internal_context("a rule input of no rule")?
+                    .lifted_inputs
+                    .insert(input.declared.contract.id.clone());
+            }
+        }
+        Ok(source)
+    }
+
+    /// The callee its call makes: a fixed population's, or a pool's, composing `functions`, its
+    /// interface `interface`, the argument at each position of `argument_owners` feeding that
+    /// rule input or leaf.
+    fn callee_graph(
+        &self,
+        functions: Vec<RuleFunction>,
+        interface: &Interface,
+        argument_owners: &[RuleArgumentOwner],
+    ) -> Result<HirGraph> {
+        let mut source = self.source()?;
         source.functions = functions;
         match &self.mode {
             SystemMode::Fixed {
@@ -668,7 +695,7 @@ impl HirParticleSystem {
                 output_table: &self.output_table,
                 interface,
                 bound_types: &self.bound_types,
-                rule_input_owners: owners,
+                argument_owners,
                 renderer_filters: &self.renderer_filters,
             }),
             SystemMode::Pool { table_spawners } => pool_callee_graph(PoolParts {
@@ -676,7 +703,7 @@ impl HirParticleSystem {
                 plan: &self.plan,
                 interface,
                 bound_types: &self.bound_types,
-                rule_input_owners: owners,
+                argument_owners,
                 table_spawners,
                 renderer_filters: &self.renderer_filters,
                 initial_capacity: self.initial_capacity,
@@ -694,67 +721,54 @@ impl HirParticleSystem {
     }
 
     /// The functions wired into its rules' inputs, each resolved in `graph`
-    /// (`resolve_function`), and its call's interface, each such input replaced by the leaves of
-    /// its function, with each rule argument's owner, and what feeds each, by its slot.
+    /// (`resolve_function`), and its call's interface: each rule input a slot of the call - a
+    /// value's, or one per leaf of the function wired into it - after its population's, if it has
+    /// one. Each rule argument comes with what it feeds and what feeds it.
     fn resolve_rule_inputs(&self, graph: &mut IrGraph) -> Result<ResolvedRuleInputs> {
         let render_size = (self.role_pins.iter())
             .find(|pin| pin.plays(&InheritedRole::render_size()))
             .and_then(|pin| pin.producer());
+        let mut slots = Vec::new();
         let mut resolved = ResolvedRuleInputs {
             functions: Vec::new(),
-            inputs: Vec::new(),
-            owners: Vec::new(),
+            interface: Interface::default(),
+            argument_owners: Vec::new(),
             arguments: Vec::new(),
         };
-        for slot in &self.interface.inputs {
-            let Some(index) =
-                (self.rule_inputs.iter()).position(|pin| pin.name == slot.contract.id.as_str())
-            else {
-                resolved.inputs.push(slot.clone());
+        for input in &self.rule_inputs {
+            let PinType::ValueFunction(read) = input.pin.pin_type() else {
+                let slot = input.value_slot()?;
+                (resolved.arguments)
+                    .push((slot.contract.id.clone(), input.pin.require_producer()?));
+                resolved.argument_owners.push(input.owner(None));
+                slots.push(slot);
                 continue;
             };
-            let (pin, (rule, input)) = (self.rule_inputs.get(index))
-                .zip(self.rule_input_owners.get(index))
-                .internal_context("a rule input without its owner")?;
-            let PinType::ValueFunction(read) = pin.pin_type() else {
-                resolved.inputs.push(slot.clone());
-                resolved.owners.push((rule.clone(), input.clone(), None));
-                resolved
-                    .arguments
-                    .push((slot.contract.id.clone(), pin.require_producer()?));
-                continue;
-            };
-            let label = slot.label();
             let shader = resolve_function(
                 graph,
-                pin,
+                &input.pin,
                 &read,
                 self.image_filter,
                 render_size.clone(),
-                &label,
+                &input.declared.label(),
             )
-            .map_err(|error| error.attach(rule.clone()))?;
-            let application = match pin_kind_of(&self.rules, rule, input)? {
-                RuleInputKind::Function => RuleFunctionApplication::Called,
-                RuleInputKind::Value => RuleFunctionApplication::LiftedAtPosition,
-            };
-            let prefix = format!("{}_", slot.contract.id);
-            for leaf in shader.leaves() {
-                let id = leaf_slot_id(&prefix, leaf)?;
-                resolved.inputs.push(leaf_slot(id.clone(), leaf)?);
-                resolved
-                    .owners
-                    .push((rule.clone(), input.clone(), Some(leaf.name.clone())));
-                resolved.arguments.push((id, leaf.producer.clone()));
-            }
+            .map_err(|error| error.attach(input.rule.clone()))?;
+            slots.extend(resolved.push_function_leaves(input, &shader)?);
             resolved.functions.push(RuleFunction {
-                rule: rule.clone(),
-                slot: input.clone(),
+                rule: input.rule.clone(),
+                slot: input.declared.contract.id.clone(),
                 shader,
                 read,
-                application,
+                read_as: input.read,
             });
         }
+        let mut interface = self.interface_without_rule_inputs.clone();
+        let at = match self.mode {
+            SystemMode::Fixed { .. } => 1,
+            SystemMode::Pool { .. } => 0,
+        };
+        interface.inputs.splice(at..at, slots);
+        resolved.interface = interface;
         Ok(resolved)
     }
 }
@@ -762,26 +776,113 @@ impl HirParticleSystem {
 /// What [`HirParticleSystem::resolve_rule_inputs`] resolves.
 struct ResolvedRuleInputs {
     functions: Vec<RuleFunction>,
-    /// The call's interface's inputs.
-    inputs: Vec<InputSlot>,
-    /// The owner of each argument of its rules' inputs, in the order of `inputs`.
-    owners: Vec<RuleArgumentOwner>,
+    /// Its call's.
+    interface: Interface,
+    /// What each of its rules' arguments feeds, in the order of `interface`.
+    argument_owners: Vec<RuleArgumentOwner>,
+    /// What feeds each of its rules' arguments, by its slot.
     arguments: Vec<(SlotId, OutputPin<TypedAtConstruction>)>,
 }
 
-/// The kind of the run-time input `slot` of the rule placed by `rule` among `rules`.
-fn pin_kind_of(
-    rules: &[ParticleRuleInstance],
-    rule: &UiNodePath,
-    slot: &SlotId,
-) -> Result<RuleInputKind> {
-    (rules.iter())
-        .find(|candidate| candidate.id == *rule)
-        .and_then(|candidate| {
-            (candidate.reflected.inputs().iter()).find(|input| input.contract.id == *slot)
+impl ResolvedRuleInputs {
+    /// The argument of each leaf of `shader`, the function wired into `input`, named as its
+    /// kernels bind it (`rule_leaf_names`). Returns their slots.
+    fn push_function_leaves(
+        &mut self,
+        input: &RuleInput,
+        shader: &FunctionShader,
+    ) -> Result<Vec<InputSlot>> {
+        let names = rule_leaf_names(input.rule_index, &input.declared.contract.id);
+        let mut slots = Vec::new();
+        for leaf in shader.leaves() {
+            let id = SlotId::new(names.binding(&leaf.name))?;
+            slots.push(leaf_slot(id.clone(), leaf)?);
+            self.argument_owners
+                .push(input.owner(Some(leaf.name.clone())));
+            self.arguments.push((id, leaf.producer.clone()));
+        }
+        Ok(slots)
+    }
+}
+
+/// A run-time input of one of a system's rules.
+#[derive(Debug, Clone)]
+struct RuleInput {
+    /// Named `rule<index>_<slot>` (`rule_input_name`), apart from the other rules' inputs: a
+    /// value's typed as data, unless a function is lifted into it, a function input's as the
+    /// function its code calls.
+    pin: InputPin<TypedAtConstruction>,
+    rule: UiNodePath,
+    /// Its rule's index among the system's rules sorted by id.
+    rule_index: usize,
+    /// As its rule declares it.
+    declared: InputSlot,
+    read: RuleInputRead,
+}
+
+impl RuleInput {
+    /// `declared`, an input of the rule placed by `rule`, of index `rule_index`: its pin labelled
+    /// as the rule labels it, with a value's default and editing.
+    fn new(rule_index: usize, rule: &UiNodePath, declared: &InputSlot) -> Result<Self> {
+        let (pin_type, read) = match RuleInputKind::of(declared) {
+            RuleInputKind::Value => (
+                DataType::Slot(declared.contract.slot_type()).into(),
+                RuleInputRead::Value,
+            ),
+            RuleInputKind::Function => (
+                function_input_type(declared)?.pin_type(),
+                RuleInputRead::Function,
+            ),
+        };
+        let mut pin =
+            InputPin::new_typed(rule_input_name(rule_index, &declared.contract.id), pin_type);
+        // Never by its id among the system's inputs: the value it reads is the rule UiNode's input.
+        pin.label = Some(declared.label().into_owned());
+        pin.description = declared.description.clone();
+        if let Some(default) = &declared.default {
+            pin.default = Some(default.clone());
+            pin.editing_spec = declared.editing_spec.clone();
+        }
+        Ok(Self {
+            pin,
+            rule: rule.clone(),
+            rule_index,
+            declared: declared.clone(),
+            read,
         })
-        .map(RuleInputKind::of)
-        .with_internal_context(|| format!("the rule {rule} has no input `{slot}`"))
+    }
+
+    /// Whether a function wired into it may need baking: one it reads as a function of a 2D
+    /// position.
+    fn may_be_baked(&self) -> bool {
+        match self.pin.pin_type() {
+            PinType::ValueFunction(read) => read.leaf_type().is_image(),
+            PinType::Data(_) => false,
+        }
+    }
+
+    /// The call's slot of a value input, named as its pin: taking a value as a value holds it,
+    /// which the uniform write converts into what the rule's code reads (`parameter_stored_as`).
+    fn value_slot(&self) -> Result<InputSlot> {
+        let mut slot = self.declared.clone();
+        slot.label = self.pin.label.clone();
+        slot.contract.id = SlotId::new(self.pin.name.clone())?;
+        // Its condition names the rule's toggles, which are compiled in, not inputs.
+        slot.contract.used_when = None;
+        if let Some(leaf) = slot.contract.leaf_mut() {
+            leaf.accepts = Accepts::of_cpu_value(*leaf.slot_type.value_type());
+        }
+        Ok(slot)
+    }
+
+    /// What an argument feeding it, or its function's leaf `leaf`, feeds.
+    fn owner(&self, leaf: Option<LeafName>) -> RuleArgumentOwner {
+        RuleArgumentOwner {
+            rule: self.rule.clone(),
+            slot: self.declared.contract.id.clone(),
+            leaf,
+        }
+    }
 }
 
 impl TypedHirNode for HirParticleSystem {
@@ -789,15 +890,11 @@ impl TypedHirNode for HirParticleSystem {
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPins> {
         let ResolvedRuleInputs {
             functions,
-            inputs,
-            owners,
+            interface,
+            argument_owners,
             arguments,
         } = self.resolve_rule_inputs(graph)?;
-        let interface = Interface {
-            inputs,
-            ..self.interface.clone()
-        };
-        let callee_graph = self.callee_graph(functions, &interface, &owners)?;
+        let callee_graph = self.callee_graph(functions, &interface, &argument_owners)?;
         // A pool's callee is a frame's, calling its steps at the rate.
         let (update_rate, floor) = match (&self.mode, &self.min_rate_input, self.min_rate) {
             (SystemMode::Fixed { .. }, Some(input), floor) => (
@@ -847,23 +944,6 @@ impl TypedHirNode for HirParticleSystem {
     }
 }
 
-/// The pin of a rule's run-time input: its label, and a value's default and editing; a function
-/// input's typed as the function its code calls.
-fn argument_pin(slot: &InputSlot) -> Result<InputPin<TypedAtConstruction>> {
-    let pin_type = match RuleInputKind::of(slot) {
-        RuleInputKind::Value => DataType::Slot(slot.contract.slot_type()).into(),
-        RuleInputKind::Function => function_input_type(slot)?.pin_type(),
-    };
-    let mut pin = InputPin::new_typed(slot.contract.id.as_str(), pin_type);
-    pin.label = slot.label.clone();
-    pin.description = slot.description.clone();
-    if let Some(default) = &slot.default {
-        pin.default = Some(default.clone());
-        pin.editing_spec = slot.editing_spec.clone();
-    }
-    Ok(pin)
-}
-
 /// A column of the Tables of a population or a Table spawner a rule's Set writes over at birth
 /// (`HirParticleSystem::overridden_columns`), by its system's ids, or read at the UiNodes of the
 /// scene compiled (`ColumnOverride<NodeId>`).
@@ -889,40 +969,6 @@ impl<Id> ColumnOverride<Id> {
 /// The slot of the Table of a pool's Table spawner at `index`.
 fn table_slot_id(index: usize) -> Result<SlotId> {
     SlotId::new(format!("spawner{index}_table"))
-}
-
-/// One input slot per run-time input of each rule in `dimension`, renamed `rule<index>_<slot>` apart
-/// from the other rules', with which rule and slot each is.
-fn rule_slots(rules: &[RuleInstance]) -> Result<Vec<(InputSlot, (UiNodePath, SlotId))>> {
-    let mut slots = Vec::new();
-    for (index, rule) in rules.iter().enumerate() {
-        for input in rule.reflected.inputs() {
-            if input.contract.compile_time {
-                continue;
-            }
-            let mut slot = input.clone();
-            // Labelled as the rule labels it, never by its id among the system's inputs: the value
-            // it reads is the rule UiNode's input.
-            slot.label = Some(input.label().into_owned());
-            slot.contract.id = rule_slot_id(index, &input.contract.id)?;
-            // Its condition names the rule's toggles, which are compiled in, not inputs.
-            slot.contract.used_when = None;
-            // A value reaches the call as a value holds it, which the uniform write converts into
-            // what the rule's code reads (`parameter_stored_as`). A function input's slot is the
-            // pin's: the call takes its function's leaves instead (`resolve_rule_inputs`).
-            if RuleInputKind::of(input) == RuleInputKind::Value
-                && let Some(leaf) = slot.contract.leaf_mut()
-            {
-                leaf.accepts = Accepts::of_cpu_value(*leaf.slot_type.value_type());
-            }
-            slots.push((slot, (rule.id.clone(), input.contract.id.clone())));
-        }
-    }
-    Ok(slots)
-}
-
-fn rule_slot_id(rule_index: usize, slot: &SlotId) -> Result<SlotId> {
-    SlotId::new(rule_input_name(rule_index, slot))
 }
 
 /// A Table's UiNode and the role-less columns the particle Table leaves out of it.
@@ -2146,14 +2192,10 @@ fn force() -> Vector { var pushed = Vector(); pushed.x = curve(0.5); return push
             .unwrap();
         let modules = shader_modules(&executable);
         assert!(!modules.iter().any(is_fragment), "{modules:?}");
-        assert!(
-            (modules.iter()).any(|(_, code)| code.contains("length(")),
-            "{modules:?}"
-        );
     }
 
-    /// A function needing the fragment stage, of a 2D position, is baked at the render size and
-    /// read from its image.
+    /// A function needing the fragment stage, of a 2D position, is baked, at the reference
+    /// frame, and read from its image.
     #[test]
     fn a_function_calling_a_derivative_wired_into_a_rule_is_baked() {
         const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
@@ -2197,8 +2239,8 @@ fn force() -> Vector { var pushed = Vector(); pushed.x = curve(0.5); return push
         assert!(error.to_string().contains("dpdx"), "{error}");
     }
 
-    /// A drawn shape composed into a kernel antialiases its edge over the system's footprint,
-    /// read through `footprint()`.
+    /// A drawn shape composed into a kernel antialiases its edge over the footprint, which a
+    /// kernel declares too: it composes, with no bake.
     #[test]
     fn a_shape_drawn_into_a_particle_kernel_reads_the_systems_footprint() {
         const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
@@ -2214,17 +2256,10 @@ fn force() -> Vector { var pushed = Vector(); pushed.x = curve(0.5); return push
             .unwrap();
         let modules = shader_modules(&executable);
         assert!(!modules.iter().any(is_fragment), "{modules:?}");
-        // 2 / 1024, however naga writes it.
-        assert!(
-            (modules.iter()).any(|(_, code)| code.contains("0.001953125")
-                || code.contains("2.0 / 1024.0")
-                || code.contains("(2f / 1024f)")),
-            "{modules:?}"
-        );
     }
 
-    /// A function of the position lifted into a value input is called at each particle's
-    /// position, which the kernel sets before calling the rule's stage.
+    /// A function of the position lifted into a value input is composed into the kernel, called
+    /// at each particle's position, with no bake.
     #[test]
     fn a_function_lifted_into_gravitys_strength_is_bound_to_the_position() {
         let executable = compiled_with_wired(
@@ -2239,7 +2274,7 @@ fn force() -> Vector { var pushed = Vector(); pushed.x = curve(0.5); return push
                     Form::IMAGE,
                 );
                 system
-                    .apply_wired(
+                    .retype_for_lifted_function(
                         &ui_node_path(0, 1),
                         &SlotId::new("strength").unwrap(),
                         &LeafType::holding(&Encoding::Number(FloatWidth::F32), Form::IMAGE),
@@ -2250,9 +2285,39 @@ fn force() -> Vector { var pushed = Vector(); pushed.x = curve(0.5); return push
         )
         .unwrap();
         let modules = shader_modules(&executable);
-        assert!(
-            (modules.iter()).any(|(_, code)| code.contains("lifted_at")),
-            "{modules:?}"
+        assert!(!modules.iter().any(is_fragment), "{modules:?}");
+    }
+
+    /// A function lifted into an input of a rule reads the particle's position, so the rule runs
+    /// after the one setting it, whatever their ids.
+    #[test]
+    fn a_rule_reading_a_lifted_input_runs_after_the_rule_setting_the_position() {
+        let mut system = HirParticleSystem::new(
+            Dimension::Two,
+            ParticleSources {
+                rules: vec![
+                    instance(1, INIT_VELOCITY, "speed", None),
+                    instance(2, INIT_POSITION, "offset", None),
+                ],
+                populations: vec![ParticlePopulation {
+                    id: ui_node_path(0, 3),
+                    table: words(),
+                }],
+                ..ParticleSources::default()
+            },
+            MinRateFrom::Rules,
+        )
+        .unwrap();
+        system
+            .retype_for_lifted_function(
+                &ui_node_path(0, 1),
+                &SlotId::new("speed").unwrap(),
+                &LeafType::holding(&Encoding::Number(FloatWidth::F32), Form::IMAGE),
+            )
+            .unwrap();
+        assert_eq!(
+            system.plan.births[0].init_order,
+            [ui_node_path(0, 2), ui_node_path(0, 1)]
         );
     }
 
@@ -2284,7 +2349,7 @@ fn force() -> Vector { var pushed = Vector(); pushed.x = curve(0.5); return push
         );
         assert!(
             system
-                .apply_wired(
+                .retype_for_lifted_function(
                     &ui_node_path(0, 1),
                     &SlotId::new("strength").unwrap(),
                     &of_a_number

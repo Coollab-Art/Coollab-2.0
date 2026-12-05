@@ -407,6 +407,7 @@ impl PlacedRule {
             reflected: self.reflected(),
             undriven: std::collections::HashSet::new(),
             filter: ParticleFilter::default(),
+            lifted_inputs: std::collections::HashSet::new(),
         }
     }
 }

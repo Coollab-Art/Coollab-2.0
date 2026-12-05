@@ -436,7 +436,7 @@ impl<'a> SceneLowering<'a> {
     /// ([`Scene::default_function`]), inlined into `graph`. A user error where neither stands in
     /// for its type. `placing` are the defaults being placed, the outermost first, to refuse one
     /// placing itself.
-    fn wired_default_functions(
+    pub(super) fn wired_default_functions(
         &self,
         graph: &mut HirGraph,
         scene: &Scene,

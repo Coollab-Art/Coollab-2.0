@@ -187,8 +187,9 @@ pub(super) struct CalleeParts<'a> {
     pub output_table: &'a Table,
     pub interface: &'a Interface,
     pub bound_types: &'a BoundTypes,
-    /// Which rule each run-time input is of, in the interface's order.
-    pub rule_input_owners: &'a [RuleArgumentOwner],
+    /// What each argument of its rules' inputs feeds - an input, or a leaf of the function wired
+    /// into one - in the interface's order.
+    pub argument_owners: &'a [RuleArgumentOwner],
     pub renderer_filters: &'a [ParticleFilter],
 }
 
@@ -202,7 +203,7 @@ pub(super) fn callee_graph(parts: CalleeParts) -> Result<HirGraph> {
     let population = positional
         .next()
         .internal_context("a particle system's callee takes its population first")?;
-    let rule_arguments: RuleArguments = (parts.rule_input_owners.iter().cloned())
+    let rule_arguments: RuleArguments = (parts.argument_owners.iter().cloned())
         .zip(positional)
         .collect();
     let frame_delta = roles

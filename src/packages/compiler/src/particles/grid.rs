@@ -14,7 +14,8 @@
 use super::ParticleShape;
 use super::bindings::{Access, Bindings, declare_elements};
 use super::kernels::{
-    ALIVE, BoundInput, Kernel, parameters_wgsl, role_binding, run_time_inputs, uniform_input,
+    ALIVE, BoundInput, Kernel, SPREAD_INDEX_WGSL, SPREAD_INVOCATION_WGSL, parameters_wgsl,
+    role_binding, run_time_inputs, uniform_input,
 };
 use super::step::{RuleArguments, rule_argument};
 use super::system_plan::sorted;
@@ -341,6 +342,7 @@ fn grid_start(
     let (radii, wgsl) = grid_start_wgsl(source, rules, largest_extent)?;
     let mut pass = HirAllInOneComputePass::new(&wgsl, TextureReads::NONE)?;
     pass.label = Some("particle grid start".to_owned());
+    pass.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
     for radius in &radii {
         radius.connect(&mut pass, rule_argument(rule_arguments, radius)?)?;
     }
@@ -400,8 +402,8 @@ fn grid_start_wgsl(
     let wgsl = format!(
         r"{extent}{parameters}{bindings}
 @compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) id: vec3u) {{
-    let index = id.x;
+fn main({SPREAD_INVOCATION_WGSL}) {{
+    let index = {SPREAD_INDEX_WGSL};
     if index >= arrayLength(&{GRID_RANGES}) {{ return; }}
     {GRID_RANGES}[index] = 0u;
     if index == 0u {{ {GRID_CELL_SIZE}[0] = bitcast<u32>({largest}); }}
@@ -482,10 +484,10 @@ var<workgroup> largest: array<f32, 64>;
 
 @compute @workgroup_size(64)
 fn main(
-    @builtin(global_invocation_id) id: vec3u,
+    {SPREAD_INVOCATION_WGSL},
     @builtin(local_invocation_index) lane: u32,
 ) {{
-    let index = id.x;
+    let index = {SPREAD_INDEX_WGSL};
     var extent = 0.0;
     if index < {GRID_COUNT} {{
         let slot = {slot};
@@ -504,6 +506,7 @@ fn main(
     );
     let mut pass = HirAllInOneComputePass::new(&wgsl, TextureReads::NONE)?;
     pass.label = Some("particle largest extent".to_owned());
+    pass.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
     let count = particles.alive.count();
     pass.invocation_count_x
         .connect(count.try_typed::<DtyCount>()?);
@@ -552,6 +555,7 @@ fn grid_keys(
     let mut keys =
         HirAllInOneComputePass::new(&keys_wgsl(dimension, &particles.alive)?, TextureReads::NONE)?;
     keys.label = Some("particle grid keys".to_owned());
+    keys.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
     let count = particles.alive.count();
     keys.invocation_count_x
         .connect(count.try_typed::<DtyCount>()?);
@@ -607,8 +611,8 @@ fn keys_wgsl(dimension: Dimension, alive: &Alive) -> Result<String> {
     Ok(format!(
         r"{bindings}{functions}
 @compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) id: vec3u) {{
-    let index = id.x;
+fn main({SPREAD_INVOCATION_WGSL}) {{
+    let index = {SPREAD_INDEX_WGSL};
     if index >= {GRID_COUNT} {{ return; }}
     let slot = {slot};
     {GRID_CELLS}[index] = {GRID_HASH}({GRID_CELL_OF}({position_binding}[slot], bitcast<f32>({GRID_CELL_SIZE}[0])));
@@ -637,6 +641,7 @@ fn mark_cells(
         .collect();
     let mut mark = HirAllInOneComputePass::new(&mark_wgsl(&encodings)?, TextureReads::NONE)?;
     mark.label = Some("particle grid".to_owned());
+    mark.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
     let count = particles.alive.count();
     mark.invocation_count_x
         .connect(count.try_typed::<DtyCount>()?);
@@ -690,8 +695,8 @@ fn mark_wgsl(encodings: &[Encoding]) -> Result<String> {
     Ok(format!(
         r"{bindings}
 @compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) id: vec3u) {{
-    let index = id.x;
+fn main({SPREAD_INVOCATION_WGSL}) {{
+    let index = {SPREAD_INDEX_WGSL};
     if index >= {GRID_COUNT} {{ return; }}
     let cell = {GRID_CELLS}[index];
     if index == 0u || {GRID_CELLS}[index - 1u] != cell {{ {GRID_RANGES}[2u * cell] = index; }}

@@ -54,6 +54,7 @@ impl Lower for HirComputePass {
             invocation_count_y: codegen.lower_optional_pin(&self.invocation_count_y)?,
             invocation_count_z: codegen.lower_optional_pin(&self.invocation_count_z)?,
             workgroup_size: self.workgroup_size,
+            workgroups_past_limit: self.workgroups_past_limit,
         };
         Ok(codegen.add_operation(
             Operation::ComputePass(Box::new(operation)),

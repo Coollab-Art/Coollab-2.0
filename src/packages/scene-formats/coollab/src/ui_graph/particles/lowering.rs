@@ -7,12 +7,12 @@ use crate::built_in::default_particle_renderer;
 use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of};
 use crate::ui_graph::wiring::{NodeWires, Target, connect_and_plug, converted_producer};
 use crate::ui_graph::{InputsFrom, UiNodeIndex};
-use crate::ui_node_kind::graph_ui_node_pin_id;
+use crate::ui_node_kind::{UiNodeKind, graph_ui_node_pin_id};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirAddedImages;
-use compiler::ir::{HirConstant, HirConstantDyn, argument_pin};
-use compiler::particles::HirParticleSystem;
+use compiler::ir::{HirConstant, argument_pin};
+use compiler::particles::{HirParticleSystem, RuleInputKind};
 use compiler::pin::PinType;
 use compiler::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, OutputPin, OutputPins,
@@ -22,8 +22,8 @@ use compiler::plug_unwired_value_inputs_with_constants;
 use compiler::plug_unwired_value_inputs_with_stored_reads;
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
 use runtime::{NodeId, UiNodePath, ValueKey};
-use slots::prelude::{ColorValue, Value};
-use slots::{Interface, SlotId, SlotPath, ValueType, refused_wire_into_value_only};
+use slots::prelude::Value;
+use slots::{Interface, SlotId, SlotPath, refused_wire_into_value_only};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
@@ -336,10 +336,9 @@ fn pack_parameters(
     Ok((parameters, warnings))
 }
 
-/// Plugs each input of `system`'s rules nothing is wired into: a function input with a constant
-/// function of nothing - transparent, zero - so a rule reading an image or a shape there finds
-/// none; a value with the entry of the value store its UiNode's input is keyed by, as any
-/// UiNode's - a pack's rule's, in the scene the pack places.
+/// Plugs each value input of `system`'s rules nothing is wired into with the entry of the value
+/// store its UiNode's input is keyed by, as any UiNode's - a pack's rule's, in the scene the pack
+/// places. A function input has its default function wired already (`connect_rule_inputs`).
 fn plug_unwired_rule_inputs(
     system_nodes: &ParticleSystemUiNodes,
     graph: &mut HirGraph,
@@ -351,21 +350,6 @@ fn plug_unwired_rule_inputs(
             Some((pin.name().to_owned(), (rule.clone(), slot.clone())))
         })
         .collect();
-    for pin in system.input_pins_mut() {
-        let PinType::ValueFunction(function) = pin.pin_type() else {
-            continue;
-        };
-        if pin.from().is_some() {
-            continue;
-        }
-        let value_type = function.encoding.value_type();
-        let nothing = match value_type {
-            ValueType::Color => Some(Value::Color(ColorValue::TRANSPARENT)),
-            _ => Value::default_of_value_type(value_type),
-        }
-        .with_internal_context(|| format!("a function input of {value_type:?}, of no value"))?;
-        pin.connect(graph.add_node(HirConstantDyn::new(nothing)))?;
-    }
     plug_unwired_value_inputs_with_stored_reads(graph, system, |pin| {
         let (rule, slot) = owners.get(pin).with_internal_context(|| {
             format!("the particle system's input '{pin}' is no rule's")
@@ -381,8 +365,9 @@ fn plug_unwired_rule_inputs(
 }
 
 /// Connects what is wired into the rule `member`, a UiNode of the scene `scene` lowers, into
-/// the value inputs on `system` of its rule, which `system` knows by the member's id, through
-/// the conversions its wires chose. Also the warnings of its wires.
+/// the inputs on `system` of its rule, which `system` knows by the member's id, through the
+/// conversions its wires chose - a function input nothing is wired into fed its default
+/// function, as a Brick placed as a scene is. Also the warnings of its wires.
 fn connect_rule_inputs(
     scene: &SceneLowering,
     member: &Member,
@@ -392,8 +377,26 @@ fn connect_rule_inputs(
     let (_, reflected) = (member.rule())
         .internal_context("connecting the inputs of a member placing no rule")?
         .reflected()?;
+    let UiNodeKind::Rule(call) = &scene.ui_node(member.index)?.kind else {
+        return Err(internal_error!("a rule member of a UiNode placing no rule"));
+    };
+    let mut wired = scene.wires_into(graph, member.index, None)?;
+    let takes_a_default_function = (reflected.inputs().iter()).any(|input| {
+        RuleInputKind::of(input) == RuleInputKind::Function
+            && !wired.contains_key(&SlotPath::of_slot(input.contract.id.clone()))
+    });
+    if takes_a_default_function {
+        let defaults = scene.wired_default_functions(
+            graph,
+            scene.scenes.get(call.entry.entry())?,
+            &BTreeMap::new(),
+            &wired,
+            &mut Vec::new(),
+        )?;
+        wired.extend(defaults);
+    }
     let mut warnings = Vec::new();
-    for (path, wire) in scene.wires_into(graph, member.index, None)? {
+    for (path, wire) in wired {
         // The reflection's, not the declaration's: their types in the system's dimension.
         let input = (reflected.inputs().iter())
             .find(|input| input.contract.id == path.slot && path.member.is_root())
@@ -407,7 +410,11 @@ fn connect_rule_inputs(
         }
         // A function wired into a value input is lifted, read at each particle's position.
         if let PinType::ValueFunction(wired) = wire.producer.pin_type() {
-            system.apply_wired(member.id(), &input.contract.id, &wired.leaf_type())?;
+            system.retype_for_lifted_function(
+                member.id(),
+                &input.contract.id,
+                &wired.leaf_type(),
+            )?;
         }
         let target = Target {
             pin_type: system

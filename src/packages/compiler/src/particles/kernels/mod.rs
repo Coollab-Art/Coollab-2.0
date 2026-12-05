@@ -6,14 +6,15 @@
 use super::bindings::{Access, Bindings, declare_and_connect_array, declare_elements};
 use super::filter::{CONDITION, source_test};
 use super::generated::{
-    RandomSeed, RuleInputKind, SlotBinding, parameter_stored_as, parameter_wgsl_type,
-    random_seed_wgsl, rule_prelude_wgsl, slot_bound_functions_wgsl,
+    RandomSeed, RuleInputKind, SlotBinding, parameter_stored_as, random_seed_wgsl,
+    rule_prelude_wgsl, slot_bound_functions_wgsl, uniform_parameter_wgsl_type,
 };
 use super::grid::{
     GRID_BINDINGS, GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_HASH, GRID_RANGES,
     GRID_SLOTS, GRID_SORTED_POSITIONS, cell_count_around, grid_functions_wgsl,
 };
-use super::rule_functions::{RuleFunction, RuleFunctionApplication};
+use super::rule_functions::{RuleFunction, RuleInputRead, rule_leaf_names};
+use super::step::RuleArgumentOwner;
 use super::system_plan::{attribute_key, sorted, source_hash, stage_written_members};
 use super::{
     AttributeKey, Birth, Composition, Derived, Dimension, Field, GridKind, GridPlan, Mode,
@@ -23,17 +24,17 @@ use super::{
 };
 use super::{ParticleShape, is_filtered};
 use crate::gpu_helpers::{
-    HirAllInOneComputePass, ImageFilter, LeafKind, LeafNames, TextureReads, UniformFields,
-    linear_sampler, sampler_name,
+    HirAllInOneComputePass, ImageFilter, LeafKind, TextureReads, UniformFields, linear_sampler,
+    sampler_name,
 };
 use crate::hir_graph::HirGraph;
-use crate::ir::parameter_wgsl_type as function_parameter_wgsl_type;
+use crate::ir::parameter_wgsl_type;
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartNames, WgslComposer, WrittenNames};
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
-use runtime::operations::prelude::DtyCount;
+use runtime::operations::prelude::{DtyCount, WorkgroupsPastLimit};
 use slots::Compose;
 use slots::{Accepts, DeclaredEncoding, ElementRole, Encoding, InputSlot, SlotId, Whose};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -55,6 +56,16 @@ pub const PLACEMENT: &str = "placement";
 /// their invocations.
 pub const ROW_COUNT: &str = "row_count";
 
+/// The parameters of the entry point of a kernel of 64 invocations per workgroup running one
+/// particle - or one element - per invocation, its index [`SPREAD_INDEX_WGSL`]: its pass spreads
+/// its invocations over rows of workgroups past the GPU's limit per dimension
+/// (`WorkgroupsPastLimit::SpreadOverY`), so it runs any count of them. It bounds the index by its
+/// count, which the last row runs past.
+pub(super) const SPREAD_INVOCATION_WGSL: &str =
+    "@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u";
+/// The index of an invocation of a kernel taking [`SPREAD_INVOCATION_WGSL`].
+pub(super) const SPREAD_INDEX_WGSL: &str = "id.x + id.y * workgroups.x * 64u";
+
 /// A kernel's WGSL and what its bindings stand for, each by the name its WGSL gives it - a pin of
 /// the pass dispatching it - which naga's writer may have changed (a user's id ending in a digit).
 pub struct Kernel {
@@ -65,7 +76,7 @@ pub struct Kernel {
     pub bound_inputs: Vec<BoundInput>,
     /// The sampler of each texture a function filters by the hardware (`ImageFilter::Hardware`),
     /// which no argument feeds: [`Kernel::connect_inputs`] binds a linear one.
-    pub samplers: Vec<String>,
+    pub hardware_samplers: Vec<String>,
     /// The storage buffer of each stored attribute.
     pub attribute_bindings: Vec<(AttributeKey, String)>,
     /// The grid's copy, in its order, of each attribute a kernel traversing it reads of a
@@ -83,17 +94,15 @@ pub struct Kernel {
     pub elements: Vec<(String, Encoding)>,
 }
 
-/// What a kernel binds of the input `slot` of the rule placed by `rule`: a field of the
-/// `parameters` uniform for a value; for a function wired into it, one of its leaves - a field for
-/// a single value, a texture for an image.
+/// What a kernel binds of a rule's run-time input: a field of the `parameters` uniform for a value;
+/// for a function wired into it, one of its leaves - a field for a single value, a texture for an
+/// image.
 #[derive(Clone, PartialEq, Debug)]
 pub struct BoundInput {
     /// The name of the uniform field, or of the texture binding.
     pub name: String,
-    pub rule: UiNodePath,
-    pub slot: SlotId,
-    /// The leaf of the function wired into it, by its name (`FunctionLeaf::name`).
-    pub leaf: Option<String>,
+    /// The input, or its function's leaf, the call's argument feeding it is of.
+    pub owner: RuleArgumentOwner,
     pub binding: InputBinding,
 }
 
@@ -140,15 +149,15 @@ impl Kernel {
         for input in &self.bound_inputs {
             input.connect(pass, argument(input)?)?;
         }
-        for sampler in &self.samplers {
+        for sampler in &self.hardware_samplers {
             pass.input_pin(sampler)?
                 .connect(graph.add_node(linear_sampler()))?;
         }
         Ok(())
     }
 
-    /// A pass dispatching it, labelled `label`, reading each image its rules sample as they
-    /// accept it. Its pins are left to connect.
+    /// A pass dispatching it, labelled `label`, reading each image the functions wired into its
+    /// rules read as they accept it. Its pins are left to connect.
     pub fn unwired_pass(&self, label: &str) -> Result<HirAllInOneComputePass> {
         let reads = (self.bound_inputs.iter())
             .filter_map(|input| match &input.binding {
@@ -159,6 +168,7 @@ impl Kernel {
         let mut pass = HirAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads))
             .with_internal_context(|| format!("the {label} kernel:\n{}", self.wgsl))?;
         pass.label = Some(label.to_owned());
+        pass.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
         declare_elements(
             &mut pass,
             (self.elements.iter()).map(|(name, element)| (name.as_str(), *element)),
@@ -464,12 +474,14 @@ pub(super) fn uniform_input(
     fields: &mut String,
 ) -> Result<BoundInput> {
     let name = rule_input_name(rule_index, &input.contract.id);
-    *fields += &format!("    {name}: {},\n", parameter_wgsl_type(input)?);
+    *fields += &format!("    {name}: {},\n", uniform_parameter_wgsl_type(input)?);
     Ok(BoundInput {
         name,
-        rule: rule.clone(),
-        slot: input.contract.id.clone(),
-        leaf: None,
+        owner: RuleArgumentOwner {
+            rule: rule.clone(),
+            slot: input.contract.id.clone(),
+            leaf: None,
+        },
         binding: InputBinding::Uniform {
             stored_as: parameter_stored_as(input)?,
         },
@@ -512,18 +524,22 @@ fn compose_kernel(
         for function in (source.functions.iter()).filter(|function| {
             function.rule == rule.id && reads_input(rule, called, &function.slot)
         }) {
-            let prefix = function.leaf_prefix(index);
-            let names = LeafNames {
-                uniform_variable: "parameters",
-                prefix: &prefix,
-            };
-            let root = function.shader.add_to(&mut composer, &names)?;
-            let bound = match function.application {
-                RuleFunctionApplication::Called => root,
-                RuleFunctionApplication::LiftedAtPosition => {
-                    let (part, lifted) = add_lifted_at_position(&mut composer, function, root)?;
+            let root =
+                (function.shader).add_to(&mut composer, &rule_leaf_names(index, &function.slot))?;
+            let bound = match function.read_as {
+                RuleInputRead::Function => root,
+                RuleInputRead::Lifted => {
+                    let (part, lifted) =
+                        add_lifted_at_particle_position(&mut composer, function, root)?;
                     lifted_parts.push(part);
                     lifted
+                }
+                RuleInputRead::Value => {
+                    return Err(internal_error!(
+                        "a function wired into the value `{}` of {}, read as a value",
+                        function.slot,
+                        rule.id
+                    ));
                 }
             };
             composed.push((function.slot.as_str(), bound));
@@ -534,16 +550,19 @@ fn compose_kernel(
         let slot_functions = slot_bound_functions_wgsl(&inputs, |input| {
             let slot = &input.contract.id;
             if composed.iter().any(|(bound, _)| *bound == slot.as_str()) {
-                return SlotBinding::Composed;
+                return None;
             }
-            let is_bound = (interface.bound_inputs.iter()).any(|parameter| {
-                parameter.rule == rule.id && parameter.slot == *slot && parameter.leaf.is_none()
-            });
-            if is_bound {
+            let owner = RuleArgumentOwner {
+                rule: rule.id.clone(),
+                slot: slot.clone(),
+                leaf: None,
+            };
+            let is_bound = (interface.bound_inputs.iter()).any(|bound| bound.owner == owner);
+            Some(if is_bound {
                 SlotBinding::Uniform(rule_input_name(index, slot))
             } else {
                 SlotBinding::Unread
-            }
+            })
         })?;
         let part = composer.add_part(
             &format!("{}\n{slot_functions}", rule.declaration.wgsl()),
@@ -595,13 +614,16 @@ fn compose_kernel(
             conditions: &conditions,
             lifts: &lifts,
             // Read only where a function is lifted: a system may keep no position.
-            particle_position: match purpose {
-                _ if lifts.is_empty() => None,
-                Purpose::Update(_)
-                | Purpose::PoolUpdate(_)
-                | Purpose::Spawn { .. }
-                | Purpose::Seed { .. } => Some(position_in_code(plan, source.dimension)?),
-                Purpose::Emit => None,
+            particle_position: if lifts.is_empty() {
+                None
+            } else {
+                match purpose {
+                    Purpose::Update(_)
+                    | Purpose::PoolUpdate(_)
+                    | Purpose::Spawn { .. }
+                    | Purpose::Seed { .. } => Some(position_in_code(plan, source.dimension)?),
+                    Purpose::Emit => None,
+                }
             },
             written,
             attribute_bindings: &interface.attribute_bindings,
@@ -641,13 +663,13 @@ fn compose_kernel(
             })
         })
         .collect::<Result<_>>()?;
-    let samplers = (interface.samplers.iter())
+    let hardware_samplers = (interface.hardware_samplers.iter())
         .map(|name| Ok(composed.binding(name)?.to_owned()))
         .collect::<Result<_>>()?;
     Ok(Kernel {
         wgsl: composed.wgsl,
         bound_inputs,
-        samplers,
+        hardware_samplers,
         attribute_bindings,
         neighbor_bindings,
         next_neighbor_bindings,
@@ -659,14 +681,15 @@ fn compose_kernel(
 /// The struct of the `parameters` uniform.
 const PARAMETERS_STRUCT: &str = "Parameters";
 
-/// The function of the part [`add_lifted_at_position`] adds setting the position its function is
-/// called at.
-const SET_LIFTED_AT: &str = "set_lifted_at";
+/// The function of the part [`add_lifted_at_particle_position`] adds setting the position its
+/// function is called at.
+const SET_LIFTED_POSITION: &str = "set_lifted_position";
 
 /// The part reading `function`, lifted into a value input, `root` its function: called at a
-/// position the entry point sets before each call of a stage of its rule ([`SET_LIFTED_AT`]),
-/// the particle's as it is then. Returns it with the function its rule reads the input through.
-fn add_lifted_at_position(
+/// position the entry point sets before each call of a stage of its rule
+/// ([`SET_LIFTED_POSITION`]), the particle's as it is then. Returns it with the function its rule
+/// reads the input through.
+fn add_lifted_at_particle_position(
     composer: &mut WgslComposer,
     function: &RuleFunction,
     root: PartFunction,
@@ -679,10 +702,10 @@ fn add_lifted_at_position(
     };
     let wgsl = format!(
         "var<private> lifted_at: {position};
-fn {SET_LIFTED_AT}(at: {position}) {{ lifted_at = at; }}
+fn {SET_LIFTED_POSITION}(at: {position}) {{ lifted_at = at; }}
 fn lifted() -> {value} {{ return wired(lifted_at); }}
 ",
-        position = function_parameter_wgsl_type(position)?,
+        position = parameter_wgsl_type(position)?,
         value = wgsl_type_of(&function.read.encoding)?,
     );
     let part = composer.add_part(&wgsl, &[("wired", root)], &CodeEnvironment::none())?;
@@ -755,7 +778,7 @@ fn kernel_interface(
     }
     // Bound after the storage buffers, each texture before its sampler.
     let mut textures = Vec::new();
-    let mut samplers = Vec::new();
+    let mut hardware_samplers = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
         for input in run_time_inputs(rule) {
             let slot = &input.contract.id;
@@ -766,9 +789,9 @@ fn kernel_interface(
                 .find(|function| function.rule == rule.id && function.slot == *slot);
             match (function, RuleInputKind::of(input)) {
                 (Some(function), _) => {
-                    let prefix = function.leaf_prefix(index);
+                    let names = rule_leaf_names(index, slot);
                     for leaf in function.shader.leaves() {
-                        let name = format!("{prefix}{}", leaf.name);
+                        let name = names.binding(&leaf.name);
                         let binding = match &leaf.kind {
                             LeafKind::Value(encoding) => {
                                 fields += &format!("    {name}: {},\n", wgsl_type_of(encoding)?);
@@ -777,10 +800,9 @@ fn kernel_interface(
                                 }
                             }
                             LeafKind::Image { accepts, filter } => {
-                                textures.push(name.clone());
+                                textures.push((name.clone(), *filter));
                                 if *filter == ImageFilter::Hardware {
-                                    textures.push(sampler_name(&name));
-                                    samplers.push(sampler_name(&name));
+                                    hardware_samplers.push(sampler_name(&name));
                                 }
                                 InputBinding::Texture {
                                     accepts: accepts.clone(),
@@ -789,9 +811,11 @@ fn kernel_interface(
                         };
                         bound_inputs.push(BoundInput {
                             name,
-                            rule: rule.id.clone(),
-                            slot: slot.clone(),
-                            leaf: Some(leaf.name.clone()),
+                            owner: RuleArgumentOwner {
+                                rule: rule.id.clone(),
+                                slot: slot.clone(),
+                                leaf: Some(leaf.name.clone()),
+                            },
                             binding,
                         });
                     }
@@ -888,11 +912,10 @@ fn kernel_interface(
         bindings.storage(Access::Read, ROW_COUNT, "u32");
     }
     pool::declare_pool_bindings(purpose, plan, &mut bindings)?;
-    for name in textures {
-        if samplers.contains(&name) {
-            bindings.texture(&name, "sampler");
-        } else {
-            bindings.texture(&name, "texture_2d<f32>");
+    for (name, filter) in textures {
+        bindings.texture(&name);
+        if filter == ImageFilter::Hardware {
+            bindings.sampler(&sampler_name(&name));
         }
     }
     wgsl += bindings.wgsl();
@@ -900,7 +923,7 @@ fn kernel_interface(
         prelude: wgsl,
         frame_delta_wgsl,
         bound_inputs,
-        samplers,
+        hardware_samplers,
         attribute_bindings,
         neighbor_bindings,
         next_neighbor_bindings,
@@ -983,7 +1006,8 @@ struct KernelInterface {
     /// The duration of the step, as a stage's parameter playing `frame_delta` is passed it.
     frame_delta_wgsl: &'static str,
     bound_inputs: Vec<BoundInput>,
-    samplers: Vec<String>,
+    /// The sampler of each texture a function filters by the hardware.
+    hardware_samplers: Vec<String>,
     attribute_bindings: Vec<(AttributeKey, String)>,
     neighbor_bindings: Vec<(AttributeKey, String)>,
     next_neighbor_bindings: Vec<(AttributeKey, String)>,
@@ -1245,8 +1269,8 @@ impl Entry<'_> {
     fn entry_point(&self, body: &str) -> Result<String> {
         Ok(format!(
             "@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) id: vec3u) {{
-    let index = id.x;
+fn main({SPREAD_INVOCATION_WGSL}) {{
+    let index = {SPREAD_INDEX_WGSL};
     if index >= {ROW_COUNT} {{ return; }}
 {body}}}
 "
@@ -1397,7 +1421,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         // One stream over every neighbour, in the grid's order, which is the same each run.
         let (rng, seed) = self.random_state(id, reflected, *index);
         declaration.push_str(&seed);
-        declaration.push_str(&self.lift_wgsl(id)?);
+        declaration.push_str(&self.set_lifted_positions_wgsl(id)?);
         let arguments = self.stage_arguments(rule, reflected, *index, &rng, Some(neighbors))?;
         let mut sums = String::new();
         for field in &neighbor_rule.sum.fields {
@@ -1744,7 +1768,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         let arguments = self.stage_arguments(rule, stage, *index, &rng, None)?;
         let output = format!("result{index}_{function}");
         body.push_str(&seed);
-        body.push_str(&self.lift_wgsl(id)?);
+        body.push_str(&self.set_lifted_positions_wgsl(id)?);
         body.push_str(&format!(
             "    let {output} = {}({});\n",
             self.written.part_item(part, function)?,
@@ -1767,7 +1791,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     /// The statements setting where the functions lifted into the inputs of the rule `id` are
     /// called: the particle's position as it is now. An unsupported error in a kernel running no
     /// particle.
-    fn lift_wgsl(&self, id: &UiNodePath) -> Result<String> {
+    fn set_lifted_positions_wgsl(&self, id: &UiNodePath) -> Result<String> {
         let Some(parts) = self.lifts.get(id) else {
             return Ok(String::new());
         };
@@ -1779,7 +1803,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             .map(|part| {
                 Ok(format!(
                     "    {}({position});\n",
-                    self.written.part_item(part, SET_LIFTED_AT)?
+                    self.written.part_item(part, SET_LIFTED_POSITION)?
                 ))
             })
             .collect()

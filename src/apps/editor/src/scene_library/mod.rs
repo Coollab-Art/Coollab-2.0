@@ -145,7 +145,6 @@ mod tests {
     use crate::document::{Document, NewVersion, SceneId};
     use compiler::NotShownAsAnImage;
     use compiler::hir_graph::HirGraph;
-    use compiler::image::flat_color_image;
     use compiler::ir::{HirConstantDyn, HirEmbeddedFile, HirParseCsv, UpdateRate};
     use compiler::particles::ParticleShape;
     use compiler::particles::{
@@ -153,13 +152,13 @@ mod tests {
         ParticleRuleInstance, ParticleSources, Population, RuleInputKind, RuleInstance,
         SystemSource, plan_particle_system,
     };
-    use compiler::pin::IntoOutputPin;
+    use compiler::pin::PinType;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
     use coollab_formats::{Audience, PlacedScene, RuleReflection, UiNodeKind};
     use coollab_scenes::{CopySource, EntryLocation, LibraryEntry, SceneCopySource};
     use runtime::{NodeId, UiNodePath};
     use slots::LibraryEntryId;
-    use slots::prelude::ColorValue;
+    use slots::prelude::Value;
     use slots::{ElementRole, Member, SimulationRole, SlotId, SlotType, Table, ValueType};
     use std::collections::HashSet;
     use std::sync::Arc;
@@ -420,6 +419,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     declaration: &rule.declaration,
                     reflected,
                     undriven: HashSet::new(),
+                    lifted_inputs: HashSet::new(),
                     filter: Default::default(),
                 }],
                 // A pool of its own when it spawns, a population otherwise.
@@ -531,18 +531,15 @@ void main() { gl_FragColor = vec4(1.0); }
         for instance in &instances {
             let inputs = instance.reflected.inputs();
             for input in inputs.iter().filter(|input| !input.contract.compile_time) {
-                let value = match RuleInputKind::of(input) {
-                    RuleInputKind::Value => {
-                        graph.add_node(HirConstantDyn::new(input.default.clone().unwrap()))
+                let pin = system.rule_input(&instance.id, &input.contract.id)?;
+                // A function input takes a constant function of its type's default value.
+                let value = match (RuleInputKind::of(input), pin.pin_type()) {
+                    (RuleInputKind::Function, PinType::ValueFunction(function)) => {
+                        Value::default_of_value_type(function.encoding.value_type()).unwrap()
                     }
-                    RuleInputKind::Function => {
-                        let size = graph.render_size();
-                        flat_color_image(&mut graph, size, ColorValue::BLACK).into_output_pin()
-                    }
+                    _ => input.default.clone().unwrap(),
                 };
-                system
-                    .rule_input(&instance.id, &input.contract.id)?
-                    .connect(value)?;
+                pin.connect(graph.add_node(HirConstantDyn::new(value)))?;
             }
         }
         let particles = graph.add_node(system).output_pin_named("particles")?;

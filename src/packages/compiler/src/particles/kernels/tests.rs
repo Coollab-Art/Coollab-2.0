@@ -75,7 +75,7 @@ fn a_seeding_kernel_stores_one_attribute_from_the_columns_and_the_init_rules() {
     );
     assert_eq!(kernel.column_bindings.len(), 1);
     assert!(
-        (kernel.bound_inputs.iter()).all(|parameter| parameter.rule == ui_node_path(0, 2)),
+        (kernel.bound_inputs.iter()).all(|parameter| parameter.owner.rule == ui_node_path(0, 2)),
         "{:?}",
         kernel.bound_inputs
     );
@@ -84,7 +84,7 @@ fn a_seeding_kernel_stores_one_attribute_from_the_columns_and_the_init_rules() {
             .unwrap()
             .bound_inputs
             .iter()
-            .all(|parameter| parameter.rule == ui_node_path(0, 1))
+            .all(|parameter| parameter.owner.rule == ui_node_path(0, 1))
     );
 }
 
@@ -596,7 +596,7 @@ fn a_kernel_takes_only_what_the_stages_it_calls_need() {
     let taken = names(&update);
     assert!(!taken.iter().any(|name| name == STEP || name == PLACEMENT));
     assert_eq!(update.bound_inputs.len(), 1, "{:?}", update.bound_inputs);
-    assert_eq!(update.bound_inputs[0].slot.as_str(), "fade");
+    assert_eq!(update.bound_inputs[0].owner.slot.as_str(), "fade");
 
     let spray = rule(RANDOM_SPRAY, "speed");
     let reads_speed_in_emit_only = rule(
@@ -1145,9 +1145,9 @@ fn constant_function_into(rule: &RuleInstance, slot: &str) -> RuleFunction {
     RuleFunction {
         rule: rule.id.clone(),
         slot: input.contract.id.clone(),
-        shader: FunctionShader::of(&graph, &pin, &read, ImageFilter::DEFAULT).unwrap(),
+        shader: FunctionShader::of(&graph, &pin, &read, ImageFilter::default()).unwrap(),
         read,
-        application: RuleFunctionApplication::Called,
+        read_as: RuleInputRead::Function,
     }
 }
 

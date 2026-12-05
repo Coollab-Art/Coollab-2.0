@@ -176,8 +176,9 @@ pub(super) struct PoolParts<'a> {
     pub interface: &'a Interface,
     /// The types each Table spawner's generic Table input is bound to.
     pub bound_types: &'a BoundTypes,
-    /// Which rule each run-time input is of, in the interface's order.
-    pub rule_input_owners: &'a [RuleArgumentOwner],
+    /// What each argument of its rules' inputs feeds - an input, or a leaf of the function wired
+    /// into one - in the interface's order.
+    pub argument_owners: &'a [RuleArgumentOwner],
     /// In the interface's order.
     pub table_spawners: &'a [PoolTableSpawner],
     /// The filters of its renderers drawing some of its particles alone.
@@ -211,7 +212,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<HirGraph> {
     let mut positional = positional.into_iter();
     let rule_arguments: Vec<_> = positional
         .by_ref()
-        .take(parts.rule_input_owners.len())
+        .take(parts.argument_owners.len())
         .collect();
     let tables: Vec<_> = positional
         .by_ref()
@@ -346,7 +347,7 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
         // The rules' run-time inputs and the Tables come first, the outer callee's minimum rate
         // after them.
         inputs: (parts.interface.positional_inputs())
-            .take(parts.rule_input_owners.len() + parts.table_spawners.len())
+            .take(parts.argument_owners.len() + parts.table_spawners.len())
             .cloned()
             .chain([
                 integer(CAPACITY)?,
@@ -415,7 +416,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
     let mut graph = HirGraph::new();
     let (positional, roles) = graph.declare_parameters(&interface.inputs, parts.bound_types)?;
     let mut positional = positional.into_iter();
-    let rule_arguments: RuleArguments = (parts.rule_input_owners.iter().cloned())
+    let rule_arguments: RuleArguments = (parts.argument_owners.iter().cloned())
         .zip(positional.by_ref())
         .collect();
     let tables: Vec<_> = positional
@@ -463,6 +464,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
         let grown_by = grown_dead.output_pin_named("grown_by")?;
         let mut push = HirAllInOneComputePass::new(PUSH_SLOTS_WGSL, TextureReads::NONE)?;
         push.label = Some("particle slots pushed".to_owned());
+        push.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
         push.invocation_count_x
             .connect(grown_by.try_typed::<DtyInteger>()?);
         push.input_pin(FIRST_SLOT)?
@@ -742,6 +744,7 @@ fn particle_table_output(
     let gather = {
         let mut gather = HirAllInOneComputePass::new(&gather_kernel.wgsl, TextureReads::NONE)?;
         gather.label = Some("particle Table".to_owned());
+        gather.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
         gather.invocation_count_x.connect(alive_count);
         gather.input_pin(ALIVE_COUNT)?.connect(alive_count)?;
         gather.input_pin(ALIVE)?.connect(alive.clone())?;
@@ -805,6 +808,7 @@ fn deaths_table_output(
     let copy = {
         let mut copy = HirAllInOneComputePass::new(&deaths_copy_wgsl(&roles)?, TextureReads::NONE)?;
         copy.label = Some("particle deaths Table".to_owned());
+        copy.workgroups_past_limit = WorkgroupsPastLimit::SpreadOverY;
         let deaths_count = states.deaths_count.read(graph, 0);
         copy.invocation_count_x.connect(deaths_count);
         copy.input_pin(DEATHS_COUNT)?.connect(deaths_count)?;

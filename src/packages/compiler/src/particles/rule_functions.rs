@@ -6,14 +6,31 @@
 
 use super::kernels::rule_input_name;
 use crate::gpu_helpers::{
-    FunctionLeaf, FunctionShader, HirBake, ImageFilter, LeafKind, needs_the_fragment_stage_error,
+    FunctionLeaf, FunctionShader, HirBake, ImageFilter, LeafKind, LeafNames,
+    REFERENCE_FRAME_HEIGHT_IN_PIXELS, needs_the_fragment_stage_error,
 };
-use crate::ir::{IrGraph, ValueFunctionType};
+use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
 use runtime::UiNodePath;
-use runtime::operations::prelude::DtyImageSize;
-use slots::{Accepts, InputSlot, InputSlotContract, SlotId, SlotType};
-use utils::{OptionExt, Result, internal_error};
+use runtime::operations::prelude::*;
+use slots::prelude::IntegerValue;
+use slots::{
+    Accepts, InputSlot, InputSlotContract, ResolvedConversion, Rounding, SlotId, SlotType,
+    WireReading,
+};
+use utils::{OptionExt, Result, ResultExt, internal_error};
+
+/// How a rule reads one of its run-time inputs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum RuleInputRead {
+    /// A value input: a field of the kernels' `parameters` uniform.
+    Value,
+    /// A value input a function of a position is wired into: the function, called at the
+    /// particle's position, which the stages reading it therefore read.
+    Lifted,
+    /// A function input, which the rule's code calls.
+    Function,
+}
 
 /// The function wired into the run-time input `slot` of the rule placed by `rule`.
 #[derive(Clone, Debug)]
@@ -24,31 +41,18 @@ pub struct RuleFunction {
     /// The type the rule reads it as: its function input's, or the value input's over the
     /// function's parameters.
     pub(crate) read: ValueFunctionType,
-    pub(crate) application: RuleFunctionApplication,
+    /// [`RuleInputRead::Lifted`] or [`RuleInputRead::Function`].
+    pub(crate) read_as: RuleInputRead,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum RuleFunctionApplication {
-    /// Into a function input, which the rule's code calls.
-    Called,
-    /// Into a value input, which the rule's code reads as a value: the function called at the
-    /// particle's position, its one parameter.
-    LiftedAtPosition,
-}
-
-impl RuleFunction {
-    /// The prefix of its leaves' bindings in a kernel, the rule of index `rule_index` among the
-    /// system's rules sorted by id: apart from every other input's, and named like its call's
-    /// arguments ([`leaf_slot_id`]).
-    pub(crate) fn leaf_prefix(&self, rule_index: usize) -> String {
-        format!("{}_", rule_input_name(rule_index, &self.slot))
+/// How the kernels and the system's call name the leaves of the function wired into the input
+/// `slot` of the rule of index `rule_index` among the system's rules sorted by id: apart from
+/// every other input's, its single values fields of the `parameters` uniform.
+pub(super) fn rule_leaf_names(rule_index: usize, slot: &SlotId) -> LeafNames {
+    LeafNames {
+        uniform_variable: "parameters",
+        prefix: format!("{}_", rule_input_name(rule_index, slot)),
     }
-}
-
-/// The call's argument slot of `leaf`, a leaf of the function bound with `prefix`
-/// ([`RuleFunction::leaf_prefix`]).
-pub(super) fn leaf_slot_id(prefix: &str, leaf: &FunctionLeaf) -> Result<SlotId> {
-    SlotId::new(format!("{prefix}{}", leaf.name))
 }
 
 /// The call's input slot of `leaf`, `id`, taking what its producer gives: a value as a value holds
@@ -70,9 +74,10 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf) -> Result<InputSlot> {
 }
 
 /// What is wired into `pin`, called as `read`: composed as it is when it runs in any stage, else
-/// baked at `render_size` - a function of a 2D position - and read from its image, `filter`
-/// filtering both. A user error naming why it needs the fragment stage where nothing bakes it;
-/// `input` names the input in it.
+/// baked - a function of a 2D position - and read from its image, `filter` filtering both. The
+/// bake covers the frame `render_size` frames, at [`REFERENCE_FRAME_HEIGHT_IN_PIXELS`] high, so
+/// a simulation reading it behaves the same at every output resolution. A user error naming why
+/// it needs the fragment stage where nothing bakes it; `input` names the input in it.
 pub(super) fn resolve_function(
     graph: &mut IrGraph,
     pin: &InputPin<TypedAtConstruction>,
@@ -87,17 +92,54 @@ pub(super) fn resolve_function(
         return Ok(shader);
     }
     let consumer = format!("the particle rule's input `{input}`");
-    let (Ok(mut bake), Some(render_size)) = (HirBake::new(read.clone()), render_size) else {
+    // Taken only where a bake is possible (`HirParticleSystem::take_the_render_size`).
+    let Some(render_size) = render_size else {
         return Err(needs_the_fragment_stage_error(&uses, &consumer));
     };
-    // TODO(Particles) baked at the render size, a simulation reading it moves with the output's
-    // resolution: at a resolution of the system's, from its footprint and the bounds it reads.
+    let mut bake = HirBake::new(read.clone())
+        .with_internal_context(|| format!("baking {consumer}, which takes the render size"))?;
     bake.label = Some(format!("bake of {consumer}"));
     bake.function.connect(pin.require_producer()?)?;
-    bake.render_size
-        .connect(OutputPin::<DtyImageSize>::new(render_size.address));
+    bake.render_size.connect(reference_frame_size(
+        graph,
+        render_size.try_typed::<DtyImageSize>()?,
+    )?);
     let baked = graph.add_node(bake)?;
     let mut reading = InputPin::new_typed("baked", read.pin_type());
     reading.connect(baked)?;
     FunctionShader::of(graph, &reading, read, filter)
+}
+
+/// The size of the reference frame of the aspect of `render_size`: as wide as that aspect makes
+/// it, [`REFERENCE_FRAME_HEIGHT_IN_PIXELS`] high.
+fn reference_frame_size(
+    graph: &mut IrGraph,
+    render_size: OutputPin<DtyImageSize>,
+) -> Result<OutputPin<DtyImageSize>> {
+    let size = {
+        let mut size = HirSplitImageSize::new();
+        size.size.connect(render_size);
+        graph.add_node(size)
+    };
+    let width = {
+        let mut width = HirMathExpression::new(format!(
+            "{REFERENCE_FRAME_HEIGHT_IN_PIXELS} * {{width}} / {{height}}"
+        ));
+        width.input_pin("width")?.connect(size.width)?;
+        width.input_pin("height")?.connect(size.height)?;
+        let width = graph.add_node(width);
+        let mut whole = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
+        whole.conversion =
+            ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Round));
+        whole.input.connect(width)?;
+        graph.add_node(whole)
+    };
+    let mut reference = HirImageSizeFromComponents::new();
+    reference.width.connect(width);
+    reference
+        .height
+        .connect(graph.add_node(HirConstant::new(IntegerValue(
+            REFERENCE_FRAME_HEIGHT_IN_PIXELS.into(),
+        ))));
+    Ok(graph.add_node(reference))
 }

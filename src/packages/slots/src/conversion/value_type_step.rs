@@ -37,9 +37,9 @@ pub enum ValueTypeStep {
     /// As a wire reads it.
     Reading(WireReading),
     /// A `SignedDistance` shown as a `Color` - or as any colour ValueType one is a subtype of, a
-    /// `Radiance`: its shape drawn, white inside, transparent outside, antialiased over one pixel
-    /// (`fwidth`). Never asked about, as a subtype; only from a function of a position, a pixel
-    /// giving the antialiasing its width.
+    /// `Radiance`: its shape drawn, white inside, transparent outside, antialiased over the
+    /// footprint its consumer evaluates it at (`footprint()`: a pixel). Never asked about, as a
+    /// subtype; only from a function of a position, which a footprint is the size of an area of.
     Drawn,
 }
 

@@ -424,6 +424,8 @@ pub(super) fn system_source<'a>(
                     reflected: &rule.reflected,
                     undriven: rule.undriven.clone(),
                     filter: rule.filter.clone(),
+                    // Known to its HirParticleSystem alone (`HirParticleSystem::source`).
+                    lifted_inputs: HashSet::new(),
                 })
             })
             .collect::<Result<_>>()?,

@@ -30,6 +30,20 @@ pub struct OpComputePass {
     pub invocation_count_z: Option<InputPin<DtyCount>>,
     /// The shader's `@workgroup_size`.
     pub workgroup_size: [u32; 3],
+    pub workgroups_past_limit: WorkgroupsPastLimit,
+}
+
+/// What a dispatch does with more workgroups along x than the GPU runs per dimension
+/// (`max_compute_workgroups_per_dimension`, 65535 at least).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum WorkgroupsPastLimit {
+    /// Refuses them: the shader reads its invocation's x alone.
+    Refused,
+    /// Spreads them over rows along y, as many as they need, for a shader dispatching no y of its
+    /// own: it computes its invocation's index as
+    /// `id.x + id.y * num_workgroups.x * workgroup_size.x`, and bounds it by its count, which the
+    /// last row runs past.
+    SpreadOverY,
 }
 
 impl Execute for OpComputePass {
@@ -112,6 +126,7 @@ impl OpComputePass {
                 &invocation_count_z,
             ],
             self.workgroup_size,
+            self.workgroups_past_limit,
             &mut ctx.frame_context(),
         )
     }

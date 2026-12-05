@@ -3,7 +3,7 @@ use super::reflected::{
     CustomAttribute, NeighborReach, NeighborSum, Neighbors, Stage, StageParameter,
 };
 use super::rule::drive_toggle_id;
-use crate::particles::generated::{rule_prelude_wgsl, slot_function_names, slot_functions_wgsl};
+use crate::particles::generated::{rule_prelude_wgsl, slot_function_name, slot_functions_wgsl};
 use crate::particles::taint::{StageReach, slots_reaching_result};
 use crate::particles::{Dimension, ParticleRuleSource, RoleOptions, RuleOutput};
 use crate::shader_interface::called_functions;
@@ -47,12 +47,10 @@ pub(super) fn reflect_code(
         dimension,
         attributes: &source.attributes,
     };
-    let function_names: Vec<Vec<String>> = inputs.iter().map(slot_function_names).collect();
-    let slot_functions: HashMap<Handle<Function>, usize> = (function_names.iter().enumerate())
-        .flat_map(|(slot, names)| {
-            (names.iter())
-                .filter_map(|name| part.find_function(name))
-                .map(move |function| (function.handle(), slot))
+    let slot_functions: HashMap<Handle<Function>, usize> = (inputs.iter().enumerate())
+        .filter_map(|(slot, input)| {
+            let function = part.find_function(&slot_function_name(input))?;
+            Some((function.handle(), slot))
         })
         .collect();
     let interact = (source.outputs.iter()).find_map(|output| match &output.options {
@@ -77,7 +75,7 @@ pub(super) fn reflect_code(
         let mut stage = reader
             .stage(output, function, line, sum_type.map(|(ty, _)| ty))
             .with_context(|| format!("in the output `{}`", output.id))?;
-        stage.reads = stage_reads(module, &part, function, inputs, &function_names);
+        stage.reads = stage_reads(module, function, inputs, &slot_functions);
         let mut reach = slots_reaching_result(module, &module.functions[handle], &slot_functions);
         if let (SimulationRole::Interact, Some(radius)) = (kind, radius) {
             stage.reads.insert(inputs[radius].contract.id.clone());
@@ -130,23 +128,17 @@ fn sum_type_of_interact(
     Ok((result.ty, line))
 }
 
-/// The inputs `function` reads, itself or through a helper: those of whose `function_names`, the
-/// functions reading each, it calls.
+/// The inputs `function` reads, itself or through a helper: those whose function it calls, each
+/// by its index in `inputs` (`slot_functions`).
 fn stage_reads(
     module: &Module,
-    part: &PartNames,
     function: &Function,
     inputs: &[InputSlot],
-    function_names: &[Vec<String>],
+    slot_functions: &HashMap<Handle<Function>, usize>,
 ) -> HashSet<SlotId> {
-    let called = called_functions(module, function);
-    (inputs.iter().zip(function_names))
-        .filter(|(_, names)| {
-            (names.iter())
-                .filter_map(|name| part.find_function(name))
-                .any(|slot_function| called.contains(&slot_function.handle()))
-        })
-        .map(|(input, _)| input.contract.id.clone())
+    (called_functions(module, function).iter())
+        .filter_map(|called| inputs.get(*slot_functions.get(called)?))
+        .map(|input| input.contract.id.clone())
         .collect()
 }
 

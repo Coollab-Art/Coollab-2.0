@@ -32,10 +32,12 @@ impl Dispatch {
     /// written on the GPU. Only the first dimension may
     /// be counted on the GPU, and its capacity is what the GPU's limit on
     /// workgroups per dimension is checked against: past it, an indirect
-    /// dispatch would silently run nothing.
+    /// dispatch would silently run nothing. Workgroups along x past that limit
+    /// are spread over rows along y, or refused, as `past_limit` says.
     pub(crate) fn new(
         invocations: [&CountData; 3],
         workgroup_size: [u32; 3],
+        past_limit: WorkgroupsPastLimit,
         ctx: &mut FrameContext<'_>,
     ) -> Result<Option<Self>> {
         if workgroup_size.contains(&0) {
@@ -62,9 +64,27 @@ impl Dispatch {
         };
         let y = known_workgroups(invocations[1], workgroup_size[1], "y")?;
         let z = known_workgroups(invocations[2], workgroup_size[2], "z")?;
+        let spreads = past_limit == WorkgroupsPastLimit::SpreadOverY && y == 1 && z == 1;
+        // The workgroups along x and y running `invocations` along x.
+        let along_x = |invocations: u32| -> Result<[u32; 2]> {
+            if !spreads {
+                return Ok([workgroups(invocations, workgroup_size[0], "x")?, y]);
+            }
+            let along_x = invocations.div_ceil(workgroup_size[0]);
+            let rows = along_x.div_ceil(limit);
+            if rows > limit {
+                return Err(user_error!(
+                    "dispatching {invocations} invocations in workgroups of {}, {along_x} workgroups, past the {limit} by {limit} this GPU runs",
+                    workgroup_size[0]
+                )
+                .fix("run fewer invocations"));
+            }
+            Ok([along_x.min(limit), rows])
+        };
         let count = match invocations[0] {
             CountData::Known(count) => {
-                let direct = [workgroups(*count, workgroup_size[0], "x")?, y, z];
+                let [x, y] = along_x(*count)?;
+                let direct = [x, y, z];
                 return Ok((!direct.contains(&0)).then_some(Dispatch::Direct(direct)));
             }
             CountData::OnGpu(count) if y == 0 || z == 0 || count.capacity() == 0 => {
@@ -77,12 +97,13 @@ impl Dispatch {
                 "dispatching a compute pass by a count on the GPU that counts no buffer: nothing bounds how many workgroups it runs"
             ));
         }
-        workgroups(count.capacity(), workgroup_size[0], "x")?;
+        along_x(count.capacity())?;
         // The capacity after the arguments, where the kernel reads it.
         let arguments = upload_indirect_arguments(&[0, y, z, count.capacity()], ctx)?;
+        let spread_over = spreads.then_some(limit);
         complete_arguments(
             ctx,
-            &dispatch_arguments_wgsl(workgroup_size[0]),
+            &dispatch_arguments_wgsl(workgroup_size[0], spread_over),
             count,
             &arguments,
         )?;
@@ -243,8 +264,15 @@ fn complete_arguments(
 
 /// The kernel writing the workgroups of a dispatch counted on the GPU into
 /// its arguments' first slot, its count clamped to the capacity in the
-/// fourth.
-fn dispatch_arguments_wgsl(workgroup_size: u32) -> String {
+/// fourth - spread over rows of at most `spread_over` along y, into the
+/// second slot, when it is given (`WorkgroupsPastLimit::SpreadOverY`).
+fn dispatch_arguments_wgsl(workgroup_size: u32, spread_over: Option<u32>) -> String {
+    let spread = match spread_over {
+        Some(limit) => format!(
+            "\n    arguments[1] = (workgroups + {limit}u - 1u) / {limit}u;\n    workgroups = min(workgroups, {limit}u);"
+        ),
+        None => String::new(),
+    };
     format!(
         r"
 @group(0) @binding(0) var<storage, read> count: u32;
@@ -253,7 +281,8 @@ fn dispatch_arguments_wgsl(workgroup_size: u32) -> String {
 @compute @workgroup_size(1)
 fn main() {{
     let invocations = min(count, arguments[3]);
-    arguments[0] = invocations / {workgroup_size}u + select(0u, 1u, invocations % {workgroup_size}u != 0u);
+    var workgroups = invocations / {workgroup_size}u + select(0u, 1u, invocations % {workgroup_size}u != 0u);{spread}
+    arguments[0] = workgroups;
 }}
 "
     )
@@ -327,15 +356,71 @@ mod tests {
             let arguments = in_frame(&runtime, &store, 1, |ctx| {
                 let count = on_gpu(count, 12, ctx);
                 let one = CountData::Known(1);
-                let Some(Dispatch::Indirect(arguments)) =
-                    Dispatch::new([&count, &one, &one], [4, 1, 1], ctx).unwrap()
-                else {
+                let Some(Dispatch::Indirect(arguments)) = Dispatch::new(
+                    [&count, &one, &one],
+                    [4, 1, 1],
+                    WorkgroupsPastLimit::Refused,
+                    ctx,
+                )
+                .unwrap() else {
                     panic!("a count on the GPU dispatches directly");
                 };
                 read_back(arguments, ctx)
             });
             assert_eq!(arguments[..3], [workgroups, 1, 1], "a count of {count}");
         }
+    }
+
+    /// Past the GPU's limit per dimension, workgroups along x are spread over rows along y for a
+    /// shader computing its index from them, and refused for any other.
+    #[test]
+    fn workgroups_past_the_limit_are_spread_over_rows_or_refused() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let limit = ctx.gpu.device.limits().max_compute_workgroups_per_dimension;
+            let count = CountData::Known(2 * limit + 1);
+            let one = CountData::Known(1);
+            let spread = Dispatch::new(
+                [&count, &one, &one],
+                [1, 1, 1],
+                WorkgroupsPastLimit::SpreadOverY,
+                ctx,
+            )
+            .unwrap();
+            assert!(matches!(spread, Some(Dispatch::Direct([x, 3, 1])) if x == limit));
+            let refused = Dispatch::new(
+                [&count, &one, &one],
+                [1, 1, 1],
+                WorkgroupsPastLimit::Refused,
+                ctx,
+            );
+            assert!(refused.is_err());
+        });
+    }
+
+    /// A count on the GPU past the limit spreads its workgroups over the rows it needs, its
+    /// arguments written there.
+    #[test]
+    fn an_indirect_dispatch_spreads_its_workgroups_over_rows() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let (limit, arguments) = in_frame(&runtime, &store, 1, |ctx| {
+            let limit = ctx.gpu.device.limits().max_compute_workgroups_per_dimension;
+            let count = on_gpu(limit + 5, 3 * limit as usize, ctx);
+            let one = CountData::Known(1);
+            let Some(Dispatch::Indirect(arguments)) = Dispatch::new(
+                [&count, &one, &one],
+                [1, 1, 1],
+                WorkgroupsPastLimit::SpreadOverY,
+                ctx,
+            )
+            .unwrap() else {
+                panic!("a count on the GPU dispatches directly");
+            };
+            (limit, read_back(arguments, ctx))
+        });
+        assert_eq!(arguments[..3], [limit, 2, 1]);
     }
 
     /// An indexed draw's index count from its end on the GPU, past its start

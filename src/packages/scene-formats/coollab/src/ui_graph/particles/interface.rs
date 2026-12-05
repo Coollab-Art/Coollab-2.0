@@ -5,7 +5,6 @@ use super::{
 use crate::TableUse;
 use crate::built_in::default_particle_renderer;
 use crate::graph_scene::{inherited_roles, input_slots};
-use crate::ui_graph::place::is_wired;
 use crate::ui_graph::{UiGraph, UiNodeIndex, at_node, node_at};
 use compiler::image::ADDED_LIGHT_ENCODING;
 use compiler::particles::{
@@ -228,11 +227,8 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
     let system_roles: Vec<InheritedRole> = (system.input_pins().iter())
         .filter_map(|pin| pin.role()?.inherited().cloned())
         .collect();
-    for role in system_roles
-        .into_iter()
-        .chain(rules_roles(system_nodes)?)
-        .chain(renderer_roles)
-    {
+    // The system's include the render size where a rule input may need a function baked.
+    for role in system_roles.into_iter().chain(renderer_roles) {
         if !roles.contains(&role) {
             roles.push(role);
         }
@@ -248,26 +244,6 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
         .verify()
         .fix("delete one of them, and add it again")?;
     Ok(interface)
-}
-
-/// The inherited roles the rules read themselves, its packs' included: the
-/// render size, of an image input nothing is wired into, which the lowering
-/// plugs with an image of that size.
-// TODO(Particles) covered by no test until a rule declares an image input.
-fn rules_roles(system_nodes: &ParticleSystemUiNodes) -> Result<Vec<InheritedRole>> {
-    for member in &system_nodes.members {
-        let (Some(rule), parts, index) = (member.rule(), member.parts, member.index) else {
-            continue;
-        };
-        let unwired_image = (rule.declaration.inputs().iter()).any(|input| {
-            input.contract.slot_type().is_image()
-                && !is_wired(parts.ui_graph, index, &input.contract.id)
-        });
-        if unwired_image {
-            return Ok(vec![InheritedRole::render_size()]);
-        }
-    }
-    Ok(Vec::new())
 }
 
 /// The Table `wired` is, of what is wired into a population or a Table

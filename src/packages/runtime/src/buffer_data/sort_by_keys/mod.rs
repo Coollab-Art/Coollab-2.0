@@ -117,6 +117,8 @@ pub fn sorted_by_keys(
         && let Some(dispatch) = Dispatch::new(
             [&count, &CountData::Known(1), &CountData::Known(1)],
             [layout.tile(), 1, 1],
+            // Each workgroup sorts the tile of its workgroup id's x.
+            WorkgroupsPastLimit::Refused,
             ctx,
         )?
     {
