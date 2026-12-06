@@ -40,8 +40,8 @@ pub(super) use nodes::{
     set_filter, set_kind, set_pin_value, set_pos, set_split,
 };
 pub(super) use tables::{
-    add_column, convert_to_authored_table, insert_node_table, insert_row, insert_table_scene,
-    read_table, remove_column, remove_row, set_cell, set_column,
+    add_column, convert_to_authored_table, insert_node_table, insert_row,
+    insert_table_scene, read_table, remove_column, remove_row, set_cell, set_column, table_map,
 };
 pub(super) use undo::keep_others_changes;
 pub(super) use wires::{
@@ -65,7 +65,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use slots::Conversion;
 use std::collections::{BTreeMap, BTreeSet};
-use tables::{ColumnFields, TableFields, authored_table};
+use tables::TableFields;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 use wires::{WireFields, parse_wire};
 
@@ -180,12 +180,7 @@ enum SourceFields {
     File {
         source: CopySource<AssetId>,
     },
-    Table {
-        columns: BTreeMap<String, ColumnFields>,
-        column_order: Vec<String>,
-        rows: BTreeMap<String, BTreeMap<String, String>>,
-        row_order: Vec<String>,
-    },
+    Table(TableFields),
     /// A kind this version does not read: opening the project fails, naming
     /// the scene.
     #[serde(other)]
@@ -491,17 +486,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 settings: ParticleSceneSettings { dimension, shape },
             },
             SourceFields::File { source } => EntrySource::Copy(source),
-            SourceFields::Table {
-                columns,
-                column_order,
-                rows,
-                row_order,
-            } => EntrySource::AuthoredTable(authored_table(
-                columns,
-                &column_order,
-                rows,
-                &row_order,
-            )?),
+            SourceFields::Table(table) => EntrySource::AuthoredTable(table.read()?),
             SourceFields::Unread => {
                 return Err(user_error!(
                     "the scene '{}' was saved by another version of Coollab, and this one cannot read it",

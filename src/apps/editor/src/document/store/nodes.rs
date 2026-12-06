@@ -162,7 +162,7 @@ pub(in crate::document) fn parse_node(node: serde_json::Value) -> Result<StoredN
     serde_json::from_value(node).internal_context("a node in the document is malformed")
 }
 
-fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
+pub(super) fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
     child_map(&scene_child(doc, scene, NODES)?, &id.to_string())
         .with_internal_context(|| format!("node {id} is not in scene {scene}"))
 }

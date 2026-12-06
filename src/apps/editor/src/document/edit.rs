@@ -413,7 +413,8 @@ impl Edit {
                         row.id
                     ));
                 }
-                store::insert_row(loro, scene_holding(&at_table)?, &at_table, &row, index)?;
+                let stored = store::table_map(loro, scene_holding(&at_table)?, &at_table)?;
+                store::insert_row(&stored, &row, index)?;
             }
             Edit::RemoveRow {
                 table: at_table,
@@ -422,7 +423,8 @@ impl Edit {
                 if !has_row(verify_authored_table(&at_table, "removing a row of")?, row) {
                     return Err(missing_row(&at_table, row));
                 }
-                store::remove_row(loro, scene_holding(&at_table)?, &at_table, row)?;
+                let stored = store::table_map(loro, scene_holding(&at_table)?, &at_table)?;
+                store::remove_row(&stored, row)?;
             }
             Edit::SetCell {
                 table: at_table,
@@ -437,14 +439,8 @@ impl Edit {
                 if !has_column(table, column) {
                     return Err(missing_column(&at_table, column));
                 }
-                store::set_cell(
-                    loro,
-                    scene_holding(&at_table)?,
-                    &at_table,
-                    row,
-                    column,
-                    text.as_deref(),
-                )?;
+                let stored = store::table_map(loro, scene_holding(&at_table)?, &at_table)?;
+                store::set_cell(&stored, row, column, text.as_deref())?;
             }
             Edit::RecordSession { session, person } => {
                 store::insert_session(loro, &session, &person)?;
