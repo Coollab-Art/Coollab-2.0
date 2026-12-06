@@ -85,8 +85,12 @@ pub struct UiNode {
     /// a Table wired into them, and the type of each of its outputs - a
     /// column while it is applied to every row. Its pins show it. Unbound,
     /// its pins showing the types they declare, while it does not place.
-    /// Derived by the projection, from the wires shown.
+    /// Derived by the projection, from the wires shown. Set with [`Self::set_placement`].
     pub(super) placement: Placement,
+    /// `interface` as its placement's dimension shows it (`Interface::shown_in`): the labels,
+    /// defaults and editing of the inputs its scene writes per dimension. `None` where that is
+    /// `interface` itself. Set with `placement`.
+    shown_interface: Option<Arc<Interface>>,
     /// The type of the function each of its scene's role inputs of a single value places while
     /// nothing is wired into it (`coollab_formats::role_default_types`, which the compile places
     /// it with): what its placement binds such an input to, unwired. Set with `interface`.
@@ -239,6 +243,7 @@ impl UiNode {
             interface: InterfaceState::Pending,
             placed_in_dimension: None,
             placement: Placement::default(),
+            shown_interface: None,
             role_defaults: BTreeMap::new(),
             instance_label: String::new(),
             particle_role: ParticleRole::Ordinary,
@@ -288,13 +293,26 @@ impl UiNode {
         self.placed_in_dimension = placed_in_dimension;
         self.particle_role = role.without_scene();
         self.refresh_role_defaults(entries);
-        self.placement = match self.interface.ready() {
+        let placement = match self.interface.ready() {
             // Unbound but for its dimension until the projection binds it.
             Some(interface) => interface
                 .placement(placed_in_dimension, |_| None)
                 .unwrap_or_else(|_| interface.unbound_placement()),
             None => Placement::default(),
         };
+        self.set_placement(placement);
+    }
+
+    /// Places it as `placement` says, showing its interface in its dimension. Returns whether its
+    /// placement changed.
+    pub(super) fn set_placement(&mut self, placement: Placement) -> bool {
+        let changed = self.placement != placement;
+        self.placement = placement;
+        let dimension = self.placement.bound_types.dimension();
+        self.shown_interface = (self.interface.ready())
+            .and_then(|interface| interface.shown_in(dimension))
+            .map(Arc::new);
+        changed
     }
 
     /// Reads again what its role inputs place while nothing is wired into them, as `entries`
@@ -338,10 +356,10 @@ impl UiNode {
         }
     }
 
-    /// The interface of the scene it places, or its own; `None` while it is
-    /// not ready.
+    /// The interface of the scene it places, or its own, as its placement's dimension shows it;
+    /// `None` while it is not ready.
     pub fn interface(&self) -> Option<&Interface> {
-        self.interface.ready().map(Arc::as_ref)
+        (self.shown_interface.as_deref()).or_else(|| self.interface.ready().map(Arc::as_ref))
     }
 
     pub fn interface_state(&self) -> &InterfaceState {

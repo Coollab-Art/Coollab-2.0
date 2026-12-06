@@ -708,8 +708,7 @@ impl GraphSource {
             if let Some(node) = self.graph.node_mut(id)
                 && node.payload.placement != placement
             {
-                node.payload.placement = placement;
-                rebound = true;
+                rebound |= node.payload.set_placement(placement);
             }
         }
         rebound

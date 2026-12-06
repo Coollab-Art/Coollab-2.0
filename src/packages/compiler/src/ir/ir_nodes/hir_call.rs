@@ -361,6 +361,7 @@ pub fn argument_pin(
         slot.contract.id.as_str(),
         DataType::Slot(slot.contract.bound_type(bound_types)?),
     );
+    let slot = slot.shown_in(bound_types.dimension());
     pin.label = slot.label.clone();
     pin.description = slot.description.clone();
     pin.role = slot.contract.role.clone();

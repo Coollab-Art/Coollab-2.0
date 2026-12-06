@@ -86,6 +86,7 @@ impl Brick {
                 first.input_pin(id)?.pin_type()
             };
             let mut declared = InputPin::new_typed(id, pin_type);
+            let slot = slot.shown_in(bound.dimension());
             declared.label = slot.label.clone();
             declared.description = slot.description.clone();
             if let Some(default) = &slot.default {

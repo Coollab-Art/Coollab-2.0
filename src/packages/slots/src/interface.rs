@@ -37,6 +37,23 @@ pub struct InputSlot {
     /// The rows a Table input starts as where nothing is wired into it; `None` for any other
     /// input, and a Table input starting empty. Outside the contract for the reason `default` is.
     pub default_rows: Option<TableRows>,
+    /// What a 3D placement reads instead of its label, description, default, identity and
+    /// editing, for an input following the dimension whose file writes one of them per dimension
+    /// (`PerDimensionOr`): the fields above are what a 2D placement, the default dimension,
+    /// reads ([`Self::shown_in`]). `None` where they are the same in both.
+    pub in_three_dimensions: Option<Box<DimensionFields>>,
+}
+
+/// The fields of an [`InputSlot`] a file may write per dimension but its domain, which its
+/// contract's leaves hold per dimension.
+#[derive(Clone, PartialEq, Debug)]
+pub struct DimensionFields {
+    pub label: Option<String>,
+    pub description: Option<String>,
+    /// Held in its 3D form, as [`InputSlot::default`] is.
+    pub default: Option<Value>,
+    pub identity: Option<Value>,
+    pub editing_spec: EditingSpec,
 }
 
 /// The function an input places while nothing is wired into it.
@@ -128,14 +145,40 @@ impl InputSlot {
             editing_spec: EditingSpec::default(),
             default_function: None,
             default_rows: None,
+            in_three_dimensions: None,
         }
     }
 
-    /// It as a placement binding `dimension` reads it: for one following the dimension, its leaf
-    /// of `dimension` its one, its default and identity projected from their 3D form
-    /// (`Value::as_family_member`); itself otherwise.
+    /// It as a placement in `dimension` shows it: its label, description, default, identity and
+    /// editing those of `dimension` ([`Self::in_three_dimensions`]), its values still held as
+    /// they are (in their 3D form for one following the dimension), its contract unchanged.
+    pub fn shown_in(&self, dimension: Dimension) -> Cow<'_, InputSlot> {
+        let (Dimension::Three, Some(fields)) = (dimension, &self.in_three_dimensions) else {
+            return Cow::Borrowed(self);
+        };
+        let DimensionFields {
+            label,
+            description,
+            default,
+            identity,
+            editing_spec,
+        } = (**fields).clone();
+        Cow::Owned(InputSlot {
+            label,
+            description,
+            default,
+            identity,
+            editing_spec,
+            in_three_dimensions: None,
+            ..self.clone()
+        })
+    }
+
+    /// It as a placement binding `dimension` reads it ([`Self::shown_in`]): for one following the
+    /// dimension, its leaf of `dimension` its one, its default and identity projected from their
+    /// 3D form (`Value::as_family_member`); itself otherwise.
     pub fn in_dimension(&self, dimension: Dimension) -> Result<InputSlot> {
-        let mut slot = self.clone();
+        let mut slot = self.shown_in(dimension).into_owned();
         let InputContent::Leaf(leaves) = &mut slot.contract.content else {
             return Ok(slot);
         };
@@ -317,6 +360,21 @@ impl Interface {
             .filter(|input| !input.contract.is_inherited())
     }
 
+    /// It as a placement in `dimension` shows it, each input [`InputSlot::shown_in`] it; `None`
+    /// where that is itself, no input writing a field per dimension.
+    pub fn shown_in(&self, dimension: Dimension) -> Option<Interface> {
+        let differs = |input: &InputSlot| matches!(input.shown_in(dimension), Cow::Owned(_));
+        if !self.inputs.iter().any(differs) {
+            return None;
+        }
+        Some(Interface {
+            inputs: (self.inputs.iter())
+                .map(|input| input.shown_in(dimension).into_owned())
+                .collect(),
+            ..self.clone()
+        })
+    }
+
     /// Errors on the first slot that breaks a rule a declaration must
     /// follow: its [`Signature`]'s, then its function slots'.
     pub fn verify(&self) -> Result<()> {
@@ -337,7 +395,13 @@ impl Interface {
             domain
                 .default_fit(*leaf.slot_type.value_type())
                 .with_context(in_input)?;
-            for (what, value) in [("default", &input.default), ("identity", &input.identity)] {
+            let in_three_dimensions = input.in_three_dimensions.as_deref();
+            let values = [("default", &input.default), ("identity", &input.identity)]
+                .into_iter()
+                .chain(in_three_dimensions.into_iter().flat_map(|fields| {
+                    [("default", &fields.default), ("identity", &fields.identity)]
+                }));
+            for (what, value) in values {
                 let Some(value) = value else {
                     continue;
                 };
