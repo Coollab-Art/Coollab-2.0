@@ -1,5 +1,5 @@
 use super::UniformFields;
-use crate::GlslUniformBlock;
+use crate::{FRAME_WGSL, GlslUniformBlock};
 use crate::hir_graph::{HirNode, *};
 use crate::ir::*;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
@@ -18,7 +18,10 @@ use utils::{Error, Result, internal_error};
 /// flipped to wgpu convention (0 at the top). A fragment that only needs
 /// `@builtin(position)` can ignore it (an unconsumed inter-stage output is
 /// legal - wgpu validates only the consuming stage's inputs).
-const FULLSCREEN_VERTEX_WGSL: &str = r"
+static FULLSCREEN_VERTEX_WGSL: LazyLock<String> =
+    LazyLock::new(|| format!("{FRAME_WGSL}\n{FULLSCREEN_VERTEX_MAIN_WGSL}"));
+
+const FULLSCREEN_VERTEX_MAIN_WGSL: &str = r"
 struct VertexOutput {
     @builtin(position) clip_position: vec4f,
     @location(0) uv: vec2f,
@@ -30,16 +33,16 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
     let x = f32(1 - i32(in_vertex_index)) * 4.0;
     let y = f32(i32(in_vertex_index & 1u) * 2 - 1) * 4.0;
     out.clip_position = vec4f(x, y, 0.0, 1.0);
-    out.uv = vec2f(x * 0.5 + 0.5, 1.0 - (y * 0.5 + 0.5));
+    out.uv = uv_from_clip(vec2f(x, y));
     return out;
 }
 ";
 
 /// [`FULLSCREEN_VERTEX_WGSL`] parsed once for the process rather than once per
-/// pass - the source is a constant, so every parse would produce the same module
+/// pass - the source never changes, so every parse would produce the same module
 /// (`naga::Module` is `Sync`, so one can be shared).
 static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> =
-    LazyLock::new(|| parse_wgsl_we_wrote(FULLSCREEN_VERTEX_WGSL, "the fullscreen vertex shader"));
+    LazyLock::new(|| parse_wgsl_we_wrote(&FULLSCREEN_VERTEX_WGSL, "the fullscreen vertex shader"));
 
 /// A whole fullscreen pass from just a fragment shader, as a composite HirNode: a
 /// blackbox with named, typed pins that appends its IrNodes into the caller's
@@ -189,7 +192,7 @@ impl TypedHirNode for HirFullscreenPass {
             pipeline
                 .vertex_shader
                 .connect(graph.add_node(HirShaderModule::wgsl(
-                    FULLSCREEN_VERTEX_WGSL,
+                    FULLSCREEN_VERTEX_WGSL.as_str(),
                     ShaderStage::Vertex,
                 )));
             pipeline

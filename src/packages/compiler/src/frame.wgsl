@@ -1,5 +1,5 @@
-// The units and axes, defined once (`slots::scene_from_pixel`): the twin of `slots`'s `frame.rs`,
-// which a unit test holds it to. A pixel is addressed from the image's top-left corner, `y` down,
+// The units and axes, defined once: the twin of `slots`'s `frame.rs`, which a unit test holds it
+// to. A pixel is addressed from the image's top-left corner, `y` down,
 // its centre at half-integers, as `@builtin(position)` is; `size` is the image's, in pixels.
 
 // The point of the scene frame at `pixel`: the image's centre at the origin, `y` up, 1 half the
@@ -13,8 +13,8 @@ fn pixel_from_scene(position: vec2f, size: vec2f) -> vec2f {
     return vec2f(position.x * size.y + size.x, size.y - position.y * size.y) / 2.0;
 }
 
-// How many pixels a length of 1 spans.
-fn pixels_per_unit(size: vec2f) -> f32 {
+// How many pixels a length of 1 in the scene frame spans.
+fn pixels_per_scene_unit(size: vec2f) -> f32 {
     return 0.5 * size.y;
 }
 
@@ -31,6 +31,16 @@ fn scene_from_uv(uv: vec2f, size: vec2f) -> vec2f {
 // The clip-space `xy` of `position`, what a vertex stage outputs: `y` up, `-1` and `1` at the edges.
 fn clip_from_scene(position: vec2f, size: vec2f) -> vec2f {
     return vec2f(position.x * size.y / size.x, position.y);
+}
+
+// The clip-space `xy` at the texture uv `uv`.
+fn clip_from_uv(uv: vec2f) -> vec2f {
+    return vec2f(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y);
+}
+
+// The texture uv at the clip-space `xy` `clip`.
+fn uv_from_clip(clip: vec2f) -> vec2f {
+    return vec2f(0.5 * clip.x + 0.5, 0.5 - 0.5 * clip.y);
 }
 
 // The texture uv of an equirectangular image `direction` looks at, around `Z` (up the top row).

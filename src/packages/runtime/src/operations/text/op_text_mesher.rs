@@ -2,7 +2,9 @@ use crate::index_buffer_data::IndexBufferData;
 use crate::prelude::*;
 use crate::text_data::{GlyphInfoMap, TextLayoutData};
 use crate::vertex_buffer_data::VertexBufferData;
+use slots::clip_from_uv;
 use slots::prelude::ColorValue;
+use slots::prelude::glam::DVec2;
 use utils::ImageSize;
 
 /// Turns a shaped layout plus the atlas's uv rects into the geometry a render
@@ -87,14 +89,16 @@ fn build_geometry(
     render_size: ImageSize,
     color: &EncodingConversion,
 ) -> Result<(Vec<f32>, Vec<u32>)> {
-    let canvas_width = render_size.width().max(1) as f32;
-    let canvas_height = render_size.height().max(1) as f32;
+    let canvas = DVec2::new(
+        f64::from(render_size.width().max(1)),
+        f64::from(render_size.height().max(1)),
+    );
     // Center the laid-out text in the canvas.
-    let offset_x = (canvas_width - layout.size[0]) / 2.0;
-    let offset_y = (canvas_height - layout.size[1]) / 2.0;
-    let to_clip_x = |x: f32| ((x + offset_x) / canvas_width) * 2.0 - 1.0;
-    // Y is flipped in clip space (top = +1, bottom = -1).
-    let to_clip_y = |y: f32| 1.0 - ((y + offset_y) / canvas_height) * 2.0;
+    let offset = (canvas - DVec2::new(layout.size[0].into(), layout.size[1].into())) / 2.;
+    let to_clip = |x: f32, y: f32| {
+        let pixel = DVec2::new(x.into(), y.into()) + offset;
+        clip_from_uv(pixel / canvas).as_vec2().to_array()
+    };
 
     let mut vertices = Vec::with_capacity(layout.glyphs.len() * 4 * FLOATS_PER_VERTEX);
     let mut indices = Vec::with_capacity(layout.glyphs.len() * 6);
@@ -140,7 +144,7 @@ fn build_geometry(
             ),
             (transform(left + width, top), [info.uv[2], info.uv[1]]),
         ] {
-            vertices.extend_from_slice(&[to_clip_x(x), to_clip_y(y)]);
+            vertices.extend_from_slice(&to_clip(x, y));
             vertices.extend_from_slice(&uv);
             vertices.extend_from_slice(&glyph_color);
         }

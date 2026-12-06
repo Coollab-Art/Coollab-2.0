@@ -25,7 +25,7 @@ pub enum ValueTypeStep {
     /// offered.
     Remap(Affine),
     /// A bare number read as a `Length`, the same value, in its dimension's one unit
-    /// (`slots::scene_from_pixel`): 1 is half the image's height in 2D, a meter in 3D. Only a
+    /// (`slots`'s `frame.rs`): 1 is half the image's height in 2D, a meter in 3D. Only a
     /// number into a length, never back, which would forget what it measures. See
     /// `315-Lifting and the Domain Rule.md` and `Length Unit.md`.
     NumberAsLength,

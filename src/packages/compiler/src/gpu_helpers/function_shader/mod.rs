@@ -18,6 +18,8 @@ pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_
 use super::hir_constant_sampler::NO_ANISOTROPY;
 use super::{TextureReads, UniformFields};
 use crate::FRAME_WGSL;
+use glam::DVec2;
+use slots::pixels_per_scene_unit;
 use crate::ir::{
     HirValueFunction, IrGraph, IrNode, RowLayout, ValueFunctionTable, ValueFunctionType,
     output_spec,
@@ -55,17 +57,18 @@ pub(crate) const FOOTPRINT_VARIABLE: &str = "footprint_of_the_entry";
 // TODO(Particles) a setting of the system.
 pub(crate) const REFERENCE_FRAME_HEIGHT_IN_PIXELS: u32 = 1024;
 
-/// The WGSL declaring the footprint: the size, in the scene frame (`slots::scene_from_pixel`), of
-/// the area one evaluation stands for, always greater than 0, which any ValueFunction reads
-/// through `footprint()`, its widest side - to antialias an edge, pick a level of detail, size a
-/// filter - or `footprint_per_axis()`, its extent along each axis. It starts as one pixel of the
-/// reference frame ([`REFERENCE_FRAME_HEIGHT_IN_PIXELS`], 2 high in the scene frame), which an
-/// entry point replaces before it calls a ValueFunction ([`set_footprint_wgsl`]). See
-/// `321-Function Inputs in Particle Kernels.md`.
+/// The WGSL declaring the footprint: the size, in the scene frame (`slots`'s `frame.rs`), of the
+/// area one evaluation stands for, always greater than 0, which any ValueFunction reads through
+/// `footprint()`, its widest side - to antialias an edge, pick a level of detail, size a filter -
+/// or `footprint_per_axis()`, its extent along each axis. It starts as one pixel of the reference
+/// frame ([`REFERENCE_FRAME_HEIGHT_IN_PIXELS`]), which an entry point replaces before it calls a
+/// ValueFunction ([`set_footprint_wgsl`]). See `321-Function Inputs in Particle Kernels.md`.
 pub(crate) fn footprint_wgsl() -> &'static str {
     static WGSL: LazyLock<String> = LazyLock::new(|| {
+        let reference_frame = DVec2::splat(REFERENCE_FRAME_HEIGHT_IN_PIXELS.into());
+        let pixel = 1. / pixels_per_scene_unit(reference_frame);
         format!(
-            "var<private> {FOOTPRINT_VARIABLE}: vec2f = vec2f(2.0 / {REFERENCE_FRAME_HEIGHT_IN_PIXELS}.0);\nfn footprint() -> f32 {{ return max({FOOTPRINT_VARIABLE}.x, {FOOTPRINT_VARIABLE}.y); }}\nfn footprint_per_axis() -> vec2f {{ return {FOOTPRINT_VARIABLE}; }}\n"
+            "var<private> {FOOTPRINT_VARIABLE}: vec2f = vec2f({pixel:?});\nfn footprint() -> f32 {{ return max({FOOTPRINT_VARIABLE}.x, {FOOTPRINT_VARIABLE}.y); }}\nfn footprint_per_axis() -> vec2f {{ return {FOOTPRINT_VARIABLE}; }}\n"
         )
     });
     &WGSL

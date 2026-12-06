@@ -142,7 +142,7 @@ its `point` a `"Position"` and its `offset` a `"Displacement"`. The Brick then w
 
 A default is written in 2D or in 3D: a 2D one gets a z of 0 in 3D, a 3D one loses its z in 2D. A value set on such an input is kept whole, so switching its node from 3D to 2D and back loses none of it. A `"Direction"` declares the frame a 3D one is read in (`frame: "World"`), which a 2D one ignores.
 
-Where the two dimensions want different values - "up" is y in 2D but z in 3D, which is right-handed with Z up - write it once per dimension, an object of the keys `2d` and `3d`: Gravity pulls `default: {"2d": [0, -1], "3d": [0, 0, -1]}`. A `label`, a `description`, an `identity` and an `editing` may be written per dimension too, on an input whose type follows the dimension; an object naming only one of the two is an error, and so is a default function written per dimension. In 2D a unit is half the image's height, in 3D a meter.
+Where the two dimensions want different values - "up" is y in 2D but z in 3D, which is right-handed with Z up - write it once per dimension, an object of the keys `2d` and `3d`: Gravity pulls `default: {"2d": [0, -1], "3d": [0, 0, -1]}`. A `label`, a `description`, an `identity`, a `domain` and an `editing` may be written per dimension too, on an input whose type follows the dimension, and so may an output's `label`; an object naming only one of the two is an error, and so is a default function written per dimension, or a default that is a value in one dimension and a function in the other. In 2D a unit is half the image's height, in 3D a meter (see *Lengths and positions*).
 
 What the code does differently in each dimension comes from `coollab::dimension` (see [Modules](Modules.md)): `DIMENSION` (2 or 3), `from_xyz(v)` (a `vec3f` in the dimension: its x and y in 2D), `perpendicular(v)` (turned a quarter turn about z), `largest_side(v)` and `smallest_side(v)`.
 
@@ -233,9 +233,11 @@ In a node graph, the same Brick is placed as a scene: an output computing one va
 
 ## Lengths and positions: the scene frame
 
-Every 2D length and position is, for now, in the scene frame: `y` goes from -1 at the bottom of the image to 1 at its top, and `x` as far as the image's aspect takes it, `(0, 0)` the middle. A length of 1 is therefore half the image's height, and a disk is round whatever the aspect. The position an image or a shape is computed at is in this frame too.
+Every 2D length and position is in the scene frame: `y` goes from -1 at the bottom of the image to 1 at its top, and `x` as far as the image's aspect takes it, `(0, 0)` the middle. A length of 1 is therefore half the image's height, and a disk is round whatever the aspect. The position an image or a shape is computed at is in this frame too. In 3D, every length and position is in meters, right-handed, `Z` up: the 2D frame is the ground plane `z = 0` seen from above.
 
-This frame is provisional: proper length units (pixels, a fraction of the image, world units) will replace it, and a Brick will then declare the unit it reads a length in.
+Each dimension has this one unit, so no Brick declares the unit it reads a length in: a file in a unit of its own (a 3D model in centimeters) is converted where it enters.
+
+Your code can call the frame's functions, which every Brick sees, so a Brick of your own cannot name a function of its own like them: `scene_from_pixel(pixel, size)` and `pixel_from_scene(position, size)` (a pixel counted from the image's top-left corner, `y` down, `size` the image's in pixels), `pixels_per_scene_unit(size)`, `uv_from_scene(position, size)` and `scene_from_uv(uv, size)` (a texture's uv, `(0, 0)` at its top-left corner), `clip_from_scene(position, size)`, `clip_from_uv(uv)` and `uv_from_clip(clip)`, and `equirectangular_uv_from_direction(direction)` and `direction_from_equirectangular_uv(uv)` (an environment map around `Z`).
 
 ## Signed distances: shapes
 

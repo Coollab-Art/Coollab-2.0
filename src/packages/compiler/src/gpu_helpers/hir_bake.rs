@@ -9,9 +9,8 @@ use slots::{Encoding, Form, InheritedRole, SlotType, Stored, ValueType};
 use utils::{OptionExt, Result, unsupported_error};
 
 /// A ValueFunction of a `Position2D` made data: evaluated at the centre of each pixel of an image
-/// of the render size, in the frame `HirParticleSprites` draws in - `y` from -1 at the bottom to
-/// 1 at the top, `x` as far as the aspect ratio takes it - in the encoding of its type, which what
-/// it computes is converted to. A single value or a constant function wired in fills the image.
+/// of the render size, in the scene frame (`slots`'s `frame.rs`), in the encoding of its type,
+/// which what it computes is converted to. A single value or a constant function wired in fills the image.
 /// See `307-ValueFunctions in the Compiler.md`.
 // TODO(Compiler) the region and the resolution from the consumer's bounds and resolution source,
 // a format per ValueType.
@@ -101,7 +100,7 @@ impl TypedHirNode for HirBake {
         pass.add_to(graph, |names| {
             fragment_wgsl(
                 &names.size,
-                names.frame_function("scene_from_pixel")?,
+                names.written.prelude_item("scene_from_pixel")?,
                 &fragment_footprint_wgsl(names.written, "position")?,
                 names.root,
                 &encoding,

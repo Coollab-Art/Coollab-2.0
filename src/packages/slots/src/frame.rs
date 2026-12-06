@@ -1,11 +1,11 @@
-//! The units and axes every length, position, displacement and size is in, defined once: what
-//! each boundary converts into, the importers among them, and what the WGSL twin
-//! (`compiler::FRAME_WGSL`) computes the same way.
+//! The units and axes of every length, position, displacement and size, defined once;
+//! `compiler::FRAME_WGSL` is its WGSL twin.
 //!
 //! - **2D, the scene frame**: origin at the image's centre, `y` up, `y = -1` at its bottom edge
 //!   and `1` at its top edge, `x` in the same unit, so it spans `-width / height` to
-//!   `width / height`: 1 is half the image's height, and a disk is round at any aspect. "The image" is the one being rendered:
-//!   the render size of the scene placing it (a bake's target, the output, an export).
+//!   `width / height`: 1 is half the image's height, and a disk is round at any aspect. "The
+//!   image" is the one being rendered: the render size of the scene placing it (a bake's target,
+//!   the output, an export).
 //! - **3D**: meters, right-handed, `Z` up - the 2D frame is the ground plane `z = 0` seen from
 //!   above, `x` east and `y` north, and a 3D value seen in 2D drops its `z`.
 //! - **Directions on the sphere** (an environment map, the skybox): equirectangular around `Z`.
@@ -29,8 +29,8 @@ pub fn pixel_from_scene(position: DVec2, size: DVec2) -> DVec2 {
     DVec2::new(position.x * size.y + size.x, size.y - position.y * size.y) / 2.
 }
 
-/// How many pixels a length of 1 spans in an image `size` pixels large.
-pub fn pixels_per_unit(size: DVec2) -> f64 {
+/// How many pixels a length of 1 in the scene frame spans in an image `size` pixels large.
+pub fn pixels_per_scene_unit(size: DVec2) -> f64 {
     0.5 * size.y
 }
 
@@ -50,6 +50,16 @@ pub fn scene_from_uv(uv: DVec2, size: DVec2) -> DVec2 {
 /// large: `y` up, `-1` and `1` at the image's edges.
 pub fn clip_from_scene(position: DVec2, size: DVec2) -> DVec2 {
     DVec2::new(position.x * size.y / size.x, position.y)
+}
+
+/// The clip-space `xy` at the texture uv `uv`: the same image, `y` flipped, `-1` to `1`.
+pub fn clip_from_uv(uv: DVec2) -> DVec2 {
+    DVec2::new(2. * uv.x - 1., 1. - 2. * uv.y)
+}
+
+/// The texture uv at the clip-space `xy` `clip`: the inverse of [`clip_from_uv`].
+pub fn uv_from_clip(clip: DVec2) -> DVec2 {
+    DVec2::new(0.5 * clip.x + 0.5, 0.5 - 0.5 * clip.y)
 }
 
 /// The texture uv of an equirectangular image `direction` looks at: its longitude across - `-x`
@@ -141,11 +151,27 @@ mod tests {
     /// A texture's uv counts from its top-left corner, down: the scene's top-left corner is
     /// `(0, 0)`, its bottom-right `(1, 1)`.
     #[test]
-    fn a_textures_uv_starts_at_its_top_left() {
+    fn a_texture_uv_starts_at_the_top_left() {
         let size = DVec2::new(200., 100.);
         assert_near(uv_from_scene(DVec2::new(-2., 1.), size), DVec2::ZERO);
         assert_near(uv_from_scene(DVec2::new(2., -1.), size), DVec2::ONE);
         assert_near(uv_from_scene(DVec2::ZERO, size), DVec2::splat(0.5));
+    }
+
+    /// Clip space and texture uv cover the same image, one `y` up from `-1`, the other `y` down
+    /// from `0`; both agree with the scene frame.
+    #[test]
+    fn clip_space_and_texture_uv_cover_the_same_image() {
+        let size = DVec2::new(200., 100.);
+        assert_near(clip_from_uv(DVec2::ZERO), DVec2::new(-1., 1.));
+        assert_near(clip_from_uv(DVec2::ONE), DVec2::new(1., -1.));
+        for uv in [DVec2::new(0.25, 0.75), DVec2::new(0.9, 0.1)] {
+            assert_near(uv_from_clip(clip_from_uv(uv)), uv);
+            assert_near(
+                clip_from_scene(scene_from_uv(uv, size), size),
+                clip_from_uv(uv),
+            );
+        }
     }
 
     /// Up is the top row, down the bottom one, `+x` the middle of the image and `-x` its

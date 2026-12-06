@@ -49,7 +49,7 @@ fn main(@location(0) uv: vec2<f32>, @builtin(position) pos: vec4<f32>) -> @locat
 
         var offset = uniforms.view_proj * vec4<f32>(sample_pos, 1.0);
         offset = offset / offset.w;
-        let sample_uv = vec2<f32>(offset.x * 0.5 + 0.5, 0.5 - offset.y * 0.5);
+        let sample_uv = uv_from_clip(offset.xy);
 
         let sampled_wp = textureSample(t_world_position, s_world_position, sample_uv);
         let sampled_coverage = textureSample(t_occlusion, s_world_position, sample_uv).r;

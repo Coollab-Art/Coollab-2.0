@@ -37,9 +37,7 @@ fn main(@location(0) uv: vec2<f32>, @builtin(position) pos: vec4<f32>) -> @locat
     }
     
     // Reconstruct direction from screen UV
-    let ndc_x = uv.x * 2.0 - 1.0;
-    let ndc_y = (1.0 - uv.y) * 2.0 - 1.0;
-    let clip_space = vec4<f32>(ndc_x, ndc_y, 1.0, 1.0);
+    let clip_space = vec4<f32>(clip_from_uv(uv), 1.0, 1.0);
     let world_pos_h = camera.inv_view_proj * clip_space;
     let world_pos = world_pos_h.xyz / world_pos_h.w;
     let view_dir = world_pos - camera.eye_pos.xyz;

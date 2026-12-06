@@ -49,11 +49,6 @@ impl EntryNames<'_> {
         ))
     }
 
-    /// The frame's function `name` (`FRAME_WGSL`), as the shader writes it.
-    pub(super) fn frame_function(&self, name: &str) -> Result<&str> {
-        self.written.prelude_item(name)
-    }
-
     /// The variable the entry point sets the footprint of its evaluation in.
     pub(super) fn footprint(&self) -> Result<&str> {
         self.written.prelude_item(FOOTPRINT_VARIABLE)

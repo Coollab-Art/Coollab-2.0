@@ -45,8 +45,8 @@ pub(super) fn random_mix_wgsl() -> &'static str {
 /// frame: no kernel sets it, so every invocation evaluates at the same scale), and what a
 /// ValueFunction composed into it calls, the conversions between encodings, `luminance(rgb)`,
 /// the luminance of a linear colour, Rec. 709's, as the runtime reads it, and the frame's
-/// functions (`FRAME_WGSL`) - so a rule naming
-/// something of its own like one of them is refused where it wrote it.
+/// functions (`FRAME_WGSL`) - so a rule naming something of its own like one of them is refused
+/// where it wrote it.
 pub(super) fn rule_prelude_wgsl() -> &'static str {
     static WGSL: LazyLock<String> = LazyLock::new(|| {
         format!(

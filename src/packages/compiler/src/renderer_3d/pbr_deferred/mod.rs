@@ -153,7 +153,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
 
         let irradiance_image = {
             let mut pass = HirAllInOneComputePass::new(
-                &with_frame(include_str!("./irradiance_compute.wgsl")),
+                &with_frame_wgsl(include_str!("./irradiance_compute.wgsl")),
                 TextureReads::All(linear_light()),
                 &[("output_irradiance", IBL.encoding())],
             )?;
@@ -187,7 +187,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
         ));
 
         let mut prefiltered_images = Vec::new();
-        let prefilter_wgsl = with_frame(include_str!("./prefilter_compute.wgsl"));
+        let prefilter_wgsl = with_frame_wgsl(include_str!("./prefilter_compute.wgsl"));
         let prefilter_size = graph.add_node(HirConstant::new(ImageSizeValue(
             utils::ImageSize::new(256, 128)?,
         )));
@@ -441,7 +441,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
         }
         noise_str.push_str(");");
 
-        let ssao_frag = include_str!("./ssao_fragment.wgsl")
+        let ssao_frag = with_frame_wgsl(include_str!("./ssao_fragment.wgsl"))
             .replace("// {SSAO_KERNEL}", &kernel_str)
             .replace("// {SSAO_NOISE}", &noise_str);
         let mut ssao_pass = HirFullscreenPass::new(
@@ -574,7 +574,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             let forward_frag = forward_frag_template
                 .replace("// {LIGHT_BINDINGS}", &light_bindings)
                 .replace("// {LIGHT_EVALUATION}", &light_evaluations);
-            let combined_frag = with_frame(&format!("{}\n{}", pbr_funcs, forward_frag));
+            let combined_frag = with_frame_wgsl(&format!("{}\n{}", pbr_funcs, forward_frag));
 
             let mut forward_template = HirMeshPass::new(
                 include_str!("./gbuffer_vertex.wgsl"),
@@ -817,7 +817,7 @@ fn skybox_pass(
     render_skybox: OutputPin<DtyBool>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let mut pass = HirFullscreenPass::new(
-        &with_frame(include_str!("./skybox_fragment.wgsl")),
+        &with_frame_wgsl(include_str!("./skybox_fragment.wgsl")),
         COMPOSITE,
         TextureReads::All(linear_light()),
     )?;
@@ -859,7 +859,7 @@ fn lighting_pass(
 
     let pbr_funcs = include_str!("./pbr_functions.wgsl");
     let template = include_str!("./light_fragment.wgsl");
-    let shader_source = with_frame(&format!("{}\n{}", pbr_funcs, template))
+    let shader_source = with_frame_wgsl(&format!("{}\n{}", pbr_funcs, template))
         .replace("// {LIGHT_BINDINGS}", &light_bindings)
         .replace("// {LIGHT_EVALUATION}", &light_evaluations);
 
@@ -1293,9 +1293,8 @@ fn color_value_of_linear(channels: [f32; 4]) -> Result<ColorValue> {
     Ok(ColorValue::new(red, green, blue, alpha))
 }
 
-/// `wgsl` after the frame's functions (`FRAME_WGSL`), which it calls to map a direction onto an
-/// equirectangular environment.
-fn with_frame(wgsl: &str) -> String {
+/// `wgsl` after the frame's functions (`FRAME_WGSL`), which it calls.
+fn with_frame_wgsl(wgsl: &str) -> String {
     format!("{FRAME_WGSL}\n{wgsl}")
 }
 

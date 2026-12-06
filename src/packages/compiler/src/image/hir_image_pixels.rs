@@ -31,8 +31,8 @@ pub enum KeepPixelsBy {
 /// The Table of an image's pixels: a row per pixel it keeps (`keep_by`, above `threshold`),
 /// every `stride`th of each row and of each column, in reading order - left to right, top to
 /// bottom. Its `position` is the pixel's centre in the scene frame (`slots::scene_from_pixel`),
-/// the image spanning it as the image being rendered does; its `color` the pixel's, linear, its alpha straight - the
-/// components a particle's colour holds. A Table of particles, a point cloud.
+/// the image spanning it as the image being rendered does; its `color` the pixel's, linear, its
+/// alpha straight - the components a particle's colour holds. A Table of particles, a point cloud.
 ///
 /// Made on the GPU, its rows counted there: a kernel counts each row's kept pixels, another
 /// writes each row's from where the rows above end. The order is fixed, so a particle born of a

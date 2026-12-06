@@ -44,9 +44,9 @@ pub enum Encoding {
     Angle {
         unit: AngleUnit,
     },
-    /// No unit, as no length, position, displacement or size has: a 2D one is in the scene frame,
-    /// a 3D one in meters, `Z` up - the one unit of its dimension (`slots::scene_from_pixel`), a
-    /// foreign unit converted where it enters. See `Length Unit.md`.
+    // From `Length` to `Displacement3D`, and `Size2D`: no unit, as no length, position,
+    // displacement or size has - the one unit of its dimension (`slots`'s `frame.rs`), a foreign
+    // unit converted where it enters. See `Length Unit.md`.
     Length,
     SignedDistance,
     Position2D,

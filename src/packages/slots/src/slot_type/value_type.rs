@@ -44,7 +44,7 @@ pub enum ValueType {
     /// The distance to a shape's edge, negative inside. No `Length`, which is a size: the two
     /// differ in meaning, not in range. Drawn when read as a `Color` (`ValueTypeStep::Drawn`).
     SignedDistance,
-    /// A point of the scene frame (`slots::scene_from_pixel`): the image's centre at the origin,
+    /// A point of the scene frame (`slots`'s `frame.rs`): the image's centre at the origin,
     /// `y` up, 1 half the image's height.
     Position2D,
     /// In meters, right-handed, `Z` up: the 2D frame is its ground plane seen from above.
@@ -287,7 +287,7 @@ impl ValueType {
             | ValueType::TimePoint
             | ValueType::Duration
             | ValueType::Direction3D => true,
-            // One unit per dimension (`slots::scene_from_pixel`), a 3D position in the scene's
+            // One unit per dimension (`slots`'s `frame.rs`), a 3D position in the scene's
             // frame.
             ValueType::Length
             | ValueType::SignedDistance

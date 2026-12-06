@@ -32,31 +32,29 @@ pub(super) fn premultiplied(encoding: Encoding) -> Encoding {
 
 /// The body of a function of the position `argument_0` reading the texture `texture` there,
 /// the image spanning the scene frame as the image being rendered does (`uv_from_scene`, as
-/// `HirImagePixels` places its pixels),
-/// filtered as `filter` says, clamped to its edges, in premultiplied light, and returning it in
-/// `encoding`: what the texture holds, premultiplied for a hardware sampler (`ImageFilter`).
+/// `HirImagePixels` places its pixels), filtered as `filter` says, clamped to its edges, in
+/// premultiplied light, and returning it in `encoding`: what the texture holds, premultiplied for
+/// a hardware sampler (`ImageFilter`).
 pub(super) fn image_read_body_wgsl(
     texture: &str,
     filter: ImageFilter,
     encoding: &Encoding,
 ) -> Result<String> {
     let position = argument_name(0);
-    // The texture's uv, `let` below.
-    let texture_uv = "uv";
     let shader_type = shader_type_of(encoding)?;
     let is_straight_colour =
         shader_type == ShaderType::Vec4F32 && encoding.alpha() == Some(AlphaEncoding::Straight);
     let filtered = match filter {
         ImageFilter::Hardware => format!(
-            "    let filtered = textureSampleLevel({texture}, {}, {texture_uv}, 0.0);\n",
+            "    let filtered = textureSampleLevel({texture}, {}, uv, 0.0);\n",
             sampler_name(texture)
         ),
         ImageFilter::ByHand if is_straight_colour => {
-            bilinear_filter_wgsl(texture, texture_uv, "0", |texel| {
+            bilinear_filter_wgsl(texture, "uv", "0", |texel| {
                 format!("vec4<f32>({texel}.rgb * {texel}.a, {texel}.a)")
             })
         }
-        ImageFilter::ByHand => bilinear_filter_wgsl(texture, texture_uv, "0", str::to_owned),
+        ImageFilter::ByHand => bilinear_filter_wgsl(texture, "uv", "0", str::to_owned),
     };
     let result = if is_straight_colour {
         // A fully transparent colour stays transparent black.

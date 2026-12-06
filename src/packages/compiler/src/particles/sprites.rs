@@ -44,9 +44,8 @@ const READ_ROLES: [ElementRole; 4] = [
 /// ellipse. Its particles' shape is drawn by default ([`particle_shape_drawing`]), as their Table
 /// carries it.
 ///
-/// In 2D, a position's `y` goes up from -1 at the bottom of the image to 1 at its top, and `x`
-/// goes as far as the aspect ratio takes it, so a sprite of equal sides stays square at any image
-/// size.
+/// In 2D, a position is in the scene frame (`slots`'s `frame.rs`), so a sprite of equal sides
+/// stays square at any image size.
 // TODO(Particles) 3D, through a camera pin, once a storage array of `vec3` binds.
 // TODO(Particles) a sprite turned by its `rotation`, once something writes it.
 // TODO(Particles) a sprite larger than its quad - a Soft Shape `Centered` at a low hardness, an
@@ -227,7 +226,7 @@ fn vertex_wgsl(written: &WrittenNames, read: &[(ElementRole, SlotId, Encoding)])
     let height = written.prelude_member(UNIFORM_STRUCT, HEIGHT_FIELD)?;
     let clip_from_scene = written.prelude_item("clip_from_scene")?;
     let pixel_from_scene = written.prelude_item("pixel_from_scene")?;
-    let pixels_per_unit = written.prelude_item("pixels_per_unit")?;
+    let pixels_per_scene_unit = written.prelude_item("pixels_per_scene_unit")?;
     Ok(format!(
         r"
 struct Sprite {{
@@ -253,7 +252,7 @@ fn main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     var sprite: Sprite;
     sprite.clip_position = vec4f({clip_from_scene}(corner, size), 0.0, 1.0);
     sprite.center_in_pixels = {pixel_from_scene}(particle_position, size);
-    sprite.half_size_in_pixels = half_size * {pixels_per_unit}(size);
+    sprite.half_size_in_pixels = half_size * {pixels_per_scene_unit}(size);
     sprite.tint = vec4f(particle_color.rgb * alpha, alpha);
     return sprite;
 }}

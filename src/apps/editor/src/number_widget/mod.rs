@@ -113,12 +113,12 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
     }
 }
 
+// TODO(Editor) A length shown in a unit the user picks, as a percentage is in percent: in
+// pixels of the render size in 2D (`slots::pixels_per_scene_unit`), in centimeters or millimeters
+// in 3D; held in the dimension's one unit whatever it shows.
 /// How a number is shown and typed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shown {
-    // TODO(Editor) A length shown in a unit the user picks, as a percentage is in percent: in
-    // pixels of the render size in 2D (`slots::pixels_per_unit`), in centimeters or millimeters
-    // in 3D; held in the dimension's one unit whatever it shows.
     AsIs,
     /// In percent, 0.9 as 90%: a percentage of a range or an opacity, stored as a fraction.
     InPercent,
