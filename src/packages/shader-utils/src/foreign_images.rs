@@ -6,8 +6,9 @@ use crate::ast;
 use crate::{InitializerScope, rewrite_unshadowed_variables};
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, Carrier, ColorAccepts,
-    ColorParts, ColorRange, Encoding, Format, Held, InputSlotContract, LeafType, Part, ProducedEncoding,
-    RadianceToColor, SampleType, SlotId, StorageFormats, StorageRequirement, Stored, Transfer,
+    ColorParts, ColorRange, Encoding, Format, Held, InputSlotContract, LeafType, Part,
+    ProducedEncoding, RadianceToColor, SampleType, SlotId, StorageFormats, StorageRequirement,
+    Stored, Transfer,
 };
 use utils::{Result, ResultExt, internal_error};
 
@@ -46,7 +47,11 @@ pub fn foreign_image_input(id: SlotId) -> InputSlotContract {
 /// (`rewrite_image_reads`): a colour in sRGB with straight alpha, an overshoot kept, as its host
 /// uploads one ([`foreign_image_accepts`]).
 pub fn foreign_read_encoding() -> Encoding {
-    Encoding::color(Transfer::Srgb, AlphaEncoding::Straight, ColorRange::Overshoot)
+    Encoding::color(
+        Transfer::Srgb,
+        AlphaEncoding::Straight,
+        ColorRange::Overshoot,
+    )
 }
 
 /// An input `id` of a foreign shader reading an image through its read functions: the function

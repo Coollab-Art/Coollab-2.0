@@ -83,7 +83,10 @@ pub fn test_through_a_graph_scene() -> Result<Project> {
         SceneHashes::of_whole_source(0),
         GraphScene::new(returning_the_disk, scenes.clone()),
     ));
-    let disk = ui_node("disk graph", UiNodeKind::Scene(PlacedScene::new(DISK_GRAPH)));
+    let disk = ui_node(
+        "disk graph",
+        UiNodeKind::Scene(PlacedScene::new(DISK_GRAPH)),
+    );
     let outline = ui_node("outline", UiNodeKind::Scene(PlacedScene::new(OUTLINE)));
     let image = ui_node("image", UiNodeKind::Output(image_output()?));
     let graph = UiGraph {

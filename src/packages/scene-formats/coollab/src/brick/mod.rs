@@ -67,10 +67,7 @@ use generics::{Bindings, binding_of, bindings_of, generic_named};
 use graph::wired_as;
 use graph::{brick_outputs, graph_inputs, wired_outputs};
 use runtime::operations::prelude::{names_used_in_template, verify_math_expression};
-use scene_format::{
-    EntryDeclaration, FileFormat, ReadBy,
-    SceneFormat, SceneId,
-};
+use scene_format::{EntryDeclaration, FileFormat, ReadBy, SceneFormat, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::{
     Bounds, ByDimension, DeclaredInput, FOOTPRINT_PLACEHOLDER, InputSlot, Interface,
@@ -545,9 +542,9 @@ fn verify_dilation_expressions(inputs: &[DeclaredInput]) -> Result<()> {
                 .find(|other| other.id.as_str() == name)
                 .and_then(|other| other.slot_type(Dimension::Two).ok())
                 .is_some_and(|slot_type| {
-                    SlotType::from(slot_type).single_value_type().is_some_and(|value_type| {
-                        DILATION_VALUE_TYPES.contains(value_type)
-                    })
+                    SlotType::from(slot_type)
+                        .single_value_type()
+                        .is_some_and(|value_type| DILATION_VALUE_TYPES.contains(value_type))
                 });
             if !holds_a_distance {
                 return Err(user_error!(

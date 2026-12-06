@@ -19,8 +19,8 @@ use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
-    HirCapturedFunction, HirReadImageSpan, HirRegionCorners, HirValueFunction, IrGraph, IrNode, RowLayout,
-    ValueFunctionTable, ValueFunctionType, output_spec,
+    HirCapturedFunction, HirReadImageSpan, HirRegionCorners, HirValueFunction, IrGraph, IrNode,
+    RowLayout, ValueFunctionTable, ValueFunctionType, output_spec,
 };
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
@@ -382,9 +382,9 @@ impl Called {
     /// The type its caller reads it as.
     fn read(&self) -> &ValueFunctionType {
         match self {
-            Called::Code { read, .. } | Called::Constant { read, .. } | Called::Sample { read, .. } => {
-                read
-            }
+            Called::Code { read, .. }
+            | Called::Constant { read, .. }
+            | Called::Sample { read, .. } => read,
         }
     }
 
@@ -449,7 +449,12 @@ impl FunctionShader {
                 ))
             })?;
             let kinds: Vec<_> = (self.leaves.iter())
-                .map(|leaf| (format!("{:?}", leaf.kind), format!("{}", leaf.producer.pin_type())))
+                .map(|leaf| {
+                    (
+                        format!("{:?}", leaf.kind),
+                        format!("{}", leaf.producer.pin_type()),
+                    )
+                })
                 .collect();
             utils::session_hash(&(composed.wgsl, kinds, format!("{read:?}")))
         };
@@ -941,7 +946,10 @@ impl Calls<'_> {
                 LeafKind::Image(_) => {
                     let encoding = sampled_as(index)
                         .with_internal_context(|| format!("no call samples the image {index}"))?;
-                    (LeafKind::Image(sampled_accepts(self.filter, encoding)), "image")
+                    (
+                        LeafKind::Image(sampled_accepts(self.filter, encoding)),
+                        "image",
+                    )
                 }
             };
             leaves.push(self.leaf(producer, kind, name_prefix));
@@ -953,7 +961,9 @@ impl Calls<'_> {
             let moved = called.clone().moved(offset, &leaves)?;
             self.calls.push(moved);
         }
-        root.clone().moved(offset, &leaves).map(|root| root.read_as(read.clone()))
+        root.clone()
+            .moved(offset, &leaves)
+            .map(|root| root.read_as(read.clone()))
     }
 
     /// The index of the leaf `producer` read as `kind`: one producer wired into several inputs,

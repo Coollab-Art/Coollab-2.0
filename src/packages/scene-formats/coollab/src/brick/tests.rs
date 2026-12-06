@@ -1,10 +1,10 @@
 use super::*;
 use crate::{EntryToPlace, HeldRule, shipped_modules};
+use compiler::OutputsAs;
 use compiler::ir::ValueFunctionType;
 use compiler::particles::{
     ConstraintOptions, Field, NeighborReach, ParticleShape, ReflectedRule, RoleOptions,
 };
-use compiler::OutputsAs;
 use compiler::pin::{InputPinGroup, PinType};
 use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;

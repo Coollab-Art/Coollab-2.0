@@ -303,9 +303,7 @@ impl SceneFormat for BuiltInSource {
         bound: &BoundSlots,
         _: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
-        let graph = self
-            .scene()?
-            .graph(scene_name.to_owned(), bound)?;
+        let graph = self.scene()?.graph(scene_name.to_owned(), bound)?;
         Ok((graph, Vec::new()))
     }
 }

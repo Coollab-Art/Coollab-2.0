@@ -84,7 +84,8 @@ fn into_isf(source: Scene, output: &str, isf: &str) -> Result<Project> {
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(source);
     scenes.insert_keeping_compiles(copied_scene(isf_id, isf)?);
-    let ui_node = |label: &str, kind| UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind);
+    let ui_node =
+        |label: &str, kind| UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind);
     let image = OutputDeclaration {
         id: SlotId::new("image")?,
         label: "image".to_owned(),
@@ -94,7 +95,10 @@ fn into_isf(source: Scene, output: &str, isf: &str) -> Result<Project> {
     let graph = UiGraph {
         scene: SceneId::from_raw(0),
         nodes: vec![
-            ui_node("source", UiNodeKind::Scene(PlacedScene::new(INTO_ISF_SOURCE))),
+            ui_node(
+                "source",
+                UiNodeKind::Scene(PlacedScene::new(INTO_ISF_SOURCE)),
+            ),
             ui_node("isf", UiNodeKind::Scene(PlacedScene::new(isf_id))),
             ui_node("image", UiNodeKind::Output(image)),
         ],
@@ -117,7 +121,7 @@ fn copied_scene(id: SceneId, path: &str) -> Result<Scene> {
     let source = SceneCopySource::read(&path)?;
     Ok(Scene::from_source(
         id,
-        &utils::display_filename(&path),
+        utils::display_filename(&path),
         SceneHashes::of_whole_source(source.version_hash()),
         source.with_modules(SharedModuleResolver::none()),
     ))

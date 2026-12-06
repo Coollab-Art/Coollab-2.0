@@ -38,7 +38,10 @@ pub fn test() -> Result<Project> {
         scene: SceneId::from_raw(0),
         nodes: vec![
             ui_node("tiles", UiNodeKind::Scene(PlacedScene::new(TILES))),
-            ui_node("zoomed out", UiNodeKind::Scene(PlacedScene::new(ZOOMED_OUT))),
+            ui_node(
+                "zoomed out",
+                UiNodeKind::Scene(PlacedScene::new(ZOOMED_OUT)),
+            ),
             ui_node("image", UiNodeKind::Output(image)),
         ],
         connections: vec![

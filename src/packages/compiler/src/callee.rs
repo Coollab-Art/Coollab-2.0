@@ -8,7 +8,9 @@
 //! (`Executable::keeps_alive`) - which is how a holder keeping its callees by weak reference
 //! ([`WeakCallee`]) compiles each once for as long as it is in use.
 
-use crate::compile::{BodySignature, compile_body, compile_expanded, compile_unit, verify_signature};
+use crate::compile::{
+    BodySignature, compile_body, compile_expanded, compile_unit, verify_signature,
+};
 use crate::hir_graph::ErasedHirNode;
 use crate::ir::{IrGraph, ReturnedFunction};
 use derivative::Derivative;
@@ -63,7 +65,10 @@ struct CalleeData {
     /// The callee it is a specialization of, kept alive by it, so a specialization found again
     /// is found where it was made.
     #[derivative(Debug = "ignore")]
-    #[expect(dead_code, reason = "held only to keep the callee it specializes alive")]
+    #[expect(
+        dead_code,
+        reason = "held only to keep the callee it specializes alive"
+    )]
     specializing: Option<Callee>,
 }
 
@@ -264,8 +269,8 @@ impl Callee {
         &self,
         task: &TaskContext,
     ) -> impl Future<Output = Result<()>> + Send + 'static {
-        let started = (self.0.built.get().is_none() && matches!(self.0.unit, Unit::Built(_)))
-            .then(|| {
+        let started =
+            (self.0.built.get().is_none() && matches!(self.0.unit, Unit::Built(_))).then(|| {
                 task.spawn(BuildCallee {
                     callee: self.clone(),
                 })

@@ -354,8 +354,7 @@ fn the_scene_picked_for_a_function_slot_is_called() {
         let callee = scenes
             .get(picked)
             .unwrap()
-            .callee_for(&BoundSlots::default())
-            ;
+            .callee_for(&BoundSlots::default());
         assert!(callee.compiled().is_ok(), "{picked}");
     }
 }
@@ -1200,8 +1199,7 @@ mod graph_scenes {
         let compiled = scenes
             .get(CHILD_ID)
             .unwrap()
-            .callee_for(&BoundSlots::default())
-            ;
+            .callee_for(&BoundSlots::default());
         let child_executable = &compiled.compiled().unwrap().executable;
         let (_, takes_number) = call_labelled(child_executable.entry_function(), "takes number");
         assert_eq!(arguments(&takes_number), [Operand::Parameter(0)]);

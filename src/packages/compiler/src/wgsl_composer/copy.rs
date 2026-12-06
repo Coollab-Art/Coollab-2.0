@@ -11,9 +11,8 @@ use naga::diagnostic_filter::DiagnosticFilterNode;
 use naga::proc::NameKey;
 use naga::{
     Arena, ArraySize, Block, Constant, CooperativeData, EntryPoint, Expression, Function,
-    FunctionArgument,
-    FunctionResult, GlobalVariable, Handle, ImageQuery, LocalVariable, Module, Override,
-    PredeclaredType, SampleLevel, SpecialTypes, Statement, StructMember, Type, TypeInner,
+    FunctionArgument, FunctionResult, GlobalVariable, Handle, ImageQuery, LocalVariable, Module,
+    Override, PredeclaredType, SampleLevel, SpecialTypes, Statement, StructMember, Type, TypeInner,
 };
 use std::collections::HashMap;
 use utils::{Error, Result, unsupported_error};
@@ -102,7 +101,13 @@ pub(super) fn copy_items(
     prefix: &str,
     member_names: MemberNames,
 ) -> Result<HashMap<String, Item>> {
-    copy_named_items(&mut Copier::new(source, composed, bound, prefix, member_names))
+    copy_named_items(&mut Copier::new(
+        source,
+        composed,
+        bound,
+        prefix,
+        member_names,
+    ))
 }
 
 /// [`copy_items`], and `source`'s entry points, under their own names: a whole shader copied

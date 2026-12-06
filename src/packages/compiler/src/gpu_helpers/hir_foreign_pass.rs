@@ -16,13 +16,11 @@ use crate::wgsl_composer::{WrittenNames, link_foreign_shader};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use shader_utils::{
-    ReadLevels, foreign_read_encoding, image_levels_function_name, image_read_at_function_name, image_read_function_name,
-    image_size_function_name, naga_module_to_wgsl,
+    ReadLevels, foreign_read_encoding, image_levels_function_name, image_read_at_function_name,
+    image_read_function_name, image_size_function_name, naga_module_to_wgsl,
 };
 use slots::prelude::ColorValue;
-use slots::{
-    AcceptedEncodings, AlphaEncoding, Encoding, Form, Role, ValueType,
-};
+use slots::{AcceptedEncodings, AlphaEncoding, Encoding, Form, Role, ValueType};
 use utils::{Result, ResultExt};
 
 /// The uniform field of a read's shader holding the resolution of what it reads, in pixels.
@@ -215,15 +213,26 @@ impl TypedHirNode for HirForeignPass {
         let mut composed = Vec::with_capacity(functions.len());
         for ((function, _), read) in functions.iter().zip(&self.reads) {
             let clamps_to_its_edge = function.sampled_image().is_some();
-            let shader = function.compose(
-                &[(SIZE_FIELD, "vec2f")],
-                |written, root| adapters_wgsl(written, root, clamps_to_its_edge),
-            )?;
+            let shader = function.compose(&[(SIZE_FIELD, "vec2f")], |written, root| {
+                adapters_wgsl(written, root, clamps_to_its_edge)
+            })?;
             let implemented = vec![
-                (image_read_function_name(&read.image), "foreign_read".to_owned()),
-                (image_read_at_function_name(&read.image), "foreign_read_at".to_owned()),
-                (image_size_function_name(&read.image), "foreign_size".to_owned()),
-                (image_levels_function_name(&read.image), "foreign_levels".to_owned()),
+                (
+                    image_read_function_name(&read.image),
+                    "foreign_read".to_owned(),
+                ),
+                (
+                    image_read_at_function_name(&read.image),
+                    "foreign_read_at".to_owned(),
+                ),
+                (
+                    image_size_function_name(&read.image),
+                    "foreign_size".to_owned(),
+                ),
+                (
+                    image_levels_function_name(&read.image),
+                    "foreign_levels".to_owned(),
+                ),
             ];
             composed.push((shader, implemented));
         }
@@ -244,7 +253,10 @@ impl TypedHirNode for HirForeignPass {
         )?;
         let fragment_wgsl = naga_module_to_wgsl(&fragment)
             .internal_context("writing a foreign shader linked with the functions it reads")?;
-        let names: Vec<_> = linked.iter().map(|linked| linked.names_in(&fragment)).collect();
+        let names: Vec<_> = linked
+            .iter()
+            .map(|linked| linked.names_in(&fragment))
+            .collect();
 
         let mut texture_reads = self.texture_reads;
         for ((function, _), names) in functions.iter().zip(&names) {
@@ -259,7 +271,12 @@ impl TypedHirNode for HirForeignPass {
         )?;
         pass.label = self.label;
         for field in self.declared_fields {
-            pass.declare_uniform_field_taking(&field.name, field.takes, field.encoding, field.role)?;
+            pass.declare_uniform_field_taking(
+                &field.name,
+                field.takes,
+                field.encoding,
+                field.role,
+            )?;
         }
         for input in &self.inputs {
             if let Some(producer) = input.producer() {
@@ -311,12 +328,16 @@ fn bake_with_levels(
 /// samples one; code is read past its edge. Then an entry point calling them, so they are kept.
 fn adapters_wgsl(written: &WrittenNames, root: &str, clamps_to_its_edge: bool) -> Result<String> {
     let inputs = written.prelude_item(UNIFORM_VARIABLE)?;
-    let size = format!("{inputs}.{}", written.prelude_member(UNIFORM_STRUCT, SIZE_FIELD)?);
+    let size = format!(
+        "{inputs}.{}",
+        written.prelude_member(UNIFORM_STRUCT, SIZE_FIELD)?
+    );
     let footprint = written.prelude_item(FOOTPRINT_VARIABLE)?;
     let scene_from_uv = written.prelude_item("scene_from_uv")?;
-    let texture_uv = match clamps_to_its_edge {
-        true => "clamp(vec2f(uv.x, 1.0 - uv.y), 0.5 / size, 1.0 - 0.5 / size)",
-        false => "vec2f(uv.x, 1.0 - uv.y)",
+    let texture_uv = if clamps_to_its_edge {
+        "clamp(vec2f(uv.x, 1.0 - uv.y), 0.5 / size, 1.0 - 0.5 / size)"
+    } else {
+        "vec2f(uv.x, 1.0 - uv.y)"
     };
     Ok(format!(
         r"
@@ -396,9 +417,13 @@ void main() {{
     ) -> usize {
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
-        let mut pass =
-            HirForeignPass::new(VERTEX, reading_img(), Vec::new(), Stored::SRGB_U8_STRAIGHT.into())
-                .unwrap();
+        let mut pass = HirForeignPass::new(
+            VERTEX,
+            reading_img(),
+            Vec::new(),
+            Stored::SRGB_U8_STRAIGHT.into(),
+        )
+        .unwrap();
         pass.add_read("img", levels);
         pass.size.connect(render_size);
         pass.render_size.connect(render_size);
@@ -430,7 +455,8 @@ void main() {{
         graph.add_node(load).into_output_pin()
     }
 
-    const SHARP_DISK: &str = "fn main(position: vec2f) -> vec4f { return vec4f(step(length(position), 0.5)); }";
+    const SHARP_DISK: &str =
+        "fn main(position: vec2f) -> vec4f { return vec4f(step(length(position), 0.5)); }";
     const FILTERED_DISK: &str = "fn main(position: vec2f) -> vec4f { return vec4f(smoothstep(0.5 + footprint(), 0.5, length(position))); }";
 
     /// Code is composed where the shader reads: nothing is baked, unless the shader picks a
@@ -482,9 +508,13 @@ void main() {{
         .unwrap();
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
-        let mut pass =
-            HirForeignPass::new(VERTEX, fragment, Vec::new(), Stored::SRGB_U8_STRAIGHT.into())
-                .unwrap();
+        let mut pass = HirForeignPass::new(
+            VERTEX,
+            fragment,
+            Vec::new(),
+            Stored::SRGB_U8_STRAIGHT.into(),
+        )
+        .unwrap();
         pass.add_read("a", ReadLevels::Implicit);
         pass.add_read("b", ReadLevels::Implicit);
         pass.size.connect(render_size);

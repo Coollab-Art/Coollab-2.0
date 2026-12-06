@@ -224,9 +224,9 @@ impl TypedHirNode for HirFullscreenPass {
                 color_attachment,
                 self.color_target.image_type().clone(),
             );
-            render_pass.set_vertex_end(
-                graph.add_node(HirConstant::new(IntegerValue(FULLSCREEN_VERTEX_COUNT.into()))),
-            );
+            render_pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(
+                FULLSCREEN_VERTEX_COUNT.into(),
+            ))));
             render_pass.add_bindings(bindings)?;
             graph.add_node(render_pass)
         };

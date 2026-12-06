@@ -170,7 +170,11 @@ fn reading_an_amount(
         crate::CodeEnvironment::none(),
     )
     .unwrap();
-    function.input_pin("amount").unwrap().connect(amount).unwrap();
+    function
+        .input_pin("amount")
+        .unwrap()
+        .connect(amount)
+        .unwrap();
     graph.add_node(function)
 }
 

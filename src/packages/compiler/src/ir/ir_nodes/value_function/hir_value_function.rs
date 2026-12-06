@@ -4,8 +4,7 @@ use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::shader_interface::{
-    FragmentStageUse, calls_elsewhere, fragment_stage_uses, reads_footprint,
-    verify_calls_declared,
+    FragmentStageUse, calls_elsewhere, fragment_stage_uses, reads_footprint, verify_calls_declared,
 };
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{

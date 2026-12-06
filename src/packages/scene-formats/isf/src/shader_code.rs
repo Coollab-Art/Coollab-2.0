@@ -5,8 +5,7 @@ use super::compile::{
 use super::glsl_transforms::{apply_image_passes, rename_vertex_main};
 use super::pass_nodes::SHARED_UBO_NAME;
 use shader_utils::{
-    ast, image_read_stubs_glsl, sampler_binding_name, texture_2d_declarations,
-    texture_binding_name,
+    ast, image_read_stubs_glsl, sampler_binding_name, texture_2d_declarations, texture_binding_name,
 };
 use std::collections::HashMap;
 use utils::Result;

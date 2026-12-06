@@ -222,7 +222,9 @@ fn interface_of(shadertoy: &ParsedShadertoy) -> Result<Interface> {
             None => foreign_image_input(id),
         };
         let label = Some(channel.name.to_owned());
-        interface.inputs.push(InputSlot::new(contract).with_label(label, None));
+        interface
+            .inputs
+            .push(InputSlot::new(contract).with_label(label, None));
     }
     for role in roles_read(&shadertoy.variables_read) {
         interface.inputs.push(InputSlot::of_inherited_role(role));
@@ -400,15 +402,16 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<HirGraph> 
 
     // It renders in what its textures hold, so a 16-bit or an overshooting image keeps its
     // precision or its overshoot (`produces`).
-    let target = match reads_functions {
-        true => foreign_color_convention(Format::F16)?.into(),
-        false => ColorTarget::join_of_or(
+    let target = if reads_functions {
+        foreign_color_convention(Format::F16)?.into()
+    } else {
+        ColorTarget::join_of_or(
             &mut graph,
             &(textures.iter())
                 .map(|(_, producer)| producer.clone())
                 .collect::<Vec<_>>(),
             FOREIGN_GENERATOR_TARGET,
-        )?,
+        )?
     };
     // A Shadertoy reads the raw values of its textures, as WebGL uploads them.
     let texture_reads = (texture_names.iter())
@@ -423,9 +426,10 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<HirGraph> 
     pass.label = Some(format!("'{scene_name}'"));
     pass.size.connect(render_size);
     pass.render_size.connect(render_size);
-    pass.vertex_end.connect(
-        graph.add_node(HirConstant::new(IntegerValue(FULLSCREEN_VERTEX_COUNT.into()))),
-    );
+    pass.vertex_end
+        .connect(graph.add_node(HirConstant::new(IntegerValue(
+            FULLSCREEN_VERTEX_COUNT.into(),
+        ))));
     pass.connect_uniform_block(uniform_block)?;
     if !textures.is_empty() {
         // TODO(Shadertoy) a channel's filter and wrap, which Shadertoy sets

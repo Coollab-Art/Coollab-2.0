@@ -90,12 +90,12 @@ fn macro_as_read(name: &str, image: &str, args: &[glsl_ast::Expr]) -> Option<gls
         ast::function_call(function, arguments)
     };
     match name {
-        "IMG_NORM_THIS_PIXEL" | "IMG_THIS_NORM_PIXEL" | "IMG_THIS_PIXEL" => Some(
-            ast::function_call(
+        "IMG_NORM_THIS_PIXEL" | "IMG_THIS_NORM_PIXEL" | "IMG_THIS_PIXEL" => {
+            Some(ast::function_call(
                 "texture",
                 vec![ast::variable(image), ast::variable("isf_FragNormCoord")],
-            ),
-        ),
+            ))
+        }
         "IMG_NORM_PIXEL" if args.len() >= 2 => Some(with_rest("texture")),
         "IMG_PIXEL" if args.len() >= 2 => Some(with_rest("texture2DRect")),
         "IMG_SIZE" => Some(image_size(image)),
@@ -109,10 +109,7 @@ fn image_size(image: &str) -> glsl_ast::Expr {
         "vec2",
         vec![ast::function_call(
             "textureSize",
-            vec![
-                ast::variable(image),
-                glsl_ast::ExprData::IntConst(0).into(),
-            ],
+            vec![ast::variable(image), glsl_ast::ExprData::IntConst(0).into()],
         )],
     )
 }

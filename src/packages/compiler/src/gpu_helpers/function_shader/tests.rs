@@ -202,9 +202,12 @@ fn every_image_a_function_pin_takes_is_read() {
                 .flat_map(|filter| [(filter, false), (filter, true)])
             {
                 let composed = FunctionShader::of(&graph, &pin, &read, filter)
-                        .map(|shader| match by_footprint {
-                            true => shader.sampling_levels_by_footprint(),
-                            false => shader,
+                        .map(|shader| {
+                            if by_footprint {
+                                shader.sampling_levels_by_footprint()
+                            } else {
+                                shader
+                            }
                         })
                         .and_then(|shader| {
                             shader.compose(&[], |written, root| {
@@ -365,7 +368,11 @@ fn a_function_crossing_a_call_composes_as_it_did_where_it_was_composed() {
             of_a_position(),
             vec![
                 (SlotId::new("a").unwrap(), single(), InputKind::Ordinary),
-                (SlotId::new("b").unwrap(), of_a_position(), InputKind::Ordinary),
+                (
+                    SlotId::new("b").unwrap(),
+                    of_a_position(),
+                    InputKind::Ordinary,
+                ),
             ],
             CodeEnvironment::none(),
         )
@@ -388,7 +395,10 @@ fn a_function_crossing_a_call_composes_as_it_did_where_it_was_composed() {
     };
     let spliced = shader_of(&mut graph, crossed);
     assert_eq!(spliced.leaves().len(), 2);
-    let spliced_wgsl = spliced.compose(&[], |_, root| Ok(entry(root))).unwrap().wgsl;
+    let spliced_wgsl = spliced
+        .compose(&[], |_, root| Ok(entry(root)))
+        .unwrap()
+        .wgsl;
     assert_eq!(spliced_wgsl, direct_wgsl);
 }
 
@@ -402,8 +412,14 @@ fn a_function_s_code_is_identified_by_what_it_composes_into() {
         code.key()
     };
     let half = key_of("fn main(position: vec2f) -> f32 { return 0.5; }");
-    assert_eq!(half, key_of("fn main(position: vec2f) -> f32 { return 0.5; }"));
-    assert_ne!(half, key_of("fn main(position: vec2f) -> f32 { return 0.25; }"));
+    assert_eq!(
+        half,
+        key_of("fn main(position: vec2f) -> f32 { return 0.5; }")
+    );
+    assert_ne!(
+        half,
+        key_of("fn main(position: vec2f) -> f32 { return 0.25; }")
+    );
 }
 
 /// Code reading the footprint filters itself, and so does what calls it; code never

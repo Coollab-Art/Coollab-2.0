@@ -1,9 +1,7 @@
 //! UBO and per-pass HirNode construction for an ISF shader.
 
 use super::buffer_reads::textures_reached;
-use super::compile::{
-    NamedBuffer, PassTarget, SharedImages, pass_target, size_field_name,
-};
+use super::compile::{NamedBuffer, PassTarget, SharedImages, pass_target, size_field_name};
 use super::hir_isf_render_size_expression::HirIsfRenderSizeExpression;
 use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
@@ -300,12 +298,8 @@ impl IsfExpansion<'_> {
             let mut reads = textures_reached(&fragment_module);
             reads.extend(vertex_reads);
 
-            let mut foreign_pass = HirForeignPass::new(
-                &vertex_wgsl,
-                fragment_module,
-                texture_reads.clone(),
-                target,
-            )?;
+            let mut foreign_pass =
+                HirForeignPass::new(&vertex_wgsl, fragment_module, texture_reads.clone(), target)?;
             foreign_pass.label = Some(pass_label(scene_name, passes, pass_index));
             foreign_pass
                 .size

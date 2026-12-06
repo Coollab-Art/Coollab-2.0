@@ -159,8 +159,7 @@ impl TypedHirNode for HirImagePixels {
                     ..Self::image_storage()?
                 },
             };
-            let mut image =
-                HirAsImage::new(DataType::COLOR_IMAGE, Self::image_accepts(), storage)?;
+            let mut image = HirAsImage::new(DataType::COLOR_IMAGE, Self::image_accepts(), storage)?;
             image.image.connect(self.image.require_producer()?)?;
             if let Some(resolution) = self.resolution.producer() {
                 (image.resolution.as_mut())

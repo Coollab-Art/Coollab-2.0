@@ -159,7 +159,13 @@ impl WgslComposer {
             .collect();
         let prefix = format!("p{}_", self.part_count);
         self.part_count += 1;
-        let items = copy_items(&part, &mut self.composed, &bound, &prefix, MemberNames::Kept)?;
+        let items = copy_items(
+            &part,
+            &mut self.composed,
+            &bound,
+            &prefix,
+            MemberNames::Kept,
+        )?;
         let names = PartNames { items, prefix };
         let holds_state = (names.items.values()).any(|item| matches!(item, Item::Global(_)));
         if !holds_state {
@@ -376,13 +382,17 @@ impl ComposedShader {
                 error.emit_to_string(&self.wgsl)
             )
         })?;
-        let items = copy_items(&module, target, &HashMap::new(), prefix, MemberNames::Prefixed)?;
+        let items = copy_items(
+            &module,
+            target,
+            &HashMap::new(),
+            prefix,
+            MemberNames::Prefixed,
+        )?;
         let mut copied: Vec<Handle<naga::GlobalVariable>> = (items.values())
             .filter_map(|item| match item {
                 Item::Global(handle) => Some(*handle),
-                Item::Type(_) | Item::Constant(_) | Item::Override(_) | Item::Function(_) => {
-                    None
-                }
+                Item::Type(_) | Item::Constant(_) | Item::Override(_) | Item::Function(_) => None,
             })
             .collect();
         // The order is arbitrary: only the numbers being apart matters.
@@ -490,7 +500,9 @@ impl LinkedShader {
                     WrittenMember {
                         struct_name: names.get(&NameKey::Type(handle))?.clone(),
                         index: member.index,
-                        name: names.get(&NameKey::StructMember(handle, member.index))?.clone(),
+                        name: names
+                            .get(&NameKey::StructMember(handle, member.index))?
+                            .clone(),
                     },
                 ))
             })

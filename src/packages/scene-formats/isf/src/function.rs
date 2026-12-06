@@ -12,7 +12,9 @@ use compiler::ir::{HirValueFunction, ValueFunctionType};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use compiler::{CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding};
 use runtime::operations::prelude::{DataType, DtyImageSize};
-use shader_utils::{GLSL_VERSION, ast, foreign_read_encoding, glsl_to_naga_module, naga_module_to_wgsl};
+use shader_utils::{
+    GLSL_VERSION, ast, foreign_read_encoding, glsl_to_naga_module, naga_module_to_wgsl,
+};
 use slots::{Encoding, Form, InheritedRole, InputKind, LeafType, SlotId, SlotType};
 use tasks::TaskContext;
 use utils::{OptionExt, Result};
@@ -46,9 +48,12 @@ pub(crate) fn is_a_function(isf: &isf::ParsedIsf, stages: &ParsedStages) -> bool
     let reads_no_image = (isf.header.INPUTS.iter()).all(|input| {
         !matches!(
             input.input_type,
-            isf::InputType::Image {} | isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. }
+            isf::InputType::Image {}
+                | isf::InputType::Audio { .. }
+                | isf::InputType::AudioFFT { .. }
         )
-    }) && (isf.header.IMPORTED.as_ref()).is_none_or(|imported| imported.is_empty());
+    }) && (isf.header.IMPORTED.as_ref())
+        .is_none_or(|imported| imported.is_empty());
     single_pass && stages.vertex.is_none() && reads_no_image
 }
 
@@ -204,10 +209,12 @@ fn shade_glsl(
     code_builder: &ShaderCodeBuilder,
     uniforms: &GlslUniformBlock,
 ) -> Result<String> {
-    let value_declarations: String =
-        (code_builder.value_globals.iter()).map(|global| global.declaration()).collect();
-    let value_assignments: String =
-        (code_builder.value_globals.iter()).map(|global| global.assignment()).collect();
+    let value_declarations: String = (code_builder.value_globals.iter())
+        .map(|global| global.declaration())
+        .collect();
+    let value_assignments: String = (code_builder.value_globals.iter())
+        .map(|global| global.assignment())
+        .collect();
     let mut parameters = String::new();
     let mut field_assignments = String::new();
     for (index, field) in uniforms.fields.iter().enumerate() {

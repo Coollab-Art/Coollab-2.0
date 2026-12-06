@@ -1,5 +1,6 @@
 use crate::Callee;
 use crate::hir_graph::{HirNode, TypedHirNode};
+use crate::ir::ValueFunctionType;
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins, PinType, StaticPinKind,
@@ -9,11 +10,10 @@ use runtime::UiNodePath;
 use runtime::operations::prelude::{
     DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint, StaticValueType,
 };
-use crate::ir::ValueFunctionType;
 use slots::{
-    AcceptedEncodings, Application, BoundTypes, Carrier, ClockRole, Encoding, Held, InputSlotContract, LeafType,
-    ProducedEncoding, SlotType, Genericity, InheritedRole, InputSlot, Interface,
-    OutputSlot, Role, ValueType,
+    AcceptedEncodings, Application, BoundTypes, Carrier, ClockRole, Encoding, Genericity, Held,
+    InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, ProducedEncoding,
+    Role, SlotType, ValueType,
 };
 use std::num::NonZeroU32;
 
@@ -426,7 +426,9 @@ pub fn input_pin_type(contract: &InputSlotContract, bound_types: &BoundTypes) ->
             ..own()?
         },
         (Application::ByDomainRule, Some(wired)) => ValueFunctionType::in_working_encoding(wired)?,
-        (Application::Direct, _) | (Application::Lifted | Application::ByDomainRule, None) => own()?,
+        (Application::Direct, _) | (Application::Lifted | Application::ByDomainRule, None) => {
+            own()?
+        }
     };
     Ok(function.pin_type())
 }

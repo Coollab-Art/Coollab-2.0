@@ -9,10 +9,10 @@ use super::inputs::{
     add_isf_variable_inputs,
 };
 use super::parse as isf;
-use super::source::IsfLevels;
 use super::pass_nodes::{IsfExpansion, RenderSizeKey, compute_render_size_fields, render_size_key};
 use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
+use super::source::IsfLevels;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;

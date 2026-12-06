@@ -28,9 +28,7 @@ use slots::{
     Interface, OutputSlotContract, Passability, PassedAsFunction, Placement, SlotId, SlotPath,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use utils::{
-    Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error,
-};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
 /// One scene's UiNodes being lowered: what placing any of them reads - the scene, where it is,
 /// what its Input UiNodes give - and the outputs of those placed so far. One per scene lowered,
@@ -388,7 +386,8 @@ impl<'a> SceneLowering<'a> {
         // No UiNode name in these errors: `lower` adds it.
         let placement = placement_of(interface, &wired, implicit.as_ref())
             .map_err(pointing_to_a_particle_scene)?;
-        let bound = bound_slots_of(self.scenes, placed_scene, interface, &placement)?;        let update_rate = ui_node
+        let bound = bound_slots_of(self.scenes, placed_scene, interface, &placement)?;
+        let update_rate = ui_node
             .update_rate
             .map(|rate| graph.add_node(HirConstant::new(rate.clone())));
         let (mut call, mut warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
@@ -439,8 +438,11 @@ impl<'a> SceneLowering<'a> {
                 ui_node.instance_label
             ));
         };
-        let mut function =
-            scene.place_as_function_of_role_inputs(&ui_node.instance_label, bound, function_type)?;
+        let mut function = scene.place_as_function_of_role_inputs(
+            &ui_node.instance_label,
+            bound,
+            function_type,
+        )?;
         // Its role inputs are its arguments: what is wired into them is their default, never read.
         let parameters: BTreeMap<SlotPath, Wire> = (wired.iter())
             .filter(|(path, _)| {

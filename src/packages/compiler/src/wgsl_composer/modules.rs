@@ -457,7 +457,13 @@ impl WgslComposer {
             .chain(bound_by_stubs)
             .collect();
         let prefix = format!("m{}_", self.modules.added_modules.len());
-        let items = copy_items(&parsed, &mut self.composed, &bound, &prefix, MemberNames::Kept)?;
+        let items = copy_items(
+            &parsed,
+            &mut self.composed,
+            &bound,
+            &prefix,
+            MemberNames::Kept,
+        )?;
         self.modules.added_modules.push(AddedModule {
             items,
             parsed_source,

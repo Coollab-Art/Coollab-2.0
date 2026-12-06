@@ -11,9 +11,8 @@ use shader_utils::{foreign_color_convention, foreign_function_input, foreign_ima
 use slots::prelude::ColorValue;
 use slots::{
     AcceptedEncodings, Archetype, ArchetypePart, Carrier, Encoding, Form, Held, InheritedRole,
-    InputSlot,
-    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, Role,
-    SlotId,
+    InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
+    ProducedEncoding, Role, SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -151,9 +150,7 @@ fn input_slot(
 ) -> Result<Option<InputSlot>> {
     let mut slot = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
-        isf::InputType::Image {} if read_as_function => {
-            InputSlot::new(foreign_function_input(id))
-        }
+        isf::InputType::Image {} if read_as_function => InputSlot::new(foreign_function_input(id)),
         // A `Color` only, in any of its encodings (ISF shaders were written
         // for display-referred values): `Radiance` wired in is shown as a
         // `Color` first, tonemapped by default.

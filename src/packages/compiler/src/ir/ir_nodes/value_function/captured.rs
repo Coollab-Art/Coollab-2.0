@@ -20,12 +20,16 @@ pub struct HirCapturedFunction {
 impl HirCapturedFunction {
     /// `code`, each capture an unplugged pin, `capture_<index>`.
     pub(crate) fn new(code: FunctionCode) -> Self {
-        let captures = (code.capture_types().iter().zip(code.capture_accepts()).enumerate())
-            .map(|(index, (pin_type, accepts))| {
-                InputPin::new_typed(format!("capture_{index}"), pin_type.clone())
-                    .with_part_accepts(accepts)
-            })
-            .collect();
+        let captures = (code
+            .capture_types()
+            .iter()
+            .zip(code.capture_accepts())
+            .enumerate())
+        .map(|(index, (pin_type, accepts))| {
+            InputPin::new_typed(format!("capture_{index}"), pin_type.clone())
+                .with_part_accepts(accepts)
+        })
+        .collect();
         Self {
             label: None,
             code,

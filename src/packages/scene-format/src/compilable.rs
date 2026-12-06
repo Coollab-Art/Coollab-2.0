@@ -455,9 +455,9 @@ mod tests {
     use runtime::operations::prelude::DtyInteger;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
-        AcceptedEncodings, BundleContract, Encoding, InputSlot, InputSlotContract,
-        LeafType, Member, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotType,
-        Table, ValueType,
+        AcceptedEncodings, BundleContract, Encoding, InputSlot, InputSlotContract, LeafType,
+        Member, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotType, Table,
+        ValueType,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
@@ -555,15 +555,13 @@ mod tests {
             first
                 .place("first", &BoundSlots::default(), UpdateRate::EveryFrame)
                 .unwrap()
-                .0
-                ,
+                .0,
         );
         graph.add_node(
             second
                 .place("second", &BoundSlots::default(), UpdateRate::EveryFrame)
                 .unwrap()
-                .0
-                ,
+                .0,
         );
         graph.set_output(first.output_pin().unwrap());
         let (executable, _) = tasks
@@ -582,18 +580,8 @@ mod tests {
         let second = Scene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
         let _executable = compile_both_at_once(&first, &second);
         assert_eq!(source.compiles.load(Ordering::Relaxed), 1);
-        assert!(
-            first
-                .callee_for(&BoundSlots::default())
-                .compiled()
-                .is_ok()
-        );
-        assert!(
-            second
-                .callee_for(&BoundSlots::default())
-                .compiled()
-                .is_ok()
-        );
+        assert!(first.callee_for(&BoundSlots::default()).compiled().is_ok());
+        assert!(second.callee_for(&BoundSlots::default()).compiled().is_ok());
     }
 
     /// A Table of `columns` numbers, loaded from a CSV.
@@ -694,18 +682,18 @@ mod tests {
     fn a_scene_keeps_a_callee_while_something_holds_it() {
         let source = Counted::default();
         let scene = Scene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
-        let other = Scene::from_source(SceneId::from_raw(2), "b", SceneHashes::of_whole_source(8), source.clone());
+        let other = Scene::from_source(
+            SceneId::from_raw(2),
+            "b",
+            SceneHashes::of_whole_source(8),
+            source.clone(),
+        );
         let executable = compile_both_at_once(&scene, &other);
         assert_eq!(source.compiles.load(Ordering::Relaxed), 2);
         let held = scene.callee_for(&BoundSlots::default());
         assert!(held.compiled().is_ok());
         drop((held, executable));
-        assert!(
-            scene
-                .callee_for(&BoundSlots::default())
-                .compiled()
-                .is_err()
-        );
+        assert!(scene.callee_for(&BoundSlots::default()).compiled().is_err());
     }
 
     /// However many types a generic scene is placed on at once, none of its live placements
@@ -758,12 +746,7 @@ mod tests {
             };
             Scene::from_source(ID, "a", hashes, source.clone())
         };
-        let callee = |scenes: &Scenes| {
-            scenes
-                .get(ID)
-                .unwrap()
-                .callee_for(&BoundSlots::default())
-        };
+        let callee = |scenes: &Scenes| scenes.get(ID).unwrap().callee_for(&BoundSlots::default());
         let mut scenes = Scenes::new();
         scenes.insert_keeping_compiles(derived(1, 1));
         let first = callee(&scenes);

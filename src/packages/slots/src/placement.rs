@@ -4,9 +4,9 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    Application, AppliedInput, BoundTypes, Carrier, Dimension, Interface, Offer, OutputSlotContract,
-    Plug, PlugEnd,
-    PlugTo, QuickFix, RowSource, SlotId, SlotPath, SlotType, placed_output, plug, refusal_error,
+    Application, AppliedInput, BoundTypes, Carrier, Dimension, Interface, Offer,
+    OutputSlotContract, Plug, PlugEnd, PlugTo, QuickFix, RowSource, SlotId, SlotPath, SlotType,
+    placed_output, plug, refusal_error,
 };
 use std::collections::BTreeMap;
 use utils::{Error, Result, ResultExt, internal_error, user_error};
@@ -239,6 +239,22 @@ pub fn refused_wire_into_value_only(label: &str) -> Error {
     user_error!("'{label}' takes no wire").fix("set its value in the Inspector")
 }
 
+/// The type of `output` at a placement binding `bound_types` where `applied` apply a function
+/// wired into them by type: its bound one, or for an output computed by code, what it computes
+/// once they apply it ([`placed_output`]).
+fn placed_output_type(
+    output: &OutputSlotContract,
+    bound_types: &BoundTypes,
+    applied: &[AppliedInput],
+) -> Result<SlotType> {
+    match output.leaf_in(bound_types.dimension()) {
+        Some(leaf) if leaf.carrier == Carrier::Code && !applied.is_empty() => {
+            Ok(SlotType::Leaf(placed_output(&leaf.slot_type, applied)?))
+        }
+        _ => output.bound_type(bound_types),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -392,21 +408,5 @@ mod tests {
             _ => None,
         });
         assert!(wired.is_err());
-    }
-}
-
-/// The type of `output` at a placement binding `bound_types` where `applied` apply a function
-/// wired into them by type: its bound one, or for an output computed by code, what it computes
-/// once they apply it ([`placed_output`]).
-fn placed_output_type(
-    output: &OutputSlotContract,
-    bound_types: &BoundTypes,
-    applied: &[AppliedInput],
-) -> Result<SlotType> {
-    match output.leaf_in(bound_types.dimension()) {
-        Some(leaf) if leaf.carrier == Carrier::Code && !applied.is_empty() => {
-            Ok(SlotType::Leaf(placed_output(&leaf.slot_type, applied)?))
-        }
-        _ => output.bound_type(bound_types),
     }
 }

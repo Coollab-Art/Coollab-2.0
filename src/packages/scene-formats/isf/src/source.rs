@@ -9,9 +9,7 @@ use crate::parse_isf;
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use runtime::operations::image_file_extensions;
-use scene_format::{
-    EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat,
-};
+use scene_format::{EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
@@ -207,8 +205,8 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         if is_a_function(&isf, &stages) {
             let function = add_isf_function(task, &mut graph, stages, &isf, &parameters).await?;
             // A function returned is found by the name of the output returning it.
-            let output = (interface.outputs.first())
-                .internal_context("an ISF outputs its image")?;
+            let output =
+                (interface.outputs.first()).internal_context("an ISF outputs its image")?;
             graph.add_output(output.contract.id.as_str(), function);
             return Ok((graph, Vec::new()));
         }
