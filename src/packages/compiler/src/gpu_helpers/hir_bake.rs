@@ -14,7 +14,8 @@ use utils::Result;
 /// (`Stored::baked`). A function of a `Position2D` fills an image of `resolution` spanning the
 /// scene frame (`slots`'s `frame.rs`); one of one float a row of texels as wide as
 /// `resolution`, spanning [0, 1]. A single value or a constant function wired in fills the
-/// image. A consumer reads it back as a function through `HirSampleImage`. See
+/// image. A consumer composing a function reads an image of a `Position2D` back as one
+/// (`FunctionShader`'s `Called::Sample`); nothing reads a row back as a function yet. See
 /// `307-ValueFunctions in the Compiler.md` and `327-The Bake as One Mechanism.md`.
 // TODO(Compiler) the region from the consumer's bounds (step 6b).
 #[derive(Debug, Clone, HirNode)]
@@ -588,11 +589,10 @@ mod tests {
         .unwrap()
     }
 
-    /// Into a row of texels, which `HirSampleImage` reads back as a function of the number.
+    /// Into a row of texels.
     #[test]
     fn a_function_of_a_number_is_baked_into_a_row() {
-        let of_a_number = || function_of_one(ValueType::Number, COLOR);
-        let bake = HirBake::new(of_a_number()).unwrap();
+        let bake = HirBake::new(function_of_one(ValueType::Number, COLOR)).unwrap();
         assert_eq!(bake.grid, GridShape::Texture1D);
         let mut graph = HirGraph::new();
         let ramp = graph.add_node(ramp());
@@ -601,18 +601,7 @@ mod tests {
             bake.function.connect(ramp).unwrap();
             graph.add_node(bake)
         };
-        let sampled = {
-            let image_type = baked.pin_type().data().unwrap().clone();
-            let mut sample = HirSampleImage::new(image_type, of_a_number()).unwrap();
-            sample.image.connect(baked).unwrap();
-            graph.add_node(sample)
-        };
-        let resampled = {
-            let mut resample = HirBake::new(of_a_number()).unwrap();
-            resample.function.connect(sampled).unwrap();
-            graph.add_node(resample)
-        };
-        graph.set_output(resampled);
+        graph.set_output(baked);
         let compiled = compile_blocking(Box::new(graph));
         assert!(compiled.is_ok(), "{:?}", compiled.err());
     }

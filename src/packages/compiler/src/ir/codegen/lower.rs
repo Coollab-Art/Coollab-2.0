@@ -1011,19 +1011,6 @@ impl Lower for HirValueFunction {
     }
 }
 
-/// Lowers to nothing, as a `HirValueFunction` does: its consumer composed it into its own
-/// shader, the image it samples a texture that consumer binds.
-impl Lower for HirSampleImage {
-    fn lowers_to(&self) -> LowersTo {
-        LowersTo::Operand
-    }
-    fn lower(&self, _codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        Err(internal_error!(
-            "an image's sampler read once expanded, by another IrNode than a ValueFunction"
-        ))
-    }
-}
-
 impl Lower for HirConstantDyn {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operand

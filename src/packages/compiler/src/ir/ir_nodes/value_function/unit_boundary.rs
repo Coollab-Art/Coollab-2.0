@@ -5,7 +5,7 @@ use utils::{Result, internal_error, unsupported_error};
 /// A ValueFunction never crosses a compilation unit, and once expanded and baked
 /// (`insert_bakes`), only a `HirValueFunction` reads one: each consumer spliced what it reads into
 /// its own shader as it expanded. So codegen meets no ValueFunction but the `HirValueFunction`s
-/// and the samplers (`HirSampleImage`) no operation reads.
+/// no operation reads.
 pub(crate) fn verify_value_functions_stay_in_their_unit(graph: &IrGraph) -> Result<()> {
     for output in &graph.outputs {
         let pin_type = output_spec(&graph.nodes, output.from)?.pin_type;

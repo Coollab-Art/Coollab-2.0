@@ -146,8 +146,6 @@ pub enum IrNode {
     BundleMember(Box<HirBundleMember>),
     // Boxed: its code and any number of input pins.
     ValueFunction(Box<HirValueFunction>),
-    // Boxed: its function type.
-    SampleImage(Box<HirSampleImage>),
     VideoPlayer(HirVideoPlayer),
     // What enters the function from elsewhere, lowered to an `Operand`. The
     // varying-data-type ones pair a typed `Hir*<T>` builder with a
@@ -238,7 +236,6 @@ macro_rules! with_node {
             IrNode::Bundle($node) => $body,
             IrNode::BundleMember($node) => $body,
             IrNode::ValueFunction($node) => $body,
-            IrNode::SampleImage($node) => $body,
             IrNode::VideoPlayer($node) => $body,
             IrNode::Constant($node) => $body,
             IrNode::StoredRead($node) => $body,
@@ -345,7 +342,6 @@ impl IrNode {
             | IrNode::Bundle(_)
             | IrNode::BundleMember(_)
             | IrNode::ValueFunction(_)
-            | IrNode::SampleImage(_)
             | IrNode::Constant(_)
             | IrNode::StoredRead(_)
             | IrNode::Parameter(_) => Vec::new(),
