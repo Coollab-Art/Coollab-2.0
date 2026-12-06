@@ -30,8 +30,7 @@ use slots::prelude::{BoolValue, ImageSizeValue, TextValue, Value};
 use slots::{
     AcceptedEncodings, ArchetypePart, BundleContract, Carrier, DefaultFunction, Encoding,
     EnumValueBridge, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract, Interface,
-    LeafType, OutputSlot, OutputSlotContract, QuickFix, ResolutionSource, Role, SampleType, SlotId,
-    StorageFormats, StorageRequirement, Table, ValueType,
+    LeafType, OutputSlot, OutputSlotContract, QuickFix, Role, SlotId, Table, ValueType,
 };
 use slots::{EditingSpec, EntryId, LibraryEntryId};
 use tasks::TaskContext;
@@ -459,18 +458,13 @@ fn add_columns_interface() -> Result<Interface> {
 /// An image, which of its pixels to keep - by what, above which threshold - and
 /// every how many; the Table of those pixels out, their `position` and `color`.
 fn image_pixels_interface() -> Result<Interface> {
-    // A procedural image is baked straight at `resolution`, never resampled; an image file keeps
-    // its own size.
     let image = InputSlot::new(
         InputSlotContract::new(
             SlotId::new("image")?,
             LeafType::COLOR_IMAGE,
             HirImagePixels::image_accepts(),
         )
-        .with_storage(StorageRequirement {
-            formats: StorageFormats::Sampled(SampleType::Float { filterable: false }),
-            resolution: ResolutionSource::FromInput(SlotId::new("resolution")?),
-        }),
+        .with_storage(HirImagePixels::image_storage()?),
     );
     let resolution = InputSlot::new(InputSlotContract::new(
         SlotId::new("resolution")?,

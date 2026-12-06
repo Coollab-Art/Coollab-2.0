@@ -18,7 +18,8 @@ use slots::prelude::{ColorValue, Value};
 use slots::{
     AcceptedEncodings, Bundle, Carrier, Conversion, ConvertedInto, InputSlotContract, Interface,
     LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd, PlugTo,
-    ResolutionSource, SlotId, SlotPath, SlotType, Stored, TableRows, plug, refusal_error,
+    ResolutionSource, SlotId, SlotPath, SlotType, StorageRequirement, Stored, TableRows, plug,
+    refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -338,10 +339,7 @@ pub(super) fn connect_inputs(
                     let target = Target {
                         pin_type: pin_type.clone().internal_context("an input with no pin")?,
                         contract: wiring.interface.input_contract_at(&input),
-                        accepts: node
-                            .input_pins()
-                            .into_iter()
-                            .find(|pin| pin.name() == input.slot.as_str())
+                        accepts: (node.input_pin_view(input.slot.as_str()).ok())
                             .and_then(|pin| pin.root_accepts().cloned()),
                         size_inputs: &size_inputs,
                     };
@@ -553,11 +551,11 @@ fn image_target_storage(leaf: &LeafType, target: &Target) -> Result<Stored> {
     let best = (target.accepts.as_ref())
         .and_then(|accepts| accepts.listed(leaf.value_type()))
         .and_then(|listed| AcceptedEncodings::best_target(&listed, None));
-    let format = (target.contract)
+    let formats = (target.contract)
         .and_then(InputSlotContract::leaf)
-        .and_then(|leaf| leaf.storage.as_ref().map(|storage| &storage.formats));
+        .and_then(|leaf| StorageRequirement::formats_of(leaf.storage.as_ref()));
     match best {
-        Some(encoding) => Stored::conversion_target(encoding, None, format),
+        Some(encoding) => Stored::conversion_target(encoding, None, formats),
         None => image_working_storage(leaf),
     }
 }

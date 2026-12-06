@@ -158,9 +158,13 @@ impl TypedHirNode for HirImagePixels {
                 Self::image_storage()?,
             )?;
             image.image.connect(self.image.require_producer()?)?;
-            (image.resolution.as_mut())
-                .internal_context("its image takes its resolution from its own")?
-                .connect(self.resolution.require_producer()?);
+            // Unplugged, an image file needs none; a function baked here is refused
+            // (`insert_bakes`).
+            if let Some(resolution) = self.resolution.producer() {
+                (image.resolution.as_mut())
+                    .internal_context("its image takes its resolution from its own")?
+                    .connect(resolution);
+            }
             graph.add_node(image)
         };
         let stride = self.stride.require_producer()?;
@@ -388,11 +392,6 @@ mod tests {
         pixels
             .stride
             .connect(graph.add_node(HirConstant::new(HirImagePixels::DEFAULT_STRIDE)));
-        pixels
-            .resolution
-            .connect(graph.add_node(HirConstant::new(ImageSizeValue(
-                HirImagePixels::default_resolution(),
-            ))));
         let pixels = graph.add_node(pixels).unwrap();
         graph.set_output(pixels);
         assert!(codegen_blocking(&graph).is_ok());

@@ -11,12 +11,12 @@ use crate::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene,
     UiNodeKind, VALUE_INPUT, own_ui_node_value_key,
 };
-use compiler::gpu_helpers::HirBake;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::UpdateRate;
-use compiler::ir::{HirConstant, HirForEachRow};
+use compiler::ir::{HirAsImage, HirConstant, HirForEachRow};
 use compiler::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
+    baked_image_type,
 };
 use compiler::{BoundFunction, BoundSlots, convert_implicitly};
 use runtime::operations::prelude::DataType;
@@ -287,14 +287,16 @@ impl<'a> SceneLowering<'a> {
         };
         let (mut producer, _, warning) = converted_producer(graph, wire, &target, &path)?;
         // A graph's output crosses into its caller, which no ValueFunction does: one wired into
-        // an image Output is given as the image it is baked into (`insert_bakes`), as an input
-        // requiring stored data bakes it (a shape drawn, as a colour).
+        // an image Output is given as the image it is baked into at the render size
+        // (`insert_bakes`), as an input requiring stored data bakes it (a shape drawn, as a
+        // colour).
         if let PinType::ValueFunction(function) = producer.pin_type()
             && output.slot_type.is_image()
         {
             let declared = DataType::Slot(output.slot_type.clone());
-            let baked = HirBake::read_by(&function, &declared, None)?.image_type();
-            producer = graph.stored(producer, baked);
+            let mut baked = HirAsImage::at_render_size(baked_image_type(&function, &declared)?)?;
+            baked.image.connect(producer)?;
+            producer = graph.add_node(baked);
         }
         // A value of a subtype plugs as it is, the compiler converting it where
         // an input reads it: none reads a graph's output, so it is converted
