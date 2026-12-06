@@ -25,7 +25,7 @@ use coollab_scenes::{ImportIndex, LibraryFileChange, LibraryModules};
 use runtime::DeviceLost;
 use runtime::debug_options::FAULT_CALL;
 use runtime::{
-    Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation, Runtime, RuntimeHandle,
+    ArgumentProvider, Clock, Data, EntryParameter, ImageData, OpProfiler, Key, Live, LiveEvaluation, Runtime, RuntimeHandle,
     SetOutcome, Simulation, TableId, ValueKey, ValueStore, WriteOrigin, roles_only,
 };
 use scene_format::Scenes;
@@ -484,38 +484,27 @@ impl EditorState {
         }
     }
 
-    /// Writes into the preview's simulation, for each value its graph reads,
-    /// what the document says it holds: the value the user set on an input
-    /// left unwired, or its default, and each Value's value. The document is
-    /// the only source, so an undo and a redo reach the preview the same way
-    /// as an edit. Asked every frame, it does something only when the
-    /// document's revision moved or a simulation landed
-    /// (`242-Projection from Change Events.md`); the store drops a write
-    /// that changes nothing.
+    /// Writes into the preview's simulation what the document says of what it reads
+    /// (`DrivenSimulation::project`): for each value its graph reads, the value the user set on an
+    /// input left unwired, or its default, and each Value's value; and each authored table it
+    /// reads. Asked every frame, it does something only when the document's revision moved or a
+    /// simulation landed; the store drops a write that changes nothing. A compile in flight is no
+    /// matter: an executable reads the columns it was compiled for by id, newer cells included
+    /// (`OpReadTable`).
     ///
     /// A value that no longer fits its pin - its shader changed the pin's type
     /// since - is reported on the UiNode, and the pin keeps its default.
-    fn project_authored_values(&mut self) {
-        let Some(misfits) = self.gpu_lane.preview.write_values(&self.document) else {
+    fn project_authored_document(&mut self) {
+        let Some(projected) = self.gpu_lane.preview.project(&self.document) else {
             return;
         };
         self.errors.replace_statuses(
             |key| matches!(key, StatusKey::PinValue(_)),
-            misfits.into_iter().map(|(node, error)| {
+            projected.misfits.into_iter().map(|(node, error)| {
                 (StatusKey::PinValue(node), error, Some(Location::node(node)))
             }),
         );
-    }
-
-    /// Fills the tables store of the preview's simulation from the document
-    /// (`DrivenSimulation::fill_tables`). A compile in flight is no matter: an
-    /// executable reads the columns it was compiled for by id, newer cells
-    /// included (`OpReadTable`).
-    fn project_authored_tables(&mut self) {
-        for error in (self.gpu_lane.preview.fill_tables(&self.document))
-            .into_iter()
-            .flatten()
-        {
+        for error in projected.table_failures {
             self.errors.report(error, None);
         }
     }
@@ -524,8 +513,7 @@ impl EditorState {
     /// values are written into the simulation first, even with no frame to
     /// render, which its next step applies.
     pub(super) fn render_preview(&mut self) -> Result<()> {
-        self.project_authored_values();
-        self.project_authored_tables();
+        self.project_authored_document();
         let Some(render_size) = self.preview_size else {
             return Ok(()); // The Preview tab hasn't been laid out yet.
         };
@@ -539,10 +527,10 @@ impl EditorState {
             preview,
             clock,
         } = &mut self.gpu_lane;
-        let Some(simulation) = &mut preview.simulation else {
+        if preview.simulation.is_none() {
             self.preview_captures.no_frame();
             return Ok(()); // Nothing compiled yet.
-        };
+        }
         let clock = clock.next();
         // A frame every frame: what is loading shows what stands in for it.
         // TODO(Profiling) Capture the next export too, a Gpu-lane task of its own
@@ -560,10 +548,9 @@ impl EditorState {
             clock,
             PlotView::default(),
         );
-        let stepped = runtime.step::<Live>(simulation, &roles, Some(&mut *profiler));
-        let rendered = stepped
-            .and_then(|_| runtime.render::<Live>(simulation, &roles, Some(profiler)))
-            .map(|rendered| rendered.map(first_image));
+        let Some(rendered) = preview.render_image(runtime, &roles, Some(profiler)) else {
+            return Ok(());
+        };
         self.preview_captures.after_frame(runtime, frame_capture);
         // A one-off: the frames go on, untimed.
         if let Err(error) = self.preview_profile.after_frame(runtime) {
@@ -583,8 +570,8 @@ impl EditorState {
                 self.drop_preview_texture();
                 return Ok(());
             }
-            // The device was recreated: the graph compiles again, for the new
-            // one, in the background - and a failure is the compile's error.
+            // The device was recreated, the simulation dropped: the graph compiles again, for the
+            // new one, in the background - and a failure is the compile's error.
             Err(error) if error.find::<DeviceLost>().is_some() => {
                 self.drop_simulation();
                 return Err(error);
@@ -1036,12 +1023,9 @@ fn write_authored_values(
 pub struct DrivenSimulation {
     /// `None` until a compile lands.
     pub simulation: Option<Simulation>,
-    /// The document revision whose values were last written in: `None` until they are, after a
-    /// simulation lands.
-    values_of: Option<u64>,
-    /// The document revision whose tables it holds: `None` until they are filled in, after a
-    /// simulation lands.
-    tables_of: Option<u64>,
+    /// The document revision whose values and tables were last written in: `None` until they
+    /// are, after a simulation lands.
+    projected_at: Option<u64>,
     tables_filled_at: TablesFilledAt,
 }
 
@@ -1060,41 +1044,59 @@ impl DrivenSimulation {
             }
         };
         self.simulation = Some(simulation);
-        self.values_of = None;
-        self.tables_of = None;
+        self.projected_at = None;
         taken
     }
 
-    /// Writes into the simulation, for each value its graph reads, what `document` says it holds
-    /// (`write_authored_values`): the values that no longer fit their pins, by UiNode, or `None`
+    /// Writes into the simulation what `document` says of what it reads: each value
+    /// (`write_authored_values`) and each authored table whose cells or columns changed since it
+    /// was last filled in, and none the document no longer holds (`fill_authored_tables`). `None`
     /// when there was nothing to write - nothing compiled, or written at this revision already.
-    pub(super) fn write_values(&mut self, document: &Document) -> Option<BTreeMap<NodeId, Error>> {
+    pub(super) fn project(&mut self, document: &Document) -> Option<Projected> {
         let simulation = self.simulation.as_mut()?;
         let revision = document.revision();
-        if self.values_of == Some(revision) {
+        if self.projected_at == Some(revision) {
             return None;
         }
-        self.values_of = Some(revision);
-        Some(write_authored_values(document, simulation))
+        self.projected_at = Some(revision);
+        Some(Projected {
+            misfits: write_authored_values(document, simulation),
+            table_failures: fill_authored_tables(
+                document,
+                simulation,
+                &mut self.tables_filled_at,
+            ),
+        })
     }
 
-    /// Fills the tables store of the simulation from `document`: each authored table its
-    /// executable reads whose cells or columns changed since it was last filled in, and none the
-    /// document no longer holds. Returns the tables whose cells could not be read, or `None` when
-    /// there was nothing to fill in - nothing compiled, or filled in at this revision already.
-    pub(super) fn fill_tables(&mut self, document: &Document) -> Option<Vec<Error>> {
+    /// Steps the simulation and renders its first image; `None` when nothing is compiled. On a
+    /// lost device the simulation is dropped, built for the device gone: its owner compiles again.
+    pub(super) fn render_image(
+        &mut self,
+        runtime: &mut Runtime,
+        roles: ArgumentProvider<'_>,
+        mut profiler: Option<&mut OpProfiler>,
+    ) -> Option<Result<LiveEvaluation<Option<ImageData>>>> {
         let simulation = self.simulation.as_mut()?;
-        let revision = document.revision();
-        if self.tables_of == Some(revision) {
-            return None;
+        let rendered = runtime
+            .step::<Live>(simulation, roles, profiler.as_deref_mut())
+            .and_then(|_| runtime.render::<Live>(simulation, roles, profiler))
+            .map(|rendered| rendered.map(first_image));
+        if let Err(error) = &rendered
+            && error.find::<DeviceLost>().is_some()
+        {
+            self.simulation = None;
         }
-        self.tables_of = Some(revision);
-        Some(fill_authored_tables(
-            document,
-            simulation,
-            &mut self.tables_filled_at,
-        ))
+        Some(rendered)
     }
+}
+
+/// What [`DrivenSimulation::project`] wrote that did not fit.
+pub(super) struct Projected {
+    /// The values that no longer fit their pins, by UiNode.
+    pub misfits: BTreeMap<NodeId, Error>,
+    /// The tables whose cells could not be read.
+    pub table_failures: Vec<Error>,
 }
 
 /// The authored tables a simulation's store holds: each one's id there, and the revision its cells
@@ -1117,10 +1119,11 @@ fn fill_authored_tables(
     // TODO(Tables) a table's cells are copied whole at each change, a
     // drag in a number cell included: fine for hand-sized tables, a
     // per-cell update of the store beyond.
-    for (at, id, table) in document.tables() {
+    for (id, table, at) in document.tables() {
         if !read.contains(&id) {
             continue;
         }
+        let at = at.into_owned();
         let changed_at = document.table_changed_at(&at);
         if tables_filled_at.get(&at) != Some(&(id, changed_at)) {
             match table.cells() {

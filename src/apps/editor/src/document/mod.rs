@@ -53,7 +53,7 @@ pub use person::{Person, session_name};
 pub use plugging::{ProjectedPlug, WirePlug};
 pub use scene::*;
 pub use scene_file::*;
-pub use table_at::TableAt;
+pub use table_at::{TableAt, TableAtRef};
 
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
@@ -290,25 +290,29 @@ impl Document {
     }
 
     /// The authored tables: the scenes', and those the UiNodes hold for their unwired Table
-    /// inputs.
-    pub fn tables(&self) -> impl Iterator<Item = (TableAt, TableId, &AuthoredTable)> {
-        let of_scenes = (self.scenes.iter())
-            .filter_map(|(id, scene)| Some((TableAt::Scene(*id), table_id(*id), scene.table()?)));
-        let of_nodes = self.scenes.iter().flat_map(|(scene, in_project)| {
-            (in_project.graph_source().into_iter()).flat_map(move |source| {
-                source.graph.nodes().flat_map(move |(node, ui_node)| {
-                    (ui_node.payload.tables().iter()).map(move |(slot, table)| {
-                        let id = TableId::of_unwired_input(*scene, node, slot);
-                        let at = TableAt::NodeInput {
-                            node,
-                            slot: slot.clone(),
-                        };
-                        (at, id, table)
-                    })
-                })
-            })
+    /// inputs, each with the id the tables store knows it by, which an executable reads it by.
+    pub fn tables(&self) -> impl Iterator<Item = (TableId, &AuthoredTable, TableAtRef<'_>)> {
+        let of_scenes = (self.scenes.iter()).filter_map(|(id, scene)| {
+            Some((table_id(*id), scene.table()?, TableAtRef::Scene(*id)))
+        });
+        let of_nodes = self.node_tables().map(|(scene, node, slot, table)| {
+            let id = TableId::of_unwired_input(scene, node, slot);
+            (id, table, TableAtRef::NodeInput { node, slot })
         });
         of_scenes.chain(of_nodes)
+    }
+
+    /// The tables the UiNodes hold for their unwired Table inputs, with the scene and the UiNode
+    /// holding each.
+    fn node_tables(&self) -> impl Iterator<Item = (SceneId, NodeId, &SlotPath, &AuthoredTable)> {
+        (self.scenes.iter())
+            .filter_map(|(scene, in_project)| Some((*scene, in_project.graph_source()?)))
+            .flat_map(|(scene, source)| {
+                (source.graph.nodes()).map(move |(node, ui_node)| (scene, node, ui_node))
+            })
+            .flat_map(|(scene, node, ui_node)| {
+                (ui_node.payload.tables().iter()).map(move |(slot, table)| (scene, node, slot, table))
+            })
     }
 
     /// The authored table at `table`; `None` once it is not there, or for a UiNode's input
@@ -327,17 +331,6 @@ impl Document {
             TableAt::Scene(scene) => self.scene(*scene).map(|_| *scene),
             TableAt::NodeInput { node, .. } => self.scene_of(*node),
         }
-    }
-
-    /// The id the tables store knows `table` by, which an executable reads it by. `None` once it
-    /// is not there.
-    pub fn table_id(&self, table: &TableAt) -> Option<TableId> {
-        Some(match table {
-            TableAt::Scene(scene) => table_id(*scene),
-            TableAt::NodeInput { node, slot } => {
-                TableId::of_unwired_input(self.scene_of(*node)?, *node, slot)
-            }
-        })
     }
 
     /// The [`Self::revision`] the authored table `table` last changed at - its

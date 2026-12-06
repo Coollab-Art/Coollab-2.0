@@ -7,14 +7,14 @@
 //! widget is no longer shown. Not a CPU copy of the evaluator: `323-Keyframes.md`.
 
 use super::graph::{
-    CompiledFor, DrivenSimulation, GraphCompile, ShownPart, bind_texture, first_image, role_values,
+    CompiledFor, DrivenSimulation, GraphCompile, ShownPart, bind_texture, role_values,
 };
 use super::{EditorState, PlotView};
 use crate::document::{Document, NodeId, SceneId, TableAt};
 use crate::preview::BoundTexture;
 use crate::preview_png::PNG_ENCODING;
 use coollab_formats::ui_graph::UiNodeIndex;
-use runtime::{Live, LiveEvaluation, Simulation};
+use runtime::{DeviceLost, LiveEvaluation, Simulation};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use tasks::{TaskEnd, TaskHandle};
@@ -176,13 +176,9 @@ impl EditorState {
         };
         render.apply_finished_compile();
         // The preview says which values no longer fit their pins.
-        render.driven.write_values(&self.document);
-        if let Some(failures) = render.driven.fill_tables(&self.document) {
-            render.fill_failure = failures.into_iter().next();
+        if let Some(projected) = render.driven.project(&self.document) {
+            render.fill_failure = projected.table_failures.into_iter().next();
         }
-        let Some(simulation) = &mut render.driven.simulation else {
-            return; // Nothing compiled yet.
-        };
         let runtime = &mut self.gpu_lane.runtime;
         let roles = role_values(
             request.size,
@@ -191,10 +187,9 @@ impl EditorState {
             self.gpu_lane.clock.last,
             request.view,
         );
-        let rendered = runtime
-            .step::<Live>(simulation, &roles, None)
-            .and_then(|_| runtime.render::<Live>(simulation, &roles, None))
-            .map(|rendered| rendered.map(first_image));
+        let Some(rendered) = render.driven.render_image(runtime, &roles, None) else {
+            return; // Nothing compiled yet.
+        };
         let bound = match rendered {
             Ok(LiveEvaluation::Done(Some(image)) | LiveEvaluation::Loading(Some(image))) => {
                 bind_texture(
@@ -206,6 +201,15 @@ impl EditorState {
                 )
             }
             Ok(LiveEvaluation::Done(None) | LiveEvaluation::Loading(None)) => Ok(()),
+            // The device was recreated, the simulation dropped: it compiles again, for the new
+            // one, at the next frame.
+            Err(error) if error.find::<DeviceLost>().is_some() => {
+                render.compiled_from = None;
+                if let Some(texture) = render.texture.take() {
+                    self.egui_renderer.free_texture(&texture.texture_id);
+                }
+                Err(error)
+            }
             Err(error) => Err(error),
         };
         render.render_failure = bound.err();

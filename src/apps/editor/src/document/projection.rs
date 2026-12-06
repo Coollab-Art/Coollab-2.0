@@ -525,7 +525,7 @@ impl Document {
         let tables = |document: &Document| -> Vec<(TableAt, AuthoredTable)> {
             document
                 .tables()
-                .map(|(at, _, table)| (at, table.clone()))
+                .map(|(_, table, at)| (at.into_owned(), table.clone()))
                 .collect()
         };
         assert_eq!(tables(self), tables(&fresh), "tables differ");

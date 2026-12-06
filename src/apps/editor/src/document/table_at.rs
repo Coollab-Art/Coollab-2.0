@@ -22,9 +22,28 @@ impl fmt::Display for TableAt {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TableAt::Scene(scene) => write!(formatter, "table {scene}"),
-            TableAt::NodeInput { node, slot, .. } => {
+            TableAt::NodeInput { node, slot } => {
                 write!(formatter, "the table node {node} holds for '{slot}'")
             }
+        }
+    }
+}
+
+/// A [`TableAt`] borrowing its slot from the document, made into one only where it is kept.
+#[derive(Clone, Copy)]
+pub enum TableAtRef<'a> {
+    Scene(SceneId),
+    NodeInput { node: NodeId, slot: &'a SlotPath },
+}
+
+impl TableAtRef<'_> {
+    pub fn into_owned(self) -> TableAt {
+        match self {
+            TableAtRef::Scene(scene) => TableAt::Scene(scene),
+            TableAtRef::NodeInput { node, slot } => TableAt::NodeInput {
+                node,
+                slot: slot.clone(),
+            },
         }
     }
 }
