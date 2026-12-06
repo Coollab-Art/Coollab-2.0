@@ -9,8 +9,7 @@ use runtime::gpu::shader_type::ShaderType;
 use slots::ValueTypeFamily;
 use slots::{
     AlphaEncoding, DeclaredEncoding, Domain, ElementRole, Encoding, Form, Format, LeafType, Member,
-    Stored,
-    Table, TimeEncodingUnit, ValueType,
+    Stored, Table, TimeEncodingUnit, ValueType,
 };
 use utils::{Result, ResultExt, unsupported_error, user_error};
 

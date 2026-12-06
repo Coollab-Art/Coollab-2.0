@@ -8,8 +8,8 @@ use super::filter::{CONDITION, source_test};
 use super::kernels::SPREAD_ENTRY_WGSL;
 use super::shape::{carried_shape, shape_member, shape_member_contract};
 use super::{
-    AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_domain, attribute_stored,
-    attribute_wgsl_type, role_encoding,
+    AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_domain,
+    attribute_stored, attribute_wgsl_type, role_encoding,
 };
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use crate::hir_graph::HirGraph;

@@ -2,7 +2,9 @@ use crate::hir_graph::HirGraph;
 use crate::image::image_type_of;
 use crate::ir::codegen::Codegen;
 use crate::ir::{FixedOrFromPinSlot, HirJoinImageStorage, HirRenderPipeline};
-use crate::pin::{InputPin, InputPinGroup, InputPinView, OutputPin, TypedAtConstruction, named_by_pin};
+use crate::pin::{
+    InputPin, InputPinGroup, InputPinView, OutputPin, TypedAtConstruction, named_by_pin,
+};
 use runtime::operations::prelude::{DtyImageStorage, StorageSource};
 use runtime::operations::wgpu;
 use runtime::texture_format_of;

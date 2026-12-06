@@ -651,10 +651,7 @@ mod tests {
                 Encoding::color(Transfer::Linear, AlphaEncoding::Straight, InRange),
                 Format::UNORM16,
             ),
-            (
-                Encoding::linear_color(AlphaEncoding::Straight),
-                Format::F16,
-            ),
+            (Encoding::linear_color(AlphaEncoding::Straight), Format::F16),
             (
                 Encoding::color(Transfer::Srgb, AlphaEncoding::Opaque, Overshoot),
                 Format {

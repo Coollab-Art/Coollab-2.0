@@ -13,9 +13,9 @@ use slots::prelude::EnumOption;
 use slots::{
     BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
     DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType,
-    DefaultFunction, ElementRole, Held, InputKind, InputSlot, LeafOutput, OutputSlot, OutputSlotContract,
-    ProducedEncoding, Role, SimulationRole, SlotId, SlotType, ValueRole, ValueType,
-    ValueTypeFamily, Whose, declared_input_slots,
+    DefaultFunction, ElementRole, Held, InputKind, InputSlot, LeafOutput, OutputSlot,
+    OutputSlotContract, ProducedEncoding, Role, SimulationRole, SlotId, SlotType, ValueRole,
+    ValueType, ValueTypeFamily, Whose, declared_input_slots,
 };
 use std::sync::Arc;
 use utils::{Result, ResultExt, unsupported_error, user_error};

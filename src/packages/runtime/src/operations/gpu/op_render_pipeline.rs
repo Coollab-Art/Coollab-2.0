@@ -56,9 +56,9 @@ impl Execute for OpRenderPipeline {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let formats = (self.color_targets.iter())
             .map(|target| {
-                target.format.resolve(ctx, |stored| {
-                    texture_format_of(&stored)
-                })
+                target
+                    .format
+                    .resolve(ctx, |stored| texture_format_of(&stored))
             })
             .collect::<Result<Vec<_>>>()?;
         let pipeline = self.link_pipeline_data(ctx, &formats)?;

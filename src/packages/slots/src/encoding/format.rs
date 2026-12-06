@@ -223,10 +223,7 @@ mod tests {
     /// A 64-bit unsigned format's range stops at `i64::MAX`, which an `i64` holds.
     #[test]
     fn an_integer_range_fits_an_i64() {
-        assert_eq!(
-            Format::U32.integer_range(),
-            Some((0, i64::from(u32::MAX)))
-        );
+        assert_eq!(Format::U32.integer_range(), Some((0, i64::from(u32::MAX))));
         assert_eq!(
             Format::I32.integer_range(),
             Some((i64::from(i32::MIN), i64::from(i32::MAX)))

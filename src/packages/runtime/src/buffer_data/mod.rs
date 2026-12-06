@@ -934,8 +934,10 @@ mod tests {
         let straight =
             bound_and_read_back::<[f32; 4]>(&colors, Stored::shader_color(AlphaEncoding::Straight));
         assert_close(&straight[0], &[0.214, 1.0, 0.0, 0.5]);
-        let premultiplied =
-            bound_and_read_back::<[f32; 4]>(&colors, Stored::shader_color(AlphaEncoding::Premultiplied));
+        let premultiplied = bound_and_read_back::<[f32; 4]>(
+            &colors,
+            Stored::shader_color(AlphaEncoding::Premultiplied),
+        );
         assert_close(&premultiplied[0], &[0.107, 0.5, 0.0, 0.5]);
     }
 
@@ -943,7 +945,8 @@ mod tests {
     #[test]
     fn an_opaque_colour_column_gains_an_alpha_of_one() {
         let colors = BufferData::from_cpu(Key::of(&0u8), vec![OpaqueSrgbF64([0.5, 0.5, 0.5])]);
-        let read = bound_and_read_back::<[f32; 4]>(&colors, Stored::shader_color(AlphaEncoding::Straight));
+        let read =
+            bound_and_read_back::<[f32; 4]>(&colors, Stored::shader_color(AlphaEncoding::Straight));
         assert_close(&read[0], &[0.214, 0.214, 0.214, 1.0]);
     }
 

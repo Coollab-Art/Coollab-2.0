@@ -41,7 +41,7 @@ pub use reflect::{
     drive_toggle, drive_toggle_id, toggle_is_off,
 };
 pub use roles::{
-    AtBirth, attribute_shader_type, attribute_shader_type_of, attribute_domain, attribute_stored,
+    AtBirth, attribute_domain, attribute_shader_type, attribute_shader_type_of, attribute_stored,
     attribute_wgsl_type, force_encoding, role_at_birth, role_code_encoding, role_default_wgsl,
     role_encoding,
 };

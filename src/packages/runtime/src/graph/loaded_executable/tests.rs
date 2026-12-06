@@ -8,8 +8,8 @@ use crate::operations::{
     OpLoadFile, OpMatchOption, OpSplitImageSize, OpStateRead, OpStateWrite, OpSwitcher,
     StateDeclaration, StateId,
 };
-use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::operations::{EncodedField, OpUniformBuffer, Uniform};
+use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{
     EntryDeclaration, EntryParameter, NodeId, OpProfiler, OpSample, Runtime, SceneId, SetOutcome,
     Simulation, StoredRead, ValueKey, WriteOrigin, roles_only,

@@ -94,8 +94,7 @@ impl TypedHirNode for HirRenderText {
         };
 
         let color_attachment = {
-            let mut attachment =
-                HirInitialColorAttachment::new(COLOR_STORED);
+            let mut attachment = HirInitialColorAttachment::new(COLOR_STORED);
             attachment.size.connect(render_size);
             // Transparent, so the text composites over whatever it is drawn onto.
             attachment

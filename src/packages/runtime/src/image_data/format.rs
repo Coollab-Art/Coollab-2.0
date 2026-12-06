@@ -10,8 +10,12 @@ use slots::{Encoding, Format};
 pub fn texture_format_of(stored: &Stored) -> Result<wgpu::TextureFormat> {
     use wgpu::TextureFormat;
     let format = stored.format();
-    let unsupported =
-        || unsupported_error!("an image of {:?} whose pixels are stored as {format}", stored.value_type());
+    let unsupported = || {
+        unsupported_error!(
+            "an image of {:?} whose pixels are stored as {format}",
+            stored.value_type()
+        )
+    };
     if stored.encoding() == Encoding::Depth {
         return match format {
             Format::UNORM16 => Ok(TextureFormat::Depth16Unorm),
@@ -151,11 +155,7 @@ mod tests {
             TextureFormat::R16Float,
             TextureFormat::R32Float,
         ];
-        let colour = Encoding::color(
-            Transfer::Srgb,
-            AlphaEncoding::Straight,
-            ColorRange::InRange,
-        );
+        let colour = Encoding::color(Transfer::Srgb, AlphaEncoding::Straight, ColorRange::InRange);
         for texture_format in four_channels {
             let format = format_of_texture(texture_format).unwrap();
             let stored = Stored::new(colour, format).unwrap();
@@ -187,8 +187,14 @@ mod tests {
     /// A float image narrowed to unorm bytes loses its range; widened, nothing.
     #[test]
     fn a_narrowing_conversion_is_warned_of() {
-        assert!(narrowing_conversion(TextureFormat::Rgba16Float, TextureFormat::Rgba8Unorm).is_some());
-        assert!(narrowing_conversion(TextureFormat::Rgba8Unorm, TextureFormat::Rgba16Float).is_none());
-        assert!(narrowing_conversion(TextureFormat::Rgba16Float, TextureFormat::Rgba16Unorm).is_some());
+        assert!(
+            narrowing_conversion(TextureFormat::Rgba16Float, TextureFormat::Rgba8Unorm).is_some()
+        );
+        assert!(
+            narrowing_conversion(TextureFormat::Rgba8Unorm, TextureFormat::Rgba16Float).is_none()
+        );
+        assert!(
+            narrowing_conversion(TextureFormat::Rgba16Float, TextureFormat::Rgba16Unorm).is_some()
+        );
     }
 }

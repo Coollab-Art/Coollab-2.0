@@ -6,9 +6,9 @@
 use super::*;
 use crate::Counter;
 use crate::operations::{
-    ClampedReading, ColorTargetDesc, StorageSource, OpColorAttachment, OpConvertImage,
-    OpCountFromInteger, OpJoinImageStorage, OpMipmapped, OpRenderPass, OpRenderPipeline,
-    OpUninitializedImage, TargetFormat,
+    ClampedReading, ColorTargetDesc, OpColorAttachment, OpConvertImage, OpCountFromInteger,
+    OpJoinImageStorage, OpMipmapped, OpRenderPass, OpRenderPipeline, OpUninitializedImage,
+    StorageSource, TargetFormat,
 };
 use slots::{
     AlphaEncoding, ColorLosses, ColorRange, Encoding, Format, ResolvedValueConversion, SlotType,

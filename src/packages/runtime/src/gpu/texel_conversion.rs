@@ -1,10 +1,10 @@
 use crate::gpu::shader_module::create_shader_module;
 use crate::operations::aces_fitted;
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorToNumber,
-    DirectionRemap, Encoding, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
-    RadianceUnit, ResolvedFit, ResolvedValueConversion, Rounding, SubtypeReading, Transfer,
-    ValueType, ValueTypeStep, WireReading,
+    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorToNumber, DirectionRemap,
+    Encoding, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit,
+    ResolvedFit, ResolvedValueConversion, Rounding, SubtypeReading, Transfer, ValueType,
+    ValueTypeStep, WireReading,
 };
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;

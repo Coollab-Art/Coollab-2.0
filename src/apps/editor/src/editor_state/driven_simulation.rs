@@ -10,7 +10,7 @@ use runtime::{
     roles_only,
 };
 use slots::prelude::{
-    DateValue, ImageStorageValue, ImageSizeValue, IntegerValue, Value, Vector2Value, glam::DVec2,
+    DateValue, ImageSizeValue, ImageStorageValue, IntegerValue, Value, Vector2Value, glam::DVec2,
 };
 use slots::{ColorLosses, InheritedRole, Stored};
 use std::collections::BTreeMap;
@@ -207,9 +207,7 @@ pub(crate) fn role_values(
     view: PlotView,
 ) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
     roles_only(move |role: &InheritedRole| match role {
-        InheritedRole::OutputStorage => {
-            Ok(Value::ImageStorage(ImageStorageValue(output_storage)))
-        }
+        InheritedRole::OutputStorage => Ok(Value::ImageStorage(ImageStorageValue(output_storage))),
         InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),

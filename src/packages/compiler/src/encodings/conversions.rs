@@ -10,8 +10,8 @@ use crate::pin::{
 use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::ImageStorageValue;
 use slots::{
-    AcceptedAsItIs, AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, InputAdaptation,
-    Encoding, Form, Held, LeafType, RadianceToColor, RequiredFormat, SlotType, Stored, ValueType,
+    AcceptedAsItIs, AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, Encoding, Form,
+    Held, InputAdaptation, LeafType, RadianceToColor, RequiredFormat, SlotType, Stored, ValueType,
 };
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
 

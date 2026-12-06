@@ -3,16 +3,15 @@
 //! gathered into (`OpForEachRow`).
 
 use super::{
-    BoolByte, BufferContent, BufferData, BufferElement, OpaqueSrgbF64, StraightSrgbF64,
-    TextColumn,
+    BoolByte, BufferContent, BufferData, BufferElement, OpaqueSrgbF64, StraightSrgbF64, TextColumn,
 };
 use crate::prelude::*;
-use std::ops::Range;
 use slots::TimeEncodingUnit;
 use slots::prelude::{
     AngleValue, BoolValue, ColorValue, DurationValue, IntegerValue, NumberValue, OpacityValue,
     PercentageValue, Rotation2DValue, TextValue, Value, Vector2Value, Vector3Value, Vector4Value,
 };
+use std::ops::Range;
 
 impl BufferData {
     /// Its element at `index`, as the value a single slot of its ValueType holds. Errs on an
@@ -59,18 +58,18 @@ impl BufferData {
             (Encoding::Number, Format::F32) => self.each(rows, |number: f32| {
                 Ok(Value::Number(NumberValue(number.into())))
             }),
-            (Encoding::Integer, Format::I64) => {
-                self.each(rows, |integer: i64| Ok(Value::Integer(IntegerValue(integer))))
-            }
+            (Encoding::Integer, Format::I64) => self.each(rows, |integer: i64| {
+                Ok(Value::Integer(IntegerValue(integer)))
+            }),
             (Encoding::Integer, Format::I32) => self.each(rows, |integer: i32| {
                 Ok(Value::Integer(IntegerValue(integer.into())))
             }),
             (Encoding::Integer, Format::U32) => self.each(rows, |integer: u32| {
                 Ok(Value::Integer(IntegerValue(integer.into())))
             }),
-            (Encoding::Bool, Format::U8) => {
-                self.each(rows, |bool: BoolByte| Ok(Value::Bool(BoolValue(bool.get()))))
-            }
+            (Encoding::Bool, Format::U8) => self.each(rows, |bool: BoolByte| {
+                Ok(Value::Bool(BoolValue(bool.get())))
+            }),
             (Encoding::Vector2, Format::F64) => self.each(rows, |vector: [f64; 2]| {
                 Ok(Value::Vector2(Vector2Value(vector.into())))
             }),

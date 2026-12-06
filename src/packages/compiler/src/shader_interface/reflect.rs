@@ -290,7 +290,6 @@ fn push_fragment_output(
     });
 }
 
-
 /// The byte layout of the uniform block `block_name`, read off the shader rather
 /// than assumed: naga's `span` is the end of the last member, not rounded up to
 /// std140's 16 (a `{ float; int; }` block spans 8). The buffer is written from

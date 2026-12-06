@@ -252,7 +252,11 @@ impl Encoding {
     /// A colour in linear light overshooting 1, its alpha `alpha`: what blends and adds up
     /// right, and what images of `Color` are worked on in (`Stored::working_color`).
     pub const fn linear_color(alpha: AlphaEncoding) -> Encoding {
-        Encoding::color(Encoding::WORKING_COLOR_TRANSFER, alpha, ColorRange::Overshoot)
+        Encoding::color(
+            Encoding::WORKING_COLOR_TRANSFER,
+            alpha,
+            ColorRange::Overshoot,
+        )
     }
 
     pub const fn color(transfer: Transfer, alpha: AlphaEncoding, range: ColorRange) -> Encoding {

@@ -121,11 +121,7 @@ macro_rules! with_element_type {
 /// The shader type of an element stored as `stored` in a shader's array; `None` for one no
 /// shader's array of ours holds.
 pub(super) fn array_element_type(stored: &Stored) -> Option<ShaderType> {
-    with_element_type!(
-        *stored,
-        |_Element| ShaderType::of_stored(stored),
-        None
-    )
+    with_element_type!(*stored, |_Element| ShaderType::of_stored(stored), None)
 }
 
 macro_rules! impl_buffer_element {

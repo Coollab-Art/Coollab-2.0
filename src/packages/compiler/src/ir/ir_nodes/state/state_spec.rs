@@ -158,7 +158,10 @@ impl StateSpecOfEncoding {
         seed: impl ErasedHirNode + 'static,
         seed_arguments: Vec<OutputPin<TypedAtConstruction>>,
     ) -> Self {
-        let data_type = DataType::Slot(SlotType::Leaf(LeafType::holding(&stored_as.encoding(), form)));
+        let data_type = DataType::Slot(SlotType::Leaf(LeafType::holding(
+            &stored_as.encoding(),
+            form,
+        )));
         Self {
             spec: StateSpecDyn {
                 id,

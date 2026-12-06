@@ -15,8 +15,8 @@ use crate::image_data::ImageData;
 use crate::operations::default_font_system;
 use crate::operations::prelude::DataType;
 use crate::operations::prelude::OperationKind;
-use slots::{Encoding, Format, Stored};
 use slots::prelude::ColorValue;
+use slots::{Encoding, Format, Stored};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -417,7 +417,10 @@ pub enum Placeholder {
     /// colour: what a decoder of normal maps shows meanwhile. Its pair is
     /// verified once the pixel is made: an error there, never a missing
     /// placeholder.
-    BlankImage { encoding: Encoding, format: Format },
+    BlankImage {
+        encoding: Encoding,
+        format: Format,
+    },
     DefaultFont,
     /// What a readback of these many parts shows before its first is done:
     /// an option holding nothing, for each part. Explicit, so every reader

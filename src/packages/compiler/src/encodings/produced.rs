@@ -80,8 +80,8 @@ fn followed_encoding_at(
         // decoded).
         node => {
             let spec = output_spec(&graph.nodes, from)?;
-            let Some(produces) = (spec.produces.iter())
-                .find_map(|(at, produces)| (at == path).then_some(produces))
+            let Some(produces) =
+                (spec.produces.iter()).find_map(|(at, produces)| (at == path).then_some(produces))
             else {
                 return Ok(None);
             };

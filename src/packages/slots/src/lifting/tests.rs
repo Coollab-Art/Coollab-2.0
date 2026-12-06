@@ -1,7 +1,6 @@
 use super::*;
 use crate::{
-    Held,
-    AcceptedEncodings, ArchetypePart, Encoding, InputSlot, OutputSlot, OutputSlotContract,
+    AcceptedEncodings, ArchetypePart, Encoding, Held, InputSlot, OutputSlot, OutputSlotContract,
     PlugInto, ProducedEncoding, SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
 

@@ -170,13 +170,11 @@ impl DeclaredEncoding {
         } = *self;
         let unit_of = |valid: &[DeclaredUnit]| -> Result<Option<DeclaredUnit>> {
             match unit {
-                Some(declared) if !valid.contains(&declared) => {
-                    Err(user_error!(
-                        "it declares the `unit` {declared}, which is no unit of a {}",
-                        value_type.label()
-                    )
-                    .fix(format!("declare one of {}", units_listed(valid))))
-                }
+                Some(declared) if !valid.contains(&declared) => Err(user_error!(
+                    "it declares the `unit` {declared}, which is no unit of a {}",
+                    value_type.label()
+                )
+                .fix(format!("declare one of {}", units_listed(valid)))),
                 declared => Ok(declared),
             }
         };
@@ -197,7 +195,9 @@ impl DeclaredEncoding {
             }
             ValueType::Angle | ValueType::Rotation2D => {
                 self.verify_reads_only(value_type, &["unit"])?;
-                let valid = AngleUnit::iter().map(DeclaredUnit::Angle).collect::<Vec<_>>();
+                let valid = AngleUnit::iter()
+                    .map(DeclaredUnit::Angle)
+                    .collect::<Vec<_>>();
                 let Some(DeclaredUnit::Angle(unit)) = unit_of(&valid)? else {
                     return Err(user_error!(
                         "it declares no `unit`, the one its code reads the angle in"
@@ -1142,7 +1142,9 @@ mod tests {
     fn a_unit_is_read_on_its_value_types_own_axis() {
         let chosen = |json: &str| {
             let input = &read(json)[0];
-            let leaf = input.declared_type.leaf_type(&input.encoding, Dimension::Two)?;
+            let leaf = input
+                .declared_type
+                .leaf_type(&input.encoding, Dimension::Two)?;
             input.encoding.chosen_shader_encoding(&leaf)
         };
         assert_eq!(

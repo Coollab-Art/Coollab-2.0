@@ -340,11 +340,12 @@ impl TypedHirNode for HirPbrDeferredRenderer {
                 None => {
                     for (target, stored) in TARGETS {
                         // A colour without alpha holds 1 in its alpha channel.
-                        let clear_color = if stored.encoding().alpha() == Some(AlphaEncoding::Opaque) {
-                            ColorValue::BLACK
-                        } else {
-                            ColorValue::TRANSPARENT
-                        };
+                        let clear_color =
+                            if stored.encoding().alpha() == Some(AlphaEncoding::Opaque) {
+                                ColorValue::BLACK
+                            } else {
+                                ColorValue::TRANSPARENT
+                            };
                         let attachment = {
                             let mut attachment = HirInitialColorAttachment::new(stored);
                             attachment.size.connect(render_size);
@@ -739,12 +740,24 @@ impl TypedHirNode for HirPbrDeferredRenderer {
 /// it as coverage.
 const TARGETS: [(&str, Stored); 7] = [
     ("albedo", Stored::admitted(ALBEDO_ENCODING, Format::F16)),
-    ("metallic", Stored::admitted(Encoding::Percentage, Format::UNORM8)),
+    (
+        "metallic",
+        Stored::admitted(Encoding::Percentage, Format::UNORM8),
+    ),
     ("normal", Stored::admitted(NORMAL_ENCODING, Format::F16)),
-    ("roughness", Stored::admitted(Encoding::Percentage, Format::F16)),
+    (
+        "roughness",
+        Stored::admitted(Encoding::Percentage, Format::F16),
+    ),
     ("composite", COMPOSITE),
-    ("world_position", Stored::admitted(WORLD_POSITION_ENCODING, Format::F32)),
-    ("occlusion", Stored::admitted(Encoding::Percentage, Format::F16)),
+    (
+        "world_position",
+        Stored::admitted(WORLD_POSITION_ENCODING, Format::F32),
+    ),
+    (
+        "occlusion",
+        Stored::admitted(Encoding::Percentage, Format::F16),
+    ),
 ];
 
 /// The WGSL for one uniform-backed light per active light, and the calls

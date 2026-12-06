@@ -31,7 +31,8 @@ pub(crate) fn shader_type_of(encoding: &Encoding) -> Result<ShaderType> {
 /// The shader type holding data stored as `stored` ([`ShaderType::of_stored`]); an unsupported
 /// error where none does.
 pub(crate) fn shader_type_of_stored(stored: &Stored) -> Result<ShaderType> {
-    ShaderType::of_stored(stored).ok_or_else(|| unsupported_error!("no shader type holds {stored:?}"))
+    ShaderType::of_stored(stored)
+        .ok_or_else(|| unsupported_error!("no shader type holds {stored:?}"))
 }
 
 /// One value of the encoding's ValueType, a colour's with alpha where it stores

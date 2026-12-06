@@ -28,12 +28,8 @@ pub struct HirUninitializedImage {
     reason = "pins are large, and boxing buys nothing for a HirNode built once"
 )]
 pub enum FixedOrFromPinSlot<T> {
-    Fixed {
-        value: T,
-    },
-    FromPin {
-        stored: InputPin<DtyImageStorage>,
-    },
+    Fixed { value: T },
+    FromPin { stored: InputPin<DtyImageStorage> },
 }
 
 impl<T: Copy + Hash> FixedOrFromPinSlot<T> {

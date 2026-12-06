@@ -1475,10 +1475,7 @@ impl OutputPinSpec {
 
     /// Each of its parts of a ValueType with an encoding choice that declares
     /// nothing yet produced as `produces` says of its type.
-    pub fn with_part_produces(
-        mut self,
-        produces: impl Fn(&LeafType) -> ProducedEncoding,
-    ) -> Self {
+    pub fn with_part_produces(mut self, produces: impl Fn(&LeafType) -> ProducedEncoding) -> Self {
         let Some(slot_type) = self.pin_type.as_data_slot() else {
             return self;
         };
@@ -1494,7 +1491,9 @@ impl OutputPinSpec {
     /// Each of its parts held as `held` gives of its type; produced at runtime where `held`
     /// gives nothing.
     pub fn with_part_held(self, held: impl Fn(&LeafType) -> Option<Held>) -> Self {
-        self.with_part_produces(|part| held(part).map_or(ProducedEncoding::AtRuntime, ProducedEncoding::Fixed))
+        self.with_part_produces(|part| {
+            held(part).map_or(ProducedEncoding::AtRuntime, ProducedEncoding::Fixed)
+        })
     }
 
     /// Each of its parts a CPU value, in the encoding a value holds it in

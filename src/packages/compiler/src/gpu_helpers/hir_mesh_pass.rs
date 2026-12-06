@@ -104,8 +104,7 @@ impl InputPinGroup for Vec<FedOutput> {
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
         (self.iter())
             .flat_map(|fed| {
-                std::iter::once(&fed.attachment as &dyn InputPinView)
-                    .chain(fed.target.input_pins())
+                std::iter::once(&fed.attachment as &dyn InputPinView).chain(fed.target.input_pins())
             })
             .collect()
     }
@@ -541,8 +540,8 @@ mod tests {
     use crate::image::HirLoadImage;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{IndexData, MipmapMode, Operation, SamplerFilter};
-    use slots::{AcceptedEncodings, Encoding, Stored, ValueType};
     use slots::prelude::{ColorValue, Matrix4Value, NumberValue, PathValue, Vector4Value};
+    use slots::{AcceptedEncodings, Encoding, Stored, ValueType};
 
     /// What the shaders under test read of the images fed to them: their raw
     /// sRGB.

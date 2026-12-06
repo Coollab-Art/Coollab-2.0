@@ -766,8 +766,9 @@ mod tests {
 
     /// A blur's interface: an image of any colour, and the same out.
     fn blurs() -> Interface {
-        let image = InputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, srgb_or_radiance())
-            .generic_over(any_colour());
+        let image =
+            InputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, srgb_or_radiance())
+                .generic_over(any_colour());
         let blurred = OutputSlotContract::same_as(id("blurred"), &image);
         Interface {
             inputs: vec![InputSlot::new(image)],
@@ -871,7 +872,10 @@ mod tests {
         };
         assert_eq!(
             accepts_when_bound_to(ValueType::Color),
-            srgb_or_radiance().listed(&ValueType::Color).unwrap().into_owned()
+            srgb_or_radiance()
+                .listed(&ValueType::Color)
+                .unwrap()
+                .into_owned()
         );
         let light = accepts_when_bound_to(ValueType::Radiance);
         assert_eq!(light.len(), 1, "straight: {light:?}");

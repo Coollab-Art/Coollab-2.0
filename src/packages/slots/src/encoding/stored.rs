@@ -198,7 +198,9 @@ impl Stored {
                     format: *format,
                 })
                 .with_internal_context(|| {
-                    format!("no format of {required:?}, which an input requires, admits {encoding:?}")
+                    format!(
+                        "no format of {required:?}, which an input requires, admits {encoding:?}"
+                    )
                 });
         }
         if let Some(arriving) = arriving {

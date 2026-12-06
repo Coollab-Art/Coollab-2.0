@@ -347,7 +347,6 @@ mod tests {
     use crate::ir::{HirBundle, HirBundleMember};
     use crate::ir::{HirCall, HirConstant, HirParameterDyn, HirResizeImage, HirUninitializedImage};
     use crate::pin::IntoOutputPin;
-    use slots::Held;
     use crate::test_utils::codegen_blocking;
     use runtime::NodeId;
     use runtime::UiNodePath;
@@ -355,6 +354,7 @@ mod tests {
     use runtime::operations::prelude::{
         DataType, FilePixels, InterpolationFilter, Operation, ResizePlacement,
     };
+    use slots::Held;
     use slots::prelude::PathValue;
     use slots::{
         AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract,
@@ -479,7 +479,11 @@ mod tests {
     }
 
     fn linear_premultiplied() -> Encoding {
-        Encoding::color(Transfer::Linear, AlphaEncoding::Premultiplied, ColorRange::InRange)
+        Encoding::color(
+            Transfer::Linear,
+            AlphaEncoding::Premultiplied,
+            ColorRange::InRange,
+        )
     }
 
     fn linear_premultiplied_f16() -> Stored {
@@ -791,7 +795,11 @@ mod tests {
     }
 
     fn srgb_f16_overshoot() -> Stored {
-        let encoding = Encoding::color(Transfer::Srgb, AlphaEncoding::Straight, ColorRange::Overshoot);
+        let encoding = Encoding::color(
+            Transfer::Srgb,
+            AlphaEncoding::Straight,
+            ColorRange::Overshoot,
+        );
         Stored::new(encoding, Format::F16).unwrap()
     }
 

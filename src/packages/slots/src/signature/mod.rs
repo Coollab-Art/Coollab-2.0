@@ -499,12 +499,7 @@ impl OutputSlotContract {
 
     /// A column of a Table, of `slot_type`, stored as `stored` says, its values in `domain`
     /// where its maker knows one (an `element_id`, never negative).
-    pub fn column(
-        id: SlotId,
-        slot_type: LeafType,
-        stored: Stored,
-        domain: Option<Domain>,
-    ) -> Self {
+    pub fn column(id: SlotId, slot_type: LeafType, stored: Stored, domain: Option<Domain>) -> Self {
         let mut leaf = LeafOutput::new(slot_type, ProducedEncoding::stored(stored));
         leaf.domain = domain;
         Self::of_leaves(id, ByDimension::Same(leaf))
