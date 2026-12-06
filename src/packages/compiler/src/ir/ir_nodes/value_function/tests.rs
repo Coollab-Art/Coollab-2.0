@@ -350,6 +350,39 @@ fn a_function_of_a_number_is_converted_into_a_function_of_a_percentage() {
     compiles(graph, reader);
 }
 
+/// Opacities converted into colours, white at their alpha, into either alpha encoding a reader
+/// takes.
+#[test]
+fn a_function_computing_an_opacity_is_converted_into_colours() {
+    for alpha in [AlphaEncoding::Premultiplied, AlphaEncoding::Straight] {
+        let mut graph = HirGraph::new();
+        let computed = graph.add_node(function(
+            "fn main(position: vec2f) -> f32 { return position.x; }",
+            typed(ValueType::Opacity, Form::IMAGE),
+            &[],
+        ));
+        let colours = ValueFunctionType {
+            encoding: Encoding::linear_float_color(alpha),
+            form: Form::IMAGE,
+        };
+        let conversion = ResolvedConversion::of_value_type_step(ValueTypeStep::WhiteAtAlpha);
+        let converted =
+            convert_function_with(&mut graph, computed, colours.clone(), &conversion).unwrap();
+        let mut reader = function(
+            "fn main(position: vec2f) -> f32 { return value(position).a - 0.5; }",
+            typed(ValueType::SignedDistance, Form::IMAGE),
+            &[("value", colours)],
+        );
+        reader
+            .input_pin("value")
+            .unwrap()
+            .connect(converted)
+            .unwrap();
+        let reader = graph.add_node(reader);
+        compiles(graph, reader);
+    }
+}
+
 /// A colour read as a number on its wire, by its luminance or its average, as an image's pixels
 /// are.
 #[test]

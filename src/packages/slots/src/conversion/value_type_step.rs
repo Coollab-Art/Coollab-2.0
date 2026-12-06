@@ -42,6 +42,10 @@ pub enum ValueTypeStep {
     /// footprint its consumer evaluates it at (`footprint()`: a pixel). Never asked about, as a
     /// subtype; only from a function of a position, which a footprint is the size of an area of.
     Drawn,
+    /// An `Opacity` shown as a `Color` - or as any colour ValueType one is a subtype of, a
+    /// `Radiance`: white at that alpha, never a number's opaque grey. Never asked about, as a
+    /// subtype.
+    WhiteAtAlpha,
 }
 
 impl ValueTypeStep {
@@ -57,6 +61,9 @@ impl ValueTypeStep {
     /// the runtime knows. `Drawn` whatever the forms, which only a function of a position
     /// may take (`plug`).
     pub fn between(from: &ValueType, to: &ValueType) -> Option<ValueTypeStep> {
+        if let Some(white) = white_at_alpha(from, to) {
+            return Some(white);
+        }
         if from.is_subtype_of(to) {
             return Some(ValueTypeStep::Subtype);
         }
@@ -128,15 +135,19 @@ impl ValueTypeStep {
     }
 
     /// The step a single value of `from` takes into `to` that no one is asked about, which a
-    /// compiler inserts by itself: a subtype's, both optional or neither. `None` for any other
-    /// pair - a number read as a length too, which a number that may be negative reaches through a
-    /// fit into the length's domain, chosen on its wire ([`Offer::is_implicit`](super::Offer::is_implicit)).
+    /// compiler inserts by itself: a subtype's - an opacity's white at its alpha into a colour -
+    /// both optional or neither. `None` for any other pair - a number read as a length too, which
+    /// a number that may be negative reaches through a fit into the length's domain, chosen on its
+    /// wire ([`Offer::is_implicit`](super::Offer::is_implicit)).
     pub fn implicit_between(from: &SlotType, to: &SlotType) -> Option<ValueTypeStep> {
-        (from.single_value_type().is_some()
-            && to.single_value_type().is_some()
-            && from.is_optional() == to.is_optional()
-            && from.is_subtype_of(to))
-        .then_some(ValueTypeStep::Subtype)
+        let (Some(from_value_type), Some(to_value_type)) =
+            (from.single_value_type(), to.single_value_type())
+        else {
+            return None;
+        };
+        (from.is_optional() == to.is_optional() && from.is_subtype_of(to)).then(|| {
+            white_at_alpha(from_value_type, to_value_type).unwrap_or(ValueTypeStep::Subtype)
+        })
     }
 
     /// Whether it is the same step as `other`, whatever each one chooses.
@@ -162,6 +173,12 @@ impl ValueTypeStep {
             )
         )
     }
+}
+
+/// [`ValueTypeStep::WhiteAtAlpha`] from an `Opacity` into a colour ValueType.
+fn white_at_alpha(from: &ValueType, to: &ValueType) -> Option<ValueTypeStep> {
+    (*from == ValueType::Opacity && (*to == ValueType::Color || ValueType::Color.is_subtype_of(to)))
+        .then_some(ValueTypeStep::WhiteAtAlpha)
 }
 
 #[cfg(test)]

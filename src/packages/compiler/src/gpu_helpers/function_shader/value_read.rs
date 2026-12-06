@@ -63,8 +63,8 @@ enum ValueRead {
     AsComputed(Encoding),
     /// A shape drawn, in [`WHITE_AT_ALPHA_ENCODING`]: its coverage of each point.
     Drawn,
-    /// An opacity read as a colour (`ValueType::Opacity`'s step into one): white at that alpha,
-    /// in [`WHITE_AT_ALPHA_ENCODING`].
+    /// An opacity read as a colour (`ValueTypeStep::WhiteAtAlpha`), in
+    /// [`WHITE_AT_ALPHA_ENCODING`].
     WhiteAtAlpha,
 }
 
@@ -72,10 +72,10 @@ impl ValueRead {
     /// How a ValueFunction computing `computed` is read as a `value_type`: as it is when of that
     /// ValueType - or of a colour ValueType read as another, which its encoding conversion shows
     /// as one - else as the step between the two ValueTypes says (`ValueTypeStep::between`): a
-    /// shape drawn, an opacity as white at that alpha. Errs on a step no shader takes by itself: a conversion its wire chooses is a
-    /// ValueFunction of its own (`convert_function_with`). Composed here rather than by
-    /// `insert_conversions`, which runs once every ValueFunction is spliced
-    /// (`308-Called and Inlined Scenes.md`).
+    /// shape drawn, an opacity as white at that alpha. Errs on a step no shader takes by itself:
+    /// a conversion its wire chooses is a ValueFunction of its own (`convert_function_with`).
+    /// Composed here rather than by `insert_conversions`, which runs once every ValueFunction is
+    /// spliced (`308-Called and Inlined Scenes.md`).
     fn of(computed: &Encoding, value_type: ValueType) -> Result<Self> {
         let from = computed.value_type();
         if from == value_type || (from.is_color() && value_type.is_color()) {
@@ -83,9 +83,7 @@ impl ValueRead {
         }
         match ValueTypeStep::between(&from, &value_type) {
             Some(ValueTypeStep::Drawn) => Ok(ValueRead::Drawn),
-            Some(ValueTypeStep::Subtype) if from == ValueType::Opacity && value_type.is_color() => {
-                Ok(ValueRead::WhiteAtAlpha)
-            }
+            Some(ValueTypeStep::WhiteAtAlpha) => Ok(ValueRead::WhiteAtAlpha),
             step => Err(unsupported_error!(
                 "reading a function computing a {} as one computing a {}, through {step:?}",
                 from.label(),
@@ -119,7 +117,7 @@ fn read_as_value_type(
 ) -> Result<(PartFunction, Encoding)> {
     let value_read = ValueRead::of(&computed, read.encoding.value_type())?;
     let arguments = read.wgsl_argument_list()?;
-    let (helpers, white) = match value_read {
+    let (helpers, expression) = match value_read {
         ValueRead::AsComputed(encoding) => return Ok((called, encoding)),
         // The footprint, the width of its edge: a true distance moves by as much over it. Set by
         // the entry point, so the fill composes anywhere - in non-uniform control flow, in a
@@ -132,19 +130,19 @@ fn read_as_value_type(
         ValueRead::WhiteAtAlpha => ("", format!("vec4f(computed({arguments}))")),
     };
     let encoding = value_read.encoding();
-    let white = ValueFunctionType {
+    let wgsl = ValueFunctionType {
         encoding,
         form: read.form.clone(),
     }
-    .wgsl_function_returning("white", &white)?;
-    let white = composer
+    .wgsl_function_returning("as_colour", &expression)?;
+    let as_colour = composer
         .add_part(
-            &format!("{helpers}\n{white}"),
+            &format!("{helpers}\n{wgsl}"),
             &[("computed", called.into())],
             &CodeEnvironment::none(),
         )?
-        .function("white")?;
-    Ok((white, encoding))
+        .function("as_colour")?;
+    Ok((as_colour, encoding))
 }
 
 /// `expression`, a value of `from`, as one of `to`: in the same WGSL type, a change of width

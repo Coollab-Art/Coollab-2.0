@@ -391,7 +391,8 @@ fn type_conversion(
         return Some((None, None));
     }
     if from.is_subtype_of(to) {
-        return Some((Some(ValueTypeStep::Subtype), None));
+        // A subtype's step, or an opacity's white at its alpha.
+        return Some((ValueTypeStep::between(from.value_type(), to.value_type()), None));
     }
     if (from.wrappers().maybe_infinite && !to.wrappers().maybe_infinite)
         || !from.form().fits_into(to.form())
@@ -609,9 +610,13 @@ mod tests {
     /// as it is, 50% half there.
     #[test]
     fn an_opacity_converts_without_a_reading() {
-        for to in [ValueType::Color, ValueType::Radiance, ValueType::Number] {
+        for (to, step) in [
+            (ValueType::Color, ValueTypeStep::WhiteAtAlpha),
+            (ValueType::Radiance, ValueTypeStep::WhiteAtAlpha),
+            (ValueType::Number, ValueTypeStep::Subtype),
+        ] {
             let offer = allowed(plugged(ValueType::Opacity, to));
-            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Subtype), "{to:?}");
+            assert_eq!(offer.value_type_step(), Some(step), "{to:?}");
             assert!(offer.is_implicit(&offer.default_choice()));
         }
         assert_eq!(

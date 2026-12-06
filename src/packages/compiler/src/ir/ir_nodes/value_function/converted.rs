@@ -50,7 +50,7 @@ impl HirValueFunction {
         let stepped = value_type_step_wgsl(
             conversion.value.value_type_step,
             &from.encoding,
-            to_type,
+            &to.encoding,
             "computed",
         )?;
         let fitted = match conversion.value.fit {
@@ -73,14 +73,14 @@ impl HirValueFunction {
     }
 }
 
-/// `value`, a value of `from_encoding`, as `step` reads it, in the shader type `to`.
+/// `value`, a value of `from_encoding`, as `step` reads it, in `to_encoding`'s shader type.
 fn value_type_step_wgsl(
     step: Option<ValueTypeStep>,
     from_encoding: &Encoding,
-    to_type: ShaderType,
+    to_encoding: &Encoding,
     value: &str,
 ) -> Result<String> {
-    let from_type = shader_type_of(from_encoding)?;
+    let (from_type, to_type) = (shader_type_of(from_encoding)?, shader_type_of(to_encoding)?);
     let (from, to) = (from_type.wgsl(), to_type.wgsl());
     let the_same_number = || {
         if from_type == to_type {
@@ -108,6 +108,15 @@ fn value_type_step_wgsl(
             return Err(internal_error!(
                 "a shape drawn on its wire, which the shader reading it draws"
             ));
+        }
+        Some(ValueTypeStep::WhiteAtAlpha) => {
+            // White at that alpha, premultiplied, in the colour encoding it is read in.
+            return TexelConversion::between(
+                &Encoding::linear_float_color(AlphaEncoding::Premultiplied),
+                to_encoding,
+                ColorLosses::default(),
+            )?
+            .wgsl_applied_to(&format!("vec4f(f32({value}))"));
         }
         Some(step @ (ValueTypeStep::ShaderStorage | ValueTypeStep::EnumPosition(_))) => {
             return Err(internal_error!("{step:?} on a wire"));

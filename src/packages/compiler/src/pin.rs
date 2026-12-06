@@ -223,11 +223,12 @@ fn is_drawn(produced: &LeafType, expected: &LeafType) -> bool {
 }
 
 /// The ValueType of the image a pin of `data_type` reads a ValueFunction of `function` baked
-/// into ([`HirBake::read_by`]): the function's own, for a pin reading images of it or of any
-/// ValueType, or a colour for a shape, drawn, or an opacity, white at that alpha, into a pin
-/// reading colours or any image - a shape stored in an image could only be drawn per texel. A constant function fills the image. `None`
-/// where it is baked into nothing: a function of anything but one position, a pin of images of
-/// another ValueType or of other data. See `308-Called and Inlined Scenes.md`.
+/// into ([`HirBake::read_by`]): the function's own, for a pin reading images of it; a colour for
+/// a shape, drawn, or an opacity, white at that alpha, into a pin reading colours or any image -
+/// a shape stored in an image could only be drawn per texel; else its own, into a pin reading
+/// any image. A constant function fills the image. `None` where it is baked into nothing: a
+/// function of anything but one position, a pin of images of another ValueType or of other data.
+/// See `308-Called and Inlined Scenes.md`.
 pub(crate) fn baked_value_type(
     function: &ValueFunctionType,
     data_type: &DataType,
@@ -243,9 +244,10 @@ pub(crate) fn baked_value_type(
     if !computed.is_image() {
         return None;
     }
-    let shown = if is_drawn(&computed, &LeafType::of(ValueType::Color, Form::IMAGE))
-        || *computed.value_type() == ValueType::Opacity
-    {
+    let shown_as_colour = is_drawn(&computed, &LeafType::of(ValueType::Color, Form::IMAGE))
+        || ValueTypeStep::between(computed.value_type(), &ValueType::Color)
+            == Some(ValueTypeStep::WhiteAtAlpha);
+    let shown = if shown_as_colour {
         ValueType::Color
     } else {
         *computed.value_type()
@@ -254,13 +256,16 @@ pub(crate) fn baked_value_type(
         DataType::AnyImage { .. } => Some(shown),
         DataType::Slot(_) | DataType::Plumbing { .. } => {
             let image = image_leaf_type(data_type)?;
-            let baked = if computed.value_type() == image.value_type() {
-                computed.is_subtype_of(image)
+            if computed.value_type() == image.value_type() {
+                // Its own ValueType, an opacity staying one.
+                computed
+                    .is_subtype_of(image)
+                    .then_some(*computed.value_type())
             } else {
-                // Drawn, or a colour of a narrower ValueType, which its encoding tells.
-                shown.is_color() && shown.is_subtype_of(image.value_type())
-            };
-            baked.then_some(shown)
+                // Drawn, white at its alpha, or a colour of a narrower ValueType, which its
+                // encoding tells.
+                (shown.is_color() && shown.is_subtype_of(image.value_type())).then_some(shown)
+            }
         }
     }
 }
@@ -1225,6 +1230,27 @@ mod tests {
         assert_eq!(
             baked_value_type(&red, &DataType::ANY_IMAGE),
             Some(ValueType::Color)
+        );
+    }
+
+    /// Opacities are baked as white at their alpha into a reader of colours, and stay opacities
+    /// for a reader of opacities.
+    #[test]
+    fn opacities_are_baked_as_colours_only_where_no_opacity_is_read() {
+        use slots::{ChannelWidth, Encoding, LeafType};
+        let opacities = ValueFunctionType {
+            encoding: Encoding::Opacity(ChannelWidth::F32),
+            form: Form::IMAGE,
+        };
+        assert_eq!(
+            baked_value_type(&opacities, &DataType::COLOR_IMAGE),
+            Some(ValueType::Color)
+        );
+        let opacity_image =
+            DataType::Slot(SlotType::Leaf(LeafType::of(ValueType::Opacity, Form::IMAGE)));
+        assert_eq!(
+            baked_value_type(&opacities, &opacity_image),
+            Some(ValueType::Opacity)
         );
     }
 

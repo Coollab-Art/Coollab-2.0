@@ -133,7 +133,8 @@ impl Offer {
                     | ValueTypeStep::Remap(_)
                     | ValueTypeStep::NumberAsLength
                     | ValueTypeStep::EnumPosition(_)
-                    | ValueTypeStep::Drawn,
+                    | ValueTypeStep::Drawn
+                    | ValueTypeStep::WhiteAtAlpha,
                 )
                 | None => None,
             },
@@ -267,7 +268,7 @@ impl Offer {
     }
 
     /// Whether `choice` converts nothing the compiler does not insert by itself: a subtype's
-    /// ([`ValueTypeStep::implicit_between`]), a shape's drawing, and into an image the input's own
+    /// ([`ValueTypeStep::implicit_between`]), an opacity's white at its alpha, a shape's drawing, and into an image the input's own
     /// alpha removal and its own way of showing `Radiance` as a `Color` (the default reading),
     /// which its encoding conversion applies. Never a number read as a length or a percentage, a
     /// step of its own.
@@ -285,7 +286,10 @@ impl Offer {
             self.alpha_removal.is_none()
         };
         let value_type_step_is_implicit = match self.value_type_step {
-            None | Some(ValueTypeStep::Subtype | ValueTypeStep::Drawn) => true,
+            None
+            | Some(
+                ValueTypeStep::Subtype | ValueTypeStep::Drawn | ValueTypeStep::WhiteAtAlpha,
+            ) => true,
             Some(ValueTypeStep::Reading(reading @ WireReading::RadianceToColor(_))) => {
                 into_image && choice.wire_reading == Some(reading)
             }

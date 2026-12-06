@@ -175,7 +175,10 @@ fn converted_by_step(
     to_value_type: ValueType,
 ) -> Result<Value> {
     let converted = match step {
-        ValueTypeStep::Subtype => widened(value.clone(), to_value_type),
+        // An opacity's white at its alpha is the step into its supertype `Color`.
+        ValueTypeStep::Subtype | ValueTypeStep::WhiteAtAlpha => {
+            widened(value.clone(), to_value_type)
+        }
         ValueTypeStep::ShaderStorage => {
             shader_storage(value.value_type(), to_value_type).and_then(|convert| convert(value))
         }
