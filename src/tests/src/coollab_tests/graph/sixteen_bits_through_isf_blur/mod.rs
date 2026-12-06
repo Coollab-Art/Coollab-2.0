@@ -1,8 +1,8 @@
 //! A 16-bit PNG, a grey ramp from 0.50 to 0.52 across its 128 pixels,
 //! blurred by an ISF with no format of its own, then stretched by a second
 //! ISF from those greys to black to white: a smooth ramp, in fine steps. The
-//! blur renders in what it reads, 16-bit floats (what a 16-bit file decodes
-//! to), so the subtle ramp crosses it with its precision: were the blur to
+//! blur reads the file as a function and renders in 16-bit floats, so the
+//! subtle ramp crosses it with its precision: were the blur to
 //! render in 8 bits, it would hold 6 greys, stretched into wide bands.
 //! `gradient.png` is written by numpy and
 //! Pillow: `numpy.round((0.50 + 0.02 * x / 127) * 65535)` for each column

@@ -1,8 +1,8 @@
 //! An ISF rendering into a FLOAT pass a grey ramp four times brighter than
 //! white at its right edge, a `Color` past 1, blurred by an ISF with no
 //! format of its own, then shown a quarter as bright by a third: the ramp
-//! from black to white. The blur renders in what it reads, floats past 1,
-//! so the overshoot crosses it kept: were the blur to render in 8 bits, the
+//! from black to white. The blur reads its image as a function and renders
+//! in 16-bit floats, past 1, so the overshoot crosses it kept: were the blur to render in 8 bits, the
 //! ramp would stop a quarter of the way, a flat dark grey beyond.
 
 use crate::Result;
