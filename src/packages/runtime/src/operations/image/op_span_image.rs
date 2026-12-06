@@ -176,7 +176,7 @@ impl Execute for OpBakeRegion {
                     user_error!(
                         "{reader} reads {label} anywhere, but it is baked over the visible frame only: beyond it, it reads its edge"
                     )
-                    .fix("wire something read as a function, which needs no bake")
+                    .fix("wire a function calling no `dpdx`, `fwidth` nor `textureSample`, which is read where it is needed, unbaked")
                 }),
             ));
         }
