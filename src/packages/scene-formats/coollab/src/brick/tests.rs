@@ -371,9 +371,7 @@ fn an_output_playing_an_inputs_part_is_refused() {
 
 /// The default function `input` places, as it is written.
 fn default_of(input: &InputSlot) -> Option<String> {
-    (input.default_function.as_ref())
-        .and_then(DefaultFunction::as_entry)
-        .map(|default| default.entry.to_string())
+    input.default_entry().map(ToString::to_string)
 }
 
 /// A Brick computing a single value of a role input, built as the function of it, takes it as

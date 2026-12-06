@@ -111,6 +111,12 @@ impl InputSlot {
         matches!(self.default_function, Some(DefaultFunction::ParticlesShape))
     }
 
+    /// The library entry it places while nothing is wired into it, if its default function is
+    /// one ([`DefaultFunction::as_entry`]).
+    pub fn default_entry(&self) -> Option<&LibraryEntryId> {
+        Some(&self.default_function.as_ref()?.as_entry()?.entry)
+    }
+
     pub fn new(contract: InputSlotContract) -> Self {
         Self {
             contract,

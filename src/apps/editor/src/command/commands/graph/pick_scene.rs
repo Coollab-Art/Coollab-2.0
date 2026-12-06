@@ -9,7 +9,7 @@ use coollab_formats::{DefaultFunctions, fits_in_place_of_default};
 use coollab_scenes::SceneLibrary;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::{DefaultFunction, FunctionSlot, InputSlot, Interface, LibraryEntryId, SlotId};
+use slots::{FunctionSlot, InputSlot, Interface, LibraryEntryId, SlotId};
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Pick the scene a node calls for one of its function slots, or places into
@@ -181,9 +181,7 @@ impl DefaultFunctions for LibraryDefaults<'_> {
     }
 
     fn default_of(&self, _: &LibraryEntryId, input: &InputSlot) -> Option<LibraryEntryId> {
-        (input.default_function.as_ref())
-            .and_then(DefaultFunction::as_entry)
-            .map(|default| default.entry.clone())
+        input.default_entry().cloned()
     }
 }
 

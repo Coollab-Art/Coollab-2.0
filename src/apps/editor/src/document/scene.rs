@@ -494,6 +494,6 @@ impl FileContent {
 /// The library entries the inputs of `interface` place as their default functions.
 pub(super) fn default_functions_of(interface: &Interface) -> Vec<LibraryEntryId> {
     (interface.inputs.iter())
-        .filter_map(|input| Some(input.default_function.as_ref()?.as_entry()?.entry.clone()))
+        .filter_map(|input| input.default_entry().cloned())
         .collect()
 }

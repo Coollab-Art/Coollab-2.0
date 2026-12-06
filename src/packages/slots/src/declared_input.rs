@@ -1005,9 +1005,7 @@ mod tests {
         );
         let slots = declared_input_slots(&declared).unwrap();
         let named = |slot: &InputSlot| {
-            (slot.default_function.as_ref())
-                .and_then(DefaultFunction::as_entry)
-                .map(|default| default.entry.to_string())
+            slot.default_entry().map(ToString::to_string)
         };
         assert_eq!(named(&slots[0]).as_deref(), Some("coollab::Disk"));
         assert_eq!(named(&slots[1]).as_deref(), Some("user::Gradient"));

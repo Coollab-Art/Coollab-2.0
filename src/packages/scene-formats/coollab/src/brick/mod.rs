@@ -225,7 +225,7 @@ impl ParsedBrick {
     pub fn default_functions(&self) -> Result<Vec<LibraryEntryId>> {
         let inputs = graph_inputs(&self.unbound_inputs()?)?;
         Ok((inputs.into_iter())
-            .filter_map(|input| Some(input.default_function?.as_entry()?.entry.clone()))
+            .filter_map(|input| input.default_entry().cloned())
             .collect())
     }
 
