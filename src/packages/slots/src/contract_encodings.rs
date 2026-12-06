@@ -322,15 +322,15 @@ impl ProducedEncoding {
     }
 }
 
-/// What a value arriving at an input needs, its encoding and its format told apart: a
+/// How a value arriving at an input is adapted to it, its encoding and its format told apart: a
 /// conversion for an encoding the input doesn't read, a bake for data in a format it doesn't.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum ContractConversion {
-    /// It is accepted as it is.
-    Accepted,
+pub enum InputAdaptation {
+    /// It arrives as the input reads it.
+    None,
     /// It is converted to this, the best accepted encoding, stored as `Stored::conversion_target`
     /// says.
-    To(Held),
+    Convert(Held),
     /// It is in an accepted encoding, but stored in a format the input doesn't read: it is baked
     /// into this one, its first required.
     Bake(Format),
@@ -413,34 +413,34 @@ impl AcceptedEncodings {
     /// in range where what arrives is, so data in range keeps a unorm format. An internal error
     /// for a contract its verification refuses: one accepting nothing, or requiring formats none
     /// of which admits what it accepts.
-    pub fn conversion(
+    pub fn adaptation(
         &self,
         value_type: &ValueType,
         incoming: Option<&Held>,
         format: Option<&RequiredFormat>,
-    ) -> Result<ContractConversion> {
+    ) -> Result<InputAdaptation> {
         let format_allows = |held: &Held| match (format, held.format()) {
             (Some(required), Some(format)) => required.allows(&format),
             (Some(_) | None, None) | (None, Some(_)) => true,
         };
-        let bake = |required: &RequiredFormat| Ok(ContractConversion::Bake(required.best()?));
+        let bake = |required: &RequiredFormat| Ok(InputAdaptation::Bake(required.best()?));
         if *self == AcceptedEncodings::Any {
             return match (incoming, format) {
-                (_, None) => Ok(ContractConversion::Accepted),
+                (_, None) => Ok(InputAdaptation::None),
                 (Some(incoming), Some(_)) if format_allows(incoming) => {
-                    Ok(ContractConversion::Accepted)
+                    Ok(InputAdaptation::None)
                 }
                 (Some(_), Some(required)) => bake(required),
-                (None, Some(_)) => Ok(ContractConversion::AtRuntime),
+                (None, Some(_)) => Ok(InputAdaptation::AtRuntime),
             };
         }
         let (Some(listed), Some(incoming)) = (self.listed(value_type), incoming) else {
-            return Ok(ContractConversion::AtRuntime);
+            return Ok(InputAdaptation::AtRuntime);
         };
         let encoding = incoming.encoding();
         if listed.iter().any(|accepted| encoding.holds_as(accepted)) {
             return match (format_allows(incoming), format) {
-                (true, _) | (false, None) => Ok(ContractConversion::Accepted),
+                (true, _) | (false, None) => Ok(InputAdaptation::None),
                 (false, Some(required)) => bake(required),
             };
         }
@@ -449,7 +449,7 @@ impl AcceptedEncodings {
         if encoding.is_in_range() {
             target = target.narrowed_into_range();
         }
-        Ok(ContractConversion::To(match incoming {
+        Ok(InputAdaptation::Convert(match incoming {
             Held::Value(_) => Held::Value(target),
             Held::Stored(stored) => {
                 Held::Stored(Stored::conversion_target(target, Some(stored), format)?)
@@ -517,8 +517,8 @@ mod tests {
             Format::F16,
         );
         assert_eq!(
-            accepts.conversion(&ValueType::Color, Some(&linear_f16), None).unwrap(),
-            ContractConversion::Accepted
+            accepts.adaptation(&ValueType::Color, Some(&linear_f16), None).unwrap(),
+            InputAdaptation::None
         );
         // Linear in 8 bits would band: the conversion goes to floats.
         let linear_in_range_f16 = stored(
@@ -530,12 +530,12 @@ mod tests {
             Format::F16,
         );
         assert_eq!(
-            accepts.conversion(
+            accepts.adaptation(
                 &ValueType::Color,
                 Some(&Held::Stored(Stored::SRGB_U8_STRAIGHT)),
                 None
             ).unwrap(),
-            ContractConversion::To(linear_in_range_f16)
+            InputAdaptation::Convert(linear_in_range_f16)
         );
     }
 
@@ -546,11 +546,11 @@ mod tests {
         let working =
             AcceptedEncodings::Color(ColorAccepts::every_color(AlphaEncoding::Premultiplied));
         let conversion = |accepts: &AcceptedEncodings, incoming: Held| {
-            accepts.conversion(&ValueType::Color, Some(&incoming), None).unwrap()
+            accepts.adaptation(&ValueType::Color, Some(&incoming), None).unwrap()
         };
         let target =
             |accepts: &AcceptedEncodings, incoming: Held| match conversion(accepts, incoming) {
-                ContractConversion::To(target) => target.encoding(),
+                InputAdaptation::Convert(target) => target.encoding(),
                 other => panic!("{other:?}"),
             };
         let srgb_overshoot = stored(
@@ -563,11 +563,11 @@ mod tests {
         );
         assert_eq!(
             conversion(&working, srgb_overshoot),
-            ContractConversion::Accepted
+            InputAdaptation::None
         );
         assert_eq!(
             conversion(&working, Held::Stored(Stored::SRGB_U8_STRAIGHT)),
-            ContractConversion::Accepted
+            InputAdaptation::None
         );
         let foreign = color_accepts(
             vec![Transfer::Srgb],
@@ -596,20 +596,20 @@ mod tests {
         let accepts = AcceptedEncodings::only(linear);
         let required = RequiredFormat::one(Format::F16);
         assert_eq!(
-            accepts.conversion(
+            accepts.adaptation(
                 &ValueType::Color,
                 Some(&stored(linear, Format::F32)),
                 Some(&required)
             ).unwrap(),
-            ContractConversion::Bake(Format::F16)
+            InputAdaptation::Bake(Format::F16)
         );
         assert_eq!(
-            accepts.conversion(
+            accepts.adaptation(
                 &ValueType::Color,
                 Some(&stored(linear, Format::F16)),
                 Some(&required)
             ).unwrap(),
-            ContractConversion::Accepted
+            InputAdaptation::None
         );
         let srgb = Encoding::color(
             Transfer::Srgb,
@@ -617,16 +617,16 @@ mod tests {
             ColorRange::Overshoot,
         );
         assert_eq!(
-            accepts.conversion(
+            accepts.adaptation(
                 &ValueType::Color,
                 Some(&stored(srgb, Format::F16)),
                 Some(&required)
             ).unwrap(),
-            ContractConversion::To(stored(linear, Format::F16))
+            InputAdaptation::Convert(stored(linear, Format::F16))
         );
         assert_eq!(
-            accepts.conversion(&ValueType::Color, Some(&Held::Value(linear)), None).unwrap(),
-            ContractConversion::Accepted,
+            accepts.adaptation(&ValueType::Color, Some(&Held::Value(linear)), None).unwrap(),
+            InputAdaptation::None,
             "a single value has no format to bake"
         );
     }
@@ -658,8 +658,8 @@ mod tests {
         let arriving = stored(in_range, Format::F16);
         for value_type in [ValueType::Color, ValueType::Radiance] {
             assert_eq!(
-                linear(AcceptedRange::Overshoot).conversion(&value_type, Some(&arriving), None).unwrap(),
-                ContractConversion::Accepted
+                linear(AcceptedRange::Overshoot).adaptation(&value_type, Some(&arriving), None).unwrap(),
+                InputAdaptation::None
             );
         }
         let srgb = stored(
@@ -671,20 +671,20 @@ mod tests {
             Format::UNORM8,
         );
         assert_ne!(
-            linear(AcceptedRange::Overshoot).conversion(&ValueType::Radiance, Some(&srgb), None).unwrap(),
-            ContractConversion::Accepted
+            linear(AcceptedRange::Overshoot).adaptation(&ValueType::Radiance, Some(&srgb), None).unwrap(),
+            InputAdaptation::None
         );
         let overshooting = stored(
             Encoding::linear_color(AlphaEncoding::Premultiplied),
             Format::F16,
         );
         assert_eq!(
-            linear(AcceptedRange::InRange(ClampReason::Display)).conversion(
+            linear(AcceptedRange::InRange(ClampReason::Display)).adaptation(
                 &ValueType::Color,
                 Some(&overshooting),
                 None
             ).unwrap(),
-            ContractConversion::To(arriving),
+            InputAdaptation::Convert(arriving),
             "clamped into range"
         );
     }
@@ -746,8 +746,8 @@ mod tests {
         let srgb_u8 = Held::Stored(Stored::SRGB_U8_STRAIGHT);
         for incoming in [Some(&srgb_u8), None] {
             assert_eq!(
-                AcceptedEncodings::Any.conversion(&ValueType::Color, incoming, None).unwrap(),
-                ContractConversion::Accepted
+                AcceptedEncodings::Any.adaptation(&ValueType::Color, incoming, None).unwrap(),
+                InputAdaptation::None
             );
         }
     }
@@ -757,8 +757,8 @@ mod tests {
     fn a_runtime_encoding_is_checked_at_runtime() {
         let accepts = AcceptedEncodings::only(Encoding::Number);
         assert_eq!(
-            accepts.conversion(&ValueType::Number, None, None).unwrap(),
-            ContractConversion::AtRuntime
+            accepts.adaptation(&ValueType::Number, None, None).unwrap(),
+            InputAdaptation::AtRuntime
         );
         let from_slot = AcceptedEncodings::Color(ColorAccepts {
             color: Some(ColorParts {
@@ -779,8 +779,8 @@ mod tests {
             Format::F32,
         );
         assert_eq!(
-            from_slot.conversion(&ValueType::Color, Some(&incoming), None).unwrap(),
-            ContractConversion::AtRuntime
+            from_slot.adaptation(&ValueType::Color, Some(&incoming), None).unwrap(),
+            InputAdaptation::AtRuntime
         );
     }
 }

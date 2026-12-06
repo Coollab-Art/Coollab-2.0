@@ -1377,8 +1377,8 @@ mod graph_scenes {
             .unwrap();
         let png = slots::Held::Stored(slots::Stored::SRGB_U8_STRAIGHT);
         assert_eq!(
-            accepts[0].1.conversion(&ValueType::Color, Some(&png), None).unwrap(),
-            slots::ContractConversion::Accepted
+            accepts[0].1.adaptation(&ValueType::Color, Some(&png), None).unwrap(),
+            slots::InputAdaptation::None
         );
     }
 

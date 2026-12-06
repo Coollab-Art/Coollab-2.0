@@ -10,7 +10,7 @@ use crate::pin::{
 use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::ImageStorageValue;
 use slots::{
-    AcceptedAsItIs, AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, ContractConversion,
+    AcceptedAsItIs, AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, InputAdaptation,
     Encoding, Form, Held, LeafType, RadianceToColor, RequiredFormat, SlotType, Stored, ValueType,
 };
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
@@ -212,12 +212,12 @@ pub(super) fn pending_conversion_to_leader(
     let accepts = pin
         .root_accepts()
         .with_internal_context(|| format!("the image `{}` accepts nothing", pin.name()))?;
-    let conversion = accepts.conversion(
+    let conversion = accepts.adaptation(
         &agreed.value_type(),
         Some(&Held::Stored(agreed)),
         pin.root_format(),
     )?;
-    if conversion != ContractConversion::Accepted {
+    if conversion != InputAdaptation::None {
         return Err(internal_error!(
             "`{}` shares the encoding of `{}`, {agreed:?}, which it does not accept",
             pin.name(),
@@ -278,14 +278,14 @@ pub(super) fn leaf_conversion(
         // its reader then checks.
         Form::List => {
             let produced = produced()?;
-            return match accepts.conversion(value_type, produced.as_ref(), format)? {
-                ContractConversion::To(target) => Err(unsupported_error!(
+            return match accepts.adaptation(value_type, produced.as_ref(), format)? {
+                InputAdaptation::Convert(target) => Err(unsupported_error!(
                     "converting a buffer of {produced:?} to one of {target:?}, which the input `{name}` reads"
                 )),
-                ContractConversion::Bake(target) => Err(unsupported_error!(
+                InputAdaptation::Bake(target) => Err(unsupported_error!(
                     "storing a buffer of {produced:?} as {target:?}, which the input `{name}` reads"
                 )),
-                ContractConversion::Accepted | ContractConversion::AtRuntime => Ok(None),
+                InputAdaptation::None | InputAdaptation::AtRuntime => Ok(None),
             };
         }
         form if form.is_volume() => {}
@@ -302,10 +302,10 @@ pub(super) fn leaf_conversion(
     }
     let held = Encoding::of_cpu_value(*value_type)
         .with_internal_context(|| format!("no value holds a {value_type:?}"))?;
-    match accepts.conversion(value_type, Some(&Held::Value(held)), format)? {
+    match accepts.adaptation(value_type, Some(&Held::Value(held)), format)? {
         // A value narrows - into [0, 1], into nits - and its alpha is
         // composited over black, at a uniform's write, nowhere else.
-        ContractConversion::To(target)
+        InputAdaptation::Convert(target)
             if held.transfer() != target.encoding().transfer()
                 || (held.alpha() != target.encoding().alpha() && target.encoding().has_alpha()) =>
         {
@@ -316,14 +316,14 @@ pub(super) fn leaf_conversion(
         // TODO(Color) a value without alpha of its own, or a wire policy
         // (an `OpConvert` whose alpha step is `AlphaRemoval::Drop`), would
         // carry the drop to the uniform's write.
-        ContractConversion::To(_) if accepts.alpha_removal() == AlphaRemoval::Drop => Err(
+        InputAdaptation::Convert(_) if accepts.alpha_removal() == AlphaRemoval::Drop => Err(
             unsupported_error!("dropping the alpha of a colour value at the input `{name}`"),
         ),
-        ContractConversion::Accepted | ContractConversion::To(_) => Ok(None),
-        ContractConversion::Bake(target) => Err(internal_error!(
+        InputAdaptation::None | InputAdaptation::Convert(_) => Ok(None),
+        InputAdaptation::Bake(target) => Err(internal_error!(
             "the input `{name}` reads a colour value stored as {target:?}: a single value has no format"
         )),
-        ContractConversion::AtRuntime => Err(unsupported_error!(
+        InputAdaptation::AtRuntime => Err(unsupported_error!(
             "a colour value whose encoding is another input's"
         )),
     }
@@ -387,15 +387,15 @@ pub(crate) fn image_conversion(
         (Stored::conversion_target(shown, produced, format)?, None)
     } else {
         let incoming = produced.map(|produced| Held::Stored(*produced));
-        match accepts.conversion(&value_type, incoming.as_ref(), format)? {
-            ContractConversion::Accepted => return Ok(None),
-            ContractConversion::To(Held::Stored(target)) => (target, None),
-            ContractConversion::To(Held::Value(target)) => {
+        match accepts.adaptation(&value_type, incoming.as_ref(), format)? {
+            InputAdaptation::None => return Ok(None),
+            InputAdaptation::Convert(Held::Stored(target)) => (target, None),
+            InputAdaptation::Convert(Held::Value(target)) => {
                 return Err(internal_error!(
                     "the image arriving at `{name}` converted to {target:?}, a single value's encoding"
                 ));
             }
-            ContractConversion::Bake(baked) => {
+            InputAdaptation::Bake(baked) => {
                 let produced = produced.with_internal_context(|| {
                     format!("the image arriving at `{name}` baked though known only at runtime")
                 })?;
@@ -403,7 +403,7 @@ pub(crate) fn image_conversion(
                     .internal_context("baking an image into the format its reader requires")?;
                 (baked, None)
             }
-            ContractConversion::AtRuntime => runtime_target(accepts, format, value_type, name)?,
+            InputAdaptation::AtRuntime => runtime_target(accepts, format, value_type, name)?,
         }
     };
     let losses = ColorLosses {
