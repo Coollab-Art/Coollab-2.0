@@ -363,7 +363,6 @@ impl Signature {
         Ok(())
     }
 
-    /// Every slot an encoding is read from is an input.
     /// The storage `input` requires lists a format, holds what it accepts, and takes a
     /// resolution only from an input of an image's size.
     fn verify_storage(
@@ -372,13 +371,15 @@ impl Signature {
         input: &LeafInput,
         value_type: &ValueType,
     ) -> Result<()> {
-        let formats = storage.formats.candidates();
+        let formats = storage.formats.allowed_formats();
         if formats.is_empty() {
-            return Err(user_error!("it requires stored data, but in no format")
-                .fix("list the formats it reads, or require no storage"));
+            return Err(
+                user_error!("it requires stored data, in no format data is stored in")
+                    .fix("list the formats it reads, or require no storage"),
+            );
         }
         verify_unsigned(&formats, input.domain.as_ref())?;
-        verify_required_format_admits(&formats, &input.encodings, value_type)?;
+        verify_a_format_admits(&formats, &input.encodings, value_type)?;
         let ResolutionSource::FromInput(slot) = &storage.resolution else {
             return Ok(());
         };
@@ -387,10 +388,12 @@ impl Signature {
             Some(source) if source.slot_type() == image_size => Ok(()),
             Some(_) | None => Err(user_error!(
                 "its resolution comes from `{slot}`, which is no input of an image's size"
-            )),
+            )
+            .fix("take it from an input of an image's size, or from the render size")),
         }
     }
 
+    /// Every slot an encoding is read from is an input.
     fn verify_reads_inputs<'a>(&self, slots: impl IntoIterator<Item = &'a SlotId>) -> Result<()> {
         match slots.into_iter().find(|slot| self.input(slot).is_none()) {
             Some(slot) => Err(user_error!(
@@ -631,9 +634,9 @@ fn verify_options(slot_type: &SlotType, options: &[OptionId]) -> Result<()> {
     }
 }
 
-/// A format `required` lists admits an encoding `accepts` lists for `value_type`: one none admits
+/// One of `formats` admits an encoding `accepts` lists for `value_type`: one none admits
 /// could never be read. Encodings known only at runtime, or any, are checked then.
-fn verify_required_format_admits(
+fn verify_a_format_admits(
     formats: &[Format],
     accepts: &AcceptedEncodings,
     value_type: &ValueType,

@@ -5,13 +5,17 @@
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
-    HirBake, HirPlot, HirRamp, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
+    HirPlot, HirRamp, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
-    HirConvertImage, IrGraph, ValueFunctionType, codegen, verify_value_functions_stay_in_their_unit,
+    HirAsImage, HirConvertImage, IrGraph, ValueFunctionType, codegen,
+    verify_value_functions_stay_in_their_unit,
 };
-use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{
+    InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
+    baked_image_type,
+};
 use runtime::operations::prelude::{
     DataType, DtyImageStorage, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
@@ -23,15 +27,15 @@ use slots::{
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
-/// What a driver renders, compiled: `root` through [`compile_unit`], each of
-/// its leaf image outputs fitted, letterboxed, to the render size the
-/// driver gives and converted to the encoding it asks
-/// (`InheritedRole::OutputStorage`), in one op (`HirConvertImage::fitted`).
-/// A ValueFunction it outputs is drawn first, at the render size: a function of one number
-/// plotted (`HirPlot`), or shown as a ramp where it computes a colour (`HirRamp`), any other
-/// fitted as an image, which bakes it (`insert_bakes`). Only the root is sized: a scene placed in it keeps its own size
-/// (`253-Root Fitted to the Render Size.md`). Errors on a Bundle output holding an image, which
-/// is not fitted yet, and on a ValueFunction output no image shows ([`NotShownAsAnImage`]).
+/// What a driver renders, compiled: `root` through [`compile_unit`], each of its leaf image
+/// outputs fitted, letterboxed, to the render size the driver gives and converted to the encoding
+/// it asks (`InheritedRole::OutputStorage`), in one op (`HirConvertImage::fitted`). A
+/// ValueFunction it outputs is drawn first, at the render size: a function of one number plotted
+/// (`HirPlot`), or shown as a ramp where it computes a colour (`HirRamp`), any other baked
+/// (`HirAsImage::at_render_size`). Only the root is sized: a scene placed in it keeps its own
+/// size (`253-Root Fitted to the Render Size.md`). Errors on a Bundle output holding an image,
+/// which is not fitted yet, and on a ValueFunction output no image shows
+/// ([`NotShownAsAnImage`]).
 pub async fn compile_root(
     root: Box<dyn ErasedHirNode>,
     task: &TaskContext,
@@ -148,11 +152,17 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
         let rendered = match rendered {
             Rendered::Drawn(drawing) => {
                 let drawn = (drawing.draw)(&mut graph, output.clone())?;
-                fitted_and_encoded(&mut graph, drawn, &drawing.data_type, name)?
+                fitted_and_encoded(&mut graph, drawn, name)?
             }
-            Rendered::Fitted(data_type) => {
-                fitted_and_encoded(&mut graph, output.clone(), &data_type, name)?
+            Rendered::Baked(image_type) => {
+                let baked = {
+                    let mut baked = HirAsImage::at_render_size(image_type)?;
+                    baked.image.connect(output.clone())?;
+                    graph.add_node(baked)
+                };
+                fitted_and_encoded(&mut graph, baked, name)?
             }
+            Rendered::Fitted => fitted_and_encoded(&mut graph, output.clone(), name)?,
             Rendered::AsIs => output.clone(),
         };
         graph.add_output(name, rendered);
@@ -166,8 +176,8 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
 pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
     match Rendered::of(&spec.name, &spec.pin_type)? {
         Rendered::Drawn(drawing) => Ok(drawing.data_type),
-        Rendered::Fitted(data_type) => Ok(data_type),
-        Rendered::AsIs => spec.pin_type.data().cloned(),
+        Rendered::Baked(image_type) => Ok(image_type),
+        Rendered::Fitted | Rendered::AsIs => spec.pin_type.data().cloned(),
     }
 }
 
@@ -181,8 +191,10 @@ enum Rendered {
     /// A ValueFunction drawn into an image, then fitted: plotted or shown as a ramp at the render
     /// size.
     Drawn(Drawing),
-    /// An image, or a ValueFunction baked into one of this type (`insert_bakes`), fitted.
-    Fitted(DataType),
+    /// A ValueFunction baked into an image of this type at the render size, then fitted.
+    Baked(DataType),
+    /// An image, fitted.
+    Fitted,
     AsIs,
 }
 
@@ -246,20 +258,20 @@ impl Rendered {
             }
             // A shape is shown drawn, as a colour; a constant function fills the image.
             PinType::ValueFunction(function_type) => {
-                let bake = HirBake::read_by(function_type, &DataType::ANY_IMAGE, None)
+                let image_type = baked_image_type(function_type, &DataType::ANY_IMAGE)
                     .with_context(|| format!("rendering the output `{name}`"))?;
-                Ok(Rendered::Fitted(bake.image_type()))
+                Ok(Rendered::Baked(image_type))
             }
             // TODO(Slots) split a Bundle output by member and fit each image.
             PinType::Data(data_type) if holds_an_image_in_a_bundle(data_type) => Err(
                 unsupported_error!("rendering the Bundle output `{name}`, which holds an image"),
             ),
-            PinType::Data(data_type)
+            PinType::Data(_)
                 if pin_type
                     .connection_into(&DataType::ANY_IMAGE.into())
                     .is_some() =>
             {
-                Ok(Rendered::Fitted(data_type.clone()))
+                Ok(Rendered::Fitted)
             }
             PinType::Data(_) => Ok(Rendered::AsIs),
         }
@@ -289,8 +301,7 @@ fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
     }
 }
 
-/// `image`, the output `name`, an image of `image_type` - a ValueFunction baked into one -
-/// fitted to the render size, in the encoding
+/// `image`, the output `name`, fitted to the render size, in the encoding
 /// its driver asks: a conversion alone when it already has that size,
 /// nothing when it is in that encoding too. What that encoding can't hold
 /// is lost as a sink reading it would (`display_sink`, through
@@ -299,13 +310,13 @@ fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
 fn fitted_and_encoded(
     graph: &mut HirGraph,
     image: OutputPin<TypedAtConstruction>,
-    image_type: &DataType,
     name: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let declared_kind = (image_type.as_slot())
+    let pin_type = image.pin_type();
+    let declared_kind = (pin_type.as_data_slot())
         .and_then(SlotType::as_leaf)
         .map(LeafType::value_type)
-        .with_internal_context(|| format!("the output `{name}` is a {image_type}"))?;
+        .with_internal_context(|| format!("the output `{name}` is a {pin_type}"))?;
     // Its encoding is known only once expanded: the driver's is asked at
     // each render.
     let losses = image_conversion(declared_kind, &display_sink(), None, name, None)?

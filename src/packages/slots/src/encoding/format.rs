@@ -94,6 +94,14 @@ impl Format {
     pub const IMAGE_FORMATS: [Format; 4] =
         [Format::UNORM8, Format::UNORM16, Format::F16, Format::F32];
 
+    /// [`Self::IMAGE_FORMATS`], the working image format first: what stored data no reader
+    /// asks a format of is put in, best first.
+    pub fn image_formats_best_first() -> impl Iterator<Item = Format> {
+        std::iter::once(Format::WORKING_IMAGE).chain(
+            (Format::IMAGE_FORMATS.into_iter()).filter(|format| *format != Format::WORKING_IMAGE),
+        )
+    }
+
     /// Components of `bits` each, in RGBA order, unpacked.
     pub const fn plain(scalar: Scalar, bits: Bits, normalised: Normalisation) -> Format {
         Format {

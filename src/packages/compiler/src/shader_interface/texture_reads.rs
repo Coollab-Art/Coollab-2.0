@@ -126,6 +126,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
         let colors = of("colors");
         assert!(colors.allows(&Format::F16) && colors.allows(&Format::UNORM8));
         assert!(!colors.allows(&Format::U32) && !colors.allows(&Format::I32));
-        assert_eq!(of("ids").candidates(), vec![Format::U32]);
+        let ids = of("ids");
+        assert!(ids.allows(&Format::U32) && !ids.allows(&Format::F16));
     }
 }

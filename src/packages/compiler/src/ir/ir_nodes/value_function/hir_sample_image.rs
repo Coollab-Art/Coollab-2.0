@@ -2,56 +2,47 @@ use super::ValueFunctionType;
 use crate::gpu_helpers::{ImageFilter, sampler_name};
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode, argument_name};
-use crate::pin::{InputPin, IntoOutputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::uniform_field::shader_type_of;
 use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::shader_type::ShaderType;
-use slots::{AcceptedEncodings, AlphaEncoding, Encoding, Form, GridShape};
+use runtime::operations::prelude::DataType;
+use slots::{AcceptedEncodings, AlphaEncoding, Encoding, GridShape};
 use utils::{Result, internal_error, unsupported_error};
 
 /// A sampler ValueFunction: the image wired into `image`, read at the point it is called at,
-/// filtered between its texels as `filter` says and clamped to its edges. A 2D grid spans the
-/// scene frame as the image being rendered does (`uv_from_scene`, as `HirImagePixels` places its
-/// pixels); a 1D grid, a row of texels, spans its parameter's [0, 1]. Like `HirValueFunction`,
-/// its consumer composes it into its own shader, the image a texture it binds; nothing lowers it.
-/// What a `HirBake` outputs, and what reads an image wired into a function's input
-/// (`327-The Bake as One Mechanism.md`).
+/// filtered between its texels as its consumer chooses (`ImageFilter`) and clamped to its edges.
+/// A 2D grid spans the scene frame as the image being rendered does (`uv_from_scene`, as
+/// `HirImagePixels` places its pixels); a 1D grid, a row of texels, spans its parameter's
+/// [0, 1]. Like `HirValueFunction`, its consumer composes it into its own shader, the image a
+/// texture it binds, as it composes an image wired straight into a function of a 2D position;
+/// nothing lowers it (`327-The Bake as One Mechanism.md`).
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirSampleImage {
     pub label: Option<String>,
     pub image: InputPin<TypedAtConstruction>,
-    pub(crate) filter: ImageFilter,
     pub(crate) grid: GridShape,
     function_type: ValueFunctionType,
 }
 
 impl HirSampleImage {
-    /// Samples the image `image` outputs as a function of `function_type`: of one parameter, whose
-    /// ValueType has a grid (`ValueType::grid_shape`), returning what the image holds in the
-    /// encoding of `function_type`.
-    pub fn new(
-        image: impl IntoOutputPin,
-        function_type: ValueFunctionType,
-        filter: ImageFilter,
-    ) -> Result<Self> {
-        let grid = grid_of(&function_type)?;
-        let image = image.into_output_pin();
-        let image_type = image.pin_type();
-        if !image_type.as_data().is_some_and(|data| data.is_image()) {
+    /// Samples an image of `image_type` as a function of `function_type`: of one parameter,
+    /// whose ValueType has a grid (`GridShape::of_parameter`), returning what the image holds in
+    /// the encoding of `function_type`.
+    pub fn new(image_type: DataType, function_type: ValueFunctionType) -> Result<Self> {
+        let grid = GridShape::of_function(&function_type.form)?;
+        if !image_type.is_image() {
             return Err(internal_error!(
                 "sampling a {image_type}, which is no image"
             ));
         }
         // What it reads is converted where its consumer binds the image, to what its sample
         // reads (`FunctionShader`).
-        let mut image_pin =
-            InputPin::new_typed("image", image_type).with_accepts(AcceptedEncodings::Any);
-        image_pin.connect(image)?;
+        let image = InputPin::new_typed("image", image_type).with_accepts(AcceptedEncodings::Any);
         Ok(Self {
             label: None,
-            image: image_pin,
-            filter,
+            image,
             grid,
             function_type,
         })
@@ -64,23 +55,6 @@ impl HirSampleImage {
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("function", self.pin_type())]
-    }
-}
-
-/// The grid an image read as a function of `function_type` is laid on: its one parameter's.
-pub(crate) fn grid_of(function_type: &ValueFunctionType) -> Result<GridShape> {
-    match &function_type.form {
-        Form::Function { parameters } => match parameters.as_slice() {
-            [only] => only.value_type.grid_shape(),
-            _ => Err(unsupported_error!(
-                "an image read as a {}, a function of several parameters",
-                function_type.pin_type()
-            )),
-        },
-        Form::Value | Form::List => Err(unsupported_error!(
-            "an image read as a {}, a function of no parameter",
-            function_type.pin_type()
-        )),
     }
 }
 
@@ -209,103 +183,58 @@ mod tests {
     use crate::hir_graph::HirGraph;
     use crate::ir::HirValueFunction;
     use crate::pin::InputPinGroup;
-    use crate::test_utils::compile_blocking;
+    use crate::test_utils::{compile_blocking, image_function, image_function_type};
     use crate::wgsl_composer::CodeEnvironment;
-    use slots::{InputKind, Parameter, Parameters, SlotId, ValueType};
+    use slots::{InputKind, SlotId};
 
     const COLOR: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
 
-    fn of(encoding: Encoding, parameter: ValueType) -> ValueFunctionType {
-        ValueFunctionType {
-            encoding,
-            form: Form::Function {
-                parameters: Parameters::new(vec![Parameter {
-                    id: "t".into(),
-                    value_type: parameter,
-                }])
-                .unwrap(),
-            },
-        }
-    }
-
-    /// A colour of a position, red fading to the right.
-    fn gradient() -> HirValueFunction {
-        HirValueFunction::new(
+    /// An image baked, sampled back as a function, and a function calling it baked: it composes
+    /// into the consumer's shader.
+    #[test]
+    fn a_sampled_image_composes() {
+        let mut graph = HirGraph::new();
+        let gradient = graph.add_node(image_function(
             "fn main(position: vec2f) -> vec4f { return vec4f(position.x, 0.0, 0.0, 1.0); }",
-            "main",
-            ValueFunctionType {
-                encoding: COLOR,
-                form: Form::IMAGE,
-            },
-            vec![],
-            CodeEnvironment::none(),
-        )
-        .unwrap()
-    }
-
-    /// An image baked, sampled back as a function, and a function calling it baked: each filter
-    /// composes into the consumer's shader.
-    #[test]
-    fn a_sampled_image_composes_with_each_filter() {
-        for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
-            let mut graph = HirGraph::new();
-            let gradient = graph.add_node(gradient());
-            let image = {
-                let mut bake = HirBake::new(gradient_type()).unwrap();
-                bake.function.connect(gradient).unwrap();
-                graph.add_node(bake).image
-            };
-            let sampled =
-                graph.add_node(HirSampleImage::new(image, gradient_type(), filter).unwrap());
-            let darkened = {
-                let mut darken = HirValueFunction::new(
-                    "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
-                    "main",
-                    gradient_type(),
-                    vec![(
-                        SlotId::new("color").unwrap(),
-                        gradient_type(),
-                        InputKind::Ordinary,
-                    )],
-                    CodeEnvironment::none(),
-                )
-                .unwrap();
-                darken.input_pin("color").unwrap().connect(sampled).unwrap();
-                graph.add_node(darken)
-            };
-            let baked = {
-                let mut bake = HirBake::new(gradient_type()).unwrap();
-                bake.function.connect(darkened).unwrap();
-                graph.add_node(bake).image
-            };
-            graph.set_output(baked);
-            let compiled = compile_blocking(Box::new(graph));
-            assert!(compiled.is_ok(), "{filter:?}: {:?}", compiled.err());
-        }
-    }
-
-    fn gradient_type() -> ValueFunctionType {
-        ValueFunctionType {
-            encoding: COLOR,
-            form: Form::IMAGE,
-        }
-    }
-
-    #[test]
-    fn an_image_is_sampled_only_as_a_function_of_a_parameter_with_a_grid() {
-        assert_eq!(
-            grid_of(&of(COLOR, ValueType::Position2D)).unwrap(),
-            GridShape::Texture2D
-        );
-        assert_eq!(
-            grid_of(&of(COLOR, ValueType::Number)).unwrap(),
-            GridShape::Texture1D
-        );
-        assert!(grid_of(&of(COLOR, ValueType::Text)).is_err());
-        let single = ValueFunctionType {
-            encoding: COLOR,
-            form: Form::Value,
+            COLOR,
+        ));
+        let image = {
+            let mut bake = HirBake::new(image_function_type(COLOR)).unwrap();
+            bake.function.connect(gradient).unwrap();
+            graph.add_node(bake)
         };
-        assert!(grid_of(&single).is_err());
+        let sampled = {
+            let mut sample = HirSampleImage::new(
+                image.pin_type().data().unwrap().clone(),
+                image_function_type(COLOR),
+            )
+            .unwrap();
+            sample.image.connect(image).unwrap();
+            graph.add_node(sample)
+        };
+        let darkened = {
+            let mut darken = HirValueFunction::new(
+                "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
+                "main",
+                image_function_type(COLOR),
+                vec![(
+                    SlotId::new("color").unwrap(),
+                    image_function_type(COLOR),
+                    InputKind::Ordinary,
+                )],
+                CodeEnvironment::none(),
+            )
+            .unwrap();
+            darken.input_pin("color").unwrap().connect(sampled).unwrap();
+            graph.add_node(darken)
+        };
+        let baked = {
+            let mut bake = HirBake::new(image_function_type(COLOR)).unwrap();
+            bake.function.connect(darkened).unwrap();
+            graph.add_node(bake)
+        };
+        graph.set_output(baked);
+        let compiled = compile_blocking(Box::new(graph));
+        assert!(compiled.is_ok(), "{:?}", compiled.err());
     }
 }

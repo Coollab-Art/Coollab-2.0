@@ -14,17 +14,17 @@ use slots::Stored;
 use slots::prelude::ColorValue;
 use utils::Result;
 
-/// A fullscreen pass writing, at each pixel of an image of `size`, what the entry point
+/// A fullscreen pass writing, at each pixel of an image of `image_size`, what the entry point
 /// [`Self::add_to`] is given computes of the ValueFunction wired into `function`, its leaves bound
 /// as [`FunctionShader::own_bindings`] says.
 pub(super) struct FunctionPass<'a> {
     pub(super) function: &'a InputPin<TypedAtConstruction>,
     pub(super) function_type: &'a ValueFunctionType,
-    /// What the image holds, the entry point's output, and how: in the
-    /// shader's format, which it writes in (`Stored::of_shader_encoding`).
+    /// What the image holds, the entry point's output, and how, as its caller chooses
+    /// (`Stored::baked` for a bake).
     pub(super) stored: Stored,
     /// The image's size, in pixels.
-    pub(super) size: OutputPin<DtyImageSize>,
+    pub(super) image_size: OutputPin<DtyImageSize>,
     /// The `vec2f` uniform fields the entry point reads besides the image's size, each by the name
     /// [`EntryNames::field`] takes, and the pin feeding it.
     pub(super) vector_fields: Vec<(&'static str, &'a InputPin<DtyVector2>)>,
@@ -68,7 +68,7 @@ impl FunctionPass<'_> {
             function,
             function_type,
             stored,
-            size: image_size,
+            image_size,
             vector_fields,
             label,
         } = self;
@@ -87,10 +87,10 @@ impl FunctionPass<'_> {
                 })
             })?
         };
-        let size = {
-            let mut size = HirSplitImageSize::new();
-            size.size.connect(image_size.clone());
-            graph.add_node(size)
+        let components = {
+            let mut split = HirSplitImageSize::new();
+            split.size.connect(image_size);
+            graph.add_node(split)
         };
         let color_attachment = {
             let mut attachment = HirInitialColorAttachment::new(stored);
@@ -106,8 +106,10 @@ impl FunctionPass<'_> {
             HirFullscreenPass::new(&composed.wgsl, stored, function.texture_reads(&composed)?)?;
         pass.label = Some(label);
         pass.color_attachment.connect(color_attachment);
-        pass.input_pin(field(WIDTH_FIELD)?)?.connect(size.width)?;
-        pass.input_pin(field(HEIGHT_FIELD)?)?.connect(size.height)?;
+        pass.input_pin(field(WIDTH_FIELD)?)?
+            .connect(components.width)?;
+        pass.input_pin(field(HEIGHT_FIELD)?)?
+            .connect(components.height)?;
         for (name, pin) in vector_fields {
             (pass.input_pin(field(name)?)?).connect(pin.require_producer()?.into_output_pin())?;
         }

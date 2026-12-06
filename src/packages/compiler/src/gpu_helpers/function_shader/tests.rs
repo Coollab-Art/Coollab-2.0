@@ -1,6 +1,7 @@
 use super::*;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
 use crate::pin::{InputPinGroup, IntoOutputPin};
+use crate::test_utils::image_function_type;
 use slots::prelude::NumberValue;
 use slots::{AlphaEncoding, Form, InputKind, NamedTable, SlotId, ValueType};
 
@@ -14,10 +15,7 @@ fn single() -> ValueFunctionType {
 }
 
 fn of_a_position() -> ValueFunctionType {
-    ValueFunctionType {
-        encoding: NUMBER,
-        form: Form::IMAGE,
-    }
+    image_function_type(NUMBER)
 }
 
 /// `a() + b()`, each wired to `wired`.
@@ -93,13 +91,6 @@ fn a_function_read_twice_is_resolved_once() {
     assert!(composed.is_ok(), "{:?}", composed.err());
 }
 
-fn of_a_position_computing(encoding: Encoding) -> ValueFunctionType {
-    ValueFunctionType {
-        encoding,
-        form: Form::IMAGE,
-    }
-}
-
 fn function_of_a_position(
     graph: &mut IrGraph,
     wgsl: &str,
@@ -109,7 +100,7 @@ fn function_of_a_position(
         HirValueFunction::new(
             wgsl,
             "main",
-            of_a_position_computing(encoding),
+            image_function_type(encoding),
             vec![],
             CodeEnvironment::none(),
         )
@@ -128,7 +119,7 @@ fn a_shape_drawn_needs_no_fragment_stage() {
         "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
         Encoding::SignedDistance,
     );
-    let drawn = read_as(&mut graph, disk, &of_a_position_computing(COLOR));
+    let drawn = read_as(&mut graph, disk, &image_function_type(COLOR));
     assert!(drawn.fragment_stage_uses().unwrap().is_empty());
 }
 
@@ -155,7 +146,7 @@ fn a_function_composes_into_a_compute_kernel_of_its_caller() {
         "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
         Encoding::SignedDistance,
     );
-    let shader = read_as(&mut graph, disk, &of_a_position_computing(COLOR));
+    let shader = read_as(&mut graph, disk, &image_function_type(COLOR));
     let prelude = format!(
         "struct Parameters {{ x: f32 }}\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n@group(0) @binding(1) var<storage, read_write> out: array<vec4<f32>>;\n{}{}",
         footprint_wgsl(),
@@ -234,16 +225,16 @@ fn an_image_wired_is_read_through_a_texture() {
     use utils::ImageSize;
     let mut graph = IrGraph::new();
     let image = {
-        let mut bake = HirBake::new(of_a_position_computing(COLOR)).unwrap();
+        let mut bake = HirBake::new(image_function_type(COLOR)).unwrap();
         let size = ImageSizeValue(ImageSize::new(4, 4).unwrap());
         bake.resolution
             .connect(graph.add_node(HirConstant::new(size)));
         (bake.function)
             .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)))
             .unwrap();
-        graph.add_node(bake).unwrap().image
+        graph.add_node(bake).unwrap()
     };
-    let read = of_a_position_computing(Encoding::linear_color(AlphaEncoding::Straight));
+    let read = image_function_type(Encoding::linear_color(AlphaEncoding::Straight));
     let mut pin = InputPin::new_typed("function", read.pin_type());
     pin.connect(image.into_output_pin()).unwrap();
     for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
@@ -251,7 +242,7 @@ fn an_image_wired_is_read_through_a_texture() {
         assert!(matches!(
             shader.leaves(),
             [FunctionLeaf {
-                kind: LeafKind::Image { .. },
+                kind: LeafKind::Image(_),
                 ..
             }]
         ));

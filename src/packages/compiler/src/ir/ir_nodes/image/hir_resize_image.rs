@@ -4,8 +4,8 @@ use crate::pin::{InputPin, IntoOutputPin, image_type_of, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
-    Format, LeafType, Part, ProducedEncoding, RadianceParts, RadianceToColor, ResolutionSource,
-    SlotId, SlotType, StorageFormats, StorageRequirement, Transfer,
+    Format, LeafType, Part, ProducedEncoding, RadianceParts, RadianceToColor, SlotType,
+    StorageFormats, Transfer,
 };
 use utils::Result;
 
@@ -19,7 +19,7 @@ use utils::Result;
 pub struct HirResizeImage {
     pub label: Option<String>,
     #[hir_node(encodings = linear_premultiplied_light())]
-    #[hir_node(storage = half_or_full_floats())]
+    #[hir_node(storage = half_or_full_floats(), resolution_from = target_size)]
     pub image: InputPin<DtyAnyImage>,
     pub placement: InputPin<DtyResizePlacement>,
     pub filter: InputPin<DtyInterpolationFilter>,
@@ -30,7 +30,8 @@ pub struct HirResizeImage {
 }
 
 impl HirResizeImage {
-    /// Resizes what `image` outputs, its output an image of the same type.
+    /// Resizes what `image` outputs, its output an image of the same type: a function baked into
+    /// one straight at `target_size`.
     pub fn new(image: impl IntoOutputPin) -> Result<Self> {
         let image = image.into_output_pin();
         let mut node = hir_resize_image_with_pins!({
@@ -42,7 +43,7 @@ impl HirResizeImage {
     }
 }
 
-/// What it filters: linear, premultiplied light - in floats, its `format`.
+/// What it filters: linear, premultiplied light - in floats, [`half_or_full_floats`].
 fn linear_premultiplied_light() -> AcceptedEncodings {
     AcceptedEncodings::Color(ColorAccepts {
         color: Some(ColorParts {
@@ -72,13 +73,10 @@ impl DataOutputNode for HirResizeImage {
     }
 }
 
-/// What it filters: floats, whose light past 1 and whose precision a filter keeps; a function
-/// baked straight at its target size, never resampled twice.
-fn half_or_full_floats() -> StorageRequirement {
-    StorageRequirement {
-        formats: StorageFormats::any_of(Format::F16, [Format::F32]),
-        resolution: ResolutionSource::FromInput(SlotId::normalized_from("target_size")),
-    }
+/// What it filters: floats, whose light past 1 and whose precision a filter keeps - a function
+/// baked for it straight at its target size, never resampled twice.
+fn half_or_full_floats() -> StorageFormats {
+    StorageFormats::any_of(Format::F16, [Format::F32])
 }
 
 impl_ir_node!(boxed HirResizeImage => typed, ResizeImage, produces Self::produces);

@@ -11,10 +11,14 @@ use runtime::operations::prelude::*;
 use slots::prelude::{ImageSizeValue, IntegerValue, NumberValue, Value};
 use slots::{
     AcceptedEncodings, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding,
-    EnumValueBridge, Form, LeafType, Member, OutputSlotContract, ResolvedConversion, Role,
-    Rounding, SampleType, SlotId, SlotType, StorageFormats, Stored, Table, WireReading,
+    EnumValueBridge, Form, LeafType, Member, OutputSlotContract, ResolutionSource,
+    ResolvedConversion, Role, Rounding, SampleType, SlotId, SlotType, StorageFormats,
+    StorageRequirement, Stored, Table, WireReading,
 };
 use utils::{ImageSize, OptionExt, Result};
+
+/// The input of [`HirImagePixels`] a function wired into its image is baked at the size of.
+const RESOLUTION: &str = "resolution";
 
 /// Which pixels of an image [`HirImagePixels`] keeps, each above its threshold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumValueBridge, EnumDataType)]
@@ -46,8 +50,8 @@ pub struct HirImagePixels {
     pub threshold: InputPin<DtyNumber>,
     /// A stride below 1 counts as 1.
     pub stride: InputPin<DtyInteger>,
-    /// The size a function wired into `image` is baked at (`HirStoredImage`); unplugged, the
-    /// render size. An image keeps its own.
+    /// The size a function wired into `image` is baked at (`Self::image_storage`), a few
+    /// thousand pixels by default (`Self::default_resolution`). An image keeps its own.
     pub resolution: InputPin<DtyImageSize>,
     /// What it gives (`Self::table`).
     table: Table,
@@ -81,7 +85,7 @@ impl HirImagePixels {
             threshold: InputPin::new("threshold")
                 .with_default(Value::Number(Self::DEFAULT_THRESHOLD)),
             stride: InputPin::new("stride").with_default(Value::Integer(Self::DEFAULT_STRIDE)),
-            resolution: InputPin::new("resolution")
+            resolution: InputPin::new(RESOLUTION)
                 .with_default(Value::ImageSize(ImageSizeValue(Self::default_resolution()))),
             table: Self::table()?,
         })
@@ -91,6 +95,15 @@ impl HirImagePixels {
     /// straight alpha (`284-Image Inputs and Image Pixels.md`).
     pub fn image_accepts() -> AcceptedEncodings {
         AcceptedEncodings::only(Encoding::linear_color(AlphaEncoding::Straight))
+    }
+
+    /// How its image is stored: a texture its kernels load, a function baked for it straight at
+    /// its `resolution`, never resampled; an image file keeps its own size.
+    pub fn image_storage() -> Result<StorageRequirement> {
+        Ok(StorageRequirement {
+            formats: StorageFormats::Sampled(SampleType::Float { filterable: true }),
+            resolution: ResolutionSource::FromInput(SlotId::new(RESOLUTION)?),
+        })
     }
 
     /// The Table it gives: `position`, `color`, each playing its role.
@@ -139,13 +152,15 @@ impl TypedHirNode for HirImagePixels {
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let label = self.label.as_deref().unwrap_or("image pixels").to_owned();
         let image = {
-            let image = HirStoredImage::new(
-                self.image.require_producer()?,
+            let mut image = HirAsImage::new(
                 DataType::COLOR_IMAGE,
                 Self::image_accepts(),
-                StorageFormats::Sampled(SampleType::Float { filterable: false }),
-                self.resolution.producer(),
+                Self::image_storage()?,
             )?;
+            image.image.connect(self.image.require_producer()?)?;
+            (image.resolution.as_mut())
+                .internal_context("its image takes its resolution from its own")?
+                .connect(self.resolution.require_producer()?);
             graph.add_node(image)
         };
         let stride = self.stride.require_producer()?;
@@ -373,6 +388,11 @@ mod tests {
         pixels
             .stride
             .connect(graph.add_node(HirConstant::new(HirImagePixels::DEFAULT_STRIDE)));
+        pixels
+            .resolution
+            .connect(graph.add_node(HirConstant::new(ImageSizeValue(
+                HirImagePixels::default_resolution(),
+            ))));
         let pixels = graph.add_node(pixels).unwrap();
         graph.set_output(pixels);
         assert!(codegen_blocking(&graph).is_ok());

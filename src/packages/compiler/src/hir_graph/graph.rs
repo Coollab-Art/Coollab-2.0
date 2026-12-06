@@ -83,16 +83,15 @@ impl HirGraph {
     /// Its pins playing an inherited role, left unplugged, are forwarded: the
     /// graph's caller fills them. Plug one before adding the HirNode to override
     /// it. A ValueFunction wired into one of its pins of data is baked once expanded
-    /// (`insert_bakes`), at the render size it declares
-    /// ([`Self::declare_render_size_for_bakes`]) - so connect its pins before adding it, as
-    /// authoring always does.
+    /// (`insert_bakes`), at the render size the graph then takes
+    /// ([`Self::declare_render_size_where_baked`]).
     pub fn add_node<N>(&mut self, mut node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
     where
         N: TypedHirNode + Clone + 'static,
         N::Outputs: ErasedOutputs + AddressedOutputs<N>,
     {
         self.forward_roles(&mut node);
-        self.declare_render_size_for_bakes(&node);
+        self.declare_render_size_where_baked(&node);
         let index = NodeIndex(self.nodes.len());
         let outputs = N::Outputs::at_address(index, &node);
         self.nodes.push(Box::new(node));
@@ -106,7 +105,7 @@ impl HirGraph {
     /// of what.
     pub fn add_erased_node(&mut self, mut node: Box<dyn ErasedHirNode>) -> OutputPins {
         self.forward_roles(node.as_mut());
-        self.declare_render_size_for_bakes(node.as_ref());
+        self.declare_render_size_where_baked(node.as_ref());
         let index = NodeIndex(self.nodes.len());
         let outputs = OutputPins::of_node(index, &node);
         self.nodes.push(node);
@@ -342,11 +341,12 @@ impl HirGraph {
 
     /// Declares the render size where a pin of data of `node` is wired to a ValueFunction: stored
     /// data is required there - an ISF's image input fed a shape - so the function is baked once
-    /// expanded (`insert_bakes`), at the render size unless the pin says otherwise. Only the
-    /// declaration is made here, since a unit's parameters are known before it expands.
-    // TODO(Compiler) a pin connected after its HirNode is added declares nothing: its bake errs
-    // when nothing else declared the render size.
-    fn declare_render_size_for_bakes(&mut self, node: &dyn InputPinGroup) {
+    /// expanded (`insert_bakes`), at the render size unless the pin says otherwise. Declared
+    /// here, as a HirNode's pins are final once it is in the graph, which keeps them: a unit's
+    /// parameters are fixed before it expands, so `insert_bakes` cannot. A composite connecting a
+    /// function into data in its own expansion plays the render size on a pin of its own
+    /// (`HirParticleSystem`).
+    fn declare_render_size_where_baked(&mut self, node: &dyn InputPinGroup) {
         let reads_a_function_as_data = node.input_pins().iter().any(|pin| {
             let (Some(from), PinType::Data(_)) = (pin.from(), pin.pin_type()) else {
                 return false;
@@ -380,18 +380,6 @@ impl HirGraph {
 
     pub fn add_output(&mut self, name: impl Into<String>, output: impl IntoOutputPin) {
         self.outputs.push((name.into(), output.into_output_pin()));
-    }
-
-    /// `function`, a ValueFunction, given where data of `data_type` is read - an image output:
-    /// typed as that data, which it is once baked (`insert_bakes`), at the render size it
-    /// declares.
-    pub fn stored(
-        &mut self,
-        function: OutputPin<TypedAtConstruction>,
-        data_type: DataType,
-    ) -> OutputPin<TypedAtConstruction> {
-        self.role_parameter(&InheritedRole::render_size());
-        OutputPin::new_typed(function.address, PinType::Data(data_type))
     }
 
     /// Expand every child into `graph`, in order, rewriting each child's input
@@ -456,13 +444,6 @@ impl HirGraph {
             .map(|(name, output)| {
                 let producer =
                     translate(expanded, output.address, &format!("the '{name}' output"))?;
-                // A function given as data keeps the type it is read as (`Self::stored`).
-                let producer = match (output.pin_type(), producer.pin_type()) {
-                    (read @ PinType::Data(_), PinType::ValueFunction(_)) => {
-                        OutputPin::new_typed(producer.address, read)
-                    }
-                    _ => producer,
-                };
                 Ok((name, producer))
             })
             .collect::<Result<Vec<_>>>()
@@ -526,7 +507,6 @@ mod tests {
     use crate::image::flat_color_image;
     use crate::ir::{HirConstant, HirFlatColorImage};
     use crate::test_utils::{codegen_blocking, compile_blocking};
-    use crate::wgsl_composer::CodeEnvironment;
     use runtime::operations::prelude::DtyNumber;
     use slots::Role;
     use slots::prelude::ColorValue;
@@ -564,21 +544,8 @@ mod tests {
     #[test]
     fn a_function_read_as_an_image_is_baked_into_one() {
         use crate::image::HirAddedImages;
-        use crate::ir::{HirValueFunction, ValueFunctionType};
-        use slots::{AlphaEncoding, Encoding, Form};
-        let function = |wgsl: &str, encoding| {
-            HirValueFunction::new(
-                wgsl,
-                "main",
-                ValueFunctionType {
-                    encoding,
-                    form: Form::IMAGE,
-                },
-                vec![],
-                CodeEnvironment::none(),
-            )
-            .unwrap()
-        };
+        use crate::test_utils::image_function as function;
+        use slots::{AlphaEncoding, Encoding};
         let mut graph = HirGraph::new();
         let disk = graph.add_node(function(
             "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",

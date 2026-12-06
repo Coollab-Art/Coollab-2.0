@@ -634,11 +634,13 @@ fn reflect_global(
                 // naga carries no filterability info; `filterable` / `Filtering`
                 // (below) are deliberate hardcodes matching the runtime's sampler
                 // creation.
-                naga::ScalarKind::Float
-                | naga::ScalarKind::Bool
+                naga::ScalarKind::Float => wgpu::TextureSampleType::Float { filterable: true },
+                naga::ScalarKind::Bool
                 | naga::ScalarKind::AbstractInt
                 | naga::ScalarKind::AbstractFloat => {
-                    wgpu::TextureSampleType::Float { filterable: true }
+                    return Err(internal_error!(
+                        "the texture `{name}` samples {kind:?}s, which no texture holds"
+                    ));
                 }
             },
         },

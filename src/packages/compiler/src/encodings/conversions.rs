@@ -88,8 +88,8 @@ pub(super) fn pending_conversion_of(
     let (Some(accepts), Some(from)) = (pin.root_accepts(), pin.from()) else {
         return Ok(None);
     };
-    let format = pin.root_storage().map(|storage| &storage.formats);
-    if *accepts == AcceptedEncodings::Any && format.is_none() {
+    let formats = pin.root_formats();
+    if *accepts == AcceptedEncodings::Any && formats.is_none() {
         return Ok(None);
     }
     // A ValueFunction pin accepts nothing, so it returned above: its values convert in its
@@ -98,7 +98,7 @@ pub(super) fn pending_conversion_of(
         // An image of the ValueType it declares: no pin reads any image but one
         // being fed one.
         DataType::AnyImage { .. } => {
-            return pending_image_conversion(graph, known, from, accepts, format, pin.name());
+            return pending_image_conversion(graph, known, from, accepts, formats, pin.name());
         }
         DataType::Slot(SlotType::Leaf(leaf)) => {
             let produced_value_type =
@@ -106,7 +106,7 @@ pub(super) fn pending_conversion_of(
             leaf_conversion(
                 &leaf,
                 accepts,
-                format,
+                formats,
                 pin.name(),
                 produced_value_type,
                 || produced_encoding(graph, known, from),
@@ -131,13 +131,13 @@ pub(super) fn pending_conversion_of_output(
 }
 
 /// The conversion the image `from` makes needs, read through `accepts` and
-/// `format` by the input or output `name`.
+/// `formats` by the input or output `name`.
 fn pending_image_conversion(
     graph: &IrGraph,
     known: &mut ProducedEncodings,
     from: OutputPinAddress,
     accepts: &AcceptedEncodings,
-    format: Option<&StorageFormats>,
+    formats: Option<&StorageFormats>,
     name: &str,
 ) -> Result<Option<PendingConversion>> {
     let produced_value_type = declared_value_type(&output_spec(&graph.nodes, from)?.pin_type)
@@ -146,7 +146,7 @@ fn pending_image_conversion(
     let conversion = image_conversion(
         &produced_value_type,
         accepts,
-        format,
+        formats,
         name,
         produced.as_ref(),
     )?;
@@ -215,7 +215,7 @@ pub(super) fn pending_conversion_to_leader(
     let conversion = accepts.adaptation(
         &agreed.value_type(),
         Some(&Held::Stored(agreed)),
-        pin.root_storage().map(|storage| &storage.formats),
+        pin.root_formats(),
     )?;
     if conversion != InputAdaptation::None {
         return Err(internal_error!(
@@ -246,7 +246,7 @@ pub(super) fn pending_conversion_to_leader(
 }
 
 /// The conversion an input of `leaf` accepting `accepts` and requiring
-/// `format`, named `name`, needs when it reads an image in an encoding or a
+/// one of `formats`, named `name`, needs when it reads an image in an encoding or a
 /// format it does not accept (`image_conversion`), what feeds it declaring
 /// images of `produced_value_type` (`None`: of the input's own) held as
 /// `produced`. A colour value carries no encoding at runtime, so one asked in
@@ -256,7 +256,7 @@ pub(super) fn pending_conversion_to_leader(
 pub(super) fn leaf_conversion(
     leaf: &LeafType,
     accepts: &AcceptedEncodings,
-    format: Option<&StorageFormats>,
+    formats: Option<&StorageFormats>,
     name: &str,
     produced_value_type: Option<ValueType>,
     produced: impl FnOnce() -> Result<Option<Held>>,
@@ -268,7 +268,7 @@ pub(super) fn leaf_conversion(
             return image_conversion(
                 &produced_value_type.unwrap_or(*value_type),
                 accepts,
-                format,
+                formats,
                 name,
                 produced.as_ref(),
             );
@@ -278,7 +278,7 @@ pub(super) fn leaf_conversion(
         // its reader then checks.
         Form::List => {
             let produced = produced()?;
-            return match accepts.adaptation(value_type, produced.as_ref(), format)? {
+            return match accepts.adaptation(value_type, produced.as_ref(), formats)? {
                 InputAdaptation::Convert(target) => Err(unsupported_error!(
                     "converting a buffer of {produced:?} to one of {target:?}, which the input `{name}` reads"
                 )),
@@ -302,7 +302,7 @@ pub(super) fn leaf_conversion(
     }
     let held = Encoding::of_cpu_value(*value_type)
         .with_internal_context(|| format!("no value holds a {value_type:?}"))?;
-    match accepts.adaptation(value_type, Some(&Held::Value(held)), format)? {
+    match accepts.adaptation(value_type, Some(&Held::Value(held)), formats)? {
         // A value narrows - into [0, 1], into nits - and its alpha is
         // composited over black, at a uniform's write, nowhere else.
         InputAdaptation::Convert(target)
@@ -330,7 +330,7 @@ pub(super) fn leaf_conversion(
 }
 
 /// The conversion an image input named `name` accepting `accepts` and
-/// requiring `format` needs when what arrives - an image its producer
+/// requiring one of `formats` needs when what arrives - an image its producer
 /// declares of `produced_value_type`, stored as `produced`, `None` when known
 /// only at runtime - is not accepted; `None` when it is. The input reads
 /// images of its accepted encodings' ValueType (for a colour accepted part by
@@ -342,7 +342,7 @@ pub(super) fn leaf_conversion(
 pub(crate) fn image_conversion(
     produced_value_type: &ValueType,
     accepts: &AcceptedEncodings,
-    format: Option<&StorageFormats>,
+    formats: Option<&StorageFormats>,
     name: &str,
     produced: Option<&Stored>,
 ) -> Result<Option<ImageConversion>> {
@@ -384,10 +384,10 @@ pub(crate) fn image_conversion(
             .first()
             .with_internal_context(|| format!("the input `{name}` accepts no {value_type:?}"))?;
         let shown = target_showing(*shown, radiance_to_color);
-        (Stored::conversion_target(shown, produced, format)?, None)
+        (Stored::conversion_target(shown, produced, formats)?, None)
     } else {
         let incoming = produced.map(|produced| Held::Stored(*produced));
-        match accepts.adaptation(&value_type, incoming.as_ref(), format)? {
+        match accepts.adaptation(&value_type, incoming.as_ref(), formats)? {
             InputAdaptation::None => return Ok(None),
             InputAdaptation::Convert(Held::Stored(target)) => (target, None),
             InputAdaptation::Convert(Held::Value(target)) => {
@@ -403,7 +403,7 @@ pub(crate) fn image_conversion(
                     .internal_context("baking an image into the format its reader requires")?;
                 (baked, None)
             }
-            InputAdaptation::AtRuntime => runtime_target(accepts, format, value_type, name)?,
+            InputAdaptation::AtRuntime => runtime_target(accepts, formats, value_type, name)?,
         }
     };
     let losses = ColorLosses {
@@ -457,12 +457,12 @@ fn radiance_shown_as(
 }
 
 /// What an image known only at runtime, arriving at an input named `name`
-/// reading `value_type` as `accepts` and `format` say, is converted to
+/// reading `value_type` as `accepts` and `formats` say, is converted to
 /// (`AcceptedEncodings::best_target`, stored as `Stored::conversion_target`
 /// gives), and what it passes through as.
 fn runtime_target(
     accepts: &AcceptedEncodings,
-    format: Option<&StorageFormats>,
+    formats: Option<&StorageFormats>,
     value_type: ValueType,
     name: &str,
 ) -> Result<(Stored, Option<AcceptedAsItIs>)> {
@@ -474,10 +474,10 @@ fn runtime_target(
     let best = AcceptedEncodings::best_target(&accepted, None).with_internal_context(|| {
         format!("the input `{name}` accepts no {value_type:?} encoding")
     })?;
-    let best = Stored::conversion_target(best, None, format)?;
+    let best = Stored::conversion_target(best, None, formats)?;
     let as_it_is = AcceptedAsItIs {
         encodings: accepted.into_owned(),
-        formats: format.cloned(),
+        formats: formats.cloned(),
     };
     Ok((best, Some(as_it_is)))
 }

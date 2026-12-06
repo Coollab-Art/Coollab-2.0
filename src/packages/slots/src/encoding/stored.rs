@@ -130,7 +130,8 @@ impl Stored {
     }
 
     /// What a function computing `encoding` is baked into, for a reader storing it in `formats`
-    /// (`None`: any): a colour in 16-bit floats, as images of colours are worked on; anything else
+    /// (`None`: any): a colour or a radiance in the format images of them are worked on
+    /// (`Format::WORKING_IMAGE`); anything else
     /// as a shader computes it (`of_shader_encoding`: a number, a signed distance in 32-bit
     /// floats) - else the first format `formats` allows admitting it. Never a format of another
     /// meaning: a signed distance is no colour.
@@ -219,7 +220,7 @@ impl Stored {
         if let Some(arriving) = arriving {
             return arriving.converted_to(encoding);
         }
-        (std::iter::once(Format::WORKING_IMAGE).chain(Format::IMAGE_FORMATS))
+        Format::image_formats_best_first()
             .find(|format| encoding.admits(format))
             .map(|format| Stored { encoding, format })
             .with_internal_context(|| format!("no image format admits {encoding:?}"))
@@ -492,13 +493,21 @@ mod tests {
         assert!(Stored::conversion_target(linear, None, Some(&bytes)).is_err());
     }
 
-    /// A colour is baked into 16-bit floats, a number and a signed distance into 32-bit ones -
-    /// never a colour's format; a sampled integer binding takes an integer.
+    /// A colour and a radiance are baked into the working image format, a number and a signed
+    /// distance into 32-bit floats - never a colour's format; a sampled integer binding takes no
+    /// signed distance.
     #[test]
     fn a_bake_format_per_value_type_and_encoding() {
         use crate::SampleType;
-        let linear = Encoding::linear_color(AlphaEncoding::Premultiplied);
-        assert_eq!(Stored::baked(linear, None).unwrap().format(), Format::F16);
+        for colour in [
+            Encoding::linear_color(AlphaEncoding::Premultiplied),
+            Encoding::relative_radiance(AlphaEncoding::Premultiplied),
+        ] {
+            assert_eq!(
+                Stored::baked(colour, None).unwrap().format(),
+                Format::WORKING_IMAGE
+            );
+        }
         for encoding in [Encoding::Number, Encoding::SignedDistance] {
             assert_eq!(Stored::baked(encoding, None).unwrap().format(), Format::F32);
         }

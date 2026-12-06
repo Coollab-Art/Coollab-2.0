@@ -78,8 +78,9 @@ pub struct HirParticleSystem {
     /// Each Table spawner's Table, in `SystemMode::Pool`'s order (`table_spawner`).
     table_inputs: Vec<InputPin<TypedAtConstruction>>,
     /// The parts of its caller's clock its call reads, and the placement its kernels seed their
-    /// random streams with, each playing its role - and the render size, whose aspect a function
-    /// a rule reads that needs the fragment stage is baked at (`ResolutionSource::HostFootprint`).
+    /// random streams with, each playing its role - and the render size, which its call never
+    /// reads but the unit placing it then takes, for the bake of a function a rule reads that
+    /// needs the fragment stage, at the render's aspect (`ResolutionSource::HostFootprint`).
     role_pins: Vec<InputPin<TypedAtConstruction>>,
     /// How often its step half runs at least, with `MinRateFrom::Input` (`min_rate_input`), its
     /// rules' `min_rate` a floor under it.
@@ -390,7 +391,9 @@ impl HirParticleSystem {
                 .collect(),
             outputs,
         };
-        // Its call never reads the render size: only the bakes it expands into do.
+        // Its call never reads the render size: its pin only has the unit placing it take one,
+        // which the bake `insert_bakes` adds for a rule's function needing the fragment stage
+        // reads (`ResolutionSource::HostFootprint`).
         let role_pins = (inherited_roles.into_iter())
             .chain([InheritedRole::render_size()])
             .map(role_pin)

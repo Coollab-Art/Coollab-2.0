@@ -273,7 +273,7 @@ impl Lower for HirTextTemplate {
 }
 
 /// What it is given: nothing runs.
-impl Lower for HirStoredImage {
+impl Lower for HirAsImage {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operand
     }

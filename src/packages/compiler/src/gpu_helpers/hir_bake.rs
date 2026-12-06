@@ -1,24 +1,21 @@
 use super::function_pass::FunctionPass;
-use super::function_shader::{
-    ImageFilter, encoding_read_as, fragment_footprint_wgsl, set_footprint_wgsl,
-};
-use crate::hir_graph::{AddressedOutputs, ErasedOutputs, HirNode, TypedHirNode};
+use super::function_shader::{fragment_footprint_wgsl, set_footprint_wgsl};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
 use crate::uniform_field::wgsl_type_of;
 use runtime::operations::prelude::{DataType, DtyImageSize};
 use slots::prelude::IntegerValue;
 use slots::{Form, GridShape, InheritedRole, LeafType, SlotType, StorageFormats, Stored};
-use utils::{OptionExt, Result};
+use utils::Result;
 
 /// A ValueFunction made data: evaluated at the centre of each texel of a grid, in the encoding
 /// of its type, which what it computes is converted to, stored in a format its reader allows
 /// (`Stored::baked`). A function of a `Position2D` fills an image of `resolution` spanning the
-/// scene frame (`slots`'s `frame.rs`); one of a number a row of texels as wide as `resolution`,
-/// spanning [0, 1]. A single value or a constant function wired in fills the image. It outputs
-/// the image, and the function sampling it back (`HirSampleImage`), which a consumer composes
-/// like any other. See `307-ValueFunctions in the Compiler.md` and
-/// `327-The Bake as One Mechanism.md`.
+/// scene frame (`slots`'s `frame.rs`); one of one float a row of texels as wide as
+/// `resolution`, spanning [0, 1]. A single value or a constant function wired in fills the
+/// image. A consumer reads it back as a function through `HirSampleImage`. See
+/// `307-ValueFunctions in the Compiler.md` and `327-The Bake as One Mechanism.md`.
 // TODO(Compiler) the region from the consumer's bounds (step 6b).
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
@@ -28,30 +25,21 @@ pub struct HirBake {
     /// The size of the grid: a 2D one's, a 1D one's width. Plays the render size.
     #[hir_node(inherited_role = InheritedRole::render_size())]
     pub resolution: InputPin<DtyImageSize>,
-    /// How the function it outputs filters its image.
-    pub filter: ImageFilter,
     function_type: ValueFunctionType,
     stored: Stored,
     grid: GridShape,
 }
 
-/// What a [`HirBake`] outputs.
-pub struct BakeOutputs {
-    pub image: OutputPin<TypedAtConstruction>,
-    /// The function sampling `image` back (`HirSampleImage`).
-    pub function: OutputPin<TypedAtConstruction>,
-}
-
 impl HirBake {
-    /// [`Self::storing`] in the format of its own type.
+    /// [`Self::new_stored_in`] the format of its own type.
     pub fn new(function_type: ValueFunctionType) -> Result<Self> {
-        Self::storing(function_type, None)
+        Self::new_stored_in(function_type, None)
     }
 
     /// Errors unless `function_type` is a function of one parameter with a grid
-    /// (`ValueType::grid_shape`), or a constant one, which fills an image; stored in one of
+    /// (`GridShape::of_parameter`), or a constant one, which fills an image; stored in one of
     /// `formats` when given (`Stored::baked`).
-    pub fn storing(
+    pub fn new_stored_in(
         function_type: ValueFunctionType,
         formats: Option<&StorageFormats>,
     ) -> Result<Self> {
@@ -62,43 +50,29 @@ impl HirBake {
             },
             Form::Function { .. } | Form::List => function_type,
         };
-        let grid = grid_of(&function_type)?;
+        let grid = GridShape::of_function(&function_type.form)?;
         let stored = Stored::baked(function_type.encoding, formats)?;
         Ok(hir_bake_with_pins!({
             label: None,
             function: InputPin::new_typed("function", function_type.pin_type()),
-            filter: ImageFilter::default(),
             function_type,
             stored,
             grid,
         }))
     }
 
-    /// The bake of a ValueFunction of `function` into the data a pin of `reader` reads, of the
-    /// ValueType `baked_value_type` decides (a shape drawn, as a colour), stored in one of
-    /// `formats` when given. An internal error where it is baked into none, which
-    /// `PinType::connection_into` refuses.
+    /// The bake of a ValueFunction of `function` into the data a pin of `reader` reads
+    /// ([`baked_function_type`]: a shape drawn, as a colour), stored in one of `formats` when
+    /// given.
     pub fn read_by(
         function: &ValueFunctionType,
         reader: &DataType,
         formats: Option<&StorageFormats>,
     ) -> Result<Self> {
-        let value_type = baked_value_type(function, reader).with_internal_context(|| {
-            format!(
-                "a {reader} reads images, which a {} bakes into none",
-                function.pin_type()
-            )
-        })?;
-        Self::storing(
-            ValueFunctionType {
-                encoding: encoding_read_as(&function.encoding, value_type)?,
-                form: function.form.clone(),
-            },
-            formats,
-        )
+        Self::new_stored_in(baked_function_type(function, reader)?, formats)
     }
 
-    /// The function its sampler output computes: the function it bakes, as its image gives it.
+    /// The function it bakes, as its image gives it.
     pub fn function_type(&self) -> &ValueFunctionType {
         &self.function_type
     }
@@ -108,51 +82,25 @@ impl HirBake {
         self.stored
     }
 
+    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("image", PinType::Data(self.data_type()))]
+    }
+}
+
+impl DataOutputNode for HirBake {
     /// Its image: of its encoding, whatever its grid.
-    pub fn image_type(&self) -> DataType {
+    fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
             &self.function_type.encoding,
             Form::IMAGE,
         )))
     }
-
-    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
-    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![
-            OutputPinSpec::new("image", PinType::Data(self.image_type())),
-            OutputPinSpec::new("function", self.function_type.pin_type()),
-        ]
-    }
-}
-
-impl AddressedOutputs<HirBake> for Result<BakeOutputs> {
-    type Handle = BakeOutputs;
-    fn at_address(node: NodeIndex, bake: &HirBake) -> BakeOutputs {
-        BakeOutputs {
-            image: OutputPin::new_typed(
-                OutputPinAddress { node, output: 0 },
-                PinType::Data(bake.image_type()),
-            ),
-            function: OutputPin::new_typed(
-                OutputPinAddress { node, output: 1 },
-                bake.function_type.pin_type(),
-            ),
-        }
-    }
-}
-
-impl ErasedOutputs for BakeOutputs {
-    fn erase(self) -> Result<OutputPins> {
-        Ok(OutputPins::new(vec![
-            ("image".to_owned(), self.image),
-            ("function".to_owned(), self.function),
-        ]))
-    }
 }
 
 impl TypedHirNode for HirBake {
-    type Outputs = Result<BakeOutputs>;
-    fn expand_into(self, graph: &mut IrGraph) -> Result<BakeOutputs> {
+    type Outputs = Result<OutputPin<TypedAtConstruction>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let encoding = self.function_type.encoding;
         let grid = self.grid;
         let size = match grid {
@@ -174,11 +122,11 @@ impl TypedHirNode for HirBake {
             function: &self.function,
             function_type: &self.function_type,
             stored: self.stored,
-            size,
+            image_size: size,
             vector_fields: Vec::new(),
-            label: self.label.clone().unwrap_or_else(|| "Bake".to_owned()),
+            label: self.label.unwrap_or_else(|| "Bake".to_owned()),
         };
-        let image = pass.add_to(graph, |names| {
+        pass.add_to(graph, |names| {
             let output = wgsl_type_of(&encoding)?;
             let (point, set_footprint) = match grid {
                 GridShape::Texture2D => (
@@ -205,12 +153,6 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) {output} {{
 ",
                 names.size, names.root
             ))
-        })?;
-        let mut sample = HirSampleImage::new(image.clone(), self.function_type, self.filter)?;
-        sample.label = self.label.map(|label| format!("{label}, sampled"));
-        Ok(BakeOutputs {
-            image,
-            function: graph.add_atomic(sample),
         })
     }
 }
@@ -218,24 +160,18 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) {output} {{
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gpu_helpers::encoding_read_as;
     use crate::hir_graph::HirGraph;
     use crate::rendered_output_type;
-    use crate::test_utils::{compile_blocking, compile_root_blocking};
+    use crate::test_utils::{
+        compile_blocking, compile_root_blocking, function_of_one, image_function,
+        image_function_type,
+    };
     use crate::wgsl_composer::CodeEnvironment;
     use slots::prelude::{ColorValue, NumberValue};
-    use slots::{
-        AlphaEncoding, Encoding, Form, InputKind, Parameter, Parameters, SampleType, SlotId,
-        ValueType,
-    };
+    use slots::{AlphaEncoding, Encoding, Form, InputKind, SampleType, SlotId, ValueType};
 
     const COLOR: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
-
-    fn of_a_position(encoding: Encoding) -> ValueFunctionType {
-        ValueFunctionType {
-            encoding,
-            form: Form::IMAGE,
-        }
-    }
 
     fn number() -> ValueFunctionType {
         ValueFunctionType {
@@ -249,7 +185,7 @@ mod tests {
         HirValueFunction::new(
             "fn main(position: vec2f) -> f32 { return length(position) / radius(); }",
             "main",
-            of_a_position(Encoding::Number),
+            image_function_type(Encoding::Number),
             vec![(
                 SlotId::new("radius").unwrap(),
                 number(),
@@ -264,10 +200,10 @@ mod tests {
         HirValueFunction::new(
             "fn main(position: vec2f) -> vec4f { let t = clamp(gradient(position), 0.0, 1.0); return vec4f(t, 1.0 - t, 0.5, 1.0); }",
             "main",
-            of_a_position(COLOR),
+            image_function_type(COLOR),
             vec![(
                 SlotId::new("gradient").unwrap(),
-                of_a_position(Encoding::Number),
+                image_function_type(Encoding::Number),
                 InputKind::Ordinary,
             )],
             CodeEnvironment::none(),
@@ -323,7 +259,7 @@ mod tests {
         let baked = {
             let mut bake = HirBake::new(radial_gradient().computed_type().clone()).unwrap();
             bake.function.connect(gradient).unwrap();
-            graph.add_node(bake).image
+            graph.add_node(bake)
         };
         graph.set_output(baked);
         let compiled = compile_blocking(Box::new(graph));
@@ -337,9 +273,9 @@ mod tests {
         let mut graph = HirGraph::new();
         let half = graph.add_node(HirConstant::new(NumberValue(0.5)));
         let baked = {
-            let mut bake = HirBake::new(of_a_position(Encoding::Number)).unwrap();
+            let mut bake = HirBake::new(image_function_type(Encoding::Number)).unwrap();
             bake.function.connect(half).unwrap();
-            graph.add_node(bake).image
+            graph.add_node(bake)
         };
         assert_eq!(
             baked.pin_type().as_data_slot(),
@@ -354,24 +290,18 @@ mod tests {
     #[test]
     fn a_function_computing_another_encoding_than_its_caller_reads_is_converted() {
         let mut graph = HirGraph::new();
-        let straight = graph.add_node(
-            HirValueFunction::new(
-                "fn main(position: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 0.5); }",
-                "main",
-                of_a_position(Encoding::linear_color(AlphaEncoding::Straight)),
-                vec![],
-                CodeEnvironment::none(),
-            )
-            .unwrap(),
-        );
+        let straight = graph.add_node(image_function(
+            "fn main(position: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 0.5); }",
+            Encoding::linear_color(AlphaEncoding::Straight),
+        ));
         let darkened = {
             let mut darken = HirValueFunction::new(
                 "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
                 "main",
-                of_a_position(COLOR),
+                image_function_type(COLOR),
                 vec![(
                     SlotId::new("color").unwrap(),
-                    of_a_position(COLOR),
+                    image_function_type(COLOR),
                     InputKind::Ordinary,
                 )],
                 CodeEnvironment::none(),
@@ -391,14 +321,10 @@ mod tests {
 
     /// A disk of radius 0.5: negative inside.
     fn disk() -> HirValueFunction {
-        HirValueFunction::new(
+        image_function(
             "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
-            "main",
-            of_a_position(Encoding::SignedDistance),
-            vec![],
-            CodeEnvironment::none(),
+            Encoding::SignedDistance,
         )
-        .unwrap()
     }
 
     /// Wired into a function reading a colour, a shape is drawn where it is composed.
@@ -410,10 +336,10 @@ mod tests {
             let mut darken = HirValueFunction::new(
                 "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
                 "main",
-                of_a_position(COLOR),
+                image_function_type(COLOR),
                 vec![(
                     SlotId::new("color").unwrap(),
-                    of_a_position(COLOR),
+                    image_function_type(COLOR),
                     InputKind::Ordinary,
                 )],
                 CodeEnvironment::none(),
@@ -446,14 +372,10 @@ mod tests {
 
     /// 1 inside a disk of radius 0.5, fading to 0 at radius 1.
     fn opacity() -> HirValueFunction {
-        HirValueFunction::new(
+        image_function(
             "fn main(position: vec2f) -> f32 { return clamp(2.0 - 2.0 * length(position), 0.0, 1.0); }",
-            "main",
-            of_a_position(Encoding::Opacity),
-            vec![],
-            CodeEnvironment::none(),
+            Encoding::Opacity,
         )
-        .unwrap()
     }
 
     /// An opacity read as a colour is white at that alpha, computed premultiplied, then converted
@@ -473,10 +395,10 @@ mod tests {
                 let mut darken = HirValueFunction::new(
                     "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
                     "main",
-                    of_a_position(read),
+                    image_function_type(read),
                     vec![(
                         SlotId::new("color").unwrap(),
-                        of_a_position(read),
+                        image_function_type(read),
                         InputKind::Ordinary,
                     )],
                     CodeEnvironment::none(),
@@ -552,14 +474,7 @@ mod tests {
 
     /// A function of `wgsl`, computing a number of a position, read by nothing.
     fn number_of_a_position(wgsl: &str) -> HirValueFunction {
-        HirValueFunction::new(
-            wgsl,
-            "main",
-            of_a_position(Encoding::Number),
-            vec![],
-            CodeEnvironment::none(),
-        )
-        .unwrap()
+        image_function(wgsl, Encoding::Number)
     }
 
     #[test]
@@ -614,7 +529,7 @@ mod tests {
         assert!(map.input_pin("gradient").unwrap().connect(gradient).is_ok());
     }
 
-    /// Only an image is baked from it (`HirGraph::add_node`).
+    /// No single value is baked from it, only an image (`insert_bakes`).
     #[test]
     fn a_function_reaches_no_single_value_of_stored_data() {
         let mut graph = HirGraph::new();
@@ -628,9 +543,9 @@ mod tests {
         let mut graph = HirGraph::new();
         let transparent = graph.add_node(HirConstant::new(ColorValue::TRANSPARENT));
         let baked = {
-            let mut bake = HirBake::new(of_a_position(COLOR)).unwrap();
+            let mut bake = HirBake::new(image_function_type(COLOR)).unwrap();
             bake.function.connect(transparent).unwrap();
-            graph.add_node(bake).image
+            graph.add_node(bake)
         };
         graph.set_output(baked);
         compiles(graph);
@@ -653,9 +568,9 @@ mod tests {
             .unwrap(),
         );
         let baked = {
-            let mut bake = HirBake::new(of_a_position(COLOR)).unwrap();
+            let mut bake = HirBake::new(image_function_type(COLOR)).unwrap();
             bake.function.connect(red).unwrap();
-            graph.add_node(bake).image
+            graph.add_node(bake)
         };
         graph.set_output(baked);
         compiles(graph);
@@ -666,30 +581,18 @@ mod tests {
         HirValueFunction::new(
             "fn main(t: f32) -> vec4f { return vec4f(t, t, t, 1.0); }",
             "main",
-            of_a_number(COLOR),
+            function_of_one(ValueType::Number, COLOR),
             vec![],
             CodeEnvironment::none(),
         )
         .unwrap()
     }
 
-    fn of_a_number(encoding: Encoding) -> ValueFunctionType {
-        ValueFunctionType {
-            encoding,
-            form: Form::Function {
-                parameters: Parameters::new(vec![Parameter {
-                    id: "t".into(),
-                    value_type: ValueType::Number,
-                }])
-                .unwrap(),
-            },
-        }
-    }
-
-    /// Into a row of texels, which its sampler output reads back as a function of the number.
+    /// Into a row of texels, which `HirSampleImage` reads back as a function of the number.
     #[test]
     fn a_function_of_a_number_is_baked_into_a_row() {
-        let bake = HirBake::new(of_a_number(COLOR)).unwrap();
+        let of_a_number = || function_of_one(ValueType::Number, COLOR);
+        let bake = HirBake::new(of_a_number()).unwrap();
         assert_eq!(bake.grid, GridShape::Texture1D);
         let mut graph = HirGraph::new();
         let ramp = graph.add_node(ramp());
@@ -698,12 +601,18 @@ mod tests {
             bake.function.connect(ramp).unwrap();
             graph.add_node(bake)
         };
+        let sampled = {
+            let image_type = baked.pin_type().data().unwrap().clone();
+            let mut sample = HirSampleImage::new(image_type, of_a_number()).unwrap();
+            sample.image.connect(baked).unwrap();
+            graph.add_node(sample)
+        };
         let resampled = {
-            let mut resample = HirBake::new(of_a_number(COLOR)).unwrap();
-            resample.function.connect(baked.function).unwrap();
+            let mut resample = HirBake::new(of_a_number()).unwrap();
+            resample.function.connect(sampled).unwrap();
             graph.add_node(resample)
         };
-        graph.set_output(resampled.image);
+        graph.set_output(resampled);
         let compiled = compile_blocking(Box::new(graph));
         assert!(compiled.is_ok(), "{:?}", compiled.err());
     }
@@ -713,26 +622,17 @@ mod tests {
     #[test]
     fn a_bake_is_stored_in_a_format_its_reader_allows() {
         let floats = StorageFormats::Sampled(SampleType::Float { filterable: true });
-        let numbers = HirBake::storing(of_a_position(Encoding::Number), Some(&floats)).unwrap();
+        let numbers =
+            HirBake::new_stored_in(image_function_type(Encoding::Number), Some(&floats)).unwrap();
         assert!(floats.allows(&numbers.stored.format()));
-        let colours = HirBake::storing(of_a_position(COLOR), Some(&floats)).unwrap();
+        let colours = HirBake::new_stored_in(image_function_type(COLOR), Some(&floats)).unwrap();
         assert!(floats.allows(&colours.stored.format()));
         let unsigned = StorageFormats::Sampled(SampleType::Uint);
-        assert!(HirBake::storing(of_a_position(COLOR), Some(&unsigned)).is_err());
+        assert!(HirBake::new_stored_in(image_function_type(COLOR), Some(&unsigned)).is_err());
     }
 
     #[test]
     fn a_function_of_a_colour_is_not_baked() {
-        let of_a_color = ValueFunctionType {
-            encoding: COLOR,
-            form: Form::Function {
-                parameters: Parameters::new(vec![Parameter {
-                    id: "color".into(),
-                    value_type: ValueType::Color,
-                }])
-                .unwrap(),
-            },
-        };
-        assert!(HirBake::new(of_a_color).is_err());
+        assert!(HirBake::new(function_of_one(ValueType::Color, COLOR)).is_err());
     }
 }

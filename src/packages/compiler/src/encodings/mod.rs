@@ -75,11 +75,6 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<Vec<Error>> {
 /// typed at runtime. Our bug otherwise.
 fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
     for node in &graph.nodes {
-        // Its variant, for an IrNode no label names.
-        let named = || match node.label() {
-            Some(label) => format!("'{label}'"),
-            None => <&'static str>::from(node).to_owned(),
-        };
         let part = |path: &MemberPath| {
             if path.is_root() {
                 String::new()
@@ -93,7 +88,7 @@ fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
                     return Err(internal_error!(
                         "the input `{}` of {} declares no encoding it accepts{}",
                         pin.name(),
-                        named(),
+                        node.display_name(),
                         part(&path)
                     ));
                 }
@@ -114,7 +109,7 @@ fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
                     return Err(internal_error!(
                         "the output `{}` of {} declares no encoding it produces{}",
                         output.name,
-                        named(),
+                        node.display_name(),
                         part(&path)
                     ));
                 }
@@ -543,7 +538,7 @@ mod tests {
     /// [`converted_reading`] of what `image` adds to the graph.
     fn converted_reading_of(
         image: impl FnOnce(&mut IrGraph) -> OutputPin<TypedAtConstruction>,
-        (accepts, format): Reads,
+        (accepts, storage): Reads,
     ) -> (IrGraph, Vec<utils::Error>) {
         let mut input = InputSlotContract::new(
             SlotId::new("image").unwrap(),
@@ -551,7 +546,7 @@ mod tests {
             accepts,
         );
         if let Some(leaf) = input.leaf_mut() {
-            leaf.storage = format;
+            leaf.storage = storage;
         }
         let interface = Interface {
             inputs: vec![InputSlot::new(input)],
@@ -677,14 +672,14 @@ mod tests {
         let (graph, warnings) = converted_reading(radiance, floats.clone());
         assert!(warnings.is_empty());
         assert_eq!(radiance_shown(&graph), Some(RadianceToColor::Tonemap));
-        let (AcceptedEncodings::Color(colors), format) = floats.clone() else {
+        let (AcceptedEncodings::Color(colors), storage) = floats.clone() else {
             unreachable!()
         };
         let clamping = AcceptedEncodings::Color(ColorAccepts {
             radiance_to_color: RadianceToColor::Clamp,
             ..colors
         });
-        let (graph, _) = converted_reading(radiance, (clamping, format));
+        let (graph, _) = converted_reading(radiance, (clamping, storage));
         assert_eq!(radiance_shown(&graph), Some(RadianceToColor::Clamp));
         let overshoot = Stored::working_color(AlphaEncoding::Straight);
         let (graph, _) = converted_reading(overshoot, floats);

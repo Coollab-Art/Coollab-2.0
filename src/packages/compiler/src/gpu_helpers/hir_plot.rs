@@ -5,7 +5,7 @@ use crate::pin::*;
 use crate::uniform_field::shader_type_of;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyVector2};
-use slots::{AlphaEncoding, Encoding, Form, InheritedRole, LeafType, SlotType, Stored};
+use slots::{AlphaEncoding, Encoding, Form, GridShape, InheritedRole, LeafType, SlotType, Stored};
 use utils::{Result, internal_error};
 
 /// The uniform fields holding the arguments and the values shown, each a `(start, end)`.
@@ -65,15 +65,10 @@ pub(crate) fn is_shown_as_a_plot(function: &ValueFunctionType) -> bool {
     is_of_one_number(function) && shader_type_of(&function.encoding).ok() == Some(ShaderType::F32)
 }
 
-/// Whether `function` is a function of one number, which a plot or a ramp shows along its width.
+/// Whether `function` is a function of one number, which a plot or a ramp shows along its width,
+/// as a bake lays it on a row (`GridShape::Texture1D`).
 pub(super) fn is_of_one_number(function: &ValueFunctionType) -> bool {
-    match &function.form {
-        Form::Function { parameters } => matches!(
-            parameters.as_slice(),
-            [only] if parameter_shader_type(only.value_type).is_ok_and(|ty| ty == ShaderType::F32)
-        ),
-        Form::Value | Form::List => false,
-    }
+    GridShape::of_function(&function.form).is_ok_and(|grid| grid == GridShape::Texture1D)
 }
 
 impl DataOutputNode for HirPlot {
@@ -92,7 +87,7 @@ impl TypedHirNode for HirPlot {
             function: &self.function,
             function_type: &self.function_type,
             stored: Stored::of_shader_encoding(PLOT_ENCODING)?,
-            size: self.render_size.require_producer()?,
+            image_size: self.render_size.require_producer()?,
             vector_fields: vec![
                 (ARGUMENTS_FIELD, &self.viewed_arguments),
                 (VALUES_FIELD, &self.viewed_values),

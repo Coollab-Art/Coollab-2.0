@@ -52,8 +52,10 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   ValueType holds (`InputPin::new_accepting_cpu_value`); a pin generic over
 ///   its ValueType `#[hir_node(part_encodings = ..)]`
 ///   (`InputPin::new_accepting_parts`). A pin reading stored data, not a value
-///   nor a function it composes, adds `#[hir_node(storage = <StorageRequirement expression>)]`
-///   (`InputPin::with_storage`);
+///   nor a function it composes, adds `#[hir_node(storage = <StorageFormats expression>)]`
+///   (`InputPin::with_storage`), baked at the producer's own resolution, or at the size another
+///   of its pins receives with `#[hir_node(resolution_from = <field>)]`
+///   (`ResolutionSource::FromInput`), a field of an `InputPin<DtyImageSize>` or none compiles;
 /// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
 ///   a struct literal, plus `None` for every optional pin, for exactly those
 ///   hand-written constructors: `hir_fft_with_pins!({ label: None, output_bin_count })`.
@@ -113,6 +115,7 @@ pub fn derive_hir_node(input: TokenStream) -> TokenStream {
     let pins = pin_enumeration(&pin_fields, Access::Shared);
     let pins_mut = pin_enumeration(&pin_fields, Access::Mutable);
     let setters = optional_pin_setters(fields);
+    let resolution_sources = verify_resolution_sources(fields);
     let label = label_body(fields);
     let set_label = set_label_body(fields);
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
@@ -160,6 +163,7 @@ pub fn derive_hir_node(input: TokenStream) -> TokenStream {
             }
             #( #setters )*
         }
+        #resolution_sources
         #generated_default
         #with_pins_macro
         #lowering
@@ -272,7 +276,7 @@ fn plain_pin_initializer(field: &syn::Field) -> proc_macro2::TokenStream {
 
 /// A fresh pin of `field`, named from its identifier, accepting what its
 /// `encodings`, `part_encodings` or `cpu_value_encodings` attribute says, if
-/// any, and requiring the storage its `storage` attribute says, if any.
+/// any, and requiring the storage its `storage` and `resolution_from` attributes say, if any.
 fn fresh_pin(field: &syn::Field) -> syn::Result<proc_macro2::TokenStream> {
     let ident = &field.ident;
     let encodings = hir_node_value(&field.attrs, "encodings")?;
@@ -296,10 +300,85 @@ fn fresh_pin(field: &syn::Field) -> syn::Result<proc_macro2::TokenStream> {
             ));
         }
     };
+    let resolution = match resolution_from(field)? {
+        Some(source) => quote! {
+            ::slots::ResolutionSource::FromInput(::slots::SlotId::normalized_from(stringify!(#source)))
+        },
+        None => quote! { ::slots::ResolutionSource::Native },
+    };
     Ok(match hir_node_value(&field.attrs, "storage")? {
-        Some(storage) => quote! { #pin.with_storage(#storage) },
+        Some(formats) => quote! {
+            #pin.with_storage(::slots::StorageRequirement { formats: #formats, resolution: #resolution })
+        },
         None => pin,
     })
+}
+
+/// The field a pin's `#[hir_node(resolution_from = <field>)]` names, if any.
+fn resolution_from(field: &syn::Field) -> syn::Result<Option<syn::Ident>> {
+    let Some(source) = hir_node_value(&field.attrs, "resolution_from")? else {
+        return Ok(None);
+    };
+    match &source {
+        syn::Expr::Path(path) if path.path.get_ident().is_some() => {
+            Ok(path.path.get_ident().cloned())
+        }
+        _ => Err(syn::Error::new_spanned(
+            source,
+            "`resolution_from` names a field of the HirNode",
+        )),
+    }
+}
+
+/// A compile error for each pin whose `resolution_from` names no field of an
+/// `InputPin<DtyImageSize>` (or an `Option` of one), or which requires no storage: a bake
+/// could not find the size it is told to take.
+fn verify_resolution_sources(
+    fields: &Punctuated<syn::Field, syn::token::Comma>,
+) -> proc_macro2::TokenStream {
+    let mut errors = proc_macro2::TokenStream::new();
+    for field in fields {
+        let source = match resolution_from(field) {
+            Ok(Some(source)) => source,
+            Ok(None) => continue,
+            Err(error) => {
+                errors.extend(error.to_compile_error());
+                continue;
+            }
+        };
+        if !matches!(hir_node_value(&field.attrs, "storage"), Ok(Some(_))) {
+            errors.extend(
+                syn::Error::new_spanned(&source, "`resolution_from` goes with a `storage`")
+                    .to_compile_error(),
+            );
+        }
+        let is_image_size = (fields.iter())
+            .find(|sibling| sibling.ident.as_ref() == Some(&source))
+            .is_some_and(|sibling| is_image_size_pin(&sibling.ty));
+        if !is_image_size {
+            errors.extend(
+                syn::Error::new_spanned(
+                    &source,
+                    "`resolution_from` names no field of an `InputPin<DtyImageSize>`",
+                )
+                .to_compile_error(),
+            );
+        }
+    }
+    errors
+}
+
+/// An `InputPin<DtyImageSize>`, or an `Option` of one.
+fn is_image_size_pin(ty: &Type) -> bool {
+    let pin = match pin_shape(ty) {
+        Some(PinShape::One) => Some(ty),
+        Some(PinShape::Optional) => inner_generic_argument(ty),
+        Some(PinShape::Many | PinShape::ManyNested { .. } | PinShape::Group) | None => None,
+    };
+    pin.and_then(inner_generic_argument)
+        .and_then(last_segment_ident)
+        .as_deref()
+        == Some("DtyImageSize")
 }
 
 /// The expression of a `#[hir_node(<name> = ..)]` attribute, if present.

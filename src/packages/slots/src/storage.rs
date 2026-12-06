@@ -1,7 +1,7 @@
 //! What an input reading stored data requires of it - which formats, at which resolution - and
 //! how a function is laid out once stored ([`GridShape`]).
 
-use crate::{Encoding, Format, Normalisation, SlotId, ValueType};
+use crate::{Encoding, Form, Format, Normalisation, SlotId, Stored, ValueType};
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, unsupported_error, user_error};
 
@@ -23,9 +23,9 @@ pub enum StorageFormats {
     Sampled(SampleType),
     /// This one: what lays out or writes memory (a storage texture, sort keys).
     One(Format),
-    /// One of these, best first, at least one: what reads memory in a few layouts (a resize's
+    /// `first`, else one of `others`, best first: what reads memory in a few layouts (a resize's
     /// float formats).
-    AnyOf(Vec<Format>),
+    AnyOf { first: Format, others: Vec<Format> },
 }
 
 /// What a shader's texture binding gives when it is sampled, as WGSL declares it.
@@ -59,12 +59,12 @@ pub enum ResolutionSource {
 }
 
 /// How a function is laid out once baked, by the ValueType of its one parameter
-/// ([`ValueType::grid_shape`]).
+/// ([`GridShape::of_parameter`]).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum GridShape {
     /// A 2D texture: a function of a `Position2D`.
     Texture2D,
-    /// A texture one texel high: a function of a number.
+    /// A texture one texel high: a function of one float (a number, a length).
     Texture1D,
 }
 
@@ -77,35 +77,40 @@ impl StorageRequirement {
         }
     }
 
-    /// The same formats, at `resolution`.
-    pub fn at(self, resolution: ResolutionSource) -> Self {
-        Self { resolution, ..self }
+    /// The formats `storage` allows, where an input requires stored data.
+    pub fn formats_of(storage: Option<&Self>) -> Option<&StorageFormats> {
+        storage.map(|storage| &storage.formats)
     }
 }
 
 impl StorageFormats {
     /// `first`, else any of `others`, best first.
     pub fn any_of(first: Format, others: impl IntoIterator<Item = Format>) -> Self {
-        StorageFormats::AnyOf(std::iter::once(first).chain(others).collect())
+        StorageFormats::AnyOf {
+            first,
+            others: others.into_iter().collect(),
+        }
     }
 
     pub fn allows(&self, format: &Format) -> bool {
         match self {
             StorageFormats::Sampled(sample_type) => sample_type.allows(format),
             StorageFormats::One(one) => one == format,
-            StorageFormats::AnyOf(formats) => formats.contains(format),
+            StorageFormats::AnyOf { first, others } => first == format || others.contains(format),
         }
     }
 
-    /// The formats it allows that a texture or a buffer stores, best first.
-    pub fn candidates(&self) -> Vec<Format> {
+    /// The formats it allows that the runtime stores data in, best first: for a sampled texture,
+    /// the image formats (`Format::image_formats_best_first`), which a texture is made of.
+    pub fn allowed_formats(&self) -> Vec<Format> {
         match self {
-            StorageFormats::Sampled(sample_type) => (SAMPLED_CANDIDATES.iter())
+            StorageFormats::Sampled(sample_type) => Format::image_formats_best_first()
                 .filter(|format| sample_type.allows(format))
-                .copied()
                 .collect(),
             StorageFormats::One(format) => vec![*format],
-            StorageFormats::AnyOf(formats) => formats.clone(),
+            StorageFormats::AnyOf { first, others } => std::iter::once(*first)
+                .chain(others.iter().copied())
+                .collect(),
         }
     }
 
@@ -113,7 +118,7 @@ impl StorageFormats {
     /// format is baked into. An internal error where none does, which a contract's verification
     /// refuses.
     pub fn first_admitting(&self, encoding: &Encoding) -> Result<Format> {
-        (self.candidates().into_iter())
+        (self.allowed_formats().into_iter())
             .find(|format| encoding.admits(format))
             .with_internal_context(|| {
                 format!("no format of {self:?}, which an input requires, admits {encoding:?}")
@@ -121,24 +126,12 @@ impl StorageFormats {
     }
 }
 
-/// The formats a sampled texture is stored in, best first: what a bake into a `Sampled` input
-/// chooses among.
-const SAMPLED_CANDIDATES: [Format; 7] = [
-    Format::F16,
-    Format::F32,
-    Format::UNORM8,
-    Format::UNORM16,
-    Format::SNORM16,
-    Format::I32,
-    Format::U32,
-];
-
 impl SampleType {
     pub fn allows(&self, format: &Format) -> bool {
         let at_most_32_bits = format.bits.count() <= 32;
         match self {
-            // `FLOAT32_FILTERABLE` is a feature every device we open has (`wgpu_context.rs`), so
-            // a filtered `f32` texture is one. A browser lacking it would exclude `F32` here.
+            // TODO(Web) a browser lacking `FLOAT32_FILTERABLE`, which every device we open has
+            // (`wgpu_context.rs`), excludes `F32` where `filterable`.
             SampleType::Float { filterable: _ } => {
                 at_most_32_bits
                     && (format.is_float()
@@ -156,88 +149,92 @@ impl SampleType {
     }
 }
 
-impl ValueType {
-    /// How a function of one parameter of this ValueType is laid out baked: a 2D texture for a
-    /// `Position2D`, a texture one texel high for a number. A user error for one never baked (a
-    /// `Text`), unsupported for one not baked yet (a `Color`'s 3D lookup table, a `Position3D`'s
-    /// volume, a `Direction3D`'s sphere, left to their readers).
-    pub fn grid_shape(self) -> Result<GridShape> {
-        match self {
-            ValueType::Position2D => Ok(GridShape::Texture2D),
-            ValueType::Number | ValueType::Percentage | ValueType::Duration => {
-                Ok(GridShape::Texture1D)
-            }
+impl GridShape {
+    /// How a function of one parameter of `value_type` is laid out baked: a 2D texture for a
+    /// `Position2D`, a texture one texel high for a ValueType a shader holds as one float (a
+    /// number, a length, an opacity). A user error for one never baked (a `Text`), unsupported
+    /// for one not baked yet (a `Color`'s 3D lookup table, a `Position3D`'s volume, a
+    /// `Direction3D`'s sphere, left to their readers).
+    pub fn of_parameter(value_type: ValueType) -> Result<GridShape> {
+        if value_type == ValueType::Position2D {
+            return Ok(GridShape::Texture2D);
+        }
+        if is_one_float_in_a_shader(value_type) {
+            return Ok(GridShape::Texture1D);
+        }
+        match value_type {
             ValueType::Text | ValueType::RichText | ValueType::Path | ValueType::Event => {
                 Err(user_error!(
                     "a function of a {} is never baked: it has no grid of values",
-                    self.label()
-                ))
+                    value_type.label()
+                )
+                .fix("wire it into an input taking a function, which calls it"))
             }
-            ValueType::Integer
-            | ValueType::Index
-            | ValueType::SignedPercentage
-            | ValueType::Opacity
-            | ValueType::Bool
-            | ValueType::Enum
-            | ValueType::Color
-            | ValueType::Radiance
-            | ValueType::Angle
-            | ValueType::Length
-            | ValueType::SignedDistance
-            | ValueType::Position3D
-            | ValueType::Displacement2D
-            | ValueType::Displacement3D
-            | ValueType::Direction2D
-            | ValueType::Direction3D
-            | ValueType::Rotation2D
-            | ValueType::Rotation3D
-            | ValueType::Frequency
-            | ValueType::Size2D
-            | ValueType::ImageSize
-            | ValueType::ImageStorage
-            | ValueType::TimePoint
-            | ValueType::Date
-            | ValueType::Depth
-            | ValueType::RelativeDepth
-            | ValueType::Vector2
-            | ValueType::Vector3
-            | ValueType::Vector4
-            | ValueType::IntVector2
-            | ValueType::IntVector3
-            | ValueType::IntVector4
-            | ValueType::Matrix3
-            | ValueType::Matrix4 => Err(unsupported_error!(
+            value_type => Err(unsupported_error!(
                 "baking a function of a {}",
-                self.label()
+                value_type.label()
             )),
         }
     }
+
+    /// The grid a function of `form` is laid on: its one parameter's ([`Self::of_parameter`]).
+    pub fn of_function(form: &Form) -> Result<GridShape> {
+        match form {
+            Form::Function { parameters } => match parameters.as_slice() {
+                [only] => Self::of_parameter(only.value_type),
+                _ => Err(unsupported_error!(
+                    "a function of several parameters has no grid"
+                )),
+            },
+            Form::Value | Form::List => Err(unsupported_error!(
+                "a single value or a list has no grid of a function"
+            )),
+        }
+    }
+}
+
+/// Whether a shader holds a value of `value_type` as one float.
+fn is_one_float_in_a_shader(value_type: ValueType) -> bool {
+    value_type.component_count() == Some(1)
+        && Encoding::of_shader_value(value_type)
+            .and_then(|encoding| Stored::of_shader_encoding(encoding).ok())
+            .is_some_and(|stored| stored.format() == Format::F32)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// A ValueType a shader holds as one float is laid on a row, whatever it means.
     #[test]
     fn grid_shapes_per_value_type() {
         assert_eq!(
-            ValueType::Position2D.grid_shape().unwrap(),
+            GridShape::of_parameter(ValueType::Position2D).unwrap(),
             GridShape::Texture2D
         );
-        for number_like in [
+        for one_float in [
             ValueType::Number,
             ValueType::Percentage,
-            ValueType::Duration,
+            ValueType::Length,
+            ValueType::Opacity,
         ] {
-            assert_eq!(number_like.grid_shape().unwrap(), GridShape::Texture1D);
+            assert_eq!(
+                GridShape::of_parameter(one_float).unwrap(),
+                GridShape::Texture1D
+            );
         }
-        assert!(ValueType::Color.grid_shape().is_err());
-        assert!(ValueType::Text.grid_shape().is_err());
-        assert!(ValueType::Position3D.grid_shape().is_err());
+        for not_baked in [
+            ValueType::Color,
+            ValueType::Text,
+            ValueType::Position3D,
+            ValueType::Integer,
+        ] {
+            assert!(GridShape::of_parameter(not_baked).is_err());
+        }
     }
 
     /// What a `texture_2d<f32>` read through a filtering sampler takes: floats and fractions,
-    /// never an integer; a `texture_2d<u32>` unsigned integers only.
+    /// never an integer; a `texture_2d<u32>` unsigned integers only, which no image is stored in.
     #[test]
     fn a_sampled_requirement_allows_what_its_binding_reads() {
         let float = StorageFormats::Sampled(SampleType::Float { filterable: true });
@@ -248,7 +245,8 @@ mod tests {
             assert!(!float.allows(&format), "{format:?}");
         }
         let unsigned = StorageFormats::Sampled(SampleType::Uint);
-        assert_eq!(unsigned.candidates(), vec![Format::U32]);
+        assert!(unsigned.allows(&Format::U32));
+        assert!(unsigned.allowed_formats().is_empty());
         for format in [Format::F16, Format::F32, Format::UNORM8, Format::I32] {
             assert!(!unsigned.allows(&format), "{format:?}");
         }

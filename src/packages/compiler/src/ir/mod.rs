@@ -121,7 +121,7 @@ pub enum IrNode {
     JoinImageStorage(HirJoinImageStorage),
     ImageSize(HirImageSize),
     // Boxed: its pin's storage requirement.
-    StoredImage(Box<HirStoredImage>),
+    AsImage(Box<HirAsImage>),
     SplitImageSize(HirSplitImageSize),
     ImageSizeFromComponents(HirImageSizeFromComponents),
     ColumnsToImage(HirColumnsToImage),
@@ -222,7 +222,7 @@ macro_rules! with_node {
             IrNode::Mipmapped($node) => $body,
             IrNode::JoinImageStorage($node) => $body,
             IrNode::ImageSize($node) => $body,
-            IrNode::StoredImage($node) => $body,
+            IrNode::AsImage($node) => $body,
             IrNode::SplitImageSize($node) => $body,
             IrNode::ImageSizeFromComponents($node) => $body,
             IrNode::ColumnsToImage($node) => $body,
@@ -331,7 +331,7 @@ impl IrNode {
             | IrNode::Mipmapped(_)
             | IrNode::JoinImageStorage(_)
             | IrNode::ImageSize(_)
-            | IrNode::StoredImage(_)
+            | IrNode::AsImage(_)
             | IrNode::SplitImageSize(_)
             | IrNode::ImageSizeFromComponents(_)
             | IrNode::ColumnsToImage(_)
@@ -359,6 +359,16 @@ impl InputPinGroup for IrNode {
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         with_node!(self, node => node.input_pins_mut())
+    }
+}
+
+impl IrNode {
+    /// How an error names it: its label, quoted, else its kind.
+    pub(crate) fn display_name(&self) -> String {
+        match self.label() {
+            Some(label) => format!("'{label}'"),
+            None => <&'static str>::from(self).to_owned(),
+        }
     }
 }
 

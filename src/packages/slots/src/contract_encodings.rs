@@ -363,23 +363,22 @@ impl AcceptedEncodings {
         &self,
         value_type: &ValueType,
         incoming: Option<&Held>,
-        format: Option<&StorageFormats>,
+        formats: Option<&StorageFormats>,
     ) -> Result<InputAdaptation> {
-        let format_allows = |held: &Held| match (format, held.format()) {
-            (Some(required), Some(format)) => required.allows(&format),
+        let formats_allow = |held: &Held| match (formats, held.format()) {
+            (Some(formats), Some(format)) => formats.allows(&format),
             (Some(_) | None, None) | (None, Some(_)) => true,
         };
-        let bake = |required: &StorageFormats| {
-            let encoding = incoming
-                .map(Held::encoding)
-                .internal_context("baking data known only at runtime")?;
-            Ok(InputAdaptation::Bake(required.first_admitting(&encoding)?))
+        let bake = |held: &Held, formats: &StorageFormats| {
+            Ok(InputAdaptation::Bake(
+                formats.first_admitting(&held.encoding())?,
+            ))
         };
         if *self == AcceptedEncodings::Any {
-            return match (incoming, format) {
+            return match (incoming, formats) {
                 (_, None) => Ok(InputAdaptation::None),
-                (Some(incoming), Some(_)) if format_allows(incoming) => Ok(InputAdaptation::None),
-                (Some(_), Some(required)) => bake(required),
+                (Some(incoming), Some(_)) if formats_allow(incoming) => Ok(InputAdaptation::None),
+                (Some(incoming), Some(formats)) => bake(incoming, formats),
                 (None, Some(_)) => Ok(InputAdaptation::AtRuntime),
             };
         }
@@ -388,9 +387,9 @@ impl AcceptedEncodings {
         };
         let encoding = incoming.encoding();
         if listed.iter().any(|accepted| encoding.holds_as(accepted)) {
-            return match (format_allows(incoming), format) {
+            return match (formats_allow(incoming), formats) {
                 (true, _) | (false, None) => Ok(InputAdaptation::None),
-                (false, Some(required)) => bake(required),
+                (false, Some(formats)) => bake(incoming, formats),
             };
         }
         let mut target = AcceptedEncodings::best_target(&listed, Some(&encoding))
@@ -401,7 +400,7 @@ impl AcceptedEncodings {
         Ok(InputAdaptation::Convert(match incoming {
             Held::Value(_) => Held::Value(target),
             Held::Stored(stored) => {
-                Held::Stored(Stored::conversion_target(target, Some(stored), format)?)
+                Held::Stored(Stored::conversion_target(target, Some(stored), formats)?)
             }
         }))
     }

@@ -3,8 +3,9 @@
 
 use crate::compile::compile_expanded;
 use crate::hir_graph::{ErasedHirNode, TypedHirNode};
-use crate::ir::{HirParameterDyn, IrGraph, ValueFunctionType};
+use crate::ir::{HirParameterDyn, HirValueFunction, IrGraph, ValueFunctionType};
 use crate::pin::OutputPin;
+use crate::wgsl_composer::CodeEnvironment;
 use crate::{RoleProducers, compile_root, compile_unit, connect_role_inputs};
 use runtime::gpu::wgpu_context::WgpuContext;
 use runtime::operations::Executable;
@@ -76,6 +77,27 @@ pub(crate) fn function_of_one(parameter: ValueType, encoding: Encoding) -> Value
             .unwrap(),
         },
     }
+}
+
+/// A function of a 2D position computing `encoding`: an image.
+pub(crate) fn image_function_type(encoding: Encoding) -> ValueFunctionType {
+    ValueFunctionType {
+        encoding,
+        form: Form::IMAGE,
+    }
+}
+
+/// A ValueFunction of a 2D position computing `encoding`, the `main` of `wgsl`, reading
+/// nothing.
+pub(crate) fn image_function(wgsl: &str, encoding: Encoding) -> HirValueFunction {
+    HirValueFunction::new(
+        wgsl,
+        "main",
+        image_function_type(encoding),
+        vec![],
+        CodeEnvironment::none(),
+    )
+    .unwrap()
 }
 
 impl IrGraph {

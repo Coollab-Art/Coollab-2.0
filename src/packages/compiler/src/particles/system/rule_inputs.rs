@@ -164,7 +164,11 @@ impl HirParticleSystem {
             let names = rule_leaf_names(input.rule_index, &input.declared.contract.id);
             for leaf in shader.leaves() {
                 arguments.push(RuleArgument {
-                    slot: leaf_slot(SlotId::new(names.binding(&leaf.name))?, leaf)?,
+                    slot: leaf_slot(
+                        SlotId::new(names.binding(&leaf.name))?,
+                        leaf,
+                        shader.filter(),
+                    )?,
                     owner: input.owner(Some(leaf.name.clone())),
                     producer: leaf.producer.clone(),
                 });

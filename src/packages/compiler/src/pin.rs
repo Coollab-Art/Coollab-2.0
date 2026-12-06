@@ -18,6 +18,7 @@
 //! `116-Ir Prefix and Pin Type Naming.md`, `117-Typed Producers.md`, and
 //! `119-Unified Pin Connect.md`.
 
+use crate::gpu_helpers::encoding_read_as;
 use crate::hir_graph::HirNode;
 use crate::ir::ValueFunctionType;
 use crate::ir::reads_images_of;
@@ -30,8 +31,9 @@ use runtime::operations::prelude::{
 use slots::prelude::Value;
 use slots::{
     AcceptedEncodings, EditingSpec, Encoding, Form, Held, InheritedRole, LeafAcceptance,
-    LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding, Role, SlotId,
-    SlotType, StorageRequirement, Stored, SubtypeReading, ValueType, ValueTypeStep, plug,
+    LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding,
+    Role, SlotId, SlotType, StorageFormats, StorageRequirement, Stored,
+    SubtypeReading, ValueType, ValueTypeStep, plug,
 };
 use std::fmt;
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
@@ -224,7 +226,7 @@ fn is_drawn(produced: &LeafType, expected: &LeafType) -> bool {
 }
 
 /// The ValueType of the image a pin of `data_type` reads a ValueFunction of `function` baked
-/// into ([`HirBake::read_by`]): the function's own, for a pin reading images of it; a colour for
+/// into ([`baked_function_type`]): the function's own, for a pin reading images of it; a colour for
 /// a shape, drawn, or an opacity, white at that alpha, into a pin reading colours or any image -
 /// a shape stored in an image could only be drawn per texel; else its own, into a pin reading
 /// any image. A constant function fills the image. `None` where it is baked into nothing: a
@@ -269,6 +271,35 @@ pub(crate) fn baked_value_type(
             }
         }
     }
+}
+
+/// The function a ValueFunction of `function` is baked as for a pin of `reader`: of the ValueType
+/// [`baked_value_type`] decides, in the encoding it reads `function`'s as (`encoding_read_as`).
+/// An internal error where it is baked into none, which `PinType::connection_into` refuses.
+pub(crate) fn baked_function_type(
+    function: &ValueFunctionType,
+    reader: &DataType,
+) -> Result<ValueFunctionType> {
+    let value_type = baked_value_type(function, reader).with_internal_context(|| {
+        format!(
+            "a {reader} reads images, which a {} bakes into none",
+            function.pin_type()
+        )
+    })?;
+    Ok(ValueFunctionType {
+        encoding: encoding_read_as(&function.encoding, value_type)?,
+        form: function.form.clone(),
+    })
+}
+
+/// The image a ValueFunction of `function` is baked into for a pin of `reader`
+/// ([`baked_function_type`]), whatever its grid.
+pub fn baked_image_type(function: &ValueFunctionType, reader: &DataType) -> Result<DataType> {
+    let baked = baked_function_type(function, reader)?;
+    Ok(DataType::Slot(SlotType::Leaf(LeafType::holding(
+        &baked.encoding,
+        Form::IMAGE,
+    ))))
 }
 
 impl From<DataType> for PinType {
@@ -579,12 +610,16 @@ pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<S
     producer.pin_type().slot_type()
 }
 
-/// The type of the image `producer` outputs, which a HirNode passing it
-/// through outputs too: our bug for anything but an image.
+/// The type of the image `producer` outputs - a ValueFunction's, the one it is baked into
+/// ([`baked_image_type`]) - which a HirNode passing it through outputs too: our bug for
+/// anything else.
 pub(crate) fn image_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result<LeafType> {
     let pin_type = producer.pin_type();
-    (pin_type.as_data().and_then(image_leaf_type))
-        .cloned()
+    let data_type = match &pin_type {
+        PinType::Data(data_type) => data_type.clone(),
+        PinType::ValueFunction(function) => baked_image_type(function, &DataType::ANY_IMAGE)?,
+    };
+    (image_leaf_type(&data_type).cloned())
         .with_internal_context(|| format!("an image was expected, not a {pin_type}"))
 }
 
@@ -912,6 +947,16 @@ pub trait InputPinGroup {
         })
     }
 
+    /// The pin named `name`, erased, to read.
+    fn input_pin_view(&self, name: &str) -> Result<&dyn InputPinView> {
+        let pins = self.input_pins();
+        let names: Vec<String> = pins.iter().map(|pin| pin.name().to_owned()).collect();
+        match pins.into_iter().find(|pin| pin.name() == name) {
+            Some(pin) => Ok(pin),
+            None => Err(no_input_pin_named(name, &names)),
+        }
+    }
+
     /// The pin named `name`, erased: what [`Self::input_pin`] connects through.
     fn input_pin_view_mut(&mut self, name: &str) -> Result<&mut dyn InputPinView> {
         // Collected up front so the error can list them: `input_pins_mut`
@@ -927,13 +972,18 @@ pub trait InputPinGroup {
             .find(|pin| pin.name() == name);
         match pin {
             Some(pin) => Ok(pin),
-            // Our code picks the pin names.
-            None => Err(internal_error!(
-                "no input pin named '{name}'. These pins are: {}",
-                list_by_similarity(name, names.iter().map(String::as_str))
-            )),
+            None => Err(no_input_pin_named(name, &names)),
         }
     }
+}
+
+/// The error for a HirNode of the pins `names` having none named `name`: our code picks the pin
+/// names.
+fn no_input_pin_named(name: &str, names: &[String]) -> Error {
+    internal_error!(
+        "no input pin named '{name}'. These pins are: {}",
+        list_by_similarity(name, names.iter().map(String::as_str))
+    )
 }
 
 impl<K: PinKind> InputPinGroup for Vec<InputPin<K>> {
@@ -978,6 +1028,10 @@ pub trait InputPinView {
         self.accepts()
             .iter()
             .find_map(|(path, _, storage)| path.is_root().then_some(storage.as_ref())?)
+    }
+    /// The formats its root's storage requirement allows, where it has one.
+    fn root_formats(&self) -> Option<&StorageFormats> {
+        StorageRequirement::formats_of(self.root_storage())
     }
     /// Whether it plays an inherited role: its caller fills it.
     fn is_inherited(&self) -> bool {

@@ -4,7 +4,7 @@ use crate::pin::{InputPinGroup, NodeIndex, OutputPinAddress};
 use slots::prelude::{ImageStorageValue, Value};
 use slots::{Held, MemberPath, ProducerInputs, SlotId, Stored, resolve_produced};
 use std::collections::HashMap;
-use utils::{OptionExt, Result, internal_error};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// What [`produced_encoding`] found of each part of each output, while the
 /// wiring it followed stays as it was: a pass rewiring an input starts a new
@@ -103,13 +103,8 @@ impl WiredInputs<'_> {
     /// Its pin `input`'s producer; `None` when unplugged, which codegen
     /// refuses.
     fn producer(&self, input: &SlotId) -> Result<Option<(OutputPinAddress, PinType)>> {
-        let pins = self.node.input_pins();
-        let pin = pins
-            .iter()
-            .find(|pin| pin.name() == input.as_str())
-            .with_internal_context(|| {
-                format!("an output produced as its input `{input}`, which it has no pin for")
-            })?;
+        let pin = (self.node.input_pin_view(input.as_str()))
+            .with_context(|| format!("an output produced as its input `{input}`"))?;
         Ok(pin.from().map(|from| (from, pin.pin_type())))
     }
 }

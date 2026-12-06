@@ -2,14 +2,14 @@
 //! (`image(q)`), and one lifted into a value input, which its code reads at the particle's
 //! position. Each is composed into the kernels calling a stage that reads it, its single values
 //! and its images arguments of the system's call, which the kernels bind - or, when it needs the
-//! fragment stage no kernel has, sampled from the image it is baked into by the caller.
+//! fragment stage no kernel has, sampled from the image it is baked into (`HirAsImage`).
 
 use super::kernels::rule_input_name;
 use crate::gpu_helpers::{
     FunctionLeaf, FunctionShader, ImageFilter, LeafKind, LeafNames, needs_the_fragment_stage_error,
 };
 use crate::ir::*;
-use crate::pin::{InputPin, OutputPin, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, TypedAtConstruction};
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::{
@@ -64,10 +64,8 @@ pub(super) fn rule_leaf_names(rule_index: usize, slot: &SlotId) -> LeafNames {
 
 /// The call's input slot of `leaf`, `id`, taking what its producer gives: a value as a value holds
 /// it, which the kernel's uniform write narrows to its field; an image converted on its way into
-/// what the function reads it as, a function baked into one at one texel per footprint of the
-/// kernels (`ResolutionSource::HostFootprint`), so a simulation reading it behaves the same at
-/// every output resolution.
-pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf) -> Result<InputSlot> {
+/// what the function reads it as, stored as a texture `filter` samples.
+pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf, filter: ImageFilter) -> Result<InputSlot> {
     let SlotType::Leaf(produced) = (leaf.producer.pin_type().slot_type())
         .with_internal_context(|| format!("the leaf `{}` is no data", leaf.name))?
     else {
@@ -78,12 +76,8 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf) -> Result<InputSlot> {
             let accepts = AcceptedEncodings::of_cpu_value(*produced.value_type());
             InputSlotContract::new(id, produced, accepts)
         }
-        LeafKind::Image { accepts, filter } => {
-            let filterable = *filter == ImageFilter::Hardware;
-            let storage = StorageRequirement {
-                formats: StorageFormats::Sampled(SampleType::Float { filterable }),
-                resolution: ResolutionSource::HostFootprint,
-            };
+        LeafKind::Image(accepts) => {
+            let storage = StorageRequirement::native(sampled_by(filter));
             InputSlotContract::new(id, produced, accepts.clone()).with_storage(storage)
         }
         LeafKind::Rows(_) => {
@@ -93,10 +87,12 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf) -> Result<InputSlot> {
     Ok(InputSlot::new(contract))
 }
 
-/// What is wired into `pin`, called as `read`: composed as it is when it runs in any stage, else
-/// - a function of a 2D position - sampled from the image it is baked into, its leaf requiring
-/// that storage ([`leaf_slot`]), `filter` filtering the images it reads. A user error naming why
-/// it needs the fragment stage where nothing bakes it; `input` names the input in it.
+/// What is wired into `pin`, called as `read`: composed as it is when it runs in any stage, else,
+/// a function of a 2D position, sampled from the image it is baked into at one texel per
+/// footprint of the kernels (`ResolutionSource::HostFootprint`), so a simulation reading it
+/// behaves the same at every output resolution; `filter` filtering the images it reads. A user
+/// error naming why it needs the fragment stage where nothing bakes it; `input` names the input
+/// in it.
 pub(super) fn resolve_function(
     graph: &mut IrGraph,
     pin: &InputPin<TypedAtConstruction>,
@@ -115,9 +111,27 @@ pub(super) fn resolve_function(
             &format!("the particle rule's input `{input}`"),
         ));
     }
-    let baked = OutputPin::new_typed(
-        pin.require_producer()?.address,
-        PinType::Data(DataType::Slot(SlotType::Leaf(read.leaf_type()))),
-    );
-    FunctionShader::sampling(graph, baked, read, filter)
+    let baked = {
+        let storage = StorageRequirement {
+            formats: sampled_by(filter),
+            resolution: ResolutionSource::HostFootprint,
+        };
+        let image_type = DataType::Slot(SlotType::Leaf(read.leaf_type()));
+        let mut baked = HirAsImage::new(image_type, AcceptedEncodings::Any, storage)?;
+        baked.label = Some(format!("the particle rule's input `{input}`, baked"));
+        baked.image.connect(pin.require_producer()?)?;
+        graph.add_node(baked)
+    };
+    let mut reading = InputPin::new_typed("baked", read.pin_type());
+    reading.connect(baked)?;
+    FunctionShader::of(graph, &reading, read, filter)
+}
+
+/// What a texture `filter` samples is stored in.
+fn sampled_by(filter: ImageFilter) -> StorageFormats {
+    let filterable = match filter {
+        ImageFilter::Hardware => true,
+        ImageFilter::ByHand => false,
+    };
+    StorageFormats::Sampled(SampleType::Float { filterable })
 }
