@@ -87,6 +87,21 @@ const POST_PROCESS: &str = r#"/*
 void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 "#;
 
+/// [`POST_PROCESS`] passing its image to a function, which the read functions cannot express:
+/// it reads a stored image.
+const POST_PROCESS_BY_TEXTURE: &str = r#"/*
+{
+  "DESCRIPTION": "post process, by texture",
+  "CATEGORIES": [],
+  "INPUTS": [
+    { "NAME": "inputImage", "TYPE": "image" }
+  ]
+}
+*/
+vec4 read(sampler2D image) { return IMG_THIS_PIXEL(image); }
+void main() { gl_FragColor = read(inputImage); }
+"#;
+
 /// Feeds itself back through a `PERSISTENT` buffer and reads `TIME`: two
 /// placements share its function, and each keeps its own state, under
 /// its own call path.
@@ -144,6 +159,7 @@ const MISSING_ID: SceneId = SceneId::from_raw(3);
 const TRAIL_ID: SceneId = SceneId::from_raw(4);
 const BROKEN_ID: SceneId = SceneId::from_raw(5);
 const READS_EARLY_ID: SceneId = SceneId::from_raw(6);
+const POST_BY_TEXTURE_ID: SceneId = SceneId::from_raw(8);
 
 /// What a project derives its scenes to, here ISFs.
 fn scenes() -> Scenes {
@@ -154,6 +170,7 @@ fn scenes() -> Scenes {
         (TRAIL_ID, "trail.fs", TRAIL),
         (BROKEN_ID, "broken.fs", BROKEN),
         (READS_EARLY_ID, "reads_early.fs", READS_EARLY),
+        (POST_BY_TEXTURE_ID, "post_by_texture.fs", POST_PROCESS_BY_TEXTURE),
     ] {
         let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
         scenes.insert_keeping_compiles(Scene::from_source(

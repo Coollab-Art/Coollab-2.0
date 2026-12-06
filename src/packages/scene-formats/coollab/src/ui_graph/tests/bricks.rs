@@ -137,9 +137,9 @@ fn a_default_function_placing_itself_is_refused() {
     assert!(compile_against(&previewed, &scenes).is_err());
 }
 
-/// An ISF reads a stored image: the shape is baked into one, drawn as a colour.
+/// An ISF reads its image as a function: the shape composes into it, drawn as a colour.
 #[test]
-fn a_shape_into_an_isf_image_input_is_baked() {
+fn a_shape_into_an_isf_image_input_composes() {
     let previewed = Previewed {
         graph: UiGraph {
             scene: GRAPH_ID,
@@ -151,8 +151,8 @@ fn a_shape_into_an_isf_image_input_is_baked() {
     compile_against(&previewed, &brick_scenes()).unwrap();
 }
 
-/// A shape into an ISF's image input is baked where the wire chose, which the ISF's call takes in
-/// place of its own source: the producer's size, which a function has none of. A choice no
+/// A shape into an ISF's image input it reads as a stored image is baked where the wire chose,
+/// which the ISF's call takes in place of its own source: the producer's size, which a function has none of. A choice no
 /// longer offered is a warning, and bakes where the input says.
 #[test]
 fn a_resolution_chosen_on_a_wire_is_what_its_input_bakes_at() {
@@ -163,7 +163,10 @@ fn a_resolution_chosen_on_a_wire_is_what_its_input_bakes_at() {
         let previewed = Previewed {
             graph: UiGraph {
                 scene: GRAPH_ID,
-                nodes: vec![ui_node(DISK_ID, "disk"), ui_node(POST_ID, "post")],
+                nodes: vec![
+                    ui_node(DISK_ID, "disk"),
+                    ui_node(POST_BY_TEXTURE_ID, "post"),
+                ],
                 connections: vec![UiConnection {
                     conversion: Some(Conversion {
                         resolution: Some(resolution),

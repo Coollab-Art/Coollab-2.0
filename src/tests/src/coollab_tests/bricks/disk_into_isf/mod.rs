@@ -1,5 +1,5 @@
-//! A Disk Brick wired into an ISF tinting its image, into an image Output: the ISF reads a stored
-//! image, so the Disk is baked into one at its input, drawn as a colour since the ISF reads
+//! A Disk Brick wired into an ISF tinting its image, into an image Output: the ISF reads its image
+//! as a function, so the Disk composes into its shader, drawn as a colour since the ISF reads
 //! colours. The picture: an orange disk on transparent, centred, half the image's height across
 //! (the Disk's default radius, 0.5, in a frame 2 high) - the white the Disk is drawn in, tinted -
 //! its edge antialiased over one pixel.
