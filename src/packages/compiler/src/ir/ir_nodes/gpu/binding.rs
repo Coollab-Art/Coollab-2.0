@@ -36,16 +36,10 @@ pub enum StorageContent {
     Elements(Stored),
     /// A `u32`, or an `atomic<u32>` a shader appends through: a count.
     Count,
-}
-
-impl StorageContent {
-    /// What a storage buffer's array holds; `None` for a count.
-    pub fn element(self) -> Option<Stored> {
-        match self {
-            StorageContent::Elements(element) => Some(element),
-            StorageContent::Count => None,
-        }
-    }
+    /// An `array<u32>` of a Table's rows packed as a layout says (`HirPackTable`), which only
+    /// that layout's accessors read: what its reflected type cannot tell from a column of
+    /// integers (`ShaderInterface::declare_packed_rows`, `323-Keyframes.md`).
+    PackedRows,
 }
 
 /// How a pass's shader reads a binding's levels: what decides whether the

@@ -277,6 +277,9 @@ macro_rules! declaration_of {
     (Count) => {
         NoEncodingChoice
     };
+    (PackedRows) => {
+        NoEncodingChoice
+    };
 }
 
 /// The `DataType` of one ValueType: a slot of that ValueType, a colour's with
@@ -352,6 +355,11 @@ macro_rules! define_pin_data_types {
         // GPU (`CountData`): what a pass dispatches or draws. An `Integer`
         // converts into one, never the reverse but through a readback.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyCount;
+        // A Table's rows packed into one buffer of 32-bit words by a layout of
+        // the compiler's, which only the accessors that layout generates read
+        // (`OpPackRows`): never a column, so nothing reads its words as
+        // integers.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyPackedRows;
         // One marker per ValueType.
         pastey::paste! {
             $( #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct [<Dty $variant>]; )*
@@ -393,6 +401,7 @@ macro_rules! define_pin_data_types {
             TextLayout,
             GlyphInfoMap,
             Count,
+            PackedRows,
         }
 
         impl DataType {
@@ -423,6 +432,7 @@ macro_rules! define_pin_data_types {
             pub const TEXT_LAYOUT: DataType = DataType::plumbing(Plumbing::TextLayout);
             pub const GLYPH_INFO_MAP: DataType = DataType::plumbing(Plumbing::GlyphInfoMap);
             pub const COUNT: DataType = DataType::plumbing(Plumbing::Count);
+            pub const PACKED_ROWS: DataType = DataType::plumbing(Plumbing::PackedRows);
             pastey::paste! {
                 $( pub const [<$variant:snake:upper>]: DataType = value_type_data_type!($variant); )*
             }
@@ -502,7 +512,7 @@ macro_rules! define_pin_data_types {
             fn data_type() -> DataType;
         }
 
-        impl_static_pin_kind!(ColorImage, RadianceImage, NumberImage, DepthImage, Bytes, UniformBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap, Count);
+        impl_static_pin_kind!(ColorImage, RadianceImage, NumberImage, DepthImage, Bytes, UniformBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap, Count, PackedRows);
         $( impl_static_pin_kind!($variant); )*
 
         /// A ValueType marker: what a `DtyBuffer` holds.
@@ -617,6 +627,7 @@ impl_data_pin_type! {
     TextLayout => TextLayout, std::sync::Arc<crate::text_data::TextLayoutData>;
     GlyphInfoMap => GlyphInfoMap, std::sync::Arc<crate::text_data::GlyphInfoMap>;
     Count => Count, crate::count_data::CountData;
+    PackedRows => Buffer, crate::buffer_data::BufferData;
 }
 
 /// `StaticPinKind` without `WithDataType`: a pin reads an image of any

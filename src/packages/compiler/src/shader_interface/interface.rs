@@ -17,6 +17,7 @@ use crate::ir::{BindingSlot, HirUniformBuffer, StorageContent, UboLayout, Unifor
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::{shader_type_of_stored, value_type_of};
 use runtime::format_of_texture;
+use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
 use slots::{Encoding, Role, SlotType, Stored, ValueType};
@@ -113,6 +114,7 @@ pub(crate) fn data_type_of_binding(
                 &element.encoding(),
             ))),
             StorageContent::Count => Ok(DataType::COUNT),
+            StorageContent::PackedRows => Ok(DataType::PACKED_ROWS),
         },
         wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Depth,
@@ -285,6 +287,32 @@ impl ShaderInterface {
         {
             written.data_type = data_type;
         }
+        Ok(())
+    }
+
+    /// Declares that the storage array `name`, an `array<u32>`, holds a Table's packed rows
+    /// (`StorageContent::PackedRows`), which its type alone cannot tell from a column of integers:
+    /// its pin of `inputs`, not plugged yet, then takes packed rows, and nothing else. Errs on
+    /// another array.
+    pub(crate) fn declare_packed_rows(
+        &mut self,
+        inputs: &mut [InputPin<TypedAtConstruction>],
+        name: &str,
+    ) -> Result<()> {
+        let entry = (self.bind_group_layouts.iter_mut())
+            .flat_map(|layout| layout.entries.iter_mut())
+            .find(|entry| entry.name == name)
+            .with_internal_context(|| format!("the shader has no binding '{name}'"))?;
+        let Some(StorageContent::Elements(declared)) = entry.storage else {
+            return Err(internal_error!("'{name}' is no storage array"));
+        };
+        if shader_type_of_stored(&declared)? != ShaderType::U32 {
+            return Err(internal_error!(
+                "the storage array '{name}' of {declared:?} is declared to hold packed rows, which are `u32` words"
+            ));
+        }
+        entry.storage = Some(StorageContent::PackedRows);
+        *unplugged_pin(inputs, name)? = InputPin::new_typed(name, DataType::PACKED_ROWS);
         Ok(())
     }
 

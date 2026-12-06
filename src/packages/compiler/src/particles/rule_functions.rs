@@ -1,7 +1,7 @@
 //! The functions wired into a rule's inputs: a function input's, which its code calls
 //! (`image(q)`), and one lifted into a value input, which its code reads at the particle's
-//! position. Each is composed into the kernels calling a stage that reads it, its single values
-//! and its images arguments of the system's call, which the kernels bind - or, when it needs the
+//! position. Each is composed into the kernels calling a stage that reads it, its single values,
+//! its images and its Tables arguments of the system's call, which the kernels bind - or, when it needs the
 //! fragment stage no kernel has, sampled from the image it is baked into (`HirAsImage`).
 
 use super::kernels::rule_input_name;
@@ -13,7 +13,7 @@ use crate::pin::{InputPin, TypedAtConstruction};
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::{
-    AcceptedEncodings, Encoding, InputSlot, InputSlotContract, ResolutionSource, SampleType,
+    AcceptedEncodings, BundleContract, InputSlot, InputSlotContract, ResolutionSource, SampleType,
     SlotId, SlotType, StorageFormats, StorageRequirement,
 };
 use utils::{OptionExt, Result, internal_error};
@@ -64,24 +64,29 @@ pub(super) fn rule_leaf_names(rule_index: usize, slot: &SlotId) -> LeafNames {
 
 /// The call's input slot of `leaf`, `id`, taking what its producer gives: a value as a value holds
 /// it, which the kernel's uniform write narrows to its field; an image converted on its way into
-/// what the function reads it as, stored as a texture `filter` samples.
+/// what the function reads it as, stored as a texture `filter` samples; a Table as it is, a
+/// generic input its call binds to it (`HirParticleSystem`), packed by the kernels binding it.
 pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf, filter: ImageFilter) -> Result<InputSlot> {
-    let SlotType::Leaf(produced) = (leaf.producer.pin_type().slot_type())
-        .with_internal_context(|| format!("the leaf `{}` is no data", leaf.name))?
-    else {
-        return Err(internal_error!("the leaf `{}` is a Bundle", leaf.name));
+    let produced = || {
+        let SlotType::Leaf(produced) = (leaf.producer.pin_type().slot_type())
+            .with_internal_context(|| format!("the leaf `{}` is no data", leaf.name))?
+        else {
+            return Err(internal_error!("the leaf `{}` is a Bundle", leaf.name));
+        };
+        Ok(produced)
     };
     let contract = match &leaf.kind {
         LeafKind::Value { .. } => {
+            let produced = produced()?;
             let accepts = AcceptedEncodings::of_cpu_value(*produced.value_type());
             InputSlotContract::new(id, produced, accepts)
         }
         LeafKind::Image(accepts) => {
             let storage = StorageRequirement::native(sampled_by(filter));
-            InputSlotContract::new(id, produced, accepts.clone()).with_storage(storage)
+            InputSlotContract::new(id, produced()?, accepts.clone()).with_storage(storage)
         }
         LeafKind::Rows(_) => {
-            InputSlotContract::new(id, produced, AcceptedEncodings::only(Encoding::Integer))
+            InputSlotContract::bundle(id, BundleContract::new(Vec::new(), true)?).generic()
         }
     };
     Ok(InputSlot::new(contract))

@@ -6,7 +6,8 @@ use slots::Narrowing;
 /// through a single storage binding: the row count first, as a `u32`, then each row's members one
 /// after the other, each column in its encoding (a colour converted from the colour value its cell
 /// holds into the encoding it is packed in, an option as its number), which the shader reads back
-/// with a `bitcast`. The rows are packed in the order they come: a reader needing them sorted sorts
+/// with a `bitcast`: typed as packed rows (`DtyPackedRows`), so nothing reads its words as a
+/// column. The rows are packed in the order they come: a reader needing them sorted sorts
 /// them first. Recomputed only when a column changes - for an authored table, when its version
 /// does.
 #[derive(Debug, Clone, Hash, InputPins)]

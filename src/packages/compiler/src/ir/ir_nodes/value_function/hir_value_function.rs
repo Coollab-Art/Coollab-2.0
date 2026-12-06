@@ -14,7 +14,7 @@ use runtime::operations::prelude::DataType;
 use slots::prelude::EnumOption;
 use slots::{
     Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter, Parameters, SlotId,
-    SlotType, Stored, ValueType, application_of_types, placed_output, working_shader_encoding,
+    Stored, ValueType, application_of_types, placed_output, working_shader_encoding,
 };
 use std::sync::Arc;
 use utils::{
@@ -81,12 +81,6 @@ pub(crate) struct ValueFunctionTable {
     pub(crate) id: SlotId,
     pub(crate) pin: InputPin<TypedAtConstruction>,
     pub(crate) layout: RowLayout,
-}
-
-/// What a Table's rows are packed into: a buffer of 32-bit words, which a shader reads as
-/// `array<u32>`.
-pub fn packed_rows_type() -> DataType {
-    DataType::Slot(SlotType::column_holding(&Encoding::Integer))
 }
 
 impl ValueFunctionTable {

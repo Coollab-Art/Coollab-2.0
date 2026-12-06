@@ -343,7 +343,7 @@ fn grid_start(
     let mut pass = HirAllInOneComputePass::new(&wgsl, TextureReads::NONE, &[])?;
     pass.label = Some("particle grid start".to_owned());
     for radius in &radii {
-        radius.connect(&mut pass, rule_argument(rule_arguments, radius)?)?;
+        radius.connect(graph, &mut pass, rule_argument(rule_arguments, radius)?)?;
     }
     pass.invocation_count_x
         .connect(constant_count(graph, (2 * GRID_TABLE_LENGTH).into()));

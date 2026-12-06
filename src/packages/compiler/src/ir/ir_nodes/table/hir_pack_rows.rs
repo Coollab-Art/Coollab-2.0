@@ -1,5 +1,5 @@
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
-use crate::ir::{IntoIrNode, IrGraph, IrNode, packed_rows_type};
+use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::{AcceptedEncodings, Stored};
@@ -53,7 +53,7 @@ impl HirPackRows {
 
 impl DataOutputNode for HirPackRows {
     fn data_type(&self) -> DataType {
-        packed_rows_type()
+        DataType::PACKED_ROWS
     }
 }
 

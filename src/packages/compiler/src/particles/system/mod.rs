@@ -585,7 +585,7 @@ impl HirParticleSystem {
     fn callee_graph(
         &self,
         functions: Vec<RuleFunction>,
-        interface: &Interface,
+        (interface, bound_types): (&Interface, &BoundTypes),
         rule_arguments: &[RuleArgument],
     ) -> Result<HirGraph> {
         let mut source = self.source()?;
@@ -604,7 +604,7 @@ impl HirParticleSystem {
                 attributes,
                 output_table: &self.output_table,
                 interface,
-                bound_types: &self.bound_types,
+                bound_types,
                 rule_arguments,
                 renderer_filters: &self.renderer_filters,
             }),
@@ -612,7 +612,7 @@ impl HirParticleSystem {
                 source: &source,
                 plan: &self.plan,
                 interface,
-                bound_types: &self.bound_types,
+                bound_types,
                 rule_arguments,
                 table_spawners,
                 renderer_filters: &self.renderer_filters,
@@ -675,7 +675,19 @@ impl TypedHirNode for HirParticleSystem {
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPins> {
         let (functions, rule_arguments) = self.resolve_rule_inputs(graph)?;
         let interface = self.call_slots.interface(&rule_arguments);
-        let callee_graph = self.callee_graph(functions, &interface, &rule_arguments)?;
+        // Each Table a function wired into a rule reads is bound to its generic argument.
+        let mut bound_types = self.bound_types.clone();
+        for argument in &rule_arguments {
+            if argument.slot.contract.is_generic() {
+                let table =
+                    (argument.producer.pin_type().slot_type()).with_internal_context(|| {
+                        format!("the argument `{}` is no data", argument.slot.contract.id)
+                    })?;
+                bound_types.insert(argument.slot.contract.id.clone(), table);
+            }
+        }
+        let callee_graph =
+            self.callee_graph(functions, (&interface, &bound_types), &rule_arguments)?;
         // A pool's callee is a frame's, calling its steps at the rate.
         let (update_rate, floor) = match (&self.mode, &self.min_rate_input, self.min_rate) {
             (SystemMode::Fixed { .. }, Some(input), floor) => (
@@ -693,7 +705,7 @@ impl TypedHirNode for HirParticleSystem {
         let mut call = HirCall::new(
             self.label.unwrap_or_else(|| "particle system".to_owned()),
             &interface,
-            &self.bound_types,
+            &bound_types,
             Callee::compiling("a particle system", callee_graph),
             update_rate,
         )?;

@@ -45,4 +45,11 @@ pub(crate) trait UniformFields {
         let (interface, inputs) = self.interface_and_inputs();
         interface.declare_storage_element(inputs, name, element, SlotType::column_holding(&element))
     }
+
+    /// Declares that the storage array `name` holds a Table's packed rows: its pin, not plugged
+    /// yet, then takes them (`ShaderInterface::declare_packed_rows`).
+    fn declare_packed_rows(&mut self, name: &str) -> Result<()> {
+        let (interface, inputs) = self.interface_and_inputs();
+        interface.declare_packed_rows(inputs, name)
+    }
 }

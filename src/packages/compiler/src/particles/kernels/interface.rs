@@ -88,9 +88,9 @@ pub(super) fn kernel_interface(
                                     accepts: accepts.clone(),
                                 }
                             }
-                            LeafBindingKind::Rows => {
+                            LeafBindingKind::Rows(layout) => {
                                 rows.push(name.clone());
-                                InputBinding::Rows
+                                InputBinding::Rows(layout.clone())
                             }
                             // No argument feeds it: `Kernel::connect_inputs` binds a linear one.
                             LeafBindingKind::Sampler => {

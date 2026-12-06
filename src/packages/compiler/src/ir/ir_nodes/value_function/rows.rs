@@ -1,6 +1,7 @@
 //! A Table a ValueFunction reads, packed into one storage buffer of 32-bit words (`HirPackTable`) -
 //! one binding per Table, not per column, for a shader stage's small budget of storage buffers -
-//! and read by its code through accessors generated from its members: `keys_count()` and
+//! typed as packed rows (`DataType::PACKED_ROWS`), never a column, by the pass binding it, so only
+//! the Table crosses a call; and read by its code through accessors generated from its members: `keys_count()` and
 //! `keys_<member>(i)` for a Table input `keys`, as an input of a single value is read as `x()`;
 //! for a Table packed sorted, `keys_segment(x)`; and each option of an Enum member as a constant
 //! (`keys_LINEAR`).

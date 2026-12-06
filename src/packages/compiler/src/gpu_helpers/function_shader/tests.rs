@@ -197,7 +197,7 @@ fn every_image_a_function_pin_takes_is_read() {
             let mut pin = InputPin::new_typed("function", read.pin_type());
             pin.connect(wired).unwrap();
             for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
-                let composed = FunctionShader::of(&mut graph, &pin, &read, filter)
+                let composed = FunctionShader::of(&graph, &pin, &read, filter)
                         .and_then(|shader| {
                             shader.compose(&[], |written, root| {
                                 Ok(format!(
@@ -238,7 +238,7 @@ fn an_image_wired_is_read_through_a_texture() {
     let mut pin = InputPin::new_typed("function", read.pin_type());
     pin.connect(image.into_output_pin()).unwrap();
     for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
-        let shader = FunctionShader::of(&mut graph, &pin, &read, filter).unwrap();
+        let shader = FunctionShader::of(&graph, &pin, &read, filter).unwrap();
         assert!(matches!(
             shader.leaves(),
             [FunctionLeaf {
@@ -286,7 +286,7 @@ fn keyframe_table(graph: &mut IrGraph, index: usize) -> OutputPin<TypedAtConstru
 
 fn rows_bindings(shader: &FunctionShader) -> usize {
     (shader.own_bindings().iter())
-        .filter(|binding| matches!(binding.kind, LeafBindingKind::Rows))
+        .filter(|binding| matches!(binding.kind, LeafBindingKind::Rows(_)))
         .count()
 }
 

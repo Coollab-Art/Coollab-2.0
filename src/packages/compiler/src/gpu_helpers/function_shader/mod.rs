@@ -170,8 +170,8 @@ pub(crate) enum LeafKind {
     /// where the hardware filters it a `sampler` ([`LeafBindingKind::Sampler`]).
     Image(AcceptedEncodings),
     /// A Table's rows packed into one buffer of 32-bit words as this lays them out (`HirPackTable`),
-    /// read through accessors: a read-only storage `array<u32>`. Its producer is the Table until
-    /// [`FunctionShader::of`] packs it.
+    /// read through accessors: a read-only storage `array<u32>`. Its producer is the Table, packed
+    /// by the pass binding it, so only a Table ever crosses a call.
     Rows(RowLayout),
 }
 
@@ -195,8 +195,9 @@ pub(crate) enum LeafBindingKind<'a> {
     /// The sampler of an image the hardware filters, which no producer feeds: bound to a
     /// [`linear_sampler`] the shader's pass adds itself, so it never crosses a call.
     Sampler,
-    /// A read-only storage `array<u32>` of a Table's packed rows, fed by the leaf's producer.
-    Rows,
+    /// A read-only storage `array<u32>` of a Table's rows packed as this lays them out, fed by the
+    /// leaf's producer, a Table, packed (`HirPackTable`).
+    Rows(&'a RowLayout),
 }
 
 /// The name of the sampler an image leaf `texture`, filtered by the hardware, is sampled with.
@@ -262,10 +263,10 @@ impl FunctionShader {
     /// and its encoding where it computes others (`encoding_read_as`: a shape drawn), a single
     /// value, called as a constant function of it, or an image, sampled as a function of a 2D
     /// position (`sample.rs`) - filtered as `filter` says, its
-    /// consumer's choice. Each Table a ValueFunction reads is packed into `graph`
-    /// (`HirPackTable`), once per Table and layout.
+    /// consumer's choice. Each Table a ValueFunction reads is a leaf, once per Table and layout,
+    /// packed where it is bound ([`LeafKind::Rows`]).
     pub(crate) fn of(
-        graph: &mut IrGraph,
+        graph: &IrGraph,
         pin: &InputPin<TypedAtConstruction>,
         read: &ValueFunctionType,
         filter: ImageFilter,
@@ -278,16 +279,7 @@ impl FunctionShader {
             leaves: Vec::new(),
         };
         let root = calls.call(pin, read)?;
-        let Calls {
-            calls, mut leaves, ..
-        } = calls;
-        for leaf in &mut leaves {
-            if let LeafKind::Rows(layout) = &leaf.kind {
-                let mut rows = HirPackTable::new(layout.clone());
-                rows.table.connect(leaf.producer.clone())?;
-                leaf.producer = graph.add_node(rows)?;
-            }
-        }
+        let Calls { calls, leaves, .. } = calls;
         Ok(Self {
             calls,
             root,
@@ -357,10 +349,10 @@ impl FunctionShader {
                         encoding,
                     },
                 }),
-                LeafKind::Rows(_) => bindings.push(LeafBinding {
+                LeafKind::Rows(layout) => bindings.push(LeafBinding {
                     name,
                     leaf,
-                    kind: LeafBindingKind::Rows,
+                    kind: LeafBindingKind::Rows(layout),
                 }),
                 LeafKind::Image(accepts) => {
                     if self.filter == ImageFilter::Hardware {
@@ -397,7 +389,7 @@ impl FunctionShader {
                 }
                 LeafBindingKind::Field { .. }
                 | LeafBindingKind::Sampler
-                | LeafBindingKind::Rows => {}
+                | LeafBindingKind::Rows(_) => {}
             }
         }
         Ok(TextureReads::ByName(reads))
@@ -405,8 +397,8 @@ impl FunctionShader {
 
     /// Plugs `pass`'s pins of its own bindings, each named after the field or binding as the
     /// shaders write it: a field as `field_names` names it in the uniform block, declared and fed
-    /// by its leaf; a texture or rows as `binding_names` names it, fed by its leaf; a sampler fed
-    /// by a [`linear_sampler`] added to `graph`.
+    /// by its leaf; a texture as `binding_names` names it, fed by its leaf, and rows too, fed by
+    /// its Table packed in `graph`; a sampler fed by a [`linear_sampler`] added to `graph`.
     pub(crate) fn plug_bindings(
         &self,
         pass: &mut (impl UniformFields + InputPinGroup),
@@ -421,9 +413,19 @@ impl FunctionShader {
                     pass.declare_uniform_field_taking(field, takes, *encoding, None)?;
                     pass.input_pin(field)?.connect(leaf.producer.clone())?;
                 }
-                LeafBindingKind::Texture(_) | LeafBindingKind::Rows => {
+                LeafBindingKind::Texture(_) => {
                     (pass.input_pin(binding_names.binding(&name)?)?)
                         .connect(leaf.producer.clone())?;
+                }
+                LeafBindingKind::Rows(layout) => {
+                    let binding = binding_names.binding(&name)?;
+                    pass.declare_packed_rows(binding)?;
+                    let packed = {
+                        let mut rows = HirPackTable::new(layout.clone());
+                        rows.table.connect(leaf.producer.clone())?;
+                        graph.add_node(rows)?
+                    };
+                    pass.input_pin(binding)?.connect(packed)?;
                 }
                 LeafBindingKind::Sampler => {
                     (pass.input_pin(binding_names.binding(&name)?)?)
@@ -502,7 +504,7 @@ impl FunctionShader {
                     bindings.push(format!("var {name}: texture_2d<f32>;"));
                 }
                 LeafBindingKind::Sampler => bindings.push(format!("var {name}: sampler;")),
-                LeafBindingKind::Rows => {
+                LeafBindingKind::Rows(_) => {
                     bindings.push(format!("var<storage, read> {name}: array<u32>;"));
                 }
             }

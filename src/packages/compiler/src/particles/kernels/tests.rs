@@ -1145,7 +1145,7 @@ fn constant_function_into(rule: &RuleInstance, slot: &str) -> RuleFunction {
     RuleFunction {
         rule: rule.id.clone(),
         slot: input.contract.id.clone(),
-        shader: FunctionShader::of(&mut graph, &pin, &read, ImageFilter::default()).unwrap(),
+        shader: FunctionShader::of(&graph, &pin, &read, ImageFilter::default()).unwrap(),
         read,
         read_as: FunctionRead::Called,
     }

@@ -18,8 +18,9 @@ use super::{
 };
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads, UniformFields, linear_sampler};
 use crate::hir_graph::HirGraph;
-use crate::ir::parameter_wgsl_type;
+use crate::ir::{RowLayout, parameter_wgsl_type};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
+use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, PartNames, WgslComposer};
 use runtime::UiNodePath;
@@ -136,23 +137,34 @@ pub enum InputBinding {
     },
     /// Read as what its input accepts.
     Texture { accepts: AcceptedEncodings },
-    /// A read-only storage array of a Table's packed rows (`function_shader::LeafKind::Rows`).
-    Rows,
+    /// A read-only storage array of a Table's rows packed as this lays them out
+    /// (`function_shader::LeafKind::Rows`): fed a Table, which it packs.
+    Rows(RowLayout),
 }
 
 impl BoundInput {
     /// Declares what the field stores on the pass `pass` dispatching its kernel, when its WGSL
-    /// type alone does not say it, then connects its pin to `value`.
+    /// type alone does not say it, then connects its pin to `value` - a Table's rows packed in
+    /// `graph`, for rows.
     pub fn connect(
         &self,
+        graph: &mut HirGraph,
         pass: &mut HirAllInOneComputePass,
         value: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
-        if let InputBinding::Uniform {
-            stored_as: Some((takes, encoding)),
-        } = self.binding
-        {
-            pass.declare_uniform_field_taking(&self.name, takes, encoding, None)?;
+        match &self.binding {
+            InputBinding::Uniform {
+                stored_as: Some((takes, encoding)),
+            } => {
+                pass.declare_uniform_field_taking(&self.name, *takes, *encoding, None)?;
+            }
+            InputBinding::Rows(layout) => {
+                pass.declare_packed_rows(&self.name)?;
+                let mut rows = HirPackTable::new(layout.clone());
+                rows.table.connect(value)?;
+                return pass.input_pin(&self.name)?.connect(graph.add_node(rows));
+            }
+            InputBinding::Uniform { stored_as: None } | InputBinding::Texture { .. } => {}
         }
         pass.input_pin(&self.name)?.connect(value)
     }
@@ -168,7 +180,7 @@ impl Kernel {
         argument: impl Fn(&BoundInput) -> Result<OutputPin<TypedAtConstruction>>,
     ) -> Result<()> {
         for input in &self.bound_inputs {
-            input.connect(pass, argument(input)?)?;
+            input.connect(graph, pass, argument(input)?)?;
         }
         for sampler in &self.hardware_samplers {
             pass.input_pin(sampler)?
@@ -183,7 +195,7 @@ impl Kernel {
         let reads = (self.bound_inputs.iter())
             .filter_map(|input| match &input.binding {
                 InputBinding::Texture { accepts } => Some((input.name.clone(), accepts.clone())),
-                InputBinding::Uniform { .. } | InputBinding::Rows => None,
+                InputBinding::Uniform { .. } | InputBinding::Rows(_) => None,
             })
             .collect();
         let mut pass = HirAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads), &[])
@@ -672,7 +684,7 @@ fn compose_kernel(
         .map(|input| {
             let name = match input.binding {
                 InputBinding::Uniform { .. } => composed.member(PARAMETERS_STRUCT, &input.name)?,
-                InputBinding::Texture { .. } | InputBinding::Rows => {
+                InputBinding::Texture { .. } | InputBinding::Rows(_) => {
                     composed.binding(&input.name)?
                 }
             };

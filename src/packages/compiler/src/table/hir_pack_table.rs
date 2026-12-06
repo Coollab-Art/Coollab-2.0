@@ -1,6 +1,6 @@
 use super::{TABLE, member_of, rows_picked};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
-use crate::ir::{HirConstant, HirPackRows, HirSortOrder, IrGraph, RowLayout, packed_rows_type};
+use crate::ir::{HirConstant, HirPackRows, HirSortOrder, IrGraph, RowLayout};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::Stored;
@@ -39,7 +39,7 @@ impl HirPackTable {
 
 impl DataOutputNode for HirPackTable {
     fn data_type(&self) -> DataType {
-        packed_rows_type()
+        DataType::PACKED_ROWS
     }
 }
 

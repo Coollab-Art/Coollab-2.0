@@ -51,7 +51,7 @@ impl BoundTypes {
     }
 
     /// It, `input` bound to `bound` too.
-    pub(crate) fn insert(&mut self, input: SlotId, bound: SlotType) {
+    pub fn insert(&mut self, input: SlotId, bound: SlotType) {
         self.types.insert(input, bound);
     }
 

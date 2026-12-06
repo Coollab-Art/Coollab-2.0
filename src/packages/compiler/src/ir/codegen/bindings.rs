@@ -6,6 +6,7 @@ use crate::ir::StorageContent;
 use crate::pin::PinType;
 use crate::shader_interface::data_type_of_binding;
 use runtime::operations::wgpu;
+use slots::Stored;
 use utils::ResultExt;
 
 impl Codegen<'_> {
@@ -250,6 +251,14 @@ fn binding_resource(
                     access,
                     bounded_by: slot.bounded_by,
                 },
+                // Bound as the words `OpPackRows` writes them.
+                StorageContent::PackedRows => BindingResource::StorageBuffer {
+                    buffer: InputPin::new(from),
+                    element: Stored::INTEGER_U32,
+                    access,
+                    counted_by: slot.counted_by,
+                    length_read: slot.length_read,
+                },
             }
         }
         wgpu::BindingType::Texture {
@@ -270,4 +279,53 @@ fn binding_resource(
             ));
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::{TextureSampling, binding_slot};
+    use crate::pin::{NodeIndex, OutputPin, OutputPinAddress};
+    use runtime::operations::prelude::{BindingLocation, DataType};
+    use slots::{Encoding, SlotType};
+
+    /// Whether a read-only storage array holding `storage` binds a producer of `fed`.
+    fn binds(storage: StorageContent, fed: DataType) -> bool {
+        let read_only_storage = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let producer = OutputPin::new_typed(
+            OutputPinAddress {
+                node: NodeIndex(0),
+                output: 0,
+            },
+            fed,
+        );
+        let slot = binding_slot(
+            "rows",
+            BindingLocation {
+                group_index: 0,
+                binding_index: 0,
+            },
+            BindingAccess::Read,
+            TextureSampling::Ignored,
+            Some(storage),
+            producer,
+        );
+        binding_resource(&read_only_storage, &slot, Operand::Parameter(0)).is_ok()
+    }
+
+    /// Packed rows bind only where the shader's `array<u32>` is declared to hold them: never read
+    /// as a column of integers, nor a column of integers read as them.
+    #[test]
+    fn packed_rows_bind_only_where_declared() {
+        let integers = || DataType::Slot(SlotType::column_holding(&Encoding::Integer));
+        let words = StorageContent::Elements(Stored::INTEGER_U32);
+        assert!(binds(StorageContent::PackedRows, DataType::PACKED_ROWS));
+        assert!(!binds(StorageContent::PackedRows, integers()));
+        assert!(!binds(words, DataType::PACKED_ROWS));
+        assert!(binds(words, integers()));
+    }
 }
