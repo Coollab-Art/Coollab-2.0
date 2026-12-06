@@ -19,7 +19,7 @@ use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
-    HirReadImageSpan, HirRegionCorners, HirValueFunction, IrGraph, IrNode, RowLayout,
+    HirCapturedFunction, HirReadImageSpan, HirRegionCorners, HirValueFunction, IrGraph, IrNode, RowLayout,
     ValueFunctionTable, ValueFunctionType, output_spec,
 };
 use crate::pin::{
@@ -38,7 +38,7 @@ use slots::{AcceptedEncodings, Application, Encoding, GridShape, ValueType};
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::LazyLock;
-use utils::{Error, OptionExt, Result, unsupported_error, user_error};
+use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
 /// The struct of the uniform block a shader [`FunctionShader::compose`] composes reads its single
 /// values from.
@@ -139,6 +139,40 @@ pub(crate) struct FunctionShader {
     leaves: Vec<FunctionLeaf>,
     /// How each image it samples is filtered: its consumer's choice.
     filter: ImageFilter,
+}
+
+/// The code of a [`FunctionShader`] apart from what feeds its leaves - its captures: what crosses a
+/// call (`HirCapturedFunction`), read where it lands as the HirNodes it was composed from would be.
+#[derive(Clone, Debug)]
+pub(crate) struct FunctionCode {
+    /// Its root last.
+    calls: Vec<Called>,
+    /// Each leaf's kind, in order: what its capture of that index is read as.
+    leaves: Vec<LeafKind>,
+    /// What fed each leaf where it was composed, in order.
+    capture_types: Vec<PinType>,
+    /// Its identity within the session: a hash of the code it composes into and of what it
+    /// captures, which two crossings of the same function share.
+    key: u64,
+}
+
+impl FunctionCode {
+    /// What its root computes, as its reader reads it.
+    pub(crate) fn read(&self) -> &ValueFunctionType {
+        #[expect(
+            clippy::unwrap_used,
+            reason = "`FunctionShader::into_code`, the only constructor, keeps at least its root"
+        )]
+        self.calls.last().unwrap().read()
+    }
+
+    pub(crate) fn capture_types(&self) -> &[PinType] {
+        &self.capture_types
+    }
+
+    pub(crate) fn key(&self) -> u64 {
+        self.key
+    }
 }
 
 /// What a [`FunctionShader`] reads from its caller's resources, each named apart from the others
@@ -329,7 +363,95 @@ enum Called {
     },
 }
 
+impl Called {
+    /// The type its caller reads it as.
+    fn read(&self) -> &ValueFunctionType {
+        match self {
+            Called::Code { read, .. } | Called::Constant { read, .. } | Called::Sample { read, .. } => {
+                read
+            }
+        }
+    }
+
+    /// It read as `read` instead.
+    fn read_as(mut self, read: ValueFunctionType) -> Self {
+        match &mut self {
+            Called::Code { read: own, .. }
+            | Called::Constant { read: own, .. }
+            | Called::Sample { read: own, .. } => *own = read,
+        }
+        self
+    }
+
+    /// It in a list of calls where each call of index `index` is at `index + calls_offset`, and
+    /// each leaf of index `index` at `leaves[index]`.
+    fn moved(mut self, calls_offset: usize, leaves: &[usize]) -> Result<Self> {
+        let moved_leaf = |leaf: &mut usize| -> Result<()> {
+            *leaf = *leaves
+                .get(*leaf)
+                .with_internal_context(|| format!("no leaf {leaf} to move"))?;
+            Ok(())
+        };
+        match &mut self {
+            Called::Code {
+                bound_functions,
+                tables,
+                ..
+            } => {
+                for (_, index) in bound_functions {
+                    *index += calls_offset;
+                }
+                for (_, leaf) in tables {
+                    moved_leaf(leaf)?;
+                }
+            }
+            Called::Constant { leaf, .. } | Called::Sample { leaf, .. } => moved_leaf(leaf)?,
+        }
+        Ok(self)
+    }
+}
+
 impl FunctionShader {
+    /// Its code, and what feeds each of its leaves, in order: what crosses a call. Composes it, to
+    /// know its identity.
+    pub(crate) fn into_code(self) -> Result<(FunctionCode, Vec<OutputPin<TypedAtConstruction>>)> {
+        if self.root + 1 != self.calls.len() {
+            return Err(internal_error!(
+                "a function's root is call {} of {}, not its last",
+                self.root,
+                self.calls.len()
+            ));
+        }
+        let key = {
+            let read = self.calls[self.root].read().clone();
+            let composed = self.compose(&[], |_, root| {
+                let arguments = (read.parameter_wgsl_types()?.iter())
+                    .map(|ty| format!("{ty}()"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Ok(format!(
+                    "@fragment fn identified_code() {{ _ = {root}({arguments}); }}"
+                ))
+            })?;
+            let kinds: Vec<_> = (self.leaves.iter())
+                .map(|leaf| (format!("{:?}", leaf.kind), format!("{}", leaf.producer.pin_type())))
+                .collect();
+            utils::session_hash(&(composed.wgsl, kinds, format!("{read:?}")))
+        };
+        let producers = (self.leaves.iter())
+            .map(|leaf| leaf.producer.clone())
+            .collect();
+        let code = FunctionCode {
+            capture_types: (self.leaves.iter())
+                .map(|leaf| leaf.producer.pin_type())
+                .collect(),
+            leaves: self.leaves.into_iter().map(|leaf| leaf.kind).collect(),
+            calls: self.calls,
+            key,
+        };
+        Ok((code, producers))
+    }
+
     /// What is wired into `pin`, called as `read`: a ValueFunction, converted to its ValueType
     /// and its encoding where it computes others (`encoding_read_as`: a shape drawn), a single
     /// value, called as a constant function of it, or an image, sampled as a function of a 2D
@@ -628,6 +750,8 @@ pub(crate) fn needs_the_fragment_stage_error(
 /// What a pin is wired to, as a ValueFunction calls it.
 enum Wired<'a> {
     Code(&'a HirValueFunction),
+    /// Code that crossed a call, its captures read from its pins.
+    Captured(&'a HirCapturedFunction),
     /// A single value, typed as it produces, not as the pin reads it.
     Value(OutputPin<TypedAtConstruction>),
     /// An image, sampled as a function of a 2D position.
@@ -638,8 +762,10 @@ fn wired_into<'a>(graph: &'a IrGraph, pin: &InputPin<TypedAtConstruction>) -> Re
     let address = pin.require_producer()?.address;
     let node = (graph.nodes.get(address.node.0))
         .with_internal_context(|| format!("the pin `{}` reads no IrNode", pin.name))?;
-    if let IrNode::ValueFunction(function) = node {
-        return Ok(Wired::Code(function));
+    match node {
+        IrNode::ValueFunction(function) => return Ok(Wired::Code(function)),
+        IrNode::CapturedFunction(captured) => return Ok(Wired::Captured(captured)),
+        _ => {}
     }
     let pin_type = output_spec(&graph.nodes, address)?.pin_type;
     let is_image = pin_type.as_data().is_some_and(DataType::is_image);
@@ -677,6 +803,7 @@ impl Calls<'_> {
             return Ok(index);
         }
         let called = match wired_into(self.graph, pin)? {
+            Wired::Captured(captured) => self.splice(captured, read)?,
             Wired::Code(function) => {
                 let bound_functions = (function.inputs.iter())
                     .map(|input| {
@@ -725,14 +852,7 @@ impl Calls<'_> {
                         PinType::ValueFunction(read.clone())
                     ));
                 }
-                // The hand filter premultiplies each texel itself; a hardware sampler filters
-                // what it is given.
-                // TODO(Color) a hardware sampler blends an sRGB-encoded image's colours in sRGB,
-                // not in linear light: to settle with the conversions in files (the plan's step 8).
-                let accepts = match self.filter {
-                    ImageFilter::Hardware => AcceptedEncodings::only(premultiplied(read.encoding)),
-                    ImageFilter::ByHand => AcceptedEncodings::only(read.encoding),
-                };
+                let accepts = sampled_accepts(self.filter, read.encoding);
                 Called::Sample {
                     leaf: self.leaf(image, LeafKind::Image(accepts), "image"),
                     read: read.clone(),
@@ -743,6 +863,45 @@ impl Calls<'_> {
         let index = self.calls.len() - 1;
         self.resolved.insert(key, index);
         Ok(index)
+    }
+
+    /// The root of `captured`'s code read as `read`, every call before it added: each of its
+    /// leaves a leaf of this shader, fed by what is wired into its capture of that index, an image
+    /// read as this shader's filter reads one.
+    fn splice(
+        &mut self,
+        captured: &HirCapturedFunction,
+        read: &ValueFunctionType,
+    ) -> Result<Called> {
+        let code = captured.code();
+        let sampled_as = |leaf: usize| {
+            (code.calls.iter()).find_map(|called| match called {
+                Called::Sample { leaf: of, read } if *of == leaf => Some(read.encoding),
+                _ => None,
+            })
+        };
+        let mut leaves = Vec::with_capacity(code.leaves.len());
+        for (index, (kind, pin)) in code.leaves.iter().zip(&captured.captures).enumerate() {
+            let producer = pin.require_producer()?;
+            let (kind, name_prefix) = match kind {
+                LeafKind::Value { .. } => (kind.clone(), "value"),
+                LeafKind::Rows(_) => (kind.clone(), "rows"),
+                LeafKind::Image(_) => {
+                    let encoding = sampled_as(index)
+                        .with_internal_context(|| format!("no call samples the image {index}"))?;
+                    (LeafKind::Image(sampled_accepts(self.filter, encoding)), "image")
+                }
+            };
+            leaves.push(self.leaf(producer, kind, name_prefix));
+        }
+        let offset = self.calls.len();
+        let (root, before) = (code.calls.split_last())
+            .with_internal_context(|| "a captured function of no code".to_owned())?;
+        for called in before {
+            let moved = called.clone().moved(offset, &leaves)?;
+            self.calls.push(moved);
+        }
+        root.clone().moved(offset, &leaves).map(|root| root.read_as(read.clone()))
     }
 
     /// The index of the leaf `producer` read as `kind`: one producer wired into several inputs,
@@ -834,6 +993,17 @@ fn add_leaf_function(
     let function = items.to_owned() + &read.wgsl_function(name, body)?;
     let part = composer.add_part(&function, &[], &CodeEnvironment::none())?;
     part.function(name)
+}
+
+/// What an image sampled as `encoding` is bound as, filtered by `filter`: the hand filter
+/// premultiplies each texel itself; a hardware sampler filters what it is given.
+// TODO(Color) a hardware sampler blends an sRGB-encoded image's colours in sRGB, not in linear
+// light: to settle with the conversions in files (the plan's step 8).
+fn sampled_accepts(filter: ImageFilter, encoding: Encoding) -> AcceptedEncodings {
+    match filter {
+        ImageFilter::Hardware => AcceptedEncodings::only(premultiplied(encoding)),
+        ImageFilter::ByHand => AcceptedEncodings::only(encoding),
+    }
 }
 
 fn part_of(parts: &[PartFunction], index: usize) -> Result<PartFunction> {

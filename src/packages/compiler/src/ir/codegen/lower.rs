@@ -1011,6 +1011,17 @@ impl Lower for HirValueFunction {
     }
 }
 
+impl Lower for HirCapturedFunction {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operand
+    }
+    fn lower(&self, _codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        Err(internal_error!(
+            "a captured function read once expanded, by another IrNode than a ValueFunction"
+        ))
+    }
+}
+
 impl Lower for HirConstantDyn {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operand

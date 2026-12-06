@@ -342,3 +342,58 @@ fn two_functions_reading_two_tables_bind_both() {
     assert_eq!(rows_bindings(&shader), 2);
     verify_composes(&shader);
 }
+
+/// What composing the sum of a value and an image gives, read straight or after crossing a call
+/// as code and captures: the same shader, its leaves fed by the captures.
+#[test]
+fn a_function_crossing_a_call_composes_as_it_did_where_it_was_composed() {
+    let mut graph = IrGraph::new();
+    let value = graph.add_node(HirConstant::new(NumberValue(0.5)));
+    let image = graph.add_node(HirParameterDyn::new(0, DataType::NUMBER_IMAGE));
+    let sum = {
+        let mut sum = HirValueFunction::new(
+            "fn main(position: vec2f) -> f32 { return a() + b(position); }",
+            "main",
+            of_a_position(),
+            vec![
+                (SlotId::new("a").unwrap(), single(), InputKind::Ordinary),
+                (SlotId::new("b").unwrap(), of_a_position(), InputKind::Ordinary),
+            ],
+            CodeEnvironment::none(),
+        )
+        .unwrap();
+        sum.input_pin("a").unwrap().connect(value).unwrap();
+        sum.input_pin("b").unwrap().connect(image).unwrap();
+        graph.add_node(sum)
+    };
+    let direct = shader_of(&mut graph, sum.clone());
+    let entry = |root: &str| {
+        format!("@fragment fn main() -> @location(0) vec4f {{ return vec4f({root}(vec2f())); }}")
+    };
+    let direct_wgsl = direct.compose(&[], |_, root| Ok(entry(root))).unwrap().wgsl;
+    let (code, producers) = direct.into_code().unwrap();
+    assert_eq!(producers.len(), 2);
+    let crossed = {
+        let mut crossed = HirCapturedFunction::new(code);
+        crossed.connect_captures(producers).unwrap();
+        graph.add_node(crossed)
+    };
+    let spliced = shader_of(&mut graph, crossed);
+    assert_eq!(spliced.leaves().len(), 2);
+    let spliced_wgsl = spliced.compose(&[], |_, root| Ok(entry(root))).unwrap().wgsl;
+    assert_eq!(spliced_wgsl, direct_wgsl);
+}
+
+/// Two crossings of one function share its identity; another function has its own.
+#[test]
+fn a_function_s_code_is_identified_by_what_it_composes_into() {
+    let mut graph = IrGraph::new();
+    let mut key_of = |wgsl: &str| {
+        let function = function_of_a_position(&mut graph, wgsl, NUMBER);
+        let (code, _) = shader_of(&mut graph, function).into_code().unwrap();
+        code.key()
+    };
+    let half = key_of("fn main(position: vec2f) -> f32 { return 0.5; }");
+    assert_eq!(half, key_of("fn main(position: vec2f) -> f32 { return 0.5; }"));
+    assert_ne!(half, key_of("fn main(position: vec2f) -> f32 { return 0.25; }"));
+}

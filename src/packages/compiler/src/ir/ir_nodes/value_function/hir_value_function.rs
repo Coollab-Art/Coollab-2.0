@@ -199,7 +199,7 @@ impl ValueFunctionType {
             .collect()
     }
 
-    fn parameter_wgsl_types(&self) -> Result<Vec<&'static str>> {
+    pub(crate) fn parameter_wgsl_types(&self) -> Result<Vec<&'static str>> {
         match &self.form {
             Form::Value => Ok(Vec::new()),
             Form::Function { parameters } => (parameters.as_slice().iter())
