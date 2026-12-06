@@ -4,9 +4,9 @@
 //! table commands; the first makes the UiNode hold its declared rows, in the same undo entry.
 
 use super::color_ramp::color_ramp;
+use super::hint;
 use super::keyframe_editor::keyframe_editor;
 use crate::command::CommandQueue;
-use super::hint;
 use crate::command::commands::table::{AddRow, RemoveRow, RowAt, table_at_or_declared};
 use crate::document::{Document, NodeId, TableAt, UiNode, input_id};
 use crate::editor_state::WidgetRenders;

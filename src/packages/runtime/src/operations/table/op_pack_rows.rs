@@ -69,7 +69,9 @@ fn pack_rows(
 fn packed_value(value: Value, encoding: &Encoding) -> Value {
     match (value, encoding) {
         #[expect(clippy::cast_precision_loss, reason = "an option's number is small")]
-        (Value::Integer(number), Encoding::Number(_)) => Value::Number(NumberValue(number.0 as f64)),
+        (Value::Integer(number), Encoding::Number(_)) => {
+            Value::Number(NumberValue(number.0 as f64))
+        }
         (value, _) => value,
     }
 }

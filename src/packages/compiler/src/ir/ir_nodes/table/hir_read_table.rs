@@ -26,7 +26,11 @@ impl HirReadTable {
     /// of `table`. Errs on a member that is not a column, a column of a
     /// ValueType a table can't hold yet (`LeafType::column_encoding`), or a
     /// number of ids other than the number of members.
-    pub fn new(source: TableCellsSource, table: Table, columns: &[(ColumnId, String)]) -> Result<Self> {
+    pub fn new(
+        source: TableCellsSource,
+        table: Table,
+        columns: &[(ColumnId, String)],
+    ) -> Result<Self> {
         if columns.len() != table.members().len() {
             return Err(internal_error!(
                 "a Table of {} columns read from {} columns of a table",
@@ -137,15 +141,11 @@ mod tests {
             (ColumnId::from_raw(2), "word".to_owned()),
         ];
         let mut graph = IrGraph::new();
-        let read = graph.add_node(
-            HirReadTable::new(stored(), table.clone(), &ids).unwrap(),
-        );
+        let read = graph.add_node(HirReadTable::new(stored(), table.clone(), &ids).unwrap());
         graph.set_output(read);
         let function = codegen_blocking(&graph).unwrap().entry_function().clone();
         assert_eq!(function.code.outputs.len(), 2);
 
-        assert!(
-            HirReadTable::new(stored(), table, &ids[..1]).is_err()
-        );
+        assert!(HirReadTable::new(stored(), table, &ids[..1]).is_err());
     }
 }

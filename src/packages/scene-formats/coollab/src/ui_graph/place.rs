@@ -517,7 +517,8 @@ impl<'a> SceneLowering<'a> {
     ) -> Result<(OutputPin<TypedAtConstruction>, Option<OutputSlotContract>)> {
         let scene = self.scenes.get(id)?;
         let interface = scene.interface().ready_or_error()?;
-        if let Some(unknown) = (set.keys()).find(|input| interface.input(input.as_str()).is_none()) {
+        if let Some(unknown) = (set.keys()).find(|input| interface.input(input.as_str()).is_none())
+        {
             return Err(user_error!(
                 "the default function '{}' has no input '{unknown}' to set",
                 scene.name()

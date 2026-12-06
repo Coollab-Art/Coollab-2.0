@@ -33,9 +33,9 @@ mod test_access;
 mod ui_automation;
 mod widget_renders;
 
+pub use graph::PlotView;
 pub(crate) use graph::{PreviewClock, first_image, role_values};
 pub use painting::PaintTarget;
-pub use graph::PlotView;
 pub use widget_renders::{WidgetImage, WidgetRenders, WidgetRequest};
 
 use coollab_formats::GraphTemplate;
@@ -58,7 +58,6 @@ use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Rep
 use crate::debug_options::{self, DebugMenu};
 use crate::directories::Directories;
 use crate::document::{AssetId, Document, NodeId, NodeIdMinter, SceneId};
-pub use graph::DrivenSimulation;
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -87,6 +86,7 @@ use crate::slow_preview::SlowPreviewDetector;
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme::{self, Theme};
 use crate::toasts::Toasts;
+pub use graph::DrivenSimulation;
 use graph::{CompileKey, Compiling};
 #[cfg(not(target_arch = "wasm32"))]
 use tasks::Trigger;

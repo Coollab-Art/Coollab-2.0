@@ -52,7 +52,8 @@ pub(super) fn add_placed_function(
                 read.encoding.value_type().label()
             ));
         }
-        Ok(getters[index])
+        (getters.get(index).copied())
+            .with_internal_context(|| format!("no getter of the parameter `{input}` reads"))
     };
 
     let mut author_bound: Vec<(&str, PartItem)> =

@@ -149,8 +149,8 @@ impl EditorState {
     ) {
         match widget_compile_key(&self.document, scene, node) {
             Ok(key) => {
-                let compiled_from = (self.widget_renders.renders.get(at))
-                    .and_then(|render| render.compiled_from);
+                let compiled_from =
+                    (self.widget_renders.renders.get(at)).and_then(|render| render.compiled_from);
                 if compiled_from != Some(key) {
                     let started = self.start_widget_compile(at, scene, node);
                     let render = self.widget_renders.renders.entry(at.clone()).or_default();

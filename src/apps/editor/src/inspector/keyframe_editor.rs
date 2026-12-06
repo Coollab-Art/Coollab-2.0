@@ -76,7 +76,15 @@ pub(super) fn keyframe_editor(
     let failure = widget_renders.show(at, request).paint(&painter, rect);
     draw_keys(ui, &mapping, &keys, memory.drag.map(|drag| drag.grabbed));
 
-    drag(ui, &response, &mapping, &keys, &edits, &mut memory, commands)?;
+    drag(
+        ui,
+        &response,
+        &mapping,
+        &keys,
+        &edits,
+        &mut memory,
+        commands,
+    )?;
     add_on_double_click(&response, &mapping, &keys, &edits, commands)?;
     zoom(ui, &response, &mapping, &mut memory);
     menu(&response, &mapping, &keys, &edits, &mut memory, commands)?;

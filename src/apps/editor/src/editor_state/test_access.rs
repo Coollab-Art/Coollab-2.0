@@ -168,9 +168,7 @@ impl EditorState {
         self.tasks
             .statistics()
             .iter()
-            .find(|of_kind| {
-                of_kind.kind == utils::short_type_name::<super::graph::GraphCompile>()
-            })
+            .find(|of_kind| of_kind.kind == utils::short_type_name::<super::graph::GraphCompile>())
             .map_or(0, |of_kind| of_kind.count)
     }
 

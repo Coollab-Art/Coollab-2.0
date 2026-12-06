@@ -17,7 +17,7 @@ use slots::prelude::glam::DVec2;
 use slots::prelude::{ColorValue, Value};
 use slots::{DragSpeed, Interpolation};
 use table::{AuthoredTable, RowId};
-use utils::{Error, Result};
+use utils::{Clamped, Error, Result};
 
 const BAR_HEIGHT: f32 = 24.0;
 const MARK_HEIGHT: f32 = 14.0;
@@ -141,13 +141,7 @@ fn draw_bar(ui: &Ui, bar: Rect, image: WidgetImage) -> Option<Error> {
 }
 
 /// A triangle under the ramp per key, pointing at its position, filled with its colour.
-fn draw_marks(
-    ui: &Ui,
-    strip: Rect,
-    keys: &[Key],
-    along: &RampMapping,
-    selected: Option<RowId>,
-) {
+fn draw_marks(ui: &Ui, strip: Rect, keys: &[Key], along: &RampMapping, selected: Option<RowId>) {
     let painter = ui.painter_at(strip.expand(MARK_HALF_WIDTH));
     for key in keys {
         let x = along.to_screen(key.position);
@@ -176,7 +170,7 @@ fn color32_of(value: &Value) -> Color32 {
         return Color32::GRAY;
     };
     let [red, green, blue, alpha] =
-        (color.channels()).map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
+        (color.channels()).map(|channel| (channel.clamped(0.0, 1.0) * 255.0).round() as u8);
     Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }
 
@@ -258,14 +252,12 @@ fn menu(
     };
     let mut outcome = Ok(());
     response.context_menu(|ui| {
-        outcome = (|| -> Result<()> {
-            if ui.button("Delete the key").clicked() {
-                commands.push(edits.remove(key));
-                ui.close();
-            }
-            ui.separator();
-            interpolation_menu(ui, key, edits, commands)
-        })();
+        if ui.button("Delete the key").clicked() {
+            commands.push(edits.remove(key));
+            ui.close();
+        }
+        ui.separator();
+        outcome = interpolation_menu(ui, key, edits, commands);
     });
     outcome
 }

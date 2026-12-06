@@ -2,8 +2,8 @@ use super::*;
 use crate::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration};
 use compiler::SharedModuleResolver;
 use compiler::pin::PinType;
-use runtime::{TableId, TableCellsSource};
 use runtime::operations::prelude::{OpReadTable, Operation};
+use runtime::{TableCellsSource, TableId};
 use std::collections::BTreeMap;
 
 const DISK_ID: SceneId = SceneId::from_raw(30);

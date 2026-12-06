@@ -12,7 +12,7 @@ use compiler::{
     plug_unwired_value_inputs_with_stored_reads,
 };
 use runtime::operations::prelude::{DataType, DtyColorImage};
-use runtime::{NodeId, TableId, TableCellsSource, ValueKey};
+use runtime::{NodeId, TableCellsSource, TableId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::{ColorValue, Value};
 use slots::{

@@ -5,10 +5,10 @@
 //! (`192-Task System.md`).
 
 use crate::command::CommandOutput;
+use crate::editor_state::PlotView;
 use crate::editor_state::{GpuLane, first_image, role_values};
 use crate::files;
 use crate::preview::encode_png;
-use crate::editor_state::PlotView;
 use runtime::{Await, AwaitedEvaluation, PendingImageReadback};
 use slots::Encoding;
 use std::path::{Path, PathBuf};

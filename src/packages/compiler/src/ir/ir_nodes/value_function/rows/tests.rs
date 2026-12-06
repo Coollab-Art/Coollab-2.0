@@ -9,6 +9,10 @@ fn keys_of_colours() -> RowLayout {
 
 /// What `call` - an expression of the accessors and of `x`, a `u32` - gives on the GPU at each
 /// of `xs`, over the rows of a `KeyframeTable<Color>` at `positions`, in order.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the accessors' WGSL alone, dispatched on a bare device: no runtime frame to go through"
+)]
 fn on_the_gpu(positions: &[f32], xs: &[f32], call: &str) -> Vec<u32> {
     let layout = keys_of_colours();
     let stride: usize = (layout.members.iter())
@@ -97,8 +101,8 @@ fn on_the_gpu(positions: &[f32], xs: &[f32], call: &str) -> Vec<u32> {
         .map_async(wgpu::MapMode::Read, |mapped| mapped.unwrap());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     let bytes = read.slice(..).get_mapped_range().unwrap().to_vec();
-    (bytes.chunks_exact(4))
-        .map(|word| u32::from_le_bytes(word.try_into().unwrap()))
+    (bytes.as_chunks::<4>().0.iter())
+        .map(|word| u32::from_le_bytes(*word))
         .collect()
 }
 

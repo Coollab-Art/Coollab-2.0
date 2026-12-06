@@ -4,9 +4,11 @@
 use runtime::operations::{
     bool_cell_text, csv_components, float_cell_layout, parse_bool_cell, parse_float_cell,
 };
-use slots::prelude::{BoolValue, ColorValue, EnumOption, EnumValue, IntegerValue, TextValue, Value};
+use slots::prelude::{
+    BoolValue, ColorValue, EnumOption, EnumValue, IntegerValue, TextValue, Value,
+};
 use slots::{Encoding, LeafType, ValueType};
-use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
+use utils::{Clamped, OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// `value` as a cell of a column stored as `encoding` holds it: a number as Rust prints it,
 /// shortest first, a vector's components separated by spaces, an option by its number
@@ -42,7 +44,7 @@ pub fn cell_text(value: &Value, encoding: &Encoding) -> Result<String> {
             let channels = (color.channels().into_iter())
                 .map(|channel| {
                     if encoding.is_in_range() {
-                        channel.clamp(0.0, 1.0)
+                        channel.clamped(0.0, 1.0)
                     } else {
                         channel
                     }
@@ -89,7 +91,8 @@ pub fn cell_value(text: &str, leaf: &LeafType, options: &[EnumOption]) -> Result
     parse_float_cell(&encoding, &parts, &mut floats)?;
     if value_type == ValueType::Color {
         // The column's sRGB, straight, in [0, 1] - what a colour value holds, in a wider range.
-        let channel = |index: usize, absent: f64| floats.get(index).copied().unwrap_or(absent) as f32;
+        let channel =
+            |index: usize, absent: f64| floats.get(index).copied().unwrap_or(absent) as f32;
         return Ok(Value::Color(ColorValue::new(
             channel(0, 0.0),
             channel(1, 0.0),

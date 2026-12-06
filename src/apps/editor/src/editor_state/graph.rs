@@ -512,7 +512,10 @@ impl EditorState {
     /// executable reads the columns it was compiled for by id, newer cells
     /// included (`OpReadTable`).
     fn project_authored_tables(&mut self) {
-        for error in (self.gpu_lane.preview.fill_tables(&self.document)).into_iter().flatten() {
+        for error in (self.gpu_lane.preview.fill_tables(&self.document))
+            .into_iter()
+            .flatten()
+        {
             self.errors.report(error, None);
         }
     }
@@ -1086,7 +1089,11 @@ impl DrivenSimulation {
             return None;
         }
         self.tables_of = Some(revision);
-        Some(fill_authored_tables(document, simulation, &mut self.tables_filled_at))
+        Some(fill_authored_tables(
+            document,
+            simulation,
+            &mut self.tables_filled_at,
+        ))
     }
 }
 

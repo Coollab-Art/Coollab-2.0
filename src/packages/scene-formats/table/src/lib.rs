@@ -26,7 +26,6 @@ use compiler::ir::{HirConstant, HirReadTable};
 use compiler::table::HirLoadCsv;
 use proposal::propose_columns;
 use runtime::{ColumnId, TableCellsSource, TableId};
-use std::sync::Arc;
 use scene_format::{EntryDeclaration, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
@@ -35,6 +34,7 @@ use slots::{
     Produces, Role, SlotId, ValueType,
 };
 use std::path::Path;
+use std::sync::Arc;
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt};
 

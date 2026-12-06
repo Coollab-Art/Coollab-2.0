@@ -138,7 +138,12 @@ impl KeyEdits<'_> {
     }
 
     /// Adds a key last, at `position`, of `value`, its segment as `interpolation` says.
-    pub fn add(&self, position: f64, value: &Value, interpolation: Interpolation) -> Result<AddRow> {
+    pub fn add(
+        &self,
+        position: f64,
+        value: &Value,
+        interpolation: Interpolation,
+    ) -> Result<AddRow> {
         let cells = [
             (
                 KeyframeTable::POSITION,

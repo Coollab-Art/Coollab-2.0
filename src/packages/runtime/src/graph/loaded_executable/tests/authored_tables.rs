@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::Await;
-use crate::tables::{ColumnCells, ColumnId, TableCells, TableId, TableCellsSource};
+use crate::tables::{ColumnCells, ColumnId, TableCells, TableCellsSource, TableId};
 use slots::ValueType;
 
 const TABLE: TableId = TableId::from_raw(7);
