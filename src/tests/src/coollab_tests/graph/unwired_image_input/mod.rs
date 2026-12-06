@@ -8,15 +8,15 @@ use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
-use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene, UiNodeKind,
+    GRAPH_UI_NODE_PIN, InputDeclaration, PlacedScene, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::NodeId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{EditingSpec, SlotId, SlotType};
 use std::path::Path;
+use crate::coollab_tests::{ui_node, wire, image_output};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const OVER_RED: SceneId = SceneId::from_raw(1);
@@ -24,7 +24,7 @@ const OVER_RED: SceneId = SceneId::from_raw(1);
 /// The ISF's image input wired nothing.
 pub fn test_unwired_scene_input() -> Result<Project> {
     let over_red = ui_node("over red", UiNodeKind::Scene(PlacedScene::new(OVER_RED)));
-    let image = ui_node("image", UiNodeKind::Output(image_output()?));
+    let image = ui_node("image", UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?));
     let graph = UiGraph {
         scene: ROOT,
         nodes: vec![over_red, image],
@@ -43,7 +43,7 @@ pub fn test_unwired_scene_input() -> Result<Project> {
 pub fn test_input_ui_node() -> Result<Project> {
     let source = ui_node("source", UiNodeKind::Input(image_input()?));
     let over_red = ui_node("over red", UiNodeKind::Scene(PlacedScene::new(OVER_RED)));
-    let image = ui_node("image", UiNodeKind::Output(image_output()?));
+    let image = ui_node("image", UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?));
     let graph = UiGraph {
         scene: ROOT,
         nodes: vec![source, over_red, image],
@@ -85,21 +85,3 @@ fn image_input() -> Result<InputDeclaration> {
     })
 }
 
-fn image_output() -> Result<OutputDeclaration> {
-    Ok(OutputDeclaration {
-        id: SlotId::new("image")?,
-        label: "image".to_owned(),
-        slot_type: SlotType::RADIANCE_IMAGE,
-        archetype_part: None,
-    })
-}
-
-fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
-}
-
-/// From the output `output` of the UiNode at `from` into the input `input`
-/// of the one at `to`, converting as the wire does by default.
-fn wire(from: usize, output: &str, to: usize, input: &str) -> Result<UiConnection> {
-    UiConnection::new(UiNodeIndex(from), output, UiNodeIndex(to), input)
-}

@@ -9,6 +9,6 @@ pub fn test() -> Result<Project> {
     into_isf(
         copied_scene(INTO_ISF_SOURCE, "test-images/test_pattern_small.png")?,
         "image",
-        "src/coollab_tests/bricks/checkerboard_into_isf_lod_blur/blur.fs",
+        "src/coollab_tests/lod_blur.fs",
     )
 }

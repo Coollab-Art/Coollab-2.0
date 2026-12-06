@@ -74,6 +74,32 @@ impl IntoRoot for Project {
     }
 }
 
+/// A UiNode labelled `label`, its id derived from the label.
+fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
+    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
+}
+
+/// From the output `output` of the UiNode at `from` into the input `input` of the one at `to`.
+fn wire(from: usize, output: &str, to: usize, input: &str) -> Result<UiConnection> {
+    UiConnection::new(UiNodeIndex(from), output, UiNodeIndex(to), input)
+}
+
+/// The Output `image`, of `slot_type`.
+fn image_output(slot_type: SlotType) -> Result<OutputDeclaration> {
+    Ok(OutputDeclaration {
+        id: SlotId::new("image")?,
+        label: "image".to_owned(),
+        slot_type,
+        archetype_part: None,
+    })
+}
+
+/// The image Output UiNode, of colours.
+fn image_output_node() -> Result<UiNode> {
+    let output = image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?;
+    Ok(ui_node("image", UiNodeKind::Output(output)))
+}
+
 /// The scene [`into_isf`] wires into its ISF.
 const INTO_ISF_SOURCE: SceneId = SceneId::from_raw(1);
 
@@ -84,14 +110,6 @@ fn into_isf(source: Scene, output: &str, isf: &str) -> Result<Project> {
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(source);
     scenes.insert_keeping_compiles(copied_scene(isf_id, isf)?);
-    let ui_node =
-        |label: &str, kind| UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind);
-    let image = OutputDeclaration {
-        id: SlotId::new("image")?,
-        label: "image".to_owned(),
-        slot_type: SlotType::Leaf(LeafType::COLOR_IMAGE),
-        archetype_part: None,
-    };
     let graph = UiGraph {
         scene: SceneId::from_raw(0),
         nodes: vec![
@@ -100,11 +118,11 @@ fn into_isf(source: Scene, output: &str, isf: &str) -> Result<Project> {
                 UiNodeKind::Scene(PlacedScene::new(INTO_ISF_SOURCE)),
             ),
             ui_node("isf", UiNodeKind::Scene(PlacedScene::new(isf_id))),
-            ui_node("image", UiNodeKind::Output(image)),
+            image_output_node()?,
         ],
         connections: vec![
-            UiConnection::new(UiNodeIndex(0), output, UiNodeIndex(1), "input_image")?,
-            UiConnection::new(UiNodeIndex(1), "image", UiNodeIndex(2), GRAPH_UI_NODE_PIN)?,
+            wire(0, output, 1, "input_image")?,
+            wire(1, "image", 2, GRAPH_UI_NODE_PIN)?,
         ],
     };
     Ok(Project {

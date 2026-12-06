@@ -8,13 +8,14 @@ use crate::coollab_tests;
 use crate::coollab_tests::Project;
 use crate::coollab_tests::shipped_brick;
 use crate::test_definition::Authored;
-use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
+use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
+use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, Position2DValue, Value};
-use slots::{LeafType, SlotId, SlotPath, SlotType};
+use slots::{SlotId, SlotPath};
+use crate::coollab_tests::{wire, image_output_node};
 
 coollab_tests!(
     checkerboard_into_isf_lod_blur,
@@ -91,7 +92,7 @@ fn three_aligned(aligned: &str, values: &[(&str, Value)]) -> Result<Project> {
         wire(screens, "main", screens + 1, "under")?,
     ]);
     let image = nodes.len();
-    nodes.push(image_output()?);
+    nodes.push(image_output_node()?);
     connections.push(wire(screens + 1, "main", image, GRAPH_UI_NODE_PIN)?);
     let mut scenes = Scenes::new();
     for (id, name) in [(DISK, "Disk"), (SCREEN, "Screen"), (ALIGNED, aligned)] {
@@ -130,22 +131,3 @@ fn placing(label: &str, scene: SceneId) -> UiNode {
     )
 }
 
-/// The image Output, of colours.
-fn image_output() -> Result<UiNode> {
-    let output = OutputDeclaration {
-        id: SlotId::new("image")?,
-        label: "image".to_owned(),
-        slot_type: SlotType::Leaf(LeafType::COLOR_IMAGE),
-        archetype_part: None,
-    };
-    Ok(UiNode::new(
-        NodeId::new(0, utils::stable_hash("image")),
-        "image",
-        UiNodeKind::Output(output),
-    ))
-}
-
-/// From the output `output` of the UiNode at `from` into the input `input` of the one at `to`.
-fn wire(from: usize, output: &str, to: usize, input: &str) -> Result<UiConnection> {
-    UiConnection::new(UiNodeIndex(from), output, UiNodeIndex(to), input)
-}

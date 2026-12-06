@@ -8,14 +8,15 @@ use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
-use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
-use runtime::{NodeId, ValueKey};
+use runtime::ValueKey;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{SlotId, SlotPath};
 use std::path::Path;
+use crate::coollab_tests::{ui_node, wire};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const WORDS: SceneId = SceneId::from_raw(1);
@@ -80,12 +81,3 @@ fn pin_key(node: &UiNode, input: &str) -> Result<ValueKey> {
     })
 }
 
-fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
-}
-
-/// From the output `output` of the UiNode at `from` into the input `input`
-/// of the one at `to`.
-fn wire(from: usize, output: &str, to: usize, input: &str) -> Result<UiConnection> {
-    UiConnection::new(UiNodeIndex(from), output, UiNodeIndex(to), input)
-}

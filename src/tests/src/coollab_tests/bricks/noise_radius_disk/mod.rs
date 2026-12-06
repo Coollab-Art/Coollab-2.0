@@ -9,15 +9,14 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::GRAPH_UI_NODE_PIN;
-use coollab_formats::ui_graph::{UiConnection, UiNode};
+use coollab_formats::ui_graph::UiNode;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{BrickText, OutputDeclaration, PlacedScene, UiNodeKind};
-use runtime::NodeId;
+use coollab_formats::{BrickText, PlacedScene, UiNodeKind};
 use scene_format::SceneId;
 use scene_format::{FileFormat, Scene, SceneHashes, Scenes};
-use slots::{LeafType, SlotId, SlotType};
 use std::path::Path;
 use std::path::PathBuf;
+use crate::coollab_tests::{ui_node, wire, image_output_node};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const NOISE: SceneId = SceneId::from_raw(1);
@@ -29,7 +28,7 @@ pub fn test() -> Result<Project> {
         nodes: vec![
             placing("noise", NOISE),
             placing("disk", DISK),
-            image_output()?,
+            image_output_node()?,
         ],
         connections: vec![
             wire(0, "main", 1, "radius")?,
@@ -74,23 +73,3 @@ fn placing(label: &str, scene: SceneId) -> UiNode {
     ui_node(label, UiNodeKind::Scene(PlacedScene::new(scene)))
 }
 
-/// The image Output, of colours.
-fn image_output() -> Result<UiNode> {
-    let output = OutputDeclaration {
-        id: SlotId::new("image")?,
-        label: "image".to_owned(),
-        slot_type: SlotType::Leaf(LeafType::COLOR_IMAGE),
-        archetype_part: None,
-    };
-    Ok(ui_node("image", UiNodeKind::Output(output)))
-}
-
-fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
-}
-
-/// From the output `output` of the UiNode at `from` into the input `input`
-/// of the one at `to`.
-fn wire(from: usize, output: &str, to: usize, input: &str) -> Result<UiConnection> {
-    UiConnection::new(UiNodeIndex(from), output, UiNodeIndex(to), input)
-}

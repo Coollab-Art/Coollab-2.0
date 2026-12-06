@@ -12,13 +12,13 @@ use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
-use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
+use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
+use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
-use runtime::NodeId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
-use slots::{SlotId, SlotType};
+use slots::SlotType;
 use std::path::Path;
+use crate::coollab_tests::{ui_node, wire, image_output};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const GRADIENT: SceneId = SceneId::from_raw(1);
@@ -29,7 +29,7 @@ pub fn test() -> Result<Project> {
     let gradient = ui_node("gradient", UiNodeKind::Scene(PlacedScene::new(GRADIENT)));
     let blur = ui_node("blur", UiNodeKind::Scene(PlacedScene::new(BLUR)));
     let stretch = ui_node("stretch", UiNodeKind::Scene(PlacedScene::new(STRETCH)));
-    let image = ui_node("image", UiNodeKind::Output(image_output()?));
+    let image = ui_node("image", UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?));
     let graph = UiGraph {
         scene: ROOT,
         nodes: vec![gradient, blur, stretch, image],
@@ -69,21 +69,3 @@ fn scenes() -> Result<Scenes> {
     Ok(scenes)
 }
 
-fn image_output() -> Result<OutputDeclaration> {
-    Ok(OutputDeclaration {
-        id: SlotId::new("image")?,
-        label: "image".to_owned(),
-        slot_type: SlotType::RADIANCE_IMAGE,
-        archetype_part: None,
-    })
-}
-
-fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
-}
-
-/// From the output `output` of the UiNode at `from` into the input `input`
-/// of the one at `to`.
-fn wire(from: usize, output: &str, to: usize, input: &str) -> Result<UiConnection> {
-    UiConnection::new(UiNodeIndex(from), output, UiNodeIndex(to), input)
-}

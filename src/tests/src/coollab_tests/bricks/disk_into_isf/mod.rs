@@ -20,7 +20,7 @@ fn disk_into(isf: &str) -> Result<Project> {
     into_isf(
         copied_scene(
             INTO_ISF_SOURCE,
-            "src/coollab_tests/bricks/disk_into_isf/disk.clbbrick",
+            "src/coollab_tests/bricks/disk.clbbrick",
         )?,
         "main",
         isf,

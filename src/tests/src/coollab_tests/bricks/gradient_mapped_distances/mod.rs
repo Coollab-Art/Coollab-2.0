@@ -9,15 +9,16 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
-use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind, shipped_modules,
+    BrickText, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, shipped_modules,
 };
-use runtime::{AuthoredTables, NodeId, TableId};
+use runtime::{AuthoredTables, TableId};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{LeafType, NamedTable, SlotId, SlotPath, SlotType, TableRows, ValueType};
 use std::path::{Path, PathBuf};
 use table::AuthoredTable;
+use crate::coollab_tests::{ui_node, wire, image_output};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const DISTANCE: SceneId = SceneId::from_raw(1);
@@ -32,7 +33,7 @@ pub fn test() -> Result<Project> {
         nodes: vec![
             ui_node("distance", UiNodeKind::Scene(PlacedScene::new(DISTANCE))),
             gradient,
-            ui_node("image", UiNodeKind::Output(image_output()?)),
+            ui_node("image", UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?)),
         ],
         connections: vec![
             wire(0, "main", 1, "t")?,
@@ -96,21 +97,3 @@ fn beside_the_test(file: &str) -> PathBuf {
         .join(file)
 }
 
-fn image_output() -> Result<OutputDeclaration> {
-    Ok(OutputDeclaration {
-        id: SlotId::new("image")?,
-        label: "image".to_owned(),
-        slot_type: SlotType::Leaf(LeafType::COLOR_IMAGE),
-        archetype_part: None,
-    })
-}
-
-fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
-}
-
-/// From the output `output` of the UiNode at `from` into the input `input`
-/// of the one at `to`.
-fn wire(from: usize, output: &str, to: usize, input: &str) -> Result<UiConnection> {
-    UiConnection::new(UiNodeIndex(from), output, UiNodeIndex(to), input)
-}

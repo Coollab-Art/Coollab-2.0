@@ -13,14 +13,14 @@ use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
-use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
+use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
+use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
 use coollab_scenes::{EntryLocation, LibraryEntry, LibraryModules, MODULES_FOLDER};
-use runtime::NodeId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::Package;
-use slots::{LeafType, SlotId, SlotType};
+use slots::{LeafType, SlotType};
 use std::path::{Path, PathBuf};
+use crate::coollab_tests::{ui_node, wire, image_output};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const DIAMOND: SceneId = SceneId::from_raw(1);
@@ -29,7 +29,7 @@ const RING: SceneId = SceneId::from_raw(2);
 pub fn test() -> Result<Project> {
     let diamond = ui_node("diamond", UiNodeKind::Scene(PlacedScene::new(DIAMOND)));
     let ring = ui_node("ring", UiNodeKind::Scene(PlacedScene::new(RING)));
-    let image = ui_node("image", UiNodeKind::Output(image_output()?));
+    let image = ui_node("image", UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?));
     let graph = UiGraph {
         scene: ROOT,
         nodes: vec![diamond, ring, image],
@@ -85,21 +85,3 @@ fn library_modules(root: &Path) -> Result<LibraryModules> {
     Ok(modules)
 }
 
-fn image_output() -> Result<OutputDeclaration> {
-    Ok(OutputDeclaration {
-        id: SlotId::new("image")?,
-        label: "image".to_owned(),
-        slot_type: SlotType::Leaf(LeafType::COLOR_IMAGE),
-        archetype_part: None,
-    })
-}
-
-fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
-}
-
-/// From the output `output` of the UiNode at `from` into the input `input`
-/// of the one at `to`.
-fn wire(from: usize, output: &str, to: usize, input: &str) -> Result<UiConnection> {
-    UiConnection::new(UiNodeIndex(from), output, UiNodeIndex(to), input)
-}

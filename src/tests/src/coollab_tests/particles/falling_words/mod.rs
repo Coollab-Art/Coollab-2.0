@@ -17,7 +17,7 @@ use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ParticleSceneSettings;
 use coollab_formats::shipped_modules;
-use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleScenes,
     PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind,
@@ -28,6 +28,7 @@ use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{SlotId, SlotType};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use crate::coollab_tests::{wire};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const PARTICLES: SceneId = SceneId::from_raw(1);
@@ -119,6 +120,3 @@ fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
     UiNode::new(NodeId::new(0, counter), label, kind)
 }
 
-fn wire(from: usize, from_output: &str, to: usize, to_input: &str) -> Result<UiConnection> {
-    UiConnection::new(UiNodeIndex(from), from_output, UiNodeIndex(to), to_input)
-}

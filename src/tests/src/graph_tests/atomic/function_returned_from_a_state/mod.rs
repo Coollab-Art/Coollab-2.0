@@ -11,10 +11,11 @@ use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::{Callee, CodeEnvironment, SharedModuleResolver};
 use runtime::operations::prelude::{DtyColorImage, StateId};
-use shadertoy::HirShadertoy;
+use compiler::GlslUniformBlock;
+use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, TextureReads};
 use slots::prelude::*;
 use slots::{
-    AlphaEncoding, Encoding, Form, InputKind, InputSlot, Interface, LeafType,
+    ClockRole, InheritedRole, Role, Stored, AlphaEncoding, Encoding, Form, InputKind, InputSlot, Interface, LeafType,
     OutputSlot, OutputSlotContract, SlotId,
 };
 use std::num::NonZeroUsize;
@@ -49,9 +50,29 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 /// function of a position it returns, a disk of that image two frames ago.
 fn stateful_scene() -> Result<(HirGraph, Interface)> {
     let mut scene = HirGraph::new();
-    let image = scene.add_node(HirShadertoy::new(
-        "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.1, 0.3, 0.6, 1.0);}",
-    )?);
+    let image = {
+        let attachment = {
+            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
+            attachment.size.connect(scene.render_size());
+            attachment
+                .clear_color
+                .connect(scene.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+            scene.add_node(attachment)
+        };
+        let mut pass =
+            HirFullscreenPass::new(STEPPING_WGSL, Stored::SRGB_U8_STRAIGHT, TextureReads::NONE)?;
+        let frame_index = InheritedRole::Clock(ClockRole::FrameIndex);
+        let mut uniforms = GlslUniformBlock::new();
+        uniforms.add_field(
+            Encoding::Integer,
+            "frame_index",
+            scene.role_parameter(&frame_index),
+            Some(Role::Inherited(frame_index)),
+        )?;
+        pass.connect_uniform_block(uniforms)?;
+        pass.color_attachment.connect(attachment);
+        scene.add_node(pass)
+    };
     let state = StateSpec::<DtyColorImage>::new(
         StateId(0),
         NonZeroUsize::new(STEPS_AGO as usize).unwrap(),
@@ -59,7 +80,7 @@ fn stateful_scene() -> Result<(HirGraph, Interface)> {
     );
     {
         let mut write = HirStateWrite::new(&state);
-        write.next.connect(image);
+        write.next.connect(image)?;
         scene.add_node(write);
     }
     let delayed = {
@@ -102,3 +123,16 @@ fn colours() -> ValueFunctionType {
 }
 
 const STEPS_AGO: i32 = 2;
+
+/// A flat colour whose red steps with the frame index.
+const STEPPING_WGSL: &str = r"
+struct Inputs {
+    frame_index: i32,
+}
+@group(0) @binding(0) var<uniform> inputs: Inputs;
+
+@fragment
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return vec4f(f32(inputs.frame_index) * 0.1, 0.3, 0.6, 1.0);
+}
+";

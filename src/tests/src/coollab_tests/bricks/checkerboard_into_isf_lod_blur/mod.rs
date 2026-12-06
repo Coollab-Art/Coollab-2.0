@@ -11,6 +11,6 @@ pub fn test() -> Result<Project> {
     into_isf(
         shipped_brick(INTO_ISF_SOURCE, "Checkerboard")?,
         "main",
-        "src/coollab_tests/bricks/checkerboard_into_isf_lod_blur/blur.fs",
+        "src/coollab_tests/lod_blur.fs",
     )
 }

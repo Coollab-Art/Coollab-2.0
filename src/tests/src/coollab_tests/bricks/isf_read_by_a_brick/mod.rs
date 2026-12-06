@@ -9,11 +9,11 @@
 use crate::Result;
 use crate::coollab_tests::{Project, copied_scene};
 use crate::test_definition::Authored;
-use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
-use runtime::NodeId;
 use scene_format::{SceneId, Scenes};
 use slots::{LeafType, SlotId, SlotType};
+use crate::coollab_tests::{ui_node};
 
 const TILES: SceneId = SceneId::from_raw(1);
 const ZOOMED_OUT: SceneId = SceneId::from_raw(2);
@@ -57,6 +57,3 @@ pub fn test() -> Result<Project> {
     })
 }
 
-fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
-}
