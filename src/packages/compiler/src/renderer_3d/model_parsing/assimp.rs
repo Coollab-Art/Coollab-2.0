@@ -1,4 +1,8 @@
-use super::{LightData, MeshData, ModelData, ModelImport, PbrMaterial, TextureInfo, TextureSource};
+use super::{
+    LightData, MeshData, ModelCoordinates, ModelData, PbrMaterial, TextureInfo, TextureSource,
+};
+use asset_importer::postprocess::PostProcessSteps;
+use asset_importer::types::{Matrix4x4, Vector4D};
 use runtime::operations::prelude::{IndexData, MipmapMode, SamplerAddressMode, SamplerFilter};
 use std::collections::HashMap;
 use std::path::Path;
@@ -130,30 +134,47 @@ pub fn importable_model_extensions() -> Vec<String> {
         .collect()
 }
 
-/// The model at `path`, its points and directions in the scene's frame (meters, `Z` up) as
-/// `import` reads the file's.
-pub fn parse_model(path: &Path, import: ModelImport) -> Result<ModelData> {
+/// The model at `path`, its points and directions in the scene's frame (meters, `Z` up): as its
+/// format declares them, or as `undeclared` says for a format declaring nothing
+/// ([`ModelCoordinates`]).
+pub fn parse_model(path: &Path, undeclared: ModelCoordinates) -> Result<ModelData> {
+    let coordinates = ModelCoordinates::declared_by(path).unwrap_or(undeclared);
+    let scene_from_file = coordinates.scene_from_file().to_cols_array_2d().map(|column| {
+        let [x, y, z, w] = column;
+        Vector4D::new(x, y, z, w)
+    });
     let scene = asset_importer::Importer::new()
         .read_file(path)
         .with_post_process(
-            asset_importer::postprocess::PostProcessSteps::CALC_TANGENT_SPACE
-                | asset_importer::postprocess::PostProcessSteps::TRIANGULATE
-                | asset_importer::postprocess::PostProcessSteps::PRE_TRANSFORM_VERTICES
-                | asset_importer::postprocess::PostProcessSteps::GEN_NORMALS
-                | asset_importer::postprocess::PostProcessSteps::FIX_INFACING_NORMALS
-                | asset_importer::postprocess::PostProcessSteps::FLIP_UVS
-                | asset_importer::postprocess::PostProcessSteps::TRANSFORM_UV_COORDS,
+            PostProcessSteps::CALC_TANGENT_SPACE
+                | PostProcessSteps::TRIANGULATE
+                | PostProcessSteps::PRE_TRANSFORM_VERTICES
+                | PostProcessSteps::GEN_NORMALS
+                | PostProcessSteps::FIX_INFACING_NORMALS
+                | PostProcessSteps::FLIP_UVS
+                | PostProcessSteps::TRANSFORM_UV_COORDS,
         )
-        // An FBX declares its unit (Unreal's centimeters): into meters, as every file is read.
-        .with_property_bool("AI_CONFIG_FBX_CONVERT_TO_M", true)
+        // Above the file's own root, so baking the nodes' transforms into the vertices
+        // (`PRE_TRANSFORM_VERTICES`) brings every point, normal and light into the scene's frame;
+        // a normal or a tangent normalized again, a light's direction not.
+        // TODO(3D) `PRE_TRANSFORM_VERTICES` skips a node whose transform it finds the identity to
+        // within 0.01 (`AI_CONFIG_CHECK_IDENTITY_MATRIX_EPSILON_DEFAULT`), dropping any translation
+        // under that: in a model a few millimeters wide (`metal_rough_spheres_no_textures`), a
+        // label turned back upright by this transform loses its offset. Compare against
+        // `ai_epsilon` in our assimp fork's `PretransformVertices.cpp`.
+        .with_property_bool("PP_PTV_ADD_ROOT_TRANSFORMATION", true)
+        .with_property_matrix(
+            "PP_PTV_ROOT_TRANSFORMATION",
+            Matrix4x4::from_cols(
+                scene_from_file[0],
+                scene_from_file[1],
+                scene_from_file[2],
+                scene_from_file[3],
+            ),
+        )
         .import()
-        .context("Failed to import model")?;
-    let point = |v: asset_importer::types::Vector3D| -> [f32; 3] {
-        import.point(glam::Vec3::new(v.x, v.y, v.z)).to_array()
-    };
-    let direction = |v: asset_importer::types::Vector3D| -> [f32; 3] {
-        import.direction(glam::Vec3::new(v.x, v.y, v.z)).to_array()
-    };
+        .with_context(|| format!("importing the model {}", path.display()))?;
+    let flat = |vector: asset_importer::types::Vector3D| [vector.x, vector.y, vector.z];
 
     let mut parsed_meshes = Vec::new();
 
@@ -167,7 +188,7 @@ pub fn parse_model(path: &Path, import: ModelImport) -> Result<ModelData> {
         let vertices = mesh
             .vertices()
             .into_iter()
-            .flat_map(point)
+            .flat_map(flat)
             .collect::<Vec<f32>>();
         let vertex_count = (vertices.len() / 3) as u32;
 
@@ -181,13 +202,13 @@ pub fn parse_model(path: &Path, import: ModelImport) -> Result<ModelData> {
             .normals()
             .unwrap_or_default()
             .into_iter()
-            .flat_map(direction)
+            .flat_map(flat)
             .collect::<Vec<f32>>();
 
         let uvs = if let Some(coords) = mesh.texture_coords(0) {
             let uvs_vec = coords
                 .into_iter()
-                .flat_map(|v| vec![v.x, v.y])
+                .flat_map(|uv| [uv.x, uv.y])
                 .collect::<Vec<f32>>();
             if uvs_vec.is_empty() {
                 None
@@ -199,14 +220,14 @@ pub fn parse_model(path: &Path, import: ModelImport) -> Result<ModelData> {
         };
 
         let tangents = if let Some(t_vec) = mesh.tangents() {
-            let data = t_vec.into_iter().flat_map(direction).collect::<Vec<f32>>();
+            let data = t_vec.into_iter().flat_map(flat).collect::<Vec<f32>>();
             if data.is_empty() { None } else { Some(data) }
         } else {
             None
         };
 
         let bitangents = if let Some(b_vec) = mesh.bitangents() {
-            let data = b_vec.into_iter().flat_map(direction).collect::<Vec<f32>>();
+            let data = b_vec.into_iter().flat_map(flat).collect::<Vec<f32>>();
             if data.is_empty() { None } else { Some(data) }
         } else {
             None
@@ -252,16 +273,19 @@ pub fn parse_model(path: &Path, import: ModelImport) -> Result<ModelData> {
                 .ok()
                 .flatten()
                 .unwrap_or(1.5);
+            // Lengths in the file's unit, as a light's range.
             pbr_mat.thickness_factor = mat
                 .get_float_property_str("$mat.volume.thicknessFactor")
                 .ok()
                 .flatten()
-                .unwrap_or(0.0);
+                .unwrap_or(0.0)
+                * coordinates.meters_per_unit;
             pbr_mat.attenuation_distance = mat
                 .get_float_property_str("$mat.volume.attenuationDistance")
                 .ok()
                 .flatten()
-                .unwrap_or(f32::INFINITY);
+                .unwrap_or(f32::INFINITY)
+                * coordinates.meters_per_unit;
             if let Some(color) = mat
                 .get_color_property_str("$mat.volume.attenuationColor")
                 .ok()
@@ -357,15 +381,18 @@ pub fn parse_model(path: &Path, import: ModelImport) -> Result<ModelData> {
             _ => 0,
         };
 
-        light_data.position = point(light.position());
-        light_data.direction = direction(light.direction());
+        light_data.position = flat(light.position());
+        // Scaled into meters with the rest; a point light's is zero.
+        light_data.direction = glam::Vec3::from(flat(light.direction()))
+            .normalize_or_zero()
+            .to_array();
 
         let color = light.color_diffuse();
         light_data.color = [color.x, color.y, color.z];
 
         let attenuation = light.attenuation_quadratic();
         light_data.range = if attenuation > 0.0 {
-            (1.0_f32 / attenuation).sqrt() * import.meters_per_unit
+            (1.0_f32 / attenuation).sqrt() * coordinates.meters_per_unit
         } else {
             0.0
         };
@@ -380,4 +407,61 @@ pub fn parse_model(path: &Path, import: ModelImport) -> Result<ModelData> {
         meshes: parsed_meshes,
         lights: parsed_lights,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::renderer_3d::model_parsing::UpAxis;
+    use std::io::Write;
+
+    /// The vertices and normals of one triangle of the OBJ `obj`, read as `coordinates` says.
+    fn triangle(obj: &str, coordinates: ModelCoordinates) -> (Vec<glam::Vec3>, Vec<glam::Vec3>) {
+        let mut file = tempfile::Builder::new().suffix(".obj").tempfile().unwrap();
+        file.write_all(obj.as_bytes()).unwrap();
+        let model = parse_model(file.path(), coordinates).unwrap();
+        let vectors = |flat: &[f32]| {
+            (flat.as_chunks::<3>().0.iter())
+                .map(|&vector| glam::Vec3::from(vector))
+                .collect()
+        };
+        let mesh = &model.meshes[0];
+        (vectors(&mesh.positions), vectors(&mesh.normals))
+    }
+
+    /// A triangle in the file's `x`-`z` plane, its normal the file's `+y`.
+    const FLAT_ON_Y: &str = "v 0 0 0\nv 0 0 -100\nv 100 0 0\nvn 0 1 0\nf 1//1 3//1 2//1\n";
+
+    #[test]
+    fn a_y_up_file_lies_on_the_ground() {
+        let (positions, normals) = triangle(FLAT_ON_Y, ModelCoordinates::default());
+        assert!(positions.iter().all(|position| position.z.abs() < 1e-4));
+        assert!(positions.contains(&glam::Vec3::new(0., 100., 0.)));
+        assert!(normals.iter().all(|normal| normal.abs_diff_eq(glam::Vec3::Z, 1e-4)));
+    }
+
+    #[test]
+    fn a_z_up_file_is_read_as_it_is() {
+        let coordinates = ModelCoordinates {
+            up: UpAxis::Z,
+            meters_per_unit: 1.,
+        };
+        let (positions, normals) = triangle(FLAT_ON_Y, coordinates);
+        assert!(positions.contains(&glam::Vec3::new(0., 0., -100.)));
+        assert!(normals.iter().all(|normal| normal.abs_diff_eq(glam::Vec3::Y, 1e-4)));
+    }
+
+    #[test]
+    fn a_unit_scales_the_points_but_not_the_directions() {
+        let centimeters = ModelCoordinates {
+            meters_per_unit: 0.01,
+            ..ModelCoordinates::default()
+        };
+        let (positions, normals) = triangle(FLAT_ON_Y, centimeters);
+        assert!(
+            (positions.iter()).any(|position| position.abs_diff_eq(glam::Vec3::X, 1e-4)),
+            "{positions:?}"
+        );
+        assert!(normals.iter().all(|normal| (normal.length() - 1.).abs() < 1e-4));
+    }
 }

@@ -9,22 +9,22 @@ mod assimp;
 pub use assimp::{importable_model_extensions, parse_model};
 
 use runtime::operations::prelude::{IndexData, MipmapMode, SamplerAddressMode, SamplerFilter};
-#[cfg(target_arch = "wasm32")]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 #[cfg(target_arch = "wasm32")]
 use utils::{Result, unsupported_in_browser};
 
-/// How a model file's coordinates are read into the scene's, meters, right-handed, `Z` up
-/// (`slots`'s `frame.rs`): converted once, at load, never carried on a wire. What the importer
-/// hands over is right-handed, in the file's axes and unit; a glTF is `Y` up in meters by its
-/// spec, an FBX is brought into meters and `Y` up by the importer from what it declares, and a
-/// file that declares neither (an OBJ, a PLY, an STL) is read as the user says, `Y` up in meters
-/// unless told otherwise. See `326-Units and Axes.md`.
+/// How the coordinates of a model file are read into the scene's, meters, right-handed, `Z` up
+/// (`slots`'s `frame.rs`): converted once, at load, never carried on a wire. A file whose format
+/// declares its axes and its unit has them brought into `Y` up by the importer, and is read in
+/// what it declares, ignoring these: a glTF is `Y` up in meters by its spec, an FBX and a Collada
+/// file declare theirs. Any other (an OBJ, a PLY, an STL) is read as the user says, `Y` up in
+/// meters unless told otherwise. See `326-Units and Axes.md`.
 // TODO(3D) shown and set on the model's UiNode, once there is one: only the tests place a model.
+// TODO(3D) a Blender file is `Z` up by Blender's convention, which assimp leaves as it is: read as
+// the user says, `Y` up by default, it lies on its back.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ModelImport {
+pub struct ModelCoordinates {
     /// The file's axis pointing up.
     pub up: UpAxis,
     /// How long one of the file's units is.
@@ -41,7 +41,7 @@ pub enum UpAxis {
 }
 
 /// `Y` up in meters: glTF's, and an OBJ's unless told.
-impl Default for ModelImport {
+impl Default for ModelCoordinates {
     fn default() -> Self {
         Self {
             up: UpAxis::Y,
@@ -50,24 +50,36 @@ impl Default for ModelImport {
     }
 }
 
-impl ModelImport {
-    /// The file's directions in the scene's axes.
-    pub fn rotation(&self) -> glam::Mat3 {
-        match self.up {
-            // Y up to Z up, right-handed both: `(x, y, z)` becomes `(x, -z, y)`.
+impl ModelCoordinates {
+    /// What assimp brings a file of the format of `path` into, when the format declares its axes
+    /// and its unit; `None` for one that declares neither.
+    pub fn declared_by(path: &Path) -> Option<Self> {
+        let extension = path.extension()?.to_str()?.to_lowercase();
+        let meters_per_unit = match extension.as_str() {
+            // Its spec's.
+            "gltf" | "glb" => 1.0,
+            // Its `<unit>` and `<up_axis>`, applied by assimp.
+            "dae" => 1.0,
+            // Its axes, turned `Y` up by assimp, and its unit made centimeters: FBX's own,
+            // whatever `AI_CONFIG_FBX_CONVERT_TO_M` says, which assimp reads and never applies.
+            "fbx" => 0.01,
+            _ => return None,
+        };
+        Some(Self {
+            up: UpAxis::Y,
+            meters_per_unit,
+        })
+    }
+
+    /// The transform taking a point of the file into the scene: turned `Z` up, then scaled into
+    /// meters.
+    pub fn scene_from_file(&self) -> glam::Mat4 {
+        let rotation = match self.up {
+            // Right-handed both: `(x, y, z)` becomes `(x, -z, y)`.
             UpAxis::Y => glam::Mat3::from_cols(glam::Vec3::X, glam::Vec3::Z, -glam::Vec3::Y),
             UpAxis::Z => glam::Mat3::IDENTITY,
-        }
-    }
-
-    /// A point of the file in the scene's axes and meters.
-    pub fn point(&self, point: glam::Vec3) -> glam::Vec3 {
-        self.rotation() * point * self.meters_per_unit
-    }
-
-    /// A direction of the file in the scene's axes.
-    pub fn direction(&self, direction: glam::Vec3) -> glam::Vec3 {
-        self.rotation() * direction
+        };
+        glam::Mat4::from_mat3(rotation * self.meters_per_unit)
     }
 }
 
@@ -195,9 +207,9 @@ impl ModelData {
 
         for mesh in &self.meshes {
             for &[x, y, z] in mesh.positions.as_chunks::<3>().0 {
-                let v = glam::Vec3::new(x, y, z);
-                min = min.min(v);
-                max = max.max(v);
+                let position = glam::Vec3::new(x, y, z);
+                min = min.min(position);
+                max = max.max(position);
                 has_vertices = true;
             }
         }
@@ -208,6 +220,31 @@ impl ModelData {
 
 // TODO(Web) a pure-Rust importer (glTF at least) for browser builds.
 #[cfg(target_arch = "wasm32")]
-pub fn parse_model(_path: &Path, _import: ModelImport) -> Result<ModelData> {
+pub fn parse_model(_path: &Path, _undeclared: ModelCoordinates) -> Result<ModelData> {
     Err(unsupported_in_browser!("Importing 3D models"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_y_up_file_is_turned_z_up() {
+        let scene_from_file = ModelCoordinates::default().scene_from_file();
+        let near = |a: glam::Vec3, b: glam::Vec3| a.abs_diff_eq(b, 1e-6);
+        assert!(near(scene_from_file.transform_vector3(glam::Vec3::Y), glam::Vec3::Z));
+        assert!(near(scene_from_file.transform_vector3(glam::Vec3::Z), -glam::Vec3::Y));
+        assert!(near(scene_from_file.transform_vector3(glam::Vec3::X), glam::Vec3::X));
+        // A rotation, never a mirror: a face keeps its winding.
+        assert!((scene_from_file.determinant() - 1.).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_format_declaring_its_coordinates_ignores_the_users() {
+        let declared = |name| ModelCoordinates::declared_by(Path::new(name));
+        assert_eq!(declared("model.GLB"), Some(ModelCoordinates::default()));
+        assert!(declared("model.fbx").is_some_and(|fbx| fbx.meters_per_unit == 0.01));
+        assert_eq!(declared("model.obj"), None);
+        assert_eq!(declared("model"), None);
+    }
 }

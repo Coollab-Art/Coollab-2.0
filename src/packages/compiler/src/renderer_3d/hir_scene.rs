@@ -1,7 +1,7 @@
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirOrbitCamera, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
-use crate::renderer_3d::model_parsing::{ModelImport, parse_model};
+use crate::renderer_3d::model_parsing::ModelData;
 use crate::renderer_3d::pbr_deferred::HirPbrDeferredRenderer;
 use runtime::operations::prelude::{
     DataType, DtyAngle, DtyBool, DtyImageSize, DtyLength, DtyNumber, DtyPath, DtyPosition3D,
@@ -9,9 +9,10 @@ use runtime::operations::prelude::{
 use slots::prelude::{BoolValue, LengthValue, NumberValue, PathValue, Value};
 use slots::{InheritedRole, LeafType, SlotType, ValueType};
 use std::path::PathBuf;
+use std::sync::Arc;
 use utils::Result;
 
-/// A model file rendered by `HirPbrDeferredRenderer` through an orbit camera.
+/// A model rendered by `HirPbrDeferredRenderer` through an orbit camera.
 /// Outputs the lit image, `Radiance`. The camera pins are left for the caller to feed - see
 /// `156-Scene Node.md`.
 #[derive(Debug, Clone, HirNode)]
@@ -37,16 +38,14 @@ pub struct HirScene {
     pub ao_radius: InputPin<DtyNumber>,
     pub ao_intensity: InputPin<DtyNumber>,
     pub ao_bias: InputPin<DtyNumber>,
-    path: PathBuf,
-    import: ModelImport,
+    model: Arc<ModelData>,
 }
 
 impl Default for HirScene {
     fn default() -> Self {
         let mut scene = hir_scene_with_pins!({
             label: None,
-            path: PathBuf::new(),
-            import: ModelImport::default(),
+            model: Arc::default(),
         });
         // Looking at the model from the side, one unit away. Load-bearing: this
         // is what a read of the value store plugged into the pin starts at, and
@@ -66,11 +65,10 @@ impl Default for HirScene {
 }
 
 impl HirScene {
-    /// The model at `path`, its coordinates read as `import` says.
-    pub fn new(path: impl Into<PathBuf>, import: ModelImport) -> Self {
+    /// `model`, read from its file (`parse_model`).
+    pub fn new(model: ModelData) -> Self {
         Self {
-            path: path.into(),
-            import,
+            model: Arc::new(model),
             ..Self::default()
         }
     }
@@ -114,7 +112,7 @@ impl TypedHirNode for HirScene {
             graph.add_node(camera)
         };
 
-        let mut renderer = HirPbrDeferredRenderer::new(parse_model(&self.path, self.import)?);
+        let mut renderer = HirPbrDeferredRenderer::new(Arc::unwrap_or_clone(self.model));
         renderer.render_size.connect(render_size);
         renderer.view_proj.connect(camera.view_proj);
         renderer.eye_pos.connect(camera.eye_pos);
