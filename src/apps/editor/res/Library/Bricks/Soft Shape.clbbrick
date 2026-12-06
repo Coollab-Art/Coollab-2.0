@@ -22,7 +22,8 @@ A shape made into a mask: opaque inside it, fading to transparent across its edg
 ```wgsl
 fn main() -> f32 {
     // The fade's width: `1 - hardness`, about a pixel at a hardness of 1. Particles drawn as their
-    // shape compute the same at `inside` (`particle_shape_drawing` in the compiler).
+    // shape compute the same fade at `inside`, measured per axis there (`particle_shape_drawing`
+    // in the compiler).
     let band = 1.0 - hardness() * max(1.0 - footprint(), 0.0);
     let align = align();
     var start = -0.5 * band;

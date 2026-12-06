@@ -33,6 +33,10 @@ coollab_tests!(
     recoloured_when_old,
     rectangles,
     sized_over_life_by_keyframes,
+    soft_squares_by_default {
+        test_default,
+        test_soft_shape
+    },
     sprites_drawing_a_checkerboard,
     sprites_drawing_a_star,
     squares_by_default,
