@@ -25,6 +25,7 @@ pub struct ColorValue {
 impl ColorValue {
     pub const TRANSPARENT: Self = Self::new(0., 0., 0., 0.);
     pub const BLACK: Self = Self::new(0., 0., 0., 1.);
+    pub const WHITE: Self = Self::new(1., 1., 1., 1.);
     /// How every colour value holds its colour: there is no conversion of a
     /// value yet, so this is the one a slot reading a colour value accepts.
     pub const ENCODING: Encoding = Encoding::Color {

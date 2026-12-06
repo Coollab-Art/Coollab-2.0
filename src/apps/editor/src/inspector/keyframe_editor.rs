@@ -4,8 +4,12 @@
 //! where it is, and a right click on a key opens its menu. Dragging the background pans the view
 //! along the positions, Ctrl + scroll zooms it; the view's values span the keys and their handles.
 
-use super::keys::{Key, KeyEdits, interpolation_menu, key_of, read_keys, widget_size};
+use super::keys::{
+    AxisMapping, Key, KeyEdits, interpolation_before, key_menu_head, key_of, menu_key,
+    nearest_within, read_keys, span_of, widget_size,
+};
 use crate::command::CommandQueue;
+use crate::command::commands::history::Batch;
 use crate::document::TableAt;
 use crate::editor_state::{PlotView, WidgetRenders, WidgetRequest};
 use crate::errors::show_error_body;
@@ -48,6 +52,25 @@ enum Grabbed {
     Background,
 }
 
+impl Grabbed {
+    /// The key grabbed, or whose handle is.
+    fn key(self) -> Option<RowId> {
+        match self {
+            Grabbed::Key(id) | Grabbed::LeftHandle(id) | Grabbed::RightHandle(id) => Some(id),
+            Grabbed::Background => None,
+        }
+    }
+
+    /// The key whose handle is grabbed, and the member holding that handle.
+    fn handle_member(self) -> Option<(RowId, &'static str)> {
+        match self {
+            Grabbed::LeftHandle(id) => Some((id, KeyframeTable::LEFT_HANDLE)),
+            Grabbed::RightHandle(id) => Some((id, KeyframeTable::RIGHT_HANDLE)),
+            Grabbed::Key(_) | Grabbed::Background => None,
+        }
+    }
+}
+
 pub(super) fn keyframe_editor(
     ui: &mut Ui,
     at: &TableAt,
@@ -65,7 +88,7 @@ pub(super) fn keyframe_editor(
         arguments: memory.arguments.unwrap_or_else(|| padded_positions(&keys)),
         values: (memory.drag.map(|drag| drag.values)).unwrap_or_else(|| values_of(&keys)),
     };
-    let mapping = PlotMapping { rect, view };
+    let mapping = PlotMapping::new(rect, view);
 
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
@@ -95,36 +118,37 @@ pub(super) fn keyframe_editor(
     Ok(())
 }
 
-/// Where a plot's data lands on the screen: its view over `rect`.
+/// Where a plot's data lands on the screen: its view over `rect`, the higher values up.
 struct PlotMapping {
     rect: Rect,
     view: PlotView,
+    x: AxisMapping,
+    y: AxisMapping,
 }
 
 impl PlotMapping {
+    fn new(rect: Rect, view: PlotView) -> Self {
+        let (values, screen_y) = (view.values, rect.y_range());
+        Self {
+            rect,
+            view,
+            x: AxisMapping {
+                screen: rect.x_range(),
+                span: view.arguments,
+            },
+            y: AxisMapping {
+                screen: screen_y,
+                span: DVec2::new(values.y, values.x),
+            },
+        }
+    }
+
     fn to_screen(&self, point: DVec2) -> Pos2 {
-        let (arguments, values) = (self.view.arguments, self.view.values);
-        let x = (point.x - arguments.x) / (arguments.y - arguments.x);
-        let y = (values.y - point.y) / (values.y - values.x);
-        pos2(
-            self.rect.left() + x as f32 * self.rect.width(),
-            self.rect.top() + y as f32 * self.rect.height(),
-        )
+        pos2(self.x.to_screen(point.x), self.y.to_screen(point.y))
     }
 
     fn to_data(&self, pos: Pos2) -> DVec2 {
-        let (arguments, values) = (self.view.arguments, self.view.values);
-        let x = f64::from((pos.x - self.rect.left()) / self.rect.width());
-        let y = f64::from((pos.y - self.rect.top()) / self.rect.height());
-        DVec2::new(
-            arguments.x + x * (arguments.y - arguments.x),
-            values.y - y * (values.y - values.x),
-        )
-    }
-
-    /// The positions one point of the screen spans.
-    fn arguments_per_point(&self) -> f64 {
-        (self.view.arguments.y - self.view.arguments.x) / f64::from(self.rect.width())
+        DVec2::new(self.x.to_data(pos.x), self.y.to_data(pos.y))
     }
 }
 
@@ -148,14 +172,7 @@ fn values_of(keys: &[Key]) -> DVec2 {
 /// The range of `numbers`, widened by `margin` of it on each side - by half a unit for a range
 /// of one number; `None` for no number.
 fn padded(numbers: impl Iterator<Item = f64>, margin: f64) -> Option<DVec2> {
-    let (low, high) = numbers.filter(|number| number.is_finite()).fold(
-        None,
-        |range: Option<(f64, f64)>, number| {
-            Some(range.map_or((number, number), |(low, high)| {
-                (low.min(number), high.max(number))
-            }))
-        },
-    )?;
+    let DVec2 { x: low, y: high } = span_of(numbers)?;
     let span = high - low;
     if span < 1e-9 {
         return Some(DVec2::new(low - 0.5, high + 0.5));
@@ -218,11 +235,9 @@ fn draw_keys(ui: &Ui, mapping: &PlotMapping, keys: &[Key], grabbed: Option<Grabb
 /// background.
 fn grabbed_at(mapping: &PlotMapping, keys: &[Key], pos: Pos2) -> Grabbed {
     let nearest = |candidates: Vec<(Grabbed, DVec2)>| {
-        (candidates.into_iter())
-            .map(|(grabbed, point)| (grabbed, mapping.to_screen(point).distance(pos)))
-            .filter(|(_, distance)| *distance <= GRAB_RADIUS)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(grabbed, _)| grabbed)
+        let distances = (candidates.into_iter())
+            .map(|(grabbed, point)| (grabbed, mapping.to_screen(point).distance(pos)));
+        nearest_within(distances, GRAB_RADIUS)
     };
     let keys_at = (keys.iter())
         .map(|key| (Grabbed::Key(key.id), key.point()))
@@ -264,33 +279,24 @@ fn drag(
                     commands.push(edits.set_value(key, &Value::Number(NumberValue(at.y)))?);
                 }
             }
-            Grabbed::LeftHandle(id) | Grabbed::RightHandle(id) => {
-                if let Some(key) = key_of(keys, id) {
-                    let member = match drag.grabbed {
-                        Grabbed::LeftHandle(_) => KeyframeTable::LEFT_HANDLE,
-                        _ => KeyframeTable::RIGHT_HANDLE,
-                    };
+            Grabbed::LeftHandle(_) | Grabbed::RightHandle(_) => {
+                if let Some((id, member)) = drag.grabbed.handle_member()
+                    && let Some(key) = key_of(keys, id)
+                {
                     commands.push(edits.set_handle(key, member, at - key.point())?);
                 }
             }
             Grabbed::Background => {
-                let shift = f64::from(response.drag_delta().x) * mapping.arguments_per_point();
+                let shift = f64::from(response.drag_delta().x) * mapping.x.data_per_point();
                 memory.arguments = Some(mapping.view.arguments - DVec2::splat(shift));
             }
         }
     }
     if response.drag_stopped()
         && let Some(drag) = memory.drag.take()
+        && let Some(key) = drag.grabbed.key().and_then(|id| key_of(keys, id))
     {
-        let released = match drag.grabbed {
-            Grabbed::Key(id) | Grabbed::LeftHandle(id) | Grabbed::RightHandle(id) => {
-                key_of(keys, id)
-            }
-            Grabbed::Background => None,
-        };
-        if let Some(key) = released {
-            commands.push(edits.end_entry(key));
-        }
+        commands.push(edits.end_entry(key));
     }
     Ok(())
 }
@@ -309,11 +315,8 @@ fn add_on_double_click(
     {
         // Where it is clicked, never sampled from the curve: a key is what the user puts there.
         let at = mapping.to_data(pointer);
-        let interpolation = (keys.iter().rev())
-            .find(|key| key.position <= at.x)
-            .map_or(Interpolation::Linear, |before| before.interpolation);
         let value = Value::Number(NumberValue(at.y));
-        commands.push(edits.add(at.x, &value, interpolation)?);
+        commands.push(edits.add(at.x, &value, interpolation_before(keys, at.x))?);
     }
     Ok(())
 }
@@ -347,22 +350,11 @@ fn menu(
     memory: &mut Memory,
     commands: &mut CommandQueue,
 ) -> Result<()> {
-    if response.secondary_clicked()
-        && let Some(pointer) = response.interact_pointer_pos()
-    {
-        memory.menu_on = match grabbed_at(mapping, keys, pointer) {
-            Grabbed::Key(id) => Some(id),
-            Grabbed::LeftHandle(_) | Grabbed::RightHandle(_) | Grabbed::Background => None,
-        };
-    }
-    let Some(id) = memory.menu_on else {
-        return Ok(());
+    let key_at = |pointer| match grabbed_at(mapping, keys, pointer) {
+        Grabbed::Key(id) => Some(id),
+        Grabbed::LeftHandle(_) | Grabbed::RightHandle(_) | Grabbed::Background => None,
     };
-    let Some(index) = keys.iter().position(|key| key.id == id) else {
-        memory.menu_on = None;
-        return Ok(());
-    };
-    let (Some(key), next) = (keys.get(index), keys.get(index + 1)) else {
+    let Some((key, next)) = menu_key(response, keys, &mut memory.menu_on, key_at) else {
         return Ok(());
     };
     let mut outcome = Ok(());
@@ -379,12 +371,7 @@ fn key_menu(
     edits: &KeyEdits,
     commands: &mut CommandQueue,
 ) -> Result<()> {
-    if ui.button("Delete the key").clicked() {
-        commands.push(edits.remove(key));
-        ui.close();
-    }
-    ui.separator();
-    interpolation_menu(ui, key, edits, commands)?;
+    key_menu_head(ui, key, edits, commands)?;
     let Some(next) = next else {
         return Ok(());
     };
@@ -397,7 +384,7 @@ fn key_menu(
         ("Ease in-out", 0.42, 0.42),
     ] {
         if ui.button(label).clicked() {
-            commands.push(KeyEdits::batch(
+            commands.push(Batch::of(
                 label,
                 vec![
                     edits.set_interpolation(key, Interpolation::Bezier)?,

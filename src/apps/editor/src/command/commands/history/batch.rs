@@ -18,6 +18,18 @@ pub struct Batch {
     pub commands: Vec<Box<dyn Command>>,
 }
 
+impl Batch {
+    /// `commands` as one undo entry, labelled `label`.
+    pub fn of(label: &str, commands: Vec<impl Command + 'static>) -> Self {
+        Self {
+            label: label.to_owned(),
+            commands: (commands.into_iter())
+                .map(|command| Box::new(command) as Box<dyn Command>)
+                .collect(),
+        }
+    }
+}
+
 impl Command for Batch {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         // Before anything runs, so a refused step has nothing to roll back.

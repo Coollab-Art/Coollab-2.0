@@ -2,11 +2,12 @@
 //! read them out of its cells and edit them, through the table commands: each key a row, known by
 //! its `RowId`. And what the keyframe editor and the colour ramp share.
 
-use crate::command::commands::history::{Batch, EndEntry};
+use crate::command::commands::history::EndEntry;
 use crate::command::commands::table::{AddRow, RemoveRow, RowAt, SetCell};
-use crate::command::{CoalesceKey, Command, CommandQueue};
+use crate::command::{CoalesceKey, CommandQueue};
 use crate::document::TableAt;
-use egui::{Rect, Ui};
+use crate::preview::physical_size;
+use egui::{Pos2, Rangef, Rect, Response, Ui};
 use slots::prelude::glam::DVec2;
 use slots::prelude::{EnumValue, NumberValue, Value, Vector2Value};
 use slots::{Interpolation, KeyframeTable, SlotId};
@@ -165,16 +166,6 @@ impl KeyEdits<'_> {
         })
     }
 
-    /// Several edits as one undo entry, labelled `label`.
-    pub fn batch(label: &str, commands: Vec<SetCell>) -> Batch {
-        Batch {
-            label: label.to_owned(),
-            commands: (commands.into_iter())
-                .map(|command| Box::new(command) as Box<dyn Command>)
-                .collect(),
-        }
-    }
-
     /// Sets the cell of `key`'s member `member` to `value`.
     fn set(&self, key: &Key, member: &str, value: &Value) -> Result<SetCell> {
         Ok(SetCell {
@@ -224,9 +215,102 @@ pub(super) fn interpolation_menu(
 /// The size of the render a widget asks for over `rect`, in physical pixels: `height` rows of
 /// them when set, the rect's own otherwise.
 pub(super) fn widget_size(ui: &Ui, rect: Rect, height: Option<u32>) -> ImageSize {
-    let pixels_per_point = ui.ctx().pixels_per_point();
-    ImageSize::new_clamped(
-        (rect.width() * pixels_per_point).round() as u32,
-        height.unwrap_or_else(|| (rect.height() * pixels_per_point).round() as u32),
-    )
+    let size = physical_size(ui, rect.size());
+    match height {
+        Some(height) => ImageSize::new_clamped(size.width(), height),
+        None => size,
+    }
+}
+
+/// The first items of a key's menu: delete the key, and set how its segment goes to the
+/// next key.
+pub(super) fn key_menu_head(
+    ui: &mut Ui,
+    key: &Key,
+    edits: &KeyEdits,
+    commands: &mut CommandQueue,
+) -> Result<()> {
+    if ui.button("Delete the key").clicked() {
+        commands.push(edits.remove(key));
+        ui.close();
+    }
+    ui.separator();
+    interpolation_menu(ui, key, edits, commands)
+}
+
+/// The key whose menu is open on `response`, and the key after it: a right click opens the menu
+/// of the key `key_at` finds under it, and none once its key is gone.
+pub(super) fn menu_key<'k>(
+    response: &Response,
+    keys: &'k [Key],
+    menu_on: &mut Option<RowId>,
+    key_at: impl FnOnce(Pos2) -> Option<RowId>,
+) -> Option<(&'k Key, Option<&'k Key>)> {
+    if response.secondary_clicked()
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        *menu_on = key_at(pointer);
+    }
+    let id = (*menu_on)?;
+    let mut from_key = keys.iter().skip_while(|key| key.id != id);
+    let Some(key) = from_key.next() else {
+        *menu_on = None;
+        return None;
+    };
+    Some((key, from_key.next()))
+}
+
+/// The last key at or before `position`.
+pub(super) fn key_before(keys: &[Key], position: f64) -> Option<&Key> {
+    keys.iter().rev().find(|key| key.position <= position)
+}
+
+/// How a key added at `position` goes to the next one: as the segment it falls in does.
+pub(super) fn interpolation_before(keys: &[Key], position: f64) -> Interpolation {
+    key_before(keys, position).map_or(Interpolation::Linear, |before| before.interpolation)
+}
+
+/// The item of `candidates` nearest the pointer, each with its distance to it, within `radius`.
+pub(super) fn nearest_within<T>(
+    candidates: impl Iterator<Item = (T, f32)>,
+    radius: f32,
+) -> Option<T> {
+    candidates
+        .filter(|(_, distance)| *distance <= radius)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(candidate, _)| candidate)
+}
+
+/// The lowest and highest of the finite `numbers`; `None` for none.
+pub(super) fn span_of(numbers: impl Iterator<Item = f64>) -> Option<DVec2> {
+    (numbers.filter(|number| number.is_finite())).fold(None, |span: Option<DVec2>, number| {
+        Some(span.map_or(DVec2::splat(number), |span| {
+            DVec2::new(span.x.min(number), span.y.max(number))
+        }))
+    })
+}
+
+/// Where data spans along one axis of the screen: `span` (its first number at `screen.min`,
+/// which may be the higher) over `screen`.
+#[derive(Clone, Copy)]
+pub(super) struct AxisMapping {
+    pub screen: Rangef,
+    pub span: DVec2,
+}
+
+impl AxisMapping {
+    pub fn to_screen(&self, data: f64) -> f32 {
+        let along = (data - self.span.x) / (self.span.y - self.span.x);
+        self.screen.min + along as f32 * self.screen.span()
+    }
+
+    pub fn to_data(&self, screen: f32) -> f64 {
+        let along = f64::from((screen - self.screen.min) / self.screen.span());
+        self.span.x + along * (self.span.y - self.span.x)
+    }
+
+    /// The data one point of the screen spans.
+    pub fn data_per_point(&self) -> f64 {
+        (self.span.y - self.span.x) / f64::from(self.screen.span())
+    }
 }

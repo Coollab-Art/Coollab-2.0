@@ -42,6 +42,12 @@ pub struct BoundTexture {
 /// Draws the rendered graph, and records the size to render the *next* frame at
 /// (the graph is rendered before egui lays this out, so a resize takes one frame
 /// to follow).
+/// `size`, in points, in physical pixels.
+pub fn physical_size(ui: &egui::Ui, size: egui::Vec2) -> ImageSize {
+    let pixels = size * ui.ctx().pixels_per_point();
+    ImageSize::new_clamped(pixels.x.round() as u32, pixels.y.round() as u32)
+}
+
 pub fn show_preview(
     ui: &mut egui::Ui,
     preview_texture: Option<&BoundTexture>,
@@ -52,10 +58,7 @@ pub fn show_preview(
     busy: Option<Busy>,
 ) {
     let available = ui.available_size();
-    *preview_size = Some(ImageSize::new_clamped(
-        (available.x * ui.ctx().pixels_per_point()) as u32,
-        (available.y * ui.ctx().pixels_per_point()) as u32,
-    ));
+    *preview_size = Some(physical_size(ui, available));
 
     if let Some(preview_texture) = preview_texture {
         paint_checkerboard(ui, ui.max_rect());

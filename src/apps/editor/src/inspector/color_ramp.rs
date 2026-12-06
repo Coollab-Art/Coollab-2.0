@@ -4,7 +4,10 @@
 //! A mark is dragged along, selected to edit its colour with the Inspector's colour widget, and
 //! right-clicked for its menu; a double click on the ramp adds a key there.
 
-use super::keys::{Key, KeyEdits, interpolation_menu, key_of, read_keys, widget_size};
+use super::keys::{
+    AxisMapping, Key, KeyEdits, interpolation_before, key_before, key_menu_head, key_of, menu_key,
+    nearest_within, read_keys, span_of, widget_size,
+};
 use super::value_widgets::color_picker;
 use crate::command::CommandQueue;
 use crate::document::TableAt;
@@ -15,7 +18,7 @@ use crate::preview::paint_checkerboard;
 use egui::{Color32, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
 use slots::prelude::glam::DVec2;
 use slots::prelude::{ColorValue, Value};
-use slots::{DragSpeed, Interpolation};
+use slots::DragSpeed;
 use table::{AuthoredTable, RowId};
 use utils::{Clamped, Error, Result};
 
@@ -56,7 +59,10 @@ pub(super) fn color_ramp(
         },
     };
     let failure = draw_bar(ui, bar, widget_renders.show(at, request));
-    let along = RampMapping { bar, span };
+    let along = AxisMapping {
+        screen: bar.x_range(),
+        span,
+    };
 
     let (strip, marks_response) =
         ui.allocate_exact_size(vec2(bar.width(), MARK_HEIGHT), Sense::click_and_drag());
@@ -94,36 +100,15 @@ pub(super) fn color_ramp(
 
 /// The positions the ramp spans: 0 to 1, and any key beyond.
 fn ramp_span(keys: &[Key]) -> DVec2 {
-    let low = (keys.iter().map(|key| key.position)).fold(0.0, f64::min);
-    let high = (keys.iter().map(|key| key.position)).fold(1.0, f64::max);
-    DVec2::new(low, high)
+    let positions = (keys.iter().map(|key| key.position)).chain([0.0, 1.0]);
+    span_of(positions).unwrap_or(DVec2::new(0.0, 1.0))
 }
 
-/// Where a position lands along the bar: the ramp's `span` over it.
-struct RampMapping {
-    bar: Rect,
-    span: DVec2,
-}
-
-impl RampMapping {
-    fn to_screen(&self, position: f64) -> f32 {
-        let along = (position - self.span.x) / (self.span.y - self.span.x);
-        self.bar.left() + along as f32 * self.bar.width()
-    }
-
-    fn to_position(&self, x: f32) -> f64 {
-        let along = f64::from((x - self.bar.left()) / self.bar.width());
-        self.span.x + along * (self.span.y - self.span.x)
-    }
-
-    /// The key whose mark is nearest `pos`, within reach.
-    fn mark_at(&self, keys: &[Key], pos: Pos2) -> Option<RowId> {
-        (keys.iter())
-            .map(|key| (key, (self.to_screen(key.position) - pos.x).abs()))
-            .filter(|(_, distance)| *distance <= GRAB_RADIUS)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(key, _)| key.id)
-    }
+/// The key whose mark along the bar is nearest `pos`, within reach.
+fn mark_at(along: &AxisMapping, keys: &[Key], pos: Pos2) -> Option<RowId> {
+    let distances =
+        (keys.iter()).map(|key| (key.id, (along.to_screen(key.position) - pos.x).abs()));
+    nearest_within(distances, GRAB_RADIUS)
 }
 
 /// The checkerboard, the ramp over it, and an outline; why there is no ramp, if there is none.
@@ -141,7 +126,7 @@ fn draw_bar(ui: &Ui, bar: Rect, image: WidgetImage) -> Option<Error> {
 }
 
 /// A triangle under the ramp per key, pointing at its position, filled with its colour.
-fn draw_marks(ui: &Ui, strip: Rect, keys: &[Key], along: &RampMapping, selected: Option<RowId>) {
+fn draw_marks(ui: &Ui, strip: Rect, keys: &[Key], along: &AxisMapping, selected: Option<RowId>) {
     let painter = ui.painter_at(strip.expand(MARK_HALF_WIDTH));
     for key in keys {
         let x = along.to_screen(key.position);
@@ -179,7 +164,7 @@ fn drag_marks(
     ui: &Ui,
     response: &Response,
     keys: &[Key],
-    along: &RampMapping,
+    along: &AxisMapping,
     edits: &KeyEdits,
     memory: &mut Memory,
     commands: &mut CommandQueue,
@@ -187,7 +172,7 @@ fn drag_marks(
     if (response.clicked() || response.drag_started())
         && let Some(origin) = ui.input(|input| input.pointer.press_origin())
     {
-        memory.selected = along.mark_at(keys, origin);
+        memory.selected = mark_at(along, keys, origin);
         if response.drag_started() {
             memory.dragged = memory.selected;
         }
@@ -197,7 +182,7 @@ fn drag_marks(
         && let Some(pointer) = response.interact_pointer_pos()
         && let Some(key) = key_of(keys, dragged)
     {
-        commands.push(edits.set_position(key, along.to_position(pointer.x))?);
+        commands.push(edits.set_position(key, along.to_data(pointer.x))?);
     }
     if response.drag_stopped()
         && let Some(dragged) = memory.dragged.take()
@@ -213,21 +198,17 @@ fn drag_marks(
 fn add_on_double_click(
     response: &Response,
     keys: &[Key],
-    along: &RampMapping,
+    along: &AxisMapping,
     edits: &KeyEdits,
     commands: &mut CommandQueue,
 ) -> Result<()> {
     if response.double_clicked()
         && let Some(pointer) = response.interact_pointer_pos()
     {
-        let position = along.to_position(pointer.x);
-        let before = keys.iter().rev().find(|key| key.position <= position);
-        let near = before.or(keys.first());
-        let value = near.map_or(Value::Color(ColorValue::new(1.0, 1.0, 1.0, 1.0)), |key| {
-            key.value.clone()
-        });
-        let interpolation = before.map_or(Interpolation::Linear, |key| key.interpolation);
-        commands.push(edits.add(position, &value, interpolation)?);
+        let position = along.to_data(pointer.x);
+        let near = key_before(keys, position).or(keys.first());
+        let value = near.map_or(Value::Color(ColorValue::WHITE), |key| key.value.clone());
+        commands.push(edits.add(position, &value, interpolation_before(keys, position))?);
     }
     Ok(())
 }
@@ -236,28 +217,18 @@ fn add_on_double_click(
 fn menu(
     response: &Response,
     keys: &[Key],
-    along: &RampMapping,
+    along: &AxisMapping,
     edits: &KeyEdits,
     memory: &mut Memory,
     commands: &mut CommandQueue,
 ) -> Result<()> {
-    if response.secondary_clicked()
-        && let Some(pointer) = response.interact_pointer_pos()
-    {
-        memory.menu_on = along.mark_at(keys, pointer);
-    }
-    let Some(key) = memory.menu_on.and_then(|id| key_of(keys, id)) else {
-        memory.menu_on = None;
+    let key_at = |pointer| mark_at(along, keys, pointer);
+    let Some((key, _)) = menu_key(response, keys, &mut memory.menu_on, key_at) else {
         return Ok(());
     };
     let mut outcome = Ok(());
     response.context_menu(|ui| {
-        if ui.button("Delete the key").clicked() {
-            commands.push(edits.remove(key));
-            ui.close();
-        }
-        ui.separator();
-        outcome = interpolation_menu(ui, key, edits, commands);
+        outcome = key_menu_head(ui, key, edits, commands);
     });
     outcome
 }
@@ -281,7 +252,7 @@ fn edit_selected_key(
         }
         let mut color = match key.value {
             Value::Color(color) => color,
-            _ => ColorValue::new(1.0, 1.0, 1.0, 1.0),
+            _ => ColorValue::WHITE,
         };
         let before = color;
         let ended = color_picker(ui, &mut color);
