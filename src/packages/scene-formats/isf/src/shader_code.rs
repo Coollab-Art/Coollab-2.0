@@ -65,6 +65,32 @@ fn per_image_function_names(image: &str) -> [String; 3] {
     ]
 }
 
+/// The global a value INPUT is read through, from its uniform field: as it is stored, or
+/// converted where the shader sees another type (a bool stored as a uint).
+pub(super) struct ValueGlobal {
+    pub glsl_type: String,
+    /// The INPUT's name, which the shader reads.
+    pub name: String,
+    /// The expression reading it from its uniform field.
+    pub read: String,
+}
+
+impl ValueGlobal {
+    /// Its declaration, initialized from its uniform field.
+    pub fn initialized_declaration(&self) -> String {
+        format!("{} {} = {};\n", self.glsl_type, self.name, self.read)
+    }
+
+    /// Its declaration alone, which [`Self::assignment`] then sets.
+    pub fn declaration(&self) -> String {
+        format!("{} {};\n", self.glsl_type, self.name)
+    }
+
+    pub fn assignment(&self) -> String {
+        format!("{} = {};\n", self.name, self.read)
+    }
+}
+
 /// The range an audio texture's samples come in.
 #[derive(Clone, Copy)]
 pub(super) enum AudioRange {
@@ -88,10 +114,8 @@ pub(super) struct ShaderCodeBuilder {
     /// order; their concrete values only matter to the shader itself - the
     /// pipeline reflects them back. See `110-Bind Groups from Shader Reflection.md`.
     next_binding_per_group: HashMap<u32, u32>,
-    /// The global each INPUT is read through, from its UBO field: as it is stored, or
-    /// converted where the shader sees another type (a bool stored as a uint). See
-    /// `40-Bool Input Global Variable.md`.
-    pub(super) ubo_type_conversions: String,
+    /// The global each value INPUT is read through. See `40-Bool Input Global Variable.md`.
+    pub(super) value_globals: Vec<ValueGlobal>,
     /// The stubs of the read functions of the images the fragment stage reads as functions
     /// (`shader_utils::image_read_stubs_glsl`), which its pass replaces.
     read_function_stubs: String,
@@ -249,7 +273,9 @@ layout (set = {SHARED_BIND_GROUP}, binding = {binding}) uniform {SHARED_UBO_NAME
         };
         let texture_declarations = &self.texture_declarations;
         let image_functions = &self.image_functions;
-        let ubo_type_conversions = &self.ubo_type_conversions;
+        let ubo_type_conversions: String = (self.value_globals.iter())
+            .map(ValueGlobal::initialized_declaration)
+            .collect();
         let shared_preamble = format!(
             r"
 {shared_ubo_declaration}

@@ -3,6 +3,7 @@
 //! builds, which the compiler compiles (`208-Project Assets.md`).
 
 use crate::compile::{IsfParameters, ParsedStages, add_isf_nodes};
+use crate::function::{add_isf_function, is_a_function};
 use crate::interface::interface_of;
 use crate::parse_isf;
 use compiler::BoundSlots;
@@ -203,6 +204,14 @@ impl SceneFormat for IsfSource<FileOnDisk> {
             inputs: isf_names.into_iter().zip(inputs).collect(),
             roles,
         };
+        if is_a_function(&isf, &stages) {
+            let function = add_isf_function(task, &mut graph, stages, &isf, &parameters).await?;
+            // A function returned is found by the name of the output returning it.
+            let output = (interface.outputs.first())
+                .internal_context("an ISF outputs its image")?;
+            graph.add_output(output.contract.id.as_str(), function);
+            return Ok((graph, Vec::new()));
+        }
         let (image, warnings) = add_isf_nodes(
             task,
             &mut graph,

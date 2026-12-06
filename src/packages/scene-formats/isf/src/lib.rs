@@ -5,10 +5,13 @@
 //! graph placing it. [`ParsedIsf`] is its
 //! header and code once parsed, derived and never stored. See
 //! `214-Scene Formats.md` and `224-Scenes as Called Functions.md`. What each
-//! pass renders into is `compile::pass_target`'s.
+//! pass renders into is `compile::pass_target`'s. A single-pass ISF reading no
+//! image is a function of a position instead (`function`), returned as its
+//! code, which its reader composes.
 
 mod buffer_reads;
 mod compile;
+mod function;
 mod glsl_transforms;
 mod hir_isf_render_size_expression;
 mod hir_side_by_side;

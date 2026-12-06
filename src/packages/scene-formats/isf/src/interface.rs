@@ -3,13 +3,15 @@
 //! matches ISF names. See `248-Scenes Declare Slots.md`.
 
 use super::compile::{ParsedStages, PassTarget, determine_passes, output_target};
+use super::function::{function_type, is_a_function};
 use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
 use shader_utils::{foreign_color_convention, foreign_function_input, foreign_image_input};
 use slots::prelude::ColorValue;
 use slots::{
-    AcceptedEncodings, Archetype, ArchetypePart, Encoding, Form, InheritedRole, InputSlot,
+    AcceptedEncodings, Archetype, ArchetypePart, Carrier, Encoding, Form, Held, InheritedRole,
+    InputSlot,
     InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, Role,
     SlotId,
 };
@@ -62,6 +64,19 @@ pub(crate) fn interface_of(
         // or PERSISTENT pass, in [0, 1] in a generator's 8 bits, else in the
         // join of what its image inputs received.
         let output = match target {
+            // A function of a position returns its code, which its reader composes.
+            _ if is_a_function(isf, stages) => {
+                let function = function_type();
+                let mut output = OutputSlotContract::new(
+                    output_id,
+                    function.leaf_type(),
+                    ProducedEncoding::Fixed(Held::Value(function.encoding)),
+                );
+                for leaf in output.leaves_mut() {
+                    leaf.carrier = Carrier::Code;
+                }
+                output
+            }
             PassTarget::Format(format) => OutputSlotContract::stored(
                 output_id,
                 LeafType::COLOR_IMAGE,
@@ -337,11 +352,29 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }"#;
         assert_eq!(held.format(), Some(Format::F16));
     }
 
-    /// A generator renders in 8 bits unless its last pass asks for floats,
+    /// A single-pass ISF reading no image is a function of a position, returned as its code;
+    /// one of several passes renders an image.
+    #[test]
+    fn a_single_pass_isf_returns_a_function_and_a_multi_pass_one_an_image() {
+        let single_pass = output("", "{}");
+        assert_eq!(single_pass.carrier, slots::Carrier::Code);
+        assert!(matches!(
+            single_pass.encoding,
+            ProducedEncoding::Fixed(Held::Value(_))
+        ));
+        let multi_pass = output("", r#"{ "TARGET": "a" }, {}"#);
+        assert_eq!(multi_pass.carrier, slots::Carrier::Data);
+        assert!(matches!(
+            multi_pass.encoding,
+            ProducedEncoding::Fixed(Held::Stored(_))
+        ));
+    }
+
+    /// A generator of several passes renders in 8 bits unless its last pass asks for floats,
     /// which keep an overshoot.
     #[test]
     fn a_generator_overshoots_only_when_its_last_pass_renders_floats() {
-        let eight_bits = output("", "{}");
+        let eight_bits = output("", r#"{ "TARGET": "a" }, {}"#);
         let ProducedEncoding::Fixed(held) = eight_bits.encoding else {
             panic!("a generator's output encoding is fixed");
         };

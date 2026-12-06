@@ -4,7 +4,7 @@
 use super::compile::{FunctionRead, ParsedStages, SHARED_BIND_GROUP, SharedImageEntry};
 use super::interface::value_encoding;
 use super::parse as isf;
-use super::shader_code::{AudioRange, ShaderCodeBuilder};
+use super::shader_code::{AudioRange, ShaderCodeBuilder, ValueGlobal};
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirLoadImage;
 use compiler::ir::*;
@@ -308,8 +308,11 @@ fn add_value_input(
         ),
         None => (glsl_type_of_encoding(encoding)?, ubo_field_name.clone()),
     };
-    code_builder.ubo_type_conversions +=
-        &format!("{glsl_type} {name} = {read};\n", name = input.NAME);
+    code_builder.value_globals.push(ValueGlobal {
+        glsl_type: glsl_type.to_owned(),
+        name: input.NAME.clone(),
+        read,
+    });
     uniform_block.add_field(encoding, &ubo_field_name, producer, None)
 }
 

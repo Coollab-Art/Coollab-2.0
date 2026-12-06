@@ -46,6 +46,15 @@ pub fn emit(translation_unit: &ast::TranslationUnit) -> String {
     result
 }
 
+/// `expression` written as GLSL.
+pub fn emit_expression(expression: &ast::Expr) -> String {
+    use glsl_lang::transpiler::glsl::{FormattingState, show_expr};
+    let mut result = String::new();
+    // Errs only if the writer does; a String never does.
+    let _ = show_expr(&mut result, expression, &mut FormattingState::default());
+    result
+}
+
 /// `Err` with a clear message if `code` has a non-ASCII character outside a comment
 /// (GLSL allows ASCII only outside comments); `Ok` otherwise.
 fn verify_ascii_outside_comments(code: &str) -> Result<()> {

@@ -25,6 +25,7 @@ coollab_tests!(
     },
     disk_into_isf_by_texel_fetch,
     gradient_mapped_distances,
+    isf_read_by_a_brick,
     mixed_the_short_way,
     noise_radius_disk,
     outline_aligned,

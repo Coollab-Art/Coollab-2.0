@@ -1,0 +1,18 @@
+```md
+Its image, half as large: what it reads at twice the distance from the centre.
+```
+
+```json5
+{
+    inputs: [
+        {id: "image", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", transfer: "Srgb", alpha: "Straight"}}, bounds: "unbounded"},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", transfer: "Srgb", alpha: "Straight"}}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    return image(p * 2.0);
+}
+```
