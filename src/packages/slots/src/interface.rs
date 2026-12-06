@@ -26,21 +26,33 @@ pub struct InputSlot {
     /// the reason `default` is: nothing compiled reads it.
     pub identity: Option<Value>,
     pub editing_spec: EditingSpec,
-    /// What a function input, or a role input, places while nothing is wired into it, a library
-    /// entry (`coollab::Disk`): the function it declares, else its type's. `None` for any other
-    /// input of a single value, one of a ValueType no function stands in for (a role `Number`),
-    /// and one placing nothing (an ISF's image, transparent). Outside the contract
-    /// for the reason `default` is: a project resolves it against the copies it holds.
+    /// What a function input, or a role input, places while nothing is wired into it: a library
+    /// entry (`coollab::Disk`), the function it declares, else its type's; or the drawing of the
+    /// particles' shape. `None` for any other input of a single value, one of a ValueType no
+    /// function stands in for (a role `Number`), and one placing nothing (an ISF's image,
+    /// transparent). Outside the contract for the reason `default` is: a project resolves an
+    /// entry against the copies it holds.
     pub default_function: Option<DefaultFunction>,
     /// The rows a Table input starts as where nothing is wired into it; `None` for any other
     /// input, and a Table input starting empty. Outside the contract for the reason `default` is.
     pub default_rows: Option<TableRows>,
 }
 
-/// The function an input places while nothing is wired into it, and what it sets of that
-/// function's own unwired inputs: a Size over Life's Keyframes, and its keys.
+/// The function an input places while nothing is wired into it.
 #[derive(Clone, PartialEq, Debug)]
-pub struct DefaultFunction {
+pub enum DefaultFunction {
+    /// A library entry.
+    Entry(DefaultEntry),
+    /// The drawing of the shape the particles a renderer draws carry, fed from the Table wired
+    /// into the renderer, so the particles choose it (a Sprites' sprite): nothing while no Table
+    /// is wired.
+    ParticlesShape,
+}
+
+/// A library entry an input places while nothing is wired into it, and what it sets of that
+/// entry's own unwired inputs: a Size over Life's Keyframes, and its keys.
+#[derive(Clone, PartialEq, Debug)]
+pub struct DefaultEntry {
     pub entry: LibraryEntryId,
     /// By input id, as written: read against the inputs of the function where it is placed (a
     /// value as its ValueType holds it, a Table's rows), which only then are known.
@@ -50,9 +62,25 @@ pub struct DefaultFunction {
 impl DefaultFunction {
     /// `entry`, its inputs at their own defaults.
     pub fn of_entry(entry: LibraryEntryId) -> Self {
-        Self {
+        DefaultFunction::Entry(DefaultEntry {
             entry,
             inputs: BTreeMap::new(),
+        })
+    }
+
+    /// The library entry it places, if it is one.
+    pub fn as_entry(&self) -> Option<&DefaultEntry> {
+        match self {
+            DefaultFunction::Entry(entry) => Some(entry),
+            DefaultFunction::ParticlesShape => None,
+        }
+    }
+
+    /// For a user, what it places where no library entry names it.
+    pub fn label(&self) -> Option<&'static str> {
+        match self {
+            DefaultFunction::Entry(_) => None,
+            DefaultFunction::ParticlesShape => Some("the particles' shape, softened inward"),
         }
     }
 }
@@ -77,6 +105,12 @@ pub struct Interface {
 }
 
 impl InputSlot {
+    /// Whether it draws the particles' shape while nothing feeds it
+    /// ([`DefaultFunction::ParticlesShape`]).
+    pub fn draws_the_particles_shape(&self) -> bool {
+        matches!(self.default_function, Some(DefaultFunction::ParticlesShape))
+    }
+
     pub fn new(contract: InputSlotContract) -> Self {
         Self {
             contract,

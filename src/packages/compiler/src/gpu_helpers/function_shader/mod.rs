@@ -49,27 +49,34 @@ pub(crate) const FOOTPRINT_VARIABLE: &str = "footprint_of_the_entry";
 pub(crate) const REFERENCE_FRAME_HEIGHT_IN_PIXELS: u32 = 1024;
 
 /// The WGSL declaring the footprint: the size, in scene units, of the area one evaluation stands
-/// for, always greater than 0, which any ValueFunction reads through `footprint()` - to antialias
-/// an edge, pick a level of detail, size a filter. It starts as one pixel of the reference frame
-/// ([`REFERENCE_FRAME_HEIGHT_IN_PIXELS`], 2 scene units high), which a fragment entry point
-/// replaces before it calls a ValueFunction ([`fragment_footprint_wgsl`]). See
+/// for, always greater than 0, which any ValueFunction reads through `footprint()`, its widest
+/// side - to antialias an edge, pick a level of detail, size a filter - or `footprint_per_axis()`,
+/// its extent along each axis. It starts as one pixel of the reference frame
+/// ([`REFERENCE_FRAME_HEIGHT_IN_PIXELS`], 2 scene units high), which an entry point replaces
+/// before it calls a ValueFunction ([`set_footprint_wgsl`]). See
 /// `321-Function Inputs in Particle Kernels.md`.
 pub(crate) fn footprint_wgsl() -> &'static str {
     static WGSL: LazyLock<String> = LazyLock::new(|| {
         format!(
-            "var<private> {FOOTPRINT_VARIABLE}: f32 = 2.0 / {REFERENCE_FRAME_HEIGHT_IN_PIXELS}.0;\nfn footprint() -> f32 {{ return {FOOTPRINT_VARIABLE}; }}\n"
+            "var<private> {FOOTPRINT_VARIABLE}: vec2f = vec2f(2.0 / {REFERENCE_FRAME_HEIGHT_IN_PIXELS}.0);\nfn footprint() -> f32 {{ return max({FOOTPRINT_VARIABLE}.x, {FOOTPRINT_VARIABLE}.y); }}\nfn footprint_per_axis() -> vec2f {{ return {FOOTPRINT_VARIABLE}; }}\n"
         )
     });
     &WGSL
 }
 
-/// The statement a fragment entry point sets the footprint with, `point` the 2D point it
-/// evaluates, before anything reads it.
-pub(crate) fn fragment_footprint_wgsl(written: &WrittenNames, point: &str) -> Result<String> {
+/// The statement an entry point sets the footprint with, `per_axis` a `vec2f` expression of its
+/// extent along each axis, before anything reads it.
+pub(crate) fn set_footprint_wgsl(written: &WrittenNames, per_axis: &str) -> Result<String> {
     Ok(format!(
-        "{} = max(fwidth({point}).x, fwidth({point}).y);",
+        "{} = {per_axis};",
         written.prelude_item(FOOTPRINT_VARIABLE)?
     ))
+}
+
+/// [`set_footprint_wgsl`] in a fragment entry point, `point` the 2D point it evaluates: the
+/// pixel's extent, measured by derivatives.
+pub(crate) fn fragment_footprint_wgsl(written: &WrittenNames, point: &str) -> Result<String> {
+    set_footprint_wgsl(written, &format!("fwidth({point})"))
 }
 
 /// What converting a value between encodings, or on a function's wire, calls, which the prelude

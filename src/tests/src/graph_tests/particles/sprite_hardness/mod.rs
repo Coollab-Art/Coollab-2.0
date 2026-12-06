@@ -8,7 +8,8 @@ use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    DEFAULT_SPRITE_HARDNESS, HirParticleSprites, ParticleShape, particle_shape_drawing,
+    HirParticleSprites, PARTICLE_SHAPE_HARDNESS, ParticleShape, add_shape_position,
+    particle_shape_drawing,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
@@ -20,7 +21,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let hardness = graph.add_parameter_with_default::<DtyPercentage>(
         "hardness",
-        Value::Percentage(DEFAULT_SPRITE_HARDNESS),
+        Value::Percentage(PARTICLE_SHAPE_HARDNESS),
         EditingSpec::default(),
     );
     let (points, table) = points(&mut graph)?;
@@ -28,10 +29,8 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         let mut sprites = HirParticleSprites::new(table)?;
         sprites.particles.connect(points)?;
         let mut disk = particle_shape_drawing()?;
-        let shape = graph.add_node(HirConstant::new(IntegerValue(i64::from(
-            ParticleShape::Disk.index(),
-        ))));
-        disk.input_pin("shape")?.connect(shape)?;
+        disk.input_pin("shape")?
+            .connect(add_shape_position(&mut graph, ParticleShape::Disk)?)?;
         disk.input_pin("hardness")?.connect(hardness)?;
         sprites.sprite.connect(graph.add_node(disk))?;
         graph.add_node(sprites)

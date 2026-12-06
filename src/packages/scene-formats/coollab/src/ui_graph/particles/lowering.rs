@@ -1,9 +1,9 @@
 use super::interface::{image_output, particle_scene_interface, particle_system};
-use super::role::renderer_table_input;
+use super::role::{carried_shape_drawings, renderer_table_input};
 use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at_member, at_pack};
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
-use crate::built_in::{default_particle_renderer, draws_the_particles_shape};
+use crate::built_in::default_particle_renderer;
 use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of};
 use crate::ui_graph::wiring::{NodeWires, Target, Wire, connect_and_plug, converted_producer};
 use crate::ui_graph::{InputsFrom, UiNodeIndex, interface_of};
@@ -13,7 +13,7 @@ use compiler::hir_graph::HirGraph;
 use compiler::image::HirAddedImages;
 use compiler::ir::{HirConstant, argument_pin};
 use compiler::particles::{
-    HirParticleSystem, ParticleRuleInstance, RuleInputKind, add_particles_own_shape_drawing,
+    HirParticleSystem, ParticleRuleInstance, RuleInputKind,
 };
 use compiler::pin::PinType;
 use compiler::pin::{
@@ -576,10 +576,8 @@ fn place_implicit_renderer(
         .as_ref()
         .and_then(|slot_type| slot_type.as_table()))
     .internal_context("a renderer drawing no Table")?;
-    for input in (interface.inputs.iter()).filter(|input| draws_the_particles_shape(input)) {
-        let drawing = add_particles_own_shape_drawing(graph, &table, particles.clone())?;
-        node.input_pin(input.contract.id.as_str())?
-            .connect(drawing)?;
+    for (id, drawing) in carried_shape_drawings(graph, &interface, &table, &particles, |_| false)? {
+        node.input_pin(id.as_str())?.connect(drawing)?;
     }
     node.input_pin(particles_id.as_str())?.connect(particles)?;
     // Nothing edits them: each other input is its default, a constant.

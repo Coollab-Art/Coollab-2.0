@@ -169,7 +169,7 @@ fn a_function_composes_into_a_compute_kernel_of_its_caller() {
     let root = shader.add_to(&mut composer, &names).unwrap();
     let composed = composer.finish(|written| {
             Ok(format!(
-                "@compute @workgroup_size(1) fn main() {{ {} = 0.01; if parameters.x > 0.0 {{ out[0] = {}(vec2f(parameters.x)); }} }}",
+                "@compute @workgroup_size(1) fn main() {{ {} = vec2f(0.01); if parameters.x > 0.0 {{ out[0] = {}(vec2f(parameters.x)); }} }}",
                 written.prelude_item(FOOTPRINT_VARIABLE)?,
                 written.function(root)?
             ))
@@ -210,7 +210,7 @@ fn every_image_a_function_pin_takes_is_read() {
                         .and_then(|shader| {
                             shader.compose(&[], |written, root| {
                                 Ok(format!(
-                                    "@fragment fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {{ {} = 1.0; let read = {root}(pixel.xy); return vec4f(0.0); }}",
+                                    "@fragment fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {{ {} = vec2f(1.0); let read = {root}(pixel.xy); return vec4f(0.0); }}",
                                     written.prelude_item(FOOTPRINT_VARIABLE)?
                                 ))
                             })
@@ -257,7 +257,7 @@ fn an_image_wired_is_read_through_a_texture() {
         ));
         let composed = shader.compose(&[], |written, root| {
                 Ok(format!(
-                    "@fragment fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {{ {} = 1.0; return {root}(pixel.xy); }}",
+                    "@fragment fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {{ {} = vec2f(1.0); return {root}(pixel.xy); }}",
                     written.prelude_item(FOOTPRINT_VARIABLE)?
                 ))
             });

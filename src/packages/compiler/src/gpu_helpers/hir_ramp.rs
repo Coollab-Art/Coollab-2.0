@@ -87,7 +87,7 @@ impl TypedHirNode for HirRamp {
 fn main(@builtin(position) pixel: vec4f) -> @location(0) {output} {{
     let arguments = {arguments};
     let per_column = (arguments.y - arguments.x) / {size}.x;
-    {footprint} = max(abs(per_column), 1e-6);
+    {footprint} = vec2f(max(abs(per_column), 1e-6));
     return {root}(arguments.x + pixel.x * per_column);
 }}
 "

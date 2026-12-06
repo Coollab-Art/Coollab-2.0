@@ -14,7 +14,7 @@ use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleSources,
 };
-use compiler::particles::{ParticleShape, add_particle_shape_drawing};
+use compiler::particles::{ParticleShape, add_shape_drawing};
 use compiler::plug_unwired_value_inputs_with_constants;
 use runtime::{NodeId, UiNodePath};
 use slots::{Member, SlotId, SlotType, Table, ValueType};
@@ -84,7 +84,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         sprites.particles.connect(particles)?;
         sprites
             .sprite
-            .connect(add_particle_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
+            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
     };

@@ -1,10 +1,10 @@
 use super::wiring::{
     NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image, wired_slot_type,
 };
+use super::particles::carried_shape_drawings;
 use super::{
     InputsFrom, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at, renderer_table_input,
 };
-use crate::built_in::draws_the_particles_shape;
 use crate::default_function::places_a_function;
 use crate::ui_node_kind::{graph_ui_node_pin_id, image_working_encoding};
 use crate::{
@@ -15,7 +15,6 @@ use compiler::gpu_helpers::HirBake;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::UpdateRate;
 use compiler::ir::{HirConstant, HirForEachRow};
-use compiler::particles::add_particles_own_shape_drawing;
 use compiler::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
 };
@@ -24,8 +23,8 @@ use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Linkage, Scene, SceneId, Scenes};
 use slots::{
-    Accepts, BoundTypes, InputKind, InputSlotContract, Interface, OutputSlotContract,
-    PassedAsFunction, Placement, SlotId, SlotPath,
+    Accepts, BoundTypes, DefaultFunction, InputKind, InputSlotContract, Interface,
+    OutputSlotContract, PassedAsFunction, Placement, SlotId, SlotPath,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
@@ -480,13 +479,23 @@ impl<'a> SceneLowering<'a> {
                     .with_context(|| format!("placing the scene picked for the input '{id}'"))
                     .fix(format!("pick another scene for '{}'", slot.label()))?,
                 None => {
-                    let Some(declared) = &slot.default_function else {
-                        return Err(user_error!(
-                            "nothing is wired into '{}', a {} no function stands in for",
-                            slot.label(),
-                            slot.contract.slot_type()
-                        )
-                        .fix("wire a function into it"));
+                    let declared = match &slot.default_function {
+                        Some(DefaultFunction::Entry(declared)) => declared,
+                        Some(DefaultFunction::ParticlesShape) => {
+                            return Err(user_error!(
+                                "nothing is wired into '{}', which draws the shape of the particles drawn, but no Table of particles is wired into it",
+                                slot.label()
+                            )
+                            .fix("wire a function into it"));
+                        }
+                        None => {
+                            return Err(user_error!(
+                                "nothing is wired into '{}', a {} no function stands in for",
+                                slot.label(),
+                                slot.contract.slot_type()
+                            )
+                            .fix("wire a function into it"));
+                        }
                     };
                     let default = scene.default_function(id).ok_or_else(|| {
                         user_error!(
@@ -683,10 +692,10 @@ fn picked_functions(
     Ok(functions)
 }
 
-/// What each input of a Sprites renderer of `interface` drawing the particles' shape
-/// ([`draws_the_particles_shape`]) that `wired` wires nothing into and `picks` picks nothing for
-/// is fed, as a wire into it: the shape the Table it draws carries, fed by `implicit` or wired.
-/// Nothing while no Table feeds it: it then draws nothing.
+/// What each input of a renderer of `interface` drawing the particles' shape
+/// (`slots::DefaultFunction::ParticlesShape`) that `wired` wires nothing into and `picks` picks
+/// nothing for is fed, as a wire into it: the shape the Table it draws carries, fed by `implicit`
+/// or wired ([`carried_shape_drawings`]). Nothing while no Table feeds it: it then draws nothing.
 fn particles_own_shapes(
     graph: &mut HirGraph,
     interface: &Interface,
@@ -710,15 +719,11 @@ fn particles_own_shapes(
     }) else {
         return Ok(Vec::new());
     };
-    let mut wires = Vec::new();
-    for input in (interface.inputs.iter()).filter(|input| draws_the_particles_shape(input)) {
-        let id = &input.contract.id;
+    let drawings = carried_shape_drawings(graph, interface, &table, &particles, |id| {
         let path = SlotPath::of_slot(id.clone());
-        if picks.contains_key(id) || wired.keys().any(|wired| wired.is_at_or_within(&path)) {
-            continue;
-        }
-        let drawing = add_particles_own_shape_drawing(graph, &table, particles.clone())?;
-        wires.push((path, Wire::of_default(drawing, None)));
-    }
-    Ok(wires)
+        picks.contains_key(id) || wired.keys().any(|wired| wired.is_at_or_within(&path))
+    })?;
+    Ok((drawings.into_iter())
+        .map(|(id, drawing)| (SlotPath::of_slot(id.clone()), Wire::of_default(drawing, None)))
+        .collect())
 }

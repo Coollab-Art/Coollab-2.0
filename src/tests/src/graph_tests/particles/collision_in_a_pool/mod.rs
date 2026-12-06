@@ -10,7 +10,7 @@ use crate::Result;
 use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use compiler::particles::add_particle_shape_drawing;
+use compiler::particles::add_shape_drawing;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRuleInstance,
     ParticleShape, ParticleSources,
@@ -83,7 +83,7 @@ fn collision_in_a_pool() -> Result<Box<dyn ErasedHirNode>> {
         sprites.particles.connect(particles)?;
         sprites
             .sprite
-            .connect(add_particle_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
+            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
     };

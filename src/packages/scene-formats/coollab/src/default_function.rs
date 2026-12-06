@@ -201,7 +201,7 @@ mod tests {
     use super::*;
     use crate::read_brick;
     use compiler::SharedModuleResolver;
-    use slots::{Parameter, Parameters};
+    use slots::{DefaultFunction, Parameter, Parameters};
     use utils::OptionExt;
 
     fn function_of(parameter: ValueType, computed: ValueType) -> LeafType {
@@ -332,7 +332,9 @@ mod tests {
         }
 
         fn default_of(&self, _: &String, input: &InputSlot) -> Option<String> {
-            (input.default_function.as_ref()).map(|default| default.entry.to_string())
+            (input.default_function.as_ref())
+                .and_then(DefaultFunction::as_entry)
+                .map(|default| default.entry.to_string())
         }
     }
 

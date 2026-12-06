@@ -7,7 +7,9 @@ use compiler::particles::{
 use compiler::pin::{InputPinGroup, PinType};
 use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
-use slots::{BoundTypes, DeclaredInput, Form, SimulationRole, SlotId, SlotType, ValueType};
+use slots::{
+    BoundTypes, DeclaredInput, DefaultFunction, Form, SimulationRole, SlotId, SlotType, ValueType,
+};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
@@ -369,7 +371,9 @@ fn an_output_playing_an_inputs_part_is_refused() {
 
 /// The default function `input` places, as it is written.
 fn default_of(input: &InputSlot) -> Option<String> {
-    (input.default_function.as_ref()).map(|default| default.entry.to_string())
+    (input.default_function.as_ref())
+        .and_then(DefaultFunction::as_entry)
+        .map(|default| default.entry.to_string())
 }
 
 /// A Brick computing a single value of a role input, built as the function of it, takes it as
@@ -899,7 +903,9 @@ fn main() -> f32 { return size(0.5); }
 ```
 "#;
     let brick = read(sized).unwrap();
-    let default = (brick.inputs[0].default_function.clone()).unwrap();
+    let Some(DefaultFunction::Entry(default)) = brick.inputs[0].default_function.clone() else {
+        panic!("no library entry as its default");
+    };
     assert_eq!(default.entry.to_string(), "coollab::Keyframes");
     assert!(default.inputs.contains_key(&SlotId::new("keys").unwrap()));
     assert!(read(&sized.replace("function:", "entry:")).is_err());

@@ -12,7 +12,7 @@ use compiler::{
 };
 use coollab_scenes::CopySource;
 use serde::{Deserialize, Serialize};
-use slots::{InputSlot, LibraryEntryId};
+use slots::{DefaultFunction, InputSlot, LibraryEntryId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
@@ -190,13 +190,17 @@ impl Document {
         let inputs = (placed.interface().into_iter()).flat_map(|interface| interface.inputs.iter());
         // Asked of every UiNode each frame: most have no function input to scan the wires for.
         let unwired_defaults: Vec<&LibraryEntryId> =
-            if inputs.clone().all(|input| input.default_function.is_none()) {
+            if inputs.clone().all(|input| {
+                (input.default_function.as_ref())
+                    .and_then(DefaultFunction::as_entry)
+                    .is_none()
+            }) {
                 Vec::new()
             } else {
                 let wired = self.wired_inputs(node);
                 inputs
                     .filter(|input| !wired.contains(&input_id(input.contract.id.as_str())))
-                    .filter_map(|input| Some(&input.default_function.as_ref()?.entry))
+                    .filter_map(|input| Some(&input.default_function.as_ref()?.as_entry()?.entry))
                     .collect()
             };
         let placed = placed.entries();

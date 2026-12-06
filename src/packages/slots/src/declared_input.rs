@@ -8,7 +8,7 @@ use crate::{
     LeafInput, LeafType, OptionId, RadianceUnit, Role, SlotId, SlotType, TimeEncoding, ValueType,
     ValueTypeFamily,
 };
-use crate::{DefaultFunction, NamedTable, TableRows};
+use crate::{DefaultEntry, DefaultFunction, NamedTable, TableRows};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
@@ -69,7 +69,7 @@ pub enum DeclaredDefault<'a> {
     /// The entry a function input, or a role input, places while nothing is wired into it,
     /// written with its package (`"coollab::Disk"`), and what it sets of that function's unwired
     /// inputs (`{function: "coollab::Keyframes", inputs: {keys: [..]}}`).
-    Function(DefaultFunction),
+    Function(DefaultEntry),
 }
 
 /// A default function as a file writes it whole: `{function: "coollab::Keyframes", inputs: {..}}`.
@@ -356,14 +356,14 @@ impl DeclaredInput {
                     serde_json::from_value(serde_json::Value::Object(object.clone()))
                         .context("reading its default function")
                         .fix(fix)?;
-                return Ok(DeclaredDefault::Function(DefaultFunction {
+                return Ok(DeclaredDefault::Function(DefaultEntry {
                     entry: (written.function.parse()).context("its default names no entry")?,
                     inputs: written.inputs,
                 }));
             }
             _ => return Err(user_error!("its default names no entry").fix(fix)),
         };
-        Ok(DeclaredDefault::Function(DefaultFunction {
+        Ok(DeclaredDefault::Function(DefaultEntry {
             entry: reference.parse().context("its default names no entry")?,
             inputs,
         }))
@@ -389,7 +389,7 @@ impl DeclaredInput {
             slot.contract = slot.contract.with_role(Role::Archetype(part.part()));
         }
         if let DeclaredDefault::Function(entry) = self.default()? {
-            slot.default_function = Some(entry);
+            slot.default_function = Some(DefaultFunction::Entry(entry));
         }
         Ok(slot)
     }
@@ -1005,7 +1005,9 @@ mod tests {
         );
         let slots = declared_input_slots(&declared).unwrap();
         let named = |slot: &InputSlot| {
-            (slot.default_function.as_ref()).map(|default| default.entry.to_string())
+            (slot.default_function.as_ref())
+                .and_then(DefaultFunction::as_entry)
+                .map(|default| default.entry.to_string())
         };
         assert_eq!(named(&slots[0]).as_deref(), Some("coollab::Disk"));
         assert_eq!(named(&slots[1]).as_deref(), Some("user::Gradient"));

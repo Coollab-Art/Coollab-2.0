@@ -28,8 +28,8 @@ use scene_format::{EntryDeclaration, EntryMetadata, InlinedGraph, Linkage, Loade
 use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
-    Accepts, ArchetypePart, BoolWidth, BoundTypes, BundleContract, Carrier, Encoding,
-    EnumValueBridge, FloatWidth, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract,
+    Accepts, ArchetypePart, BoolWidth, BoundTypes, BundleContract, Carrier, DefaultFunction,
+    Encoding, EnumValueBridge, FloatWidth, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract,
     IntWidth, Interface, LeafType, OutputSlot, OutputSlotContract, Produces, QuickFix, Role,
     SlotId, Table, ValueType,
 };
@@ -165,18 +165,8 @@ const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
 /// The input of a renderer's particles, playing `ArchetypePart::RendererInput`.
 const PARTICLES_INPUT: &str = "particles";
 
-/// The input of what Sprites draws each particle as ([`draws_the_particles_shape`]).
+/// The input of what Sprites draws each particle as.
 const SPRITE_INPUT: &str = "sprite";
-
-/// Whether `input` is a Sprites renderer's sprite, fed the shape the Table it draws carries - its
-/// particle scene's - while nothing is wired into it nor picked for it
-/// (`compiler::particles::particle_shape_drawing`), declaring no default function of its own: the
-/// particles choose it.
-pub fn draws_the_particles_shape(input: &InputSlot) -> bool {
-    input.contract.id.as_str() == SPRITE_INPUT
-        && places_a_function(input)
-        && input.default_function.is_none()
-}
 
 /// What draws a particle scene's particles when no renderer is placed in it,
 /// at all its defaults.
@@ -509,9 +499,10 @@ fn image_pixels_interface() -> Result<Interface> {
 /// Any Table, the particles it draws, the sprite it draws each as - an image,
 /// a function of a point of the sprite read by its code - and the size of its
 /// image; the image out: a Renderer. Inside a particle scene, while no wire
-/// feeds its particles, they are its system's, and while none feeds its
-/// sprite nor a scene is picked for it, it draws their shape. Elsewhere, its
-/// sprite has no default.
+/// feeds its particles, they are its system's. While nothing feeds its sprite
+/// nor a scene is picked for it, it draws the shape the Table it draws carries
+/// (`DefaultFunction::ParticlesShape`), a Disk for a Table of no particles,
+/// and nothing while no Table is wired into it.
 fn particle_sprites_interface() -> Result<Interface> {
     let particles =
         any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::RendererInput));
@@ -525,7 +516,10 @@ fn particle_sprites_interface() -> Result<Interface> {
         (contract.leaf_mut())
             .internal_context("the sprite Sprites draws is a leaf")?
             .carrier = Carrier::Code;
-        InputSlot::new(contract)
+        InputSlot {
+            default_function: Some(DefaultFunction::ParticlesShape),
+            ..InputSlot::new(contract)
+        }
     };
     let image = OutputSlotContract::new(
         SlotId::new("image")?,

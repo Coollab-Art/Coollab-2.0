@@ -128,7 +128,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {{
     let rows_per_value = size.y / (values.y - values.x);
     let column = floor(pixel.x);
     let row = floor(pixel.y);
-    {footprint} = max(abs(per_column), 1e-6);
+    {footprint} = vec2f(max(abs(per_column), 1e-6));
     let left = arguments.x + column * per_column;
     // TODO(Editor) the function is evaluated twice per pixel, though it depends only on the
     // column: once per column edge, in a pass one pixel high, if plots get costly.

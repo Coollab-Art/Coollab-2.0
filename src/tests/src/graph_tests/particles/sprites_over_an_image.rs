@@ -10,7 +10,7 @@ use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, Textur
 use compiler::hir_graph::*;
 use compiler::image::ADDED_LIGHT_ENCODING;
 use compiler::ir::*;
-use compiler::particles::{HirParticleSprites, ParticleShape, add_particle_shape_drawing};
+use compiler::particles::{HirParticleSprites, ParticleShape, add_shape_drawing};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
@@ -27,7 +27,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         sprites.particles.connect(disks)?;
         sprites
             .sprite
-            .connect(add_particle_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
+            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
         graph.add_node(sprites)
     };
     let sprites_over_pattern = over(&mut graph, sprites, pattern)?;

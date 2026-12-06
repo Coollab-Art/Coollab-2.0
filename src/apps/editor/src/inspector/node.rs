@@ -16,10 +16,7 @@ use crate::errors::show_error_body;
 use crate::node_graph::node_toggles;
 use crate::widgets::{self, Enabled};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
-use coollab_formats::{
-    AuthoredSceneKind, PlacedAs, PlacedScene, TableUse, draws_the_particles_shape,
-    places_a_function,
-};
+use coollab_formats::{AuthoredSceneKind, PlacedAs, PlacedScene, TableUse, places_a_function};
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
 use egui_noodle::InputId;
@@ -429,7 +426,7 @@ fn show_picks(
             slot: &slot.id,
             label: &slot.label(),
             picked,
-            unpicked: None,
+            unpicked_label: None,
             enabled: Enabled::Yes,
         };
         pick_dropdown(ui, document, library, id, pick, commands, || {
@@ -446,7 +443,7 @@ fn show_picks(
             slot,
             label: &input.label(),
             picked,
-            unpicked: scene_chosen_default(document, id, input),
+            unpicked_label: scene_chosen_default(document, id, input),
             enabled: Enabled::when(!node.is_function_argument(input), ARGUMENT_HINT),
         };
         pick_dropdown(ui, document, library, id, pick, commands, || {
@@ -461,23 +458,22 @@ struct Pick<'a> {
     label: &'a str,
     /// What it shows picked: the scene picked, or the default an input places.
     picked: Option<SceneId>,
-    /// What it shows while nothing is picked: the default its UiNode's scene chooses, if any.
-    unpicked: Option<String>,
+    /// What it shows while nothing is picked nor placed by default: the name of a default no
+    /// library entry names ([`scene_chosen_default`]), else "(none)".
+    unpicked_label: Option<String>,
     enabled: Enabled,
 }
 
-/// The default `input` of the UiNode `id` is fed while nothing is picked for it, named: the
-/// shape the particles a Sprites draws carry (`draws_the_particles_shape`), its particle scene's
-/// when it is in one.
+/// The default `input` of the UiNode `id` is fed while nothing is picked for it, where no library
+/// entry names it (`slots::DefaultFunction::label`): the particles' shape a Sprites draws, its
+/// particle scene's when it is in one.
 fn scene_chosen_default(document: &Document, id: NodeId, input: &InputSlot) -> Option<String> {
-    if !draws_the_particles_shape(input) {
-        return None;
-    }
+    let label = input.default_function.as_ref()?.label()?;
     let settings =
         (document.scene_of(id)).and_then(|scene| document.scene(scene)?.particle_settings());
     Some(match settings {
-        Some(settings) => format!("Soft Shape of the scene's {}", settings.shape.label()),
-        None => "Soft Shape of the particles' shape".to_owned(),
+        Some(settings) => format!("{label} ({})", settings.shape.label()),
+        None => label.to_owned(),
     })
 }
 
@@ -497,7 +493,7 @@ fn pick_dropdown(
 ) {
     let picked = pick.picked;
     let shown = match picked {
-        None => pick.unpicked.unwrap_or_else(|| "(none)".to_owned()),
+        None => pick.unpicked_label.unwrap_or_else(|| "(none)".to_owned()),
         Some(scene) => document
             .scene(scene)
             .map_or_else(|| "(gone)".to_owned(), |scene| scene.name().to_owned()),
