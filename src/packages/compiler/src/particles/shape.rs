@@ -9,7 +9,7 @@ use runtime::operations::prelude::EnumDataType;
 use serde::{Deserialize, Serialize};
 
 use slots::{
-    Bundle, ByDimension, Encoding, EnumValueBridge, LeafOutput, LeafType, Member, OptionId,
+    Bundle, ByDimension, Encoding, EnumValueBridge, Held, LeafOutput, LeafType, Member, OptionId,
     OutputSlotContract, ProducedEncoding, SlotId, SlotType, Table, ValueType,
 };
 use utils::Result;
@@ -59,7 +59,7 @@ pub(super) fn shape_member() -> Result<Member> {
 pub(super) fn shape_member_contract() -> Result<OutputSlotContract> {
     let mut leaf = LeafOutput::new(
         LeafType::single(ValueType::Enum),
-        ProducedEncoding::Fixed(Encoding::Enum),
+        ProducedEncoding::Fixed(Held::Value(Encoding::Enum)),
     );
     leaf.options = OptionId::normalized_distinct(ParticleShape::labels().iter().copied(), &[]);
     Ok(OutputSlotContract::of_leaves(

@@ -18,7 +18,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 
     let gradient = {
         let attachment = {
-            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
+            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
             attachment.size.connect(
                 graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new(320, 180)?))),
             );

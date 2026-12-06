@@ -128,7 +128,7 @@ fn pushed(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
 /// A white image of 4000 by 2500 pixels: one particle on each.
 fn white_image(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
     let attachment = {
-        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
         attachment.size.connect(
             graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new(
                 4000, 2500,

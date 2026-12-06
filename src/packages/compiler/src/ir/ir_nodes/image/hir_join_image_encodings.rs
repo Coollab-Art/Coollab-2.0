@@ -3,11 +3,11 @@ use crate::ir::impl_ir_node;
 use crate::pin::{ConnectInto, InputPin};
 use runtime::operations::prelude::*;
 
-/// The join of its `Color` images' encodings (`slots::Encoding::join`),
+/// The join of how its `Color` images are stored (`slots::Stored::join`),
 /// known only at runtime: what a pass rendering from all of them renders
 /// into. An output declaring the same join to its caller is
-/// `slots::ProducedEncoding::Join`, which the compiler resolves when every image's
-/// encoding is known.
+/// `slots::ProducedEncoding::Join`, which the compiler resolves when how every
+/// image is stored is known.
 #[derive(Debug, Clone, Default, HirNode)]
 #[hir_node(op = OpJoinImageEncodings)]
 pub struct HirJoinImageEncodings {

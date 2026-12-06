@@ -7,7 +7,7 @@ use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, Value};
-use slots::{AcceptedEncodings, EditingSpec, Encoding, Form, LeafType, SlotType};
+use slots::{AcceptedEncodings, EditingSpec, Form, LeafType, SlotType, Stored};
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
@@ -132,10 +132,10 @@ pub struct StateSpecDyn {
     pub history_depth: NonZeroUsize,
     pub seed: Callee,
     pub seeded_together_with: Vec<StateId>,
-    /// The encoding every part of it with an encoding choice is stored in,
-    /// where its builder knows it: what its write converts into, and its
-    /// reads produce. `None` holds what arrives, known at runtime only.
-    pub stored_as: Option<Encoding>,
+    /// How every part of it with an encoding choice is stored, where its
+    /// builder knows it: what its write converts into, and its reads produce.
+    /// `None` holds what arrives, known at runtime only.
+    pub stored_as: Option<Stored>,
 }
 
 /// A state of a data type known once it is built, of one encoding: a
@@ -148,17 +148,17 @@ pub struct StateSpecOfEncoding {
 }
 
 impl StateSpecOfEncoding {
-    /// A state of values stored as `stored_as`, in `form`, seeded as
+    /// A state of data stored as `stored_as`, in `form`, seeded as
     /// [`StateSpec::with_seed_arguments`] is.
     pub fn with_seed_arguments(
         id: StateId,
         history_depth: NonZeroUsize,
-        stored_as: Encoding,
+        stored_as: Stored,
         form: Form,
         seed: impl ErasedHirNode + 'static,
         seed_arguments: Vec<OutputPin<TypedAtConstruction>>,
     ) -> Self {
-        let data_type = DataType::Slot(SlotType::Leaf(LeafType::holding(&stored_as, form)));
+        let data_type = DataType::Slot(SlotType::Leaf(LeafType::holding(&stored_as.encoding(), form)));
         Self {
             spec: StateSpecDyn {
                 id,
@@ -211,7 +211,9 @@ impl StateSpecOfEncoding {
         let accepts = self
             .spec
             .stored_as
-            .map_or(AcceptedEncodings::Any, AcceptedEncodings::only);
+            .map_or(AcceptedEncodings::Any, |stored| {
+                AcceptedEncodings::only(stored.encoding())
+            });
         graph.add_node(HirStateWriteDyn {
             state: self.spec.clone(),
             next: InputPin::new_connected("next", next, accepts),

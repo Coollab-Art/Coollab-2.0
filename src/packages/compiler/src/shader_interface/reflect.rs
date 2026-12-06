@@ -6,7 +6,7 @@ use super::bind_group_layout::{BindGroupLayout, BindGroupLayoutEntry};
 use super::length_reads::globals_whose_length_is_read;
 use super::mip_reads::{LevelReads, textures_read_above_level_zero};
 use crate::ir::{StorageContent, TextureSampling, UboField, UboLayout};
-use slots::{Encoding, Stored};
+use slots::Stored;
 
 use runtime::buffer_element_size_in_bytes;
 use runtime::gpu::shader_type::ShaderType;
@@ -104,31 +104,36 @@ fn sampling_of(module: &naga::Module, reads: &LevelReads) -> TextureSampling {
 }
 
 /// One `@location` input of a vertex stage, as the buffer that feeds it: the
-/// name it is declared under, and how many floats each vertex contributes.
+/// name it is declared under, and what each vertex holds for it.
 #[derive(Debug, Clone)]
 pub struct VertexAttribute {
     pub name: String,
     pub shader_location: u32,
-    pub components: usize,
-    /// What its buffer holds for it: the float vector of its type, unless the
+    /// What its buffer holds for it: plain numbers of its type, unless the
     /// pass declares more (`VertexAttributes::declare`).
-    pub encoding: Encoding,
+    pub stored: Stored,
 }
 
 impl VertexAttribute {
     pub fn format(&self) -> Result<wgpu::VertexFormat> {
-        Ok(match self.components {
-            1 => wgpu::VertexFormat::Float32,
-            2 => wgpu::VertexFormat::Float32x2,
-            3 => wgpu::VertexFormat::Float32x3,
-            4 => wgpu::VertexFormat::Float32x4,
-            other => {
+        let shader_type = ShaderType::of_stored(&self.stored);
+        Ok(match shader_type {
+            Some(ShaderType::F32) => wgpu::VertexFormat::Float32,
+            Some(ShaderType::Vec2F32) => wgpu::VertexFormat::Float32x2,
+            Some(ShaderType::Vec3F32) => wgpu::VertexFormat::Float32x3,
+            Some(ShaderType::Vec4F32) => wgpu::VertexFormat::Float32x4,
+            _ => {
                 return Err(internal_error!(
-                    "the '{}' vertex attribute has {other} components, which no vertex format covers",
+                    "the '{}' vertex attribute is a {shader_type:?}, which no vertex format of floats covers",
                     self.name
                 ));
             }
         })
+    }
+
+    /// How many floats each vertex holds for it.
+    pub fn float_count(&self) -> Result<usize> {
+        Ok(self.format()?.size() as usize / size_of::<f32>())
     }
 }
 
@@ -198,23 +203,24 @@ fn push_vertex_attribute(
     };
     let name =
         name.with_context(|| format!("the vertex input at @location({location}) is unnamed"))?;
-    let components = float_component_count(module, ty, name)?;
-    let encoding = match components {
-        1 => Encoding::Number,
-        2 => Encoding::Vector2,
-        3 => Encoding::Vector3,
-        4 => Encoding::Vector4,
-        other => {
-            return Err(internal_error!(
-                "the '{name}' vertex input has {other} components, which no vertex format covers"
+    let inner = &module.types[ty].inner;
+    let shader_type = match shader_type_of_type(inner) {
+        Some(
+            shader_type @ (ShaderType::F32
+            | ShaderType::Vec2F32
+            | ShaderType::Vec3F32
+            | ShaderType::Vec4F32),
+        ) => shader_type,
+        _ => {
+            return Err(unsupported_error!(
+                "the '{name}' vertex input has type {inner:?}; only float scalars and vectors are supported"
             ));
         }
     };
     attributes.push(VertexAttribute {
         name: name.to_owned(),
         shader_location: *location,
-        components,
-        encoding,
+        stored: stored_of_shader_type(shader_type),
     });
     Ok(())
 }
@@ -284,22 +290,6 @@ fn push_fragment_output(
     });
 }
 
-fn float_component_count(
-    module: &naga::Module,
-    ty: naga::Handle<naga::ir::Type>,
-    name: &str,
-) -> Result<usize> {
-    use naga::ir::{ScalarKind, TypeInner};
-    match &module.types[ty].inner {
-        TypeInner::Scalar(scalar) if scalar.kind == ScalarKind::Float => Ok(1),
-        TypeInner::Vector { size, scalar } if scalar.kind == ScalarKind::Float => {
-            Ok(*size as usize)
-        }
-        inner => Err(unsupported_error!(
-            "the '{name}' vertex input has type {inner:?}; only float scalars and vectors are supported"
-        )),
-    }
-}
 
 /// The byte layout of the uniform block `block_name`, read off the shader rather
 /// than assumed: naga's `span` is the end of the last member, not rounded up to
@@ -403,7 +393,7 @@ fn reflect_field_stored(
     let shader_type = shader_type_of_type(inner).ok_or_else(|| {
         unsupported_error!("uniform block '{block_name}' has a field of unsupported type {inner:?}")
     })?;
-    stored_of_shader_type(shader_type)
+    Ok(stored_of_shader_type(shader_type))
 }
 
 /// What a storage binding holds: an array of elements, each as a buffer
@@ -445,7 +435,7 @@ fn reflect_storage_content(
         element => shader_type_of_type(element),
     }
     .ok_or_else(unsupported)?;
-    let element = stored_of_shader_type(element)?;
+    let element = stored_of_shader_type(element);
     // A 3-component vector or a matrix is padded in an array, which no buffer
     // stores.
     match buffer_element_size_in_bytes(&element) {
@@ -491,12 +481,9 @@ pub(crate) fn shader_type_of_type(inner: &naga::ir::TypeInner) -> Option<ShaderT
 }
 
 /// What a value of `shader_type` stores as reflection finds it, the meaning of its numbers
-/// unknown: the plain ValueType of its numbers ([`ShaderType::layout`]), in its format.
-pub(crate) fn stored_of_shader_type(shader_type: ShaderType) -> Result<Stored> {
-    let (value_type, format) = shader_type.layout();
-    let encoding = Encoding::of_shader_value(value_type)
-        .with_internal_context(|| format!("the plain encoding of a {value_type:?}"))?;
-    Stored::new(encoding, format)
+/// unknown: plain numbers of its components, in its format ([`ShaderType::layout`]).
+pub(crate) fn stored_of_shader_type(shader_type: ShaderType) -> Stored {
+    shader_type.layout()
 }
 
 /// What the shader may do with a storage texture: read it, write it, or both.
@@ -709,6 +696,7 @@ fn reflect_global(
 mod tests {
     use super::*;
     use shader_utils::glsl_to_naga_module;
+    use slots::Encoding;
 
     fn parse(stage: naga::ShaderStage, code: &str) -> naga::Module {
         glsl_to_naga_module(code, stage, naga::FastHashMap::default())
@@ -734,7 +722,7 @@ mod tests {
                 (
                     attribute.name.as_str(),
                     attribute.shader_location,
-                    attribute.components,
+                    attribute.float_count().unwrap(),
                 )
             })
             .collect()

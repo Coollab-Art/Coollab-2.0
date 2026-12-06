@@ -66,7 +66,7 @@ fn gbuffer_pass(graph: &mut HirGraph, render_size: OutputPin<DtyImageSize>) -> R
     };
 
     let make_transparent_color_attachment = |graph: &mut HirGraph, stored| {
-        let mut attachment = HirInitialColorAttachment::new(stored).unwrap();
+        let mut attachment = HirInitialColorAttachment::new(stored);
         attachment.size.connect(render_size);
         attachment
             .clear_color
@@ -131,7 +131,7 @@ fn lighting_pass(
         ]),
     )?;
     pass.label = Some("Lighting Pass".into());
-    let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
+    let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
     attachment.size.connect(render_size);
     attachment
         .clear_color
@@ -167,7 +167,7 @@ fn normal_view(
         ]),
     )?;
     pass.label = Some("Normal View".into());
-    let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
+    let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
     attachment.size.connect(render_size);
     attachment
         .clear_color

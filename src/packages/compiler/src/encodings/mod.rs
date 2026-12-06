@@ -4,7 +4,7 @@
 //! target, shared by every input needing it. A single value of a subtype of
 //! the input's type (an integer into a number), or a number into a length, which `connect` accepts, is
 //! converted to it (`convert_implicit_values`). An image arriving in an encoding
-//! the input does not accept - a colour in another space, a direction mapped
+//! the input does not accept - a colour in another transfer, a direction mapped
 //! into 8 bits where floats are read - is converted to the input's best
 //! accepted one; one a pass reads above level 0 gets a mip chain built in
 //! that encoding instead, which converts it too (`place_mip_chains`); a
@@ -31,7 +31,6 @@ mod conversions;
 mod produced;
 mod rebundle;
 
-pub use conversions::image_storage;
 pub(crate) use conversions::{
     ImageConversion, OvershootLoss, clamp_warning, clamped_reading, image_conversion,
     produced_image,
@@ -348,6 +347,7 @@ mod tests {
     use crate::ir::{HirBundle, HirBundleMember};
     use crate::ir::{HirCall, HirConstant, HirParameterDyn, HirResizeImage, HirUninitializedImage};
     use crate::pin::IntoOutputPin;
+    use slots::Held;
     use crate::test_utils::codegen_blocking;
     use runtime::NodeId;
     use runtime::UiNodePath;
@@ -479,11 +479,7 @@ mod tests {
     }
 
     fn linear_premultiplied() -> Encoding {
-        Encoding::Color {
-            transfer: Transfer::Linear,
-            alpha: AlphaEncoding::Premultiplied,
-            range: ColorRange::InRange,
-        }
+        Encoding::color(Transfer::Linear, AlphaEncoding::Premultiplied, ColorRange::InRange)
     }
 
     fn linear_premultiplied_f16() -> Stored {
@@ -602,7 +598,7 @@ mod tests {
             alpha_removal: AlphaRemoval::default(),
             radiance_to_color: RadianceToColor::default(),
         });
-        (accepts, Some(RequiredFormat::One(format)))
+        (accepts, Some(RequiredFormat::one(format)))
     }
 
     /// An overshoot clamped into a reader in [0, 1] only by its storage
@@ -627,7 +623,7 @@ mod tests {
                 overshoot,
                 (
                     AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
-                    Some(RequiredFormat::One(Format::UNORM8))
+                    Some(RequiredFormat::one(Format::UNORM8))
                 )
             )
             .len(),
@@ -795,11 +791,7 @@ mod tests {
     }
 
     fn srgb_f16_overshoot() -> Stored {
-        let encoding = Encoding::Color {
-            transfer: Transfer::Srgb,
-            alpha: AlphaEncoding::Straight,
-            range: ColorRange::Overshoot,
-        };
+        let encoding = Encoding::color(Transfer::Srgb, AlphaEncoding::Straight, ColorRange::Overshoot);
         Stored::new(encoding, Format::F16).unwrap()
     }
 
@@ -861,7 +853,7 @@ mod tests {
     }
 
     fn uninitialized(graph: &mut IrGraph, stored: Stored) -> OutputPin<TypedAtConstruction> {
-        let mut image = HirUninitializedImage::new(stored).unwrap();
+        let mut image = HirUninitializedImage::new(stored);
         image.size.connect(graph.test_render_size_parameter());
         graph.add_node(image)
     }
@@ -1002,7 +994,7 @@ mod tests {
                 _ => None,
             })
             .expect("the second image is converted");
-        assert!(conversion.also_accepted.is_empty());
+        assert!(conversion.also_accepted.is_none());
     }
 
     /// An optional Bundle input none of whose parts needs a conversion is
@@ -1041,7 +1033,7 @@ mod tests {
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
                 LeafType::single(ValueType::Number).optional(),
-                ProducedEncoding::Fixed(Encoding::Number),
+                ProducedEncoding::Fixed(Held::Value(Encoding::Number)),
             ))],
             functions: Vec::new(),
         };

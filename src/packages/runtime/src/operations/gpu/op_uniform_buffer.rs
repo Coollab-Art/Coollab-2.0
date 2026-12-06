@@ -182,8 +182,8 @@ pub(crate) fn write_encoded_bytes(
             },
             ValueRef::Direction3D(direction),
         ) => floats(buffer, &direction.0.to_array())?,
-        // TODO(Slots) a 2D length or position in the unit its field declares, once step 5b2
-        // designs the length units: both the value and the field are in
+        // TODO(Slots) a 2D length or position in the unit its field declares, once the length
+        // units are designed (`Length Unit.md`): both the value and the field are in
         // `LengthUnit::SceneUnits` until then, so only the format narrows.
         (
             Encoding::Length {

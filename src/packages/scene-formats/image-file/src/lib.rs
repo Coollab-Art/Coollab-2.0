@@ -101,7 +101,7 @@ impl SceneFormat for ImageSource<FileOnDisk> {
 /// The interface of an image file's scene holding `pixels`: no input, an
 /// image of them out, of an encoding known only once the file is read.
 pub fn image_interface(pixels: FilePixels) -> Result<Interface> {
-    Interface::image_generator(pixels.image_type(), ProducedEncoding::AtRuntime, None)
+    Interface::image_generator(pixels.image_type(), ProducedEncoding::AtRuntime)
 }
 
 /// What an image file of `path`'s format holds, without reading it:

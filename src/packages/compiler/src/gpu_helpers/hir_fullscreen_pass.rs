@@ -1,4 +1,4 @@
-use super::{ColorTarget, UniformFields};
+use super::UniformFields;
 use crate::GlslUniformBlock;
 use crate::hir_graph::{HirNode, *};
 use crate::ir::*;
@@ -69,7 +69,7 @@ pub struct HirFullscreenPass {
     /// both together (`ColorTarget`), and this HirNode can't validate the
     /// match itself.
     #[hir_node(pin_group)]
-    color_target: StoredSlot,
+    color_target: ColorTarget,
     /// How the fragment's output combines with what the attachment already
     /// holds. `None` replaces it - the usual case, and what a cleared
     /// `HirInitialColorAttachment` wants. `Some` blends, which is how a pass
@@ -120,7 +120,7 @@ impl HirFullscreenPass {
 
         Ok(hir_fullscreen_pass_with_pins!({
             label: None,
-            color_target: color_target.slot("color_target_encoding")?,
+            color_target,
             blend: None,
             inputs,
             fragment_wgsl: fragment_wgsl.to_owned(),
@@ -185,9 +185,7 @@ impl TypedHirNode for HirFullscreenPass {
 
         let pipeline = {
             let mut pipeline = HirRenderPipeline::new();
-            self.color_target
-                .color_target()?
-                .add_to(&mut pipeline, self.blend)?;
+            self.color_target.add_to(&mut pipeline, self.blend)?;
             pipeline
                 .vertex_shader
                 .connect(graph.add_node(HirShaderModule::wgsl(
@@ -402,7 +400,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
                 TextureReads::All(srgb()),
             )
             .unwrap();
-            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -464,7 +462,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                     .connect(graph.add_node(HirConstant::new(*mode)));
                 graph.add_node(sampler)
             };
-            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -532,7 +530,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             TextureReads::All(srgb()),
         )
         .unwrap();
-        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
         attachment.size.connect(render_size);
         attachment
             .clear_color
@@ -734,7 +732,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
         let image = image(&mut graph, render_size);
-        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
         attachment.size.connect(render_size);
         attachment
             .clear_color

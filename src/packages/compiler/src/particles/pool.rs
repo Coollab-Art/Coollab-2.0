@@ -31,7 +31,7 @@ use super::system_plan::sorted;
 use super::system_sources::PoolTableSpawner;
 use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, SpawnSource, Storage,
-    SystemSource, attribute_stored, constant_count,
+    SystemSource, attribute_domain, attribute_stored, constant_count,
 };
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads, UniformFields};
 use crate::hir_graph::HirGraph;
@@ -131,6 +131,7 @@ fn particles_output(table: &Table, plan: &ParticleSystemPlan) -> Result<OutputSl
             id,
             LeafType::holding(&encoding, Form::List),
             attribute_stored(encoding)?,
+            attribute_domain(encoding),
         ));
     }
     members.push(shape_member_contract()?);
@@ -163,6 +164,7 @@ fn role_contracts(table: &Table, plan: &ParticleSystemPlan) -> Result<Vec<Output
                 member.id.clone(),
                 slot_type.clone(),
                 attribute_stored(encoding)?,
+                attribute_domain(encoding),
             )
             .with_role(Role::Element(role)))
         })

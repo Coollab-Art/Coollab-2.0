@@ -220,8 +220,7 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
             let leaf = (image.contract.leaf_mut())
                 .internal_context("a renderer's image is no leaf output")?;
             leaf.slot_type = LeafType::holding(&ADDED_LIGHT.encoding(), Form::IMAGE);
-            leaf.encoding = ProducedEncoding::Fixed(ADDED_LIGHT.encoding());
-            leaf.format = Some(ADDED_LIGHT.format());
+            leaf.encoding = ProducedEncoding::stored(ADDED_LIGHT);
         }
         outputs.insert(0, image);
         Vec::new()

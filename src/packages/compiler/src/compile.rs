@@ -534,7 +534,7 @@ mod tests {
             let mut graph = HirGraph::new();
             let size = graph.render_size();
             let image = {
-                let mut image = HirUninitializedImage::new(encoding).unwrap();
+                let mut image = HirUninitializedImage::new(encoding);
                 image.size.connect(size);
                 graph.add_node(image)
             };
@@ -667,7 +667,7 @@ mod tests {
         let size = generator.render_size();
         let mut image =
             HirUninitializedImage::new(Stored::working_radiance(AlphaEncoding::Premultiplied))
-                .unwrap();
+                ;
         image.size.connect(size);
         let image = generator.add_node(image);
         generator.set_output(image);

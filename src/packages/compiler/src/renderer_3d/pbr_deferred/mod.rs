@@ -19,7 +19,7 @@ use crate::renderer_3d::{WORLD_POSITION_ENCODING, connect_eye_pos};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::operations::prelude::{
     DataType, DtyBool, DtyImageSize, DtyMatrix4, DtyNumber, DtyPath, DtyPosition3D, DtySampler,
-    FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
+    FileDepth, FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
 use slots::prelude::{
@@ -52,8 +52,7 @@ const NORMAL_ENCODING: Encoding = Encoding::Direction3D {
 const COMPOSITE: Stored = Stored::working_radiance(AlphaEncoding::Straight);
 /// What the SSAO passes compute: how much ambient light reaches a pixel, in 8
 /// bits.
-const AMBIENT_OCCLUSION_ENCODING: Encoding = Encoding::Percentage;
-const AMBIENT_OCCLUSION_FORMAT: Format = Format::UNORM8;
+const AMBIENT_OCCLUSION: Stored = Stored::admitted(Encoding::Percentage, Format::UNORM8);
 /// What the image-based lighting precomputes from the environment: `Radiance`,
 /// with no alpha.
 const IBL: Stored = Stored::working_radiance(AlphaEncoding::Opaque);
@@ -322,18 +321,13 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             match &previous_pass {
                 // Subsequent passes load the previous pass's targets.
                 Some(previous) => {
-                    for (target, encoding, format) in TARGETS {
+                    for (target, stored) in TARGETS {
                         let attachment = {
                             let mut color = HirColorAttachment::new();
                             color.image.connect(previous.output_pin_named(target)?)?;
                             graph.add_node(color)
                         };
-                        pass.add_color_target(
-                            target,
-                            Stored::new(encoding, format)?,
-                            None,
-                            attachment,
-                        )?;
+                        pass.add_color_target(target, stored, None, attachment)?;
                     }
                     let depth_attachment = {
                         let mut depth = HirDepthStencilAttachment::new();
@@ -344,16 +338,15 @@ impl TypedHirNode for HirPbrDeferredRenderer {
                 }
                 // The first pass clears them.
                 None => {
-                    for (target, encoding, format) in TARGETS {
-                        let stored = Stored::new(encoding, format)?;
+                    for (target, stored) in TARGETS {
                         // A colour without alpha holds 1 in its alpha channel.
-                        let clear_color = if encoding.alpha() == Some(AlphaEncoding::Opaque) {
+                        let clear_color = if stored.encoding().alpha() == Some(AlphaEncoding::Opaque) {
                             ColorValue::BLACK
                         } else {
                             ColorValue::TRANSPARENT
                         };
                         let attachment = {
-                            let mut attachment = HirInitialColorAttachment::new(stored)?;
+                            let mut attachment = HirInitialColorAttachment::new(stored);
                             attachment.size.connect(render_size);
                             attachment
                                 .clear_color
@@ -449,10 +442,9 @@ impl TypedHirNode for HirPbrDeferredRenderer {
         let ssao_frag = include_str!("./ssao_fragment.wgsl")
             .replace("// {SSAO_KERNEL}", &kernel_str)
             .replace("// {SSAO_NOISE}", &noise_str);
-        let ambient_occlusion = Stored::new(AMBIENT_OCCLUSION_ENCODING, AMBIENT_OCCLUSION_FORMAT)?;
         let mut ssao_pass = HirFullscreenPass::new(
             &ssao_frag,
-            ambient_occlusion,
+            AMBIENT_OCCLUSION,
             TextureReads::ByName(vec![
                 ("t_world_position".to_owned(), world_positions()),
                 ("t_normal".to_owned(), directions(CoordinateFrame::World)),
@@ -496,7 +488,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             .input_pin("kernel_size")?
             .connect(kernel_size_val)?;
         let ssao_attachment = {
-            let mut initial = HirInitialColorAttachment::new(ambient_occlusion)?;
+            let mut initial = HirInitialColorAttachment::new(AMBIENT_OCCLUSION);
             initial.size.connect(render_size);
             initial
                 .clear_color
@@ -508,7 +500,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
 
         let mut blur_pass = HirFullscreenPass::new(
             include_str!("./ssao_blur_fragment.wgsl"),
-            ambient_occlusion,
+            AMBIENT_OCCLUSION,
             TextureReads::ByName(vec![
                 ("t_ao".to_owned(), percentages()),
                 ("t_world_position".to_owned(), world_positions()),
@@ -552,7 +544,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
                 SamplerAddressModes::default(),
             )))?;
         let blur_attachment = {
-            let mut initial = HirInitialColorAttachment::new(ambient_occlusion)?;
+            let mut initial = HirInitialColorAttachment::new(AMBIENT_OCCLUSION);
             initial.size.connect(render_size);
             initial
                 .clear_color
@@ -745,14 +737,14 @@ impl TypedHirNode for HirPbrDeferredRenderer {
 /// The metalness and the roughness are percentages, the material's baked
 /// occlusion too - above 0 wherever a surface was drawn, so the SSAO passes read
 /// it as coverage.
-const TARGETS: [(&str, Encoding, Format); 7] = [
-    ("albedo", ALBEDO_ENCODING, Format::F16),
-    ("metallic", Encoding::Percentage, Format::UNORM8),
-    ("normal", NORMAL_ENCODING, Format::F16),
-    ("roughness", Encoding::Percentage, Format::F16),
-    ("composite", COMPOSITE.encoding(), COMPOSITE.format()),
-    ("world_position", WORLD_POSITION_ENCODING, Format::F32),
-    ("occlusion", Encoding::Percentage, Format::F16),
+const TARGETS: [(&str, Stored); 7] = [
+    ("albedo", Stored::admitted(ALBEDO_ENCODING, Format::F16)),
+    ("metallic", Stored::admitted(Encoding::Percentage, Format::UNORM8)),
+    ("normal", Stored::admitted(NORMAL_ENCODING, Format::F16)),
+    ("roughness", Stored::admitted(Encoding::Percentage, Format::F16)),
+    ("composite", COMPOSITE),
+    ("world_position", Stored::admitted(WORLD_POSITION_ENCODING, Format::F32)),
+    ("occlusion", Stored::admitted(Encoding::Percentage, Format::F16)),
 ];
 
 /// The WGSL for one uniform-backed light per active light, and the calls
@@ -825,7 +817,7 @@ fn skybox_pass(
     pass.input_pin("render_skybox")?.connect(render_skybox)?;
 
     let composite = {
-        let mut initial = HirInitialColorAttachment::new(COMPOSITE)?;
+        let mut initial = HirInitialColorAttachment::new(COMPOSITE);
         initial.size.connect(render_size);
         initial
             .clear_color
@@ -1188,7 +1180,7 @@ fn ibl_target(
     graph: &mut IrGraph,
     size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut target = HirUninitializedImage::new(IBL)?;
+    let mut target = HirUninitializedImage::new(IBL);
     target.size.connect(size);
     Ok(graph.add_node(target))
 }
@@ -1228,7 +1220,9 @@ fn flat_fallback_image(
     render_size: OutputPin<DtyImageSize>,
     pixels: FilePixels,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let (stored, value) = match pixels {
+    // Stored as a 16-bit file of them is: a direction unmapped, as its value is.
+    let stored = pixels.stored(FileDepth::Bits16)?;
+    let value = match pixels {
         FilePixels::Color => {
             let mut flat = HirFlatColorImage::new();
             flat.color
@@ -1236,36 +1230,18 @@ fn flat_fallback_image(
             flat.size.connect(render_size);
             return Ok(graph.add_node(flat).into_output_pin());
         }
-        FilePixels::Radiance => (
-            Stored::working_radiance(AlphaEncoding::Straight),
-            graph
-                .add_node(HirConstant::new(RadianceValue::new(1.0, 1.0, 1.0, 1.0)))
-                .into_output_pin(),
-        ),
-        FilePixels::MappedDirections(frame) => (
-            Stored::new(
-                Encoding::Direction3D {
-                    frame,
-                    remap: DirectionRemap::None,
-                },
-                Format::F16,
-            )?,
-            graph
-                .add_node(HirConstant::new(Direction3DValue(glam::DVec3::Z)))
-                .into_output_pin(),
-        ),
-        FilePixels::Normalized => (
-            Stored::new(Encoding::Percentage, Format::UNORM8)?,
-            graph
-                .add_node(HirConstant::new(PercentageValue(1.0)))
-                .into_output_pin(),
-        ),
-        FilePixels::Vector4 => (
-            Stored::new(Encoding::Vector4, Format::F16)?,
-            graph
-                .add_node(HirConstant::new(Vector4Value(glam::DVec4::ONE)))
-                .into_output_pin(),
-        ),
+        FilePixels::Radiance => graph
+            .add_node(HirConstant::new(RadianceValue::new(1.0, 1.0, 1.0, 1.0)))
+            .into_output_pin(),
+        FilePixels::MappedDirections(_) => graph
+            .add_node(HirConstant::new(Direction3DValue(glam::DVec3::Z)))
+            .into_output_pin(),
+        FilePixels::Normalized => graph
+            .add_node(HirConstant::new(PercentageValue(1.0)))
+            .into_output_pin(),
+        FilePixels::Vector4 => graph
+            .add_node(HirConstant::new(Vector4Value(glam::DVec4::ONE)))
+            .into_output_pin(),
     };
     let mut flat = HirFlatImage::new(stored)?;
     flat.value.connect(value)?;

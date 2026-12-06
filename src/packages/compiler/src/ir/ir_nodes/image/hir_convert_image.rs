@@ -2,10 +2,10 @@ use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_by_pin};
 use runtime::operations::prelude::*;
-use slots::AcceptedEncodings;
+use slots::{AcceptedAsItIs, AcceptedEncodings};
 use slots::{
     ColorLosses, LeafType, ProducedEncoding, ResolvedConversion, ResolvedValueConversion, SlotType,
-    Stored, ValueTypeStep, WireReading,
+    ValueTypeStep, WireReading,
 };
 
 /// `image` in the `target` encoding, passed through when it already is: what
@@ -19,9 +19,9 @@ pub struct HirConvertImage {
     #[hir_node(encodings = AcceptedEncodings::Any)]
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
-    /// What else passes through as it is: the other encodings and formats
-    /// its reader accepts. Only for a conversion that keeps the size.
-    pub also_accepted: Vec<Stored>,
+    /// What else passes through as it is: what its reader accepts as it is.
+    /// Only for a conversion that keeps the size.
+    pub also_accepted: Option<AcceptedAsItIs>,
     /// How an image loses what `target` can't hold - its alpha, its
     /// `Radiance` shown as a `Color` - as its reader declares
     /// (`AcceptedEncodings::alpha_removal`, `AcceptedEncodings::radiance_to_color`), or as a
@@ -99,7 +99,7 @@ impl Default for HirConvertImage {
     fn default() -> Self {
         hir_convert_image_with_pins!({
             label: None,
-            also_accepted: Vec::new(),
+            also_accepted: None,
             losses: ColorLosses::default(),
             value_conversion: ResolvedValueConversion::default(),
             output_type: LeafType::RADIANCE_IMAGE,
@@ -112,7 +112,7 @@ impl Default for HirConvertImage {
 impl HirConvertImage {
     /// Its target, unless what arrives may pass through as another.
     fn produces(&self) -> ProducedEncoding {
-        if self.also_accepted.is_empty() {
+        if self.also_accepted.is_none() {
             named_by_pin(&self.target.name)
         } else {
             ProducedEncoding::AtRuntime
@@ -121,7 +121,7 @@ impl HirConvertImage {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type()).producing(self.produces(), None)]
+        vec![OutputPinSpec::new("output", self.data_type()).producing(self.produces())]
     }
 }
 

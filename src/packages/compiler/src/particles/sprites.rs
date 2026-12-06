@@ -151,7 +151,7 @@ impl TypedHirNode for HirParticleSprites {
             graph.add_node(split)
         };
         let color_attachment = {
-            let mut attachment = HirInitialColorAttachment::new(Self::IMAGE)?;
+            let mut attachment = HirInitialColorAttachment::new(Self::IMAGE);
             attachment.size.connect(render_size);
             attachment
                 .clear_color

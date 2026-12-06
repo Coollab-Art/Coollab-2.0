@@ -442,8 +442,7 @@ macro_rules! impl_ir_node {
                     $crate::hir_graph::DataOutputNode::data_type(self),
                 );
                 $(
-                    let (encoding, format) = $produces(self);
-                    let spec = spec.producing(encoding, format);
+                    let spec = spec.producing($produces(self));
                 )?
                 vec![spec]
             }
@@ -508,8 +507,7 @@ macro_rules! impl_ir_node {
                     <$pin as ::runtime::operations::prelude::WithDataType>::data_type(),
                 );
                 $(
-                    let (encoding, format) = $produces(self);
-                    let spec = spec.producing(encoding, format);
+                    let spec = spec.producing($produces(self));
                 )?
                 vec![spec]
             }

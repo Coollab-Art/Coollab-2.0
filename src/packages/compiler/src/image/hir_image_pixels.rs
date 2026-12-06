@@ -103,6 +103,7 @@ impl HirImagePixels {
                     role.slot_id(),
                     LeafType::holding(&stored.encoding(), Form::List),
                     *stored,
+                    None,
                 )
                 .with_role(Role::Element(*role))
             })

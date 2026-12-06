@@ -93,7 +93,7 @@ impl FunctionPass<'_> {
             graph.add_node(size)
         };
         let color_attachment = {
-            let mut attachment = HirInitialColorAttachment::new(stored)?;
+            let mut attachment = HirInitialColorAttachment::new(stored);
             attachment.size.connect(render_size);
             attachment
                 .clear_color

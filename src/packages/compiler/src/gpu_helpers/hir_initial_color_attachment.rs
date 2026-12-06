@@ -1,10 +1,7 @@
 use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
-use runtime::operations::prelude::{
-    DataType, DtyColor, DtyColorAttachment, DtyImageEncoding, DtyImageSize,
-};
-use slots::{LeafType, Stored};
+use runtime::operations::prelude::{DataType, DtyColor, DtyColorAttachment, DtyImageSize};
 use utils::Result;
 
 /// A fresh image of `size`, stored as `stored`, wrapped in a color attachment that clears to
@@ -16,32 +13,18 @@ use utils::Result;
 pub struct HirInitialColorAttachment {
     pub label: Option<String>,
     #[hir_node(pin_group)]
-    stored: StoredSlot,
+    stored: ColorTarget,
     pub size: InputPin<DtyImageSize>,
     #[hir_node(cpu_value_encodings)]
     pub clear_color: InputPin<DtyColor>,
 }
 
 impl HirInitialColorAttachment {
-    /// Errs for data no texture stores.
-    pub fn new(stored: Stored) -> Result<Self> {
-        Ok(Self::of(StoredSlot::fixed(stored)?))
-    }
-
-    /// Of an image of `image_type`, stored as `encoding` gives at runtime.
-    pub fn encoded_from_pin(
-        image_type: LeafType,
-        encoding: OutputPin<DtyImageEncoding>,
-    ) -> Result<Self> {
-        Ok(Self::of(StoredSlot::from_pin(
-            "encoding", image_type, encoding,
-        )?))
-    }
-
-    fn of(stored: StoredSlot) -> Self {
+    /// Of an image stored as `target` says. Codegen errs for data no texture stores.
+    pub fn new(target: impl Into<ColorTarget>) -> Self {
         hir_initial_color_attachment_with_pins!({
             label: None,
-            stored,
+            stored: target.into(),
         })
     }
 
@@ -58,7 +41,7 @@ impl TypedHirNode for HirInitialColorAttachment {
         let clear_color = self.clear_color.require_producer()?;
 
         let image = {
-            let mut image = HirUninitializedImage::of(self.stored);
+            let mut image = HirUninitializedImage::new(self.stored);
             image.size.connect(size);
             graph.add_node(image)
         };

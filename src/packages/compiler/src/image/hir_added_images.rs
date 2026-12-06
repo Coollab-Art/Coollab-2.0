@@ -55,7 +55,7 @@ impl TypedHirNode for HirAddedImages {
         let b = self.b.require_producer()?;
         let color_attachment = {
             let image = {
-                let mut image = HirUninitializedImage::new(ADDED_LIGHT)?;
+                let mut image = HirUninitializedImage::new(ADDED_LIGHT);
                 image.size.connect(graph.add_node(HirImageSize::new(a)));
                 graph.add_node(image)
             };

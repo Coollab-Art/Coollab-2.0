@@ -4,7 +4,7 @@ use crate::hir_graph::HirNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use slots::{ClockRole, Format, InheritedRole, ProducedEncoding};
+use slots::{ClockRole, InheritedRole, ProducedEncoding};
 
 /// Plays back a video file, decoding frames sequentially with looping, at
 /// its current time. See `66-Video Playback Node.md`.
@@ -29,8 +29,8 @@ impl HirVideoPlayer {
 
 impl HirVideoPlayer {
     /// Known from the decoded frames alone.
-    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
-        (ProducedEncoding::AtRuntime, None)
+    fn produces(&self) -> ProducedEncoding {
+        ProducedEncoding::AtRuntime
     }
 }
 

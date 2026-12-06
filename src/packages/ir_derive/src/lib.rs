@@ -545,8 +545,8 @@ fn label_is_optional(fields: &Punctuated<syn::Field, syn::token::Comma>) -> Opti
 /// Field naming matches `HirNode`'s input pins: the pin's name *is* the field
 /// identifier, so the two can never drift. A field of a ValueType whose encoding has
 /// a choice declares what it produces with `#[output(encoding = <ProducedEncoding
-/// expression>)]`, and an output storing data the format it fixes with
-/// `#[output(format = <Format expression>)]`. Reach these through
+/// expression>)]`, stored data with its format (`ProducedEncoding::stored`).
+/// Reach these through
 /// `impl_ir_node!`'s multi-output form for an atomic HirNode; a composite with a
 /// fixed output set derives this and builds the struct itself in `expand_into`.
 ///
@@ -580,22 +580,9 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
     for (output, field) in fields.named.iter().enumerate() {
         let ident = &field.ident;
         let ty = &field.ty;
-        let produces = match output_produces(&field.attrs) {
-            Ok((Some(encoding), format)) => {
-                let format = match format {
-                    Some(format) => quote! { ::core::option::Option::Some(#format) },
-                    None => quote! { ::core::option::Option::None },
-                };
-                quote! {
-                    .with_produces(::std::vec![(::slots::MemberPath::root(), #encoding, #format)])
-                }
-            }
-            Ok((None, None)) => quote! {},
-            Ok((None, Some(format))) => {
-                return syn::Error::new_spanned(format, "a format is fixed beside an encoding")
-                    .to_compile_error()
-                    .into();
-            }
+        let produces = match attribute_value(&field.attrs, "output", "encoding") {
+            Ok(Some(encoding)) => quote! { .producing(#encoding) },
+            Ok(None) => quote! {},
             Err(error) => return error.to_compile_error().into(),
         };
         descriptors.push(quote! {
@@ -649,17 +636,6 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
         }
     }
     .into()
-}
-
-/// The expressions of a field's `#[output(encoding = .., format = ..)]`
-/// attribute, each if present.
-fn output_produces(
-    attrs: &[syn::Attribute],
-) -> syn::Result<(Option<syn::Expr>, Option<syn::Expr>)> {
-    Ok((
-        attribute_value(attrs, "output", "encoding")?,
-        attribute_value(attrs, "output", "format")?,
-    ))
 }
 
 /// Implements `InputPinGroup` for an enum: each variant's pins are its

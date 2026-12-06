@@ -1,6 +1,5 @@
 use super::UniformFields;
 use crate::hir_graph::{HirNode, *};
-use crate::image::image_type_of;
 use crate::ir::*;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
 use crate::pin::*;
@@ -10,8 +9,7 @@ use runtime::operations::prelude::{
     DtyVertexBuffer, IndexData, ShaderStage, WithDataType,
 };
 use runtime::operations::wgpu;
-use runtime::texture_format_of;
-use slots::{Encoding, LeafType, SlotType, Stored};
+use slots::{Encoding, SlotType};
 use utils::{Result, internal_error};
 
 /// One draw of one mesh, as a composite HirNode - the vertex-buffer sibling of
@@ -79,8 +77,8 @@ pub struct HirMeshPass {
     /// fragment output its target feeds - which is also the matching output
     /// pin's name. Insertion order carries no meaning, they are matched by name.
     /// See `147-Color Attachments by Name.md` and `149-Bind Group Slots on Pins.md`.
-    #[hir_node(pin_in = "attachment")]
-    color_targets: Vec<ColorTarget>,
+    #[hir_node(pin_group)]
+    color_targets: Vec<FedOutput>,
 }
 
 #[derive(Debug, Clone)]
@@ -91,14 +89,35 @@ struct VertexBufferSlot {
     buffer: InputPin<DtyVertexBuffer>,
 }
 
+/// A fragment output of the pass, and what it renders into.
 #[derive(Debug, Clone)]
-struct ColorTarget {
-    /// Index into `color_outputs` - the fragment output this target feeds.
+struct FedOutput {
+    /// Index into `color_outputs`.
     output: usize,
-    state: wgpu::ColorTargetState,
+    target: ColorTarget,
+    blend: Option<wgpu::BlendState>,
     attachment: InputPin<DtyColorAttachment>,
-    /// What its output is an image of: what it stores.
-    image_type: LeafType,
+}
+
+/// Each output's attachment, then what gives its target at runtime, if anything does.
+impl InputPinGroup for Vec<FedOutput> {
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        (self.iter())
+            .flat_map(|fed| {
+                std::iter::once(&fed.attachment as &dyn InputPinView)
+                    .chain(fed.target.input_pins())
+            })
+            .collect()
+    }
+
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        (self.iter_mut())
+            .flat_map(|fed| {
+                std::iter::once(&mut fed.attachment as &mut dyn InputPinView)
+                    .chain(fed.target.input_pins_mut())
+            })
+            .collect()
+    }
 }
 
 impl HirMeshPass {
@@ -143,7 +162,7 @@ impl HirMeshPass {
         }))
     }
 
-    /// Add one color target: what it stores, how the fragment's output blends
+    /// Add one color target: how it stores what it holds, how the fragment's output blends
     /// into it (`None` replaces), and the attachment to render into, in one
     /// call so the two can never disagree. Every channel is written.
     ///
@@ -159,7 +178,7 @@ impl HirMeshPass {
     pub fn add_color_target<P: ConnectInto<DtyColorAttachment>>(
         &mut self,
         name: impl Into<String>,
-        stored: Stored,
+        target: impl Into<ColorTarget>,
         blend: Option<wgpu::BlendState>,
         producer: P,
     ) -> Result<()>
@@ -174,17 +193,12 @@ impl HirMeshPass {
         // The shader's own name where it has one, so the output pin and the
         // shader agree; the caller's label stands in for an unnamed output.
         let name = self.color_outputs.name(output).unwrap_or(&name).to_owned();
-        let state = wgpu::ColorTargetState {
-            format: texture_format_of(stored.value_type(), &stored.format())?,
-            blend,
-            write_mask: wgpu::ColorWrites::ALL,
-        };
         let (pin, result) = connected_pin(name, producer);
-        self.color_targets.push(ColorTarget {
+        self.color_targets.push(FedOutput {
             output,
-            state,
+            target: target.into(),
+            blend,
             attachment: pin,
-            image_type: image_type_of(&stored.encoding()),
         });
         result.into_connect_result()
     }
@@ -327,7 +341,7 @@ impl HirMeshPass {
                 let target = &self.color_targets[index];
                 OutputPinSpec::new(
                     target.attachment.name.clone(),
-                    DataType::Slot(SlotType::Leaf(target.image_type.clone())),
+                    DataType::Slot(SlotType::Leaf(target.target.image_type().clone())),
                 )
             })
             .collect();
@@ -397,7 +411,8 @@ impl TypedHirNode for HirMeshPass {
             pipeline.label = Some(label_prefix.clone());
             pipeline.primitive = self.primitive_state;
             for index in &color_order {
-                pipeline.add_color_target(self.color_targets[*index].state.clone());
+                let fed = &self.color_targets[*index];
+                fed.target.add_to(&mut pipeline, fed.blend)?;
             }
             pipeline.depth_stencil_state = depth_stencil_state;
             pipeline.vertex_shader.connect(
@@ -431,7 +446,7 @@ impl TypedHirNode for HirMeshPass {
                 render_pass.add_color_attachment(
                     pin.name.clone(),
                     pin.require_producer()?,
-                    target.image_type.clone(),
+                    target.target.image_type().clone(),
                 );
             }
             if let Some(pin) = self.depth_stencil_attachment {
@@ -526,8 +541,7 @@ mod tests {
     use crate::image::HirLoadImage;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{IndexData, MipmapMode, Operation, SamplerFilter};
-    use slots::AcceptedEncodings;
-    use slots::Encoding;
+    use slots::{AcceptedEncodings, Encoding, Stored, ValueType};
     use slots::prelude::{ColorValue, Matrix4Value, NumberValue, PathValue, Vector4Value};
 
     /// What the shaders under test read of the images fed to them: their raw
@@ -859,17 +873,17 @@ fn main() -> GBuffer {
         )
         .unwrap();
 
-        let formats: Vec<wgpu::TextureFormat> = pass
+        let value_types: Vec<ValueType> = pass
             .verified_color_order()
             .unwrap()
             .into_iter()
-            .map(|index| pass.color_targets[index].state.format)
+            .map(|index| *pass.color_targets[index].target.image_type().value_type())
             .collect();
         assert_eq!(
-            formats,
+            value_types,
             vec![
-                wgpu::TextureFormat::Rgba8Unorm,  // albedo, @location(0)
-                wgpu::TextureFormat::Rgba16Float, // normal, @location(1)
+                ValueType::Color,   // albedo, @location(0)
+                ValueType::Vector4, // normal, @location(1)
             ]
         );
         // The output pins follow the same order, so `at(0)` is the albedo image.
@@ -980,7 +994,7 @@ fn main() -> GBuffer {
             graph.add_node(sampler)
         };
         let color_attachment = {
-            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -1086,7 +1100,7 @@ fn main() -> GBuffer {
         )
         .unwrap();
         let attachment = {
-            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
             attachment.size.connect(graph.test_render_size_parameter());
             attachment
                 .clear_color

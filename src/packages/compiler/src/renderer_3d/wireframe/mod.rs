@@ -100,7 +100,7 @@ fn initial_color_attachment(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPin<DtyColorAttachment>> {
-    let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
+    let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
     attachment.size.connect(render_size);
     attachment
         .clear_color

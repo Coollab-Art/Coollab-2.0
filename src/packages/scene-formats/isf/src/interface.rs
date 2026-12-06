@@ -135,7 +135,7 @@ fn input_slot(
         // A `Color` only, in any of its encodings (ISF shaders were written
         // for display-referred values): `Radiance` wired in is shown as a
         // `Color` first, tonemapped by default.
-        isf::InputType::Image {} => InputSlot::new(foreign_image_input(id)),
+        isf::InputType::Image {} => InputSlot::new(foreign_image_input(id)?),
         input_type => {
             let encoding = value_encoding(input_type)?;
             let (default, identity, editing_spec) = value_input_of_type(input_type)?;
@@ -303,17 +303,17 @@ mod tests {
     #[test]
     fn a_generator_overshoots_only_when_its_last_pass_renders_floats() {
         let eight_bits = output("", "{}");
-        let ProducedEncoding::Fixed(encoding) = eight_bits.encoding else {
+        let ProducedEncoding::Fixed(held) = eight_bits.encoding else {
             panic!("a generator's output encoding is fixed");
         };
-        assert!(encoding.is_in_range());
-        assert_eq!(eight_bits.format, Some(Format::UNORM8));
+        assert!(held.encoding().is_in_range());
+        assert_eq!(held.format(), Some(Format::UNORM8));
         let ProducedEncoding::Fixed(floats) =
             produced("", r#"{ "TARGET": "a" }, { "FLOAT": true }"#)
         else {
             panic!("a FLOAT pass's output encoding is fixed");
         };
-        assert!(!floats.is_in_range(), "a float pass overshoots");
+        assert!(!floats.encoding().is_in_range(), "a float pass overshoots");
     }
 
     /// A filter outputs the join of what each of its image inputs received,
@@ -347,7 +347,7 @@ mod tests {
         ) else {
             panic!("a FLOAT buffer's encoding is fixed");
         };
-        assert!(!floats.is_in_range());
+        assert!(!floats.encoding().is_in_range());
         assert!(matches!(
             produced(
                 inputs,

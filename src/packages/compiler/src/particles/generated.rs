@@ -299,7 +299,7 @@ fn default_literal(input: &InputSlot) -> Result<(&'static str, String)> {
 }
 
 /// `value` as a WGSL type and a literal of it, in `read_as` for a ValueType with an encoding
-/// choice: a colour in its space and alpha, an angle in its unit, a duration in seconds.
+/// choice: a colour in its transfer and alpha, an angle in its unit, a duration in seconds.
 fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static str, String)> {
     let float = |value: f64| -> Result<String> {
         let narrowed = value as f32;

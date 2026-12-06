@@ -135,7 +135,7 @@ fn texture_read(
                     slot.name
                 )
             })?,
-            also_accepted: Vec::new(),
+            also_accepted: None,
             losses: ColorLosses {
                 alpha: accepts.alpha_removal(),
                 radiance: None,

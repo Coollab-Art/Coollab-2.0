@@ -17,11 +17,12 @@ use tasks::TaskContext;
 use utils::{OptionExt, Result};
 
 use compiler::gpu_helpers::{
-    ColorTarget, HirConstantSampler, HirFullscreenPass, NO_ANISOTROPY, TextureReads,
+    HirConstantSampler, HirFullscreenPass, HirInitialColorAttachment, NO_ANISOTROPY, TextureReads,
 };
+use compiler::ir::ColorTarget;
 use shader_utils::{
-    ForeignGlslFixes, InitializerScope, VaryingRewrite, alias_images_as_samplers,
-    apply_foreign_glsl_fixes, ast, foreign_generator_target, foreign_image_accepts,
+    FOREIGN_GENERATOR_TARGET, ForeignGlslFixes, InitializerScope, VaryingRewrite,
+    alias_images_as_samplers, apply_foreign_glsl_fixes, ast, foreign_image_accepts,
     foreign_image_input, foreign_output_produces, glsl_to_naga_module, naga_module_to_wgsl,
     sampler_binding_name, texture_2d_declarations, texture_binding_name, unshadowed_variables_read,
 };
@@ -144,13 +145,13 @@ fn interface_of(variables_read: &HashSet<String>) -> Result<Interface> {
         .map(|(index, _)| channel_slot_id(*index))
         .collect::<Result<Vec<_>>>()?;
     // Shadertoy shaders output `Color`s, as an ISF does.
-    let (produces, format) = foreign_output_produces(ids.clone())?;
-    let mut interface = Interface::image_generator(LeafType::COLOR_IMAGE, produces, format)?;
+    let produces = foreign_output_produces(ids.clone());
+    let mut interface = Interface::image_generator(LeafType::COLOR_IMAGE, produces)?;
     for ((_, channel), id) in channels.iter().zip(ids) {
         // A `Color` in sRGB with straight alpha, at any width (Shadertoy
         // shaders were written for display-referred values): `Radiance`
         // wired in is shown as a `Color` first, tonemapped by default.
-        let mut slot = InputSlot::new(foreign_image_input(id));
+        let mut slot = InputSlot::new(foreign_image_input(id)?);
         slot.label = Some((*channel).to_owned());
         interface.inputs.push(slot);
     }
@@ -318,7 +319,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<HirGraph> 
 
     // It renders in what its channels hold, so a 16-bit or an overshooting
     // image keeps its precision or its overshoot.
-    let target = ColorTarget::join_of_or(&mut graph, &channel_images, foreign_generator_target()?)?;
+    let target = ColorTarget::join_of_or(&mut graph, &channel_images, FOREIGN_GENERATOR_TARGET)?;
     // A Shadertoy reads the raw values of its channels, as WebGL uploads them.
     // The composite reflects the same UBO block out of the fragment WGSL and
     // builds it, so each `uniform_block` producer connects to its field by name.
@@ -329,7 +330,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<HirGraph> 
     )?;
     pass.label = Some(format!("'{scene_name}'"));
     let color_attachment = {
-        let mut attachment = target.initial_color_attachment()?;
+        let mut attachment = HirInitialColorAttachment::new(target);
         attachment.size.connect(render_size);
         attachment
             .clear_color

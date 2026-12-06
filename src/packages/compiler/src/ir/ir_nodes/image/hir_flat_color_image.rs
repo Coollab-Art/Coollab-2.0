@@ -4,7 +4,7 @@ use crate::pin::InputPin;
 use runtime::ImageData;
 use runtime::operations::prelude::*;
 use slots::prelude::ColorValue;
-use slots::{Format, ProducedEncoding, Stored};
+use slots::{ProducedEncoding, Stored};
 
 /// Produces a flat single-color image (also the magenta unwired-pin fallback).
 /// The color is a `Pin<Color>` so it can be driven by a stored value or another
@@ -41,14 +41,9 @@ impl HirFlatColorImage {
 
     /// Stored as holds its colour, which only the colour tells: 8 bits for
     /// one in [0, 1], floats for one past it (`ImageData::flat_color`).
-    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
-        match self.declared_stored {
-            Some(stored) => (
-                ProducedEncoding::Fixed(stored.encoding()),
-                Some(stored.format()),
-            ),
-            None => (ProducedEncoding::AtRuntime, None),
-        }
+    fn produces(&self) -> ProducedEncoding {
+        self.declared_stored
+            .map_or(ProducedEncoding::AtRuntime, ProducedEncoding::stored)
     }
 }
 

@@ -175,7 +175,7 @@ impl Lower for HirUniformBuffer {
                     name: field.name.clone(),
                     offset_in_bytes: field.offset,
                     value: codegen.lower_untyped_pin(pin)?,
-                    stored: field.stored,
+                    field: EncodedField::new(field.stored)?,
                     narrowing: Narrowing::for_role(field.role.as_ref()),
                 })
             })
@@ -421,7 +421,7 @@ impl Lower for HirPackRows {
                 .map(|packed| {
                     Ok(PackedColumn {
                         column: InputPin::new(codegen.lower_untyped_pin(&packed.column)?.from),
-                        stored: packed.stored,
+                        packed: EncodedField::new(packed.stored)?,
                     })
                 })
                 .collect::<Result<_>>()?,

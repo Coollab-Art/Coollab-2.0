@@ -57,7 +57,7 @@ fn add_render_pass(
 }
 
 fn add_uninitialized_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
-    let mut uninit = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+    let mut uninit = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT);
     uninit.size.connect(graph.test_render_size_parameter());
     graph.add_node(uninit).into_output_pin()
 }
@@ -122,8 +122,9 @@ fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
         graph.add_node(pipeline)
     };
     let color_attachment = {
-        let mut attachment =
-            HirInitialColorAttachment::encoded_from_pin(LeafType::COLOR_IMAGE, join).unwrap();
+        let mut attachment = HirInitialColorAttachment::new(
+            ColorTarget::from_pin(LeafType::COLOR_IMAGE, join).unwrap(),
+        );
         attachment.size.connect(graph.test_render_size_parameter());
         attachment
             .clear_color
@@ -471,7 +472,7 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     let scene_of = |encoding| {
         let mut scene = HirGraph::new();
         let size = scene.render_size();
-        let mut image = HirUninitializedImage::new(encoding).unwrap();
+        let mut image = HirUninitializedImage::new(encoding);
         image.size.connect(size);
         let image = scene.add_node(image);
         scene.set_output(image);
@@ -1323,7 +1324,7 @@ fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Ex
         graph.add_node(pipeline)
     };
     let image = {
-        let mut image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+        let mut image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT);
         image.size.connect(graph.test_render_size_parameter());
         graph.add_node(image)
     };
@@ -1600,7 +1601,7 @@ fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
             output: 0
         }
     );
-    assert_eq!(uniform.stored, Stored::VECTOR4_F32);
+    assert_eq!(uniform.field.stored(), Stored::VECTOR4_F32);
 }
 
 /// A math expression reads no ambient state: each `{name}` resolves to a
@@ -1932,7 +1933,7 @@ fn a_callee_returning_an_image_fits_a_call_declaring_its_colour_kind() {
     let color_image = {
         let mut graph = HirGraph::new();
         let size = graph.render_size();
-        let mut image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+        let mut image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT);
         image.size.connect(size);
         let image = graph.add_node(image);
         graph.set_output(image);
@@ -2168,7 +2169,7 @@ fn a_gated_body_gets_its_conversions() {
     let body = {
         let mut body = HirGraph::new();
         let size = body.render_size();
-        let mut image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+        let mut image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT);
         image.size.connect(size);
         let image = body.add_node(image);
         let mut resized = HirResizeImage::new(image).unwrap();

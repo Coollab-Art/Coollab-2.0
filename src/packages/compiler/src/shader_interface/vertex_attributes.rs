@@ -5,10 +5,10 @@
 //! follow from their declared types.
 
 use super::reflect::{VertexAttribute, reflect_vertex_attributes};
-use crate::uniform_field::shader_type_of;
+use crate::uniform_field::stored_shader_type;
 use runtime::operations::prelude::VertexBufferLayoutDesc;
 use runtime::operations::wgpu;
-use slots::Encoding;
+use slots::{Encoding, Stored};
 use utils::{Result, internal_error, list_by_similarity};
 
 /// A vertex stage's `@location` inputs, in location order. Attributes are
@@ -41,16 +41,17 @@ impl VertexAttributes {
             return Err(internal_error!("one name resolves to one attribute"));
         };
         let attribute = &mut self.0[index];
-        let (declared, reflected) = (
-            shader_type_of(&encoding).ok(),
-            shader_type_of(&attribute.encoding).ok(),
+        let declared = Stored::of_shader_encoding(encoding)?;
+        let (declared_type, reflected_type) = (
+            stored_shader_type(&declared)?,
+            stored_shader_type(&attribute.stored)?,
         );
-        if declared.is_none() || declared != reflected {
+        if declared_type != reflected_type {
             return Err(internal_error!(
-                "the '{name}' vertex attribute is declared a {declared:?}, but the shader reads a {reflected:?}"
+                "the '{name}' vertex attribute is declared a {declared_type:?}, but the shader reads a {reflected_type:?}"
             ));
         }
-        attribute.encoding = encoding;
+        attribute.stored = declared;
         Ok(())
     }
 
@@ -104,7 +105,7 @@ impl VertexAttributes {
                 shader_location: attribute.shader_location,
                 format: attribute.format()?,
             });
-            offset += (attribute.components * std::mem::size_of::<f32>()) as wgpu::BufferAddress;
+            offset += attribute.format()?.size();
         }
         Ok(VertexBufferLayoutDesc {
             array_stride: offset,
@@ -118,7 +119,9 @@ impl VertexAttributes {
     /// shader's declared attribute widths are the contract the buffer must
     /// meet, not a hint wgpu is free to pad out (`143-Geometry Pass Everywhere.md`).
     pub fn element_count(&self, indices: &[usize], data: &[f32]) -> Result<u32> {
-        let floats_per_element: usize = indices.iter().map(|index| self.0[*index].components).sum();
+        let floats_per_element = (indices.iter())
+            .map(|index| self.0[*index].float_count())
+            .sum::<Result<usize>>()?;
         // Zero only for an empty `indices`, which `resolve` already rejects -
         // guarded anyway so the division below can never be by zero.
         debug_assert!(floats_per_element != 0);

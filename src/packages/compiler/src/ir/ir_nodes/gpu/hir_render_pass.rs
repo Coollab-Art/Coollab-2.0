@@ -139,7 +139,7 @@ impl HirRenderPass {
                     name.clone(),
                     DataType::Slot(SlotType::Leaf(slot.image_type.clone())),
                 )
-                .producing(same_as_pin(name), None)
+                .producing(same_as_pin(name))
             })
             .collect();
         if self.depth_stencil_attachment.is_some() {

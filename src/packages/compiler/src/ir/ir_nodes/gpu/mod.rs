@@ -1,4 +1,5 @@
 mod binding;
+mod color_target;
 mod hir_bind_group_layout;
 mod hir_color_attachment;
 mod hir_compute_pass;
@@ -22,6 +23,7 @@ mod hir_vertex_buffer;
 mod hir_zeroed_buffer;
 
 pub use binding::*;
+pub use color_target::*;
 pub use hir_bind_group_layout::*;
 pub use hir_color_attachment::*;
 pub use hir_compute_pass::*;

@@ -29,7 +29,7 @@ use runtime::operations::prelude::{
 };
 use slots::prelude::Value;
 use slots::{
-    AcceptedEncodings, EditingSpec, Encoding, Form, Format, Held, InheritedRole, LeafAcceptance,
+    AcceptedEncodings, EditingSpec, Encoding, Form, Held, InheritedRole, LeafAcceptance,
     LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding, RequiredFormat,
     Role, SlotId, SlotType, Stored, SubtypeReading, ValueType, ValueTypeStep, plug,
 };
@@ -690,12 +690,11 @@ impl<K: PinKind> InputPin<K> {
     }
 
     /// For a leaf pin: the format it reads stored data in, beside the
-    /// encodings it accepts.
+    /// encodings it accepts - any, where it declares none yet.
     pub fn with_required_format(mut self, format: RequiredFormat) -> Self {
-        for (path, _, required) in &mut self.accepts {
-            if path.is_root() {
-                *required = Some(format.clone());
-            }
+        match self.accepts.iter_mut().find(|(path, ..)| path.is_root()) {
+            Some((_, _, required)) => *required = Some(format),
+            None => (self.accepts).push((MemberPath::root(), AcceptedEncodings::Any, Some(format))),
         }
         self
     }
@@ -742,7 +741,7 @@ impl<K: StaticPinKind<Declaration = NoEncodingChoice>> InputPin<K> {
     /// (`StaticPinKind::editable_default`); call `.connect()` to wire it.
     /// Codegen errors if it is left unplugged. Operations build their pins (and
     /// own their names) in a `new()` constructor; see `89-Operation Pin Constructors.md`.
-    /// Only for a ValueType whose encoding is its width: a pin of another declares
+    /// Only for a ValueType without an encoding choice: a pin of another declares
     /// what it accepts (`new_accepting`).
     ///
     /// ```compile_fail
@@ -756,7 +755,7 @@ impl<K: StaticPinKind<Declaration = NoEncodingChoice>> InputPin<K> {
 }
 
 impl<K: StaticPinKind<Declaration = DeclaresEncoding>> InputPin<K> {
-    /// `new`, for a ValueType whose encoding has a choice beyond its width
+    /// `new`, for a ValueType whose encoding has a choice beyond its format
     /// (`ValueType::has_encoding_choice`): a leaf pin accepting `accepts`.
     pub fn new_accepting(name: impl Into<String>, accepts: AcceptedEncodings) -> Self {
         Self::unplugged(name, vec![(MemberPath::root(), accepts, None)])
@@ -1437,8 +1436,9 @@ mod tests {
 pub struct OutputPinSpec {
     pub name: String,
     pub pin_type: PinType,
-    /// The encoding each of its leaf parts produces, and the format it fixes
-    /// where it stores data, by its path (`SlotType::leaves`). A part of a
+    /// The encoding each of its leaf parts produces, by its path
+    /// (`SlotType::leaves`): with its format where it fixes stored data
+    /// (`ProducedEncoding::Fixed` of a `Held::Stored`). A part of a
     /// ValueType with an encoding choice is listed,
     /// `ProducedEncoding::AtRuntime` when only the data knows it
     /// (`verify_declared_encodings`).
@@ -1458,56 +1458,43 @@ impl OutputPinSpec {
         Self { produces, ..self }
     }
 
-    /// For a leaf output: `encoding`, and the format it fixes, if any.
-    pub fn producing(self, encoding: ProducedEncoding, format: Option<Format>) -> Self {
-        self.with_produces(vec![(MemberPath::root(), encoding, format)])
+    /// For a leaf output.
+    pub fn producing(self, encoding: ProducedEncoding) -> Self {
+        self.with_produces(vec![(MemberPath::root(), encoding)])
     }
 
     /// For a leaf output storing data as `stored`.
     pub fn storing(self, stored: Stored) -> Self {
-        self.producing(
-            ProducedEncoding::Fixed(stored.encoding()),
-            Some(stored.format()),
-        )
+        self.holding(Held::Stored(stored))
     }
 
-    /// For a leaf output: data held as `held`, its format fixed where it
-    /// stores some.
+    /// For a leaf output of data held as `held`.
     pub fn holding(self, held: Held) -> Self {
-        self.producing(ProducedEncoding::Fixed(held.encoding()), held.format())
+        self.producing(ProducedEncoding::Fixed(held))
     }
 
     /// Each of its parts of a ValueType with an encoding choice that declares
     /// nothing yet produced as `produces` says of its type.
-    pub fn with_part_produces(self, produces: impl Fn(&LeafType) -> ProducedEncoding) -> Self {
-        self.with_part_produces_stored(|part| (produces(part), None))
-    }
-
-    /// Each of its parts held as `held` gives of its type, its format fixed where it stores
-    /// some; produced at runtime where `held` gives nothing.
-    pub fn with_part_held(self, held: impl Fn(&LeafType) -> Option<Held>) -> Self {
-        self.with_part_produces_stored(|part| match held(part) {
-            Some(held) => (ProducedEncoding::Fixed(held.encoding()), held.format()),
-            None => (ProducedEncoding::AtRuntime, None),
-        })
-    }
-
-    /// [`Self::with_part_produces`], with the format each part fixes, if any.
-    fn with_part_produces_stored(
+    pub fn with_part_produces(
         mut self,
-        produces: impl Fn(&LeafType) -> (ProducedEncoding, Option<Format>),
+        produces: impl Fn(&LeafType) -> ProducedEncoding,
     ) -> Self {
         let Some(slot_type) = self.pin_type.as_data_slot() else {
             return self;
         };
         for (path, part) in slot_type.leaves() {
-            let declared = self.produces.iter().any(|(at, ..)| *at == path);
+            let declared = self.produces.iter().any(|(at, _)| *at == path);
             if part.value_type().has_encoding_choice() && !declared {
-                let (encoding, format) = produces(&part);
-                self.produces.push((path, encoding, format));
+                self.produces.push((path, produces(&part)));
             }
         }
         self
+    }
+
+    /// Each of its parts held as `held` gives of its type; produced at runtime where `held`
+    /// gives nothing.
+    pub fn with_part_held(self, held: impl Fn(&LeafType) -> Option<Held>) -> Self {
+        self.with_part_produces(|part| held(part).map_or(ProducedEncoding::AtRuntime, ProducedEncoding::Fixed))
     }
 
     /// Each of its parts a CPU value, in the encoding a value holds it in

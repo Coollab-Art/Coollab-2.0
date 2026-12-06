@@ -11,7 +11,7 @@ const U32: Stored = Stored::INTEGER_U32;
 /// `pin` reading the words a sort reads: integers stored as `u32`s.
 fn reading_u32s(pin: InputPin<DtyBuffer<DtyInteger>>) -> InputPin<DtyBuffer<DtyInteger>> {
     pin.with_accepts(AcceptedEncodings::only(Encoding::Integer))
-        .with_required_format(RequiredFormat::One(Format::U32))
+        .with_required_format(RequiredFormat::one(Format::U32))
 }
 
 /// `values` sorted by its key words on the GPU (`OpSortByKeys`, whose doc

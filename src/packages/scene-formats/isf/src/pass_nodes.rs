@@ -8,7 +8,9 @@ use super::compile::{
 use super::hir_isf_render_size_expression::HirIsfRenderSizeExpression;
 use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
-use compiler::gpu_helpers::{ColorTarget, HirConstantSampler, NO_ANISOTROPY, TextureReads};
+use compiler::gpu_helpers::{
+    HirConstantSampler, HirInitialColorAttachment, NO_ANISOTROPY, TextureReads,
+};
 use compiler::hir_graph::*;
 use compiler::image::flat_color_image;
 use compiler::ir::*;
@@ -289,7 +291,7 @@ impl IsfExpansion<'_> {
                 None => pass_target(isf, pass),
             };
             let target = match target {
-                PassTarget::Format(format) => ColorTarget::Fixed(foreign_color_convention(format)?),
+                PassTarget::Format(format) => foreign_color_convention(format)?.into(),
                 PassTarget::JoinOfImageInputs => match &joined_target {
                     Some(joined) => joined.clone(),
                     None => joined_target
@@ -605,7 +607,7 @@ fn add_render_pass(
     bindings: Vec<BindingSlot>,
 ) -> Result<OutputPin<DtyColorImage>> {
     let color_attachment = {
-        let mut color_attachment = target.initial_color_attachment()?;
+        let mut color_attachment = HirInitialColorAttachment::new(target.clone());
         color_attachment.size.connect(render_size);
         color_attachment
             .clear_color

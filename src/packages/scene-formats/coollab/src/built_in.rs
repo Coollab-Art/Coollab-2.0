@@ -556,7 +556,7 @@ mod test_scenes {
     use slots::{
         AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, FunctionConstraint, FunctionSlot,
         InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
-        ProducedEncoding, QuickFix, SlotId, Transfer, ValueType,
+        ProducedEncoding, QuickFix, SlotId, Stored, Transfer, ValueType,
     };
     use utils::{Result, unsupported_error};
 
@@ -651,7 +651,7 @@ mod test_scenes {
         let values = OutputSlotContract::new(
             SlotId::new("values")?,
             LeafType::list(ValueType::Number),
-            ProducedEncoding::Fixed(Encoding::Number),
+            ProducedEncoding::stored(Stored::NUMBER_F64),
         );
         let function = FunctionSlot::new(
             SlotId::new("function")?,

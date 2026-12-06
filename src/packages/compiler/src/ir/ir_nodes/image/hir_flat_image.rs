@@ -4,7 +4,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
-use slots::{Form, Format, LeafType, ProducedEncoding, SlotType, Stored};
+use slots::{Form, LeafType, ProducedEncoding, SlotType, Stored};
 use utils::Result;
 
 /// A `size`-sized image of one `value`, stored as `stored`, which is of the
@@ -22,7 +22,7 @@ pub struct HirFlatImage {
 impl HirFlatImage {
     /// Errs for data no texture stores.
     pub fn new(stored: Stored) -> Result<Self> {
-        texture_format_of(stored.value_type(), &stored.format())?;
+        texture_format_of(&stored)?;
         let encoding = stored.encoding();
         Ok(Self {
             label: None,
@@ -38,11 +38,8 @@ impl HirFlatImage {
         })
     }
 
-    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
-        (
-            ProducedEncoding::Fixed(self.stored.encoding()),
-            Some(self.stored.format()),
-        )
+    fn produces(&self) -> ProducedEncoding {
+        ProducedEncoding::stored(self.stored)
     }
 }
 

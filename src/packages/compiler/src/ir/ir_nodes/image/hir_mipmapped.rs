@@ -3,8 +3,8 @@ use crate::image::image_type_of;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, named_by_pin};
 use runtime::operations::prelude::*;
-use slots::AcceptedEncodings;
-use slots::{ColorLosses, Format, LeafType, ProducedEncoding, SlotType, Stored};
+use slots::{AcceptedAsItIs, AcceptedEncodings};
+use slots::{ColorLosses, LeafType, ProducedEncoding, SlotType, Stored};
 
 /// The image stored as `target` with its mip chain, for the passes
 /// that read it above level 0: `place_mip_chains` gives one to each such
@@ -24,9 +24,9 @@ pub struct HirMipmapped {
     #[hir_node(encodings = AcceptedEncodings::Any)]
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
-    /// What else its readers accept: an image already stored as one of them
-    /// keeps its own encoding and format.
-    pub also_accepted: Vec<Stored>,
+    /// What else its readers accept as it is: an image already so keeps its
+    /// own encoding and format.
+    pub also_accepted: Option<AcceptedAsItIs>,
     /// How an image loses what `target` can't hold - its alpha, its
     /// `Radiance` shown as a `Color` - as its readers declare.
     pub losses: ColorLosses,
@@ -43,7 +43,7 @@ impl HirMipmapped {
     pub fn new(target: &Stored) -> Self {
         hir_mipmapped_with_pins!({
             label: None,
-            also_accepted: Vec::new(),
+            also_accepted: None,
             losses: ColorLosses::default(),
             runtime_clamp_warning: None,
             image_type: image_type_of(&target.encoding()),
@@ -53,11 +53,11 @@ impl HirMipmapped {
 
 impl HirMipmapped {
     /// Its target, unless what arrives may keep its own encoding.
-    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
-        if self.also_accepted.is_empty() {
-            (named_by_pin(&self.target.name), None)
+    fn produces(&self) -> ProducedEncoding {
+        if self.also_accepted.is_none() {
+            named_by_pin(&self.target.name)
         } else {
-            (ProducedEncoding::AtRuntime, None)
+            ProducedEncoding::AtRuntime
         }
     }
 }

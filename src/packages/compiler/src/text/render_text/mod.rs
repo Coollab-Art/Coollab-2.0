@@ -15,16 +15,16 @@ use slots::{AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, Format, Stor
 use utils::Result;
 
 /// Linear and premultiplied, so glyphs blend as light does, edges included.
-/// In range, as a glyph's colour is. In [`COLOR_FORMAT`].
+/// In range, as a glyph's colour is. In [`COLOR_STORED`].
 const COLOR_ENCODING: Encoding = Encoding::Color {
     transfer: Transfer::Linear,
     alpha: AlphaEncoding::Premultiplied,
     range: ColorRange::InRange,
 };
 
-/// What the text is drawn into stores [`COLOR_ENCODING`] in: 16-bit floats,
-/// which keep linear light's darks.
-const COLOR_FORMAT: Format = Format::F16;
+/// What the text is drawn into: [`COLOR_ENCODING`] in 16-bit floats, which keep
+/// linear light's darks.
+const COLOR_STORED: Stored = Stored::admitted(COLOR_ENCODING, Format::F16);
 
 /// A glyph's colour, as the vertex shader reads it, and the mesher writes it:
 /// linear, so the fragment tints in linear light. Clamped into [0, 1], which
@@ -95,7 +95,7 @@ impl TypedHirNode for HirRenderText {
 
         let color_attachment = {
             let mut attachment =
-                HirInitialColorAttachment::new(Stored::new(COLOR_ENCODING, COLOR_FORMAT)?)?;
+                HirInitialColorAttachment::new(COLOR_STORED);
             attachment.size.connect(render_size);
             // Transparent, so the text composites over whatever it is drawn onto.
             attachment
@@ -108,7 +108,7 @@ impl TypedHirNode for HirRenderText {
             pass.label = Some(self.label.unwrap_or_else(|| "Render Text".to_owned()));
             pass.add_color_target(
                 "color",
-                Stored::new(COLOR_ENCODING, COLOR_FORMAT)?,
+                COLOR_STORED,
                 Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 color_attachment,
             )?;

@@ -1,7 +1,7 @@
 use crate::gpu::shader_module::create_shader_module;
 use crate::operations::aces_fitted;
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorToNumber,
+    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorToNumber,
     DirectionRemap, Encoding, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
     RadianceUnit, ResolvedFit, ResolvedValueConversion, Rounding, SubtypeReading, Transfer,
     ValueType, ValueTypeStep, WireReading,
@@ -931,8 +931,8 @@ pub fn luminance_wgsl() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::CoordinateFrame;
     use slots::prelude::ColorValue;
+    use slots::{ColorRange, CoordinateFrame};
     use utils::FloatBits;
 
     /// Each fit a ValueFunction's conversion writes fits a number on the GPU as

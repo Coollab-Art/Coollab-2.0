@@ -150,8 +150,7 @@ impl HirForEachRow {
             .map(|column| {
                 (
                     MemberPath::root().then(&column.member.id),
-                    ProducedEncoding::Fixed(column.held.encoding()),
-                    column.held.format(),
+                    ProducedEncoding::Fixed(column.held),
                 )
             })
             .collect();

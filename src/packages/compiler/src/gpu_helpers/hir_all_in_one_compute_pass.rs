@@ -336,7 +336,7 @@ impl HirAllInOneComputePass {
                         })?
                         .require_producer()?;
                     let target = {
-                        let mut target = HirUninitializedImage::new(stored)?;
+                        let mut target = HirUninitializedImage::new(stored);
                         target.size.connect(output_size);
                         graph.add_node(target)
                     };
@@ -654,7 +654,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
 
     fn rgba8_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
-        let mut image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+        let mut image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT);
         image.size.connect(graph.test_render_size_parameter());
         graph.add_node(image)
     }

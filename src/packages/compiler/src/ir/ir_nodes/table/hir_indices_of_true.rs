@@ -2,7 +2,7 @@ use crate::hir_graph::HirNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use slots::{Encoding, Format, ProducedEncoding};
+use slots::{ProducedEncoding, Stored};
 
 /// The index of each true element of `mask`, in order (`OpIndicesOfTrue`):
 /// the rows a Filter keeps, which `HirGatherElements` gathers each column
@@ -19,11 +19,8 @@ impl HirIndicesOfTrue {
         Self::default()
     }
 
-    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
-        (
-            ProducedEncoding::Fixed(Encoding::Integer),
-            Some(Format::I64),
-        )
+    fn produces(&self) -> ProducedEncoding {
+        ProducedEncoding::stored(Stored::INTEGER_I64)
     }
 }
 

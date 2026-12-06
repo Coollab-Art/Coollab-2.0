@@ -8,7 +8,7 @@ use super::filter::{CONDITION, source_test};
 use super::kernels::SPREAD_ENTRY_WGSL;
 use super::shape::{carried_shape, shape_member, shape_member_contract};
 use super::{
-    AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_stored,
+    AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_domain, attribute_stored,
     attribute_wgsl_type, role_encoding,
 };
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
@@ -108,6 +108,7 @@ pub(super) fn drawn_contract(
                 id,
                 LeafType::holding(encoding, Form::List),
                 attribute_stored(*encoding)?,
+                attribute_domain(*encoding),
             );
             Ok(match role {
                 Some(role) => contract.with_role(role),

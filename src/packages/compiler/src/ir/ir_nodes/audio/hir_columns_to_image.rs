@@ -2,7 +2,7 @@ use crate::hir_graph::HirNode;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{Bundle, Encoding, Format, Member, ProducedEncoding, Role, SlotType};
+use slots::{Bundle, Member, ProducedEncoding, Role, SlotType, Stored};
 use utils::{Result, ResultExt, internal_error, user_error};
 
 /// Uploads the channel columns of a Bundle (an audio Table, or what was
@@ -64,8 +64,8 @@ fn is_number_row(member: &Member) -> bool {
 }
 
 impl HirColumnsToImage {
-    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
-        (ProducedEncoding::Fixed(Encoding::Number), Some(Format::F32))
+    fn produces(&self) -> ProducedEncoding {
+        ProducedEncoding::stored(Stored::NUMBER_F32)
     }
 }
 

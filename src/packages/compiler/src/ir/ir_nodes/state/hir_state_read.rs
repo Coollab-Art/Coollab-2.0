@@ -83,7 +83,7 @@ impl HirStateReadDyn {
         let produces = self
             .state
             .stored_as
-            .map_or(ProducedEncoding::AtRuntime, ProducedEncoding::Fixed);
+            .map_or(ProducedEncoding::AtRuntime, ProducedEncoding::stored);
         vec![
             OutputPinSpec::new("output", self.state.data_type.clone())
                 .with_part_produces(|_| produces.clone()),

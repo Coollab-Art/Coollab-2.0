@@ -30,8 +30,7 @@ pub(crate) fn read_declared_code<Declaration: DeserializeOwned>(
     })
 }
 
-/// The keys every declaration lists of its entry, each declaration holding them flat - serde's
-/// `flatten` refuses `deny_unknown_fields`.
+/// The keys every declaration lists of its entry, each declaration holding them flat.
 pub(crate) struct EntryKeys<'a> {
     pub id: Option<&'a EntryId>,
     pub name: Option<&'a str>,

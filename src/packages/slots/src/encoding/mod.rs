@@ -133,13 +133,13 @@ impl AngleUnit {
     }
 }
 
-// TODO(Slots) the length units the HirNodes need are settled by step 5b2's unit design (`Length Unit.md`), which replaces `SceneUnits`.
+// TODO(Slots) the length units the HirNodes need are settled by the unit design (`Length Unit.md`), which replaces `SceneUnits`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum LengthUnit {
     Pixels,
     Meters,
-    /// Provisional: the one frame every 2D length and position is in until step 5b2 designs the
-    /// units. The frame a ValueFunction of a `Position2D` is evaluated in where it is baked
+    /// Provisional: the one frame every 2D length and position is in until the units are designed
+    /// (`Length Unit.md`). The frame a ValueFunction of a `Position2D` is evaluated in where it is baked
     /// (`compiler::gpu_helpers::HirBake`), and the particle sprites are drawn in: `y` from -1 at
     /// the bottom of the image to 1 at its top, `x` as far as the aspect takes it. A length of 1
     /// is half the image's height, and a disk is round at any aspect.

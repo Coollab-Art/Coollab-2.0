@@ -8,10 +8,11 @@ use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
 use slots::ValueTypeFamily;
 use slots::{
-    AlphaEncoding, DeclaredEncoding, ElementRole, Encoding, Form, Format, LeafType, Member, Stored,
+    AlphaEncoding, DeclaredEncoding, Domain, ElementRole, Encoding, Form, Format, LeafType, Member,
+    Stored,
     Table, TimeEncodingUnit, ValueType,
 };
-use utils::{OptionExt, Result, unsupported_error, user_error};
+use utils::{Result, ResultExt, unsupported_error, user_error};
 
 /// The shader type of a field of type `inner`, if an attribute may have it: what a GPU buffer
 /// holds per particle and a Table column gives back - an `f32`, an `i32`, a `u32` or a vector of
@@ -24,15 +25,24 @@ pub fn attribute_shader_type_of(inner: &TypeInner) -> Option<ShaderType> {
 }
 
 /// What a particle attribute of `encoding` is stored as on the GPU: in 32 bits, as a shader holds
-/// its ValueType, but for its integers, unsigned - an id is never negative.
+/// its ValueType, but for its integers, unsigned: the integer attributes are ids, indices of a
+/// source and of an enum's option, none negative.
+// TODO(Particles) an attribute of integers that may be negative (a Table's column copied at
+// birth) stored as `i32`, from the domain its declaration states.
 pub fn attribute_stored(encoding: Encoding) -> Result<Stored> {
-    let format = match encoding.value_type() {
-        ValueType::Integer => Format::U32,
-        value_type => Format::of_shader_value(value_type).with_internal_context(|| {
-            format!("a particle attribute stored as {encoding:?}, which no shader value holds")
-        })?,
-    };
-    Stored::new(encoding, format)
+    match encoding.value_type() {
+        ValueType::Integer => Stored::new(encoding, Format::U32),
+        _ => Stored::of_shader_encoding(encoding),
+    }
+    .with_internal_context(|| {
+        format!("a particle attribute stored as {encoding:?}, which no shader value holds")
+    })
+}
+
+/// The values a particle attribute of `encoding` holds, where they are narrower than its
+/// ValueType's: its integers never negative ([`attribute_stored`]).
+pub fn attribute_domain(encoding: Encoding) -> Option<Domain> {
+    (encoding.value_type() == ValueType::Integer).then_some(Domain::NON_NEGATIVE)
 }
 
 /// The shader type holding a particle attribute of `encoding` ([`attribute_stored`]).

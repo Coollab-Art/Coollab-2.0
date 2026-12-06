@@ -54,7 +54,7 @@ impl TypedHirNode for HirDepthToImage {
         // the attachment loads the uninitialized image rather than clearing it.
         let color_attachment = {
             let init_image = {
-                let mut init_image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT)?;
+                let mut init_image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT);
                 init_image.size.connect(depth_size);
                 graph.add_node(init_image)
             };

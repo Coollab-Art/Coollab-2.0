@@ -213,7 +213,7 @@ pub(super) enum PassTarget {
     /// one's 16-bit floats, a generator's 8 bits, written in its host's
     /// convention (`shader_utils::foreign_color_convention`).
     Format(Format),
-    /// The join of its image inputs' encodings (`slots::Encoding::join`),
+    /// The join of how its image inputs are stored (`slots::Stored::join`),
     /// known at runtime: a filter renders in what it reads, so a 16-bit or
     /// an overshooting image keeps its precision or its overshoot.
     JoinOfImageInputs,

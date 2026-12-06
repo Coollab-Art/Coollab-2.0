@@ -16,7 +16,7 @@ use super::step::{
 use super::system_sources::NotCopied;
 use super::{
     AttributeKey, Composition, Dimension, ParticleFilter, ParticleSystemPlan, Storage,
-    SystemSource, Writer, attribute_stored,
+    SystemSource, Writer, attribute_domain, attribute_stored,
 };
 use crate::hir_graph::HirGraph;
 use crate::ir::*;
@@ -166,6 +166,7 @@ pub(super) fn output_contract(
                     member.id.clone(),
                     slot_type.clone(),
                     attribute_stored(attribute.encoding)?,
+                    attribute_domain(attribute.encoding),
                 ),
                 None => OutputSlotContract::new(
                     member.id.clone(),

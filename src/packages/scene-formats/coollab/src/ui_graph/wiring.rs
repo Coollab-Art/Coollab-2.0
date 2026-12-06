@@ -1,6 +1,5 @@
 use super::place::SceneLowering;
 use super::{UiNode, UiNodeIndex, interface_of};
-use crate::ui_node_kind::image_working_storage;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
 use compiler::ir::{HirBundle, HirBundleMember, HirConstantDyn, ValueFunctionType};
@@ -8,7 +7,7 @@ use compiler::pin::{
     InputPinGroup, OutputPin, OutputPins, PinType, TypedAtConstruction, produced_slot_type,
 };
 use compiler::{
-    convert, image_storage, plug_unwired_image_inputs_with,
+    convert, plug_unwired_image_inputs_with,
     plug_unwired_value_inputs_with_constants, plug_unwired_value_inputs_with_stored_reads,
 };
 use runtime::operations::prelude::{DataType, DtyColorImage};
@@ -527,19 +526,20 @@ fn plugged_types(wire: &Wire, target: &Target) -> Option<PluggedTypes> {
         .then_some(PluggedTypes { from, into })
 }
 
-/// How an image converted into `target`, of `leaf`, is stored: in the encoding `target` accepts
-/// first for its ValueType, in a format it requires, or else as images are worked on, so the
-/// encoding pass has nothing left to convert.
+/// How an image converted into `target`, of `leaf`, is stored: in the encoding `target` converts
+/// an image known only at runtime to (`AcceptedEncodings::best_target`), in a format it
+/// requires (`Stored::conversion_target`), or else as images are worked on, so the encoding pass
+/// has nothing left to convert.
 fn image_target_storage(leaf: &LeafType, target: &Target) -> Result<Stored> {
-    let listed = (target.accepts.as_ref())
+    let best = (target.accepts.as_ref())
         .and_then(|accepts| accepts.listed(leaf.value_type()))
-        .and_then(|listed| listed.first().copied());
+        .and_then(|listed| AcceptedEncodings::best_target(&listed, None));
     let format = (target.contract)
         .and_then(InputSlotContract::leaf)
         .and_then(|leaf| leaf.format.as_ref());
-    match listed {
-        Some(encoding) => image_storage(encoding, None, format),
-        None => image_working_storage(leaf),
+    match best {
+        Some(encoding) => Stored::conversion_target(encoding, None, format),
+        None => Stored::working_image(leaf),
     }
 }
 

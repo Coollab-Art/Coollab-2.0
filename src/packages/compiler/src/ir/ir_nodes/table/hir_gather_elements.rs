@@ -54,7 +54,7 @@ impl HirGatherElements {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
             OutputPinSpec::new("output", self.data_type())
-                .producing(same_as_pin(&self.buffer.name), None),
+                .producing(same_as_pin(&self.buffer.name)),
         ]
     }
 }

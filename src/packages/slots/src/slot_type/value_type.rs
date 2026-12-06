@@ -282,8 +282,8 @@ impl ValueType {
             | ValueType::TimePoint
             | ValueType::Duration
             | ValueType::Direction3D => true,
-            // TODO(Slots) a length's unit is a choice too, declared once step 5b2
-            // designs the length units: until then every position is in the
+            // TODO(Slots) a length's unit is a choice too, declared once the length
+            // units are designed (`Length Unit.md`): until then every position is in the
             // provisional `LengthUnit::SceneUnits`, a 3D one in the scene's frame.
             ValueType::Length
             | ValueType::SignedDistance

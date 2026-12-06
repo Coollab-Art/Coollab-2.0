@@ -6,7 +6,6 @@
 //! separates this folder from `ir/ir_nodes/` (and why it sits outside `ir/` -
 //! see `145-Compiler Crate Merge.md`).
 
-mod color_target;
 mod enum_position;
 mod function_pass;
 mod function_shader;
@@ -22,7 +21,6 @@ mod hir_plot;
 mod hir_ramp;
 mod uniform_fields;
 
-pub use color_target::*;
 pub(crate) use enum_position::{
     enum_position_constants_wgsl, enum_position_pin, option_constant, option_constants_wgsl,
 };

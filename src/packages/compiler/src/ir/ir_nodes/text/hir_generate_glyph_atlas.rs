@@ -28,10 +28,7 @@ impl HirGenerateGlyphAtlas {
 #[derive(StaticOutputs)]
 pub struct GlyphAtlasOutputs {
     /// sRGB in 8 bits, its glyphs' coverage premultiplied.
-    #[output(
-        encoding = ProducedEncoding::Fixed(Stored::SRGB_U8_PREMULTIPLIED.encoding()),
-        format = Stored::SRGB_U8_PREMULTIPLIED.format()
-    )]
+    #[output(encoding = ProducedEncoding::stored(Stored::SRGB_U8_PREMULTIPLIED))]
     pub image: OutputPin<DtyColorImage>,
     pub glyph_info: OutputPin<DtyGlyphInfoMap>,
 }

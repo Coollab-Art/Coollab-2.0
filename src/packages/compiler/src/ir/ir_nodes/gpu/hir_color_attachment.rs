@@ -3,7 +3,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::AcceptedEncodings;
-use slots::{Format, ProducedEncoding};
+use slots::ProducedEncoding;
 
 /// A color attachment that binds an image and an optional clear color (no clear
 /// color -> the pass loads/preserves the incoming image).
@@ -25,8 +25,8 @@ impl HirColorAttachment {
     }
 
     /// The pass renders into its image, in its encoding.
-    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
-        (same_as_pin(&self.image.name), None)
+    fn produces(&self) -> ProducedEncoding {
+        same_as_pin(&self.image.name)
     }
 }
 

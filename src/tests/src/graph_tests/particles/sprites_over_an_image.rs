@@ -41,7 +41,7 @@ fn over(
     below: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let attachment = {
-        let mut attachment = HirInitialColorAttachment::new(ADDED_LIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(ADDED_LIGHT);
         attachment.size.connect(graph.render_size());
         attachment
             .clear_color

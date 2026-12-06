@@ -80,19 +80,12 @@ fn followed_encoding_at(
         // decoded).
         node => {
             let spec = output_spec(&graph.nodes, from)?;
-            let Some((produces, format)) = spec
-                .produces
-                .iter()
-                .find_map(|(at, produces, format)| (at == path).then_some((produces, format)))
+            let Some(produces) = (spec.produces.iter())
+                .find_map(|(at, produces)| (at == path).then_some(produces))
             else {
                 return Ok(None);
             };
-            resolve_produced(
-                produces,
-                format.as_ref(),
-                path,
-                &mut WiredInputs { graph, known, node },
-            )
+            resolve_produced(produces, path, &mut WiredInputs { graph, known, node })
         }
     }
 }
@@ -132,7 +125,7 @@ impl ProducerInputs for WiredInputs<'_> {
     }
 
     /// Known when a constant feeds it.
-    fn held(&mut self, input: &SlotId) -> Result<Option<Stored>> {
+    fn stored_value_of(&mut self, input: &SlotId) -> Result<Option<Stored>> {
         let Some((from, _)) = self.producer(input)? else {
             return Ok(None);
         };

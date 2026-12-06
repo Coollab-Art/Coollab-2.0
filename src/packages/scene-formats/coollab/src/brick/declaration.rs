@@ -10,10 +10,9 @@ use scene_format::{EntryDeclaration, EntryMetadata};
 use serde::Deserialize;
 use slots::prelude::FrequencyValue;
 use slots::{
-    AlphaEncoding, AngleUnit, ArchetypePart, CoordinateFrame, DeclaredEncoding, DeclaredInput,
-    DeclaredType, DeclaredValueType, EntryId, GenericBound, GenericName, OutputPart,
-    SimulationFunction, SimulationFunctionShape, SimulationRole, SlotId, Transfer, ValueType,
-    names_of,
+    ArchetypePart, DeclaredEncoding, DeclaredInput, DeclaredType, DeclaredValueType, EntryId,
+    GenericBound, GenericName, OutputPart, SimulationFunction, SimulationFunctionShape,
+    SimulationRole, SlotId, ValueType, names_of,
 };
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
@@ -133,15 +132,8 @@ pub(super) struct OutputShape {
     // mistake in it names no line.
     #[serde(rename = "type", default)]
     declared_type: Option<serde_json::Value>,
-    // Not a flattened `DeclaredEncoding`: serde refuses `flatten` beside `deny_unknown_fields`.
-    #[serde(default)]
-    transfer: Option<Transfer>,
-    #[serde(default)]
-    alpha: Option<AlphaEncoding>,
-    #[serde(default)]
-    unit: Option<AngleUnit>,
-    #[serde(default)]
-    frame: Option<CoordinateFrame>,
+    #[serde(flatten)]
+    encoding: DeclaredEncoding,
     #[serde(default)]
     force: Option<ForceDeclaration>,
     #[serde(default)]
@@ -151,15 +143,6 @@ pub(super) struct OutputShape {
 }
 
 impl OutputShape {
-    fn declared_encoding(&self) -> DeclaredEncoding {
-        DeclaredEncoding {
-            transfer: self.transfer,
-            alpha: self.alpha,
-            unit: self.unit,
-            frame: self.frame,
-        }
-    }
-
     /// What it declares, told by its role.
     pub(super) fn kind(self) -> Result<DeclaredOutputKind> {
         let role = (self.role.as_deref())
@@ -184,7 +167,7 @@ impl OutputShape {
                 "remove its `{other}` object, or make it play `{other}`"
             )));
         }
-        let encoding = self.declared_encoding();
+        let encoding = self.encoding;
         let id = self.id.ok_or_else(|| {
             user_error!("the output names no function")
                 .fix(r#"give it the `id` of the WGSL function computing it: `id: "main"`"#)
@@ -204,9 +187,10 @@ impl OutputShape {
 
     /// It, playing the simulation role `role`.
     fn playing(self, role: SimulationRole) -> Result<DeclaredRuleOutput> {
-        if self.declared_encoding() != DeclaredEncoding::default() {
+        if self.encoding != DeclaredEncoding::default() {
             return Err(user_error!(
-                "the output, playing `{role}`, declares a `transfer`, an `alpha`, a `unit` or a `frame`"
+                "the output, playing `{role}`, declares {}",
+                DeclaredEncoding::keys_listed()
             )
             .fix("declare them beside the parameter or the member they are read or written in"));
         }

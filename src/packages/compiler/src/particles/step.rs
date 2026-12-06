@@ -311,13 +311,13 @@ pub(super) fn buffer_state(
 ) -> Result<StateSpecOfEncoding> {
     // TODO(Particles) a 3D system's `vec3` attributes: a storage array of them is padded, which no
     // buffer stores (`reflect_storage_element`).
-    buffer_element_size_in_bytes(&attribute_stored(encoding)?)
-        .context("a particle attribute in a state")?;
+    let stored = attribute_stored(encoding)?;
+    buffer_element_size_in_bytes(&stored).context("a particle attribute in a state")?;
     let arguments = arguments.iter().map(|(_, pin)| pin.clone()).collect();
     // One step back is all the update reads.
     let depth = NonZeroUsize::MIN;
     Ok(
-        StateSpecOfEncoding::with_seed_arguments(id, depth, encoding, Form::List, seed, arguments)
+        StateSpecOfEncoding::with_seed_arguments(id, depth, stored, Form::List, seed, arguments)
             .seeded_together_with(seeded_together_with),
     )
 }

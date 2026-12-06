@@ -19,7 +19,7 @@ use utils::Result;
 pub struct HirResizeImage {
     pub label: Option<String>,
     #[hir_node(encodings = linear_premultiplied_light())]
-    #[hir_node(format = RequiredFormat::AnyOf(vec![Format::F16, Format::F32]))]
+    #[hir_node(format = half_or_full_floats())]
     pub image: InputPin<DtyAnyImage>,
     pub placement: InputPin<DtyResizePlacement>,
     pub filter: InputPin<DtyInterpolationFilter>,
@@ -61,8 +61,8 @@ fn linear_premultiplied_light() -> AcceptedEncodings {
 impl HirResizeImage {
     /// Resized in the encoding it received, once converted to what it
     /// accepts.
-    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
-        (same_as_pin(&self.image.name), None)
+    fn produces(&self) -> ProducedEncoding {
+        same_as_pin(&self.image.name)
     }
 }
 
@@ -70,6 +70,11 @@ impl DataOutputNode for HirResizeImage {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(self.image_type.clone()))
     }
+}
+
+/// The formats it filters in: floats, whose light past 1 and whose precision a filter keeps.
+fn half_or_full_floats() -> RequiredFormat {
+    RequiredFormat::any_of(Format::F16, [Format::F32])
 }
 
 impl_ir_node!(boxed HirResizeImage => typed, ResizeImage, produces Self::produces);
