@@ -4,7 +4,7 @@
 
 use crate::{AuthoredTable, Column, ColumnAlpha, Row, RowId};
 use compiler::ir::HirReadTable;
-use runtime::{ColumnId, TableCells, TableId};
+use runtime::{ColumnId, TableCells, TableCellsSource};
 use slots::prelude::Value;
 use slots::{NamedTable, SlotId, TableRows};
 use std::collections::BTreeMap;
@@ -59,23 +59,18 @@ impl AuthoredTable {
     }
 }
 
-/// The read of the table `table_id`, held of an input taking `named`, reading `absent` while the
-/// store lacks it.
-pub fn named_table_read(
-    table_id: TableId,
-    named: &NamedTable,
-    absent: &TableRows,
-) -> Result<HirReadTable> {
+/// The read of the table of `source`, of an input taking `named`.
+pub fn named_table_read(source: TableCellsSource, named: &NamedTable) -> Result<HirReadTable> {
     let table = (named.slot_type()?.as_table())
         .with_internal_context(|| format!("the {} is no Table", named.label()))?;
     let columns: Vec<(ColumnId, String)> = (named.columns()?.into_iter())
         .map(|(id, _, _)| (named_column_id(&id), id.to_string()))
         .collect();
-    HirReadTable::new(table_id, table, &columns, absent_cells(named, absent)?)
+    HirReadTable::new(source, table, &columns)
 }
 
 /// `rows` as the tables store holds a table of `named`.
-fn absent_cells(named: &NamedTable, rows: &TableRows) -> Result<TableCells> {
+pub fn cells_of_rows(named: &NamedTable, rows: &TableRows) -> Result<TableCells> {
     // Never written to a document: its rows need no lasting id.
     let mut next = 0;
     let table = AuthoredTable::of_named(named, rows, || {

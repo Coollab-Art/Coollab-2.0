@@ -2,39 +2,31 @@ use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use runtime::{ColumnId, TableCells, TableId};
+use runtime::{ColumnId, TableCellsSource};
 use slots::Table;
-use std::sync::Arc;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
-/// Reads an authored table from the simulation's tables store
-/// (`OpReadTable`) and outputs the Table, a Bundle of one column per member
-/// (lowered to one operand per column), each read by its column's id.
+/// Reads an authored table - from the simulation's tables store, or its own
+/// constant cells (`OpReadTable`) - and outputs the Table, a Bundle of one
+/// column per member (lowered to one operand per column), each read by its
+/// column's id.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirReadTable {
     pub label: Option<String>,
-    table_id: TableId,
+    source: TableCellsSource,
     /// What it outputs: a Table of columns alone.
     table: Table,
     /// How each column of `table` is read, in its order.
     schema: Vec<TableColumn>,
-    /// What it reads while the store lacks the table (`OpReadTable::absent`).
-    absent: Arc<TableCells>,
 }
 
 impl HirReadTable {
-    /// The table `table_id`, its column `columns[i]` read as the member `i`
-    /// of `table`, `absent` while the store lacks it. Errs on a member that is
-    /// not a column, a column of a ValueType a table can't hold yet
-    /// (`LeafType::column_encoding`), or a number of ids other than the number
-    /// of members.
-    pub fn new(
-        table_id: TableId,
-        table: Table,
-        columns: &[(ColumnId, String)],
-        absent: TableCells,
-    ) -> Result<Self> {
+    /// The table of `source`, its column `columns[i]` read as the member `i`
+    /// of `table`. Errs on a member that is not a column, a column of a
+    /// ValueType a table can't hold yet (`LeafType::column_encoding`), or a
+    /// number of ids other than the number of members.
+    pub fn new(source: TableCellsSource, table: Table, columns: &[(ColumnId, String)]) -> Result<Self> {
         if columns.len() != table.members().len() {
             return Err(internal_error!(
                 "a Table of {} columns read from {} columns of a table",
@@ -61,23 +53,18 @@ impl HirReadTable {
             .collect::<Result<_>>()?;
         Ok(Self {
             label: None,
-            table_id,
+            source,
             table,
             schema,
-            absent: Arc::new(absent),
         })
     }
 
-    pub(crate) fn table_id(&self) -> TableId {
-        self.table_id
+    pub(crate) fn source(&self) -> &TableCellsSource {
+        &self.source
     }
 
     pub(crate) fn schema(&self) -> &[TableColumn] {
         &self.schema
-    }
-
-    pub(crate) fn absent(&self) -> &Arc<TableCells> {
-        &self.absent
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
@@ -116,7 +103,16 @@ impl IntoIrNode for HirReadTable {
 mod tests {
     use super::*;
     use crate::test_utils::codegen_blocking;
+    use runtime::{TableCells, TableId};
     use slots::{Member, SlotId, SlotType, ValueType};
+    use std::sync::Arc;
+
+    fn stored() -> TableCellsSource {
+        TableCellsSource::Stored {
+            table: TableId::from_raw(1),
+            cells_while_absent: Arc::new(TableCells::default()),
+        }
+    }
 
     fn column(id: &str, value_type: ValueType) -> Member {
         Member {
@@ -142,26 +138,14 @@ mod tests {
         ];
         let mut graph = IrGraph::new();
         let read = graph.add_node(
-            HirReadTable::new(
-                TableId::from_raw(1),
-                table.clone(),
-                &ids,
-                TableCells::default(),
-            )
-            .unwrap(),
+            HirReadTable::new(stored(), table.clone(), &ids).unwrap(),
         );
         graph.set_output(read);
         let function = codegen_blocking(&graph).unwrap().entry_function().clone();
         assert_eq!(function.code.outputs.len(), 2);
 
         assert!(
-            HirReadTable::new(
-                TableId::from_raw(1),
-                table,
-                &ids[..1],
-                TableCells::default()
-            )
-            .is_err()
+            HirReadTable::new(stored(), table, &ids[..1]).is_err()
         );
     }
 }

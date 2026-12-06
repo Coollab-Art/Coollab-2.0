@@ -12,7 +12,7 @@ use compiler::{
     plug_unwired_value_inputs_with_stored_reads,
 };
 use runtime::operations::prelude::{DataType, DtyColorImage};
-use runtime::{NodeId, TableId, ValueKey};
+use runtime::{NodeId, TableId, TableCellsSource, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::{ColorValue, Value};
 use slots::{
@@ -21,7 +21,8 @@ use slots::{
     PlugTo, SlotId, SlotPath, SlotType, TableRows, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use table::named_table_read;
+use std::sync::Arc;
+use table::{cells_of_rows, named_table_read};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Connects the inputs of `node` as `wiring` wires them, then plugs those
@@ -99,22 +100,21 @@ fn plug_unwired_tables(
         let slot = path(SlotId::new(pin.name())?);
         let declared = (wiring.interface.input(slot.slot.as_str()))
             .and_then(|input| input.default_rows.clone());
-        let (table_id, rows) = match wiring.unwired {
-            UnwiredValues::Stored { scene, node } => {
-                (TableId::of_unwired_input(scene, node, &slot), declared)
-            }
+        let source = match wiring.unwired {
+            UnwiredValues::Stored { scene, node } => TableCellsSource::Stored {
+                table: TableId::of_unwired_input(scene, node, &slot),
+                cells_while_absent: Arc::new(cells_of_rows(&named, &declared.unwrap_or_default())?),
+            },
             UnwiredValues::Defaults { set } => {
                 let rows = match set.get(&slot.slot) {
-                    Some(written) => Some(
-                        TableRows::read(&named, written)
-                            .with_context(|| format!("in the rows set on '{}'", slot.slot))?,
-                    ),
-                    None => declared,
+                    Some(written) => TableRows::read(&named, written)
+                        .with_context(|| format!("in the rows set on '{}'", slot.slot))?,
+                    None => declared.unwrap_or_default(),
                 };
-                (TableId::CONSTANT, rows)
+                TableCellsSource::Constant(Arc::new(cells_of_rows(&named, &rows)?))
             }
         };
-        let mut read = named_table_read(table_id, &named, &rows.unwrap_or_default())?;
+        let mut read = named_table_read(source, &named)?;
         read.label = Some(pin.label().to_owned());
         pin.connect(graph.add_node(read))?;
     }

@@ -23,7 +23,8 @@ use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirConstant, HirReadTable};
 use compiler::table::HirLoadCsv;
 use proposal::propose_columns;
-use runtime::{ColumnId, TableCells, TableId};
+use runtime::{ColumnId, TableCellsSource, TableId};
+use std::sync::Arc;
 use scene_format::{EntryDeclaration, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
@@ -317,7 +318,11 @@ impl SceneFormat for TableSource<FileOnDisk> {
                         Ok((*id, name.to_owned()))
                     })
                     .collect::<Result<Vec<_>>>()?;
-                let mut read = HirReadTable::new(*table, table_type, &read_as, TableCells::default())?;
+                let source = TableCellsSource::Stored {
+                    table: *table,
+                    cells_while_absent: Arc::default(),
+                };
+                let mut read = HirReadTable::new(source, table_type, &read_as)?;
                 read.label = Some(scene_name.to_owned());
                 graph.add_node(read)
             }

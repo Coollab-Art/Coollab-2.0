@@ -1,13 +1,14 @@
 use super::parsed_cells::ParsedCells;
 use crate::jobs::{Job, JobLane, JobSuccession, JobWork};
 use crate::prelude::*;
-use crate::tables::{ColumnId, TableCells, TableId};
+use crate::tables::{ColumnId, TableCells, TableCellsSource};
 
-/// Reads an authored table from the simulation's tables store
-/// (`AuthoredTables`) into a Table: one column per column of `schema`, in
-/// its order, each found by its id, its cells parsed as it is stored. Keyed
-/// by the table's version (`KeyKind::TableVersion`), so an edit to the cells
-/// is read again with no recompile.
+/// Reads an authored table - from the simulation's tables store
+/// (`AuthoredTables`), or its own constant cells - into a Table: one column per
+/// column of `schema`, in its order, each found by its id, its cells parsed as
+/// it is stored. A stored one is keyed by the table's version
+/// (`KeyKind::TableVersion`), so an edit to the cells is read again with no
+/// recompile.
 ///
 /// The schema is the executable's and the cells the store's, which may be newer:
 /// a schema edit is read before the recompile it starts lands. A column the
@@ -16,13 +17,9 @@ use crate::tables::{ColumnId, TableCells, TableId};
 /// the recompile.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpReadTable {
-    pub table: TableId,
+    pub source: TableCellsSource,
     #[keyed_by(hash_schema)]
     pub schema: Vec<TableColumn>,
-    /// What it reads while the store lacks the table: no row for a table
-    /// scene's, which its app fills in; the rows an input declares for the
-    /// table a UiNode holds of it, which its app writes only once edited.
-    pub absent: Arc<TableCells>,
 }
 
 /// Keys `schema` by what reads the cells, each column's id and encoding:
@@ -49,8 +46,14 @@ pub struct TableColumn {
 
 impl ExecuteJob for OpReadTable {
     fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
-        let cells = (ctx.shared.tables.get(self.table))
-            .map_or_else(|| self.absent.clone(), |(_, cells)| cells.clone());
+        let cells = match &self.source {
+            TableCellsSource::Stored {
+                table,
+                cells_while_absent,
+            } => (ctx.shared.tables.get(*table))
+                .map_or_else(|| cells_while_absent.clone(), |(_, cells)| cells.clone()),
+            TableCellsSource::Constant(cells) => cells.clone(),
+        };
         let keys = (0..self.schema.len())
             .map(|index| ctx.output_key(index))
             .collect();
@@ -81,7 +84,10 @@ impl OpTraits for OpReadTable {
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        keying: Keying::Kind(|op| KeyKind::TableVersion { table: op.table }),
+        keying: Keying::Kind(|op| match &op.source {
+            TableCellsSource::Stored { table, .. } => KeyKind::TableVersion { table: *table },
+            TableCellsSource::Constant(_) => KeyKind::Pure,
+        }),
         audio_input_duration: |_| None,
         unsupported: || None,
     };
@@ -158,12 +164,14 @@ mod tests {
     fn a_column_s_name_is_not_keyed() {
         let configuration_key = |name: &str| {
             let op = OpReadTable {
-                table: TableId::from_raw(1),
+                source: TableCellsSource::Stored {
+                    table: crate::TableId::from_raw(1),
+                    cells_while_absent: Arc::default(),
+                },
                 schema: vec![TableColumn {
                     name: name.to_owned(),
                     ..column(WEIGHT, ValueType::Number)
                 }],
-                absent: Arc::default(),
             };
             let mut hasher = std::hash::DefaultHasher::new();
             op.hash_configuration(&mut hasher);

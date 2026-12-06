@@ -2,7 +2,7 @@ use super::*;
 use crate::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration};
 use compiler::SharedModuleResolver;
 use compiler::pin::PinType;
-use runtime::TableId;
+use runtime::{TableId, TableCellsSource};
 use runtime::operations::prelude::{OpReadTable, Operation};
 use std::collections::BTreeMap;
 
@@ -702,6 +702,14 @@ fn main() -> f32 {
 "#;
 
 /// The reads of a table in `executable`, in any of its functions.
+/// How many rows `read` reads of its own; a panic for a read of the tables store.
+fn constant_rows(read: &OpReadTable) -> usize {
+    let TableCellsSource::Constant(cells) = &read.source else {
+        panic!("a read of the tables store");
+    };
+    cells.row_count
+}
+
 fn table_reads(executable: &Executable) -> Vec<&OpReadTable> {
     (executable.functions())
         .flat_map(|(_, function)| function.code.operations.iter())
@@ -731,11 +739,15 @@ fn an_unwired_table_input_reads_the_table_its_ui_node_holds() {
     let keys = SlotPath::of_slot(SlotId::new("keys").unwrap());
     let reads = table_reads(&executable);
     assert_eq!(reads.len(), 1);
-    assert_eq!(
-        reads[0].table,
-        TableId::of_unwired_input(GRAPH_ID, keyed.id, &keys)
-    );
-    assert_eq!(reads[0].absent.row_count, 1);
+    let TableCellsSource::Stored {
+        table,
+        cells_while_absent,
+    } = &reads[0].source
+    else {
+        panic!("a constant table read");
+    };
+    assert_eq!(*table, TableId::of_unwired_input(GRAPH_ID, keyed.id, &keys));
+    assert_eq!(cells_while_absent.row_count, 1);
 }
 
 /// A default function's Table input holds the rows its holder sets, which no UiNode shows.
@@ -759,8 +771,7 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     let executable = compile_against(&previewed, &scenes).unwrap();
     let reads = table_reads(&executable);
     assert_eq!(reads.len(), 1);
-    assert_eq!(reads[0].table, TableId::CONSTANT);
-    assert_eq!(reads[0].absent.row_count, 2);
+    assert_eq!(constant_rows(reads[0]), 2);
 
     let setting_no_input = RING.replace("inputs: {keys", "inputs: {knots");
     scenes.insert_keeping_compiles(
@@ -828,7 +839,7 @@ fn a_role_input_default_is_passed_as_the_function_of_its_role_input() {
     let executable = compile_against(&previewed, &scenes).unwrap();
     let reads = table_reads(&executable);
     assert_eq!(reads.len(), 1);
-    assert_eq!(reads[0].absent.row_count, 2);
+    assert_eq!(constant_rows(reads[0]), 2);
 }
 
 /// `a` and `b` mixed by `t`, of any Interpolable `T`.

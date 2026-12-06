@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::Await;
-use crate::tables::{ColumnCells, ColumnId, TableCells, TableId};
+use crate::tables::{ColumnCells, ColumnId, TableCells, TableId, TableCellsSource};
 use slots::ValueType;
 
 const TABLE: TableId = TableId::from_raw(7);
@@ -24,9 +24,11 @@ fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Executable> {
         .collect();
     let entry = DataFunctionCode {
         operations: vec![Operation::ReadTable(OpReadTable {
-            table: TABLE,
+            source: TableCellsSource::Stored {
+                table: TABLE,
+                cells_while_absent: Arc::default(),
+            },
             schema,
-            absent: Arc::default(),
         })],
         outputs: (0..columns.len())
             .map(|output| {

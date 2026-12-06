@@ -399,9 +399,8 @@ impl Lower for HirReadTable {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpReadTable {
-            table: self.table_id(),
+            source: self.source().clone(),
             schema: self.schema().to_vec(),
-            absent: self.absent().clone(),
         };
         Ok(codegen.add_operation(
             Operation::ReadTable(operation),

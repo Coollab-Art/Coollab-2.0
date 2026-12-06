@@ -18,10 +18,6 @@ utils::hex_id!(
 );
 
 impl TableId {
-    /// An id no app stores a table under: a read of it always reads the rows
-    /// it holds while the store lacks its table (`OpReadTable::absent`).
-    pub const CONSTANT: Self = Self::from_raw(0);
-
     /// The table the UiNode `node` of the authored scene `scene` holds of
     /// its input `slot` while nothing is wired into it, as
     /// `ValueKey::UnwiredNodeInput` keys its value.
@@ -36,6 +32,21 @@ utils::hex_id!(
     ColumnId,
     "column"
 );
+
+/// Where a read of an authored table (`OpReadTable`) finds its cells.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TableCellsSource {
+    /// The table the store holds under `table`, keyed by its version; `cells_while_absent` until
+    /// it holds it: no row for a table scene's, which its app fills in; the rows an input declares
+    /// for the table a UiNode holds of it, which its app writes only once edited.
+    Stored {
+        table: TableId,
+        cells_while_absent: Arc<TableCells>,
+    },
+    /// Cells of its own, which no app edits: the rows a default function sets on the function it
+    /// places.
+    Constant(Arc<TableCells>),
+}
 
 /// A table's cells as text, by column: what the store holds. A column
 /// holds `row_count` cells.
