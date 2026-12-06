@@ -79,7 +79,7 @@ impl ValueRead {
     /// step between the two ValueTypes says (`ValueTypeStep::between`): a shape drawn. Errs on a step no shader takes by itself:
     /// a conversion its wire chooses is a ValueFunction of its own (`convert_function_with`).
     /// Composed here rather than by `insert_conversions`, which runs once every ValueFunction is
-    /// spliced (`308-Called and Inlined Scenes.md`).
+    /// spliced (`329-Functions Across Calls.md`).
     fn of(computed: &Encoding, value_type: ValueType) -> Result<Self> {
         let from = computed.value_type();
         if from == value_type || (from.is_color() && value_type.is_color()) {

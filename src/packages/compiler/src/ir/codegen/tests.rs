@@ -527,7 +527,7 @@ fn a_value_read_by_two_hir_nodes_in_one_unit_is_refused() {
     assert!(compile_blocking(Box::new(graph)).is_err());
 }
 
-/// A graph asked twice for one value - one scene inlined twice - reads it once, whatever its
+/// A graph asked twice for one value - one particle scene packed twice - reads it once, whatever its
 /// label, which is only shown; asked for it of another type, it is our bug.
 #[test]
 fn a_graph_reads_a_value_once() {

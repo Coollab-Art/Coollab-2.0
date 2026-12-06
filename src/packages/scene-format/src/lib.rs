@@ -11,7 +11,7 @@
 //! box with inputs and outputs. A format hands out its scene's graph;
 //! compiling it is the compiler's, through `compiler::compile_unit` like
 //! every unit. See `214-Scene Formats.md`,
-//! `224-Scenes as Called Functions.md` and `308-Called and Inlined Scenes.md`.
+//! `224-Scenes as Called Functions.md` and `329-Functions Across Calls.md`.
 //! Every entry also has its declaration ([`EntryDeclaration`]): what its file declares, merged
 //! with the `.clbmeta` sidecar beside it - the id and name a library knows it by, and its
 //! [`EntryMetadata`], which a project keeps (`288-Entry Metadata.md`).

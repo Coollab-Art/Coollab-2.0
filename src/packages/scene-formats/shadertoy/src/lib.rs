@@ -271,8 +271,6 @@ fn add_builtin_shadertoy_uniforms(
     Ok(())
 }
 
-/// The fragment shader running `fragment_code`'s `mainImage`, reading the
-/// uniform block declaring `ubo_fields` and the textures `channels`.
 /// The fragment shader running `fragment_code`'s `mainImage`, reading the uniform block
 /// declaring `ubo_fields`, the textures `textures` and the read functions of the channels
 /// `functions`.

@@ -111,8 +111,8 @@ impl HirGraph {
     }
 
     /// The read of the value store's entry `key`, declared as `declaration` says: one per key,
-    /// every reader sharing it, since a compilation unit reads a key once - two placements of
-    /// one scene inlined into it read the same values. A differing label is accepted (it is only
+    /// every reader sharing it, since a compilation unit reads a key once - one particle scene
+    /// packed twice into it reads the same values. A differing label is accepted (it is only
     /// shown); a differing type or default is an internal error.
     pub fn stored_read(
         &mut self,

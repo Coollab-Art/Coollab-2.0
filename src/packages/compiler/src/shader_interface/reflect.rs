@@ -290,34 +290,12 @@ fn push_fragment_output(
     });
 }
 
-/// The byte layout of the uniform block `block_name`, read off the shader rather
-/// than assumed: naga's `span` is the end of the last member, not rounded up to
-/// std140's 16 (a `{ float; int; }` block spans 8). The buffer is written from
-/// this same layout, so it agrees with the shader either way.
-pub fn reflect_ubo_layout(module: &naga::Module, block_name: &str) -> Result<UboLayout> {
-    for (_, ty) in module.types.iter() {
-        if ty.name.as_deref() == Some(block_name)
-            && let naga::ir::TypeInner::Struct { members, span } = &ty.inner
-        {
-            return ubo_layout_from_struct(module, members, *span, block_name);
-        }
-    }
-    let declared = module
-        .types
-        .iter()
-        .filter(|(_, ty)| matches!(ty.inner, naga::ir::TypeInner::Struct { .. }))
-        .filter_map(|(_, ty)| ty.name.as_deref());
-    Err(internal_error!(
-        "uniform block '{block_name}' not found in the shader. It declares the blocks: {}",
-        list_by_similarity(block_name, declared)
-    ))
-}
-
-/// Like `reflect_ubo_layout`, but looks the block up by its *binding* name - the
-/// name `reflect_bind_group_layouts` reports (the global's own name, or its
-/// type's for an instance-less GLSL block). Needed for WGSL, where
-/// `var<uniform> params: Params` binds as `params` while the struct type is
-/// `Params`, so a type-name lookup would miss it.
+/// The byte layout of the uniform block bound as `binding_name` - the name
+/// `reflect_bind_group_layouts` reports (the global's own name, or its type's for
+/// an instance-less GLSL block) - read off the shader rather than assumed: naga's
+/// `span` is the end of the last member, not rounded up to std140's 16 (a
+/// `{ float; int; }` block spans 8). The buffer is written from this same layout,
+/// so it agrees with the shader either way.
 pub fn reflect_ubo_layout_of_binding(
     module: &naga::Module,
     binding_name: &str,
@@ -992,7 +970,7 @@ layout(location = 0) out vec4 color;
 void main() { color = tint * scale; }
 ",
         );
-        let layout = reflect_ubo_layout(&module, "Params").unwrap();
+        let layout = reflect_ubo_layout_of_binding(&module, "Params").unwrap();
         assert_eq!(
             layout
                 .fields
@@ -1019,7 +997,7 @@ layout(location = 0) out vec4 color;
 void main() { color = vec4(a + b); }
 ",
         );
-        let layout = reflect_ubo_layout(&module, "Params").unwrap();
+        let layout = reflect_ubo_layout_of_binding(&module, "Params").unwrap();
         assert_eq!(layout.size, 8);
     }
 
@@ -1042,7 +1020,7 @@ layout(location = 0) out vec4 color;
 void main() { color = vec4(a + float(b) + float(c) + d.x + e.y + f.z + float(g.x) + float(h.w)); }
 ",
         );
-        let layout = reflect_ubo_layout(&module, "Params").unwrap();
+        let layout = reflect_ubo_layout_of_binding(&module, "Params").unwrap();
         assert_eq!(
             layout
                 .fields
@@ -1074,7 +1052,7 @@ layout(location = 0) out vec4 color;
 void main() { color = vec4(0.); }
 ",
         );
-        assert!(reflect_ubo_layout(&module, "Params").is_err());
+        assert!(reflect_ubo_layout_of_binding(&module, "Params").is_err());
     }
 
     #[test]

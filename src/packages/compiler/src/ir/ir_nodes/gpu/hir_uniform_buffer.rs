@@ -22,7 +22,7 @@ pub type UniformProducers = Vec<(String, OutputPin<TypedAtConstruction>)>;
 pub struct HirUniformBuffer {
     pub label: Option<String>,
     /// The shader block's std140 byte layout, reflected off the consuming
-    /// shader at graph build (`reflect_ubo_layout`).
+    /// shader at graph build (`reflect_ubo_layout_of_binding`).
     pub(crate) layout: UboLayout,
     /// Dynamic-arity: one value pin per layout field, typed from the layout,
     /// in its order - codegen pairs them by position.

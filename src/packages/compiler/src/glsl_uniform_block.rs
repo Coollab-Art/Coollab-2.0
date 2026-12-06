@@ -4,7 +4,6 @@
 //! its unit playing its role.
 
 use crate::RoleProducers;
-use crate::ir::{UboLayout, UniformProducers};
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::glsl_type_of;
 use slots::{
@@ -131,24 +130,6 @@ impl GlslUniformBlock {
             producer,
         });
         Ok(())
-    }
-
-    /// The producer of each field, what it takes and stores declared in
-    /// `layout`, the block as reflected from the shader
-    /// (`UboLayout::declare_field`).
-    pub fn into_producers_declared_in(self, layout: &mut UboLayout) -> Result<UniformProducers> {
-        self.fields
-            .into_iter()
-            .map(|field| {
-                layout.declare_field(
-                    &field.name,
-                    field.taken_value_type,
-                    field.encoding,
-                    field.role,
-                )?;
-                Ok((field.name, field.producer))
-            })
-            .collect()
     }
 
     /// A field for each of `builtins`, named as the format names it, that

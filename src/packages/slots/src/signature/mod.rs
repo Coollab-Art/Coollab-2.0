@@ -207,7 +207,7 @@ impl LeafInput {
 }
 
 /// How the values of a leaf slot travel on a wire. Declared on the slot, beside the compiler's
-/// `PinType`, since `plug` decides before any HirNode exists (`308-Called and Inlined Scenes.md`).
+/// `PinType`, since `plug` decides before any HirNode exists (`329-Functions Across Calls.md`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 pub enum Carrier {
     /// As data, stored where they are produced.

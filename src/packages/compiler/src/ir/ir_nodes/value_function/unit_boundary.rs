@@ -1,6 +1,6 @@
 use crate::ir::{IrGraph, IrNode, output_spec};
 use crate::pin::{InputPinGroup, PinType};
-use utils::{Result, internal_error, unsupported_error};
+use utils::{Result, internal_error};
 
 /// A ValueFunction never crosses a compilation unit, and once expanded and baked
 /// (`insert_bakes`), only a `HirValueFunction` reads one: each consumer spliced what it reads into
@@ -10,8 +10,8 @@ pub(crate) fn verify_value_functions_stay_in_their_unit(graph: &IrGraph) -> Resu
     for output in &graph.outputs {
         let pin_type = output_spec(&graph.nodes, output.from)?.pin_type;
         if let PinType::ValueFunction(_) = pin_type {
-            return Err(unsupported_error!(
-                "the output '{}' is a {pin_type}, which a function returns only once baked",
+            return Err(internal_error!(
+                "the output '{}' is still a {pin_type} at codegen: a function returned crosses its call as code, or is baked",
                 output.name,
             ));
         }
@@ -20,8 +20,8 @@ pub(crate) fn verify_value_functions_stay_in_their_unit(graph: &IrGraph) -> Resu
         if let IrNode::Parameter(parameter) = node
             && let PinType::ValueFunction(_) = &parameter.pin_type
         {
-            return Err(unsupported_error!(
-                "the parameter {} is a {}, which a function takes from no call",
+            return Err(internal_error!(
+                "the parameter {} is still a {} at codegen: a function passed to a call crosses it as code and captures",
                 parameter.index,
                 parameter.pin_type
             ));
