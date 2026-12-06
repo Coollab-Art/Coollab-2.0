@@ -2,6 +2,8 @@
 
 *2026 November 30*
 
+*Superseded by [329-Functions Across Calls.md](329-Functions%20Across%20Calls.md) - describes scenes inlined where placed, before a function could cross a call.*
+
 Step 3a of the functions plan made the first scene a user places that is a ValueFunction: a Brick (`.clbbrick`), a file of WGSL computing a shape, a pattern or a colour. Every placed scene was a `HirCall` compiled on its own (`224-Scenes as Called Functions.md`), and a ValueFunction never crosses a compilation unit (`307-ValueFunctions in the Compiler.md`), so a scene of ValueFunctions placed in a graph was refused. A scene is now called or inlined, and ValueFunctions reach the places that read them: converted in their consumer's shader, baked where stored data is required.
 
 ## Alternatives considered
