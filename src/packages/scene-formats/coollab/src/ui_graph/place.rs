@@ -24,7 +24,7 @@ use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, SceneId, Scenes};
 use slots::{
-    AcceptedEncodings, BoundTypes, DefaultFunction, Dimension, Form, InputKind, InputSlotContract,
+    AcceptedEncodings, BoundTypes, DefaultFunction, Dimension, InputKind, InputSlotContract,
     Interface, OutputSlotContract, Passability, PassedAsFunction, Placement, SlotId, SlotPath,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -264,7 +264,7 @@ impl<'a> SceneLowering<'a> {
         index: UiNodeIndex,
         output: &OutputDeclaration,
     ) -> Result<(OutputPins, Vec<Error>)> {
-        let returned = returned_function_type(self.ui_graph, self.scenes, index, output);
+        let returned = returned_function_type(self.ui_graph, self.scenes, index, output)?;
         // An Output returning a function reads none: its own pin is of a single value, which some
         // ValueTypes have no storage for.
         let interface = match returned {
@@ -280,20 +280,20 @@ impl<'a> SceneLowering<'a> {
             );
         };
         let Some(interface) = interface else {
-            let returned = returned.as_ref().internal_context("no function returned")?;
-            let returned =
-                PinType::ValueFunction(ValueFunctionType::in_working_encoding(returned)?);
-            if wire.producer.pin_type() != returned {
+            let function = returned.as_ref().internal_context("no function returned")?;
+            let returned_type =
+                PinType::ValueFunction(ValueFunctionType::in_working_encoding(function)?);
+            let wired_type = wire.producer.pin_type();
+            if wired_type != returned_type {
                 // TODO(Compiler) a function computed in another encoding than its ValueType's
                 // working one, converted where it is returned: no Brick computes one yet.
                 return Err(unsupported_error!(
-                    "returning a {} from the output '{}', which returns a {returned}",
-                    wire.producer.pin_type(),
+                    "returning a {wired_type} from the output '{}', which returns a {returned_type}",
                     output.label
                 ));
             }
-            let returned = vec![(GRAPH_UI_NODE_PIN.to_owned(), wire.producer.clone())];
-            return Ok((OutputPins::new(returned), Vec::new()));
+            let outputs = vec![(GRAPH_UI_NODE_PIN.to_owned(), wire.producer.clone())];
+            return Ok((OutputPins::new(outputs), Vec::new()));
         };
         let accepts = match output.slot_type.as_leaf() {
             Some(leaf) if leaf.is_image() => Some(AcceptedEncodings::only(
@@ -503,8 +503,13 @@ impl<'a> SceneLowering<'a> {
                             )
                             .fix("wire a function into it"));
                         }
-                        // An image reads transparent, as one stored does (`plug_unwired`).
-                        None if is_image_function(&slot.contract) => continue,
+                        // An image of colours reads transparent, as one stored does
+                        // (`plug_unwired`).
+                        None if (slot.contract.leaf())
+                            .is_some_and(|leaf| leaf.slot_type.is_color_image()) =>
+                        {
+                            continue;
+                        }
                         None => {
                             return Err(user_error!(
                                 "nothing is wired into '{}', a {} no function stands in for",
@@ -731,9 +736,4 @@ fn particles_own_shapes(
             )
         })
         .collect())
-}
-
-/// Whether `contract` takes an image as a function of a position (an ISF's image input).
-fn is_image_function(contract: &InputSlotContract) -> bool {
-    (contract.leaf()).is_some_and(|leaf| *leaf.slot_type.form() == Form::IMAGE)
 }

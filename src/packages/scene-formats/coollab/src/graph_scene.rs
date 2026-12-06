@@ -74,11 +74,12 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface>
     let mut outputs: Vec<OutputSlot> = Vec::new();
     for (index, output) in ui_graph.output_nodes() {
         let slot = match returned_function_type(ui_graph, scenes, index, output) {
-            Some(function) => output.returned_function_slot(&function),
-            None => {
+            Ok(Some(function)) => output.returned_function_slot(&function),
+            Ok(None) => {
                 let shown = shown_value_type(ui_graph, scenes, index, output, &inputs);
                 output.interface_slot(shown)
             }
+            Err(error) => Err(error),
         };
         let slot = slot.with_context(|| {
             let label = ui_graph
@@ -175,19 +176,28 @@ pub(crate) fn returned_function_type(
     scenes: &Scenes,
     index: UiNodeIndex,
     output: &OutputDeclaration,
-) -> Option<LeafType> {
-    let declared = output.slot_type.as_leaf()?;
+) -> Result<Option<LeafType>> {
+    let Some(declared) = output.slot_type.as_leaf() else {
+        return Ok(None);
+    };
     if *declared.form() != Form::Value {
-        return None;
+        return Ok(None);
     }
-    let wired = wired_type(ui_graph, scenes, index, &|_| ValueType::Color)?;
-    let wired = wired.as_leaf()?;
+    // TODO(Compiler) a generic image input is typed a Color only to type what is wired; the
+    // Output's pin typed through `slots::plug` like any input would return any function
+    // convertible to the declared type, the conversion composed into the returned code.
+    let Some(wired) = wired_type(ui_graph, scenes, index, &|_| ValueType::Color) else {
+        return Ok(None);
+    };
+    let Some(wired) = wired.as_leaf() else {
+        return Ok(None);
+    };
     let (from, to) = (wired.value_type(), declared.value_type());
     let computes_it = from == to || (from.is_color() && to.is_color());
     if !matches!(wired.form(), Form::Function { .. }) || !computes_it {
-        return None;
+        return Ok(None);
     }
-    LeafType::new(*to, wired.form().clone(), declared.wrappers()).ok()
+    LeafType::new(*to, wired.form().clone(), declared.wrappers()).map(Some)
 }
 
 /// The type of what is wired whole into the one pin of the Output UiNode at

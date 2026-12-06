@@ -17,8 +17,9 @@ use utils::{OptionExt, Result, internal_error, session_hash};
 /// feeds each of its captures at its caller.
 #[derive(Debug, Clone)]
 pub(crate) struct ReturnedFunction {
-    /// The output of the call it is.
-    output: String,
+    /// The index of the output of the call it is: a unit's outputs are its call's, in order, as
+    /// its parameters are its arguments.
+    output: usize,
     code: FunctionCode,
     captures: Vec<Capture>,
 }
@@ -28,8 +29,8 @@ pub(crate) struct ReturnedFunction {
 enum Capture {
     /// The argument at this index of the call: a function returning what it was passed.
     Argument(usize),
-    /// The output of the call it is named after (`capture_name`), producing what its producer in
-    /// the callee does.
+    /// The output of the call named after it (`capture_name`), producing what its producer in the
+    /// callee does.
     Output(Vec<LeafProduction>),
 }
 
@@ -77,10 +78,15 @@ impl HirCall {
         let label = call.label.clone();
         let called = graph.add_atomic(call);
         let mut expanded = Vec::new();
-        for spec in &outputs {
+        for (index, spec) in outputs.iter().enumerate() {
             let producer = match &spec.pin_type {
                 PinType::ValueFunction(_) => {
-                    compose_returned(graph, &label, spec, &returned, &called, &argument_producers)?
+                    let function = (returned.iter())
+                        .find(|function| function.output == index)
+                        .with_internal_context(|| {
+                            format!("the callee of '{label}' returns no `{}`", spec.name)
+                        })?;
+                    compose_returned(graph, &label, spec, function, &called, &argument_producers)?
                 }
                 PinType::Data(_) => called.output_pin_named(&spec.name)?,
             };
@@ -170,10 +176,12 @@ impl HirCall {
             }
         }
         for function in specialized.returned() {
+            let returned_as = (self.outputs.get(function.output))
+                .with_internal_context(|| format!("'{}' has no output {}", self.label, function.output))?;
             for (index, pin_type) in function.code.capture_types().iter().enumerate() {
                 if let Some(Capture::Output(produces)) = function.captures.get(index) {
                     outputs.push(
-                        OutputPinSpec::new(capture_name(&function.output, index), pin_type.clone())
+                        OutputPinSpec::new(capture_name(&returned_as.name, index), pin_type.clone())
                             .with_produces(produces.clone()),
                     );
                     output_roles.push(None);
@@ -194,20 +202,16 @@ impl HirCall {
     }
 }
 
-/// The function the output `spec` of the call `label` returns, composed here from what its callee
-/// `returned`: its code, its captures fed by the arguments `argument_producers` or the outputs of
-/// `called`, the call.
+/// The function `function` the output `spec` of the call `label` returns, composed here: its code,
+/// its captures fed by the arguments `argument_producers` or the outputs of `called`, the call.
 fn compose_returned(
     graph: &mut IrGraph,
     label: &str,
     spec: &OutputPinSpec,
-    returned: &[ReturnedFunction],
+    function: &ReturnedFunction,
     called: &OutputPins,
     argument_producers: &[Option<OutputPin<TypedAtConstruction>>],
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let function = (returned.iter())
-        .find(|function| function.output == spec.name)
-        .with_internal_context(|| format!("the callee of '{label}' returns no `{}`", spec.name))?;
     let mut captured = HirCapturedFunction::new(function.code.clone());
     captured.label = Some(format!("{label}.{}", spec.name));
     let producers = (function.captures.iter().enumerate())
@@ -218,7 +222,7 @@ fn compose_returned(
                 .with_internal_context(|| {
                     format!("no argument {argument} feeds a returned capture")
                 }),
-            Capture::Output(_) => called.output_pin_named(&capture_name(&function.output, index)),
+            Capture::Output(_) => called.output_pin_named(&capture_name(&spec.name, index)),
         })
         .collect::<Result<Vec<_>>>()?;
     captured.connect_captures(producers)?;
@@ -244,7 +248,8 @@ fn capture_name(slot: &str, index: usize) -> String {
 /// of its function parameters, by index: the unit it is, each such parameter fed that code - whose
 /// captures become parameters of the unit in its place - expanded; and each function it returns,
 /// its code composed from the expanded graph, its captures outputs of the unit in its place - but
-/// a capture it was passed, which its caller feeds from that argument.
+/// a capture it was passed, which its caller feeds from that argument. Its outputs are matched to
+/// its call's by index, whatever its graph names them.
 fn specialize(
     mut node: Box<dyn ErasedHirNode>,
     codes: &[Option<FunctionCode>],
@@ -278,7 +283,7 @@ fn specialize(
     let mut returned = Vec::new();
     let mut capture_outputs = Vec::new();
     let mut data_outputs = Vec::new();
-    for output in std::mem::take(&mut graph.outputs) {
+    for (output_index, output) in std::mem::take(&mut graph.outputs).into_iter().enumerate() {
         let PinType::ValueFunction(read) = &output.pin_type else {
             data_outputs.push(output);
             continue;
@@ -302,7 +307,7 @@ fn specialize(
             })
             .collect::<Result<_>>()?;
         returned.push(ReturnedFunction {
-            output: output.name,
+            output: output_index,
             code,
             captures,
         });

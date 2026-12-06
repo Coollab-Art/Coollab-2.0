@@ -19,7 +19,6 @@ use crate::hir_graph::HirGraph;
 use crate::ir::HirConstantDyn;
 use crate::pin::{InputPinGroup, IntoOutputPin, PinType};
 use runtime::{EntryDeclaration, ValueKey};
-use slots::Form;
 use utils::{OptionExt, Result};
 
 /// Plug every still-unwired value input of `node` with a read of the entry
@@ -100,8 +99,9 @@ pub fn plug_unwired_value_inputs_with_constants(
     Ok(())
 }
 
-/// Plug every still-unwired image input of `node`, and every input taking a function of a 2D
-/// position (an ISF's image read as a function), with a producer that
+/// Plug every still-unwired image input of `node`, and every input taking an image of colours as a
+/// function (`slots::LeafType::is_color_image`: an ISF's image read as a function), with a
+/// producer that
 /// `make_producer` adds to `graph`. Called once per such pin, with that pin's
 /// name, so each can be fed differently. Two pins asking for the same thing get
 /// two producers; collapsing those is the optimize phase's job, not this one's.
@@ -114,7 +114,7 @@ pub fn plug_unwired_image_inputs_with<Producer: IntoOutputPin>(
     for pin in node.input_pins_mut() {
         let takes_an_image = match pin.pin_type() {
             PinType::Data(data_type) => data_type.is_image(),
-            PinType::ValueFunction(function) => function.form == Form::IMAGE,
+            PinType::ValueFunction(function) => function.leaf_type().is_color_image(),
         };
         if takes_an_image && pin.from().is_none() {
             let producer = make_producer(graph, pin.name());

@@ -612,6 +612,13 @@ impl LeafType {
         self.form.is_image()
     }
 
+    /// An image of colours: what reads transparent where nothing is wired into it, as an image
+    /// stored does. Any other image - a shape's distances - has no such value, so an input taking
+    /// one needs something wired, or a default.
+    pub fn is_color_image(&self) -> bool {
+        self.is_image() && self.value_type.is_color()
+    }
+
     pub fn wrappers(&self) -> Wrappers {
         self.wrappers
     }
