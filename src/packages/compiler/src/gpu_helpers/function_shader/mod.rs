@@ -151,9 +151,9 @@ pub(crate) struct FunctionShader {
 pub(crate) struct FunctionCode {
     /// Its root last.
     calls: Vec<Called>,
-    /// Each leaf's kind, in order: what its capture of that index is read as.
-    leaves: Vec<LeafKind>,
-    /// What fed each leaf where it was composed, in order.
+    /// What each capture is read as, in order.
+    capture_kinds: Vec<LeafKind>,
+    /// What fed each capture where it was composed, in order.
     capture_types: Vec<PinType>,
     /// Its identity within the session: a hash of the code it composes into and of what it
     /// captures, which two crossings of the same function share.
@@ -162,12 +162,12 @@ pub(crate) struct FunctionCode {
 
 impl FunctionCode {
     /// What its root computes, as its reader reads it.
-    pub(crate) fn read(&self) -> &ValueFunctionType {
+    pub(crate) fn read_type(&self) -> &ValueFunctionType {
         #[expect(
             clippy::unwrap_used,
             reason = "`FunctionShader::into_code`, the only constructor, keeps at least its root"
         )]
-        self.calls.last().unwrap().read()
+        self.calls.last().unwrap().read_type()
     }
 
     pub(crate) fn capture_types(&self) -> &[PinType] {
@@ -178,8 +178,8 @@ impl FunctionCode {
     /// sampling reads, any other as it arrives - a value is converted where it is written into a
     /// uniform field, a Table packed as it is.
     pub(crate) fn capture_accepts(&self) -> Vec<AcceptedEncodings> {
-        (self.leaves.iter())
-            .map(|leaf| match leaf {
+        (self.capture_kinds.iter())
+            .map(|kind| match kind {
                 LeafKind::Image(accepts) => accepts.clone(),
                 LeafKind::Value { .. } | LeafKind::Rows(_) => AcceptedEncodings::Any,
             })
@@ -403,7 +403,7 @@ impl Called {
     }
 
     /// The type its caller reads it as.
-    fn read(&self) -> &ValueFunctionType {
+    fn read_type(&self) -> &ValueFunctionType {
         match self {
             Called::Code { read, .. }
             | Called::Constant { read, .. }
@@ -411,21 +411,19 @@ impl Called {
         }
     }
 
-    /// It read as `read` instead.
-    fn read_as(mut self, read: ValueFunctionType) -> Self {
-        match &mut self {
-            Called::Code { read: own, .. }
-            | Called::Constant { read: own, .. }
-            | Called::Sample { read: own, .. } => *own = read,
+    fn read_type_mut(&mut self) -> &mut ValueFunctionType {
+        match self {
+            Called::Code { read, .. }
+            | Called::Constant { read, .. }
+            | Called::Sample { read, .. } => read,
         }
-        self
     }
 
     /// It in a list of calls where each call of index `index` is at `index + calls_offset`, and
-    /// each leaf of index `index` at `leaves[index]`.
-    fn moved(mut self, calls_offset: usize, leaves: &[usize]) -> Result<Self> {
+    /// each leaf of index `index` at `new_leaf_indices[index]`.
+    fn reindexed(mut self, calls_offset: usize, new_leaf_indices: &[usize]) -> Result<Self> {
         let moved_leaf = |leaf: &mut usize| -> Result<()> {
-            *leaf = *leaves
+            *leaf = *new_leaf_indices
                 .get(*leaf)
                 .with_internal_context(|| format!("no leaf {leaf} to move"))?;
             Ok(())
@@ -478,7 +476,7 @@ impl FunctionShader {
             capture_types: (self.leaves.iter())
                 .map(|leaf| leaf.producer.pin_type())
                 .collect(),
-            leaves: self.leaves.into_iter().map(|leaf| leaf.kind).collect(),
+            capture_kinds: self.leaves.into_iter().map(|leaf| leaf.kind).collect(),
             calls: self.calls,
             key,
         };
@@ -959,8 +957,9 @@ impl Calls<'_> {
                 _ => None,
             })
         };
-        let mut leaves = Vec::with_capacity(code.leaves.len());
-        for (index, (kind, pin)) in code.leaves.iter().zip(&captured.captures).enumerate() {
+        let mut leaves = Vec::with_capacity(code.capture_kinds.len());
+        for (index, (kind, pin)) in (code.capture_kinds.iter().zip(&captured.captures)).enumerate()
+        {
             let producer = pin.require_producer()?;
             let (kind, name_prefix) = match kind {
                 LeafKind::Value { .. } => (kind.clone(), "value"),
@@ -980,12 +979,12 @@ impl Calls<'_> {
         let (root, before) = (code.calls.split_last())
             .with_internal_context(|| "a captured function of no code".to_owned())?;
         for called in before {
-            let moved = called.clone().moved(offset, &leaves)?;
-            self.calls.push(moved);
+            let reindexed = called.clone().reindexed(offset, &leaves)?;
+            self.calls.push(reindexed);
         }
-        root.clone()
-            .moved(offset, &leaves)
-            .map(|root| root.read_as(read.clone()))
+        let mut root = root.clone().reindexed(offset, &leaves)?;
+        *root.read_type_mut() = read.clone();
+        Ok(root)
     }
 
     /// The index of the leaf `producer` read as `kind`: one producer wired into several inputs,

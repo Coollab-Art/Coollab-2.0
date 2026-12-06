@@ -80,7 +80,7 @@ pub(crate) fn sample_body_wgsl(
     };
     let (min, max) = (field(&span.region_min), field(&span.region_max));
     // The level, a WGSL expression, and the statements binding what it reads.
-    let (level_wgsl, level) = match levels {
+    let (level_statements, level_expression) = match levels {
         ImageLevels::Base => (
             String::new(),
             match span.sampler {
@@ -106,7 +106,7 @@ pub(crate) fn sample_body_wgsl(
     };
     let filtered = match &span.sampler {
         Some(sampler) => format!(
-            r"    let sampled = textureSampleLevel({texture}, {sampler}, uv, {level});
+            r"    let sampled = textureSampleLevel({texture}, {sampler}, uv, {level_expression});
     let size = vec2<f32>(textureDimensions({texture}));
     let at = uv * size;
     let coverage = clamp(at + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)) * clamp(size + 0.5 - at, vec2<f32>(0.0), vec2<f32>(1.0));
@@ -115,11 +115,11 @@ pub(crate) fn sample_body_wgsl(
             constant(Outside::Transparent)
         ),
         None if is_straight_colour => {
-            bilinear_filter_wgsl(texture, "uv", level, read_outside, |texel| {
+            bilinear_filter_wgsl(texture, "uv", level_expression, read_outside, |texel| {
                 format!("vec4<f32>({texel}.rgb * {texel}.a, {texel}.a)")
             })
         }
-        None => bilinear_filter_wgsl(texture, "uv", level, read_outside, str::to_owned),
+        None => bilinear_filter_wgsl(texture, "uv", level_expression, read_outside, str::to_owned),
     };
     let result = if is_straight_colour {
         // A fully transparent colour stays transparent black.
@@ -136,7 +136,7 @@ pub(crate) fn sample_body_wgsl(
     Ok((
         enum_position_constants_wgsl::<Outside>(OUTSIDE_PREFIX),
         format!(
-            "let uv = uv_from_scene_in_region({point}, {min}, {max});\n{level_wgsl}{filtered}    return {result};"
+            "let uv = uv_from_scene_in_region({point}, {min}, {max});\n{level_statements}{filtered}    return {result};"
         ),
     ))
 }

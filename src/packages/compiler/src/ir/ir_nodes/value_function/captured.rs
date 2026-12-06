@@ -68,7 +68,7 @@ impl HirCapturedFunction {
 
 impl DynOutputNode for HirCapturedFunction {
     fn pin_type(&self) -> PinType {
-        self.code.read().pin_type()
+        self.code.read_type().pin_type()
     }
 }
 

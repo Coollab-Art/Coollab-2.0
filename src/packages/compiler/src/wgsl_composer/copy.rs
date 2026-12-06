@@ -457,7 +457,7 @@ impl<'a> Copier<'a> {
             self.functions.insert(handle, bound);
             return Ok(bound);
         }
-        let function = self.copied_function(&source.functions[handle])?;
+        let function = self.remapped_function(&source.functions[handle])?;
         let copied = self
             .composed
             .functions
@@ -467,7 +467,7 @@ impl<'a> Copier<'a> {
     }
 
     /// `function`'s copy, every handle it holds remapped.
-    fn copied_function(&mut self, function: &Function) -> Result<Function> {
+    fn remapped_function(&mut self, function: &Function) -> Result<Function> {
         let Function {
             name,
             arguments,
@@ -558,7 +558,7 @@ impl<'a> Copier<'a> {
             early_depth_test: *early_depth_test,
             workgroup_size: *workgroup_size,
             workgroup_size_overrides: None,
-            function: self.copied_function(function)?,
+            function: self.remapped_function(function)?,
             mesh_info: None,
             task_payload: None,
             incoming_ray_payload: None,
