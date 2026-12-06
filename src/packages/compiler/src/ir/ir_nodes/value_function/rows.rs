@@ -115,8 +115,8 @@ impl RowLayout {
                     "fn {accessor}(row: u32) -> {wgsl_type} {{ let start = 1u + row * {stride}u + {offset}u; return {read}; }}"
                 ),
             ));
-            let options = (member.options.iter())
-                .map(|option| (option.as_string.as_str(), option.as_int));
+            let options =
+                (member.options.iter()).map(|option| (option.as_string.as_str(), option.as_int));
             accessors.extend(option_constants_wgsl(table, wgsl_type, options));
         }
         if let Some(sorted) = self.sorted_member() {

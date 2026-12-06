@@ -6,7 +6,7 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    Accepts, BundleContract, EnumValueBridge, ByDimension, Carrier, InputSlotContract, LeafInput,
+    Accepts, BundleContract, ByDimension, Carrier, EnumValueBridge, InputSlotContract, LeafInput,
     LeafType, Member, OptionId, SlotId, SlotType, Table, ValueType,
 };
 use serde::{Deserialize, Serialize};

@@ -1,9 +1,7 @@
 //! A cell's text and the value it holds, each way: what an authored table, a Table's reference
 //! CSV and the Inspector's widgets read and write, so they agree on what a cell holds.
 
-use runtime::operations::{
-    bool_cell_text, float_cell_layout, parse_bool_cell, parse_float_cell,
-};
+use runtime::operations::{bool_cell_text, float_cell_layout, parse_bool_cell, parse_float_cell};
 use slots::prelude::{
     BoolValue, ColorValue, EnumOption, EnumValue, IntegerValue, TextValue, Value,
 };

@@ -29,8 +29,8 @@ use runtime::operations::prelude::{
 };
 use slots::prelude::Value;
 use slots::{
-    Accepts, EditingSpec, Encoding, Form, InheritedRole, LeafType, MemberPath, Plug, PlugEnd, PlugTo,
-    Produces, Role, SlotId, SlotType, ValueType, ValueTypeStep, plug,
+    Accepts, EditingSpec, Encoding, Form, InheritedRole, LeafType, MemberPath, Plug, PlugEnd,
+    PlugTo, Produces, Role, SlotId, SlotType, ValueType, ValueTypeStep, plug,
 };
 use std::fmt;
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};

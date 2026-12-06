@@ -23,7 +23,8 @@ pub(crate) fn enum_position_pin<E: EnumValueBridge>(
 /// A WGSL constant `<prefix>_<LABEL>` per option of `E`, of its position, as
 /// [`enum_position_pin`] numbers them.
 pub(crate) fn enum_position_constants_wgsl<E: EnumValueBridge>(prefix: &str) -> String {
-    let options = (E::variants().iter().zip(0..)).map(|(variant, position)| (variant.label(), position));
+    let options =
+        (E::variants().iter().zip(0..)).map(|(variant, position)| (variant.label(), position));
     (option_constants_wgsl(prefix, "i32", options).into_iter())
         .map(|(_, wgsl)| wgsl + "\n")
         .collect()

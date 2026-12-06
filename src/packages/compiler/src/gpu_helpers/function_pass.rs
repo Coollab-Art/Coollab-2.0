@@ -110,9 +110,9 @@ impl FunctionPass<'_> {
         let reads = (bindings.iter())
             .filter_map(|binding| match binding.kind {
                 LeafBindingKind::Texture(accepts) => Some((binding.name.as_str(), accepts)),
-                LeafBindingKind::Field { .. } | LeafBindingKind::Sampler | LeafBindingKind::Rows => {
-                    None
-                }
+                LeafBindingKind::Field { .. }
+                | LeafBindingKind::Sampler
+                | LeafBindingKind::Rows => None,
             })
             .map(|(name, accepts)| Ok((composed.binding(name)?.to_owned(), accepts.clone())))
             .collect::<Result<Vec<_>>>()?;

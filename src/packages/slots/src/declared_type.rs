@@ -404,8 +404,10 @@ impl TryFrom<serde_json::Value> for DeclaredValue {
 /// of no named Table. A user error on a parameter that is neither a ValueType's name nor one a
 /// generic parameter could have.
 fn declared_table(name: &str) -> Option<Result<DeclaredTable>> {
-    let parameter = (name.strip_prefix(NamedTable::KEYFRAME_TABLE)?.strip_prefix('<')?)
-        .strip_suffix('>')?;
+    let parameter = (name
+        .strip_prefix(NamedTable::KEYFRAME_TABLE)?
+        .strip_prefix('<')?)
+    .strip_suffix('>')?;
     let argument = match DeclaredValueType::from_name(parameter) {
         Ok(DeclaredValueType::Exact(value_type)) => Ok(TypeArgument::ValueType(value_type)),
         Ok(DeclaredValueType::Family(family)) => Err(user_error!(

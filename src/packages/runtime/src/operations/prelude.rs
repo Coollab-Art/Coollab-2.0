@@ -37,8 +37,8 @@ pub use crate::operations::pin::*;
 pub use crate::operations::state::{OpStateRead, OpStateWrite, StateDeclaration, StateId};
 pub use crate::operations::table::{
     CsvColumn, NamedColumn, OpElementCount, OpForEachRow, OpGatherElements, OpIndicesOfTrue,
-    OpKeepFirstElements, OpPackRows, OpPairRows, PackedColumn, OpParseCsv, OpReadTable, OpSortOrder, RowArgument,
-    RowTable, TableColumn,
+    OpKeepFirstElements, OpPackRows, OpPairRows, OpParseCsv, OpReadTable, OpSortOrder,
+    PackedColumn, RowArgument, RowTable, TableColumn,
 };
 pub use crate::operations::text::{
     DtyFontUnit, DtyTextAlign, FloatTextFormat, OpAnimateTextFall, OpAnimateTextRotate,

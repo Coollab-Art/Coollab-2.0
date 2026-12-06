@@ -163,13 +163,22 @@ mod tests {
     #[test]
     fn only_a_function_of_one_number_computing_one_is_shown_as_a_plot() {
         let number = Encoding::Number(FloatWidth::F32);
-        assert!(is_shown_as_a_plot(&function_of_one(ValueType::Number, number)));
+        assert!(is_shown_as_a_plot(&function_of_one(
+            ValueType::Number,
+            number
+        )));
         assert!(is_shown_as_a_plot(&function_of_one(
             ValueType::Percentage,
             Encoding::Percentage(slots::ChannelWidth::F32)
         )));
-        assert!(!is_shown_as_a_plot(&function_of_one(ValueType::Position2D, number)));
-        assert!(!is_shown_as_a_plot(&function_of_one(ValueType::Number, PLOT_ENCODING)));
+        assert!(!is_shown_as_a_plot(&function_of_one(
+            ValueType::Position2D,
+            number
+        )));
+        assert!(!is_shown_as_a_plot(&function_of_one(
+            ValueType::Number,
+            PLOT_ENCODING
+        )));
         assert!(!is_shown_as_a_plot(&ValueFunctionType {
             encoding: number,
             form: Form::Value,

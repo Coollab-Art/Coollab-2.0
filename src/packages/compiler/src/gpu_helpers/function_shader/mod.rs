@@ -20,8 +20,8 @@ use crate::ir::{
     HirValueFunction, IrGraph, IrNode, RowLayout, ValueFunctionTable, ValueFunctionType,
     output_spec,
 };
-use crate::table::HirPackTable;
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction};
+use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
     CodeEnvironment, ComposedShader, PartFunction, PartItem, WgslComposer, WrittenNames,
@@ -144,7 +144,10 @@ pub(crate) enum LeafKind {
     /// taking a value of `takes`, the ValueType its producer gives, and storing it in `encoding`,
     /// which the compiler converts it into (`UboField::taken_value_type`: an Enum's option as its
     /// number).
-    Value { takes: ValueType, encoding: Encoding },
+    Value {
+        takes: ValueType,
+        encoding: Encoding,
+    },
     /// An image read as a function of a position: a `texture_2d<f32>` accepting this, and for a
     /// hardware filter a `sampler` ([`LeafBindingKind::Sampler`]).
     Image { accepts: Accepts },

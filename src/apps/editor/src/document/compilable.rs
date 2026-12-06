@@ -17,8 +17,7 @@ use compiler::SharedModuleResolver;
 use compiler::particles::{ParticleRule, RuleDeclaration};
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
-    HeldRule, ParticleRules, ParticleScene, ParticleScenes, RuleId, RuleReflection,
-    UiNodeKind,
+    HeldRule, ParticleRules, ParticleScene, ParticleScenes, RuleId, RuleReflection, UiNodeKind,
 };
 use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
 use derivative::Derivative;

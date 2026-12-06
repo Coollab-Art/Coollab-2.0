@@ -66,11 +66,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             .connect(disk)?;
         for (rule, slot, value) in [
             (1, "keep_inside", Value::Bool(BoolValue(true))),
-            (
-                3,
-                "color",
-                Value::Color(ColorValue::WHITE),
-            ),
+            (3, "color", Value::Color(ColorValue::WHITE)),
             (4, "size", Value::Number(NumberValue(0.04))),
             (4, "variation", Value::Percentage(PercentageValue(0.0))),
         ] {

@@ -283,8 +283,8 @@ impl HirValueFunction {
     ) -> Result<Vec<(String, PartItem)>> {
         let mut constants = Vec::new();
         for input in &self.inputs {
-            let options = (input.options.iter())
-                .map(|option| (option.as_string.as_str(), option.as_int));
+            let options =
+                (input.options.iter()).map(|option| (option.as_string.as_str(), option.as_int));
             constants.extend(option_constants_wgsl(
                 input.id.as_str(),
                 wgsl_type_of(&input.reads.encoding)?,

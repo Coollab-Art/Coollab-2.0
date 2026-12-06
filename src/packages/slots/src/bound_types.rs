@@ -11,9 +11,10 @@
 
 use crate::prelude::Value;
 use crate::{
-    Accepts, GenericBound, Dimension, Generic, GenericName, Genericity, InputSlotContract, Interface,
-    KeyframeTable, MemberPath, OutputContent, OutputSlotContract, ParameterBindings, Produces, SlotId,
-    SlotType, ValueType, columns_added_produces, same_as_produces, working_shader_encoding,
+    Accepts, Dimension, Generic, GenericBound, GenericName, Genericity, InputSlotContract,
+    Interface, KeyframeTable, MemberPath, OutputContent, OutputSlotContract, ParameterBindings,
+    Produces, SlotId, SlotType, ValueType, columns_added_produces, same_as_produces,
+    working_shader_encoding,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error, user_error};
@@ -176,7 +177,10 @@ impl Interface {
             if let Genericity::Parameter(generic) = genericity {
                 let binding = (parameters.get(&generic.name).copied())
                     .with_internal_context(|| format!("`{}` was not bound", generic.name))?;
-                types.insert(input.id.clone(), bound_to(&declared, generic.bound, binding)?);
+                types.insert(
+                    input.id.clone(),
+                    bound_to(&declared, generic.bound, binding)?,
+                );
                 continue;
             }
             let Some(bound) = wired(&input.id) else {
@@ -280,7 +284,10 @@ fn bound_to(declared: &SlotType, bound: GenericBound, binding: ValueType) -> Res
             let named = bundle.name().with_internal_context(|| {
                 format!("a {declared}, of no named Table, names a generic parameter")
             })?;
-            Ok(named.with_parameter(binding).slot_type()?.optional_if(*optional))
+            Ok(named
+                .with_parameter(binding)
+                .slot_type()?
+                .optional_if(*optional))
         }
     }
 }
@@ -527,14 +534,16 @@ mod tests {
     #[test]
     fn a_parameter_is_bound_by_the_inputs_naming_it() {
         let interface = mixes();
-        let angles = (interface.bind(None, wired(Some(ValueType::Angle), Some(ValueType::Angle))))
-            .unwrap();
+        let angles =
+            (interface.bind(None, wired(Some(ValueType::Angle), Some(ValueType::Angle)))).unwrap();
         assert_eq!(angles.parameter(&t()), Some(ValueType::Angle));
         assert_eq!(
             interface.outputs[0].contract.bound_type(&angles).unwrap(),
             SlotType::single(ValueType::Angle)
         );
-        let one_wired = interface.bind(None, wired(None, Some(ValueType::Color))).unwrap();
+        let one_wired = interface
+            .bind(None, wired(None, Some(ValueType::Color)))
+            .unwrap();
         assert_eq!(one_wired.parameter(&t()), Some(ValueType::Color));
         let none_wired = interface.bind(None, wired(None, None)).unwrap();
         assert_eq!(none_wired.parameter(&t()), Some(ValueType::Number));

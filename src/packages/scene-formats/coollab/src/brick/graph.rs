@@ -9,6 +9,7 @@ use compiler::pin::{InputPin, InputPinGroup};
 use compiler::{CodeEnvironment, SharedModuleResolver};
 use runtime::operations::prelude::DataType;
 use scene_format::InlinedOutput;
+use slots::prelude::EnumOption;
 use slots::{
     BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
     DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType,
@@ -16,7 +17,6 @@ use slots::{
     Produces, Role, SimulationRole, SlotId, SlotType, ValueRole, ValueType, ValueTypeFamily, Whose,
     declared_input_slots,
 };
-use slots::prelude::EnumOption;
 use std::sync::Arc;
 use utils::{Result, ResultExt, unsupported_error, user_error};
 
@@ -80,9 +80,10 @@ impl Brick {
             let slot_type = slot.contract.slot_type();
             let is_enum =
                 (slot_type.as_leaf()).is_some_and(|leaf| *leaf.value_type() == ValueType::Enum);
-            let pin_type = match is_enum {
-                true => DataType::Slot(slot_type).into(),
-                false => first.input_pin(id)?.pin_type(),
+            let pin_type = if is_enum {
+                DataType::Slot(slot_type).into()
+            } else {
+                first.input_pin(id)?.pin_type()
             };
             let mut declared = InputPin::new_typed(id, pin_type);
             declared.label = slot.label.clone();

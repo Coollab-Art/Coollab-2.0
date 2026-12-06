@@ -38,8 +38,7 @@ impl Execute for OpPackRows {
 /// lengths.
 fn pack_rows(columns: &[(BufferData, Encoding)]) -> Result<Vec<u32>> {
     let row_count = columns.first().map_or(0, |(column, _)| column.capacity());
-    if let Some((column, _)) = (columns.iter()).find(|(column, _)| column.capacity() != row_count)
-    {
+    if let Some((column, _)) = (columns.iter()).find(|(column, _)| column.capacity() != row_count) {
         return Err(internal_error!(
             "a Table's columns of {row_count} and {} rows",
             column.capacity()

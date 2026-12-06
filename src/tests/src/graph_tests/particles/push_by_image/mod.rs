@@ -86,11 +86,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         for (rule, slot, value) in [
             (1, "reach", Value::Number(NumberValue(0.05))),
             (2, "amount", Value::Number(NumberValue(3.0))),
-            (
-                3,
-                "color",
-                Value::Color(ColorValue::WHITE),
-            ),
+            (3, "color", Value::Color(ColorValue::WHITE)),
             (4, "size", Value::Number(NumberValue(0.04))),
             (4, "variation", Value::Percentage(PercentageValue(0.0))),
         ] {

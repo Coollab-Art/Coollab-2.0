@@ -4,8 +4,8 @@
 //! members is generic too, structurally ([`Genericity::Subtype`]). See `260-Generic Interfaces.md`.
 
 use crate::{LeafType, SlotId, SlotType, ValueType, ValueTypeStep, Wrappers};
-use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 use utils::{Error, Result, user_error};
@@ -25,8 +25,9 @@ impl GenericName {
             .next()
             .is_some_and(|first| first.is_ascii_uppercase());
         if !starts_uppercase || !characters.all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            return Err(user_error!("`{name}` names no generic parameter")
-                .fix("name it with letters, digits and `_`, starting with an uppercase letter: `T`"));
+            return Err(user_error!("`{name}` names no generic parameter").fix(
+                "name it with letters, digits and `_`, starting with an uppercase letter: `T`",
+            ));
         }
         Ok(Self(name))
     }
@@ -221,7 +222,10 @@ mod tests {
 
     #[test]
     fn a_bound_is_read_by_its_name() {
-        assert_eq!("Interpolable".parse::<GenericBound>().unwrap(), GenericBound::Interpolable);
+        assert_eq!(
+            "Interpolable".parse::<GenericBound>().unwrap(),
+            GenericBound::Interpolable
+        );
         assert!("Mixable".parse::<GenericBound>().is_err());
     }
 

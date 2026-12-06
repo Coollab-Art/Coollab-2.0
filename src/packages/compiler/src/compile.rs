@@ -185,7 +185,10 @@ enum Rendered {
 /// HirNode drawing the function it is given.
 struct Drawing {
     data_type: DataType,
-    #[expect(clippy::type_complexity, reason = "a one-shot callback, named by its field")]
+    #[expect(
+        clippy::type_complexity,
+        reason = "a one-shot callback, named by its field"
+    )]
     draw: Box<
         dyn FnOnce(
             &mut HirGraph,

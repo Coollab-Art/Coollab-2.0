@@ -4,9 +4,8 @@ use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     Accepts, AlphaEncoding, AngleUnit, ByDimension, Carrier, ColorRange, ColorSpace, ColorStorage,
     Condition, CoordinateSpace, DeclaredType, Dimension, DirectionStorage, Domain, EditingSpec,
-    Encoding, FloatWidth, Form, GenericName, InputPart, InputSlot, InputSlotContract,
-    Interface, LeafInput, LeafType, OptionId, RadianceUnit, Role, SlotId, SlotType, TimeEncoding,
-    ValueType,
+    Encoding, FloatWidth, Form, GenericName, InputPart, InputSlot, InputSlotContract, Interface,
+    LeafInput, LeafType, OptionId, RadianceUnit, Role, SlotId, SlotType, TimeEncoding, ValueType,
     ValueTypeFamily,
 };
 use crate::{DefaultFunction, NamedTable, TableRows};
@@ -1075,8 +1074,7 @@ mod tests {
         let encoding = as_colour.shader_encoding(Dimension::Two).unwrap();
         assert_eq!(
             encoding,
-            working_shader_encoding(&LeafType::single(ValueType::Color).with_alpha())
-                .unwrap()
+            working_shader_encoding(&LeafType::single(ValueType::Color).with_alpha()).unwrap()
         );
         let with_space = &read(r#"[{"id": "a", "type": "T", "space": "Srgb"}]"#)[0];
         assert!(with_space.bound(|_| Ok(ValueType::Color)).is_err());

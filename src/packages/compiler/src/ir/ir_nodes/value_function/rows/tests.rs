@@ -126,7 +126,12 @@ fn segment_finds_the_last_row_at_or_before_a_value() {
 fn an_enum_member_s_options_are_constants_of_their_numbers() {
     let options = slots::Interpolation::options_of(ValueType::Color);
     let call = (options.iter()).fold("0u".to_owned(), |sum, option| {
-        let name = &crate::gpu_helpers::option_constants_wgsl("keys", "i32", [(option.as_string.as_str(), 0)])[0].0;
+        let name = &crate::gpu_helpers::option_constants_wgsl(
+            "keys",
+            "i32",
+            [(option.as_string.as_str(), 0)],
+        )[0]
+        .0;
         format!("({sum}) * 10u + u32({name})")
     });
     let expected = (options.iter()).fold(0, |sum, option| sum * 10 + option.as_int as u32);

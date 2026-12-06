@@ -149,9 +149,7 @@ impl CopySource<FileOnDisk> {
     /// Its code parsed once, for all that reading it as an entry asks of it.
     pub fn parsed(&self) -> Result<ParsedSource<'_>> {
         Ok(match self {
-            CopySource::Scene(SceneCopySource::Brick(brick)) => {
-                ParsedSource::Brick(brick.parse()?)
-            }
+            CopySource::Scene(SceneCopySource::Brick(brick)) => ParsedSource::Brick(brick.parse()?),
             CopySource::Scene(
                 SceneCopySource::Isf(_)
                 | SceneCopySource::Image(_)
