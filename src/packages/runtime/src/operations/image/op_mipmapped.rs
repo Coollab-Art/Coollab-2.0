@@ -1,7 +1,7 @@
 use crate::operations::gpu::stored_from_pin;
 use crate::operations::image::op_convert_image::warn_of_a_runtime_clamp;
 use crate::prelude::*;
-use slots::ColorLosses;
+use slots::{AcceptedAsItIs, ColorLosses};
 
 /// The image in the `target` encoding with its mip chain, for a pass that
 /// reads it above level 0: no other texture has one. Level 0 is converted
@@ -12,9 +12,9 @@ use slots::ColorLosses;
 pub struct OpMipmapped {
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
-    /// What else its reader accepts: an image already in one of them keeps
-    /// its own encoding, its chain built in it.
-    pub also_accepted: Vec<Stored>,
+    /// What else its reader accepts as it is: an image already so keeps its own encoding, its
+    /// chain built in it.
+    pub also_accepted: Option<AcceptedAsItIs>,
     /// How an image loses what `target` can't hold: its alpha, its
     /// `Radiance` shown as a `Color`.
     pub losses: ColorLosses,
@@ -28,10 +28,8 @@ impl Execute for OpMipmapped {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let image = ctx.resolve(&self.image)?;
         let target = stored_from_pin(&self.target, ctx)?;
-        let target = if self
-            .also_accepted
-            .iter()
-            .any(|accepted| image.stored().holds_as(accepted))
+        let target = if (self.also_accepted.as_ref())
+            .is_some_and(|accepted| accepted.accepts(image.stored()))
         {
             *image.stored()
         } else {

@@ -1,7 +1,7 @@
 use crate::operations::gpu::stored_from_pin;
 use crate::prelude::*;
 use crate::{Converted, NodeId, attached_to_ui_node};
-use slots::{ColorLosses, ResolvedValueConversion};
+use slots::{AcceptedAsItIs, ColorLosses, ResolvedValueConversion};
 use utils::{Error, user_error};
 
 /// `image` in the `target` encoding and, `fitted`, at its size, placed and
@@ -14,9 +14,9 @@ use utils::{Error, user_error};
 pub struct OpConvertImage {
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
-    /// What else passes through as it is: the other encodings its reader
-    /// accepts. Only when not `fitted`, and converting no value at runtime.
-    pub also_accepted: Vec<Stored>,
+    /// What else passes through as it is: what its reader accepts as it is. Only when not
+    /// `fitted`, and converting no value at runtime.
+    pub also_accepted: Option<AcceptedAsItIs>,
     pub losses: ColorLosses,
     pub value_conversion: ResolvedValueConversion,
     #[input_pins]
@@ -91,7 +91,8 @@ impl Execute for OpConvertImage {
         )?;
         let passes_through = value_conversion == TexelValueConversion::default()
             && fitted.is_none()
-            && (self.also_accepted.iter()).any(|accepted| image.stored().holds_as(accepted));
+            && (self.also_accepted.as_ref())
+                .is_some_and(|accepted| accepted.accepts(image.stored()));
         let converted = if passes_through {
             Converted {
                 image,

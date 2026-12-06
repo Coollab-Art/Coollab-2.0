@@ -109,6 +109,24 @@ impl From<RequiredFormat> for Vec<Format> {
     }
 }
 
+/// What an input reading data known only at runtime takes as it arrives: data in an encoding
+/// holding as one it lists (`Stored::holds_as`'s question of the compiler, asked at runtime), in a
+/// format it requires, any where it requires none.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct AcceptedAsItIs {
+    pub encodings: Vec<Encoding>,
+    pub required: Option<RequiredFormat>,
+}
+
+impl AcceptedAsItIs {
+    /// Whether data stored as `stored` is read as it is.
+    pub fn accepts(&self, stored: &Stored) -> bool {
+        let encoding = stored.encoding();
+        (self.encodings.iter()).any(|accepted| encoding.holds_as(accepted))
+            && (self.required.as_ref()).is_none_or(|required| required.allows(&stored.format()))
+    }
+}
+
 impl ColorAccepts {
     /// Reads every `Color` encoding of a type whose working alpha is `alpha`
     /// (`LeafType::working_alpha`: any alpha unless opaque), the working
