@@ -8,8 +8,8 @@ use crate::gpu_helpers::{
     HirPlot, HirRamp, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
-use crate::ir::{BuildFirst, 
-    HirAsImage, HirConvertImage, IrGraph, ValueFunctionType, codegen,
+use crate::ir::{
+    BuildFirst, HirAsImage, HirConvertImage, IrGraph, ValueFunctionType, codegen,
     verify_value_functions_stay_in_their_unit,
 };
 use crate::pin::{
@@ -69,6 +69,12 @@ pub(crate) async fn expand_building_callees(
     node: Box<dyn ErasedHirNode>,
     task: &TaskContext,
 ) -> Result<IrGraph> {
+    // A callee built here is met built at the next expansion, unless a HirNode makes it anew at
+    // each expansion: that would loop forever, so it is our bug. Caught where the callee has a
+    // key, which two distinct callees never share.
+    // TODO(Compiler) caught for a callee with no key too: only a callee made at construction
+    // being shared by every expansion rules it out.
+    let mut built: Vec<(String, String)> = Vec::new();
     loop {
         let error = match expand(node.clone_box()) {
             Ok(graph) => return Ok(graph),
@@ -77,6 +83,16 @@ pub(crate) async fn expand_building_callees(
         let Some(BuildFirst(callee)) = error.find::<BuildFirst>().cloned() else {
             return Err(error);
         };
+        if let Some(key) = callee.key() {
+            let identity = (callee.name().to_owned(), key.to_owned());
+            if built.contains(&identity) {
+                return Err(internal_error!(
+                    "{} is unbuilt again once built: its HirNode makes its callee anew at each expansion, rather than once",
+                    callee.name()
+                ));
+            }
+            built.push(identity);
+        }
         callee.start_build(task).await?;
         if callee.built().is_none() {
             return Err(internal_error!(

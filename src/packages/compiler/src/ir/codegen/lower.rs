@@ -771,7 +771,7 @@ impl HirCall {
 
     /// `error`, of its callee, as the error of the UiNode that placed the call:
     /// what a UI points at.
-    fn at_node(&self, error: Error) -> Error {
+    pub(crate) fn at_node(&self, error: Error) -> Error {
         attached_to_ui_node(
             error.context(format!("the node '{}'", self.label)),
             self.call_site.as_ref().map(UiNodePath::outermost),

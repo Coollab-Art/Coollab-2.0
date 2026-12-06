@@ -170,7 +170,11 @@ fn scenes() -> Scenes {
         (TRAIL_ID, "trail.fs", TRAIL),
         (BROKEN_ID, "broken.fs", BROKEN),
         (READS_EARLY_ID, "reads_early.fs", READS_EARLY),
-        (POST_BY_TEXTURE_ID, "post_by_texture.fs", POST_PROCESS_BY_TEXTURE),
+        (
+            POST_BY_TEXTURE_ID,
+            "post_by_texture.fs",
+            POST_PROCESS_BY_TEXTURE,
+        ),
     ] {
         let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
         scenes.insert_keeping_compiles(Scene::from_source(
@@ -454,33 +458,33 @@ fn renaming_a_scene_keeps_its_state_ids() {
     assert_eq!(state_ids("renamed.fs"), before);
 }
 
-/// The `Scenes` a project hands every build share each scene's
-/// compile: a recompile of the graph while the last build lives compiles none of its scenes again.
+/// The `Scenes` a project hands every build share each scene's compile: a recompile of the graph
+/// while the last build lives compiles none of its scenes again - each function it calls is the
+/// one the last build linked.
 #[test]
 fn a_scene_compiles_once_across_builds() {
     let scenes = scenes();
     let previewed = Previewed {
         graph: UiGraph {
             scene: GRAPH_ID,
-            nodes: vec![ui_node(GENERATOR_ID, "generator")],
+            nodes: vec![ui_node(TRAIL_ID, "trail")],
             connections: vec![],
         },
         shown: UiNodeIndex(0),
     };
-    let executable = || {
-        let scene = scenes.get(GENERATOR_ID).unwrap();
-        scene
-            .callee_for(&BoundSlots::default())
-            .compiled()
-            .unwrap()
-            .executable
-            .clone()
+    let called = |executable: &Executable| {
+        (executable.functions())
+            .map(|(_, function)| function.clone())
+            .filter(|function| !Arc::ptr_eq(function, executable.entry_function()))
+            .collect::<Vec<_>>()
     };
-    let _last_build = compile_against(&previewed, &scenes).unwrap();
-    let first = executable();
-    let _build = compile_against(&previewed, &scenes.clone()).unwrap();
-    let second = executable();
-    assert!(Arc::ptr_eq(&first, &second));
+    let first = compile_against(&previewed, &scenes).unwrap();
+    let second = compile_against(&previewed, &scenes.clone()).unwrap();
+    let (first, second) = (called(&first), called(&second));
+    assert!(!second.is_empty());
+    for function in &second {
+        assert!(first.iter().any(|linked| Arc::ptr_eq(linked, function)));
+    }
 }
 
 /// A scene that does not compile is reported on the UiNode placing it,

@@ -9,9 +9,7 @@ use crate::compile::expand;
 use crate::gpu_helpers::{FunctionCode, FunctionShader, ImageFilter};
 use crate::hir_graph::{ErasedHirNode, HirGraph};
 use crate::ir::{HirCapturedFunction, IrGraph, IrNode, output_spec};
-use crate::pin::{
-    InputPin, OutputPin, OutputPinSpec, OutputPins, PinType, TypedAtConstruction,
-};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, PinType, TypedAtConstruction};
 use slots::LeafProduction;
 use utils::{OptionExt, Result, internal_error, session_hash};
 
@@ -53,7 +51,7 @@ impl HirCall {
     /// [`BuildFirst`] until its callee is built.
     pub(super) fn expand_crossing(self, graph: &mut IrGraph) -> Result<OutputPins> {
         let built = match self.callee.built() {
-            Some(built) => built?,
+            Some(built) => built.map_err(|error| self.at_node(error))?,
             None => {
                 return Err(internal_error!(
                     "'{}' is expanded before its callee is built",
@@ -143,8 +141,9 @@ impl HirCall {
                 }
             }
         }
-        let argument_producers: Vec<Option<OutputPin<TypedAtConstruction>>> =
-            (arguments.iter()).map(|pin| pin.require_producer().ok()).collect();
+        let argument_producers: Vec<Option<OutputPin<TypedAtConstruction>>> = (arguments.iter())
+            .map(|pin| pin.require_producer().ok())
+            .collect();
         let returned = specialized.returned().to_vec();
         let (mut outputs, mut output_roles) = (Vec::new(), Vec::new());
         for (spec, role) in self.outputs.iter().zip(&self.output_roles) {
@@ -194,8 +193,9 @@ impl HirCall {
                                 .with_internal_context(|| {
                                     format!("no argument {argument} feeds a returned capture")
                                 }),
-                            Capture::Output(_) => called
-                                .output_pin_named(&capture_name(&function.output, index)),
+                            Capture::Output(_) => {
+                                called.output_pin_named(&capture_name(&function.output, index))
+                            }
                         })
                         .collect::<Result<Vec<_>>>()?;
                     captured.connect_captures(producers)?;
