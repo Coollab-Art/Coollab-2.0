@@ -892,6 +892,13 @@ pub trait InputPinGroup {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
 
     fn input_pin(&mut self, name: &str) -> Result<PinConnector<'_>> {
+        Ok(PinConnector {
+            pin: self.input_pin_view_mut(name)?,
+        })
+    }
+
+    /// The pin named `name`, erased: what [`Self::input_pin`] connects through.
+    fn input_pin_view_mut(&mut self, name: &str) -> Result<&mut dyn InputPinView> {
         // Collected up front so the error can list them: `input_pins_mut`
         // borrows `self` mutably, so the names can't be gathered afterwards.
         let names: Vec<String> = self
@@ -904,7 +911,7 @@ pub trait InputPinGroup {
             .into_iter()
             .find(|pin| pin.name() == name);
         match pin {
-            Some(pin) => Ok(PinConnector { pin }),
+            Some(pin) => Ok(pin),
             // Our code picks the pin names.
             None => Err(internal_error!(
                 "no input pin named '{name}'. These pins are: {}",

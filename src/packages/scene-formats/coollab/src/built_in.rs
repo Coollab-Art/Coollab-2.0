@@ -246,11 +246,7 @@ impl BuiltInScene {
         match binding {
             InputBinding::Forwarded => {
                 for input in interface.positional_inputs() {
-                    let id = input.contract.id.as_str();
-                    let pin = (node.input_pins_mut().into_iter())
-                        .find(|pin| pin.name() == id)
-                        .with_internal_context(|| format!("the HirNode has no input `{id}`"))?;
-                    graph.forward_input(pin)?;
+                    graph.forward_input(node.input_pin_view_mut(input.contract.id.as_str())?)?;
                 }
             }
             InputBinding::Parameters => {
