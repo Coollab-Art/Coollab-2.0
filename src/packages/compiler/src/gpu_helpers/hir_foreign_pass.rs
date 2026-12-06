@@ -12,7 +12,9 @@ use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::ShaderInterface;
-use crate::wgsl_composer::{WrittenNames, link_foreign_shader};
+use crate::wgsl_composer::{
+    BindingNames, StubImplementation, WrittenNames, link_foreign_shader,
+};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use shader_utils::{
@@ -50,7 +52,7 @@ struct ForeignRead {
 #[derive(Debug, Clone)]
 struct DeclaredField {
     name: String,
-    takes: ValueType,
+    taken_value_type: ValueType,
     encoding: Encoding,
     role: Option<Role>,
 }
@@ -151,7 +153,9 @@ impl HirForeignPass {
         Ok(())
     }
 
-    /// Plugs each field of `block` into its uniform pin, what it takes and stores declared first.
+    /// Declares each field of `block`, the uniform block of the foreign shader's own fields - the
+    /// ValueType it takes and the encoding it stores - then connects its pin to the field's
+    /// producer.
     pub fn connect_uniform_block(&mut self, block: GlslUniformBlock) -> Result<()> {
         for field in block.fields {
             self.declare_uniform_field_taking(
@@ -195,7 +199,7 @@ impl UniformFields for HirForeignPass {
             .declare_ubo_field(&mut self.inputs, name, takes, encoding, role.clone())?;
         self.declared_fields.push(DeclaredField {
             name: name.to_owned(),
-            takes,
+            taken_value_type: takes,
             encoding,
             role,
         });
@@ -207,8 +211,34 @@ impl TypedHirNode for HirForeignPass {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let pass_size = self.size.require_producer()?;
+        let functions = self.read_functions(graph)?;
+        let (fragment_wgsl, names) = self.linked_fragment(&functions)?;
+        let target = self.target.clone();
+        let mut pass = self.mesh_pass(graph, &functions, &names, &fragment_wgsl)?;
+        let attachment = {
+            let mut attachment = HirInitialColorAttachment::new(target.clone());
+            attachment.size.connect(pass_size);
+            attachment
+                .clear_color
+                .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+            graph.add_node(attachment)?
+        };
+        let output = pass.sole_color_output("color")?;
+        pass.add_color_target(output.clone(), target, None, attachment)?;
+        graph.add_node(pass)?.output_pin_named(&output)
+    }
+}
+
+impl HirForeignPass {
+    /// Each read's function, resolved in `graph`, and what gives its resolution: the image it
+    /// samples, or the render size for code.
+    // TODO(Compiler) a heavy function read at many taps (a blur reading code) is composed and run
+    // at each: baking it once may cost less, which step 7's cost model decides.
+    fn read_functions(
+        &self,
+        graph: &mut IrGraph,
+    ) -> Result<Vec<(FunctionShader, OutputPin<DtyImageSize>)>> {
         let read_type = foreign_read_type();
-        // Each read's function, and what gives its resolution.
         let mut functions = Vec::with_capacity(self.reads.len());
         for read in &self.reads {
             let mut function =
@@ -228,32 +258,56 @@ impl TypedHirNode for HirForeignPass {
             };
             functions.push((function, size));
         }
-        let mut composed = Vec::with_capacity(functions.len());
-        for ((function, _), read) in functions.iter().zip(&self.reads) {
-            let sampled = function.sampled_image_binding();
-            let shader = function.compose(&[(SIZE_FIELD, "vec2f")], |written, root| {
-                read_functions_wgsl(written, root, sampled.as_deref(), read.levels)
-            })?;
-            let implemented: Vec<(String, String)> = (ImageReadFunction::ALL.iter())
-                .map(|function| (function.name(&read.image), adapter_name(*function).to_owned()))
-                .collect();
-            composed.push((shader, implemented));
-        }
-        let (fragment, names) =
-            link_foreign_shader(&self.fragment, &composed, self.free_group)?;
+        Ok(functions)
+    }
+
+    /// The foreign fragment shader, each read's stubs implemented by `functions`' read functions,
+    /// as WGSL, and the names it gives each one's prelude bindings and members, in order.
+    fn linked_fragment(
+        &self,
+        functions: &[(FunctionShader, OutputPin<DtyImageSize>)],
+    ) -> Result<(String, Vec<BindingNames>)> {
+        let composed = (functions.iter().zip(&self.reads))
+            .map(|((function, _), read)| {
+                let sampled = function.sampled_image_binding();
+                let shader = function.compose(&[(SIZE_FIELD, "vec2f")], |written, root| {
+                    read_functions_wgsl(written, root, sampled.as_deref(), read.levels)
+                })?;
+                let implemented = (ImageReadFunction::ALL.iter())
+                    .map(|function| StubImplementation {
+                        stub: function.name(&read.image),
+                        function: adapter_name(*function).to_owned(),
+                    })
+                    .collect();
+                Ok((shader, implemented))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let (fragment, names) = link_foreign_shader(&self.fragment, &composed, self.free_group)?;
         let fragment_wgsl = naga_module_to_wgsl(&fragment)
             .internal_context("writing a foreign shader linked with the functions it reads")?;
+        Ok((fragment_wgsl, names))
+    }
 
+    /// The mesh pass running the vertex stage and `fragment_wgsl`, its own pins plugged as they
+    /// are here, and each of `functions`' bindings as `names` names them, its resolution in its
+    /// size field.
+    fn mesh_pass(
+        self,
+        graph: &mut IrGraph,
+        functions: &[(FunctionShader, OutputPin<DtyImageSize>)],
+        names: &[BindingNames],
+        fragment_wgsl: &str,
+    ) -> Result<HirMeshPass> {
         let mut texture_reads = self.texture_reads;
-        for ((function, _), names) in functions.iter().zip(&names) {
+        for ((function, _), names) in functions.iter().zip(names) {
             texture_reads = texture_reads.joined(function.texture_reads(names)?)?;
         }
-        let mut pass = HirMeshPass::new(&self.vertex_wgsl, &fragment_wgsl, texture_reads)?;
+        let mut pass = HirMeshPass::new(&self.vertex_wgsl, fragment_wgsl, texture_reads)?;
         pass.label = self.label;
         for field in self.declared_fields {
             pass.declare_uniform_field_taking(
                 &field.name,
-                field.takes,
+                field.taken_value_type,
                 field.encoding,
                 field.role,
             )?;
@@ -263,24 +317,15 @@ impl TypedHirNode for HirForeignPass {
                 pass.input_pin(&input.name)?.connect(producer)?;
             }
         }
-        for ((function, size), names) in functions.iter().zip(&names) {
+        for ((function, size), names) in functions.iter().zip(names) {
+            // One stage, the fragment's, declares both its fields and its bindings.
             function.plug_bindings(&mut pass, graph, names, names)?;
             let field = names.member(UNIFORM_STRUCT, SIZE_FIELD)?;
             pass.declare_uniform_field(field, Encoding::Vector2, None)?;
-            pass.input_pin(field)?.connect(size.into_output_pin())?;
+            pass.input_pin(field)?.connect(size.clone().into_output_pin())?;
         }
         pass.set_vertex_end(self.vertex_end.require_producer()?);
-        let attachment = {
-            let mut attachment = HirInitialColorAttachment::new(self.target.clone());
-            attachment.size.connect(pass_size);
-            attachment
-                .clear_color
-                .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
-            graph.add_node(attachment)?
-        };
-        let output = pass.sole_color_output("color")?;
-        pass.add_color_target(output.clone(), self.target, None, attachment)?;
-        graph.add_node(pass)?.output_pin_named(&output)
+        Ok(pass)
     }
 }
 

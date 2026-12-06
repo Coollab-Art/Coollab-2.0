@@ -308,7 +308,7 @@ pub fn family_aliases_wgsl(dimension: Dimension) -> Result<String> {
 /// builtin's name), so they are read from it, never predicted (`273-WGSL Composer.md`).
 pub struct ComposedShader {
     pub wgsl: String,
-    names: ShaderNames,
+    names: BindingNames,
     /// What [`Self::wgsl`] is written from, which linking copies.
     module: Module,
     names_in_module: NamesInModule,
@@ -331,7 +331,7 @@ impl NamesInModule {
         module: &Module,
         written: &FastHashMap<NameKey, String>,
         prefix: &str,
-    ) -> ShaderNames {
+    ) -> BindingNames {
         let bindings = (self.bindings.iter())
             .filter_map(|(declared, name)| {
                 let name = format!("{prefix}{name}");
@@ -354,14 +354,14 @@ impl NamesInModule {
                 ))
             })
             .collect();
-        ShaderNames { bindings, members }
+        BindingNames { bindings, members }
     }
 }
 
 /// The names a shader gives the prelude's bindings and structs' members, which a pass dispatching
 /// it names its pins by.
 #[derive(Clone, Debug)]
-pub struct ShaderNames {
+pub struct BindingNames {
     /// By the name the prelude declares each with; those compacted away are left out.
     bindings: HashMap<String, String>,
     /// By the prelude's names of the struct and the member.
@@ -369,7 +369,7 @@ pub struct ShaderNames {
 }
 
 impl ComposedShader {
-    pub fn names(&self) -> &ShaderNames {
+    pub fn names(&self) -> &BindingNames {
         &self.names
     }
 
@@ -416,9 +416,17 @@ impl ComposedShader {
     }
 }
 
+/// A stub of foreign code, implemented by a function of a shader composed apart.
+pub(crate) struct StubImplementation {
+    /// As the foreign code declares it.
+    pub(crate) stub: String,
+    /// As the composed shader's module names it.
+    pub(crate) function: String,
+}
+
 /// `foreign`, a whole shader written apart - an ISF's, a Shadertoy's - with every call of a stub
 /// it declares made a call of a function of a shader composed apart: each of `composed` with the
-/// functions it implements, as (the stub's name, the function's name in it). Each composed shader
+/// stubs it implements. Each composed shader
 /// is linked first ([`ComposedShader::link_into`]), its bindings moved to `group`, which
 /// `foreign` must leave free, so every function `foreign` calls is declared before it, as naga
 /// requires; `foreign`'s own items and entry points keep their names. A stub `foreign` does not
@@ -426,9 +434,9 @@ impl ComposedShader {
 /// gives each composed shader's prelude bindings and members, in order.
 pub(crate) fn link_foreign_shader(
     foreign: &Module,
-    composed: &[(ComposedShader, Vec<(String, String)>)],
+    composed: &[(ComposedShader, Vec<StubImplementation>)],
     group: u32,
-) -> Result<(Module, Vec<ShaderNames>)> {
+) -> Result<(Module, Vec<BindingNames>)> {
     let mut linked_module = Module::default();
     let mut linked = Vec::with_capacity(composed.len());
     let mut bound = HashMap::new();
@@ -441,7 +449,7 @@ pub(crate) fn link_foreign_shader(
             next_binding,
         )?;
         next_binding += shader.binding_count();
-        for (stub, function) in implemented {
+        for StubImplementation { stub, function } in implemented {
             bound.insert(stub.clone(), Item::Function(shader.function(function)?));
         }
         linked.push((composed_shader, shader.prefix));
@@ -481,7 +489,7 @@ impl LinkedShader {
     }
 }
 
-impl ShaderNames {
+impl BindingNames {
     /// The name the shader gives the prelude's binding `name`: an error once compacted away.
     pub fn binding(&self, name: &str) -> Result<&str> {
         (self.bindings.get(name).map(String::as_str))

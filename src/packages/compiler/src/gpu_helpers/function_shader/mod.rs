@@ -28,7 +28,7 @@ use crate::pin::{
 use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
-    CodeEnvironment, ComposedShader, PartFunction, PartItem, ShaderNames, WgslComposer,
+    CodeEnvironment, ComposedShader, PartFunction, PartItem, BindingNames, WgslComposer,
     WrittenNames,
 };
 use glam::DVec2;
@@ -646,7 +646,7 @@ impl FunctionShader {
 
     /// The textures among its own bindings, as `shader` names them, and what each accepts: what
     /// the pass running `shader` samples.
-    pub(crate) fn texture_reads(&self, shader: &ShaderNames) -> Result<TextureReads> {
+    pub(crate) fn texture_reads(&self, shader: &BindingNames) -> Result<TextureReads> {
         let mut reads = Vec::new();
         for LeafBinding { name, kind, .. } in self.own_bindings() {
             match kind {
@@ -668,8 +668,8 @@ impl FunctionShader {
         &self,
         pass: &mut (impl UniformFields + InputPinGroup),
         graph: &mut IrGraph,
-        field_names: &ShaderNames,
-        binding_names: &ShaderNames,
+        field_names: &BindingNames,
+        binding_names: &BindingNames,
     ) -> Result<()> {
         for LeafBinding { name, leaf, kind } in self.own_bindings() {
             match kind {
