@@ -217,7 +217,7 @@ impl Document {
         let label = input.label(placed_in.unwrap_or(Dimension::Two));
         match from_end.read_by(Some(&input.contract), &label) {
             Ok((end, _)) => (interface.plug_into(&path, &label, end, placed_in, |_| None)).into(),
-            Err(refused) => refused,
+            Err((error, fixes)) => WirePlug::Refused { error, fixes },
         }
     }
 
@@ -331,7 +331,7 @@ impl GraphSource {
         let reader = to_interface.input_contract_at(&input.path);
         let (end, reads_function) = match from.read_by(reader, &input.label) {
             Ok(read) => read,
-            Err(refused) => return (refused, false),
+            Err((error, fixes)) => return (WirePlug::Refused { error, fixes }, false),
         };
         let plug = to_interface.plug_into(
             &input.path,
@@ -431,12 +431,13 @@ struct OutputEnd<'a> {
 impl OutputEnd<'_> {
     /// The end a wire into `reader`, the input `label`, reads: the function its Brick is passed
     /// as where `reader` takes it ([`PassedAsFunction::function_read_by`]), else its value; and
-    /// which of the two. The refused wire where `reader` takes a function it cannot be passed as.
+    /// which of the two. Why the wire is refused, and what could bridge it, where `reader` takes
+    /// a function it cannot be passed as.
     fn read_by(
         &self,
         reader: Option<&InputSlotContract>,
         label: &str,
-    ) -> std::result::Result<(PlugEnd<'_>, bool), WirePlug> {
+    ) -> std::result::Result<(PlugEnd<'_>, bool), (Error, Vec<QuickFix>)> {
         let value = PlugEnd::of_output(&self.slot_type, self.contract);
         let (Some(passed), Some(reader)) = (self.passed_as_function, reader) else {
             return Ok((value, false));
@@ -450,10 +451,10 @@ impl OutputEnd<'_> {
                 true,
             )),
             Ok(None) => Ok((value, false)),
-            Err(refusal) => Err(WirePlug::Refused {
-                error: refusal_error(&self.slot_type, &reader.slot_type(), label, &refusal),
-                fixes: refusal.fixes().to_vec(),
-            }),
+            Err(refusal) => Err((
+                refusal_error(&self.slot_type, &reader.slot_type(), label, &refusal),
+                refusal.fixes().to_vec(),
+            )),
         }
     }
 }
