@@ -273,7 +273,10 @@ mod tests {
         assert!(badge(Dimension::Two).contains("image"));
         assert!(badge(Dimension::Three).contains("meter"));
         let into_number = offer(ValueType::Number, ValueType::Number);
-        assert_eq!(wire_badge(&into_number, false, None, Dimension::Three), None);
+        assert_eq!(
+            wire_badge(&into_number, false, None, Dimension::Three),
+            None
+        );
     }
 
     /// A remap between percentages reads in percent, 0.9 as 90%, on both sides.

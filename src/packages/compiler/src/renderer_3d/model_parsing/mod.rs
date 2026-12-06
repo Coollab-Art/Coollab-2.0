@@ -40,10 +40,7 @@ pub enum UpAxis {
     Z,
 }
 
-#[expect(
-    clippy::derivable_impls,
-    reason = "`Y` up in meters is a choice: glTF's, and an OBJ's unless told"
-)]
+/// `Y` up in meters: glTF's, and an OBJ's unless told.
 impl Default for ModelImport {
     fn default() -> Self {
         Self {

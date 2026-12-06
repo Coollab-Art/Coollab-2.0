@@ -106,8 +106,7 @@ mod tests {
         let editing: PerDimensionOr<EditingSpec> =
             read(json!({"soft_range": {"min": 0, "max": 1}})).unwrap();
         assert!(!editing.is_per_dimension());
-        let default: PerDimensionOr<Json> =
-            read(json!({"function": "coollab::Disk"})).unwrap();
+        let default: PerDimensionOr<Json> = read(json!({"function": "coollab::Disk"})).unwrap();
         assert!(!default.is_per_dimension());
     }
 }

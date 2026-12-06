@@ -3,8 +3,8 @@
 //! (`compiler::FRAME_WGSL`) computes the same way.
 //!
 //! - **2D, the scene frame**: origin at the image's centre, `y` up, `y = -1` at its bottom edge
-//!   and `1` at its top edge, `x` in the same unit, so it spans `±width / height`: 1 is half the
-//!   image's height, and a disk is round at any aspect. "The image" is the one being rendered:
+//!   and `1` at its top edge, `x` in the same unit, so it spans `-width / height` to
+//!   `width / height`: 1 is half the image's height, and a disk is round at any aspect. "The image" is the one being rendered:
 //!   the render size of the scene placing it (a bake's target, the output, an export).
 //! - **3D**: meters, right-handed, `Z` up - the 2D frame is the ground plane `z = 0` seen from
 //!   above, `x` east and `y` north, and a 3D value seen in 2D drops its `z`.
@@ -16,6 +16,7 @@
 
 use glam::{DVec2, DVec3};
 use std::f64::consts::{PI, TAU};
+use utils::Clamped;
 
 /// The point of the scene frame at `pixel` of an image `size` pixels large.
 pub fn scene_from_pixel(pixel: DVec2, size: DVec2) -> DVec2 {
@@ -46,7 +47,7 @@ pub fn scene_from_uv(uv: DVec2, size: DVec2) -> DVec2 {
 }
 
 /// The clip-space `xy` of `position`, a point of the scene frame over an image `size` pixels
-/// large: `y` up, `±1` at the image's edges.
+/// large: `y` up, `-1` and `1` at the image's edges.
 pub fn clip_from_scene(position: DVec2, size: DVec2) -> DVec2 {
     DVec2::new(position.x * size.y / size.x, position.y)
 }
@@ -60,7 +61,7 @@ pub fn equirectangular_uv_from_direction(direction: DVec3) -> DVec2 {
     let direction = direction.normalize();
     DVec2::new(
         (-direction.y).atan2(direction.x) / TAU + 0.5,
-        0.5 - direction.z.clamp(-1., 1.).asin() / PI,
+        0.5 - direction.z.clamped(-1., 1.).asin() / PI,
     )
 }
 
@@ -89,7 +90,7 @@ mod tests {
         );
     }
 
-    /// A square image's corners are at `±1` on both axes, its centre at the origin, `y` up.
+    /// A square image's corners are at `-1` and `1` on both axes, its centre at the origin, `y` up.
     #[test]
     fn a_square_image_spans_minus_one_to_one() {
         let size = DVec2::new(100., 100.);
@@ -103,7 +104,7 @@ mod tests {
         );
     }
 
-    /// A wide image keeps 1 as half its height: its `x` reaches `±width / height`.
+    /// A wide image keeps 1 as half its height: its `x` reaches `-width / height` and `width / height`.
     #[test]
     fn a_wide_image_keeps_its_height_as_the_unit() {
         let size = DVec2::new(200., 100.);
@@ -119,8 +120,17 @@ mod tests {
 
     #[test]
     fn pixel_from_scene_inverts_scene_from_pixel() {
-        for size in [DVec2::new(100., 100.), DVec2::new(1920., 1080.), DVec2::new(3., 7.)] {
-            for pixel in [DVec2::ZERO, DVec2::new(0.5, 2.5), size, DVec2::new(-3., 12.)] {
+        for size in [
+            DVec2::new(100., 100.),
+            DVec2::new(1920., 1080.),
+            DVec2::new(3., 7.),
+        ] {
+            for pixel in [
+                DVec2::ZERO,
+                DVec2::new(0.5, 2.5),
+                size,
+                DVec2::new(-3., 12.),
+            ] {
                 assert_near(pixel_from_scene(scene_from_pixel(pixel, size), size), pixel);
             }
             let uv = DVec2::new(0.25, 0.75);
@@ -160,7 +170,8 @@ mod tests {
             DVec3::new(0.3, -0.5, 0.2),
             DVec3::new(-0.1, 0.4, -0.8),
         ] {
-            let back = direction_from_equirectangular_uv(equirectangular_uv_from_direction(direction));
+            let back =
+                direction_from_equirectangular_uv(equirectangular_uv_from_direction(direction));
             assert!(back.abs_diff_eq(direction.normalize(), EPSILON), "{back}");
         }
     }

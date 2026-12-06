@@ -178,17 +178,17 @@ impl Encoding {
         let (admitted, refusal) = match self {
             Encoding::Number
             | Encoding::Angle { .. }
-            | Encoding::Length { .. }
+            | Encoding::Length
             | Encoding::SignedDistance
-            | Encoding::Position2D { .. }
+            | Encoding::Position2D
             | Encoding::Position3D { .. }
-            | Encoding::Displacement2D { .. }
-            | Encoding::Displacement3D { .. }
+            | Encoding::Displacement2D
+            | Encoding::Displacement3D
             | Encoding::Direction2D
             | Encoding::Rotation2D { .. }
             | Encoding::Rotation3D
             | Encoding::Frequency
-            | Encoding::Size2D { .. }
+            | Encoding::Size2D
             | Encoding::RelativeDepth
             | Encoding::Vector2
             | Encoding::Vector3
@@ -347,18 +347,18 @@ impl Encoding {
             Encoding::Color { .. } => ValueType::Color,
             Encoding::Radiance { .. } => ValueType::Radiance,
             Encoding::Angle { .. } => ValueType::Angle,
-            Encoding::Length { .. } => ValueType::Length,
+            Encoding::Length => ValueType::Length,
             Encoding::SignedDistance => ValueType::SignedDistance,
-            Encoding::Position2D { .. } => ValueType::Position2D,
+            Encoding::Position2D => ValueType::Position2D,
             Encoding::Position3D { .. } => ValueType::Position3D,
-            Encoding::Displacement2D { .. } => ValueType::Displacement2D,
-            Encoding::Displacement3D { .. } => ValueType::Displacement3D,
+            Encoding::Displacement2D => ValueType::Displacement2D,
+            Encoding::Displacement3D => ValueType::Displacement3D,
             Encoding::Direction2D => ValueType::Direction2D,
             Encoding::Direction3D { .. } => ValueType::Direction3D,
             Encoding::Rotation2D { .. } => ValueType::Rotation2D,
             Encoding::Rotation3D => ValueType::Rotation3D,
             Encoding::Frequency => ValueType::Frequency,
-            Encoding::Size2D { .. } => ValueType::Size2D,
+            Encoding::Size2D => ValueType::Size2D,
             Encoding::ImageSize => ValueType::ImageSize,
             Encoding::TimePoint { .. } => ValueType::TimePoint,
             Encoding::Duration { .. } => ValueType::Duration,

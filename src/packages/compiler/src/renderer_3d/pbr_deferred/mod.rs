@@ -1,3 +1,4 @@
+use crate::FRAME_WGSL;
 use crate::gpu_helpers::{
     HirAllInOneComputePass, HirConstantSampler, HirFullscreenPass, HirInitialColorAttachment,
     HirInitialDepthStencilAttachment, HirMeshPass, NO_ANISOTROPY, TextureReads, UniformFields,
@@ -15,7 +16,6 @@ use crate::pin::{
 use crate::renderer_3d::model_parsing::{
     LightData, MeshData, ModelData, TextureInfo, TextureSource,
 };
-use crate::FRAME_WGSL;
 use crate::renderer_3d::{WORLD_POSITION_ENCODING, connect_eye_pos};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::operations::prelude::{
@@ -25,8 +25,7 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use slots::prelude::{
     AngleValue, ColorValue, Direction3DValue, ImageSizeValue, IntegerValue, LengthValue,
-    NumberValue, PathValue,
-    PercentageValue, Position3DValue, RadianceValue, Vector4Value,
+    NumberValue, PathValue, PercentageValue, Position3DValue, RadianceValue, Vector4Value,
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop,

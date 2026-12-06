@@ -105,10 +105,10 @@ pub use compile::{
     NotShownAsAnImage, compile_root, compile_unit, expand, is_shown_as_a_plot_or_ramp,
     rendered_output_type,
 };
-pub use frame::FRAME_WGSL;
 pub use convert::{
     convert, convert_function_with, convert_image_with, convert_implicitly, convert_with,
 };
+pub use frame::FRAME_WGSL;
 pub use glsl_uniform_block::{
     BuiltinUniform, GlslUniformBlock, GlslUniformField, builtin_roles_read,
 };

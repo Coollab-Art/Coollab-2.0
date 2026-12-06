@@ -971,7 +971,11 @@ fn the_shipped_rules_point_up_in_each_dimension() {
     for (text, input, up) in [
         (shipped!("Particles/Gravity"), "direction", -1.0),
         (shipped!("Particles/Spray"), "direction", 1.0),
-        (shipped!("Particles/Init Velocity in Cone"), "direction", 1.0),
+        (
+            shipped!("Particles/Init Velocity in Cone"),
+            "direction",
+            1.0,
+        ),
     ] {
         let source = (parse_brick(text).unwrap())
             .rule_source(&shipped_modules())
@@ -979,7 +983,9 @@ fn the_shipped_rules_point_up_in_each_dimension() {
             .unwrap();
         let default_in = |dimension| {
             let inputs = rule_inputs(&source.declared_inputs, dimension).unwrap();
-            let slot = inputs.into_iter().find(|slot| slot.contract.id.as_str() == input);
+            let slot = inputs
+                .into_iter()
+                .find(|slot| slot.contract.id.as_str() == input);
             let default = slot.unwrap().default.unwrap();
             default.float_components().unwrap().to_vec()
         };

@@ -199,20 +199,14 @@ pub fn parse_model(path: &Path, import: ModelImport) -> Result<ModelData> {
         };
 
         let tangents = if let Some(t_vec) = mesh.tangents() {
-            let data = t_vec
-                .into_iter()
-                .flat_map(direction)
-                .collect::<Vec<f32>>();
+            let data = t_vec.into_iter().flat_map(direction).collect::<Vec<f32>>();
             if data.is_empty() { None } else { Some(data) }
         } else {
             None
         };
 
         let bitangents = if let Some(b_vec) = mesh.bitangents() {
-            let data = b_vec
-                .into_iter()
-                .flat_map(direction)
-                .collect::<Vec<f32>>();
+            let data = b_vec.into_iter().flat_map(direction).collect::<Vec<f32>>();
             if data.is_empty() { None } else { Some(data) }
         } else {
             None

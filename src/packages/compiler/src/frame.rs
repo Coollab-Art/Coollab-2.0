@@ -18,6 +18,7 @@ mod tests {
         BinaryOperator, Expression, Function, Handle, Literal, MathFunction, Module, Statement,
         UnaryOperator,
     };
+    use utils::Clamped;
 
     fn module() -> Module {
         naga::front::wgsl::parse_str(FRAME_WGSL).unwrap()
@@ -59,9 +60,10 @@ mod tests {
                 literal => panic!("{literal:?}"),
             }],
             Expression::FunctionArgument(index) => arguments[*index as usize].clone(),
-            Expression::Compose { components, .. } => {
-                components.iter().flat_map(|&component| of(component)).collect()
-            }
+            Expression::Compose { components, .. } => components
+                .iter()
+                .flat_map(|&component| of(component))
+                .collect(),
             Expression::Splat { size, value } => vec![of(*value)[0]; *size as usize],
             Expression::AccessIndex { base, index } => vec![of(*base)[*index as usize]],
             Expression::Unary {
@@ -85,7 +87,13 @@ mod tests {
                     })
                     .collect()
             }
-            Expression::Math { fun, arg, arg1, arg2, .. } => {
+            Expression::Math {
+                fun,
+                arg,
+                arg1,
+                arg2,
+                ..
+            } => {
                 let value = of(*arg);
                 let scalar = |apply: fn(f64) -> f64| vec![apply(value[0])];
                 match fun {
@@ -94,7 +102,7 @@ mod tests {
                     MathFunction::Asin => scalar(f64::asin),
                     MathFunction::Atan2 => vec![value[0].atan2(of(arg1.unwrap())[0])],
                     MathFunction::Clamp => {
-                        vec![value[0].clamp(of(arg1.unwrap())[0], of(arg2.unwrap())[0])]
+                        vec![value[0].clamped(of(arg1.unwrap())[0], of(arg2.unwrap())[0])]
                     }
                     MathFunction::Normalize => {
                         let length = value.iter().map(|x| x * x).sum::<f64>().sqrt();
@@ -126,7 +134,10 @@ mod tests {
     fn assert_agree(wgsl: Vec<f64>, cpu: &[f64]) {
         // The WGSL's literals are `f32`s.
         for (wgsl, cpu) in wgsl.iter().zip(cpu) {
-            assert!((wgsl - cpu).abs() < 1e-6, "{wgsl} in WGSL, {cpu} on the CPU");
+            assert!(
+                (wgsl - cpu).abs() < 1e-6,
+                "{wgsl} in WGSL, {cpu} on the CPU"
+            );
         }
         assert_eq!(wgsl.len(), cpu.len());
     }
@@ -138,7 +149,12 @@ mod tests {
         let module = module();
         let two = |value: DVec2| vec![value.x, value.y];
         for size in [DVec2::new(64., 64.), DVec2::new(1920., 1080.)] {
-            for point in [DVec2::ZERO, DVec2::new(0.5, 0.5), size, DVec2::new(-0.7, 1.3)] {
+            for point in [
+                DVec2::ZERO,
+                DVec2::new(0.5, 0.5),
+                size,
+                DVec2::new(-0.7, 1.3),
+            ] {
                 let arguments = [two(point), two(size)];
                 for (name, cpu) in [
                     ("scene_from_pixel", slots::scene_from_pixel(point, size)),

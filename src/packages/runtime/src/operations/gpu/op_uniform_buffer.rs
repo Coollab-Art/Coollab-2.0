@@ -1,9 +1,7 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
-use slots::{
-    AngleUnit, CoordinateFrame, DirectionRemap, Encoding, Narrowing, TimeEncodingUnit,
-};
+use slots::{AngleUnit, CoordinateFrame, DirectionRemap, Encoding, Narrowing, TimeEncodingUnit};
 
 /// One field of a uniform buffer: where its value comes from and the byte
 /// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.

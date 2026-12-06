@@ -4,9 +4,9 @@ use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     AcceptedEncodings, AlphaEncoding, AngleUnit, ByDimension, Carrier, ColorRange, Condition,
     CoordinateFrame, DeclaredType, Dimension, DimensionFields, DirectionRemap, Domain, EditingSpec,
-    Encoding, Form, PerDimensionOr,
-    GenericName, InputPart, InputSlot, InputSlotContract, Interface, LeafInput, LeafType, OptionId,
-    RadianceUnit, Role, SlotId, SlotType, TimeEncodingUnit, Transfer, ValueType, ValueTypeFamily,
+    Encoding, Form, GenericName, InputPart, InputSlot, InputSlotContract, Interface, LeafInput,
+    LeafType, OptionId, PerDimensionOr, RadianceUnit, Role, SlotId, SlotType, TimeEncodingUnit,
+    Transfer, ValueType, ValueTypeFamily,
 };
 use crate::{DefaultEntry, DefaultFunction, NamedTable, TableRows};
 use serde::{Deserialize, Serialize};
@@ -446,11 +446,22 @@ impl DeclaredInput {
 
     /// Whether it writes a field per dimension (`PerDimensionOr`).
     fn writes_a_field_per_dimension(&self) -> bool {
-        self.label.as_ref().is_some_and(PerDimensionOr::is_per_dimension)
-            || self.description.as_ref().is_some_and(PerDimensionOr::is_per_dimension)
+        self.label
+            .as_ref()
+            .is_some_and(PerDimensionOr::is_per_dimension)
+            || self
+                .description
+                .as_ref()
+                .is_some_and(PerDimensionOr::is_per_dimension)
             || (self.written_default.as_ref()).is_some_and(PerDimensionOr::is_per_dimension)
-            || self.identity.as_ref().is_some_and(PerDimensionOr::is_per_dimension)
-            || self.domain.as_ref().is_some_and(PerDimensionOr::is_per_dimension)
+            || self
+                .identity
+                .as_ref()
+                .is_some_and(PerDimensionOr::is_per_dimension)
+            || self
+                .domain
+                .as_ref()
+                .is_some_and(PerDimensionOr::is_per_dimension)
             || self.editing.is_per_dimension()
     }
 
@@ -577,7 +588,9 @@ impl DeclaredInput {
         };
         match slot_type.value_type() {
             ValueType::Enum => {
-                if !is_default_editing(self.editing.get(dimension)) || self.editing.is_per_dimension() {
+                if !is_default_editing(self.editing.get(dimension))
+                    || self.editing.is_per_dimension()
+                {
                     return Err(user_error!("an Enum declares how it is edited").fix(
                         "remove `editing`: an Enum is edited by the dropdown of its options",
                     ));
@@ -1206,7 +1219,8 @@ mod tests {
         let slot = &declared_input_slots(&declared).unwrap()[0];
         let in_two = slot.in_dimension(Dimension::Two).unwrap();
         let in_three = slot.in_dimension(Dimension::Three).unwrap();
-        let components = |slot: &InputSlot| slot.default.as_ref()?.float_components().map(Vec::from);
+        let components =
+            |slot: &InputSlot| slot.default.as_ref()?.float_components().map(Vec::from);
         assert_eq!(components(&in_two).unwrap(), [0.0, -1.0]);
         assert_eq!(components(&in_three).unwrap(), [0.0, 0.0, -1.0]);
         assert_eq!(in_two.label.as_deref(), Some("Down"));
