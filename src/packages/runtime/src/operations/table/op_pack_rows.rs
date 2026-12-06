@@ -76,7 +76,8 @@ fn packed_value(value: Value, encoding: &Encoding) -> Value {
     }
 }
 
-/// The rows in the order they are packed: by their number in `columns[sorted_by]`, stably.
+/// The rows in the order they are packed: by their number in `columns[sorted_by]`, stably -
+/// sorted here rather than kept sorted in the document (`323-Keyframes.md`).
 fn row_order(
     columns: &[BufferData],
     sorted_by: Option<usize>,

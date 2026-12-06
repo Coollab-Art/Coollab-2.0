@@ -4,7 +4,7 @@
 //! the preview's, when what that UiNode placed alone compiles to changes, never on a key edit,
 //! which only changes the table's version; it is stepped and rendered with the preview, over the
 //! view its widget asks for, a role value - so panning recompiles nothing - and dropped once its
-//! widget is no longer shown.
+//! widget is no longer shown. Not a CPU copy of the evaluator: `323-Keyframes.md`.
 
 use super::graph::{
     CompiledFor, DrivenSimulation, GraphCompile, ShownPart, bind_texture, first_image, role_values,

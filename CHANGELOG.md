@@ -43,6 +43,12 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- 🟦 Keyframes: a curve you shape by hand, from keys you add, drag and delete, each segment constant, linear or a Bezier with free handles; before the first key and after the last it holds, repeats or goes back and forth
+- 🟦 Color Gradient: colours placed along a line, blended smoothly (in Oklab, so there's no dark band between two colours nor toward transparent), each segment constant or linear
+- 🟦 Mix: blends between two values of any kind - numbers, angles (the short way round), colours, positions, directions
+- 🟦 Size over Life, Opacity over Life and Color over Life follow a curve or a gradient of your choice over a particle's life, a Keyframes or a Color Gradient by default, instead of going from a start to an end value
+- ✨ The Inspector edits the keys of a Keyframes over its curve, and those of a Color Gradient over its ramp, both drawn exactly as they render; editing a key never recompiles
+- ✨ A node giving a curve (a Sine, a Smoothstep, a Keyframes) is previewed as its plot, and one giving a colour along a line as its ramp
 - 🟦 Attractor to an SDF and Constrain to an SDF, in the library: particles pulled towards the edge of any shape you wire in, or kept inside it - or out of it, as an obstacle
 - ✨ A shape or an image wired into a particle rule is read exactly as it is, instead of first being rendered at the preview's size, and a simulation behaves the same at every export resolution; a node using derivatives is still rendered first, at a fixed size
 - 🤏 A particle rule's shape or image input left unwired reads a Disk or a Checkerboard, so a rule placed alone already does something

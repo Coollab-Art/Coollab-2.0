@@ -2,7 +2,7 @@
 //! ([`NamedTable`]): the keys of a function shaped by hand, `KeyframeTable<T>`, each row a key - its
 //! `position`, its `value`, and the `interpolation` of the segment it starts (its "out" side), with
 //! the Bezier handles of a scalar `T`. And rows written by hand, a Table's declared default
-//! ([`TableRows`]).
+//! ([`TableRows`]). See `323-Keyframes.md`.
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
