@@ -59,6 +59,16 @@
 //! `HirSideBySide`'s ISF) is a call too, of a [`Callee`] of its own, so that
 //! build runs in a task rather than within `expand`.
 //!
+//! **Functions crossing calls**: a ValueFunction never reaches codegen, so a function wired into
+//! a call, or returned by one, crosses it as its code (`FunctionCode`, composed where it is
+//! wired, identified by what it composes into) and the data that code reads, its captures. The
+//! callee is compiled once per code wired into it, a specialization its caller expands from the
+//! callee's built graph - each function parameter a `HirCapturedFunction` reading the captures
+//! passed as arguments - and the code of each function it returns is composed by its caller, its
+//! captures returned as outputs. An expansion meeting a callee not built yet stops, builds it, and
+//! expands again (`expand_building_callees`). A callee lives while a graph placing it or an
+//! executable linking it does: its holder keeps it by weak reference ([`WeakCallee`]).
+//!
 //! `shader_interface` is what connects the two halves: it reflects a
 //! `naga::Module`'s declared interface and turns it into the IrNodes a pass
 //! needs, so the pass helpers never hard-code a binding. [`WgslComposer`]
