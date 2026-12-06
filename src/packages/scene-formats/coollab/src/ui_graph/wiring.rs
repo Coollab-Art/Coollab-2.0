@@ -11,7 +11,7 @@ use compiler::{
     convert, plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_constants,
     plug_unwired_value_inputs_with_stored_reads,
 };
-use runtime::operations::prelude::{DataType, DtyColorImage};
+use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize, WithDataType};
 use runtime::{NodeId, TableCellsSource, TableId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::{ColorValue, Value};
@@ -47,7 +47,22 @@ pub(super) fn plug_unwired(
     wiring: &NodeWires,
 ) -> Result<()> {
     plug_unwired_image_inputs_with(graph, node, |graph, _| unwired_image(graph))?;
+    plug_unwired_image_sizes(graph, node)?;
     plug_unwired_values(graph, node, wiring, &SlotPath::of_slot)
+}
+
+/// Plugs each image size input of `node` left unwired and holding no value of its own with the
+/// render size: what a function baked at it is baked at by default (`ResolutionSource::Native`),
+/// as Image Pixels' `resolution`.
+fn plug_unwired_image_sizes(graph: &mut HirGraph, node: &mut dyn InputPinGroup) -> Result<()> {
+    for pin in node.input_pins_mut() {
+        let is_image_size = pin.pin_type().as_data() == Some(&DtyImageSize::data_type());
+        let is_unwired = pin.from().is_none() && !pin.is_inherited();
+        if is_image_size && is_unwired && pin.default_value().is_none() {
+            pin.connect(graph.render_size())?;
+        }
+    }
+    Ok(())
 }
 
 /// Plugs the value and Table inputs of `node` left unwired, each the input or member `path` gives

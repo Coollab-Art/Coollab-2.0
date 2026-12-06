@@ -8,14 +8,14 @@ use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use runtime::operations::prelude::*;
-use slots::prelude::{ImageSizeValue, IntegerValue, NumberValue, Value};
+use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
     AcceptedEncodings, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding,
     EnumValueBridge, Form, LeafType, Member, OutputSlotContract, ResolutionSource,
     ResolvedConversion, Role, Rounding, SampleType, SlotId, SlotType, StorageFormats,
     StorageRequirement, Stored, Table, WireReading,
 };
-use utils::{ImageSize, OptionExt, Result};
+use utils::{OptionExt, Result};
 
 /// The input of [`HirImagePixels`] a function wired into its image is baked at the size of.
 const RESOLUTION: &str = "resolution";
@@ -50,8 +50,9 @@ pub struct HirImagePixels {
     pub threshold: InputPin<DtyNumber>,
     /// A stride below 1 counts as 1.
     pub stride: InputPin<DtyInteger>,
-    /// The size a function wired into `image` is baked at (`Self::image_storage`), a few
-    /// thousand pixels by default (`Self::default_resolution`). An image keeps its own.
+    /// The size a function wired into `image` is baked at (`Self::image_storage`); unplugged,
+    /// the render size (`ResolutionSource::Native`), as every image is by default, so the same
+    /// picture made as a file or as a function gives the same Table. An image keeps its own.
     pub resolution: InputPin<DtyImageSize>,
     /// What it gives (`Self::table`).
     table: Table,
@@ -72,12 +73,10 @@ impl HirImagePixels {
     /// Every pixel with any opacity.
     pub const DEFAULT_THRESHOLD: NumberValue = NumberValue(0.0);
     pub const DEFAULT_STRIDE: IntegerValue = IntegerValue(1);
-    /// What a function wired into it is baked at by default: a few thousand pixels.
-    pub fn default_resolution() -> ImageSize {
-        ImageSize::new_clamped(64, 64)
-    }
-
     pub fn new() -> Result<Self> {
+        let mut resolution = InputPin::new(RESOLUTION);
+        // Unplugged means the render size, which no value stands for.
+        resolution.default = None;
         Ok(Self {
             label: None,
             image: InputPin::new_typed("image", DataType::COLOR_IMAGE),
@@ -85,8 +84,7 @@ impl HirImagePixels {
             threshold: InputPin::new("threshold")
                 .with_default(Value::Number(Self::DEFAULT_THRESHOLD)),
             stride: InputPin::new("stride").with_default(Value::Integer(Self::DEFAULT_STRIDE)),
-            resolution: InputPin::new(RESOLUTION)
-                .with_default(Value::ImageSize(ImageSizeValue(Self::default_resolution()))),
+            resolution,
             table: Self::table()?,
         })
     }
@@ -98,7 +96,9 @@ impl HirImagePixels {
     }
 
     /// How its image is stored: a texture its kernels load, a function baked for it straight at
-    /// its `resolution`, never resampled; an image file keeps its own size.
+    /// its `resolution`, never resampled; an image file keeps its own size. A graph placing it
+    /// reads the render size into a `resolution` nothing is wired into, so a function is baked
+    /// there as it would be at its own (`ResolutionSource::Native`).
     pub fn image_storage() -> Result<StorageRequirement> {
         Ok(StorageRequirement::new(
             StorageFormats::Sampled(SampleType::Float { filterable: true }),
@@ -152,14 +152,16 @@ impl TypedHirNode for HirImagePixels {
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let label = self.label.as_deref().unwrap_or("image pixels").to_owned();
         let image = {
-            let mut image = HirAsImage::new(
-                DataType::COLOR_IMAGE,
-                Self::image_accepts(),
-                Self::image_storage()?,
-            )?;
+            let storage = match self.resolution.producer() {
+                Some(_) => Self::image_storage()?,
+                None => StorageRequirement {
+                    resolution: ResolutionSource::Native,
+                    ..Self::image_storage()?
+                },
+            };
+            let mut image =
+                HirAsImage::new(DataType::COLOR_IMAGE, Self::image_accepts(), storage)?;
             image.image.connect(self.image.require_producer()?)?;
-            // Unplugged, an image file needs none; a function baked here is refused
-            // (`insert_bakes`).
             if let Some(resolution) = self.resolution.producer() {
                 (image.resolution.as_mut())
                     .internal_context("its image takes its resolution from its own")?

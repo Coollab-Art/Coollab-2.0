@@ -26,7 +26,7 @@ use compiler::particles::HirParticleSprites;
 use compiler::table::{HirAddColumns, HirFilterRows, HirKeepFirstRows, HirSortRows};
 use scene_format::{EntryDeclaration, EntryMetadata, InlinedGraph, Linkage, Loaded, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::prelude::{BoolValue, ImageSizeValue, TextValue, Value};
+use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
     AcceptedEncodings, ArchetypePart, BundleContract, Carrier, DefaultFunction, Encoding, Form,
     FunctionSlot, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
@@ -466,15 +466,12 @@ fn image_pixels_interface() -> Result<Interface> {
         )
         .with_storage(HirImagePixels::image_storage()?),
     );
+    // No default: unwired, a graph reads the render size into it (`HirImagePixels::image_storage`).
     let resolution = InputSlot::new(InputSlotContract::new(
         SlotId::new("resolution")?,
         LeafType::single(ValueType::ImageSize),
         AcceptedEncodings::only(Encoding::ImageSize),
-    ))
-    .with_default(
-        Value::ImageSize(ImageSizeValue(HirImagePixels::default_resolution())),
-        EditingSpec::default(),
-    );
+    ));
     let keep_by = InputSlot::of_enum::<KeepPixelsBy>("keep_by")?;
     let threshold = InputSlot::new(InputSlotContract::new(
         SlotId::new("threshold")?,
