@@ -17,7 +17,7 @@ use tasks::TaskContext;
 use utils::{OptionExt, Result, session_hash};
 
 use compiler::gpu_helpers::{
-    FULLSCREEN_VERTEX_COUNT, HirConstantSampler, HirForeignPass, NO_ANISOTROPY,
+    FULLSCREEN_VERTEX_COUNT, HirConstantSampler, HirForeignPass, NO_ANISOTROPY, TextureReads,
     fullscreen_vertex_wgsl,
 };
 use compiler::ir::ColorTarget;
@@ -418,9 +418,11 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<HirGraph> 
         )?
     };
     // A Shadertoy reads the raw values of its textures, as WebGL uploads them.
-    let texture_reads = (texture_names.iter())
+    let texture_reads = TextureReads::ByName(
+        (texture_names.iter())
         .map(|name| (texture_binding_name(name), foreign_image_accepts()))
-        .collect();
+            .collect(),
+    );
     let mut pass = HirForeignPass::new(
         fullscreen_vertex_wgsl(),
         fragment_module,
@@ -452,8 +454,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<HirGraph> 
     }
     // Read at the levels its reads pick, as Shadertoy mipmaps a channel by default.
     for (channel, levels, function) in functions {
-        pass.add_read(channel, levels);
-        pass.input_pin(channel)?.connect(function)?;
+        pass.add_read(channel, levels, function)?;
     }
     let image = graph.add_node(pass);
     graph.set_output(image);

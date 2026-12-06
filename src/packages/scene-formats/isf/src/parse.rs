@@ -261,6 +261,19 @@ impl InputType {
     pub fn is_image(&self) -> bool {
         matches!(self, InputType::Image {})
     }
+
+    /// An image or audio, which the shader reads as a texture rather than a value.
+    pub fn is_texture(&self) -> bool {
+        match self {
+            InputType::Image {} | InputType::Audio { .. } | InputType::AudioFFT { .. } => true,
+            InputType::Bool { .. }
+            | InputType::Long { .. }
+            | InputType::Float { .. }
+            | InputType::Point2D { .. }
+            | InputType::Color { .. }
+            | InputType::Event {} => false,
+        }
+    }
 }
 
 /// Deserializes a color array that can be either 3 elements [r, g, b] (alpha defaults to 1.0)

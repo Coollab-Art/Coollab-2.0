@@ -19,12 +19,6 @@ use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use utils::{OptionExt, Result, ResultExt};
 
-/// Whether `pass` takes the `parameters` uniform's field `name` - the step's duration, `dt`: the
-/// composed kernel drops the uniform where no stage reads it.
-pub(super) fn takes_field(pass: &HirAllInOneComputePass, name: &str) -> bool {
-    (pass.input_pins().iter()).any(|pin| pin.name() == name)
-}
-
 /// What the kernels of a system of `rules` seed their random streams with, when one of them draws
 /// random numbers: the step index and the placement.
 pub(super) fn random_seed_roles(rules: &[RuleInstance]) -> Vec<InheritedRole> {
@@ -50,7 +44,8 @@ pub(super) fn connect_random_seeds(
         (STEP, InheritedRole::Clock(ClockRole::StepIndex)),
         (PLACEMENT, InheritedRole::Placement),
     ] {
-        if !takes_field(pass, field) {
+        // The composed kernel drops the uniform where no stage reads it.
+        if !pass.has_input_pin(field) {
             continue;
         }
         let producer = producer_of(&role).with_internal_context(|| {

@@ -3,7 +3,10 @@
 //! one of four functions per input, declared as stubs ([`image_read_stubs_glsl`]) the host
 //! replaces by the function it composes.
 
-use crate::ast::{self, Host as _, HostMut as _, Visit, Visitor, VisitorMut, ast as glsl_ast};
+use crate::ast::{
+    self, Host as _, HostMut as _, Visit, Visitor, VisitorMut, ast as glsl_ast, binary, float,
+    function_name, int,
+};
 use crate::{InitializerScope, rewrite_unshadowed_variables};
 use std::collections::HashMap;
 use utils::{Result, ResultExt as _};
@@ -28,45 +31,56 @@ pub enum ReadLevels {
     Explicit,
 }
 
-/// The function `vec4 (vec2 uv, float footprint_scale)` reading the image `image` at the GL
-/// normalized coordinate `uv` ((0, 0) bottom-left, as the shader wrote it), over a footprint the
-/// fragment's own times `footprint_scale`.
-pub fn image_read_function_name(image: &str) -> String {
-    format!("_coollab_read_{image}")
+/// One of the four functions each image input's reads are rewritten into calls of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageReadFunction {
+    /// `vec4 (vec2 uv, float footprint_scale)`: the image at the GL normalized coordinate `uv`
+    /// ((0, 0) bottom-left, as the shader wrote it), over a footprint the fragment's own times
+    /// `footprint_scale`.
+    Read,
+    /// `vec4 (vec2 uv, vec2 footprint_uv)`: the image at `uv` over a footprint given per axis, in
+    /// uv units.
+    ReadAt,
+    /// `ivec2 (int lod)`: the resolution of the image at level `lod`, its size `>> lod`, at least
+    /// 1.
+    Size,
+    /// `int ()`: the number of mip levels of the image, as if mipmapped.
+    Levels,
 }
 
-/// The function `vec4 (vec2 uv, vec2 footprint_uv)` reading the image `image` at `uv` over a
-/// footprint given per axis, in uv units.
-pub fn image_read_at_function_name(image: &str) -> String {
-    format!("_coollab_read_at_{image}")
-}
+impl ImageReadFunction {
+    pub const ALL: [Self; 4] = [Self::Read, Self::ReadAt, Self::Size, Self::Levels];
 
-/// The function `ivec2 (int lod)` giving the resolution of the image `image` at level `lod`: its
-/// size `>> lod`, at least 1.
-pub fn image_size_function_name(image: &str) -> String {
-    format!("_coollab_size_{image}")
-}
+    /// Its name for the image `image`.
+    pub fn name(self, image: &str) -> String {
+        let function = match self {
+            Self::Read => "read",
+            Self::ReadAt => "read_at",
+            Self::Size => "size",
+            Self::Levels => "levels",
+        };
+        format!("_coollab_{function}_{image}")
+    }
 
-/// The function `int ()` giving the number of mip levels of the image `image`, as if mipmapped.
-pub fn image_levels_function_name(image: &str) -> String {
-    format!("_coollab_levels_{image}")
+    /// Its declaration for the image `image`, a stub returning anything.
+    fn stub_glsl(self, image: &str) -> String {
+        let name = self.name(image);
+        match self {
+            Self::Read => format!("vec4 {name}(vec2 uv, float footprint_scale) {{ return vec4(0.0); }}"),
+            Self::ReadAt => format!("vec4 {name}(vec2 uv, vec2 footprint_uv) {{ return vec4(0.0); }}"),
+            Self::Size => format!("ivec2 {name}(int lod) {{ return ivec2(1); }}"),
+            Self::Levels => format!("int {name}() {{ return 1; }}"),
+        }
+    }
 }
 
 /// The GLSL declaring the four read functions of the image `image` as stubs, to prepend to a
 /// shader [`rewrite_image_reads`] rewrote.
 pub fn image_read_stubs_glsl(image: &str) -> String {
-    let read = image_read_function_name(image);
-    let read_at = image_read_at_function_name(image);
-    let size = image_size_function_name(image);
-    let levels = image_levels_function_name(image);
-    format!(
-        r"
-vec4 {read}(vec2 uv, float footprint_scale) {{ return vec4(0.0); }}
-vec4 {read_at}(vec2 uv, vec2 footprint_uv) {{ return vec4(0.0); }}
-ivec2 {size}(int lod) {{ return ivec2(1); }}
-int {levels}() {{ return 1; }}
-"
-    )
+    let stubs: Vec<String> = (ImageReadFunction::ALL.iter())
+        .map(|function| function.stub_glsl(image))
+        .collect();
+    format!("\n{}\n", stubs.join("\n"))
 }
 
 /// Rewrites every read of each of `image_names` into calls to its read functions, as an
@@ -143,13 +157,6 @@ fn marker_of(markers: &HashMap<String, usize>, expr: &glsl_ast::Expr) -> Option<
         return None;
     };
     markers.get(identifier.content.0.as_str()).copied()
-}
-
-fn function_name(fun_identifier: &glsl_ast::FunIdentifier) -> Option<&str> {
-    fun_identifier
-        .content
-        .as_ident()
-        .map(|identifier| identifier.content.0.as_str())
 }
 
 #[derive(Clone)]
@@ -293,26 +300,26 @@ fn rewritten_read(
 ) -> Option<(glsl_ast::Expr, ReadLevels)> {
     use ReadLevels::{Explicit, Implicit};
     let read = |uv, footprint_scale| {
-        ast::function_call(&image_read_function_name(image), vec![uv, footprint_scale])
+        ast::function_call(&ImageReadFunction::Read.name(image), vec![uv, footprint_scale])
     };
     let read_at = |uv, footprint_uv| {
-        ast::function_call(&image_read_at_function_name(image), vec![uv, footprint_uv])
+        ast::function_call(&ImageReadFunction::ReadAt.name(image), vec![uv, footprint_uv])
     };
-    let size = |lod| ast::function_call(&image_size_function_name(image), vec![lod]);
+    let size = |lod| ast::function_call(&ImageReadFunction::Size.name(image), vec![lod]);
     // The size of a texel of the base level, in uv units, is 1 over this.
-    let base_resolution = || call("vec2", vec![size(int(0))]);
+    let base_resolution = || ast::function_call("vec2", vec![size(int(0))]);
     let fetch = |texel: glsl_ast::Expr, lod: &glsl_ast::Expr| {
         let center = binary(
             glsl_ast::BinaryOpData::Add,
-            call("vec2", vec![texel]),
+            ast::function_call("vec2", vec![texel]),
             float(0.5),
         );
         let uv = binary(
             glsl_ast::BinaryOpData::Div,
             center,
-            call("vec2", vec![size(lod.clone())]),
+            ast::function_call("vec2", vec![size(lod.clone())]),
         );
-        let level_scale = call("exp2", vec![call("float", vec![lod.clone()])]);
+        let level_scale = ast::function_call("exp2", vec![ast::function_call("float", vec![lod.clone()])]);
         read_at(
             uv,
             binary(glsl_ast::BinaryOpData::Div, level_scale, base_resolution()),
@@ -324,13 +331,13 @@ fn rewritten_read(
             uv.clone(),
             binary(
                 glsl_ast::BinaryOpData::Div,
-                call("vec2", vec![offset.clone()]),
+                ast::function_call("vec2", vec![offset.clone()]),
                 base_resolution(),
             ),
         )
     };
-    let exp2 = |exponent: &glsl_ast::Expr| call("exp2", vec![exponent.clone()]);
-    let projected = |coord: &glsl_ast::Expr| call(PROJECTED_UV_FUNCTION, vec![coord.clone()]);
+    let exp2 = |exponent: &glsl_ast::Expr| ast::function_call("exp2", vec![exponent.clone()]);
+    let projected = |coord: &glsl_ast::Expr| ast::function_call(PROJECTED_UV_FUNCTION, vec![coord.clone()]);
 
     Some(match (function, arguments) {
         ("texture" | "texture2D", [uv]) => (read(uv.clone(), float(1.0)), Implicit),
@@ -343,14 +350,14 @@ fn rewritten_read(
             Explicit,
         ),
         ("textureGrad" | "texture2DGradEXT", [uv, uv_per_x, uv_per_y]) => {
-            let footprint = call(
+            let footprint = ast::function_call(
                 "max",
                 vec![
-                    call("length", vec![uv_per_x.clone()]),
-                    call("length", vec![uv_per_y.clone()]),
+                    ast::function_call("length", vec![uv_per_x.clone()]),
+                    ast::function_call("length", vec![uv_per_y.clone()]),
                 ],
             );
-            (read_at(uv.clone(), call("vec2", vec![footprint])), Explicit)
+            (read_at(uv.clone(), ast::function_call("vec2", vec![footprint])), Explicit)
         }
         ("texelFetch", [texel, lod]) => (fetch(texel.clone(), lod), Explicit),
         ("texelFetchOffset", [texel, lod, offset]) => {
@@ -381,31 +388,11 @@ fn rewritten_read(
         ),
         ("textureSize", [lod]) => (size(lod.clone()), Implicit),
         ("textureQueryLevels", []) => (
-            ast::function_call(&image_levels_function_name(image), Vec::new()),
+            ast::function_call(&ImageReadFunction::Levels.name(image), Vec::new()),
             Explicit,
         ),
         _ => return None,
     })
-}
-
-fn call(function: &str, arguments: Vec<glsl_ast::Expr>) -> glsl_ast::Expr {
-    ast::function_call(function, arguments)
-}
-
-fn binary(
-    operator: glsl_ast::BinaryOpData,
-    left: glsl_ast::Expr,
-    right: glsl_ast::Expr,
-) -> glsl_ast::Expr {
-    glsl_ast::ExprData::Binary(operator.into(), Box::new(left), Box::new(right)).into()
-}
-
-fn float(value: f32) -> glsl_ast::Expr {
-    glsl_ast::ExprData::FloatConst(value).into()
-}
-
-fn int(value: i32) -> glsl_ast::Expr {
-    glsl_ast::ExprData::IntConst(value).into()
 }
 
 #[cfg(test)]

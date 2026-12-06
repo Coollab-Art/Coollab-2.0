@@ -144,9 +144,7 @@ fn rewrite_varyings(
             // Prepend `layout(location = N)`.
             let location_spec = glsl_ast::LayoutQualifierSpecData::Identifier(
                 glsl_ast::IdentifierData("location".into()).into(),
-                Some(Box::new(
-                    glsl_ast::ExprData::IntConst(location as i32).into(),
-                )),
+                Some(Box::new(ast::int(location as i32))),
             )
             .into();
             let layout = glsl_ast::TypeQualifierSpecData::Layout(
@@ -255,15 +253,12 @@ fn flip_y(translation_unit: &mut ast::TranslationUnit) -> Result<()> {
     impl VisitorMut for FlipY {
         fn visit_expr(&mut self, expr: &mut glsl_ast::Expr) -> Visit {
             // Exact match: `texture2DRect` and friends are intentionally excluded (see doc).
-            if let glsl_ast::ExprData::FunCall(fun_identifier, args) = &mut expr.content
-                && fun_identifier
-                    .content
-                    .as_ident()
-                    .is_some_and(|ident| ident.content.0.as_str() == "texture")
-                && args.len() >= 2
+            if let glsl_ast::ExprData::FunCall(fun_identifier, arguments) = &mut expr.content
+                && ast::function_name(fun_identifier) == Some("texture")
+                && arguments.len() >= 2
             {
-                let coord = args[1].clone();
-                args[1] = ast::function_call("_coollab_flip_y", vec![coord]);
+                let coord = arguments[1].clone();
+                arguments[1] = ast::function_call("_coollab_flip_y", vec![coord]);
                 self.wrapped_any = true;
             }
             // Keep descending so nested calls (and the other arguments) are still visited.

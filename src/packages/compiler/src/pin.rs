@@ -946,6 +946,11 @@ pub trait InputPinGroup {
         })
     }
 
+    /// Whether it has a pin named `name`: what a shader reflected into pins binds.
+    fn has_input_pin(&self, name: &str) -> bool {
+        (self.input_pins().iter()).any(|pin| pin.name() == name)
+    }
+
     /// The pin named `name`, erased, to read.
     fn input_pin_view(&self, name: &str) -> Result<&dyn InputPinView> {
         let pins = self.input_pins();

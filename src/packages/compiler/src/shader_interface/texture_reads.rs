@@ -36,6 +36,29 @@ impl TextureReads {
         }
     }
 
+    /// It and `other`, the reads of the textures another part of the shader samples. An internal
+    /// error where one says what every texture accepts and the other says otherwise for some.
+    pub(crate) fn joined(self, other: TextureReads) -> Result<TextureReads> {
+        match (self, other) {
+            (TextureReads::ByName(mut reads), TextureReads::ByName(others)) => {
+                reads.extend(others);
+                Ok(TextureReads::ByName(reads))
+            }
+            (TextureReads::All(all), TextureReads::ByName(named))
+            | (TextureReads::ByName(named), TextureReads::All(all))
+                if named.iter().all(|(_, accepts)| *accepts == all) =>
+            {
+                Ok(TextureReads::All(all))
+            }
+            (TextureReads::All(all), TextureReads::All(other)) if all == other => {
+                Ok(TextureReads::All(all))
+            }
+            (TextureReads::All(_) | TextureReads::ByName(_), _) => Err(internal_error!(
+                "two parts of a shader disagree on what every texture it samples accepts"
+            )),
+        }
+    }
+
     /// Errs on a name declared that is no texture the shader samples among
     /// `sampled`: a stale declaration.
     pub(crate) fn verify_names(&self, sampled: &[&str]) -> Result<()> {

@@ -597,6 +597,15 @@ impl FunctionShader {
         Some(self.leaves.get(*leaf)?.producer.clone())
     }
 
+    /// The texture of the image it is, when it is one sampled ([`Self::sampled_image`]), as a
+    /// shader of its own names it.
+    pub(crate) fn sampled_image_binding(&self) -> Option<String> {
+        let Some(Called::Sample { leaf, .. }) = self.calls.get(self.root) else {
+            return None;
+        };
+        Some(Self::own_names().binding(&self.leaves.get(*leaf)?.name))
+    }
+
     /// What a shader composing it declares for its leaves, named as `names` says: a field for a
     /// value, a texture for an image, with how it spans the frame.
     pub(crate) fn bindings(&self, names: &LeafNames) -> Vec<LeafBinding<'_>> {

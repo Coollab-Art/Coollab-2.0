@@ -25,7 +25,7 @@ use super::shape::{shape_member, shape_member_contract};
 use super::step::{
     AttributeBuffers, RuleArgument, RuleArguments, add_update, attribute_buffer, buffer_state,
     connect_random_seeds, parameter, parameters_by_slot, rule_argument, rule_arguments_from,
-    seconds, takes_field,
+    seconds,
 };
 use super::system_plan::sorted;
 use super::system_sources::PoolTableSpawner;
@@ -889,7 +889,7 @@ impl KernelInputs<'_> {
         label: &str,
     ) -> Result<HirAllInOneComputePass> {
         let mut pass = kernel.unwired_pass(label)?;
-        if takes_field(&pass, "dt") {
+        if pass.has_input_pin("dt") {
             pass.input_pin("dt")?.connect(self.dt)?;
         }
         connect_random_seeds(&mut pass, |role| self.roles.producer_of(role))?;

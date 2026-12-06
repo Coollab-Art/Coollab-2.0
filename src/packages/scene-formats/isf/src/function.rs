@@ -45,14 +45,8 @@ pub(crate) fn function_type() -> ValueFunctionType {
 pub(crate) fn is_a_function(isf: &isf::ParsedIsf, stages: &ParsedStages) -> bool {
     let passes = determine_passes(isf);
     let single_pass = matches!(passes.as_slice(), [pass] if pass.TARGET.is_none());
-    let reads_no_image = (isf.header.INPUTS.iter()).all(|input| {
-        !matches!(
-            input.input_type,
-            isf::InputType::Image {}
-                | isf::InputType::Audio { .. }
-                | isf::InputType::AudioFFT { .. }
-        )
-    }) && (isf.header.IMPORTED.as_ref())
+    let reads_no_image = (isf.header.INPUTS.iter()).all(|input| !input.input_type.is_texture())
+        && (isf.header.IMPORTED.as_ref())
         .is_none_or(|imported| imported.is_empty());
     single_pass && stages.vertex.is_none() && reads_no_image
 }
@@ -78,7 +72,7 @@ pub(crate) async fn add_isf_function(
     let mut fragment = stages.fragment;
     apply_image_passes(&mut fragment, &[])?;
     ast::rename_identifiers(&mut fragment, &[("main", USER_MAIN)]);
-    let global_initializations = take_global_initializers(&mut fragment);
+    let global_initializations = take_global_initializers(&mut fragment)?;
     let glsl = shade_glsl(
         &ast::emit(&fragment),
         &global_initializations,
@@ -153,7 +147,7 @@ fn {FUNCTION}(position: vec2f) -> vec4f {{
 /// returns the GLSL assigning them, in order. A global initialized from a uniform (`float time =
 /// TIME;`) is initialized when its shader starts; in a function, whose uniforms are its arguments,
 /// it is once they are set.
-fn take_global_initializers(fragment: &mut ast::TranslationUnit) -> String {
+fn take_global_initializers(fragment: &mut ast::TranslationUnit) -> Result<String> {
     use ast::ast::{
         DeclarationData, ExternalDeclarationData, InitializerData, StorageQualifierData,
         TypeQualifierSpecData,
@@ -164,9 +158,10 @@ fn take_global_initializers(fragment: &mut ast::TranslationUnit) -> String {
         if let Some(initializer_node) = initializer
             && let InitializerData::Simple(expression) = &initializer_node.content
         {
-            assignments += &format!("{name} = {};\n", ast::emit_expression(expression));
+            assignments += &format!("{name} = {};\n", ast::emit_expression(expression)?);
             *initializer = None;
         }
+        Ok::<(), utils::Error>(())
     };
     for external in &mut fragment.0 {
         let ExternalDeclarationData::Declaration(declaration) = &mut external.content else {
@@ -186,17 +181,17 @@ fn take_global_initializers(fragment: &mut ast::TranslationUnit) -> String {
             continue;
         }
         if let Some(name) = &head.name {
-            assign(name.content.0.as_str(), &mut head.initializer);
+            assign(name.content.0.as_str(), &mut head.initializer)?;
         }
         for declarator in &mut list.content.tail {
             let declarator = &mut declarator.content;
             assign(
                 declarator.ident.content.ident.content.0.as_str(),
                 &mut declarator.initializer,
-            );
+            )?;
         }
     }
-    assignments
+    Ok(assignments)
 }
 
 /// The GLSL of the ISF `fragment_code` as a function of a GL normalized coordinate, [`SHADE_FUNCTION`],

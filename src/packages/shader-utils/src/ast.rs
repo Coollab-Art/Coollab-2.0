@@ -2,7 +2,7 @@
 //! preprocessor (`glsl-lang-pp`) *before* parsing, so `parse` returns a fully-resolved
 //! AST: `#ifdef`/`#define`/comments gone, macros expanded. See `79-GLSL AST.md`.
 
-use utils::{Error, Result, blank_comments};
+use utils::{Error, Result, ResultExt, blank_comments};
 
 pub use glsl_lang::ast;
 pub use glsl_lang::ast::TranslationUnit;
@@ -47,12 +47,12 @@ pub fn emit(translation_unit: &ast::TranslationUnit) -> String {
 }
 
 /// `expression` written as GLSL.
-pub fn emit_expression(expression: &ast::Expr) -> String {
+pub fn emit_expression(expression: &ast::Expr) -> Result<String> {
     use glsl_lang::transpiler::glsl::{FormattingState, show_expr};
     let mut result = String::new();
-    // Errs only if the writer does; a String never does.
-    let _ = show_expr(&mut result, expression, &mut FormattingState::default());
-    result
+    show_expr(&mut result, expression, &mut FormattingState::default())
+        .internal_context("writing a GLSL expression")?;
+    Ok(result)
 }
 
 /// `Err` with a clear message if `code` has a non-ASCII character outside a comment
@@ -86,12 +86,29 @@ fn first_non_ascii_outside_comments(code: &str) -> Option<(char, usize, usize)> 
     None
 }
 
-pub fn function_call(name: &str, args: Vec<ast::Expr>) -> ast::Expr {
-    ast::ExprData::FunCall(ast::FunIdentifierData::ident(name).into(), args).into()
+pub fn function_call(name: &str, arguments: Vec<ast::Expr>) -> ast::Expr {
+    ast::ExprData::FunCall(ast::FunIdentifierData::ident(name).into(), arguments).into()
 }
 
 pub fn variable(name: &str) -> ast::Expr {
     ast::ExprData::variable(name).into()
+}
+
+pub fn binary(operator: ast::BinaryOpData, left: ast::Expr, right: ast::Expr) -> ast::Expr {
+    ast::ExprData::Binary(operator.into(), Box::new(left), Box::new(right)).into()
+}
+
+pub fn float(value: f32) -> ast::Expr {
+    ast::ExprData::FloatConst(value).into()
+}
+
+pub fn int(value: i32) -> ast::Expr {
+    ast::ExprData::IntConst(value).into()
+}
+
+/// The name of the function `function` calls; `None` for a type constructor.
+pub fn function_name(function: &ast::FunIdentifier) -> Option<&str> {
+    (function.content.as_ident()).map(|identifier| identifier.content.0.as_str())
 }
 
 /// Renames in every identifier position - variable references, function-call

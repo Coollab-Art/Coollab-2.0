@@ -41,19 +41,41 @@ pub fn expand_image_macros_into_reads(
     translation_unit: &mut ast::TranslationUnit,
     image_names: &[String],
 ) {
+    expand_image_macros(translation_unit, image_names, macro_as_read, image_size);
+}
+
+/// Expands in `translation_unit` each call whose first argument is one of `image_names`, into what
+/// `expand_call` gives for it (the function called, the image, the arguments, the image first),
+/// and each `_<image>_imgRect` - an ISF-internal `vec4` some shaders read instead of `IMG_SIZE()`,
+/// its origin always `(0, 0)` here - into its origin then what `size` gives for the image. Ignores
+/// shadowing: `IMG_*` are preprocessor macros, so the image wins over a local of the same name
+/// (`167-Sampler Alias Scope Resolution.md`). Descends into what it expands, so a call nested in
+/// an argument expands too.
+fn expand_image_macros(
+    translation_unit: &mut ast::TranslationUnit,
+    image_names: &[String],
+    expand_call: impl Fn(&str, &str, &[glsl_ast::Expr]) -> Option<glsl_ast::Expr>,
+    size: impl Fn(&str) -> glsl_ast::Expr,
+) {
     if image_names.is_empty() {
         return;
     }
-    struct Expand<'a> {
+    struct Expand<'a, Call, Size> {
         image_names: &'a [String],
+        expand_call: Call,
+        size: Size,
     }
-    impl VisitorMut for Expand<'_> {
+    impl<Call, Size> VisitorMut for Expand<'_, Call, Size>
+    where
+        Call: Fn(&str, &str, &[glsl_ast::Expr]) -> Option<glsl_ast::Expr>,
+        Size: Fn(&str) -> glsl_ast::Expr,
+    {
         fn visit_expr(&mut self, expr: &mut glsl_ast::Expr) -> Visit {
             let replacement = match &expr.content {
-                glsl_ast::ExprData::FunCall(fun_identifier, args) => {
-                    fun_identifier.content.as_ident().and_then(|ident| {
-                        let image = first_arg_image_name(args, self.image_names)?;
-                        macro_as_read(ident.content.0.as_str(), &image, args)
+                glsl_ast::ExprData::FunCall(fun_identifier, arguments) => {
+                    ast::function_name(fun_identifier).and_then(|function| {
+                        let image = first_arg_image_name(arguments, self.image_names)?;
+                        (self.expand_call)(function, &image, arguments)
                     })
                 }
                 glsl_ast::ExprData::Variable(identifier) => {
@@ -63,31 +85,35 @@ pub fn expand_image_macros_into_reads(
                         .map(|image| {
                             ast::function_call(
                                 "vec4",
-                                vec![
-                                    glsl_ast::ExprData::FloatConst(0.0).into(),
-                                    glsl_ast::ExprData::FloatConst(0.0).into(),
-                                    image_size(image),
-                                ],
+                                vec![ast::float(0.0), ast::float(0.0), (self.size)(image)],
                             )
                         })
                 }
                 _ => None,
             };
-            if let Some(new_expr) = replacement {
-                *expr = new_expr;
+            if let Some(replacement) = replacement {
+                *expr = replacement;
             }
             Visit::Children
         }
     }
-    translation_unit.visit_mut(&mut Expand { image_names });
+    translation_unit.visit_mut(&mut Expand {
+        image_names,
+        expand_call,
+        size,
+    });
 }
 
-/// The read the ISF macro `name` reading `image` with `args` (the image first) stands for.
-fn macro_as_read(name: &str, image: &str, args: &[glsl_ast::Expr]) -> Option<glsl_ast::Expr> {
+/// The read the ISF macro `name` reading `image` with `arguments` (the image first) stands for.
+fn macro_as_read(
+    name: &str,
+    image: &str,
+    arguments: &[glsl_ast::Expr],
+) -> Option<glsl_ast::Expr> {
     let with_rest = |function: &str| {
-        let mut arguments = vec![ast::variable(image)];
-        arguments.extend(args.iter().skip(1).cloned());
-        ast::function_call(function, arguments)
+        let mut read_arguments = vec![ast::variable(image)];
+        read_arguments.extend(arguments.iter().skip(1).cloned());
+        ast::function_call(function, read_arguments)
     };
     match name {
         "IMG_NORM_THIS_PIXEL" | "IMG_THIS_NORM_PIXEL" | "IMG_THIS_PIXEL" => {
@@ -96,8 +122,8 @@ fn macro_as_read(name: &str, image: &str, args: &[glsl_ast::Expr]) -> Option<gls
                 vec![ast::variable(image), ast::variable("isf_FragNormCoord")],
             ))
         }
-        "IMG_NORM_PIXEL" if args.len() >= 2 => Some(with_rest("texture")),
-        "IMG_PIXEL" if args.len() >= 2 => Some(with_rest("texture2DRect")),
+        "IMG_NORM_PIXEL" if arguments.len() >= 2 => Some(with_rest("texture")),
+        "IMG_PIXEL" if arguments.len() >= 2 => Some(with_rest("texture2DRect")),
         "IMG_SIZE" => Some(image_size(image)),
         _ => None,
     }
@@ -109,7 +135,7 @@ fn image_size(image: &str) -> glsl_ast::Expr {
         "vec2",
         vec![ast::function_call(
             "textureSize",
-            vec![ast::variable(image), glsl_ast::ExprData::IntConst(0).into()],
+            vec![ast::variable(image), ast::int(0)],
         )],
     )
 }
@@ -130,65 +156,38 @@ pub fn apply_image_passes(
 /// Only calls whose first argument is a known image name are expanded; anything else is left in
 /// place for `verify_no_unexpanded_image_calls` to flag. See `21-ISF Image Sampling Macro Expansion.md`.
 ///
-/// Matches by name and, unlike [`sampler_alias`], deliberately ignores shadowing: `IMG_*` are
-/// preprocessor macros, so the image wins over a local of the same name. See
-/// `167-Sampler Alias Scope Resolution.md`.
+/// Matches by name and, unlike [`sampler_alias`], deliberately ignores shadowing
+/// ([`expand_image_macros`]).
 fn expand_image_calls(translation_unit: &mut ast::TranslationUnit, image_names: &[String]) {
-    if image_names.is_empty() {
-        return;
-    }
-
-    struct Expand<'a> {
-        image_names: &'a [String],
-    }
-    impl VisitorMut for Expand<'_> {
-        fn visit_expr(&mut self, expr: &mut glsl_ast::Expr) -> Visit {
-            let replacement = match &expr.content {
-                glsl_ast::ExprData::FunCall(fun_identifier, args) => {
-                    fun_identifier.content.as_ident().and_then(|ident| {
-                        expand_one_image_call(ident.content.0.as_str(), args, self.image_names)
-                    })
-                }
-                glsl_ast::ExprData::Variable(identifier) => {
-                    expand_img_rect(identifier.content.0.as_str(), self.image_names)
-                }
-                _ => None,
-            };
-            if let Some(new_expr) = replacement {
-                *expr = new_expr;
-            }
-            // Keep descending so nested image calls (e.g. in a coord argument) expand too.
-            Visit::Children
-        }
-    }
-    translation_unit.visit_mut(&mut Expand { image_names });
+    expand_image_macros(translation_unit, image_names, expand_one_image_call, |image| {
+        ast::variable(&size_field_name(image))
+    });
 }
 
-/// Returns `None` (left for the check to flag) when the name isn't an ISF image
-/// function or the first argument isn't a known image.
+/// What the call of `name` reading `image` with `arguments` (the image first) becomes; `None`
+/// (left for the check to flag) when `name` is no ISF image function.
 fn expand_one_image_call(
     name: &str,
-    args: &[glsl_ast::Expr],
-    image_names: &[String],
+    image: &str,
+    arguments: &[glsl_ast::Expr],
 ) -> Option<glsl_ast::Expr> {
-    let image = first_arg_image_name(args, image_names)?;
     match name {
         "IMG_NORM_THIS_PIXEL" | "IMG_THIS_NORM_PIXEL" | "IMG_THIS_PIXEL" => {
             Some(ast::function_call(
-                &norm_pixel_function_name(&image),
+                &norm_pixel_function_name(image),
                 vec![ast::variable("isf_FragNormCoord")],
             ))
         }
-        "IMG_SIZE" => Some(ast::variable(&size_field_name(&image))),
+        "IMG_SIZE" => Some(ast::variable(&size_field_name(image))),
         "IMG_NORM_PIXEL" => Some(ast::function_call(
-            &norm_pixel_function_name(&image),
-            vec![args.get(1)?.clone()],
+            &norm_pixel_function_name(image),
+            vec![arguments.get(1)?.clone()],
         )),
         // texture2DRect samples in pixel coords, like IMG_PIXEL. Vulkan has no rectangle
         // textures, so we emulate it with the per-image pixel helper. See `79-GLSL AST.md`.
         "IMG_PIXEL" | "texture2DRect" => Some(ast::function_call(
-            &pixel_function_name(&image),
-            vec![args.get(1)?.clone()],
+            &pixel_function_name(image),
+            vec![arguments.get(1)?.clone()],
         )),
         // Direct sampling of an image (`texture2D` renamed by `opengl_to_vulkan`, coord
         // already wrapped by `flip_y`) goes through the deterministic per-image sampler
@@ -197,29 +196,11 @@ fn expand_one_image_call(
         // Images passed as `sampler2D` values to user functions still sample in hardware
         // (see `sampler_alias`). See `132-Texture Sampling and VVISF Parity.md`.
         "texture" => Some(ast::function_call(
-            &sample_function_name(&image),
-            vec![args.get(1)?.clone()],
+            &sample_function_name(image),
+            vec![arguments.get(1)?.clone()],
         )),
         _ => None,
     }
-}
-
-/// Inline direct uses of `_<img>_imgRect`, an ISF-spec internal per-image `vec4` that some shaders
-/// incorrectly read instead of `IMG_SIZE()`. See `21-ISF Image Sampling Macro Expansion.md`.
-fn expand_img_rect(name: &str, image_names: &[String]) -> Option<glsl_ast::Expr> {
-    let image = image_names
-        .iter()
-        .find(|image| name == format!("_{image}_imgRect"))?;
-    // ISF's image-rect vec4 has its origin at .xy and size at .zw; origin is always
-    // (0,0) in out case
-    Some(ast::function_call(
-        "vec4",
-        vec![
-            glsl_ast::ExprData::FloatConst(0.0).into(),
-            glsl_ast::ExprData::FloatConst(0.0).into(),
-            ast::variable(&size_field_name(image)),
-        ],
-    ))
 }
 
 /// Lets an image be passed as a `sampler2D` value to user-defined functions (e.g.
@@ -254,14 +235,11 @@ fn verify_no_unexpanded_image_calls(
             if self.found.is_some() {
                 return Visit::Parent;
             }
-            if let glsl_ast::ExprData::FunCall(fun_identifier, args) = &expr.content
-                && let Some(ident) = fun_identifier.content.as_ident()
-                && is_checked_image_function(ident.content.0.as_str())
+            if let glsl_ast::ExprData::FunCall(fun_identifier, arguments) = &expr.content
+                && let Some(function) = ast::function_name(fun_identifier)
+                && is_checked_image_function(function)
             {
-                self.found = Some((
-                    ident.content.0.as_str().to_owned(),
-                    first_arg_description(args),
-                ));
+                self.found = Some((function.to_owned(), first_arg_description(arguments)));
                 return Visit::Parent;
             }
             Visit::Children
@@ -315,6 +293,27 @@ fn first_arg_description(args: &[glsl_ast::Expr]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each macro reading an image expands, one nested in another's argument included, and its
+    /// `_<image>_imgRect` into its origin and its size; a call reading no image stays.
+    #[test]
+    fn image_macros_expand_wherever_they_are_nested() {
+        let mut translation_unit = ast::parse(
+            "void main() { vec4 c = IMG_NORM_PIXEL(img, IMG_NORM_PIXEL(img, uv).xy) + _img_imgRect + IMG_NORM_PIXEL(other, uv); }",
+        )
+        .unwrap();
+        expand_image_macros(
+            &mut translation_unit,
+            &["img".to_owned()],
+            |function, image, _| Some(ast::function_call(&format!("{function}_{image}"), vec![])),
+            |image| ast::variable(&format!("size_of_{image}")),
+        );
+        let code = ast::emit(&translation_unit);
+        assert!(!code.contains("IMG_NORM_PIXEL(img"), "{code}");
+        assert!(code.contains("IMG_NORM_PIXEL_img()"), "{code}");
+        assert!(code.contains("size_of_img"), "{code}");
+        assert!(code.contains("IMG_NORM_PIXEL(other"), "{code}");
+    }
 
     /// Runs only this file's passes (`apply_image_passes`) on input already in the Vulkan +
     /// ISF convention (`texture` not `texture2D`, coords pre-flipped). The `texture2D` rename

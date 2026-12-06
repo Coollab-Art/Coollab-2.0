@@ -11,7 +11,7 @@ use super::shape::{is_shape_member, shape_member, shape_member_contract};
 use super::step::{
     AttributeBuffers, RuleArgument, add_update, attribute_buffer, buffer_state,
     connect_random_seeds, parameter, parameters_by_slot, rule_argument, rule_arguments_from,
-    seconds, takes_field,
+    seconds,
 };
 use super::system_sources::NotCopied;
 use super::{
@@ -333,7 +333,7 @@ pub(super) fn callee_graph(parts: CalleeParts) -> Result<HirGraph> {
             (&mut attributes, &Alive::Rows(row_count)),
             |graph, kernel, part| {
                 let mut pass = kernel.population_pass(part.label(), row_count)?;
-                if takes_field(&pass, "dt") {
+                if pass.has_input_pin("dt") {
                     pass.input_pin("dt")?.connect(dt)?;
                 }
                 connect_random_seeds(&mut pass, |role| roles.producer_of(role))?;

@@ -11,7 +11,7 @@ use compiler::hir_graph::HirGraph;
 use runtime::operations::image_file_extensions;
 use scene_format::{EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::Interface;
+use slots::{Form, Interface};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use tasks::TaskContext;
@@ -198,17 +198,24 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         // its `i`th argument; the shader reads an ISF input by its ISF name, the
         // passes and the builtins a role by its role.
         let (inputs, roles) = graph.declare_parameters(&interface.inputs, &bound.types)?;
+        let wired_a_function = |name: &str| {
+            (isf_names.iter().zip(&interface.inputs))
+                .find(|(isf_name, _)| *isf_name == name)
+                .and_then(|(_, input)| bound.types.type_of(&input.contract.id))
+                .and_then(|wired| wired.as_leaf())
+                .is_some_and(|wired| matches!(wired.form(), Form::Function { .. }))
+        };
+        let kept_as_textures = stages.kept_as_texture_warnings(wired_a_function);
         let parameters = IsfParameters {
             inputs: isf_names.into_iter().zip(inputs).collect(),
             roles,
         };
         if is_a_function(&isf, &stages) {
             let function = add_isf_function(task, &mut graph, stages, &isf, &parameters).await?;
-            // A function returned is found by the name of the output returning it.
             let output =
                 (interface.outputs.first()).internal_context("an ISF outputs its image")?;
             graph.add_output(output.contract.id.as_str(), function);
-            return Ok((graph, Vec::new()));
+            return Ok((graph, kept_as_textures));
         }
         let (image, warnings) = add_isf_nodes(
             task,
@@ -221,7 +228,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         )
         .await?;
         graph.set_output(image);
-        Ok((graph, warnings))
+        Ok((graph, kept_as_textures.into_iter().chain(warnings).collect()))
     }
 }
 

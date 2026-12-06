@@ -76,6 +76,9 @@ pub(crate) struct ParsedStages {
     /// their reads pick: each takes a function of a position. An input the vertex stage reads,
     /// or whose reads the read functions cannot express, stays a texture.
     pub function_reads: Vec<(String, ReadLevels)>,
+    /// The image INPUTS of the fragment stage kept as textures, by ISF name, and why
+    /// (`shader_utils::ImageReads::KeptAsTexture`).
+    kept_as_textures: Vec<(String, String)>,
 }
 
 impl ParsedStages {
@@ -96,6 +99,7 @@ impl ParsedStages {
             .filter(|name| !read_by_the_vertex_stage.contains(name))
             .collect();
         let mut function_reads = Vec::new();
+        let mut kept_as_textures = Vec::new();
         let fragment =
             parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment, |translation_unit| {
                 expand_image_macros_into_reads(translation_unit, &rewritable);
@@ -106,18 +110,20 @@ impl ParsedStages {
                     &rewritable,
                     InitializerScope::ExcludesDeclaredNames,
                 )?;
-                function_reads = (reads.into_iter())
-                    .filter_map(|(name, reads)| match reads {
-                        ImageReads::Rewritten { levels: picked } => Some((
+                for (name, reads) in reads {
+                    match reads {
+                        ImageReads::Rewritten { levels: picked } => function_reads.push((
                             name,
                             match levels {
                                 IsfLevels::Picked => picked,
                                 IsfLevels::Base => ReadLevels::Implicit,
                             },
                         )),
-                        ImageReads::KeptAsTexture { .. } => None,
-                    })
-                    .collect();
+                        ImageReads::KeptAsTexture { reason } => {
+                            kept_as_textures.push((name, reason));
+                        }
+                    }
+                }
                 Ok(())
             })?;
         let variables_read = [Some(&fragment), vertex.as_ref()]
@@ -130,7 +136,22 @@ impl ParsedStages {
             vertex,
             variables_read,
             function_reads,
+            kept_as_textures,
         })
+    }
+
+    /// A warning for each image input the fragment stage reads as a texture, why, which a
+    /// function wired into it is baked for: `wired_a_function` says, by ISF name, whether one is.
+    pub fn kept_as_texture_warnings(&self, wired_a_function: impl Fn(&str) -> bool) -> Vec<Error> {
+        (self.kept_as_textures.iter())
+            .filter(|(name, _)| wired_a_function(name))
+            .map(|(name, reason)| {
+                user_error!(
+                    "the function wired into '{name}' is baked at the render size: the shader reads it as a texture, {reason}"
+                )
+                .fix("wire an image into it to pick its resolution")
+            })
+            .collect()
     }
 
     /// The levels the fragment stage reads the image input `name` at through its read

@@ -5,7 +5,7 @@ use super::compile::{NamedBuffer, PassTarget, SharedImages, pass_target, size_fi
 use super::hir_isf_render_size_expression::HirIsfRenderSizeExpression;
 use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
-use compiler::gpu_helpers::{HirConstantSampler, HirForeignPass, NO_ANISOTROPY};
+use compiler::gpu_helpers::{HirConstantSampler, HirForeignPass, NO_ANISOTROPY, TextureReads};
 use compiler::hir_graph::*;
 use compiler::image::flat_color_image;
 use compiler::ir::*;
@@ -296,7 +296,12 @@ impl IsfExpansion<'_> {
             reads.extend(vertex_reads);
 
             let mut foreign_pass =
-                HirForeignPass::new(&vertex_wgsl, fragment_module, texture_reads.clone(), target)?;
+                HirForeignPass::new(
+                    &vertex_wgsl,
+                    fragment_module,
+                    TextureReads::ByName(texture_reads.clone()),
+                    target,
+                )?;
             foreign_pass.label = Some(pass_label(scene_name, passes, pass_index));
             foreign_pass
                 .size
@@ -307,7 +312,7 @@ impl IsfExpansion<'_> {
             let mut uniforms = uniforms.clone();
             uniforms
                 .fields
-                .retain(|field| declares(&foreign_pass, &field.name));
+                .retain(|field| foreign_pass.has_input_pin(&field.name));
             foreign_pass.connect_uniform_block(uniforms)?;
             let mut bindings = Vec::new();
             for entry in &shared_images.entries {
@@ -326,15 +331,12 @@ impl IsfExpansion<'_> {
                 &mut warnings,
             ));
             for (name, producer) in bindings {
-                if declares(&foreign_pass, &name) {
+                if foreign_pass.has_input_pin(&name) {
                     foreign_pass.input_pin(&name)?.connect(producer)?;
                 }
             }
             for read in &shared_images.function_reads {
-                foreign_pass.add_read(&read.name, read.levels);
-                foreign_pass
-                    .input_pin(&read.name)?
-                    .connect(read.producer.clone())?;
+                foreign_pass.add_read(&read.name, read.levels, read.producer.clone())?;
             }
             let node = graph.add_node(foreign_pass).try_typed::<DtyColorImage>()?;
             buffers.written(graph, passes, pass_index, node)?;
@@ -517,11 +519,6 @@ fn read_before_written(passes: &[isf::Pass], pass_index: usize, buffer: &str) ->
     };
     user_error!("{headline}")
         .fix("make the buffer PERSISTENT to read its last frame, or reorder the PASSES")
-}
-
-/// Whether `pass` has a pin `name`: what its shaders bind of everything the ISF declares.
-fn declares(pass: &HirForeignPass, name: &str) -> bool {
-    (pass.input_pins().iter()).any(|pin| pin.name() == name)
 }
 
 /// Each pass's vertex shader, in WGSL, with the textures it reads: one every

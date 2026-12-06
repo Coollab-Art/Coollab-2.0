@@ -38,12 +38,7 @@ pub(super) fn add_isf_variable_inputs(
     uniform_block: &mut GlslUniformBlock,
 ) -> Result<()> {
     for (index, input) in isf.header.INPUTS.iter().enumerate() {
-        if !matches!(
-            input.input_type,
-            isf::InputType::Image {}
-                | isf::InputType::Audio { .. }
-                | isf::InputType::AudioFFT { .. }
-        ) {
+        if !input.input_type.is_texture() {
             let producer = producer_of_input(input_producers, &input.NAME)?;
             add_value_input(code_builder, index, input, producer, uniform_block)?;
         }
