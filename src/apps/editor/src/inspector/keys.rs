@@ -10,7 +10,7 @@ use crate::preview::physical_size;
 use egui::{Pos2, Rangef, Rect, Response, Ui};
 use slots::prelude::glam::DVec2;
 use slots::prelude::{EnumValue, NumberValue, Value, Vector2Value};
-use slots::{Interpolation, KeyframeTable, SlotId};
+use slots::{EnumValueBridge, Interpolation, KeyframeTable, SlotId};
 use std::sync::Arc;
 use table::{AuthoredTable, Column, RowId, cell_text, cell_value};
 use utils::{ImageSize, OptionExt, Result, ResultExt, user_error};
@@ -219,11 +219,9 @@ pub(super) fn interpolation_menu(
     commands: &mut CommandQueue,
 ) -> Result<()> {
     ui.label("To the next key:");
-    for option in Interpolation::options_of(key.value.value_type()) {
-        let interpolation = Interpolation::from_int(option.as_int)
-            .internal_context("an interpolation's option of no interpolation")?;
+    for interpolation in Interpolation::usable_by(key.value.value_type()) {
         if ui
-            .selectable_label(key.interpolation == interpolation, &option.as_string)
+            .selectable_label(key.interpolation == interpolation, interpolation.label())
             .clicked()
         {
             commands.push(edits.set_interpolation(key, interpolation)?);

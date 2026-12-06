@@ -7,15 +7,15 @@
 //! naming a parameter marked generic over it, and a placement binding it to another ValueType
 //! reads the Brick again for that binding ([`super::Brick::graph`]).
 
-use slots::{Generic, GenericBound, GenericName, ValueType, unbound_generic};
+use slots::{Generic, GenericBound, GenericName, ParameterBindings, ValueType, unbound_generic};
 use std::collections::BTreeMap;
-use utils::{Result, user_error};
+use utils::Result;
 
 /// The generic parameters a Brick declares, by name, with their bounds.
 pub(super) type DeclaredGenerics = BTreeMap<GenericName, GenericBound>;
 
 /// The ValueType each of a Brick's generic parameters is read as, in one reading of it.
-pub(super) type Bindings = BTreeMap<GenericName, ValueType>;
+pub(super) type Bindings = ParameterBindings;
 
 /// Each of `declared` bound as `placed` binds it, else to its bound's unbound ValueType. A user
 /// error for a binding its bound admits not, and for one of a parameter `declared` lacks.
@@ -25,14 +25,7 @@ pub(super) fn bindings_of(declared: &DeclaredGenerics, placed: &Bindings) -> Res
     }
     (declared.iter())
         .map(|(name, bound)| {
-            let binding = (placed.get(name).copied()).unwrap_or_else(|| bound.unbound_value_type());
-            if !bound.admits(binding) {
-                return Err(user_error!(
-                    "`{name}` is bound to a {}, which is not {}",
-                    binding.label(),
-                    bound.label()
-                ));
-            }
+            let binding = Generic::new(name.clone(), *bound).binding(placed.get(name).copied())?;
             Ok((name.clone(), binding))
         })
         .collect()

@@ -4,6 +4,7 @@
 //! members is generic too, structurally ([`Genericity::Subtype`]). See `260-Generic Interfaces.md`.
 
 use crate::{LeafType, SlotId, SlotType, ValueType, ValueTypeStep, Wrappers};
+use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
@@ -151,6 +152,9 @@ impl FromStr for GenericBound {
     }
 }
 
+/// The ValueType each generic parameter is bound to, by name: a placement's, or a reading's.
+pub type ParameterBindings = BTreeMap<GenericName, ValueType>;
+
 /// A generic parameter: its name, and what it may be bound to.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct Generic {
@@ -161,6 +165,21 @@ pub struct Generic {
 impl Generic {
     pub fn new(name: GenericName, bound: GenericBound) -> Self {
         Self { name, bound }
+    }
+
+    /// What it is bound to: `placed`, else its bound's unbound ValueType
+    /// ([`GenericBound::unbound_value_type`]). A user error for a binding its bound admits not.
+    pub fn binding(&self, placed: Option<ValueType>) -> Result<ValueType> {
+        let binding = placed.unwrap_or_else(|| self.bound.unbound_value_type());
+        if !self.bound.admits(binding) {
+            return Err(user_error!(
+                "`{}` is bound to a {}, which is not {}",
+                self.name,
+                binding.label(),
+                self.bound.label()
+            ));
+        }
+        Ok(binding)
     }
 
     /// The parameter of the input `input` alone, of any colour: `T_image`, so that each such

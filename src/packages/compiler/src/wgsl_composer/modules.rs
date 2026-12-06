@@ -8,7 +8,7 @@ use super::{WgslComposer, aliases_wgsl, verify_declares_no_interface};
 use crate::parse_wgsl::parse_validated_wgsl;
 use naga::front::wgsl::parse_str;
 use serde::{Deserialize, Serialize};
-use slots::{Dimension, GenericName, ValueType};
+use slots::{Dimension, ParameterBindings};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -36,7 +36,7 @@ pub trait ModuleResolver {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct GenericBindings {
     pub dimension: Option<Dimension>,
-    pub parameters: BTreeMap<GenericName, ValueType>,
+    pub parameters: ParameterBindings,
 }
 
 impl GenericBindings {
@@ -245,7 +245,7 @@ impl CodeEnvironment {
     }
 
     /// It, its generic parameters bound to `parameters`.
-    pub fn with_parameters(self, parameters: BTreeMap<GenericName, ValueType>) -> Self {
+    pub fn with_parameters(self, parameters: ParameterBindings) -> Self {
         Self {
             bindings: GenericBindings {
                 parameters,

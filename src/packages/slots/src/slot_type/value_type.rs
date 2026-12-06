@@ -182,6 +182,20 @@ impl ValueType {
         }
     }
 
+    /// Whether it is a single number of one component, whatever it measures: what a function of
+    /// one number takes as its parameter, and the keys a curve shapes with handles.
+    pub fn is_scalar_number(self) -> bool {
+        matches!(
+            self,
+            ValueType::Number
+                | ValueType::Percentage
+                | ValueType::SignedPercentage
+                | ValueType::Length
+                | ValueType::SignedDistance
+                | ValueType::Frequency
+        )
+    }
+
     /// Whether two values of it mix into one between them (`Bound::Interpolable`): a number, an
     /// angle, a colour, a position, a direction, a rotation - not a text, a bool, an option nor an
     /// event, which have nothing between two of them.

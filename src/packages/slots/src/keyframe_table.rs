@@ -6,7 +6,7 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    Accepts, BundleContract, ByDimension, Carrier, InputSlotContract, LeafInput,
+    Accepts, BundleContract, EnumValueBridge, ByDimension, Carrier, InputSlotContract, LeafInput,
     LeafType, Member, OptionId, SlotId, SlotType, Table, ValueType,
 };
 use serde::{Deserialize, Serialize};
@@ -37,23 +37,16 @@ impl KeyframeTable {
     pub const LEFT_HANDLE: &str = "left_handle";
     pub const RIGHT_HANDLE: &str = "right_handle";
 
-    /// Whether the keys of `value_type` have Bezier handles: a number's, whose segment a curve
-    /// drawn in (position, value) shapes. A colour, an angle, a position mix their own way.
+    /// Whether the keys of `value_type` have Bezier handles: a scalar number's
+    /// (`ValueType::is_scalar_number`), whose segment a curve drawn in (position, value) shapes. A
+    /// colour, an angle, a position mix their own way.
     pub fn has_handles(value_type: ValueType) -> bool {
-        matches!(
-            value_type,
-            ValueType::Number
-                | ValueType::Percentage
-                | ValueType::SignedPercentage
-                | ValueType::Length
-                | ValueType::SignedDistance
-                | ValueType::Frequency
-        )
+        value_type.is_scalar_number()
     }
 }
 
-/// How the segment a key starts goes to the next key.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, strum::EnumIter)]
+/// How the segment a key starts goes to the next key, an option numbered by its position here.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::EnumValueBridge)]
 pub enum Interpolation {
     /// The key's value, up to the next key: a jump there.
     Constant,
@@ -64,43 +57,44 @@ pub enum Interpolation {
 }
 
 impl Interpolation {
-    /// Its option id, and the number a shader reads it as.
+    /// Its option, of the number a shader reads it as (`EnumValueBridge::dropdown_options`).
     pub fn option(self) -> EnumOption {
-        let (as_int, as_string) = match self {
-            Interpolation::Constant => (0, "Constant"),
-            Interpolation::Linear => (1, "Linear"),
-            Interpolation::Bezier => (2, "Bezier"),
-        };
+        let as_int = (Self::variants().iter().zip(0..))
+            .find_map(|(variant, position)| (*variant == self).then_some(position))
+            .unwrap_or_default();
         EnumOption {
             as_int,
-            as_string: as_string.to_owned(),
+            as_string: self.label().to_owned(),
         }
     }
 
     /// The one a cell holds as the option of number `as_int`; `None` for no option's.
     pub fn from_int(as_int: i64) -> Option<Self> {
-        use strum::IntoEnumIterator;
-        Interpolation::iter().find(|interpolation| interpolation.option().as_int == as_int)
+        Self::variants().get(usize::try_from(as_int).ok()?).copied()
     }
 
-    /// Those a key of `value_type` may use.
+    /// Those a key of `value_type` may use: Bezier only where its keys have handles.
+    pub fn usable_by(value_type: ValueType) -> impl Iterator<Item = Self> {
+        (Self::variants().iter().copied()).filter(move |interpolation| {
+            *interpolation != Interpolation::Bezier || KeyframeTable::has_handles(value_type)
+        })
+    }
+
+    /// The options of those a key of `value_type` may use ([`Self::usable_by`]).
     pub fn options_of(value_type: ValueType) -> Vec<EnumOption> {
-        use strum::IntoEnumIterator;
-        Interpolation::iter()
-            .filter(|interpolation| {
-                *interpolation != Interpolation::Bezier || KeyframeTable::has_handles(value_type)
-            })
-            .map(Interpolation::option)
-            .collect()
+        Self::usable_by(value_type).map(Self::option).collect()
     }
 }
 
 impl NamedTable {
+    /// The name a `KeyframeTable<T>` is written and read by.
+    pub const KEYFRAME_TABLE: &str = "KeyframeTable";
+
     /// What the user reads it as: `KeyframeTable<Color>`.
     pub fn label(&self) -> String {
         match self {
             NamedTable::KeyframeTable(value_type) => {
-                format!("KeyframeTable<{}>", value_type.label())
+                format!("{}<{}>", Self::KEYFRAME_TABLE, value_type.label())
             }
         }
     }

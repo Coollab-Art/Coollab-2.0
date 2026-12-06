@@ -609,13 +609,10 @@ pub(crate) fn parameter_wgsl_type(value_type: ValueType) -> Result<&'static str>
 // TODO(Slots) from the parameter's encoding, once 3D positions have one too (`LengthUnit`): 2D
 // lengths and positions have a provisional one.
 pub(crate) fn parameter_shader_type(value_type: ValueType) -> Result<ShaderType> {
+    if value_type.is_scalar_number() {
+        return Ok(ShaderType::F32);
+    }
     match value_type {
-        ValueType::Number
-        | ValueType::Percentage
-        | ValueType::SignedPercentage
-        | ValueType::Length
-        | ValueType::SignedDistance
-        | ValueType::Frequency => Ok(ShaderType::F32),
         ValueType::Position2D
         | ValueType::Displacement2D
         | ValueType::Size2D

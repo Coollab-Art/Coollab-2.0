@@ -2,7 +2,7 @@
 //! CSV and the Inspector's widgets read and write, so they agree on what a cell holds.
 
 use runtime::operations::{
-    bool_cell_text, csv_components, float_cell_layout, parse_bool_cell, parse_float_cell,
+    bool_cell_text, float_cell_layout, parse_bool_cell, parse_float_cell,
 };
 use slots::prelude::{
     BoolValue, ColorValue, EnumOption, EnumValue, IntegerValue, TextValue, Value,
@@ -37,20 +37,17 @@ pub fn cell_text(value: &Value, encoding: &Encoding) -> Result<String> {
         Value::Color(color) => {
             let is_srgb_straight = encoding.color_space() == ColorValue::ENCODING.color_space()
                 && (encoding.alpha() == ColorValue::ENCODING.alpha() || !encoding.has_alpha());
-            let names = csv_components(encoding).filter(|_| is_srgb_straight);
-            let names = names.with_internal_context(|| {
-                format!("a colour cell of a column stored as {encoding:?}, not sRGB, straight")
-            })?;
+            let (count, range) = (float_cell_layout(encoding).filter(|_| is_srgb_straight))
+                .with_internal_context(|| {
+                    format!("a colour cell of a column stored as {encoding:?}, not sRGB, straight")
+                })?;
             let channels = (color.channels().into_iter())
-                .map(|channel| {
-                    if encoding.is_in_range() {
-                        channel.clamped(0.0, 1.0)
-                    } else {
-                        channel
-                    }
-                })
                 .map(f64::from)
-                .take(names.len())
+                .map(|channel| match &range {
+                    Some(range) => channel.clamped(*range.start(), *range.end()),
+                    None => channel,
+                })
+                .take(count)
                 .collect::<Vec<_>>();
             joined(&channels)
         }

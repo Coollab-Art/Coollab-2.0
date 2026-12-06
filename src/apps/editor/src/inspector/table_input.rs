@@ -14,7 +14,7 @@ use crate::errors::show_error_body;
 use crate::table_tab::show_cell;
 use egui::{RichText, Ui};
 use egui_noodle::InputId;
-use slots::{KeyframeTable, NamedTable, SlotPath, ValueType};
+use slots::{KeyframeTable, NamedTable, SlotPath};
 use std::collections::BTreeSet;
 use table::AuthoredTable;
 use utils::Result;
@@ -64,6 +64,9 @@ fn table_widget(
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> Result<()> {
+    // As the compiler shows the function of one number a Brick computes from these keys: a plot
+    // of a scalar number's (`KeyframeTable::has_handles`), a ramp of a colour's
+    // (`compiler::is_shown_as_a_ramp`).
     let NamedTable::KeyframeTable(value_type) = named;
     if KeyframeTable::has_handles(value_type) {
         keyframe_editor(ui, at, table, revision, widget_renders, commands)?;
@@ -73,7 +76,7 @@ fn table_widget(
         );
         return Ok(());
     }
-    if value_type == ValueType::Color {
+    if value_type.is_color() {
         color_ramp(ui, at, table, revision, widget_renders, commands)?;
         hint(
             ui,

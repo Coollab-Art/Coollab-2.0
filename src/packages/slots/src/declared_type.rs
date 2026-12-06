@@ -117,13 +117,9 @@ impl DeclaredType {
     /// The generic parameter it names, as a value's type or as a named Table's parameter.
     pub fn generic(&self) -> Option<&GenericName> {
         match self {
-            DeclaredType::Generic(name)
-            | DeclaredType::Table(DeclaredTable::KeyframeTable(TypeArgument::Generic(name))) => {
-                Some(name)
-            }
-            DeclaredType::Value(_)
-            | DeclaredType::Function(_)
-            | DeclaredType::Table(DeclaredTable::KeyframeTable(TypeArgument::ValueType(_))) => None,
+            DeclaredType::Generic(name) => Some(name),
+            DeclaredType::Table(table) => table.argument().generic(),
+            DeclaredType::Value(_) | DeclaredType::Function(_) => None,
         }
     }
 
@@ -153,16 +149,11 @@ impl DeclaredType {
                     DeclaredEncoding::working(binding),
                 ))
             }
-            DeclaredType::Table(DeclaredTable::KeyframeTable(TypeArgument::Generic(name))) => {
+            DeclaredType::Table(table) if let Some(name) = table.argument().generic() => {
                 let argument = TypeArgument::ValueType(binding_of(name)?);
-                Ok((
-                    DeclaredType::Table(DeclaredTable::KeyframeTable(argument)),
-                    beside,
-                ))
+                Ok((DeclaredType::Table(table.with_argument(argument)), beside))
             }
-            DeclaredType::Value(_)
-            | DeclaredType::Function(_)
-            | DeclaredType::Table(DeclaredTable::KeyframeTable(TypeArgument::ValueType(_))) => {
+            DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Table(_) => {
                 Ok((self.clone(), beside))
             }
         }
@@ -246,11 +237,11 @@ impl DeclaredType {
                 .map(|parameter| parameter.value_type)
                 .chain([function.returns.declared_leaf.value_type])
                 .collect(),
-            DeclaredType::Table(DeclaredTable::KeyframeTable(TypeArgument::ValueType(
-                value_type,
-            ))) => vec![DeclaredValueType::Exact(*value_type)],
-            DeclaredType::Table(DeclaredTable::KeyframeTable(TypeArgument::Generic(_)))
-            | DeclaredType::Generic(_) => Vec::new(),
+            DeclaredType::Table(table) => match table.argument() {
+                TypeArgument::ValueType(value_type) => vec![DeclaredValueType::Exact(*value_type)],
+                TypeArgument::Generic(_) => Vec::new(),
+            },
+            DeclaredType::Generic(_) => Vec::new(),
         }
     }
 }
@@ -258,21 +249,45 @@ impl DeclaredType {
 impl DeclaredTable {
     /// What the user reads it as: `KeyframeTable<Color>`, `KeyframeTable<T>`.
     pub fn label(&self) -> String {
-        let DeclaredTable::KeyframeTable(argument) = self;
-        let parameter = match argument {
+        let parameter = match self.argument() {
             TypeArgument::ValueType(value_type) => value_type.label().to_owned(),
             TypeArgument::Generic(name) => name.to_string(),
         };
-        format!("KeyframeTable<{parameter}>")
+        format!("{}<{parameter}>", NamedTable::KEYFRAME_TABLE)
+    }
+
+    /// Its type parameter.
+    pub fn argument(&self) -> &TypeArgument {
+        match self {
+            DeclaredTable::KeyframeTable(argument) => argument,
+        }
+    }
+
+    /// The same Table, of the parameter `argument`.
+    pub fn with_argument(&self, argument: TypeArgument) -> Self {
+        match self {
+            DeclaredTable::KeyframeTable(_) => DeclaredTable::KeyframeTable(argument),
+        }
     }
 
     /// The Table it names. A user error where its parameter is a generic one, left unbound.
     pub fn named(&self) -> Result<NamedTable> {
+        let value_type = match self.argument() {
+            TypeArgument::ValueType(value_type) => *value_type,
+            TypeArgument::Generic(name) => return Err(unbound_generic(name)),
+        };
+        Ok(match self {
+            DeclaredTable::KeyframeTable(_) => NamedTable::KeyframeTable(value_type),
+        })
+    }
+}
+
+impl TypeArgument {
+    /// The generic parameter it names, if any.
+    pub fn generic(&self) -> Option<&GenericName> {
         match self {
-            DeclaredTable::KeyframeTable(TypeArgument::ValueType(value_type)) => {
-                Ok(NamedTable::KeyframeTable(*value_type))
-            }
-            DeclaredTable::KeyframeTable(TypeArgument::Generic(name)) => Err(unbound_generic(name)),
+            TypeArgument::Generic(name) => Some(name),
+            TypeArgument::ValueType(_) => None,
         }
     }
 }
@@ -389,7 +404,8 @@ impl TryFrom<serde_json::Value> for DeclaredValue {
 /// of no named Table. A user error on a parameter that is neither a ValueType's name nor one a
 /// generic parameter could have.
 fn declared_table(name: &str) -> Option<Result<DeclaredTable>> {
-    let parameter = name.strip_prefix("KeyframeTable<")?.strip_suffix('>')?;
+    let parameter = (name.strip_prefix(NamedTable::KEYFRAME_TABLE)?.strip_prefix('<')?)
+        .strip_suffix('>')?;
     let argument = match DeclaredValueType::from_name(parameter) {
         Ok(DeclaredValueType::Exact(value_type)) => Ok(TypeArgument::ValueType(value_type)),
         Ok(DeclaredValueType::Family(family)) => Err(user_error!(

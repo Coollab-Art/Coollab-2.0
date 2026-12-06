@@ -12,7 +12,7 @@
 use crate::prelude::Value;
 use crate::{
     Accepts, GenericBound, Dimension, Generic, GenericName, Genericity, InputSlotContract, Interface,
-    KeyframeTable, MemberPath, OutputContent, OutputSlotContract, Produces, SlotId,
+    KeyframeTable, MemberPath, OutputContent, OutputSlotContract, ParameterBindings, Produces, SlotId,
     SlotType, ValueType, columns_added_produces, same_as_produces, working_shader_encoding,
 };
 use std::collections::BTreeMap;
@@ -29,7 +29,7 @@ pub struct BoundTypes {
     /// `None` for a scene with no slot following the dimension.
     dimension: Option<Dimension>,
     /// What each generic parameter its slots name is bound to.
-    parameters: BTreeMap<GenericName, ValueType>,
+    parameters: ParameterBindings,
 }
 
 impl BoundTypes {
@@ -206,7 +206,7 @@ impl Interface {
     fn bound_parameters(
         &self,
         wired: &impl Fn(&SlotId) -> Option<SlotType>,
-    ) -> Result<BTreeMap<GenericName, ValueType>> {
+    ) -> Result<ParameterBindings> {
         let mut parameters: BTreeMap<GenericName, (ValueType, Option<(SlotId, SlotType)>)> =
             BTreeMap::new();
         for input in self.inputs.iter().map(|input| &input.contract) {
