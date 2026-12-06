@@ -570,11 +570,7 @@ fn place_implicit_renderer(
     })?;
     // Its render size, playing an inherited role, it asks its graph for.
     let mut node = renderer.hir_node(&BoundSlots::of_types(placement.bound_types))?;
-    let table = (particles_type
-        .as_ref()
-        .and_then(|slot_type| slot_type.as_table()))
-    .internal_context("a renderer drawing no Table")?;
-    for (id, drawing) in carried_shape_drawings(graph, &interface, &table, &particles, |_| false)? {
+    for (id, drawing) in carried_shape_drawings(graph, &interface, &particles, |_| false)? {
         node.input_pin(id.as_str())?.connect(drawing)?;
     }
     node.input_pin(particles_id.as_str())?.connect(particles)?;

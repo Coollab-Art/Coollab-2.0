@@ -1,7 +1,7 @@
 //! A minimal sprite renderer: an image per row of any Table, tinted by the row's colour.
 
 use super::roles::column_playing;
-use super::shape::shape_member_of;
+use super::shape::carried_shape;
 use super::{Dimension, ParticleShape, attribute_wgsl_type, role_default_wgsl};
 use crate::gpu_helpers::{
     FunctionShader, HEIGHT_FIELD, HirInitialColorAttachment, HirMeshPass, ImageFilter,
@@ -390,20 +390,15 @@ pub fn add_shape_drawing(
 }
 
 /// [`particle_shape_drawing`] added to `graph` at [`PARTICLE_SHAPE_HARDNESS`], drawing the shape
-/// `particles`, a Table of type `table`, carries (`shape_member`): a Disk when it carries none, a
-/// Table not of particles.
+/// `particles` carries (`carried_shape`): a Disk when it carries none, a Table not of particles.
 pub fn add_carried_shape_drawing(
     graph: &mut HirGraph,
-    table: &Table,
-    particles: OutputPin<TypedAtConstruction>,
+    particles: &OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let Some(shape) = shape_member_of(table) else {
+    let Some(carried) = carried_shape(graph, particles) else {
         return add_shape_drawing(graph, ParticleShape::Disk);
     };
-    let mut member = HirBundleMember::new(Bundle::clone(table), &shape.id)?;
-    member.bundle.connect(particles)?;
-    let carried = graph.add_node(member);
-    let shape_position = enum_position_pin::<ParticleShape>(graph, carried)?;
+    let shape_position = enum_position_pin::<ParticleShape>(graph, carried?)?;
     add_drawing_of(graph, shape_position)
 }
 

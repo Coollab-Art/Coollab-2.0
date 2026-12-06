@@ -6,7 +6,7 @@
 use super::bindings::{Access, Bindings, declare_and_connect_array, declare_elements};
 use super::filter::{CONDITION, source_test};
 use super::kernels::SPREAD_ENTRY_WGSL;
-use super::shape::{shape_member, shape_member_contract, shape_member_of};
+use super::shape::{carried_shape, shape_member, shape_member_contract};
 use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_wgsl_type, role_encoding,
 };
@@ -184,12 +184,9 @@ pub(super) fn drawn_particles(
                 .connect(drawn.output_pin_named(kernel.binding(&drawn_binding(&id))?)?)?;
         }
         // The particle Table's shape, which every Table drawn of it carries.
-        let shape = shape_member_of(table).internal_context("a particle Table with no shape")?;
-        let mut shape_member = HirBundleMember::new(Bundle::clone(table), &shape.id)?;
-        shape_member.bundle.connect(particles)?;
-        bundle
-            .input_pin(shape.id.as_str())?
-            .connect(graph.add_node(shape_member))?;
+        let shape =
+            carried_shape(graph, &particles).internal_context("a particle Table with no shape")??;
+        bundle.input_pin(shape_member()?.id.as_str())?.connect(shape)?;
         graph.add_node(bundle)
     };
     Ok(bundle.into_output_pin())

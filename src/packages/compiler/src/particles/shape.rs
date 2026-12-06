@@ -2,11 +2,14 @@
 //! and what its particle Table carries for its renderers to draw. See
 //! `299-Particle Size and Shape.md`.
 
+use crate::hir_graph::GraphBuilder;
+use crate::ir::HirBundleMember;
+use crate::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::EnumDataType;
 use serde::{Deserialize, Serialize};
 
 use slots::{
-    ByDimension, Encoding, EnumValueBridge, LeafOutput, LeafType, Member, OptionId,
+    Bundle, ByDimension, Encoding, EnumValueBridge, LeafOutput, LeafType, Member, OptionId,
     OutputSlotContract, Produces, SlotId, SlotType, Table, ValueType,
 };
 use utils::Result;
@@ -71,6 +74,21 @@ pub(super) fn shape_member_of(table: &Table) -> Option<&Member> {
         member.id.as_str() == SHAPE_MEMBER
             && member.slot_type.single_value_type() == Some(&ValueType::Enum)
     })
+}
+
+/// The shape `particles` carries ([`shape_member`]), its member taken in `graph`; `None` when it
+/// carries none: a Table not of particles, or no Table.
+pub(super) fn carried_shape(
+    graph: &mut impl GraphBuilder,
+    particles: &OutputPin<TypedAtConstruction>,
+) -> Option<Result<OutputPin<TypedAtConstruction>>> {
+    let table = particles.pin_type().as_data_slot()?.as_table()?;
+    let shape = shape_member_of(&table)?;
+    let member = HirBundleMember::new(Bundle::clone(&table), &shape.id).and_then(|mut member| {
+        member.bundle.connect(particles.clone())?;
+        Ok(member)
+    });
+    Some(member.map(|member| graph.add_dyn_node(member)))
 }
 
 /// Whether `member` of a Table is one holding its particles' shape, which a system gives its own

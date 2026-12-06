@@ -714,13 +714,12 @@ fn particles_own_shapes(
             (wired.get(&SlotPath::of_slot(table_id.clone()))).map(|wire| wire.producer.clone())
         }
     };
-    let Some((particles, table)) = particles.and_then(|particles| {
-        let table = particles.pin_type().as_data_slot()?.as_table()?;
-        Some((particles, table))
+    let Some(particles) = particles.filter(|particles| {
+        (particles.pin_type().as_data_slot()).is_some_and(|slot_type| slot_type.is_table())
     }) else {
         return Ok(Vec::new());
     };
-    let drawings = carried_shape_drawings(graph, interface, &table, &particles, |id| {
+    let drawings = carried_shape_drawings(graph, interface, &particles, |id| {
         let path = SlotPath::of_slot(id.clone());
         picks.contains_key(id) || wired.keys().any(|wired| wired.is_at_or_within(&path))
     })?;
