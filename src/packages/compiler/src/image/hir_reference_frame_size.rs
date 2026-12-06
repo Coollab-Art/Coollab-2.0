@@ -9,7 +9,8 @@ use utils::Result;
 
 /// The size of the reference frame of the render's aspect: as wide as that aspect makes it,
 /// [`REFERENCE_FRAME_HEIGHT_IN_PIXELS`] high - what a simulation evaluates its functions in,
-/// whatever the output's resolution.
+/// whatever the output's resolution: one texel per footprint of its kernels, the size a function
+/// is baked at for one (`ResolutionSource::HostFootprint`).
 #[derive(Debug, Clone, HirNode)]
 pub struct HirReferenceFrameSize {
     pub label: Option<String>,
