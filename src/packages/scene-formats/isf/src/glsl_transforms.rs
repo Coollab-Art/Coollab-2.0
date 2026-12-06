@@ -74,7 +74,7 @@ fn expand_image_macros(
             let replacement = match &expr.content {
                 glsl_ast::ExprData::FunCall(fun_identifier, arguments) => {
                     ast::function_name(fun_identifier).and_then(|function| {
-                        let image = first_arg_image_name(arguments, self.image_names)?;
+                        let image = first_argument_image_name(arguments, self.image_names)?;
                         (self.expand_call)(function, &image, arguments)
                     })
                 }
@@ -239,7 +239,7 @@ fn verify_no_unexpanded_image_calls(
                 && let Some(function) = ast::function_name(fun_identifier)
                 && is_checked_image_function(function)
             {
-                self.found = Some((function.to_owned(), first_arg_description(arguments)));
+                self.found = Some((function.to_owned(), first_argument_description(arguments)));
                 return Visit::Parent;
             }
             Visit::Children
@@ -272,8 +272,11 @@ fn is_checked_image_function(name: &str) -> bool {
     )
 }
 
-fn first_arg_image_name(args: &[glsl_ast::Expr], image_names: &[String]) -> Option<String> {
-    let glsl_ast::ExprData::Variable(identifier) = &args.first()?.content else {
+fn first_argument_image_name(
+    arguments: &[glsl_ast::Expr],
+    image_names: &[String],
+) -> Option<String> {
+    let glsl_ast::ExprData::Variable(identifier) = &arguments.first()?.content else {
         return None;
     };
     let name = identifier.content.0.as_str();
@@ -283,8 +286,8 @@ fn first_arg_image_name(args: &[glsl_ast::Expr], image_names: &[String]) -> Opti
         .cloned()
 }
 
-fn first_arg_description(args: &[glsl_ast::Expr]) -> String {
-    match args.first().map(|arg| &arg.content) {
+fn first_argument_description(arguments: &[glsl_ast::Expr]) -> String {
+    match arguments.first().map(|argument| &argument.content) {
         Some(glsl_ast::ExprData::Variable(identifier)) => identifier.content.0.as_str().to_owned(),
         _ => "...".to_owned(),
     }

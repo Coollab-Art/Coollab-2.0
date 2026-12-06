@@ -238,7 +238,7 @@ fn strip_unknown_uniforms(translation_unit: &mut ast::TranslationUnit) {
 
 /// Wrap the coord (2nd argument) of every normalized `texture(...)` call with a Y-flip
 /// helper, for sources using OpenGL's bottom-left Y origin. Run after `opengl_to_vulkan`
-/// (which renames `texture2D` -> `texture`, the only spelling this matches). Extra args
+/// (which renames `texture2D` -> `texture`, the only spelling this matches). Extra arguments
 /// (e.g. an LOD bias) are kept.
 ///
 /// IMPORTANT: this does NOT flip `texture2DRect`. Its coords are in pixels, so the flip is
