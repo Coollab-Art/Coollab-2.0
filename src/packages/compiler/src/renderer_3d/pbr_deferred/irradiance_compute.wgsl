@@ -40,9 +40,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     let N = direction_from_equirectangular_uv(uv);
 
-    // The scene's up, `Z`, unless the normal is along it. The sample pattern turns with this
-    // frame: a 3D scene sees the same pattern as it did Y up (`-Y` is the old `Z`).
-    let up = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, -1.0, 0.0), abs(N.z) > 0.999);
+    // The scene's up, `Z`, framing the samples around the normal, unless the normal is along it:
+    // then any axis across it, `X`.
+    let up = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(N.z) > 0.999);
     let right = normalize(cross(up, N));
     let forward = cross(N, right);
 

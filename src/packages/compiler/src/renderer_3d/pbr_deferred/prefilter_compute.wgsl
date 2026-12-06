@@ -51,9 +51,9 @@ fn importance_sample_ggx(xi: vec2<f32>, n: vec3<f32>, roughness: f32) -> vec3<f3
 
     let h = vec3<f32>(cos(phi) * sin_theta, sin(phi) * sin_theta, cos_theta);
 
-    // The scene's up, `Z`, unless the normal is along it. The sample pattern turns with this
-    // frame: a 3D scene sees the same pattern as it did Y up (`-Y` is the old `Z`).
-    let up = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, -1.0, 0.0), abs(n.z) > 0.999);
+    // The scene's up, `Z`, framing the samples around the normal, unless the normal is along it:
+    // then any axis across it, `X`.
+    let up = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.z) > 0.999);
     let tangent = normalize(cross(up, n));
     let bitangent = cross(n, tangent);
 

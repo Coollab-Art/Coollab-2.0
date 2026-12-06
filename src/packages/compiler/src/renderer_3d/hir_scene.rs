@@ -35,7 +35,7 @@ pub struct HirScene {
     pub lighting: InputPin<DtyPath>,
     /// Whether the background skybox is rendered.
     pub render_skybox: InputPin<DtyBool>,
-    pub ao_radius: InputPin<DtyNumber>,
+    pub ao_radius: InputPin<DtyLength>,
     pub ao_intensity: InputPin<DtyNumber>,
     pub ao_bias: InputPin<DtyNumber>,
     model: Arc<ModelData>,
@@ -47,7 +47,7 @@ impl Default for HirScene {
             label: None,
             model: Arc::default(),
         });
-        // Looking at the model from the side, one unit away. Load-bearing: this
+        // Looking at the model from the side, one meter away. Load-bearing: this
         // is what a read of the value store plugged into the pin starts at, and
         // the type's own default is a zero distance sitting on the target. See
         // `156-Scene Node.md`.
@@ -57,7 +57,7 @@ impl Default for HirScene {
         ))));
         scene.render_skybox.default = Some(Value::Bool(BoolValue(false)));
         let number = |default: f64| Some(Value::Number(NumberValue(default)));
-        scene.ao_radius.default = number(0.1);
+        scene.ao_radius.default = Some(Value::Length(LengthValue(0.1)));
         scene.ao_intensity.default = number(1.0);
         scene.ao_bias.default = number(0.0);
         scene

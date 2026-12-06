@@ -19,7 +19,7 @@ use crate::renderer_3d::model_parsing::{
 use crate::renderer_3d::{WORLD_POSITION_ENCODING, connect_eye_pos};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::operations::prelude::{
-    DataType, DtyBool, DtyImageSize, DtyMatrix4, DtyNumber, DtyPath, DtyPosition3D, DtySampler,
+    DataType, DtyBool, DtyImageSize, DtyLength, DtyMatrix4, DtyNumber, DtyPath, DtyPosition3D, DtySampler,
     FileDepth, FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
@@ -88,7 +88,7 @@ pub struct HirPbrDeferredRenderer {
     pub inv_view_proj: InputPin<DtyMatrix4>,
     pub lighting: InputPin<DtyPath>,
     pub render_skybox: InputPin<DtyBool>,
-    pub ao_radius: InputPin<DtyNumber>,
+    pub ao_radius: InputPin<DtyLength>,
     pub ao_intensity: InputPin<DtyNumber>,
     pub ao_bias: InputPin<DtyNumber>,
     model_data: ModelData,
@@ -481,6 +481,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             )))?;
         ssao_pass.input_pin("view_proj")?.connect(view_proj)?;
         connect_eye_pos(&mut ssao_pass, eye_pos)?;
+        ssao_pass.declare_uniform_field("radius", Encoding::Length, None)?;
         ssao_pass.input_pin("radius")?.connect(ao_radius)?;
         ssao_pass.input_pin("bias")?.connect(ao_bias)?;
         ssao_pass.input_pin("intensity")?.connect(ao_intensity)?;
