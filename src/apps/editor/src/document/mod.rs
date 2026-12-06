@@ -775,7 +775,8 @@ impl Document {
             }
             let placed = placed?;
             let controller = placed.scene_input(input)?;
-            (placed.pin_value_as_set(controller)).or(controller.default.as_ref())
+            (placed.pin_value_as_set(controller))
+                .or(controller.fields(placed.dimension()).default.as_ref())
         })
     }
 

@@ -441,7 +441,7 @@ void main() { gl_FragColor = vec4(1.0); }
             }
             for input in reflected.inputs() {
                 let is_extent = input.contract.id.as_str().ends_with("size");
-                if let (true, Some(default)) = (is_extent, &input.default)
+                if let (true, Some(default)) = (is_extent, &input.fields(Dimension::Two).default)
                     && let Some(components) = default.float_components()
                 {
                     assert!(
@@ -538,7 +538,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     (RuleInputKind::Function, PinType::ValueFunction(function)) => {
                         Value::default_of_value_type(function.encoding.value_type()).unwrap()
                     }
-                    _ => input.default.clone().unwrap(),
+                    _ => input.fields(Dimension::Two).default.clone().unwrap(),
                 };
                 pin.connect(graph.add_node(HirConstantDyn::new(value)))?;
             }

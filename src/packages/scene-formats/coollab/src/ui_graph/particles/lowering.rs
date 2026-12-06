@@ -23,7 +23,7 @@ use compiler::plug_unwired_value_inputs_with_stored_reads;
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
 use runtime::{NodeId, UiNodePath, ValueKey};
 use slots::prelude::Value;
-use slots::{Interface, SlotId, SlotPath, refused_wire_into_value_only};
+use slots::{Dimension, Interface, SlotId, SlotPath, refused_wire_into_value_only};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
@@ -73,7 +73,7 @@ pub fn build_particle_preview_graph(parts: ParticleSceneParts) -> Result<(HirGra
     let interface = particle_scene_interface(&ParticleSystemUiNodes::of(parts))?;
     let min_rate = interface
         .input(MIN_RATE_INPUT)
-        .and_then(|input| input.default.clone())
+        .and_then(|input| input.fields(Dimension::Two).default.clone())
         .internal_context("a particle scene's minimum rate has a default")?;
     let Value::Frequency(min_rate) = min_rate else {
         return Err(internal_error!(
@@ -453,7 +453,10 @@ fn rule_wires_of(
                 )
             })?;
         if !input.contract.takes_a_wire() {
-            return Err(refused_wire_into_value_only(&input.label()).fix("remove the wire"));
+            return Err(
+                refused_wire_into_value_only(&input.label(reflected.dimension))
+                    .fix("remove the wire"),
+            );
         }
         wires.push((input.contract.id.clone(), path, wire));
     }

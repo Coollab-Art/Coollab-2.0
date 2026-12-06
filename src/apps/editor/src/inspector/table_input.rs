@@ -39,7 +39,7 @@ pub(super) fn table_inputs(
         }
         shown += 1;
         ui.separator();
-        ui.label(RichText::new(slot.label()).strong());
+        ui.label(RichText::new(slot.label(node.dimension())).strong());
         let at = TableAt::NodeInput {
             node: id,
             slot: SlotPath::of_slot(slot.contract.id.clone()),

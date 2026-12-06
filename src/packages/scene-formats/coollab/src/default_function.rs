@@ -6,8 +6,8 @@
 
 use scene_format::{SceneId, Scenes};
 use slots::{
-    Carrier, EntryId, Form, InputKind, InputSlot, Interface, LeafType, LibraryEntryId, PlugEnd,
-    PlugInto, SlotId, SlotPath, SlotType, ValueType,
+    Carrier, Dimension, EntryId, Form, InputKind, InputSlot, Interface, LeafType, LibraryEntryId,
+    PlugEnd, PlugInto, SlotId, SlotPath, SlotType, ValueType,
 };
 use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
@@ -185,7 +185,7 @@ pub fn fits_in_place_of_default<D: DefaultFunctions>(
     };
     let from = PlugEnd::of_output(&output_type, Some(&output.contract));
     let path = SlotPath::of_slot(input.contract.id.clone());
-    match holder.plug_into(&path, &input.label(), from, None, |_| None) {
+    match holder.plug_into(&path, &input.label(Dimension::Two), from, None, |_| None) {
         PlugInto::Allowed(offer) => offer.converts_nothing(),
         PlugInto::RowsRead | PlugInto::Refused { .. } => false,
     }

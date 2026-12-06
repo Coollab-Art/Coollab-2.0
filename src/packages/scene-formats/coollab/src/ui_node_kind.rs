@@ -670,26 +670,24 @@ pub(crate) fn split_hashes(
 /// The one input pin of a Table of particles: any Table, each of whose rows
 /// is a particle.
 fn table_pin() -> Result<InputSlot> {
-    let mut pin = InputSlot::new(
+    let pin = InputSlot::new(
         InputSlotContract::bundle(
             graph_ui_node_pin_id(),
             BundleContract::new(Vec::new(), true)?,
         )
         .generic(),
     );
-    pin.label = Some("Table".to_owned());
-    Ok(pin)
+    Ok(pin.with_label(Some("Table".to_owned()), None))
 }
 
 impl InheritedInputDeclaration {
     fn ui_node_pin(&self) -> OutputSlot {
-        let mut pin = OutputSlot::new(OutputSlotContract::new(
+        OutputSlot::new(OutputSlotContract::new(
             graph_ui_node_pin_id(),
             self.role.leaf_type(),
             ProducedEncoding::Fixed(Held::Value(self.role.driver_encoding())),
-        ));
-        pin.label = Some(self.role.label().to_owned());
-        pin
+        ))
+        .with_label(Some(self.role.label().to_owned()), None)
     }
 }
 
@@ -729,11 +727,15 @@ impl InputDeclaration {
             slot.contract.role = Some(Role::Archetype(part));
         }
         let data_type = DataType::Slot(self.slot_type.clone());
-        slot.default = match default {
+        let default = match default {
             Some(default) if data_type.holds(default) => Some(default.clone()),
             Some(_) | None => data_type.default_value(),
         };
-        slot.editing_spec = self.editing_spec.clone();
+        // A graph's Input is of one type, the same in both dimensions.
+        for fields in slot.fields.iter_mut() {
+            fields.default = default.clone();
+            fields.editing_spec = self.editing_spec.clone();
+        }
         Ok(slot)
     }
 
@@ -767,7 +769,7 @@ impl OutputDeclaration {
             return output_slot(self.id.clone(), &self.label, &self.slot_type);
         };
         let leaf = leaf_type(&self.slot_type)?;
-        let mut slot = match shown {
+        let slot = match shown {
             ShownValueType::Fixed(value_type) => {
                 let slot_type = LeafType::new(value_type, leaf.form().clone(), leaf.wrappers())?;
                 return output_slot(self.id.clone(), &self.label, &SlotType::Leaf(slot_type));
@@ -778,8 +780,7 @@ impl OutputDeclaration {
                 leaf.clone(),
             )),
         };
-        slot.label = Some(self.label.to_owned());
-        Ok(slot)
+        Ok(slot.with_label(Some(self.label.to_owned()), None))
     }
 
     /// The colour ValueType it shows with `wired` wired into it, as its pin binds
@@ -846,9 +847,7 @@ fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot
     } else {
         InputSlotContract::new(id, leaf.clone(), accepts(leaf)?)
     };
-    let mut slot = InputSlot::new(contract);
-    slot.label = Some(label.to_owned());
-    Ok(slot)
+    Ok(InputSlot::new(contract).with_label(Some(label.to_owned()), None))
 }
 
 /// Whether a graph's input or output of type `leaf` is an image of any
@@ -874,9 +873,8 @@ fn any_colour_accepts(leaf: &LeafType) -> AcceptedEncodings {
 /// graph's interface, or the pin of its Input or Value UiNode.
 fn output_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<OutputSlot> {
     let leaf = leaf_type(slot_type)?;
-    let mut slot = OutputSlot::new(OutputSlotContract::new(id, leaf.clone(), produces(leaf)?));
-    slot.label = Some(label.to_owned());
-    Ok(slot)
+    let slot = OutputSlot::new(OutputSlotContract::new(id, leaf.clone(), produces(leaf)?));
+    Ok(slot.with_label(Some(label.to_owned()), None))
 }
 
 /// A UiNode intrinsic to a scene the user places, as the nodes menu offers it.
@@ -1139,9 +1137,10 @@ mod tests {
                 .own_interface()
                 .unwrap()
                 .unwrap();
-            interface
-                .input(VALUE_INPUT)
-                .map(|slot| (slot.contract.feeding.takes_a_wire(), slot.default.is_some()))
+            interface.input(VALUE_INPUT).map(|slot| {
+                let has_default = slot.fields(Dimension::Two).default.is_some();
+                (slot.contract.feeding.takes_a_wire(), has_default)
+            })
         };
         assert_eq!(held("value.number"), Some((false, true)));
         assert_eq!(held("input.number"), Some((false, true)));

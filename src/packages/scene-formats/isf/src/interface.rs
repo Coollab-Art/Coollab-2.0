@@ -144,15 +144,14 @@ fn input_slot(
                 LeafType::holding(&encoding, Form::Value),
                 AcceptedEncodings::only(encoding),
             );
-            InputSlot {
-                identity,
-                ..InputSlot::new(contract).with_default(default, editing_spec)
-            }
+            InputSlot::new(contract)
+                .with_default(default, editing_spec)
+                .with_identity(identity)
         }
     };
     slot.contract.role = role;
-    slot.label = Some(input.LABEL.clone().unwrap_or_else(|| input.NAME.clone()));
-    Ok(Some(slot))
+    let label = input.LABEL.clone().unwrap_or_else(|| input.NAME.clone());
+    Ok(Some(slot.with_label(Some(label), None)))
 }
 
 /// The encoding an ISF value input's slot accepts, which says its ValueType: the
@@ -379,7 +378,7 @@ mod tests {
     #[test]
     fn an_input_s_default_stands_apart_from_how_it_is_edited() {
         use slots::prelude::{EnumValue, NumberValue, Value};
-        use slots::{SoftRange, ValueRange};
+        use slots::{Dimension, SoftRange, ValueRange};
         let (interface, _) = interface(
             r#"{ "NAME": "amount", "TYPE": "float", "DEFAULT": 0.25, "IDENTITY": 0.0, "MIN": -1.0, "MAX": 2.0 },
                { "NAME": "lonely", "TYPE": "float", "MIN": 3.0 },
@@ -389,13 +388,15 @@ mod tests {
         let [amount, lonely, mode, image, ..] = interface.inputs.as_slice() else {
             panic!("four inputs and the render size");
         };
+        assert_eq!(amount.contract.leaf().unwrap().domain, None);
+        let [amount, lonely, mode, image] =
+            [amount, lonely, mode, image].map(|input| input.fields(Dimension::Two));
         assert_eq!(amount.default, Some(Value::Number(NumberValue(0.25))));
         assert_eq!(amount.identity, Some(Value::Number(NumberValue(0.0))));
         assert_eq!(
             amount.editing_spec.soft_range.both_ends(),
             Some(ValueRange::new(-1.0, 2.0))
         );
-        assert_eq!(amount.contract.leaf().unwrap().domain, None);
         assert_eq!(
             lonely.editing_spec.soft_range,
             SoftRange::verified(Some(3.0), None).unwrap()

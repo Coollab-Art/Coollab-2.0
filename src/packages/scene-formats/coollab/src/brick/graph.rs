@@ -13,7 +13,7 @@ use slots::prelude::EnumOption;
 use slots::{
     BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
     DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType,
-    DefaultFunction, ElementRole, Held, InputKind, InputSlot, LeafOutput, OutputSlot,
+    DefaultFunction, ElementRole, Held, InputKind, InputSlot, LeafOutput, OutputFields, OutputSlot,
     OutputSlotContract, ProducedEncoding, Role, SimulationRole, SlotId, SlotType, ValueRole,
     ValueType, ValueTypeFamily, Whose, declared_input_slots,
 };
@@ -86,13 +86,13 @@ impl Brick {
                 first.input_pin(id)?.pin_type()
             };
             let mut declared = InputPin::new_typed(id, pin_type);
-            let slot = slot.shown_in(bound.dimension());
-            declared.label = slot.label.clone();
-            declared.description = slot.description.clone();
-            if let Some(default) = &slot.default {
+            let fields = slot.fields(bound.dimension());
+            declared.label = fields.label.clone();
+            declared.description = fields.description.clone();
+            if let Some(default) = &fields.default {
                 let in_dimension = slot.contract.value_in_bound_dimension(default, bound)?;
                 declared.default = Some(in_dimension.unwrap_or_else(|| default.clone()));
-                declared.editing_spec = slot.editing_spec.clone();
+                declared.editing_spec = fields.editing_spec.clone();
             }
             declared_parameters.push((id, declared));
         }
@@ -268,9 +268,25 @@ fn output_slot(
     if let Some(role) = simulation {
         contract = contract.with_role(Role::Simulation(role));
     }
-    let mut slot = OutputSlot::new(contract);
-    slot.label = declared.label.clone();
-    Ok(slot)
+    let label = declared.label.as_ref();
+    let label_follows = label.is_some_and(ByDimension::follows_dimension);
+    if label_follows && !declared.declared_type.follows_dimension() {
+        return Err(user_error!(
+            "the output `{}` writes its label per dimension, `2d` and `3d`, but its type is the same in both",
+            declared.id
+        )
+        .fix("write its label once, or name its type without its dimension (`Direction`)"));
+    }
+    let fields = ByDimension::try_build(label_follows, |dimension| {
+        Ok(OutputFields {
+            label: label.map(|label| label.get(dimension).clone()),
+            description: None,
+        })
+    })?;
+    Ok(OutputSlot {
+        fields,
+        ..OutputSlot::new(contract)
+    })
 }
 
 /// The output a graph places for `output`: a value, or a function of the position, when it reads
@@ -315,7 +331,7 @@ fn vector_field_declaration(output: &RuleOutput) -> Option<(DeclaredType, Declar
     };
     let returned = DeclaredLeaf {
         value_type: member.role.declared_value_type()?,
-        ..DeclaredLeaf::single(member.role.value_type_in(Dimension::default())?)
+        ..DeclaredLeaf::single(member.role.value_type_in(Dimension::Two)?)
     };
     let mut parameters = Vec::new();
     for parameter in &output.function.parameters {
@@ -356,7 +372,7 @@ pub(super) fn graph_inputs(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>>
                 leaf.carrier = Carrier::Code;
             }
             if slot.default_function.is_none()
-                && let Some(leaf) = slot.contract.leaf_in(Dimension::default())
+                && let Some(leaf) = slot.contract.leaf_in(Dimension::Two)
             {
                 let entry = if slot.contract.input_kind() == InputKind::Role {
                     role_default_function(&leaf.slot_type)?

@@ -722,7 +722,7 @@ mod tests {
     use compiler::table::HirLoadCsv;
     use scene_format::{Scene, SceneHashes, SceneId};
     use slots::prelude::{BoolValue, IntegerValue, PathValue, TextValue, Value};
-    use slots::{Member, SlotType};
+    use slots::{Dimension, Member, SlotType};
     use std::collections::BTreeSet;
     use tasks::{Config, Tasks};
 
@@ -788,7 +788,7 @@ mod tests {
                     .unwrap_or_else(|| panic!("{} has no pin `{id}`", scene.id));
                 assert_eq!(
                     pin.default_value(),
-                    input.default.as_ref(),
+                    input.fields(Dimension::Two).default.as_ref(),
                     "{}'s `{id}`",
                     scene.id
                 );

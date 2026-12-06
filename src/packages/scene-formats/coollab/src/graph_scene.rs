@@ -12,8 +12,8 @@ use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use scene_format::{Loaded, SceneFormat, Scenes};
 use slots::{
-    Carrier, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
-    OutputSlotContract, SlotId, SlotPath, SlotType, ValueType,
+    Carrier, Dimension, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
+    OutputSlot, OutputSlotContract, SlotId, SlotPath, SlotType, ValueType,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -87,7 +87,9 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface>
         })?;
         outputs.push(slot);
     }
-    sort_in_interface_order(&mut outputs, |output| (output.label(), &output.contract.id));
+    sort_in_interface_order(&mut outputs, |output| {
+        (output.label(Dimension::Two), &output.contract.id)
+    });
     inputs.extend(
         inherited_roles(ui_graph, scenes, &outputs_of(ui_graph))?
             .into_iter()
@@ -116,7 +118,9 @@ pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
             inputs.push(slot);
         }
     }
-    sort_in_interface_order(&mut inputs, |input| (input.label(), &input.contract.id));
+    sort_in_interface_order(&mut inputs, |input| {
+        (input.label(Dimension::Two), &input.contract.id)
+    });
     Ok(inputs)
 }
 

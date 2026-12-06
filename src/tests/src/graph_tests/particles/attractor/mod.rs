@@ -120,7 +120,7 @@ fn feed_inputs(
                         && *id == slot.as_str()
                 })
                 .map(|(_, _, value)| value.clone())
-                .or_else(|| input.default.clone())
+                .or_else(|| input.fields(Dimension::Two).default.clone())
                 .expect("a rule's value input has a default");
             system
                 .rule_input(&rule.id, slot)?

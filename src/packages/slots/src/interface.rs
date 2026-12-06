@@ -15,18 +15,10 @@ use utils::{Result, ResultExt, to_title_case, user_error};
 #[derive(Clone, PartialEq, Debug)]
 pub struct InputSlot {
     pub contract: InputSlotContract,
-    pub label: Option<String>,
-    pub description: Option<String>,
-    /// What it receives where nothing is wired into it and no value is set
-    /// on it; `None` for an input only a wire feeds (an image, a Table).
-    /// Not in its contract: a value a UI sets, read from the value store, so
-    /// changing it recompiles nothing.
-    pub default: Option<Value>,
-    /// The value at which it leaves what it acts on unchanged (a blur's
-    /// radius 0, a gain's 1), of its type when set. Outside the contract for
-    /// the reason `default` is: nothing compiled reads it.
-    pub identity: Option<Value>,
-    pub editing_spec: EditingSpec,
+    /// Its label, description, default, identity and editing: one per dimension for an input
+    /// following the dimension, which its file may write per dimension (`read_by_dimension`);
+    /// the same in both otherwise. Read with [`Self::fields`].
+    pub fields: ByDimension<InputFields>,
     /// What a function input, or a role input, places while nothing is wired into it: a library
     /// entry (`coollab::Disk`), the function it declares, else its type's; or the drawing of the
     /// particles' shape. `None` for any other input of a single value, one of a ValueType no
@@ -37,23 +29,32 @@ pub struct InputSlot {
     /// The rows a Table input starts as where nothing is wired into it; `None` for any other
     /// input, and a Table input starting empty. Outside the contract for the reason `default` is.
     pub default_rows: Option<TableRows>,
-    /// What a 3D placement reads instead of its label, description, default, identity and
-    /// editing, for an input following the dimension whose file writes one of them per dimension
-    /// (`PerDimensionOr`): the fields above are what a 2D placement, the default dimension,
-    /// reads ([`Self::shown_in`]). `None` where they are the same in both.
-    pub in_three_dimensions: Option<Box<DimensionFields>>,
 }
 
-/// The fields of an [`InputSlot`] a file may write per dimension but its domain, which its
-/// contract's leaves hold per dimension.
-#[derive(Clone, PartialEq, Debug)]
-pub struct DimensionFields {
+/// What an [`InputSlot`] shows and starts at in one dimension; its domain is its contract's leaf
+/// of that dimension's ([`InputSlot::domain`]).
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct InputFields {
     pub label: Option<String>,
     pub description: Option<String>,
-    /// Held in its 3D form, as [`InputSlot::default`] is.
+    /// What it receives where nothing is wired into it and no value is set on it; `None` for an
+    /// input only a wire feeds (an image, a Table). Held as a value set on it is
+    /// (`InputSlotContract::held_value_type`): in its 3D form for one following the dimension.
+    /// Not in its contract: a value a UI sets, read from the value store, so changing it
+    /// recompiles nothing.
     pub default: Option<Value>,
+    /// The value at which it leaves what it acts on unchanged (a blur's radius 0, a gain's 1),
+    /// held as `default` is. Outside the contract for the reason `default` is: nothing compiled
+    /// reads it.
     pub identity: Option<Value>,
     pub editing_spec: EditingSpec,
+}
+
+/// What an [`OutputSlot`] shows in one dimension.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct OutputFields {
+    pub label: Option<String>,
+    pub description: Option<String>,
 }
 
 /// The function an input places while nothing is wired into it.
@@ -107,8 +108,10 @@ impl DefaultFunction {
 #[derive(Clone, PartialEq, Debug)]
 pub struct OutputSlot {
     pub contract: OutputSlotContract,
-    pub label: Option<String>,
-    pub description: Option<String>,
+    /// Its label and description: one per dimension where its file writes them per dimension,
+    /// on an output following the dimension; the same in both otherwise. Read with
+    /// [`Self::fields`].
+    pub fields: ByDimension<OutputFields>,
 }
 
 /// What a scene takes and gives, in order, as its author declares it. Its
@@ -138,47 +141,34 @@ impl InputSlot {
     pub fn new(contract: InputSlotContract) -> Self {
         Self {
             contract,
-            label: None,
-            description: None,
-            default: None,
-            identity: None,
-            editing_spec: EditingSpec::default(),
+            fields: ByDimension::Same(InputFields::default()),
             default_function: None,
             default_rows: None,
-            in_three_dimensions: None,
         }
     }
 
-    /// It as a placement in `dimension` shows it: its label, description, default, identity and
-    /// editing those of `dimension` ([`Self::in_three_dimensions`]), its values still held as
-    /// they are (in their 3D form for one following the dimension), its contract unchanged.
-    pub fn shown_in(&self, dimension: Dimension) -> Cow<'_, InputSlot> {
-        let (Dimension::Three, Some(fields)) = (dimension, &self.in_three_dimensions) else {
-            return Cow::Borrowed(self);
-        };
-        let DimensionFields {
-            label,
-            description,
-            default,
-            identity,
-            editing_spec,
-        } = (**fields).clone();
-        Cow::Owned(InputSlot {
-            label,
-            description,
-            default,
-            identity,
-            editing_spec,
-            in_three_dimensions: None,
-            ..self.clone()
-        })
+    /// Its label, description, default, identity and editing in `dimension`.
+    pub fn fields(&self, dimension: Dimension) -> &InputFields {
+        self.fields.get(dimension)
     }
 
-    /// It as a placement binding `dimension` reads it ([`Self::shown_in`]): for one following the
-    /// dimension, its leaf of `dimension` its one, its default and identity projected from their
-    /// 3D form (`Value::as_family_member`); itself otherwise.
+    /// It with `label` and `description`, the same in both dimensions.
+    pub fn with_label(mut self, label: Option<String>, description: Option<String>) -> Self {
+        for fields in self.fields.iter_mut() {
+            fields.label = label.clone();
+            fields.description = description.clone();
+        }
+        self
+    }
+
+    /// It as a placement binding `dimension` reads it: its fields `dimension`'s, the same in both;
+    /// for one following the dimension, its leaf of `dimension` its one, its default and identity
+    /// projected from their 3D form (`Value::as_family_member`).
     pub fn in_dimension(&self, dimension: Dimension) -> Result<InputSlot> {
-        let mut slot = self.shown_in(dimension).into_owned();
+        let mut slot = InputSlot {
+            fields: ByDimension::Same(self.fields(dimension).clone()),
+            ..self.clone()
+        };
         let InputContent::Leaf(leaves) = &mut slot.contract.content else {
             return Ok(slot);
         };
@@ -188,45 +178,51 @@ impl InputSlot {
         let leaf = leaves.get(dimension).clone();
         let value_type = *leaf.slot_type.value_type();
         **leaves = ByDimension::Same(leaf);
-        for value in [&mut slot.default, &mut slot.identity]
-            .into_iter()
-            .flatten()
-        {
-            *value = value.as_family_member(value_type)?;
+        for fields in slot.fields.iter_mut() {
+            for value in [&mut fields.default, &mut fields.identity]
+                .into_iter()
+                .flatten()
+            {
+                *value = value.as_family_member(value_type)?;
+            }
         }
         Ok(slot)
     }
 
-    /// The values it can receive: its declared domain, or its ValueType's, as it holds them
-    /// (`InputSlotContract::held_value_type`); `None` for an input with none (a colour, an
-    /// image).
-    pub fn domain(&self) -> Option<Domain> {
-        let leaf = self.contract.held_leaf()?;
+    /// The values it can receive in `dimension`: its declared domain there, or its ValueType's;
+    /// `None` for an input with none (a colour, an image).
+    pub fn domain(&self, dimension: Dimension) -> Option<Domain> {
+        let leaf = self.contract.leaf_in(dimension)?;
         leaf.domain
             .or_else(|| Domain::of_value_type(leaf.slot_type.value_type()))
     }
 
-    /// The span its control shows ([`EditingSpec::display_range`]); infinite for an input
-    /// holding no leaf.
-    pub fn display_range(&self) -> SoftRange {
-        match self.contract.held_leaf() {
-            Some(leaf) => (self.editing_spec)
-                .display_range(self.domain().as_ref(), *leaf.slot_type.value_type()),
+    /// The span its control shows in `dimension` ([`EditingSpec::display_range`]); infinite for an
+    /// input holding no leaf.
+    pub fn display_range(&self, dimension: Dimension) -> SoftRange {
+        match self.contract.leaf_in(dimension) {
+            Some(leaf) => (self.fields(dimension).editing_spec).display_range(
+                self.domain(dimension).as_ref(),
+                *leaf.slot_type.value_type(),
+            ),
             None => SoftRange::default(),
         }
     }
 
-    /// `value` brought into its domain as a value no wire brings is
-    /// ([`Domain::default_fit`]), when it is outside it; `None` when it is
-    /// inside, holds no number, or the input has no domain. Errors on a
-    /// domain holding no value of its ValueType.
-    pub fn fitted_if_outside(&self, value: &Value) -> Result<Option<Value>> {
-        let Some(domain) = self.domain() else {
+    /// `value`, held as a value set on it is (in its 3D form for one following the dimension),
+    /// brought into its domain in `dimension` as a value no wire brings is
+    /// ([`Domain::default_fit`]), when what `dimension` reads of it is outside it - what it does
+    /// not read kept (a 3D value's z in 2D); `None` when it is inside, holds no number, or the
+    /// input has no domain. Errors on a domain holding no value of its ValueType.
+    pub fn fitted_if_outside(&self, value: &Value, dimension: Dimension) -> Result<Option<Value>> {
+        let (Some(domain), Some(leaf)) = (self.domain(dimension), self.contract.leaf_in(dimension))
+        else {
             return Ok(None);
         };
-        let fit = domain.default_fit(value.value_type())?;
+        let read = value.as_family_member(*leaf.slot_type.value_type())?;
+        let fit = domain.default_fit(read.value_type())?;
         // Read every frame: no copy unless a number moves.
-        let outside = match (value.float_components(), value.integer_components()) {
+        let outside = match (read.float_components(), read.integer_components()) {
             (Some(components), _) => components
                 .iter()
                 .any(|&number| fit.fitted(number) != number),
@@ -234,21 +230,33 @@ impl InputSlot {
                 .any(|&number| fit.fitted(number as f64).round() as i64 != number),
             (None, None) => false,
         };
-        Ok(if outside { value.fitted(fit) } else { None })
-    }
-
-    /// Fed where nothing is wired by `default`, edited as `editing_spec`
-    /// says ([`Self::with_editing_spec`]).
-    pub fn with_default(self, default: Value, editing_spec: EditingSpec) -> Self {
-        Self {
-            default: Some(default),
-            ..self.with_editing_spec(editing_spec)
+        if !outside {
+            return Ok(None);
         }
+        read.fitted(fit)
+            .map(|fitted| value.with_family_member_set(&fitted))
+            .transpose()
     }
 
-    /// Edited as `editing_spec` says. A dropdown's options are also the
-    /// contract's, their labels normalized into ids, so the two cannot
-    /// disagree.
+    /// Fed where nothing is wired by `default`, edited as `editing_spec` says, in both dimensions
+    /// ([`Self::with_editing_spec`]).
+    pub fn with_default(mut self, default: Value, editing_spec: EditingSpec) -> Self {
+        for fields in self.fields.iter_mut() {
+            fields.default = Some(default.clone());
+        }
+        self.with_editing_spec(editing_spec)
+    }
+
+    /// Left unchanged by `identity` in both dimensions ([`InputFields::identity`]).
+    pub fn with_identity(mut self, identity: Option<Value>) -> Self {
+        for fields in self.fields.iter_mut() {
+            fields.identity = identity.clone();
+        }
+        self
+    }
+
+    /// Edited as `editing_spec` says, in both dimensions. A dropdown's options are also the
+    /// contract's, their labels normalized into ids, so the two cannot disagree.
     pub fn with_editing_spec(mut self, editing_spec: EditingSpec) -> Self {
         let dropdown = editing_spec.options();
         if !dropdown.is_empty() {
@@ -259,14 +267,15 @@ impl InputSlot {
                 );
             }
         }
-        Self {
-            editing_spec,
-            ..self
+        for fields in self.fields.iter_mut() {
+            fields.editing_spec = editing_spec.clone();
         }
+        self
     }
 
-    pub fn label(&self) -> Cow<'_, str> {
-        shown_label(self.label.as_deref(), &self.contract.id)
+    /// What the user reads it as in `dimension` ([`shown_label`]).
+    pub fn label(&self, dimension: Dimension) -> Cow<'_, str> {
+        shown_label(self.fields(dimension).label.as_deref(), &self.contract.id)
     }
 
     /// A scene's input of the inherited `role`, named after it, accepting
@@ -285,13 +294,26 @@ impl OutputSlot {
     pub fn new(contract: OutputSlotContract) -> Self {
         Self {
             contract,
-            label: None,
-            description: None,
+            fields: ByDimension::Same(OutputFields::default()),
         }
     }
 
-    pub fn label(&self) -> Cow<'_, str> {
-        shown_label(self.label.as_deref(), &self.contract.id)
+    /// Its label and description in `dimension`.
+    pub fn fields(&self, dimension: Dimension) -> &OutputFields {
+        self.fields.get(dimension)
+    }
+
+    /// It with `label` and `description`, the same in both dimensions.
+    pub fn with_label(self, label: Option<String>, description: Option<String>) -> Self {
+        Self {
+            fields: ByDimension::Same(OutputFields { label, description }),
+            ..self
+        }
+    }
+
+    /// What the user reads it as in `dimension` ([`shown_label`]).
+    pub fn label(&self, dimension: Dimension) -> Cow<'_, str> {
+        shown_label(self.fields(dimension).label.as_deref(), &self.contract.id)
     }
 }
 
@@ -360,21 +382,6 @@ impl Interface {
             .filter(|input| !input.contract.is_inherited())
     }
 
-    /// It as a placement in `dimension` shows it, each input [`InputSlot::shown_in`] it; `None`
-    /// where that is itself, no input writing a field per dimension.
-    pub fn shown_in(&self, dimension: Dimension) -> Option<Interface> {
-        let differs = |input: &InputSlot| matches!(input.shown_in(dimension), Cow::Owned(_));
-        if !self.inputs.iter().any(differs) {
-            return None;
-        }
-        Some(Interface {
-            inputs: (self.inputs.iter())
-                .map(|input| input.shown_in(dimension).into_owned())
-                .collect(),
-            ..self.clone()
-        })
-    }
-
     /// Errors on the first slot that breaks a rule a declaration must
     /// follow: its [`Signature`]'s, then its function slots'.
     pub fn verify(&self) -> Result<()> {
@@ -384,37 +391,50 @@ impl Interface {
     }
 
     /// Errors on an input whose domain holds no value of its ValueType, or whose
-    /// default or identity is outside its domain: what any format declares
-    /// is refused when its scene is read, never fitted each frame.
+    /// default or identity is outside its domain, in each dimension it follows: what any format
+    /// declares is refused when its scene is read, never fitted each frame.
     pub fn verify_values(&self) -> Result<()> {
         for input in &self.inputs {
-            let (Some(domain), Some(leaf)) = (input.domain(), input.contract.held_leaf()) else {
-                continue;
+            let follows = input.contract.follows_dimension();
+            let dimensions: &[Dimension] = if follows {
+                &[Dimension::Two, Dimension::Three]
+            } else {
+                &[Dimension::Two]
             };
-            let in_input = || format!("in input \"{}\"", input.label());
-            domain
-                .default_fit(*leaf.slot_type.value_type())
-                .with_context(in_input)?;
-            let in_three_dimensions = input.in_three_dimensions.as_deref();
-            let values = [("default", &input.default), ("identity", &input.identity)]
-                .into_iter()
-                .chain(in_three_dimensions.into_iter().flat_map(|fields| {
-                    [("default", &fields.default), ("identity", &fields.identity)]
-                }));
-            for (what, value) in values {
-                let Some(value) = value else {
+            for &dimension in dimensions {
+                let (Some(domain), Some(leaf)) =
+                    (input.domain(dimension), input.contract.leaf_in(dimension))
+                else {
                     continue;
                 };
-                if input
-                    .fitted_if_outside(value)
-                    .with_context(in_input)?
-                    .is_some()
+                let in_input = || {
+                    let label = input.label(dimension);
+                    if follows {
+                        format!("in input \"{label}\", in {}", dimension.label())
+                    } else {
+                        format!("in input \"{label}\"")
+                    }
+                };
+                domain
+                    .default_fit(*leaf.slot_type.value_type())
+                    .with_context(in_input)?;
+                let fields = input.fields(dimension);
+                for (what, value) in [("default", &fields.default), ("identity", &fields.identity)]
                 {
-                    return Err(user_error!("its {what} is outside its domain")
-                        .context(in_input())
-                        .fix(format!(
-                            "pick a {what} inside its domain, or widen the domain"
-                        )));
+                    let Some(value) = value else {
+                        continue;
+                    };
+                    if input
+                        .fitted_if_outside(value, dimension)
+                        .with_context(in_input)?
+                        .is_some()
+                    {
+                        return Err(user_error!("its {what} is outside its domain")
+                            .context(in_input())
+                            .fix(format!(
+                                "pick a {what} inside its domain, or widen the domain"
+                            )));
+                    }
                 }
             }
         }
@@ -499,5 +519,53 @@ impl Interface {
             contract = bundle.members().iter().find(|member| &member.id == id)?;
         }
         Some(contract)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prelude::NumberValue;
+    use crate::{Bound, Carrier, Encoding, LeafInput, PerDimension, ValueType};
+
+    /// A default is checked against its own dimension's domain, never the other's.
+    #[test]
+    fn a_default_is_checked_against_the_domain_of_its_dimension() {
+        let leaf = |domain| LeafInput {
+            slot_type: LeafType::single(ValueType::Number),
+            encodings: AcceptedEncodings::only(Encoding::of_cpu_value(ValueType::Number).unwrap()),
+            format: None,
+            same_encoding_as: None,
+            domain: Some(domain),
+            options: Vec::new(),
+            carrier: Carrier::Data,
+        };
+        let negative = Domain::new(Bound::Unbounded, Bound::inclusive(0.0)).unwrap();
+        let contract = InputSlotContract::of_leaves(
+            SlotId::new("pull").unwrap(),
+            ByDimension::Each(PerDimension {
+                two: leaf(negative),
+                three: leaf(Domain::NON_NEGATIVE),
+            }),
+        );
+        let interface = |default_in_two: f64| {
+            let fields = |default: f64| InputFields {
+                default: Some(Value::Number(NumberValue(default))),
+                ..InputFields::default()
+            };
+            let input = InputSlot {
+                fields: ByDimension::Each(PerDimension {
+                    two: fields(default_in_two),
+                    three: fields(1.0),
+                }),
+                ..InputSlot::new(contract.clone())
+            };
+            Interface {
+                inputs: vec![input],
+                ..Interface::default()
+            }
+        };
+        interface(-1.0).verify_values().unwrap();
+        assert!(interface(1.0).verify_values().is_err());
     }
 }

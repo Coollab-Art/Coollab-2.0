@@ -12,7 +12,7 @@ use crate::uniform_field::wgsl_type_of;
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
-use slots::{Encoding, Form, InputSlot, LeafType, SlotType, ValueType};
+use slots::{Dimension, Encoding, Form, InputSlot, LeafType, SlotType, ValueType};
 use std::sync::LazyLock;
 use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
@@ -190,7 +190,7 @@ pub(super) enum SlotBinding {
 /// The functions of each input: a value's returning its default; a function input's a
 /// placeholder never called: what reflection compiles a rule with. A kernel reads what it binds
 /// instead (`slot_bound_functions_wgsl`).
-pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
+pub(super) fn slot_functions_wgsl(inputs: &[InputSlot], dimension: Dimension) -> Result<String> {
     let mut wgsl = String::new();
     for input in inputs {
         let id = &input.contract.id;
@@ -199,7 +199,7 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
             wgsl += "\n";
             continue;
         }
-        let (ty, literal) = default_literal(input)?;
+        let (ty, literal) = default_literal(input, dimension)?;
         wgsl += &format!("fn {id}() -> {ty} {{ return {literal}; }}\n");
     }
     Ok(wgsl)
@@ -214,6 +214,7 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
 /// untriggered event in the others (`OpCall`).
 pub(super) fn slot_bound_functions_wgsl(
     inputs: &[&InputSlot],
+    dimension: Dimension,
     binding: impl Fn(&InputSlot) -> SlotBinding,
 ) -> Result<String> {
     let mut wgsl = String::new();
@@ -228,7 +229,7 @@ pub(super) fn slot_bound_functions_wgsl(
             wgsl += "\n";
             continue;
         }
-        let (ty, literal) = default_literal(input)?;
+        let (ty, literal) = default_literal(input, dimension)?;
         let read = match (binding, ty) {
             (SlotBinding::Unread | SlotBinding::Composed, _) => literal,
             (SlotBinding::Uniform(field), "bool") => format!("parameters.{field} != 0u"),
@@ -240,8 +241,11 @@ pub(super) fn slot_bound_functions_wgsl(
 }
 
 /// The WGSL type a uniform field holding `input` is declared as.
-pub(super) fn uniform_parameter_wgsl_type(input: &InputSlot) -> Result<&'static str> {
-    let (ty, _) = default_literal(input)?;
+pub(super) fn uniform_parameter_wgsl_type(
+    input: &InputSlot,
+    dimension: Dimension,
+) -> Result<&'static str> {
+    let (ty, _) = default_literal(input, dimension)?;
     Ok(match ty {
         "bool" => "u32",
         ty => ty,
@@ -255,9 +259,12 @@ pub(super) fn uniform_parameter_wgsl_type(input: &InputSlot) -> Result<&'static 
 /// angle's unit), which the uniform write converts a value into (`write_encoded_bytes`) - each
 /// value's ValueType, which a pin typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s
 /// Number) would refuse.
-pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<(ValueType, Encoding)>> {
+pub(super) fn parameter_stored_as(
+    input: &InputSlot,
+    dimension: Dimension,
+) -> Result<Option<(ValueType, Encoding)>> {
     let id = &input.contract.id;
-    let default = (input.default.as_ref())
+    let default = (input.fields(dimension).default.as_ref())
         .with_internal_context(|| format!("the input `{id}` has no default"))?;
     let encoding = match default {
         Value::Bool(_) => Encoding::Bool,
@@ -289,9 +296,9 @@ fn read_encoding(input: &InputSlot) -> Result<Encoding> {
 
 /// The WGSL type `input`'s code reads it as, and a literal of its default in the encoding it
 /// reads it in.
-fn default_literal(input: &InputSlot) -> Result<(&'static str, String)> {
+fn default_literal(input: &InputSlot, dimension: Dimension) -> Result<(&'static str, String)> {
     let id = &input.contract.id;
-    let default = (input.default.as_ref())
+    let default = (input.fields(dimension).default.as_ref())
         .with_internal_context(|| format!("the input `{id}` has no default"))?;
     let read_as = if default.value_type().has_encoding_choice() {
         Some(read_encoding(input)?)
@@ -441,9 +448,9 @@ mod tests {
         let tint = declared(
             r#"{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "default": {"r": 0.5, "g": 0.5, "b": 0.5, "a": 1}, "transfer": "Linear", "alpha": "Straight"}"#,
         );
-        let (_, stored) = parameter_stored_as(&tint).unwrap().unwrap();
+        let (_, stored) = parameter_stored_as(&tint, Dimension::Two).unwrap().unwrap();
         assert_eq!(stored.transfer(), Some(slots::Transfer::Linear));
-        let (_, literal) = default_literal(&tint).unwrap();
+        let (_, literal) = default_literal(&tint, Dimension::Two).unwrap();
         assert!((first_float(&literal) - 0.214).abs() < 1e-3, "{literal}");
     }
 
@@ -454,7 +461,7 @@ mod tests {
             r#"{"id": "turn", "type": {"value_type": "Angle"}, "default": 3.141592653589793, "unit": "Degrees"}"#,
         );
         assert_eq!(
-            parameter_stored_as(&turn).unwrap(),
+            parameter_stored_as(&turn, Dimension::Two).unwrap(),
             Some((
                 ValueType::Angle,
                 Encoding::Angle {
@@ -462,7 +469,7 @@ mod tests {
                 }
             ))
         );
-        let (ty, literal) = default_literal(&turn).unwrap();
+        let (ty, literal) = default_literal(&turn, Dimension::Two).unwrap();
         assert_eq!(ty, "f32");
         assert!((first_float(&literal) - 180.).abs() < 1e-3, "{literal}");
     }

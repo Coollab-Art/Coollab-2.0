@@ -512,7 +512,7 @@ mod tests {
 
         let payload = &document.node(placed).unwrap().payload;
         let labels: Vec<String> = (payload.scene_inputs())
-            .map(|slot| slot.label().into_owned())
+            .map(|slot| slot.label(payload.dimension()).into_owned())
             .collect();
         assert_eq!(labels, ["Picture"]);
         assert_eq!(document.graph_of(placed).unwrap().wires().len(), 1);

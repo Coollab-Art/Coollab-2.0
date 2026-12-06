@@ -317,7 +317,11 @@ fn menu_entries(
             search_keys: search::search_keys(entry.name, entry.metadata, &entry.spots),
             input_labels: (entry.interface.iter())
                 .flat_map(|interface| interface.inputs.iter())
-                .map(|input| (input.contract.id.clone(), input.label().into_owned()))
+                // Unplaced: as a placement binding nothing shows them, in 2D.
+                .map(|input| {
+                    let label = input.label(Dimension::Two).into_owned();
+                    (input.contract.id.clone(), label)
+                })
                 .collect(),
             name: if users_namesakes.contains(&index) {
                 format!("{} {USERS_MARKER}", entry.name)

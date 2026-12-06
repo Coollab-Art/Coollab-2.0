@@ -101,7 +101,7 @@ fn sine() -> Interface {
 
 fn application(interface: &Interface, input: &str, wired: LeafType) -> Application {
     (interface.input(input).unwrap().contract)
-        .application_of(&SlotType::Leaf(wired), Dimension::default())
+        .application_of(&SlotType::Leaf(wired), Dimension::Two)
 }
 
 fn placed_output_of(interface: &Interface, wired: &[(&str, LeafType)]) -> Result<SlotType> {
@@ -203,7 +203,7 @@ fn lifted_parameters_of_different_value_types_are_refused() {
 }
 
 fn passed(interface: &Interface, wired: &[&str]) -> Option<PassedAsFunction> {
-    interface.passed_as_function("Sine", Dimension::default(), |input| {
+    interface.passed_as_function("Sine", Dimension::Two, |input| {
         wired
             .contains(&input.as_str())
             .then(|| SlotType::single(ValueType::Number))

@@ -110,7 +110,13 @@ pub(super) fn kernel_interface(
                     }
                 }
                 (None, RuleInputKind::Value) => {
-                    bound_inputs.push(uniform_input(index, &rule.id, input, &mut fields)?);
+                    bound_inputs.push(uniform_input(
+                        index,
+                        &rule.id,
+                        input,
+                        source.dimension,
+                        &mut fields,
+                    )?);
                 }
                 (None, RuleInputKind::Function) => {
                     return Err(internal_error!(

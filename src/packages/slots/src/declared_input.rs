@@ -3,10 +3,10 @@
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     AcceptedEncodings, AlphaEncoding, AngleUnit, ByDimension, Carrier, ColorRange, Condition,
-    CoordinateFrame, DeclaredType, Dimension, DimensionFields, DirectionRemap, Domain, EditingSpec,
-    Encoding, Form, GenericName, InputPart, InputSlot, InputSlotContract, Interface, LeafInput,
-    LeafType, OptionId, PerDimensionOr, RadianceUnit, Role, SlotId, SlotType, TimeEncodingUnit,
-    Transfer, ValueType, ValueTypeFamily,
+    CoordinateFrame, DeclaredType, Dimension, DirectionRemap, Domain, EditingSpec, Encoding, Form,
+    GenericName, InputFields, InputPart, InputSlot, InputSlotContract, Interface, LeafInput,
+    LeafType, OptionId, RadianceUnit, Role, SlotId, SlotType, TimeEncodingUnit, Transfer,
+    ValueType, ValueTypeFamily, read_by_dimension, read_optional_by_dimension,
 };
 use crate::{DefaultEntry, DefaultFunction, NamedTable, TableRows};
 use serde::{Deserialize, Serialize};
@@ -20,32 +20,36 @@ use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
 #[serde(deny_unknown_fields)]
 pub struct DeclaredInput {
     pub id: SlotId,
-    /// It and the fields below written `PerDimensionOr` may be written per dimension, on an
+    /// It and the fields below read `read_by_dimension` may be written per dimension, on an
     /// input following the dimension.
-    #[serde(default)]
-    pub label: Option<PerDimensionOr<String>>,
-    #[serde(default)]
-    pub description: Option<PerDimensionOr<String>>,
+    #[serde(default, deserialize_with = "read_optional_by_dimension")]
+    pub label: Option<ByDimension<String>>,
+    #[serde(default, deserialize_with = "read_optional_by_dimension")]
+    pub description: Option<ByDimension<String>>,
     #[serde(rename = "type")]
     pub declared_type: DeclaredType,
     /// The archetype part it plays.
     #[serde(default)]
     pub role: Option<InputPart>,
     /// What it starts at, as written ([`DeclaredInput::default`]).
-    #[serde(default, rename = "default")]
-    pub written_default: Option<PerDimensionOr<serde_json::Value>>,
+    #[serde(
+        default,
+        rename = "default",
+        deserialize_with = "read_optional_by_dimension"
+    )]
+    pub written_default: Option<ByDimension<serde_json::Value>>,
     /// The value at which it leaves what it acts on unchanged, written as a value `default` is
-    /// (`InputSlot::identity`).
-    #[serde(default)]
-    pub identity: Option<PerDimensionOr<serde_json::Value>>,
-    #[serde(default)]
-    pub domain: Option<PerDimensionOr<Domain>>,
+    /// (`InputFields::identity`).
+    #[serde(default, deserialize_with = "read_optional_by_dimension")]
+    pub identity: Option<ByDimension<serde_json::Value>>,
+    #[serde(default, deserialize_with = "read_optional_by_dimension")]
+    pub domain: Option<ByDimension<Domain>>,
     /// An Enum's options, as the slot's contract lists them.
     #[serde(default)]
     pub options: Vec<OptionId>,
     /// Refused on an Enum, whose editing is always the dropdown of its options.
-    #[serde(default)]
-    pub editing: PerDimensionOr<EditingSpec>,
+    #[serde(default, deserialize_with = "read_by_dimension")]
+    pub editing: ByDimension<EditingSpec>,
     /// When it is used, read from another input's value; always when absent, unless the file
     /// kind derives it.
     #[serde(default)]
@@ -444,25 +448,15 @@ impl DeclaredInput {
         (self.declared_type).encoding(self.encoding, dimension)
     }
 
-    /// Whether it writes a field per dimension (`PerDimensionOr`).
+    /// Whether it writes a field per dimension ([`read_by_dimension`]), which only an input
+    /// following the dimension may.
     fn writes_a_field_per_dimension(&self) -> bool {
-        self.label
-            .as_ref()
-            .is_some_and(PerDimensionOr::is_per_dimension)
-            || self
-                .description
-                .as_ref()
-                .is_some_and(PerDimensionOr::is_per_dimension)
-            || (self.written_default.as_ref()).is_some_and(PerDimensionOr::is_per_dimension)
-            || self
-                .identity
-                .as_ref()
-                .is_some_and(PerDimensionOr::is_per_dimension)
-            || self
-                .domain
-                .as_ref()
-                .is_some_and(PerDimensionOr::is_per_dimension)
-            || self.editing.is_per_dimension()
+        (self.label.as_ref()).is_some_and(ByDimension::follows_dimension)
+            || (self.description.as_ref()).is_some_and(ByDimension::follows_dimension)
+            || (self.written_default.as_ref()).is_some_and(ByDimension::follows_dimension)
+            || (self.identity.as_ref()).is_some_and(ByDimension::follows_dimension)
+            || (self.domain.as_ref()).is_some_and(ByDimension::follows_dimension)
+            || self.editing.follows_dimension()
     }
 
     /// Whether it declares an identity, a domain or how it is edited, which only a value has.
@@ -470,8 +464,10 @@ impl DeclaredInput {
         self.identity.is_some()
             || self.domain.is_some()
             || !self.options.is_empty()
-            || !is_default_editing(self.editing.get(Dimension::default()))
-            || self.editing.is_per_dimension()
+            || self
+                .editing
+                .iter()
+                .any(|editing| !is_default_editing(editing))
     }
 
     fn slot(&self) -> Result<InputSlot> {
@@ -490,11 +486,19 @@ impl DeclaredInput {
         if let Some(part) = self.role {
             slot.contract = slot.contract.with_role(Role::Archetype(part.part()));
         }
-        if let DeclaredDefault::Function(entry) = self.default(Dimension::default())? {
-            if (self.written_default.as_ref()).is_some_and(PerDimensionOr::is_per_dimension) {
-                return Err(user_error!("its default function is written per dimension")
-                    .fix("place one function in both dimensions"));
+        if let Some(ByDimension::Each(_)) = &self.written_default {
+            let places_a_function = |dimension| {
+                (self.default(dimension))
+                    .map(|default| matches!(default, DeclaredDefault::Function(_)))
+            };
+            if places_a_function(Dimension::Two)? || places_a_function(Dimension::Three)? {
+                return Err(user_error!(
+                    "its default is written per dimension, and places a function in one of them"
+                )
+                .fix("place one function in both dimensions, or write a value in each"));
             }
+        }
+        if let DeclaredDefault::Function(entry) = self.default(Dimension::Two)? {
             slot.default_function = Some(DefaultFunction::Entry(entry));
         }
         Ok(slot)
@@ -511,10 +515,9 @@ impl DeclaredInput {
         }
         let mut contract = named.input_contract(self.id.clone())?;
         contract.used_when = self.used_when.clone();
-        let mut slot = InputSlot::new(contract);
-        let dimension = Dimension::default();
-        slot.label = self.label_in(dimension);
-        slot.description = self.description_in(dimension);
+        let dimension = Dimension::Two;
+        let mut slot = InputSlot::new(contract)
+            .with_label(self.label_in(dimension), self.description_in(dimension));
         slot.default_rows = (self.written_default.as_ref())
             .map(|written| TableRows::read(named, written.get(dimension)))
             .transpose()
@@ -531,14 +534,13 @@ impl DeclaredInput {
     }
 
     /// Its slot: its leaf in each dimension where it follows the dimension, its default and
-    /// identity read in the one a value is held in; what it writes per dimension, each
-    /// dimension's (`InputSlot::in_three_dimensions`).
+    /// identity held in their 3D form, its fields each dimension's (`InputSlot::fields`).
     fn slot_without_role(&self) -> Result<InputSlot> {
         let follows = self.declared_type.follows_dimension();
         let held_in = if follows {
             Dimension::Three
         } else {
-            Dimension::default()
+            Dimension::Two
         };
         let slot_type = self.slot_type(held_in)?;
         match slot_type.form() {
@@ -554,26 +556,28 @@ impl DeclaredInput {
         let leaves = ByDimension::try_build(follows, |dimension| self.value_leaf(dimension))?;
         let mut contract = InputSlotContract::of_leaves(self.id.clone(), leaves);
         contract.used_when = self.used_when.clone();
-        let (default, editing_spec) = self.default_and_editing(&slot_type, Dimension::default())?;
-        let mut slot = InputSlot::new(contract).with_default(default, editing_spec);
-        slot.label = self.label_in(Dimension::default());
-        slot.description = self.description_in(Dimension::default());
-        slot.identity = self.identity_value(&slot, &slot_type, Dimension::default())?;
-        if follows && self.writes_a_field_per_dimension() {
-            let three = Dimension::Three;
-            let (default, editing_spec) = self
-                .default_and_editing(&slot_type, three)
-                .context("in 3D")?;
-            let identity = (self.identity_value(&slot, &slot_type, three)).context("in 3D")?;
-            slot.in_three_dimensions = Some(Box::new(DimensionFields {
-                label: self.label_in(three),
-                description: self.description_in(three),
-                default: Some(default),
-                identity,
-                editing_spec,
-            }));
-        }
-        Ok(slot)
+        let fields = ByDimension::try_build(follows, |dimension| {
+            self.value_fields(&slot_type, dimension)
+        })?;
+        // An Enum's dropdown lists its contract's options too; an Enum follows no dimension.
+        let editing_spec = fields.get(Dimension::Two).editing_spec.clone();
+        Ok(InputSlot {
+            fields,
+            ..InputSlot::new(contract).with_editing_spec(editing_spec)
+        })
+    }
+
+    /// Its fields in `dimension`, its default and identity held as values of `slot_type`.
+    fn value_fields(&self, slot_type: &LeafType, dimension: Dimension) -> Result<InputFields> {
+        let (default, editing_spec) = self.default_and_editing(slot_type, dimension)?;
+        let identity = self.identity_value(slot_type, &editing_spec, dimension)?;
+        Ok(InputFields {
+            label: self.label_in(dimension),
+            description: self.description_in(dimension),
+            default: Some(default),
+            identity,
+            editing_spec,
+        })
     }
 
     /// What it starts at in `dimension`, held as a value of `slot_type`, and how it is edited.
@@ -588,8 +592,10 @@ impl DeclaredInput {
         };
         match slot_type.value_type() {
             ValueType::Enum => {
-                if !is_default_editing(self.editing.get(dimension))
-                    || self.editing.is_per_dimension()
+                if self
+                    .editing
+                    .iter()
+                    .any(|editing| !is_default_editing(editing))
                 {
                     return Err(user_error!("an Enum declares how it is edited").fix(
                         "remove `editing`: an Enum is edited by the dropdown of its options",
@@ -606,12 +612,12 @@ impl DeclaredInput {
         }
     }
 
-    /// Its identity in `dimension`, read as its default is (an Enum's, an option's id); the
-    /// interface's verification refuses one outside its domain.
+    /// Its identity in `dimension`, read as its default is (an Enum's, an option's id of
+    /// `editing_spec`'s dropdown); the interface's verification refuses one outside its domain.
     fn identity_value(
         &self,
-        slot: &InputSlot,
         slot_type: &LeafType,
+        editing_spec: &EditingSpec,
         dimension: Dimension,
     ) -> Result<Option<Value>> {
         let Some(payload) = &self.identity else {
@@ -620,7 +626,7 @@ impl DeclaredInput {
         let payload = payload.get(dimension);
         Ok(Some(match slot_type.value_type() {
             ValueType::Enum => {
-                Value::Enum(self.enum_option(payload, "identity", slot.editing_spec.options())?)
+                Value::Enum(self.enum_option(payload, "identity", editing_spec.options())?)
             }
             value_type => self
                 .read_value(*value_type, payload)
@@ -688,20 +694,17 @@ impl DeclaredInput {
         })?;
         let mut contract = InputSlotContract::of_leaves(self.id.clone(), leaves);
         contract.used_when = self.used_when.clone();
-        let mut slot = InputSlot::new(contract);
-        slot.label = self.label_in(Dimension::default());
-        slot.description = self.description_in(Dimension::default());
-        if follows && self.writes_a_field_per_dimension() {
-            let three = Dimension::Three;
-            slot.in_three_dimensions = Some(Box::new(DimensionFields {
-                label: self.label_in(three),
-                description: self.description_in(three),
-                default: None,
-                identity: None,
-                editing_spec: EditingSpec::default(),
-            }));
-        }
-        Ok(slot)
+        let fields = ByDimension::try_build(follows, |dimension| {
+            Ok(InputFields {
+                label: self.label_in(dimension),
+                description: self.description_in(dimension),
+                ..InputFields::default()
+            })
+        })?;
+        Ok(InputSlot {
+            fields,
+            ..InputSlot::new(contract)
+        })
     }
 
     fn default_value(
@@ -847,13 +850,16 @@ mod tests {
             ]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
-        assert_eq!(slots[0].default, Some(Value::Number(NumberValue(9.81))));
         assert_eq!(
-            slots[1].default,
+            slots[0].fields(Dimension::Two).default,
+            Some(Value::Number(NumberValue(9.81)))
+        );
+        assert_eq!(
+            slots[1].fields(Dimension::Two).default,
             Some(Value::Vector2(Vector2Value(glam::DVec2::new(0., -1.))))
         );
         assert_eq!(
-            slots[2].default,
+            slots[2].fields(Dimension::Two).default,
             Value::default_of_value_type(ValueType::Number)
         );
     }
@@ -867,7 +873,7 @@ mod tests {
             ]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
-        let label = |slot: &InputSlot| match &slot.default {
+        let label = |slot: &InputSlot| match &slot.fields(Dimension::Two).default {
             Some(Value::Enum(value)) => value.as_str().map(str::to_owned),
             _ => None,
         };
@@ -959,19 +965,19 @@ mod tests {
         let slots = declared_input_slots(&declared).unwrap();
         assert_eq!(
             slots[0]
-                .fitted_if_outside(&Value::Number(NumberValue(3.0)))
+                .fitted_if_outside(&Value::Number(NumberValue(3.0)), Dimension::Two)
                 .unwrap(),
             Some(Value::Number(NumberValue(1.0)))
         );
         assert_eq!(
             slots[0]
-                .fitted_if_outside(&Value::Number(NumberValue(0.5)))
+                .fitted_if_outside(&Value::Number(NumberValue(0.5)), Dimension::Two)
                 .unwrap(),
             None
         );
         assert_eq!(
             slots[1]
-                .fitted_if_outside(&Value::Integer(IntegerValue(-4)))
+                .fitted_if_outside(&Value::Integer(IntegerValue(-4)), Dimension::Two)
                 .unwrap(),
             Some(Value::Integer(IntegerValue(1)))
         );
@@ -999,8 +1005,10 @@ mod tests {
 
     #[test]
     fn an_identity_is_read_as_its_default_is_and_refused_outside_its_domain() {
-        let identity =
-            |json: &str| declared_input_slots(&read(json)).map(|slots| slots[0].identity.clone());
+        let identity = |json: &str| {
+            declared_input_slots(&read(json))
+                .map(|slots| slots[0].fields(Dimension::Two).identity.clone())
+        };
         assert_eq!(
             identity(r#"[{"id": "gain", "type": {"value_type": "Number"}, "identity": 1.0}]"#)
                 .unwrap(),
@@ -1153,7 +1161,10 @@ mod tests {
         assert_eq!(named(&slots[0]).as_deref(), Some("coollab::Disk"));
         assert_eq!(named(&slots[1]).as_deref(), Some("user::Gradient"));
         assert_eq!(named(&slots[2]), None);
-        assert_eq!(slots[2].default, Some(Value::Number(NumberValue(0.25))));
+        assert_eq!(
+            slots[2].fields(Dimension::Two).default,
+            Some(Value::Number(NumberValue(0.25)))
+        );
         let unnamed = read(
             r#"[{"id": "shape", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "SignedDistance"}, "default": 1}]"#,
         );
@@ -1170,7 +1181,7 @@ mod tests {
         let slots = declared_input_slots(&declared).unwrap();
         let toward = &slots[0];
         assert!(toward.contract.follows_dimension());
-        let held = toward.default.as_ref().unwrap();
+        let held = toward.fields(Dimension::Two).default.as_ref().unwrap();
         assert_eq!(held.float_components().unwrap(), [0.0, -1.0, 0.0]);
         let in_two = toward.contract.leaf_in(Dimension::Two).unwrap();
         assert_eq!(*in_two.slot_type.value_type(), ValueType::Direction2D);
@@ -1198,7 +1209,10 @@ mod tests {
         let offset = &slots[0];
         assert!(offset.contract.follows_dimension());
         assert_eq!(
-            offset.default.as_ref().unwrap().float_components().unwrap(),
+            (offset.fields(Dimension::Two).default.as_ref())
+                .unwrap()
+                .float_components()
+                .unwrap(),
             [1.0, 2.0, 3.0]
         );
         assert!(!slots[1].contract.follows_dimension());
@@ -1209,7 +1223,7 @@ mod tests {
     /// A field written per dimension is each dimension's: the default held in its 3D form, the
     /// label and the editing of the dimension a placement shows.
     #[test]
-    fn a_field_per_dimension_is_each_dimension_s() {
+    fn a_field_per_dimension_is_read_in_its_dimension() {
         let declared = read(
             r#"[{"id": "pull", "type": "Vector", "label": {"2d": "Down", "3d": "Below"},
                 "default": {"2d": [0, -1], "3d": [0, 0, -1]},
@@ -1219,19 +1233,27 @@ mod tests {
         let slot = &declared_input_slots(&declared).unwrap()[0];
         let in_two = slot.in_dimension(Dimension::Two).unwrap();
         let in_three = slot.in_dimension(Dimension::Three).unwrap();
-        let components =
-            |slot: &InputSlot| slot.default.as_ref()?.float_components().map(Vec::from);
+        let components = |slot: &InputSlot| {
+            slot.fields(Dimension::Two)
+                .default
+                .as_ref()?
+                .float_components()
+                .map(Vec::from)
+        };
         assert_eq!(components(&in_two).unwrap(), [0.0, -1.0]);
         assert_eq!(components(&in_three).unwrap(), [0.0, 0.0, -1.0]);
-        assert_eq!(in_two.label.as_deref(), Some("Down"));
-        assert_eq!(in_three.label.as_deref(), Some("Below"));
-        assert_ne!(in_two.editing_spec, in_three.editing_spec);
+        assert_eq!(in_two.label(Dimension::Two), "Down");
+        assert_eq!(in_three.label(Dimension::Three), "Below");
+        assert_ne!(
+            in_two.fields(Dimension::Two).editing_spec,
+            in_three.fields(Dimension::Three).editing_spec
+        );
     }
 
     /// A field written per dimension names both, on an input following the dimension, and a
     /// default function is one for both; an object of other keys is one value.
     #[test]
-    fn a_field_per_dimension_is_refused_where_it_cannot_be_each_dimension_s() {
+    fn a_field_per_dimension_is_refused_where_it_cannot_differ() {
         let missing = r#"[{"id": "pull", "type": "Vector", "default": {"2d": [0, -1]}}]"#;
         assert!(serde_json::from_str::<Vec<DeclaredInput>>(missing).is_err());
         let same_in_both =
@@ -1246,7 +1268,15 @@ mod tests {
             r#"[{"id": "pull", "type": "Vector", "editing": {"soft_range": {"min": 0, "max": 2}}}]"#,
         );
         let slot = &declared_input_slots(&one_editing).unwrap()[0];
-        assert!(slot.in_three_dimensions.is_none());
+        assert_eq!(
+            slot.fields(Dimension::Two).editing_spec,
+            slot.fields(Dimension::Three).editing_spec
+        );
+        let mixed = read(
+            r#"[{"id": "tint", "type": "Vector", "role": "modifier.input",
+                "default": {"2d": [0, 1], "3d": "coollab::Disk"}}]"#,
+        );
+        assert!(declared_input_slots(&mixed).is_err());
     }
 
     /// `T` reads as a generic parameter, bound to a colour a value of it read in linear light,

@@ -64,7 +64,7 @@ impl ParticleRuleInstance {
                 (form.parameters()).map_or_else(|| "nothing".to_owned(), ToString::to_string);
             return Err(unsupported_error!(
                 "a function of {parameters} wired into the value '{}' of a particle rule",
-                input.label()
+                input.label(self.reflected.dimension)
             )
             .fix(format!(
                 "wire a function of a single {}: the particle's position",
@@ -74,7 +74,7 @@ impl ParticleRuleInstance {
         if let Some(read) = self.reflected.read_beyond_a_particle(slot) {
             return Err(user_error!(
                 "a function wired into '{}', which {read} reads: no particle's position is there to call it at",
-                input.label()
+                input.label(self.reflected.dimension)
             )
             .fix("wire a single value into it"));
         }

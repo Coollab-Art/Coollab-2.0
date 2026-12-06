@@ -376,7 +376,13 @@ fn grid_start_wgsl(
     let mut fields = String::new();
     let mut bound = Vec::new();
     for (index, rule, input) in radii {
-        bound.push(uniform_input(index, &rule.id, input, &mut fields)?);
+        bound.push(uniform_input(
+            index,
+            &rule.id,
+            input,
+            source.dimension,
+            &mut fields,
+        )?);
     }
     let mut largest = (bound.iter()).fold("1e-6".to_owned(), |largest, radius| {
         format!("max({largest}, parameters.{})", radius.name)

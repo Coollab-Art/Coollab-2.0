@@ -14,6 +14,7 @@ use coollab_formats::ui_graph::{
 use coollab_formats::{
     HeldRule, ParticleRules, ParticleSceneSettings, RuleCall, RuleId, RuleReflection, UiNodeKind,
 };
+use slots::Dimension;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -94,7 +95,10 @@ impl Document {
                     return; // A plain value: compiled into nothing.
                 };
                 let turned_on = matches!(
-                    value.as_ref().or(slot.default.as_ref()),
+                    // A toggle is the same in both dimensions.
+                    value
+                        .as_ref()
+                        .or(slot.fields(Dimension::Two).default.as_ref()),
                     Some(Value::Bool(BoolValue(true)))
                 );
                 if turned_on {

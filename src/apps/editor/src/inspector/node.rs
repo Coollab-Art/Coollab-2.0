@@ -207,12 +207,12 @@ fn value_grid(
                 // A value set outside the pin's domain is shown as set, the
                 // widget outlining it, though it is read brought into it.
                 // An input only a wire feeds has no default, and no widget.
-                let Some(default) = &slot.default else {
+                let Some(default) = &slot.fields(node.dimension()).default else {
                     continue;
                 };
                 let held = node.pin_value_as_set(slot).unwrap_or(default);
                 shown += 1;
-                ui.label(slot.label());
+                ui.label(slot.label(node.dimension()));
                 // A value following the dimension is held in 3D, shown in its UiNode's.
                 let in_dimension = match node.value_in_bound_dimension(slot, held) {
                     Ok(in_dimension) => in_dimension,
@@ -236,7 +236,7 @@ fn value_grid(
                         "Unused: what it changes is not driven. Turn on the toggle driving it to use it.",
                     );
                 let widget = widgets::enabled_scope(ui, enabled, |ui| {
-                    value_widget(ui, widget_id, value, slot)
+                    value_widget(ui, widget_id, value, slot, node.dimension())
                 });
                 if let Some((edited, released)) = widget {
                     if edited != *value {
@@ -441,7 +441,7 @@ fn show_picks(
             (node.picks().get(slot).copied()).or_else(|| document.default_function_of(id, input));
         let pick = Pick {
             slot,
-            label: &input.label(),
+            label: &input.label(node.dimension()),
             picked,
             unpicked_label: scene_chosen_default(document, id, input),
             enabled: Enabled::when(!node.is_function_argument(input), ARGUMENT_HINT),

@@ -30,7 +30,11 @@ pub(super) fn reflect_code(
     dimension: Dimension,
 ) -> Result<CodeReflection> {
     // The inputs' functions after the code, so its lines stay the file's.
-    let part_wgsl = format!("{}\n{}", source.wgsl, slot_functions_wgsl(inputs)?);
+    let part_wgsl = format!(
+        "{}\n{}",
+        source.wgsl,
+        slot_functions_wgsl(inputs, dimension)?
+    );
     // Composed as a kernel composes it.
     // TODO(Particles) Reflection parses the whole prelude, the encoding and value conversions'
     // bodies included, for each rule and dimension, where declarations would do: a prelude of

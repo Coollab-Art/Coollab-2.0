@@ -361,18 +361,18 @@ pub fn argument_pin(
         slot.contract.id.as_str(),
         DataType::Slot(slot.contract.bound_type(bound_types)?),
     );
-    let slot = slot.shown_in(bound_types.dimension());
-    pin.label = slot.label.clone();
-    pin.description = slot.description.clone();
+    let fields = slot.fields(bound_types.dimension());
+    pin.label = fields.label.clone();
+    pin.description = fields.description.clone();
     pin.role = slot.contract.role.clone();
     pin.accepts = slot.contract.bound_leaf_accepts(bound_types)?;
     // A generic Bundle's members its contract does not list take what arrives, as it arrives.
     if slot.contract.generic == Some(Genericity::Subtype) {
         pin = pin.with_part_accepts(AcceptedEncodings::Any);
     }
-    if let Some(default) = &slot.default {
+    if let Some(default) = &fields.default {
         pin.default = Some(default.clone());
-        pin.editing_spec = slot.editing_spec.clone();
+        pin.editing_spec = fields.editing_spec.clone();
     }
     Ok(pin)
 }

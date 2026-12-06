@@ -33,11 +33,10 @@ pub(crate) fn pack_pins(
 ) -> Result<Interface> {
     let mut inputs = input_slots(system_nodes.parts.ui_graph)?;
     inputs.extend(driven_roles.iter().copied().map(drive_toggle));
-    let mut include_renderers =
-        compile_time_toggle(include_renderers_id(), "Include Renderers".to_owned());
-    include_renderers.description = Some(
-        "Whether the renderers of the particle scene it places draw here too. Its own default renderer never does: with no renderer placed here nor brought by a pack, this scene draws with its own."
-            .to_owned(),
+    let include_renderers = compile_time_toggle(
+        include_renderers_id(),
+        "Include Renderers".to_owned(),
+        Some("Whether the renderers of the particle scene it places draw here too. Its own default renderer never does: with no renderer placed here nor brought by a pack, this scene draws with its own.".to_owned()),
     );
     inputs.push(include_renderers);
     let interface = Interface {
@@ -277,14 +276,12 @@ fn min_rate_slot() -> Result<InputSlot> {
         )?);
     }
     let editing_spec = EditingSpec::of_soft_range(0.0, 240.0);
-    let mut slot =
-        InputSlot::new(contract).with_default(Value::Frequency(FrequencyValue(0.0)), editing_spec);
-    slot.label = Some("Minimum Rate".to_owned());
-    slot.description = Some(
-        "How often its particles step at least, besides what its rules ask for: each frame steps them as many times as it takes. 0 asks for nothing more than the rules."
-            .to_owned(),
-    );
-    Ok(slot)
+    Ok(InputSlot::new(contract)
+        .with_default(Value::Frequency(FrequencyValue(0.0)), editing_spec)
+        .with_label(
+            Some("Minimum Rate".to_owned()),
+            Some("How often its particles step at least, besides what its rules ask for: each frame steps them as many times as it takes. 0 asks for nothing more than the rules.".to_owned()),
+        ))
 }
 
 /// The image output of the renderer at `index`.

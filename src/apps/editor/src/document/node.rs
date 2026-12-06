@@ -86,11 +86,7 @@ pub struct UiNode {
     /// column while it is applied to every row. Its pins show it. Unbound,
     /// its pins showing the types they declare, while it does not place.
     /// Derived by the projection, from the wires shown. Set with [`Self::set_placement`].
-    pub(super) placement: Placement,
-    /// `interface` as its placement's dimension shows it (`Interface::shown_in`): the labels,
-    /// defaults and editing of the inputs its scene writes per dimension. `None` where that is
-    /// `interface` itself. Set with `placement`.
-    shown_interface: Option<Arc<Interface>>,
+    placement: Placement,
     /// The type of the function each of its scene's role inputs of a single value places while
     /// nothing is wired into it (`coollab_formats::role_default_types`, which the compile places
     /// it with): what its placement binds such an input to, unwired. Set with `interface`.
@@ -243,7 +239,6 @@ impl UiNode {
             interface: InterfaceState::Pending,
             placed_in_dimension: None,
             placement: Placement::default(),
-            shown_interface: None,
             role_defaults: BTreeMap::new(),
             instance_label: String::new(),
             particle_role: ParticleRole::Ordinary,
@@ -303,16 +298,23 @@ impl UiNode {
         self.set_placement(placement);
     }
 
-    /// Places it as `placement` says, showing its interface in its dimension. Returns whether its
-    /// placement changed.
+    /// Places it as `placement` says. Returns whether its placement changed.
     pub(super) fn set_placement(&mut self, placement: Placement) -> bool {
         let changed = self.placement != placement;
         self.placement = placement;
-        let dimension = self.placement.bound_types.dimension();
-        self.shown_interface = (self.interface.ready())
-            .and_then(|interface| interface.shown_in(dimension))
-            .map(Arc::new);
         changed
+    }
+
+    /// Where its scene is placed, from the types wired into it ([`Self::set_placement`]).
+    #[cfg(test)]
+    pub(super) fn placement(&self) -> &Placement {
+        &self.placement
+    }
+
+    /// The dimension its placement binds: what its inputs show and start at
+    /// (`InputSlot::fields`).
+    pub fn dimension(&self) -> Dimension {
+        self.placement.bound_types.dimension()
     }
 
     /// Reads again what its role inputs place while nothing is wired into them, as `entries`
@@ -356,10 +358,10 @@ impl UiNode {
         }
     }
 
-    /// The interface of the scene it places, or its own, as its placement's dimension shows it;
-    /// `None` while it is not ready.
+    /// The interface of the scene it places, or its own, in both dimensions: its slots' fields
+    /// are read in [`Self::dimension`]. `None` while it is not ready.
     pub fn interface(&self) -> Option<&Interface> {
-        (self.shown_interface.as_deref()).or_else(|| self.interface.ready().map(Arc::as_ref))
+        self.interface.ready().map(Arc::as_ref)
     }
 
     pub fn interface_state(&self) -> &InterfaceState {
@@ -482,25 +484,26 @@ impl UiNode {
         &'a self,
         pin: &'a InputSlot,
     ) -> Option<(Cow<'a, Value>, Option<Error>)> {
-        let default = pin.default.as_ref()?;
+        let dimension = self.dimension();
+        let default = pin.fields(dimension).default.as_ref()?;
         Some(match self.pin_value(input_id(pin.contract.id.as_str())) {
             None => (Cow::Borrowed(default), None),
             Some(value) if !pin_takes(pin, value) => {
                 let of_another_type = user_error!(
                     "the value set on pin \"{}\" is a {}, but the pin now takes a {}",
-                    pin.label(),
+                    pin.label(dimension),
                     DataType::of_value(value),
                     pin.contract.slot_type()
                 )
                 .fix("set the value again, or reset it to its default");
                 (Cow::Borrowed(default), Some(of_another_type))
             }
-            Some(value) => match pin.fitted_if_outside(value) {
+            Some(value) => match pin.fitted_if_outside(value, dimension) {
                 Ok(None) => (Cow::Borrowed(value), None),
                 Ok(Some(fitted)) => {
                     let outside = user_error!(
                         "the value set on pin \"{}\" is outside what it accepts now: it is brought into it",
-                        pin.label()
+                        pin.label(dimension)
                     )
                     .fix("set the value again, or reset it to its default");
                     (Cow::Owned(fitted), Some(outside))
@@ -657,7 +660,7 @@ impl UiNode {
                 let contract = &slot.contract;
                 (
                     &contract.id,
-                    slot.label().into_owned(),
+                    slot.label(self.dimension()).into_owned(),
                     self.shown_type(slot),
                 )
             });
@@ -671,8 +674,10 @@ impl UiNode {
                 id: input_id(contract.id.as_str()),
                 path: SlotPath::of_slot(contract.id.clone()),
                 slot_type: contract.slot_type(),
-                label: role
-                    .map_or_else(|| slot.label().into_owned(), |role| role.label().to_owned()),
+                label: role.map_or_else(
+                    || slot.label(self.dimension()).into_owned(),
+                    |role| role.label().to_owned(),
+                ),
                 kind: PinKind::Inherited,
             }
         }));
@@ -698,7 +703,7 @@ impl UiNode {
             .filter_map(|(slot, slot_type)| {
                 Some((
                     &slot.contract.id,
-                    slot.label().into_owned(),
+                    slot.label(self.dimension()).into_owned(),
                     slot_type.clone()?,
                 ))
             });

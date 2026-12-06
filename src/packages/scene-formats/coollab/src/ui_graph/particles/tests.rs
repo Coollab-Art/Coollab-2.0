@@ -145,7 +145,7 @@ fn a_pool_takes_its_minimum_rate_on_top_of_its_rules() {
     let interface = interface(&ui_graph).unwrap();
     let min_rate = interface.input(MIN_RATE_INPUT).unwrap();
     assert_eq!(
-        min_rate.default,
+        min_rate.fields(Dimension::Two).default,
         Some(Value::Frequency(FrequencyValue(0.0)))
     );
     assert_eq!(

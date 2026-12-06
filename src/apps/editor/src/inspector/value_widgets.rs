@@ -1,10 +1,10 @@
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use egui::{Response, RichText, Ui};
 use slots::prelude::*;
-use slots::{DragSpeed, InputSlot, SoftRange, Transfer, ValueRange, ValueType};
+use slots::{Dimension, DragSpeed, InputSlot, SoftRange, Transfer, ValueRange, ValueType};
 use utils::Clamped;
 
-/// A widget editing `value`, of `slot`, as its editing spec says, what it
+/// A widget editing `value`, of `slot`, as its editing spec in `dimension` says, what it
 /// holds once edited, and whether the gesture ended (a drag released, a
 /// click, the picker closed); `None` for a type no widget edits yet. An
 /// Event is no value to edit: its trigger button is the Inspector's
@@ -17,22 +17,41 @@ pub(super) fn value_widget(
     id: egui::Id,
     value: &Value,
     slot: &InputSlot,
+    dimension: Dimension,
 ) -> Option<(Value, bool)> {
     let mut edited = value.clone();
     let released = if let Some(components) = edited.float_components_mut() {
-        gesture_ended(&component_widgets(ui, components, value.value_type(), slot))
+        gesture_ended(&component_widgets(
+            ui,
+            components,
+            value.value_type(),
+            slot,
+            dimension,
+        ))
     } else if let Some(components) = edited.integer_components_mut() {
-        gesture_ended(&component_widgets(ui, components, value.value_type(), slot))
+        gesture_ended(&component_widgets(
+            ui,
+            components,
+            value.value_type(),
+            slot,
+            dimension,
+        ))
     } else {
         match &mut edited {
             Value::Bool(BoolValue(checked)) => ui.checkbox(checked, "").changed(),
             Value::Text(TextValue(text)) => ui.text_edit_singleline(text).lost_focus(),
             Value::Color(color) => color_picker(ui, color),
             Value::Radiance(radiance) => radiance_editor(ui, radiance),
-            Value::Enum(selected) => enum_dropdown(ui, id, selected, slot.editing_spec.options()),
+            Value::Enum(selected) => enum_dropdown(
+                ui,
+                id,
+                selected,
+                slot.fields(dimension).editing_spec.options(),
+            ),
             Value::Rotation3D(rotation) => {
                 let mut components = rotation.components();
-                let response = component_widgets(ui, &mut components, ValueType::Rotation3D, slot);
+                let response =
+                    component_widgets(ui, &mut components, ValueType::Rotation3D, slot, dimension);
                 // Normalized as it is edited; an edit to the zero quaternion, of no direction, is
                 // not taken.
                 if response.changed()
@@ -54,18 +73,20 @@ pub(super) fn value_widget(
 }
 
 /// A number widget per component, in a row sharing its width, each edited
-/// as `slot`'s spec says, its domain and identity applying to each: their
+/// as `slot`'s spec in `dimension` says, its domain and identity applying to each: their
 /// responses as one.
 fn component_widgets<T: egui::emath::Numeric>(
     ui: &mut Ui,
     components: &mut [T],
     value_type: ValueType,
     slot: &InputSlot,
+    dimension: Dimension,
 ) -> Response {
-    let spec = &slot.editing_spec;
-    let domain = slot.domain();
+    let fields = slot.fields(dimension);
+    let spec = &fields.editing_spec;
+    let domain = slot.domain(dimension);
     let speed = spec.drag_speed(domain.as_ref(), value_type);
-    let identity = (slot.identity.as_ref())
+    let identity = (fields.identity.as_ref())
         .and_then(Value::numeric_components)
         .unwrap_or_default();
     let count = components.len().max(1) as f32;
@@ -77,7 +98,7 @@ fn component_widgets<T: egui::emath::Numeric>(
         for (index, component) in components.iter_mut().enumerate() {
             let widget = NumberWidget::new(component)
                 .speed(speed)
-                .range(slot.display_range())
+                .range(slot.display_range(dimension))
                 .domain(domain)
                 .identity(identity.get(index).copied())
                 .step(spec.step)

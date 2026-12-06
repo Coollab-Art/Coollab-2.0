@@ -33,7 +33,6 @@ mod keyframe_table;
 mod library_entry_id;
 mod lifting;
 mod one_of;
-mod per_dimension_or;
 mod placement;
 mod plug;
 pub mod prelude;
@@ -88,6 +87,7 @@ mod val_vector2;
 mod val_vector3;
 mod val_vector4;
 mod value;
+mod written_by_dimension;
 
 pub use bound_types::*;
 pub use contract_encodings::*;
@@ -106,7 +106,6 @@ pub use keyframe_table::*;
 pub use library_entry_id::*;
 pub use lifting::*;
 pub use one_of::*;
-pub use per_dimension_or::*;
 pub use placement::*;
 pub use plug::*;
 pub use produced::*;
@@ -117,6 +116,7 @@ pub use simulation::*;
 pub use slot_id::{OptionId, SlotId};
 pub use slot_type::*;
 pub use table::*;
+pub use written_by_dimension::*;
 // The `EnumValueBridge` trait and its derive macro, re-exported under the same
 // `slots::EnumValueBridge` path (the path the derive's generated impl targets)
 // so `#[derive(slots::EnumValueBridge)]` brings both - same trait+derive

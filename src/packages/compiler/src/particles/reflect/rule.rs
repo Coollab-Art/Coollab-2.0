@@ -408,28 +408,33 @@ fn drive_toggles(written: &[Field]) -> Vec<InputSlot> {
 
 /// The toggle turning writes of `role` on and off ([`drive_toggle_id`]).
 pub fn drive_toggle(role: ElementRole) -> InputSlot {
-    compile_time_toggle(drive_toggle_id(role), format!("Drive {}", role.label()))
+    compile_time_toggle(
+        drive_toggle_id(role),
+        format!("Drive {}", role.label()),
+        None,
+    )
 }
 
-/// A toggle compiled in, labelled `label`: a compile-time Bool, on by default.
-pub fn compile_time_toggle(id: SlotId, label: String) -> InputSlot {
+/// A toggle compiled in, labelled `label` and described by `description`: a compile-time Bool,
+/// on by default.
+pub fn compile_time_toggle(id: SlotId, label: String, description: Option<String>) -> InputSlot {
     let mut contract = InputSlotContract::new(
         id,
         LeafType::single(ValueType::Bool),
         AcceptedEncodings::only(Encoding::Bool),
     );
     contract.compile_time = true;
-    let mut toggle =
-        InputSlot::new(contract).with_default(Value::Bool(BoolValue(true)), EditingSpec::default());
-    toggle.label = Some(label);
-    toggle
+    InputSlot::new(contract)
+        .with_default(Value::Bool(BoolValue(true)), EditingSpec::default())
+        .with_label(Some(label), description)
 }
 
 /// Whether the compile-time toggle `toggle` is off: its value `set` on the UiNode, else its
 /// default.
 pub fn toggle_is_off(toggle: &InputSlot, set: Option<&Value>) -> bool {
     matches!(
-        set.or(toggle.default.as_ref()),
+        // A toggle is the same in both dimensions.
+        set.or(toggle.fields(Dimension::Two).default.as_ref()),
         Some(Value::Bool(BoolValue(false)))
     )
 }

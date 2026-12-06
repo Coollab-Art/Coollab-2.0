@@ -76,10 +76,10 @@ impl SceneFormat for NumberScene {
                 functions: Vec::new(),
             },
             NumberScene::TakesRangedNumber => Interface {
-                inputs: vec![InputSlot {
-                    editing_spec: EditingSpec::of_soft_range(2.0, 10.0),
-                    ..InputSlot::new(number_input("x"))
-                }],
+                inputs: vec![
+                    InputSlot::new(number_input("x"))
+                        .with_editing_spec(EditingSpec::of_soft_range(2.0, 10.0)),
+                ],
                 outputs: vec![OutputSlot::new(number_output("out"))],
                 functions: Vec::new(),
             },
@@ -1164,7 +1164,7 @@ mod graph_scenes {
         speed.label = "a speed".to_owned();
         assert_eq!(ids(&graph), ["speed", "amount"]);
         let interface = graph_interface(&graph, &number_scenes()).unwrap();
-        assert_eq!(interface.inputs[0].label(), "a speed");
+        assert_eq!(interface.inputs[0].label(Dimension::Two), "a speed");
         assert_eq!(interface.outputs[0].contract.id.as_str(), "out");
     }
 

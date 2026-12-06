@@ -10,9 +10,9 @@ use scene_format::{EntryDeclaration, EntryMetadata};
 use serde::Deserialize;
 use slots::prelude::FrequencyValue;
 use slots::{
-    ArchetypePart, DeclaredEncoding, DeclaredInput, DeclaredType, DeclaredValueType, EntryId,
-    GenericBound, GenericName, OutputPart, SimulationFunction, SimulationFunctionShape,
-    SimulationRole, SlotId, ValueType, names_of,
+    ArchetypePart, ByDimension, DeclaredEncoding, DeclaredInput, DeclaredType, DeclaredValueType,
+    EntryId, GenericBound, GenericName, OutputPart, SimulationFunction, SimulationFunctionShape,
+    SimulationRole, SlotId, ValueType, names_of, read_optional_by_dimension,
 };
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
@@ -122,8 +122,10 @@ pub(super) struct OutputShape {
     /// declares none.
     #[serde(default)]
     pub(super) id: Option<SlotId>,
-    #[serde(default)]
-    label: Option<String>,
+    /// Written once, or per dimension on an output following the dimension
+    /// (`slots::read_by_dimension`).
+    #[serde(default, deserialize_with = "read_optional_by_dimension")]
+    label: Option<ByDimension<String>>,
     #[serde(default)]
     pub(super) role: Option<String>,
     /// A [`DeclaredType`], or for an output playing a simulation role a
@@ -263,7 +265,7 @@ impl OutputShape {
 pub(super) struct DeclaredOutput {
     /// The name of the WGSL function computing it.
     pub(super) id: SlotId,
-    pub(super) label: Option<String>,
+    pub(super) label: Option<ByDimension<String>>,
     pub(super) declared_type: DeclaredType,
     pub(super) role: Option<OutputPart>,
     /// What it declares beside its type.
@@ -302,7 +304,7 @@ impl DeclaredOutput {
 /// An output playing a simulation role, as a particle system calls it, and its label.
 #[derive(Clone)]
 pub(super) struct DeclaredRuleOutput {
-    pub(super) label: Option<String>,
+    pub(super) label: Option<ByDimension<String>>,
     pub(super) output: RuleOutput,
 }
 

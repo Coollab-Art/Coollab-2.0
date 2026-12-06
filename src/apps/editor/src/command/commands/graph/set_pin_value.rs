@@ -54,7 +54,7 @@ impl Command for SetPinValue {
             )
         })?;
         let fitted = match &self.value {
-            Some(value) => pin.fitted_if_outside(value)?,
+            Some(value) => pin.fitted_if_outside(value, node.dimension())?,
             None => None,
         };
         // Set in what the pin holds: its 3D form for one following the dimension.
@@ -71,7 +71,7 @@ impl Command for SetPinValue {
                 "asked": self.value,
                 "set": fitted,
                 "why": format!("pin \"{}\" receives only the values of its domain", self.pin),
-                "domain": pin.domain(),
+                "domain": pin.domain(node.dimension()),
             })),
             None => CommandOutput::Nothing,
         };
@@ -93,7 +93,7 @@ impl Command for SetPinValue {
                 self.node, self.pin
             ));
         };
-        if pin.default.is_none() {
+        if pin.fields(node.payload.dimension()).default.is_none() {
             return Availability::unavailable(format!(
                 "pin \"{}\" takes a {}, which only a wire can provide",
                 self.pin,

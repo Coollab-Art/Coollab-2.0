@@ -11,7 +11,7 @@ use crate::particles::step::{RuleArgument, RuleArgumentOwner};
 use crate::particles::system_sources::ParticleRuleInstance;
 use crate::pin::{InputPin, PinType, TypedAtConstruction};
 use runtime::UiNodePath;
-use slots::{AcceptedEncodings, BoundTypes, InheritedRole, InputSlot, SlotId};
+use slots::{AcceptedEncodings, BoundTypes, Dimension, InheritedRole, InputSlot, SlotId};
 use utils::{OptionExt, Result, internal_error};
 
 /// A run-time input of one of a system's rules.
@@ -24,8 +24,9 @@ pub(super) struct RuleInput {
     pub(super) rule: UiNodePath,
     /// Its rule's index among the system's rules sorted by id.
     rule_index: usize,
-    /// As its rule declares it.
+    /// As its rule declares it, in its system's dimension.
     pub(super) declared: InputSlot,
+    pub(super) dimension: Dimension,
 }
 
 impl RuleInput {
@@ -38,17 +39,23 @@ impl RuleInput {
         declared: &InputSlot,
     ) -> Result<Self> {
         let name = rule_input_name(rule_index, &declared.contract.id);
+        let dimension = rule.reflected.dimension;
         let lifted = rule.lifted_inputs.get(&declared.contract.id);
         let pin = match (RuleInputKind::of(declared), lifted) {
-            (RuleInputKind::Value, None) => {
-                argument_pin(&value_slot(declared, &name)?, &BoundTypes::default())?
-            }
-            (RuleInputKind::Value, Some(form)) => {
-                function_pin(&name, declared, called_type(declared, form.clone())?)
-            }
+            (RuleInputKind::Value, None) => argument_pin(
+                &value_slot(declared, &name, dimension)?,
+                &BoundTypes::default(),
+            )?,
+            (RuleInputKind::Value, Some(form)) => function_pin(
+                &name,
+                declared,
+                dimension,
+                called_type(declared, form.clone())?,
+            ),
             (RuleInputKind::Function, _) => function_pin(
                 &name,
                 declared,
+                dimension,
                 called_type(declared, declared_form(declared)?)?,
             ),
         };
@@ -57,6 +64,7 @@ impl RuleInput {
             rule: rule.id.clone(),
             rule_index,
             declared: declared.clone(),
+            dimension,
         })
     }
 
@@ -71,7 +79,7 @@ impl RuleInput {
 
     /// The call's slot of it, a value input, named as its pin.
     fn value_slot(&self) -> Result<InputSlot> {
-        value_slot(&self.declared, &self.pin.name)
+        value_slot(&self.declared, &self.pin.name, self.dimension)
     }
 
     /// What an argument feeding it, or its function's leaf `leaf`, feeds.
@@ -88,9 +96,11 @@ impl RuleInput {
 /// labelled as the rule labels it - never by its id among the system's inputs: the value it reads
 /// is the rule UiNode's input. Taking a value as a value holds it, which the uniform write
 /// converts into what the rule's code reads (`parameter_stored_as`).
-fn value_slot(declared: &InputSlot, name: &str) -> Result<InputSlot> {
-    let mut slot = declared.clone();
-    slot.label = Some(declared.label().into_owned());
+fn value_slot(declared: &InputSlot, name: &str, dimension: Dimension) -> Result<InputSlot> {
+    let mut slot = (declared.clone()).with_label(
+        Some(declared.label(dimension).into_owned()),
+        declared.fields(dimension).description.clone(),
+    );
     slot.contract.id = SlotId::new(name)?;
     // Its condition names the rule's toggles, which are compiled in, not inputs.
     slot.contract.used_when = None;
@@ -105,11 +115,12 @@ fn value_slot(declared: &InputSlot, name: &str) -> Result<InputSlot> {
 fn function_pin(
     name: &str,
     declared: &InputSlot,
+    dimension: Dimension,
     called: ValueFunctionType,
 ) -> InputPin<TypedAtConstruction> {
     let mut pin = InputPin::new_typed(name, called.pin_type());
-    pin.label = Some(declared.label().into_owned());
-    pin.description = declared.description.clone();
+    pin.label = Some(declared.label(dimension).into_owned());
+    pin.description = declared.fields(dimension).description.clone();
     pin
 }
 
@@ -152,7 +163,7 @@ impl HirParticleSystem {
                 &read,
                 self.image_filter,
                 render_size.clone(),
-                &input.declared.label(),
+                &input.declared.label(input.dimension),
             )
             .map_err(|error| error.attach(input.rule.clone()))?;
             let names = rule_leaf_names(input.rule_index, &input.declared.contract.id);

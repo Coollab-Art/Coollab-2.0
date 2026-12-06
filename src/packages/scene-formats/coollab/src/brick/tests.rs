@@ -360,7 +360,7 @@ fn main() -> f32 { return sin(x()); }
 "#;
     let sine = read(sine).unwrap();
     assert_eq!(sine.inputs[0].default_function, None);
-    assert!(sine.inputs[0].default.is_some());
+    assert!(sine.inputs[0].fields(Dimension::Two).default.is_some());
 }
 
 #[test]
@@ -650,9 +650,7 @@ fn a_dimension_free_value_type_follows_the_dimension() {
         Some(&ValueType::Direction3D)
     );
     let components = |input: &InputSlot| {
-        input
-            .default
-            .as_ref()
+        (input.fields(Dimension::Two).default.as_ref())
             .unwrap()
             .float_components()
             .unwrap()
@@ -986,7 +984,12 @@ fn the_shipped_rules_point_up_in_each_dimension() {
             let slot = inputs
                 .into_iter()
                 .find(|slot| slot.contract.id.as_str() == input);
-            let default = slot.unwrap().default.unwrap();
+            let default = slot
+                .unwrap()
+                .fields(Dimension::Two)
+                .default
+                .clone()
+                .unwrap();
             default.float_components().unwrap().to_vec()
         };
         assert_eq!(default_in(Dimension::Two), [0.0, up]);
@@ -1028,4 +1031,34 @@ fn the_shipped_keyframes_gradient_and_mix_read() {
     ] {
         rule(text).unwrap();
     }
+}
+
+/// An output following the dimension may write its label per dimension; one of the same type in
+/// both may not.
+#[test]
+fn an_output_label_per_dimension_is_read_in_its_dimension() {
+    let brick = |output_type: &str, returned: &str, label: &str| {
+        let swizzle = if output_type == "Vector" { "" } else { ".xy" };
+        read(&format!(
+            r#"
+```json5
+{{
+    inputs: [{{id: "pull", type: "Vector", default: [0, 1]}}],
+    outputs: [{{id: "main", type: "{output_type}", label: {label}}}],
+}}
+```
+
+```wgsl
+fn main() -> {returned} {{ return pull(){swizzle}; }}
+```
+"#
+        ))
+    };
+    let per_dimension = r#"{"2d": "Flat", "3d": "Deep"}"#;
+    let following = brick("Vector", "Vector", per_dimension).unwrap();
+    let output = &following.outputs[0].slot;
+    assert_eq!(output.label(Dimension::Two), "Flat");
+    assert_eq!(output.label(Dimension::Three), "Deep");
+    brick("Vector2", "vec2f", r#""Flat""#).unwrap();
+    assert!(brick("Vector2", "vec2f", per_dimension).is_err());
 }

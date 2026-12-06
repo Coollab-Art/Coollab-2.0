@@ -23,8 +23,8 @@ use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Linkage, Scene, SceneId, Scenes};
 use slots::{
-    AcceptedEncodings, BoundTypes, DefaultFunction, InputKind, InputSlotContract, Interface,
-    OutputSlotContract, PassedAsFunction, Placement, SlotId, SlotPath,
+    AcceptedEncodings, BoundTypes, DefaultFunction, Dimension, InputKind, InputSlotContract,
+    Interface, OutputSlotContract, PassedAsFunction, Placement, SlotId, SlotPath,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
@@ -226,9 +226,7 @@ impl<'a> SceneLowering<'a> {
         let declaration = EntryDeclaration {
             data_type: DataType::Slot(slot.contract.slot_type()),
             label: label.to_owned(),
-            default: slot
-                .default
-                .clone()
+            default: (slot.fields(Dimension::Two).default.clone())
                 .internal_context("the input holding a value has a default")?,
         };
         graph.stored_read(
@@ -480,21 +478,24 @@ impl<'a> SceneLowering<'a> {
                         placing,
                     )
                     .with_context(|| format!("placing the scene picked for the input '{id}'"))
-                    .fix(format!("pick another scene for '{}'", slot.label()))?,
+                    .fix(format!(
+                        "pick another scene for '{}'",
+                        slot.label(Dimension::Two)
+                    ))?,
                 None => {
                     let declared = match &slot.default_function {
                         Some(DefaultFunction::Entry(declared)) => declared,
                         Some(DefaultFunction::ParticlesShape) => {
                             return Err(user_error!(
                                 "nothing is wired into '{}', which draws the shape of the particles drawn, but no Table of particles is wired into it",
-                                slot.label()
+                                slot.label(Dimension::Two)
                             )
                             .fix("wire a function into it"));
                         }
                         None => {
                             return Err(user_error!(
                                 "nothing is wired into '{}', a {} no function stands in for",
-                                slot.label(),
+                                slot.label(Dimension::Two),
                                 slot.contract.slot_type()
                             )
                             .fix("wire a function into it"));

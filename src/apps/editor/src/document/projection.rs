@@ -486,7 +486,7 @@ impl Document {
                                 "{:?} {:?} {:?} {} {:?}",
                                 payload.pin_values,
                                 payload.split_pins,
-                                payload.placement,
+                                payload.placement(),
                                 payload.enabled,
                                 payload.filter
                             );
@@ -705,9 +705,7 @@ impl GraphSource {
                     .unwrap_or_else(|_| interface.unbound_placement()),
                 None => Placement::default(),
             };
-            if let Some(node) = self.graph.node_mut(id)
-                && node.payload.placement != placement
-            {
+            if let Some(node) = self.graph.node_mut(id) {
                 rebound |= node.payload.set_placement(placement);
             }
         }

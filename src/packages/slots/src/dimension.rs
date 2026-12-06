@@ -89,6 +89,13 @@ pub enum ByDimension<T> {
     Each(PerDimension<T>),
 }
 
+/// The same `T::default()` in both dimensions.
+impl<T: Default> Default for ByDimension<T> {
+    fn default() -> Self {
+        ByDimension::Same(T::default())
+    }
+}
+
 /// The error of what fails in both dimensions, `headline` saying what: either's alone when they
 /// say the same - what fails then has nothing to do with the dimension - else both, each naming
 /// its dimension.
@@ -101,10 +108,10 @@ pub fn error_in_both_dimensions(headline: &str, two: Error, three: Error) -> Err
 
 impl<T> ByDimension<T> {
     /// One `T` per dimension, `build` of it, where it `follows` the dimension; else the one of
-    /// `Dimension::default()`. An error says the dimension it is of.
+    /// 2D, the same in both. An error says the dimension it is of.
     pub fn try_build(follows: bool, mut build: impl FnMut(Dimension) -> Result<T>) -> Result<Self> {
         if !follows {
-            return Ok(ByDimension::Same(build(Dimension::default())?));
+            return Ok(ByDimension::Same(build(Dimension::Two)?));
         }
         Ok(ByDimension::Each(PerDimension::try_from_fn(|dimension| {
             build(dimension).with_context(|| format!("in {}", dimension.label()))

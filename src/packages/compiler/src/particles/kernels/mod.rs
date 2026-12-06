@@ -491,10 +491,14 @@ pub(super) fn uniform_input(
     rule_index: usize,
     rule: &UiNodePath,
     input: &InputSlot,
+    dimension: Dimension,
     fields: &mut String,
 ) -> Result<BoundInput> {
     let name = rule_input_name(rule_index, &input.contract.id);
-    *fields += &format!("    {name}: {},\n", uniform_parameter_wgsl_type(input)?);
+    *fields += &format!(
+        "    {name}: {},\n",
+        uniform_parameter_wgsl_type(input, dimension)?
+    );
     Ok(BoundInput {
         name,
         owner: RuleArgumentOwner {
@@ -503,7 +507,7 @@ pub(super) fn uniform_input(
             leaf: None,
         },
         binding: InputBinding::Uniform {
-            stored_as: parameter_stored_as(input)?,
+            stored_as: parameter_stored_as(input, dimension)?,
         },
     })
 }
@@ -560,7 +564,7 @@ fn compose_kernel(
         if !lifted_parts.is_empty() {
             lifts.insert(rule.id.clone(), lifted_parts);
         }
-        let slot_functions = slot_bound_functions_wgsl(&inputs, |input| {
+        let slot_functions = slot_bound_functions_wgsl(&inputs, source.dimension, |input| {
             let slot = &input.contract.id;
             if composed.iter().any(|(bound, _)| *bound == slot.as_str()) {
                 return SlotBinding::Composed;

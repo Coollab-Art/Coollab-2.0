@@ -20,12 +20,12 @@ use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use runtime::Data;
-use slots::LibraryEntryId;
 use slots::prelude::{NumberValue, PercentageValue, TimePointValue, Value};
 use slots::{
     Conversion, EditingSpec, PercentageToNumber, SlotId, SlotType, ValueRange, ValueType,
     WireReading,
 };
+use slots::{Dimension, LibraryEntryId};
 
 /// Where the library lists the built-in scene `id`.
 fn built_in(id: &str) -> LibraryEntryId {
@@ -388,6 +388,7 @@ fn editing_a_soft_range_does_not_recompile() {
         .positional_inputs()
         .next()
         .unwrap()
+        .fields(Dimension::Two)
         .editing_spec
         .clone();
     assert_eq!(placed_input, EditingSpec::of_soft_range(0.0, 10.0));

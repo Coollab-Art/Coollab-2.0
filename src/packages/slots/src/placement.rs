@@ -144,7 +144,9 @@ impl Interface {
                 continue;
             };
             if !contract.takes_a_wire() {
-                return Err(refused_wire_into_value_only(&input.label()));
+                return Err(refused_wire_into_value_only(
+                    &input.label(bound_types.dimension()),
+                ));
             }
             let application = contract.application_of(&wired, bound_types.dimension());
             if let (Application::Lifted | Application::ByDomainRule, SlotType::Leaf(leaf)) =

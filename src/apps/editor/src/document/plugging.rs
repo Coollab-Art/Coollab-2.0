@@ -148,8 +148,9 @@ impl Document {
     /// wired into it is remapped onto, copied onto the wire when connected. `None` for a member of
     /// a split pin, which no control edits on its own.
     pub fn input_shown_range(&self, to: InPin<NodeId>) -> Option<ValueRange> {
-        (self.node(to.node)?.payload.scene_input(to.input)?)
-            .display_range()
+        let node = &self.node(to.node)?.payload;
+        (node.scene_input(to.input)?)
+            .display_range(node.dimension())
             .both_ends()
     }
 
@@ -213,7 +214,7 @@ impl Document {
             return WirePlug::Unknown;
         };
         let path = SlotPath::of_slot(input.contract.id.clone());
-        let label = input.label();
+        let label = input.label(placed_in.unwrap_or(Dimension::Two));
         match from_end.read_by(Some(&input.contract), &label) {
             Ok((end, _)) => (interface.plug_into(&path, &label, end, placed_in, |_| None)).into(),
             Err(refused) => refused,

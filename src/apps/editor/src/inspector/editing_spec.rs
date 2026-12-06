@@ -4,7 +4,7 @@ use crate::command::{CoalesceKey, CommandQueue};
 use crate::document::{NodeId, UiNode, own_value_input};
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use egui::{RichText, Ui};
-use slots::{Domain, DragSpeed, EditingSpec, InputSlot, Scale, SoftRange, Step};
+use slots::{Domain, DragSpeed, EditingSpec, Scale, SoftRange, Step};
 use utils::FloatBits;
 
 /// How the value of a Value UiNode, or an Input's default, is edited, with
@@ -25,7 +25,8 @@ pub(super) fn editing_spec_editor(
     let Some(components) = value.numeric_components() else {
         return;
     };
-    let domain = (node.scene_input(own_value_input())).and_then(InputSlot::domain);
+    let domain =
+        (node.scene_input(own_value_input())).and_then(|input| input.domain(node.dimension()));
     let shown = Shown::of(Some(value.value_type()));
     let mut released = false;
     let mut edited = spec.clone();
