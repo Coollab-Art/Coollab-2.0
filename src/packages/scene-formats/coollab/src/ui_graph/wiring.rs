@@ -57,7 +57,7 @@ fn plug_unwired_values(
     wiring: &NodeWires,
     path: &dyn Fn(SlotId) -> SlotPath,
 ) -> Result<()> {
-    plug_unwired_tables(graph, node, wiring, path)?;
+    let tables_set = plug_unwired_tables(graph, node, wiring, path)?;
     match wiring.unwired {
         UnwiredValues::Stored { scene, node: id } => {
             plug_unwired_value_inputs_with_stored_reads(graph, node, |pin| {
@@ -70,7 +70,15 @@ fn plug_unwired_values(
         }
         // Nothing edits them: no UiNode shows a default function (`309-Default Functions.md`).
         UnwiredValues::Defaults { set } => {
-            plug_values_set(graph, node, wiring.interface, set, path)?;
+            let values_set = plug_values_set(graph, node, wiring.interface, set, path)?;
+            if let Some(unread) = (set.keys())
+                .find(|input| !tables_set.contains(*input) && !values_set.contains(*input))
+            {
+                return Err(user_error!(
+                    "'{unread}' is set on no unwired input of a value or a Table"
+                )
+                .fix("set it on another input, or remove it"));
+            }
             plug_unwired_value_inputs_with_constants(graph, node)
         }
     }
@@ -79,13 +87,14 @@ fn plug_unwired_values(
 /// Plugs each input of `node` taking a named Table (`KeyframeTable<T>`) left unwired, the input
 /// `path` gives for its pin's id, with a read of the table its UiNode holds of it - while the app
 /// holds none, the rows its scene declares - or for a default function, which no UiNode shows,
-/// those rows, or the ones its holder sets.
+/// those rows, or the ones its holder sets: the inputs it read rows set on.
 fn plug_unwired_tables(
     graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
     wiring: &NodeWires,
     path: &dyn Fn(SlotId) -> SlotPath,
-) -> Result<()> {
+) -> Result<BTreeSet<SlotId>> {
+    let mut read_set = BTreeSet::new();
     for pin in node.input_pins_mut() {
         if pin.from().is_some() || pin.is_inherited() {
             continue;
@@ -107,8 +116,11 @@ fn plug_unwired_tables(
             },
             UnwiredValues::Defaults { set } => {
                 let rows = match set.get(&slot.slot) {
-                    Some(written) => TableRows::read(&named, written)
-                        .with_context(|| format!("in the rows set on '{}'", slot.slot))?,
+                    Some(written) => {
+                        read_set.insert(slot.slot.clone());
+                        TableRows::read(&named, written)
+                            .with_context(|| format!("in the rows set on '{}'", slot.slot))?
+                    }
                     None => declared.unwrap_or_default(),
                 };
                 TableCellsSource::Constant(Arc::new(cells_of_rows(&named, &rows)?))
@@ -118,18 +130,19 @@ fn plug_unwired_tables(
         read.label = Some(pin.label().to_owned());
         pin.connect(graph.add_node(read))?;
     }
-    Ok(())
+    Ok(read_set)
 }
 
 /// Plugs each value input of `node` its holder `set`s, by the input of `interface` `path` gives
-/// for its pin's id, with a constant of what it sets.
+/// for its pin's id, with a constant of what it sets; returns the inputs it plugged.
 fn plug_values_set(
     graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
     interface: &Interface,
     set: &BTreeMap<SlotId, serde_json::Value>,
     path: &dyn Fn(SlotId) -> SlotPath,
-) -> Result<()> {
+) -> Result<BTreeSet<SlotId>> {
+    let mut plugged = BTreeSet::new();
     for pin in node.input_pins_mut() {
         if pin.from().is_some() || pin.is_inherited() || pin.default_value().is_none() {
             continue;
@@ -148,8 +161,9 @@ fn plug_values_set(
             .with_context(|| format!("in the value set on '{}'", slot.slot))?;
         let constant = graph.add_node(HirConstantDyn::new(value));
         pin.connect(constant)?;
+        plugged.insert(slot.slot);
     }
-    Ok(())
+    Ok(plugged)
 }
 
 /// What an image input nothing is wired into reads: transparent at the
@@ -263,7 +277,8 @@ impl SceneLowering<'_> {
     }
 }
 
-/// Whether the root shows the function `passed` would be passed as: plotted, or as a ramp.
+/// Whether the root shows the function `passed` would be passed as: plotted, or as a ramp. One of
+/// a value no working encoding holds (a text) is shown neither way.
 fn is_shown_by_the_root(passed: &PassedAsFunction) -> bool {
     let Passability::Passable(function) = &passed.passability else {
         return false;

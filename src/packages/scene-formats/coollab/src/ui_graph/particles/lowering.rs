@@ -416,7 +416,12 @@ fn rule_wires_of(
         return Err(internal_error!("a rule member of a UiNode placing no rule"));
     };
     // Its entry's Brick, as a scene, where the project holds it: what tells a Brick wired into one
-    // of its function inputs to pass the function of its role inputs (a Keyframes).
+    // of its function inputs to pass the function of its role inputs (a Keyframes). A rule is
+    // reflected from its own source (`ParticleRules`), so a project holding no scene of its entry
+    // still steps it - its inputs then read no function, and one placing its default says so
+    // below (`wired_default_functions`).
+    // TODO(Particles) a scene of every rule's entry, the one place its interface is read from:
+    // the `.ok()` then becomes an error.
     let reader = interface_of(&scene.ui_node(member.index)?.kind, scene.scenes).ok();
     let mut wired = scene.wires_into(graph, member.index, reader.as_deref())?;
     // Its scene is where its defaults resolve, which only an input that may place a function reads

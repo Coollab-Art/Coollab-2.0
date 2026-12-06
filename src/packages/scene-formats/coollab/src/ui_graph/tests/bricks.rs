@@ -842,6 +842,21 @@ fn a_role_input_default_is_passed_as_the_function_of_its_role_input() {
     assert_eq!(constant_rows(reads[0]), 2);
 }
 
+/// A value set on an input of a default function that nothing plugs - its role input, the
+/// function's parameter - is an error, not silently dropped.
+#[test]
+fn a_value_set_on_an_input_nothing_plugs_is_an_error() {
+    let previewed = shown_last(vec![ui_node(SIZED_ID, "sized")], vec![]);
+    let mut scenes = scenes();
+    scenes.insert_keeping_compiles(brick_scene(KEYED_CURVE_ID, "Keyed Curve", KEYED_CURVE));
+    let defaults = BTreeMap::from([(SlotId::new("size").unwrap(), KEYED_CURVE_ID)]);
+    let setting_the_role_input = SIZED.replace("inputs: {keys", "inputs: {t: 0.3, keys");
+    scenes.insert_keeping_compiles(
+        brick_scene(SIZED_ID, "Sized", &setting_the_role_input).resolving_defaults_to(defaults),
+    );
+    assert!(compile_against(&previewed, &scenes).is_err());
+}
+
 /// `a` and `b` mixed by `t`, of any Interpolable `T`.
 const MIX: &str = r#"
 ```json5

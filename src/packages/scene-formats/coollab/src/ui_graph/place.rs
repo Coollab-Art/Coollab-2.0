@@ -516,10 +516,8 @@ impl<'a> SceneLowering<'a> {
         placing: &mut Vec<SceneId>,
     ) -> Result<(OutputPin<TypedAtConstruction>, Option<OutputSlotContract>)> {
         let scene = self.scenes.get(id)?;
-        if let Some(unknown) = (set.keys()).find(|input| {
-            (scene.interface().ready_or_error().ok())
-                .is_some_and(|interface| interface.input(input.as_str()).is_none())
-        }) {
+        let interface = scene.interface().ready_or_error()?;
+        if let Some(unknown) = (set.keys()).find(|input| interface.input(input.as_str()).is_none()) {
             return Err(user_error!(
                 "the default function '{}' has no input '{unknown}' to set",
                 scene.name()
@@ -551,7 +549,6 @@ impl<'a> SceneLowering<'a> {
         .into_iter()
         .collect();
         placing.pop();
-        let interface = scene.interface().ready_or_error()?;
         let bound = BoundSlots {
             types: placement_of(interface, &wired, None)?.bound_types,
             functions: BTreeMap::new(),
