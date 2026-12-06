@@ -26,8 +26,8 @@ pub fn encode_png(image: &image::RgbaImage) -> Result<Vec<u8>> {
     Ok(png.into_inner())
 }
 
-/// The last frame the graph produced, and its binding into egui.
-pub struct PreviewTexture {
+/// The last frame a graph produced - the preview's, a widget render's - and its binding into egui.
+pub struct BoundTexture {
     /// The frame, in the PNG export's encoding (`PNG_ENCODING`): what a
     /// screenshot reads back.
     pub image: ImageData,
@@ -44,7 +44,7 @@ pub struct PreviewTexture {
 /// to follow).
 pub fn show_preview(
     ui: &mut egui::Ui,
-    preview_texture: Option<&PreviewTexture>,
+    preview_texture: Option<&BoundTexture>,
     preview_size: &mut Option<ImageSize>,
     errors: &Errors,
     commands: &mut CommandQueue,

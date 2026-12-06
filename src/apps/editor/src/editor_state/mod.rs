@@ -47,7 +47,7 @@ use winit::window::Window;
 use coollab_scenes::SceneLibrary;
 use frame::FrameBudget;
 use profiler::ScopeRecorder;
-use runtime::{Runtime, Simulation};
+use runtime::Runtime;
 use utils::{ImageSize, Result, foldwatch};
 use web_time::Instant;
 
@@ -58,7 +58,7 @@ use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Rep
 use crate::debug_options::{self, DebugMenu};
 use crate::directories::Directories;
 use crate::document::{AssetId, Document, NodeId, NodeIdMinter, SceneId};
-use graph::TablesFilledAt;
+pub use graph::DrivenSimulation;
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -71,7 +71,7 @@ use crate::logging::LibraryEvents;
 use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::number_widget;
-use crate::preview::PreviewTexture;
+use crate::preview::BoundTexture;
 use crate::preview_capture::PreviewCaptures;
 use crate::preview_png::WindowCaptureSender;
 use crate::preview_profile::PreviewProfile;
@@ -223,7 +223,7 @@ pub struct EditorState {
     /// The runtime and the preview's simulation: what the
     /// Gpu lane's slices are handed.
     gpu_lane: GpuLane,
-    preview_texture: Option<PreviewTexture>,
+    preview_texture: Option<BoundTexture>,
     /// The renders the Inspector's widgets draw over.
     widget_renders: WidgetRenders,
     /// Since when the preview shows, in part, what stands in for a file
@@ -474,10 +474,7 @@ impl EditorState {
             simulated_node_ids: Vec::new(),
             gpu_lane: GpuLane {
                 runtime,
-                simulation: None,
-                authored_values_of: None,
-                tables_of: None,
-                tables_filled_at: BTreeMap::new(),
+                preview: DrivenSimulation::default(),
                 clock: PreviewClock::default(),
             },
             preview_texture: None,
@@ -588,20 +585,12 @@ fn load_debug_options(user_directory: &Path, errors: &mut Errors, toasts: &mut T
 }
 
 /// What a Gpu-lane slice is handed: the shared `Runtime`, and the preview's
-/// simulation, for a job that renders the preview itself (an export). `simulation` is `None` until a compile landed.
-/// One owned struct because the lane's resource must be `'static`
+/// simulation, for a job that renders the preview itself (an export). One owned struct because the lane's resource must be `'static`
 /// (`216-Shared Runtime and Simulation.md`).
 pub struct GpuLane {
     pub runtime: Runtime,
-    pub simulation: Option<Simulation>,
-    /// The document revision whose values were last written into the
-    /// simulation: `None` until they are, after a simulation lands.
-    pub authored_values_of: Option<u64>,
-    /// The document revision whose tables the simulation holds, and the
-    /// change of each it holds (`Document::table_changed_at`): `None`, and
-    /// none, until they are filled in, after a simulation with none lands.
-    pub tables_of: Option<u64>,
-    pub tables_filled_at: TablesFilledAt,
+    /// The preview's simulation, and what of the document it holds.
+    pub preview: DrivenSimulation,
     /// A recompile keeps it; a restart starts it over.
     pub clock: PreviewClock,
 }

@@ -12,7 +12,7 @@ use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
 use crate::document::{Document, NodeId, SceneId, TableAt, TranslatedParticleScene};
 use crate::errors::{Location, StatusKey};
-use crate::preview::PreviewTexture;
+use crate::preview::BoundTexture;
 use crate::preview_png::{GraphPng, PNG_ENCODING};
 use crate::scene_library::apply_library_file_changes;
 use coollab_formats::ui_graph::{
@@ -71,7 +71,7 @@ impl Compiling {
     }
 }
 
-/// Builds the preview's graph, compiles it and instantiates it, so the
+/// Builds a graph - the preview's, a widget render's - compiles it and instantiates it, so the
 /// scenes' compiles and the shader compiles happen off the UI thread
 /// (`217-Instantiation Off the UI Thread.md`). A scene compiles the first time
 /// a graph placing it is compiled, in a child task of its own, in parallel
@@ -80,10 +80,10 @@ impl Compiling {
 /// compile still running, since its result would be stale on arrival. Its
 /// output also holds the warnings of the scenes it placed, each pointing at
 /// its UiNode.
-pub(super) struct PreviewCompile {
+pub(super) struct GraphCompile {
     pub(super) compiled_for: CompiledFor,
     pub(super) ui_graph: UiGraph,
-    pub(super) previewed: PreviewedPart,
+    pub(super) shown: ShownPart,
     /// A clone of the document's: each scene's compile is shared with it.
     pub(super) compilable_scenes: Scenes,
     pub(super) runtime: RuntimeHandle,
@@ -97,8 +97,8 @@ pub(super) enum CompiledFor {
     Widget(TableAt),
 }
 
-/// What of its graph the preview shows.
-pub(super) enum PreviewedPart {
+/// What of its graph a compile shows.
+pub(super) enum ShownPart {
     /// A UiNode of it.
     UiNode(UiNodeIndex),
     /// A particle scene, whole: its renderers' images, added.
@@ -109,17 +109,17 @@ pub(super) enum PreviewedPart {
     },
 }
 
-impl std::fmt::Debug for PreviewCompile {
+impl std::fmt::Debug for GraphCompile {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Not the graph itself: the monitor wants a line, not every shader.
         formatter
-            .debug_struct("PreviewCompile")
+            .debug_struct("GraphCompile")
             .field("nodes", &self.ui_graph.nodes.len())
             .finish()
     }
 }
 
-impl Task for PreviewCompile {
+impl Task for GraphCompile {
     type Output = (Simulation, Vec<Error>);
 
     fn name(&self) -> String {
@@ -181,11 +181,11 @@ impl Task for PreviewCompile {
             let _scope =
                 tracing::info_span!("build_preview_graph", nodes = self.ui_graph.nodes.len())
                     .entered();
-            match &self.previewed {
-                PreviewedPart::UiNode(index) => {
+            match &self.shown {
+                ShownPart::UiNode(index) => {
                     build_preview_graph(&self.ui_graph, *index, &self.compilable_scenes)?
                 }
-                PreviewedPart::ParticleScene {
+                ShownPart::ParticleScene {
                     settings,
                     rules,
                     packs,
@@ -242,10 +242,10 @@ impl EditorState {
                 .fix("turn off Fault: Compile error in the Debug menu");
             return self.fail_to_start_compile(error, Some(Location::node(previewed)));
         }
-        let started = self.tasks.spawn(PreviewCompile {
+        let started = self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Preview,
             ui_graph,
-            previewed: PreviewedPart::UiNode(UiNodeIndex(index)),
+            shown: ShownPart::UiNode(UiNodeIndex(index)),
             compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
         });
@@ -259,7 +259,7 @@ impl EditorState {
     /// nothing is wrong with a scene being built, which compiles nothing.
     fn show_empty_preview(&mut self) {
         self.compiling = None;
-        self.gpu_lane.simulation = None;
+        self.gpu_lane.preview.simulation = None;
         self.drop_preview_texture();
         self.errors.clear_status(&StatusKey::Compile);
         self.show_scene_warnings(Vec::new(), &[]);
@@ -312,10 +312,10 @@ impl EditorState {
         let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id).collect();
         let packs = (self.document.entries())
             .particle_scenes_among(ui_graph.nodes.iter().flat_map(|node| node.kind.scenes()));
-        let started = self.tasks.spawn(PreviewCompile {
+        let started = self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Preview,
             ui_graph,
-            previewed: PreviewedPart::ParticleScene {
+            shown: ShownPart::ParticleScene {
                 settings,
                 rules,
                 packs,
@@ -455,37 +455,22 @@ impl EditorState {
             .replace_statuses(|key| matches!(key, StatusKey::SceneWarning(_)), statuses);
     }
 
-    /// A simulation built for a device lost since is installed too: the
-    /// next render refuses it, and the graph compiles again. It takes the
-    /// state of the simulation it replaces - a feedback trail goes on across
-    /// an edit - or, when that fails, which is reported, starts over; its
-    /// tables and its values, or with none to take them from, the tables are
-    /// filled in at the next frame. The document's values are written into it
-    /// at the next frame either way.
-    fn install_simulation(&mut self, mut simulation: Simulation) {
-        match self.gpu_lane.simulation.take() {
-            Some(previous) => {
-                if let Err(error) = simulation.take_state_from(previous) {
-                    self.errors.report(
-                        error.context("keeping the preview's state across the recompile"),
-                        None,
-                    );
-                }
-            }
-            None => {
-                self.gpu_lane.tables_of = None;
-                self.gpu_lane.tables_filled_at.clear();
-            }
+    /// Installs the preview's new simulation (`DrivenSimulation::install`), reporting a state it
+    /// could not take.
+    fn install_simulation(&mut self, simulation: Simulation) {
+        if let Err(error) = self.gpu_lane.preview.install(simulation) {
+            self.errors.report(
+                error.context("keeping the preview's state across the recompile"),
+                None,
+            );
         }
-        self.gpu_lane.simulation = Some(simulation);
-        self.gpu_lane.authored_values_of = None;
     }
 
     /// Forgets the preview's simulation, the key it was compiled from and a
     /// compile still in flight, so the next frame compiles afresh and nothing
     /// of the old one lands.
     pub(super) fn drop_simulation(&mut self) {
-        self.gpu_lane.simulation = None;
+        self.gpu_lane.preview.simulation = None;
         self.last_compiled = None;
         self.compiling = None;
         self.drop_preview_texture();
@@ -511,20 +496,9 @@ impl EditorState {
     /// A value that no longer fits its pin - its shader changed the pin's type
     /// since - is reported on the UiNode, and the pin keeps its default.
     fn project_authored_values(&mut self) {
-        let GpuLane {
-            simulation: Some(simulation),
-            authored_values_of,
-            ..
-        } = &mut self.gpu_lane
-        else {
-            return; // Nothing compiled yet: written once something is.
-        };
-        let revision = self.document.revision();
-        if *authored_values_of == Some(revision) {
+        let Some(misfits) = self.gpu_lane.preview.write_values(&self.document) else {
             return;
-        }
-        *authored_values_of = Some(revision);
-        let misfits = write_authored_values(&self.document, simulation);
+        };
         self.errors.replace_statuses(
             |key| matches!(key, StatusKey::PinValue(_)),
             misfits.into_iter().map(|(node, error)| {
@@ -533,29 +507,12 @@ impl EditorState {
         );
     }
 
-    /// Fills the tables store of the preview's simulation from the document:
-    /// each authored table whose cells or columns changed since it was last
-    /// filled in, and none the document no longer holds. Asked every frame,
-    /// it does something only when the document's revision moved or a
-    /// simulation with no tables landed. A compile in flight is no matter: an
+    /// Fills the tables store of the preview's simulation from the document
+    /// (`DrivenSimulation::fill_tables`). A compile in flight is no matter: an
     /// executable reads the columns it was compiled for by id, newer cells
     /// included (`OpReadTable`).
     fn project_authored_tables(&mut self) {
-        let GpuLane {
-            simulation: Some(simulation),
-            tables_of,
-            tables_filled_at,
-            ..
-        } = &mut self.gpu_lane
-        else {
-            return; // Nothing compiled yet: filled in once something is.
-        };
-        let revision = self.document.revision();
-        if *tables_of == Some(revision) {
-            return;
-        }
-        *tables_of = Some(revision);
-        for error in fill_authored_tables(&self.document, simulation, tables_filled_at) {
+        for error in (self.gpu_lane.preview.fill_tables(&self.document)).into_iter().flatten() {
             self.errors.report(error, None);
         }
     }
@@ -576,11 +533,10 @@ impl EditorState {
             .set_memory_budget_override(CACHE_TINY_BUDGET.is_on().then_some(TINY_BUDGET_IN_BYTES));
         let GpuLane {
             runtime,
-            simulation,
+            preview,
             clock,
-            ..
         } = &mut self.gpu_lane;
-        let Some(simulation) = simulation else {
+        let Some(simulation) = &mut preview.simulation else {
             self.preview_captures.no_frame();
             return Ok(()); // Nothing compiled yet.
         };
@@ -649,7 +605,7 @@ pub(super) fn bind_texture(
     device: &wgpu::Device,
     runtime: &mut Runtime,
     image: ImageData,
-    bound: &mut Option<PreviewTexture>,
+    bound: &mut Option<BoundTexture>,
 ) -> Result<()> {
     // Two images of one key hold the same pixels: the one bound already
     // shows this frame.
@@ -687,7 +643,7 @@ pub(super) fn bind_texture(
         None => {
             let texture_id =
                 egui_renderer.register_native_texture(device, &view, wgpu::FilterMode::Linear);
-            *bound = Some(PreviewTexture {
+            *bound = Some(BoundTexture {
                 image,
                 shown,
                 texture_id,
@@ -830,7 +786,7 @@ pub(super) struct Previewed {
 impl GpuLane {
     /// Starts the preview over on the executable it runs, its values kept.
     pub(super) fn restart_preview(&mut self) {
-        let Some(simulation) = &mut self.simulation else {
+        let Some(simulation) = &mut self.preview.simulation else {
             return; // Nothing compiled yet.
         };
         simulation.restart();
@@ -840,7 +796,7 @@ impl GpuLane {
     /// Triggers the Event `key` of the preview's simulation for its next
     /// frame (its first step).
     pub(super) fn trigger_event(&mut self, key: ValueKey) -> Result<()> {
-        let simulation = (self.simulation.as_mut())
+        let simulation = (self.preview.simulation.as_mut())
             .with_internal_context(|| format!("triggering {key} with nothing compiled"))?;
         let trigger = Value::Event(EventValue::triggered_if(true));
         match simulation.values_mut().set(key, trigger, WriteOrigin::Ui)? {
@@ -894,7 +850,7 @@ const PREVIEW_FRAME_RATE_IN_HERTZ: f64 = 60.0;
 /// the GPU and PNG-encoded by a task.
 pub(super) struct RuntimePreview<'a> {
     pub runtime: &'a mut Runtime,
-    pub preview_texture: Option<&'a PreviewTexture>,
+    pub preview_texture: Option<&'a BoundTexture>,
     /// The values its simulation reads; `None` until a compile lands.
     pub values: Option<&'a ValueStore>,
 }
@@ -1031,7 +987,7 @@ impl Default for PlotView {
 /// value the user set on an input left unwired, or its default, and each Value's value. The store
 /// drops a write that changes nothing. Returns, by UiNode, a value that no longer fits its pin -
 /// its shader changed the pin's type since - which keeps its default.
-pub(super) fn write_authored_values(
+fn write_authored_values(
     document: &Document,
     simulation: &mut Simulation,
 ) -> BTreeMap<NodeId, Error> {
@@ -1069,25 +1025,95 @@ pub(super) fn write_authored_values(
     misfits
 }
 
+/// A simulation the editor drives - the preview's, a widget render's - and what of the document it
+/// holds. The document is the only source of its values and tables, so an undo and a redo reach it
+/// the same way as an edit; each is written in when the document's revision moved or a simulation
+/// landed (`242-Projection from Change Events.md`).
+#[derive(Default)]
+pub struct DrivenSimulation {
+    /// `None` until a compile lands.
+    pub simulation: Option<Simulation>,
+    /// The document revision whose values were last written in: `None` until they are, after a
+    /// simulation lands.
+    values_of: Option<u64>,
+    /// The document revision whose tables it holds: `None` until they are filled in, after a
+    /// simulation lands.
+    tables_of: Option<u64>,
+    tables_filled_at: TablesFilledAt,
+}
+
+impl DrivenSimulation {
+    /// Installs `simulation`, which takes the state of the one it replaces - a feedback trail goes
+    /// on across an edit - its tables included; when that fails, which is returned, it starts
+    /// over. A simulation built for a device lost since is installed too: the next render refuses
+    /// it, and the graph compiles again. Its values and the tables it reads are written in at the
+    /// next frame.
+    pub(super) fn install(&mut self, mut simulation: Simulation) -> Result<()> {
+        let taken = match self.simulation.take() {
+            Some(previous) => simulation.take_state_from(previous),
+            None => {
+                self.tables_filled_at.clear();
+                Ok(())
+            }
+        };
+        self.simulation = Some(simulation);
+        self.values_of = None;
+        self.tables_of = None;
+        taken
+    }
+
+    /// Writes into the simulation, for each value its graph reads, what `document` says it holds
+    /// (`write_authored_values`): the values that no longer fit their pins, by UiNode, or `None`
+    /// when there was nothing to write - nothing compiled, or written at this revision already.
+    pub(super) fn write_values(&mut self, document: &Document) -> Option<BTreeMap<NodeId, Error>> {
+        let simulation = self.simulation.as_mut()?;
+        let revision = document.revision();
+        if self.values_of == Some(revision) {
+            return None;
+        }
+        self.values_of = Some(revision);
+        Some(write_authored_values(document, simulation))
+    }
+
+    /// Fills the tables store of the simulation from `document`: each authored table its
+    /// executable reads whose cells or columns changed since it was last filled in, and none the
+    /// document no longer holds. Returns the tables whose cells could not be read, or `None` when
+    /// there was nothing to fill in - nothing compiled, or filled in at this revision already.
+    pub(super) fn fill_tables(&mut self, document: &Document) -> Option<Vec<Error>> {
+        let simulation = self.simulation.as_mut()?;
+        let revision = document.revision();
+        if self.tables_of == Some(revision) {
+            return None;
+        }
+        self.tables_of = Some(revision);
+        Some(fill_authored_tables(document, simulation, &mut self.tables_filled_at))
+    }
+}
+
 /// The authored tables a simulation's store holds: each one's id there, and the revision its cells
 /// or columns last changed at when it was filled in (`Document::table_changed_at`). The id is kept
 /// for a UiNode's table, which its UiNode gone no longer gives.
-pub(super) type TablesFilledAt = BTreeMap<TableAt, (TableId, Option<u64>)>;
+type TablesFilledAt = BTreeMap<TableAt, (TableId, Option<u64>)>;
 
-/// Fills the tables store of `simulation` from `document`: each authored table whose cells or
-/// columns changed since `tables_filled_at` says it was filled in, and none the document no longer
-/// holds. Returns the tables whose cells could not be read.
-pub(super) fn fill_authored_tables(
+/// Fills the tables store of `simulation` from `document`: each authored table its executable
+/// reads whose cells or columns changed since `tables_filled_at` says it was filled in, and none
+/// the document no longer holds or the executable no longer reads. Returns the tables whose cells
+/// could not be read.
+fn fill_authored_tables(
     document: &Document,
     simulation: &mut Simulation,
     tables_filled_at: &mut TablesFilledAt,
 ) -> Vec<Error> {
+    let read = simulation.executable().tables_read();
     let store = simulation.tables_mut();
     let mut failures = Vec::new();
     // TODO(Tables) a table's cells are copied whole at each change, a
     // drag in a number cell included: fine for hand-sized tables, a
     // per-cell update of the store beyond.
     for (at, id, table) in document.tables() {
+        if !read.contains(&id) {
+            continue;
+        }
         let changed_at = document.table_changed_at(&at);
         if tables_filled_at.get(&at) != Some(&(id, changed_at)) {
             match table.cells() {
@@ -1099,7 +1125,7 @@ pub(super) fn fill_authored_tables(
     }
     // A UiNode's input whose table is gone reads its declared rows again.
     tables_filled_at.retain(|at, (id, _)| {
-        let is_held = document.authored_table(at).is_some();
+        let is_held = read.contains(id) && document.authored_table(at).is_some();
         if !is_held {
             store.remove(*id);
         }

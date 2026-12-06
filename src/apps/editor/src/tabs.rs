@@ -9,7 +9,7 @@ use crate::editor_state::WidgetRenders;
 use crate::errors::Errors;
 use crate::inspector::show_inspector;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
-use crate::preview::{Busy, PreviewTexture, show_preview, show_preview_overlay};
+use crate::preview::{BoundTexture, Busy, show_preview, show_preview_overlay};
 use crate::project::Origins;
 use crate::project_tab::show_project_tab;
 use crate::table_tab::show_table_tab;
@@ -32,7 +32,7 @@ pub struct TabViewerImpl<'a> {
     /// Where every tab puts what the user asked for. Read-only document,
     /// write-only commands: no tab changes anything directly.
     pub commands: &'a mut CommandQueue,
-    pub preview_texture: Option<&'a PreviewTexture>,
+    pub preview_texture: Option<&'a BoundTexture>,
     pub preview_size: &'a mut Option<ImageSize>,
     /// The renders the Inspector's widgets draw over.
     pub widget_renders: &'a mut WidgetRenders,

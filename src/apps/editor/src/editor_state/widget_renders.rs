@@ -1,23 +1,22 @@
 //! The renders the Inspector's widgets draw over: beside the preview's executable, one small
 //! executable per widget shown - the function of a number of the UiNode holding the table it
 //! edits, placed alone, a Keyframes' plot or a Color Gradient's ramp. Each compiles, as a task like
-//! the preview's, when the structure of its UiNode's scene changes, never on a key edit, which
-//! only changes the table's version; it is stepped and rendered with the preview, over the view
-//! its widget asks for, a role value - so panning recompiles nothing - and dropped once its widget
-//! is no longer shown.
+//! the preview's, when what that UiNode placed alone compiles to changes, never on a key edit,
+//! which only changes the table's version; it is stepped and rendered with the preview, over the
+//! view its widget asks for, a role value - so panning recompiles nothing - and dropped once its
+//! widget is no longer shown.
 
-use super::EditorState;
 use super::graph::{
-    CompiledFor, PreviewCompile, PreviewedPart, TablesFilledAt, bind_texture, fill_authored_tables,
-    first_image, role_values, write_authored_values,
+    CompiledFor, DrivenSimulation, GraphCompile, ShownPart, bind_texture, first_image, role_values,
 };
-use crate::document::{NodeId, SceneId, TableAt};
-use crate::preview::PreviewTexture;
+use super::{EditorState, PlotView};
+use crate::document::{Document, NodeId, SceneId, TableAt};
+use crate::preview::BoundTexture;
 use crate::preview_png::PNG_ENCODING;
 use coollab_formats::ui_graph::UiNodeIndex;
-use super::PlotView;
 use runtime::{Live, LiveEvaluation, Simulation};
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use tasks::{TaskEnd, TaskHandle};
 use utils::{Error, ImageSize, OptionExt, Result};
 
@@ -62,17 +61,17 @@ pub struct WidgetRenders {
 
 #[derive(Default)]
 struct WidgetRender {
-    /// The compile key of the UiNode's scene (`Document::compiled_scene_key`) it was last compiled
-    /// for: set as the compile starts, so a failing one is not retried every frame.
+    /// The compile key of its UiNode placed alone (`widget_compile_key`) it was last compiled for:
+    /// set as the compile starts, so a failing one is not retried every frame.
     compiled_from: Option<u64>,
     compiling: Option<TaskHandle<(Simulation, Vec<Error>)>>,
-    simulation: Option<Simulation>,
-    /// The document revision whose values and tables `simulation` holds, as the preview's.
-    values_of: Option<u64>,
-    tables_of: Option<u64>,
-    tables_filled_at: TablesFilledAt,
-    texture: Option<PreviewTexture>,
-    failure: Option<Error>,
+    driven: DrivenSimulation,
+    texture: Option<BoundTexture>,
+    /// Each failure apart, so that one going away does not hide another: the compile's, filling in
+    /// the tables', and the last render's.
+    compile_failure: Option<Error>,
+    fill_failure: Option<Error>,
+    render_failure: Option<Error>,
 }
 
 impl WidgetRenders {
@@ -80,16 +79,13 @@ impl WidgetRenders {
     /// frame; returns what the last one gave.
     pub fn show(&mut self, at: &TableAt, request: WidgetRequest) -> WidgetImage<'_> {
         self.requested.insert(at.clone(), request);
-        match self.renders.get(at) {
-            Some(WidgetRender {
-                failure: Some(error),
-                ..
-            }) => WidgetImage::Failed(error),
-            Some(WidgetRender {
-                texture: Some(texture),
-                ..
-            }) => WidgetImage::Shown(texture.texture_id),
-            _ => WidgetImage::Waiting,
+        let Some(render) = self.renders.get(at) else {
+            return WidgetImage::Waiting;
+        };
+        match (render.failure(), &render.texture) {
+            (Some(error), _) => WidgetImage::Failed(error),
+            (None, Some(texture)) => WidgetImage::Shown(texture.texture_id),
+            (None, None) => WidgetImage::Waiting,
         }
     }
 
@@ -102,29 +98,17 @@ impl WidgetRenders {
     #[cfg(any(test, feature = "test-support"))]
     pub(super) fn shown_count(&self) -> usize {
         (self.renders.values())
-            .filter(|render| render.texture.is_some() && render.failure.is_none())
+            .filter(|render| render.texture.is_some() && render.failure().is_none())
             .count()
     }
 }
 
 impl EditorState {
     /// Renders each widget render asked for while the last frame's UI was drawn, compiling it
-    /// first when its scene changed, and drops the others, freeing their textures.
+    /// first when what it shows changed, and drops the others.
     pub(super) fn update_widget_renders(&mut self) {
         let requested = std::mem::take(&mut self.widget_renders.requested);
-        let hidden: Vec<TableAt> = (self.widget_renders.renders.keys())
-            .filter(|at| !requested.contains_key(*at))
-            .cloned()
-            .collect();
-        for at in hidden {
-            if let Some(WidgetRender {
-                texture: Some(texture),
-                ..
-            }) = self.widget_renders.renders.remove(&at)
-            {
-                self.egui_renderer.free_texture(&texture.texture_id);
-            }
-        }
+        self.drop_hidden_widget_renders(&requested);
         for (at, request) in requested {
             let TableAt::NodeInput { node, .. } = &at else {
                 continue; // A scene's table: no widget renders one.
@@ -132,68 +116,99 @@ impl EditorState {
             let Some(scene) = self.document.scene_of(*node) else {
                 continue; // Gone: its widget is no longer shown.
             };
-            let compiled_from = self.document.compiled_scene_key(scene).ok();
-            let wants_compile = compiled_from.is_some()
-                && (self.widget_renders.renders.get(&at))
-                    .is_none_or(|render| render.compiled_from != compiled_from);
-            if wants_compile {
-                let started = self.start_widget_compile(&at, scene, *node);
-                let render = self.widget_renders.renders.entry(at.clone()).or_default();
-                render.compiled_from = compiled_from;
-                match started {
-                    Ok(handle) => render.compiling = Some(handle),
-                    Err(error) => render.failure = Some(error),
-                }
-            }
-            let Some(render) = self.widget_renders.renders.get_mut(&at) else {
-                continue;
-            };
-            render.apply_finished_compile();
-            let Some(simulation) = &mut render.simulation else {
-                continue; // Nothing compiled yet.
-            };
-            let revision = self.document.revision();
-            if render.values_of != Some(revision) {
-                // The preview says which no longer fit their pins.
-                write_authored_values(&self.document, simulation);
-                render.values_of = Some(revision);
-            }
-            if render.tables_of != Some(revision) {
-                let failures =
-                    fill_authored_tables(&self.document, simulation, &mut render.tables_filled_at);
-                render.tables_of = Some(revision);
-                if let Some(failure) = failures.into_iter().next() {
-                    render.failure = Some(failure);
-                    continue;
-                }
-            }
-            let runtime = &mut self.gpu_lane.runtime;
-            let roles = role_values(
-                request.size,
-                PNG_ENCODING,
-                runtime::wall_clock_date(),
-                self.gpu_lane.clock.last,
-                request.view,
-            );
-            let rendered = runtime
-                .step::<Live>(simulation, &roles, None)
-                .and_then(|_| runtime.render::<Live>(simulation, &roles, None))
-                .map(|rendered| rendered.map(first_image));
-            let bound = match rendered {
-                Ok(LiveEvaluation::Done(Some(image)) | LiveEvaluation::Loading(Some(image))) => {
-                    bind_texture(
-                        &mut self.egui_renderer,
-                        &self.device,
-                        runtime,
-                        image,
-                        &mut render.texture,
-                    )
-                }
-                Ok(LiveEvaluation::Done(None) | LiveEvaluation::Loading(None)) => Ok(()),
-                Err(error) => Err(error),
-            };
-            render.failure = bound.err();
+            self.refresh_widget_render(&at, scene, *node, request);
         }
+    }
+
+    /// Drops the widget renders not `requested`, freeing their textures.
+    fn drop_hidden_widget_renders(&mut self, requested: &BTreeMap<TableAt, WidgetRequest>) {
+        let renders = &mut self.widget_renders.renders;
+        let hidden: Vec<TableAt> = (renders.keys())
+            .filter(|at| !requested.contains_key(*at))
+            .cloned()
+            .collect();
+        for at in hidden {
+            if let Some(WidgetRender {
+                texture: Some(texture),
+                ..
+            }) = renders.remove(&at)
+            {
+                self.egui_renderer.free_texture(&texture.texture_id);
+            }
+        }
+    }
+
+    /// Compiles the render of the UiNode `node` of `scene` when what it shows changed, installs a
+    /// compile once finished, and renders it as `request` asks.
+    fn refresh_widget_render(
+        &mut self,
+        at: &TableAt,
+        scene: SceneId,
+        node: NodeId,
+        request: WidgetRequest,
+    ) {
+        match widget_compile_key(&self.document, scene, node) {
+            Ok(key) => {
+                let compiled_from = (self.widget_renders.renders.get(at))
+                    .and_then(|render| render.compiled_from);
+                if compiled_from != Some(key) {
+                    let started = self.start_widget_compile(at, scene, node);
+                    let render = self.widget_renders.renders.entry(at.clone()).or_default();
+                    render.compiled_from = Some(key);
+                    match started {
+                        Ok(handle) => {
+                            render.compiling = Some(handle);
+                            render.compile_failure = None;
+                        }
+                        Err(error) => render.compile_failure = Some(error),
+                    }
+                }
+            }
+            // Compiled again once the key can be worked out.
+            Err(error) => {
+                let render = self.widget_renders.renders.entry(at.clone()).or_default();
+                render.compiled_from = None;
+                render.compile_failure = Some(error);
+            }
+        }
+        let Some(render) = self.widget_renders.renders.get_mut(at) else {
+            return;
+        };
+        render.apply_finished_compile();
+        // The preview says which values no longer fit their pins.
+        render.driven.write_values(&self.document);
+        if let Some(failures) = render.driven.fill_tables(&self.document) {
+            render.fill_failure = failures.into_iter().next();
+        }
+        let Some(simulation) = &mut render.driven.simulation else {
+            return; // Nothing compiled yet.
+        };
+        let runtime = &mut self.gpu_lane.runtime;
+        let roles = role_values(
+            request.size,
+            PNG_ENCODING,
+            runtime::wall_clock_date(),
+            self.gpu_lane.clock.last,
+            request.view,
+        );
+        let rendered = runtime
+            .step::<Live>(simulation, &roles, None)
+            .and_then(|_| runtime.render::<Live>(simulation, &roles, None))
+            .map(|rendered| rendered.map(first_image));
+        let bound = match rendered {
+            Ok(LiveEvaluation::Done(Some(image)) | LiveEvaluation::Loading(Some(image))) => {
+                bind_texture(
+                    &mut self.egui_renderer,
+                    &self.device,
+                    runtime,
+                    image,
+                    &mut render.texture,
+                )
+            }
+            Ok(LiveEvaluation::Done(None) | LiveEvaluation::Loading(None)) => Ok(()),
+            Err(error) => Err(error),
+        };
+        render.render_failure = bound.err();
     }
 
     /// Compiles the UiNode `node` of `scene` placed alone, unwired: what it shows is the function
@@ -211,33 +226,56 @@ impl EditorState {
         ui_graph.nodes.retain(|ui_node| ui_node.id == node);
         (ui_graph.nodes.first())
             .with_internal_context(|| format!("node {node} is not in the graph of its scene"))?;
-        self.tasks.spawn(PreviewCompile {
+        self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Widget(at.clone()),
             ui_graph,
-            previewed: PreviewedPart::UiNode(UiNodeIndex(0)),
+            shown: ShownPart::UiNode(UiNodeIndex(0)),
             compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
         })
     }
 }
 
+/// What the UiNode `node` of `scene` placed alone compiles from: its kind, and the scenes it
+/// places, as they compile (`Document::compiled_scene_key`). An edit elsewhere in its scene, or
+/// that only its interface reads, recompiles nothing.
+fn widget_compile_key(document: &Document, scene: SceneId, node: NodeId) -> Result<u64> {
+    let placed = (document.node(node))
+        .with_internal_context(|| format!("node {node} is not in the document"))?;
+    let kind = placed.payload.kind();
+    let mut hasher = DefaultHasher::new();
+    (scene, kind.compile_hash()).hash(&mut hasher);
+    for placed_scene in kind.scenes() {
+        document.compiled_scene_key(placed_scene)?.hash(&mut hasher);
+    }
+    Ok(hasher.finish())
+}
+
 impl WidgetRender {
+    /// Why it shows nothing, if it failed: its compile, else filling in its tables, else its last
+    /// render.
+    fn failure(&self) -> Option<&Error> {
+        (self.compile_failure.as_ref())
+            .or(self.fill_failure.as_ref())
+            .or(self.render_failure.as_ref())
+    }
+
     /// Installs its compile once finished, its values and tables written in at the next render.
     fn apply_finished_compile(&mut self) {
         let Some(handle) = self.compiling.take_if(|compiling| compiling.is_finished()) else {
             return;
         };
         match handle.try_take_end() {
+            // The preview says the scene's warnings.
             Some(TaskEnd::Done((simulation, _warnings))) => {
-                // The preview says the scene's warnings.
-                *self = WidgetRender {
-                    compiled_from: self.compiled_from,
-                    simulation: Some(simulation),
-                    texture: self.texture.take(),
-                    ..WidgetRender::default()
-                };
+                // A failure to take the last one's state only starts it over.
+                if let Err(error) = self.driven.install(simulation) {
+                    tracing::debug!("a widget render started over: {error}");
+                }
+                self.fill_failure = None;
+                self.render_failure = None;
             }
-            Some(TaskEnd::Failed(error)) => self.failure = Some(error),
+            Some(TaskEnd::Failed(error)) => self.compile_failure = Some(error),
             Some(TaskEnd::Cancelled) | None => {}
         }
     }

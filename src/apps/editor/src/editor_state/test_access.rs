@@ -30,7 +30,7 @@ impl EditorState {
     /// compiled.
     pub fn pin_value_read(&self, node: NodeId, pin: &str) -> Option<Value> {
         let key = (self.document).unwired_input_key(node, &SlotId::new(pin).ok()?)?;
-        let simulation = self.gpu_lane.simulation.as_ref()?;
+        let simulation = self.gpu_lane.preview.simulation.as_ref()?;
         simulation.values().value(&key).cloned()
     }
 
@@ -38,7 +38,7 @@ impl EditorState {
     /// (`Simulation::state_runs`): what tells whether an edit seeded them
     /// again. Empty while nothing is compiled.
     pub fn state_runs(&self) -> Vec<runtime::Key> {
-        (self.gpu_lane.simulation.as_ref())
+        (self.gpu_lane.preview.simulation.as_ref())
             .map(Simulation::state_runs)
             .unwrap_or_default()
     }
@@ -144,11 +144,10 @@ impl EditorState {
         let render_size = self.preview_size?;
         let super::GpuLane {
             runtime: executor,
-            simulation,
+            preview,
             clock,
-            ..
         } = &mut self.gpu_lane;
-        let simulation = simulation.as_mut()?;
+        let simulation = preview.simulation.as_mut()?;
         let roles = super::graph::role_values(
             render_size,
             crate::preview_png::PNG_ENCODING,
@@ -170,7 +169,7 @@ impl EditorState {
             .statistics()
             .iter()
             .find(|of_kind| {
-                of_kind.kind == utils::short_type_name::<super::graph::PreviewCompile>()
+                of_kind.kind == utils::short_type_name::<super::graph::GraphCompile>()
             })
             .map_or(0, |of_kind| of_kind.count)
     }

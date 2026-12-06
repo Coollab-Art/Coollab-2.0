@@ -41,7 +41,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
     task.progress().set_status("rendering");
     let (mut simulation, clock) = task
         .gpu(|lane: &mut GpuLane| -> Result<_> {
-            let simulation = lane.simulation.as_ref().ok_or_else(|| {
+            let simulation = lane.preview.simulation.as_ref().ok_or_else(|| {
                 user_error!("nothing is compiled yet").fix("wait for the preview to compile")
             })?;
             Ok((simulation.fork(), lane.clock.last))

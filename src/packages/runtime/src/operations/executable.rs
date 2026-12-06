@@ -6,8 +6,9 @@
 
 use crate::graph::Key;
 use crate::operations::prelude::*;
+use crate::tables::{TableCellsSource, TableId};
 use crate::value_store::{StoredRead, ValueKey};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use utils::{OptionExt, Result, internal_error};
 
@@ -55,6 +56,21 @@ impl Executable {
             .flat_map(|function| function.code.operations.iter())
             .filter_map(Operation::audio_input_duration)
             .max()
+    }
+
+    /// The tables of its simulation's store its functions read (`TableCellsSource::Stored`): those
+    /// its driver fills in.
+    pub fn tables_read(&self) -> BTreeSet<TableId> {
+        (self.functions.values())
+            .flat_map(|function| function.code.operations.iter())
+            .filter_map(|operation| match operation {
+                Operation::ReadTable(OpReadTable {
+                    source: TableCellsSource::Stored { table, .. },
+                    ..
+                }) => Some(*table),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Every value the executable's functions read from its simulation's store,
