@@ -12,7 +12,6 @@ use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, RenderSizeKey, compute_render_size_fields, render_size_key};
 use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
-use super::source::IsfLevels;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
@@ -62,6 +61,16 @@ pub(crate) struct IsfParameters {
     pub inputs: HashMap<String, OutputPin<TypedAtConstruction>>,
     /// The render size always, the date when the code reads `DATE`.
     pub roles: RoleProducers,
+}
+
+/// The levels an ISF reads its images at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IsfLevels {
+    /// The levels its reads pick.
+    Picked,
+    /// Level 0 whatever its reads pick, as VVISF, which has no mipmaps, reads them: for the
+    /// parity tests against it.
+    Base,
 }
 
 /// An ISF's stages, parsed and adapted once, the variables they read

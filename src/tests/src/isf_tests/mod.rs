@@ -12,6 +12,9 @@ use compiler::ir::HirConstant;
 use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, forward_unwired_value_inputs, plug_unwired_image_inputs_with};
 use isf::{IsfLevels, IsfSource};
+use scene_format::{FileOnDisk, SceneFormat};
+use slots::Interface;
+use tasks::TaskContext;
 use scene_format::{Scene, SceneHashes, SceneId};
 use slots::prelude::PathValue;
 use slots::{ArchetypePart, Role};
@@ -58,15 +61,13 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
     // A version the reference may run differently is the test's to show,
     // not a reason not to render it.
     let file_name = format!("{isf_stem}.fs");
-    let mut isf = IsfSource::read_beside(isf_folder, &file_name, &fragment)?;
-    // The references are VVISF's, which has no mipmaps.
-    isf.levels = IsfLevels::Base;
+    let isf = IsfSource::read_beside(isf_folder, &file_name, &fragment)?;
     // The only scene of the test: any id does.
     let scene = Scene::from_source(
         SceneId::from_raw(0),
         &file_name,
         SceneHashes::of_whole_source(0),
-        isf,
+        AsVvisfReadsIt(isf),
     );
     // Labelled after the file.
     let (placed, _) = scene
@@ -91,6 +92,28 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
     parent.set_output(output);
 
     Ok(Box::new(parent))
+}
+
+/// The ISF read at level 0 whatever its reads pick: the references are VVISF's, which has no
+/// mipmaps.
+#[derive(Debug)]
+struct AsVvisfReadsIt(IsfSource<FileOnDisk>);
+
+impl SceneFormat for AsVvisfReadsIt {
+    fn interface(&self) -> utils::Result<(Interface, Vec<utils::Error>)> {
+        self.0.interface_reading_at(IsfLevels::Base)
+    }
+
+    async fn build_graph(
+        &self,
+        scene_name: &str,
+        bound: &BoundSlots,
+        task: &TaskContext,
+    ) -> utils::Result<(HirGraph, Vec<utils::Error>)> {
+        (self.0)
+            .build_graph_reading_at(IsfLevels::Base, scene_name, bound, task)
+            .await
+    }
 }
 
 /// Keyed on the input's role, not the test's group, so that a transition gets
