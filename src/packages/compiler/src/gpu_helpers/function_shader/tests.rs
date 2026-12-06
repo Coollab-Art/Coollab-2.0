@@ -201,14 +201,12 @@ fn every_image_a_function_pin_takes_is_read() {
                 .into_iter()
                 .flat_map(|filter| [(filter, false), (filter, true)])
             {
-                let composed = FunctionShader::of(&graph, &pin, &read, filter)
-                        .map(|shader| {
-                            if by_footprint {
-                                shader.sampling_levels_by_footprint()
-                            } else {
-                                shader
-                            }
-                        })
+                let levels = if by_footprint {
+                    ImageLevels::ByFootprint
+                } else {
+                    ImageLevels::Base
+                };
+                let composed = FunctionShader::of_at_levels(&graph, &pin, &read, filter, levels)
                         .and_then(|shader| {
                             shader.compose(&[], |written, root| {
                                 Ok(format!(
@@ -296,7 +294,7 @@ fn keyframe_table(graph: &mut IrGraph, index: usize) -> OutputPin<TypedAtConstru
 }
 
 fn rows_bindings(shader: &FunctionShader) -> usize {
-    (shader.own_bindings().iter())
+    (shader.bindings(&LeafNames::own()).iter())
         .filter(|binding| matches!(binding.kind, LeafBindingKind::Rows(_)))
         .count()
 }

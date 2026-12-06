@@ -2,7 +2,7 @@
 //! expands into - `HirBake`, `HirPlot`, `HirRamp` - each writing only its entry point.
 
 use super::function_shader::{
-    FOOTPRINT_VARIABLE, FunctionShader, HEIGHT_FIELD, ImageFilter, UNIFORM_STRUCT,
+    FOOTPRINT_VARIABLE, FunctionShader, HEIGHT_FIELD, ImageFilter, LeafNames, UNIFORM_STRUCT,
     UNIFORM_VARIABLE, WIDTH_FIELD,
 };
 use super::{HirFullscreenPass, HirInitialColorAttachment};
@@ -15,7 +15,7 @@ use utils::Result;
 
 /// A fullscreen pass writing, at each pixel of an image of `image_size`, what the entry point
 /// [`Self::add_to`] is given computes of the ValueFunction wired into `function`, its leaves bound
-/// as [`FunctionShader::own_bindings`] says.
+/// as [`FunctionShader::bindings`] says of [`LeafNames::own`].
 pub(super) struct FunctionPass<'a> {
     pub(super) function: &'a InputPin<TypedAtConstruction>,
     pub(super) function_type: &'a ValueFunctionType,
@@ -100,7 +100,7 @@ impl FunctionPass<'_> {
         let mut pass = HirFullscreenPass::new(
             &composed.wgsl,
             stored,
-            function.texture_reads(composed.names())?,
+            function.texture_reads(&LeafNames::own(), composed.names())?,
         )?;
         pass.label = Some(label);
         pass.color_attachment.connect(color_attachment);
@@ -111,7 +111,13 @@ impl FunctionPass<'_> {
         for (name, pin) in vector_fields {
             (pass.input_pin(field(name)?)?).connect(pin.into_output_pin())?;
         }
-        function.plug_bindings(&mut pass, graph, composed.names(), composed.names())?;
+        function.plug_bindings(
+            &mut pass,
+            graph,
+            &LeafNames::own(),
+            composed.names(),
+            composed.names(),
+        )?;
         graph.add_node(pass)
     }
 }

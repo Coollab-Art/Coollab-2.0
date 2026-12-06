@@ -799,3 +799,93 @@ fn main() {{
     assert_eq!(functions_named(&wgsl, "mix_values"), 2, "{wgsl}");
     assert!(wgsl.contains("fract"), "the Angle's own mix: {wgsl}");
 }
+
+/// Foreign code lowered by naga, declaring `read` as a stub and a global of its own; as an entry,
+/// a binding and an entry point too.
+fn foreign_module(entry: bool) -> naga::Module {
+    let entry = if entry {
+        r"
+@group(1) @binding(0) var<uniform> tint: vec4f;
+@fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f { return shade(at.xy) * tint; }"
+    } else {
+        ""
+    };
+    let wgsl = format!(
+        r"
+var<private> last: vec4f;
+fn read(uv: vec2f) -> vec4f {{ return vec4f(0.); }}
+fn shade(uv: vec2f) -> vec4f {{ last = read(uv); return last; }}
+{entry}"
+    );
+    naga::front::wgsl::parse_str(&wgsl).unwrap()
+}
+
+const SAMPLE: &str = "fn sample(uv: vec2f) -> vec4f { return vec4f(uv, 1., 1.); }";
+
+/// A stub of foreign code reads the function bound to its name; two copies keep their globals.
+#[test]
+fn a_module_part_calls_the_function_bound_to_its_stub() {
+    let mut composer = WgslComposer::new("").unwrap();
+    let sample = (composer.add_part(SAMPLE, &[], &CodeEnvironment::none()).unwrap())
+        .function("sample")
+        .unwrap();
+    let bound = [("read", PartItem::from(sample))];
+    let first = composer.add_module_part(&foreign_module(false), &bound).unwrap();
+    let second = composer.add_module_part(&foreign_module(false), &bound).unwrap();
+    let shaded = [first, second].map(|part| part.function("shade").unwrap());
+    let shader = composer
+        .finish(|written| {
+            Ok(format!(
+                "@fragment fn main() -> @location(0) vec4f {{ return {}(vec2f(0.)) + {}(vec2f(1.)); }}",
+                written.function(shaded[0])?,
+                written.function(shaded[1])?
+            ))
+        })
+        .unwrap();
+    let parsed = naga::front::wgsl::parse_str(&shader.wgsl).unwrap();
+    assert_eq!(parsed.global_variables.len(), 2, "{}", shader.wgsl);
+    assert!(!shader.wgsl.contains("fn read"), "{}", shader.wgsl);
+}
+
+/// Foreign code declares no binding as a part: only as the entry.
+#[test]
+fn a_module_part_declaring_a_binding_is_refused() {
+    let mut composer = WgslComposer::new("").unwrap();
+    let sample = (composer.add_part(SAMPLE, &[], &CodeEnvironment::none()).unwrap())
+        .function("sample")
+        .unwrap();
+    let mut module = foreign_module(true);
+    module.entry_points.clear();
+    assert!(
+        composer
+            .add_module_part(&module, &[("read", sample.into())])
+            .is_err()
+    );
+}
+
+/// Foreign code as the entry keeps its entry point and its bindings beside the prelude's, its stub
+/// calling the function bound to it.
+#[test]
+fn a_module_entry_keeps_its_bindings_beside_the_preludes() {
+    let mut composer = WgslComposer::new("@group(0) @binding(0) var<uniform> scale: f32;").unwrap();
+    let sample = (composer
+        .add_part(
+            "fn sample(uv: vec2f) -> vec4f { return vec4f(uv * scale, 1., 1.); }",
+            &[],
+            &CodeEnvironment::none(),
+        )
+        .unwrap())
+    .function("sample")
+    .unwrap();
+    let shader = composer
+        .finish_with_entry(&foreign_module(true), &[("read", sample.into())])
+        .unwrap();
+    assert_eq!(shader.names().binding("scale").unwrap(), "scale");
+    let parsed = naga::front::wgsl::parse_str(&shader.wgsl).unwrap();
+    assert_eq!(parsed.entry_points.len(), 1);
+    let bindings = (parsed.global_variables.iter())
+        .filter(|(_, global)| global.binding.is_some())
+        .count();
+    assert_eq!(bindings, 2);
+    assert!(!shader.wgsl.contains("fn read"), "{}", shader.wgsl);
+}

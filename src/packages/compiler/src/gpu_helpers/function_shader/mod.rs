@@ -11,16 +11,18 @@ mod value_read;
 
 use placed::add_placed_function;
 pub(crate) use sample::reads_images_of;
-use sample::{ImageLevels, premultiplied, sample_body_wgsl};
+pub(crate) use sample::ImageLevels;
+use sample::{premultiplied, sample_body_wgsl};
 use value_read::read_as;
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
+use super::foreign_reads::add_read_functions;
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
-    HirCapturedFunction, HirReadImageSpan, HirRegionCorners, HirValueFunction, IrGraph, IrNode,
-    RowLayout, ValueFunctionTable, ValueFunctionType, output_spec,
+    ForeignCode, HirCapturedFunction, HirReadImageSpan, HirRegionCorners, HirValueFunction,
+    IrGraph, IrNode, RowLayout, ValueFunctionTable, ValueFunctionType, output_spec,
 };
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
@@ -34,6 +36,7 @@ use crate::wgsl_composer::{
 use glam::DVec2;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
 use runtime::operations::prelude::{DataType, Outside};
+use shader_utils::ReadLevels;
 use slots::pixels_per_scene_unit;
 use slots::{AcceptedEncodings, Application, Encoding, GridShape, ValueType};
 use std::collections::HashMap;
@@ -141,8 +144,6 @@ pub(crate) struct FunctionShader {
     leaves: Vec<FunctionLeaf>,
     /// How each image it samples is filtered: its consumer's choice.
     filter: ImageFilter,
-    /// Which level of each image it samples it reads: its consumer's choice.
-    levels: ImageLevels,
 }
 
 /// The code of a [`FunctionShader`] apart from what feeds its leaves - its captures: what crosses a
@@ -347,6 +348,14 @@ pub(crate) struct LeafNames {
 }
 
 impl LeafNames {
+    /// How a shader of its own ([`FunctionShader::compose`]) reads its leaves.
+    pub(crate) fn own() -> Self {
+        Self {
+            uniform_variable: UNIFORM_VARIABLE,
+            prefix: String::new(),
+        }
+    }
+
     /// The name `leaf`'s field or texture is declared under in the caller's prelude.
     pub(crate) fn binding(&self, leaf: &LeafName) -> String {
         format!("{}{leaf}", self.prefix)
@@ -372,10 +381,11 @@ enum Called {
         read: ValueFunctionType,
     },
     /// The image of the leaf at this index, sampled at the 2D position its caller passes,
-    /// filtered as the shader's consumer chooses (`sample.rs`).
+    /// filtered as the shader's consumer chooses (`sample.rs`), at the levels its reader reads.
     Sample {
         leaf: usize,
         read: ValueFunctionType,
+        levels: ImageLevels,
     },
 }
 
@@ -397,7 +407,7 @@ impl Called {
                 }
             }
             Called::Constant { leaf, read } => (1_u8, leaf, read).hash(hasher),
-            Called::Sample { leaf, read } => (2_u8, leaf, read).hash(hasher),
+            Called::Sample { leaf, read, levels } => (2_u8, leaf, read, levels).hash(hasher),
         }
         Ok(())
     }
@@ -417,6 +427,16 @@ impl Called {
             | Called::Constant { read, .. }
             | Called::Sample { read, .. } => read,
         }
+    }
+
+    /// It, sampling its image at its footprint's level where `levels` says so.
+    fn read_at_least(mut self, levels: ImageLevels) -> Self {
+        if let Called::Sample { levels: sampled, .. } = &mut self
+            && levels == ImageLevels::ByFootprint
+        {
+            *sampled = ImageLevels::ByFootprint;
+        }
+        self
     }
 
     /// It in a list of calls where each call of index `index` is at `index + calls_offset`, and
@@ -495,6 +515,20 @@ impl FunctionShader {
         read: &ValueFunctionType,
         filter: ImageFilter,
     ) -> Result<Self> {
+        Self::of_at_levels(graph, pin, read, filter, ImageLevels::Base)
+    }
+
+    /// [`Self::of`], reading each image it samples at the level `levels` says: its footprint's
+    /// for a reader asking for a coarser footprint than the pixel it is drawn at. An image read
+    /// through the read functions of foreign code picking its levels is read at its footprint's
+    /// whatever `levels` says.
+    pub(crate) fn of_at_levels(
+        graph: &IrGraph,
+        pin: &InputPin<TypedAtConstruction>,
+        read: &ValueFunctionType,
+        filter: ImageFilter,
+        levels: ImageLevels,
+    ) -> Result<Self> {
         let mut calls = Calls {
             graph,
             filter,
@@ -502,24 +536,14 @@ impl FunctionShader {
             resolved: HashMap::new(),
             leaves: Vec::new(),
         };
-        let root = calls.call(pin, read)?;
+        let root = calls.call(pin, read, levels)?;
         let Calls { calls, leaves, .. } = calls;
         Ok(Self {
             calls,
             root,
             leaves,
             filter,
-            levels: ImageLevels::Base,
         })
-    }
-
-    /// It, reading each image it samples at the level its footprint gives, instead of its base
-    /// level: for a reader asking for a coarser footprint than the pixel it is drawn at.
-    pub(crate) fn sampling_levels_by_footprint(self) -> Self {
-        Self {
-            levels: ImageLevels::ByFootprint,
-            ..self
-        }
     }
 
     pub(crate) fn leaves(&self) -> &[FunctionLeaf] {
@@ -595,13 +619,18 @@ impl FunctionShader {
         Some(self.leaves.get(*leaf)?.producer.clone())
     }
 
-    /// The texture of the image it is, when it is one sampled ([`Self::sampled_image`]), as a
-    /// shader of its own names it.
-    pub(crate) fn sampled_image_binding(&self) -> Option<String> {
-        let Some(Called::Sample { leaf, .. }) = self.calls.get(self.root) else {
+    /// The texture of the image it is, when it is one sampled ([`Self::sampled_image`]), as
+    /// `names` names it.
+    pub(crate) fn sampled_image_binding(&self, names: &LeafNames) -> Option<String> {
+        self.sampled_binding_of(self.root, names)
+    }
+
+    /// The texture of the image the call `index` samples, if it samples one, as `names` names it.
+    fn sampled_binding_of(&self, index: usize, names: &LeafNames) -> Option<String> {
+        let Some(Called::Sample { leaf, .. }) = self.calls.get(index) else {
             return None;
         };
-        Some(Self::own_names().binding(&self.leaves.get(*leaf)?.name))
+        Some(names.binding(&self.leaves.get(*leaf)?.name))
     }
 
     /// What a shader composing it declares for its leaves, named as `names` says: a field for a
@@ -637,16 +666,15 @@ impl FunctionShader {
         bindings
     }
 
-    /// [`Self::bindings`] in a shader of its own ([`Self::compose`]).
-    pub(crate) fn own_bindings(&self) -> Vec<LeafBinding<'_>> {
-        self.bindings(&Self::own_names())
-    }
-
-    /// The textures among its own bindings, as `shader` names them, and what each accepts: what
-    /// the pass running `shader` samples.
-    pub(crate) fn texture_reads(&self, shader: &BindingNames) -> Result<TextureReads> {
+    /// The textures among its bindings, named as `names` says, as `shader` names them, and what
+    /// each accepts: what the pass running `shader` samples.
+    pub(crate) fn texture_reads(
+        &self,
+        names: &LeafNames,
+        shader: &BindingNames,
+    ) -> Result<TextureReads> {
         let mut reads = Vec::new();
-        for LeafBinding { name, kind, .. } in self.own_bindings() {
+        for LeafBinding { name, kind, .. } in self.bindings(names) {
             match kind {
                 LeafBindingKind::Image { accepts, .. } => {
                     reads.push((shader.binding(&name)?.to_owned(), accepts.clone()));
@@ -657,8 +685,8 @@ impl FunctionShader {
         Ok(TextureReads::ByName(reads))
     }
 
-    /// Plugs `pass`'s pins of its own bindings, each named after the field or binding as the
-    /// shaders write it: a field as `field_names` names it in the uniform block, declared and fed
+    /// Plugs `pass`'s pins of its bindings, named as `names` says, each named after the field or
+    /// binding as the shaders write it: a field as `field_names` names it in the uniform block, declared and fed
     /// by its leaf; a texture as `binding_names` names it, fed by its leaf, with how its image
     /// spans the frame read in `graph` ([`bind_image_span`]); rows too, fed by its Table packed in
     /// `graph`.
@@ -666,10 +694,11 @@ impl FunctionShader {
         &self,
         pass: &mut (impl UniformFields + InputPinGroup),
         graph: &mut IrGraph,
+        names: &LeafNames,
         field_names: &BindingNames,
         binding_names: &BindingNames,
     ) -> Result<()> {
-        for LeafBinding { name, leaf, kind } in self.own_bindings() {
+        for LeafBinding { name, leaf, kind } in self.bindings(names) {
             match kind {
                 LeafBindingKind::Field { takes, encoding } => {
                     let field = field_names.member(UNIFORM_STRUCT, &name)?;
@@ -700,19 +729,11 @@ impl FunctionShader {
         Ok(())
     }
 
-    /// How a shader of its own ([`Self::compose`]) reads its leaves.
-    fn own_names() -> LeafNames {
-        LeafNames {
-            uniform_variable: UNIFORM_VARIABLE,
-            prefix: String::new(),
-        }
-    }
-
     /// The shader of its own: each function a part of it, the uniform block holding
     /// `consumer_fields` (each a name and a WGSL type) and the single values, its images bound
     /// after it, and the entry point `entry` writes, given the written name of the root
     /// function - which sets the footprint ([`FOOTPRINT_VARIABLE`]). Its leaves are bound as
-    /// [`Self::own_bindings`] says.
+    /// [`Self::bindings`] says of [`LeafNames::own`].
     pub(crate) fn compose(
         &self,
         consumer_fields: &[(&str, &str)],
@@ -744,22 +765,42 @@ impl FunctionShader {
         entry: impl FnOnce(&WrittenNames, &str) -> Result<String>,
     ) -> Result<ComposedShader> {
         let mut composer = WgslComposer::new(prelude)?;
-        let root = self.add_to(&mut composer, &Self::own_names())?;
+        let root = self.add_to(&mut composer, &LeafNames::own())?;
         composer.finish(|written| entry(written, written.function(root)?))
     }
 
-    /// The prelude of a shader of its own: its uniform block, its textures and samplers, then
-    /// `consumer_bindings`, the footprint and the conversions.
+    /// The prelude of a shader of its own ([`shared_prelude_wgsl`]).
     fn prelude_wgsl(
         &self,
         consumer_fields: &[(&str, &str)],
         consumer_bindings: &[String],
     ) -> Result<String> {
-        let mut members = (consumer_fields.iter())
-            .map(|(name, ty)| format!("{name}: {ty}"))
-            .collect::<Vec<_>>();
-        let mut bindings = Vec::new();
-        for LeafBinding { name, kind, .. } in self.own_bindings() {
+        shared_prelude_wgsl(
+            &[(self, &LeafNames::own())],
+            consumer_fields,
+            consumer_bindings,
+            0,
+        )
+    }
+}
+
+/// The prelude of a shader composing each of `shaders`, its leaves named as its [`LeafNames`] say,
+/// each reading [`UNIFORM_VARIABLE`]: one uniform block holding `consumer_fields` (each a name
+/// and a WGSL type) then their single values, then their textures, samplers and rows, then
+/// `consumer_bindings`, all in the bind group `group`; then the footprint, the conversions and
+/// the frame's functions.
+pub(crate) fn shared_prelude_wgsl(
+    shaders: &[(&FunctionShader, &LeafNames)],
+    consumer_fields: &[(&str, &str)],
+    consumer_bindings: &[String],
+    group: u32,
+) -> Result<String> {
+    let mut members = (consumer_fields.iter())
+        .map(|(name, ty)| format!("{name}: {ty}"))
+        .collect::<Vec<_>>();
+    let mut bindings = Vec::new();
+    for (shader, names) in shaders {
+        for LeafBinding { name, kind, .. } in shader.bindings(names) {
             match kind {
                 LeafBindingKind::Field { encoding, .. } => {
                     members.push(format!("{name}: {}", wgsl_type_of(encoding)?));
@@ -777,21 +818,21 @@ impl FunctionShader {
                 }
             }
         }
-        let mut prelude = String::new();
-        let mut binding = 0;
-        if !members.is_empty() {
-            prelude += &format!(
-                "struct {UNIFORM_STRUCT} {{ {} }}\n@group(0) @binding(0) var<uniform> {UNIFORM_VARIABLE}: {UNIFORM_STRUCT};\n",
-                members.join(", ")
-            );
-            binding += 1;
-        }
-        for declaration in bindings.iter().chain(consumer_bindings) {
-            prelude += &format!("@group(0) @binding({binding}) {declaration}\n");
-            binding += 1;
-        }
-        Ok(prelude + footprint_wgsl() + conversions_wgsl() + FRAME_WGSL)
     }
+    let mut prelude = String::new();
+    let mut binding = 0;
+    if !members.is_empty() {
+        prelude += &format!(
+            "struct {UNIFORM_STRUCT} {{ {} }}\n@group({group}) @binding(0) var<uniform> {UNIFORM_VARIABLE}: {UNIFORM_STRUCT};\n",
+            members.join(", ")
+        );
+        binding += 1;
+    }
+    for declaration in bindings.iter().chain(consumer_bindings) {
+        prelude += &format!("@group({group}) @binding({binding}) {declaration}\n");
+        binding += 1;
+    }
+    Ok(prelude + footprint_wgsl() + conversions_wgsl() + FRAME_WGSL)
 }
 
 /// Why a [`FunctionShader`] needs the fragment stage: one use, located by the function it is
@@ -862,26 +903,29 @@ struct Calls<'a> {
     /// How each image sampled is filtered.
     filter: ImageFilter,
     calls: Vec<Called>,
-    /// The index in `calls` of each producer, by the type it is read as: a ValueFunction read
-    /// along several paths (a diamond) is resolved once.
-    resolved: HashMap<(OutputPinAddress, ValueFunctionType), usize>,
+    /// The index in `calls` of each producer, by the type it is read as and the levels of the
+    /// images it samples: a ValueFunction read along several paths (a diamond) is resolved once.
+    resolved: HashMap<(OutputPinAddress, ValueFunctionType, ImageLevels), usize>,
     leaves: Vec<FunctionLeaf>,
 }
 
 impl Calls<'_> {
-    /// What is wired into `pin`, read as `read`: its index in `calls`, those it calls before it.
+    /// What is wired into `pin`, read as `read`, each image it samples read at `levels`: its
+    /// index in `calls`, those it calls before it.
     fn call(
         &mut self,
         pin: &InputPin<TypedAtConstruction>,
         read: &ValueFunctionType,
+        levels: ImageLevels,
     ) -> Result<usize> {
-        let key = (pin.require_producer()?.address, read.clone());
+        let key = (pin.require_producer()?.address, read.clone(), levels);
         if let Some(&index) = self.resolved.get(&key) {
             return Ok(index);
         }
         let called = match wired_into(self.graph, pin)? {
-            Wired::Captured(captured) => self.splice(captured, read)?,
+            Wired::Captured(captured) => self.splice(captured, read, levels)?,
             Wired::Code(function) => {
+                let foreign_reads = (function.foreign_code()).map_or(&[][..], ForeignCode::reads);
                 let bound_functions = (function.inputs.iter())
                     .map(|input| {
                         // A function lifted or called by the domain rule is called as it
@@ -892,7 +936,16 @@ impl Calls<'_> {
                                 input.wired_type()?
                             }
                         };
-                        Ok((input.id.to_string(), self.call(&input.pin, &read)?))
+                        // Foreign code picking the level of an image reads it at its footprint.
+                        let picks_levels = (foreign_reads.iter()).any(|foreign| {
+                            foreign.function == input.id && foreign.levels == ReadLevels::Explicit
+                        });
+                        let levels = if picks_levels {
+                            ImageLevels::ByFootprint
+                        } else {
+                            levels
+                        };
+                        Ok((input.id.to_string(), self.call(&input.pin, &read, levels)?))
                     })
                     .collect::<Result<_>>()?;
                 let tables = (function.tables.iter())
@@ -933,6 +986,7 @@ impl Calls<'_> {
                 Called::Sample {
                     leaf: self.leaf(image, LeafKind::Image(accepts), "image"),
                     read: read.clone(),
+                    levels,
                 }
             }
         };
@@ -944,16 +998,17 @@ impl Calls<'_> {
 
     /// The root of `captured`'s code read as `read`, every call before it added: each of its
     /// leaves a leaf of this shader, fed by what is wired into its capture of that index, an image
-    /// read as this shader's filter reads one.
+    /// read as this shader's filter reads one, at its footprint's level where `levels` says so.
     fn splice(
         &mut self,
         captured: &HirCapturedFunction,
         read: &ValueFunctionType,
+        levels: ImageLevels,
     ) -> Result<Called> {
         let code = captured.code();
         let sampled_as = |leaf: usize| {
             (code.calls.iter()).find_map(|called| match called {
-                Called::Sample { leaf: of, read } if *of == leaf => Some(read.encoding),
+                Called::Sample { leaf: of, read, .. } if *of == leaf => Some(read.encoding),
                 _ => None,
             })
         };
@@ -980,9 +1035,9 @@ impl Calls<'_> {
             .with_internal_context(|| "a captured function of no code".to_owned())?;
         for called in before {
             let reindexed = called.clone().reindexed(offset, &leaves)?;
-            self.calls.push(reindexed);
+            self.calls.push(reindexed.read_at_least(levels));
         }
-        let mut root = root.clone().reindexed(offset, &leaves)?;
+        let mut root = root.clone().reindexed(offset, &leaves)?.read_at_least(levels);
         *root.read_type_mut() = read.clone();
         Ok(root)
     }
@@ -1036,6 +1091,10 @@ fn add_part(
                     .with_internal_context(|| format!("no leaf {leaf}"))?;
                 accessors.extend(table.add_accessors(composer, &names.binding(&leaf.name), "")?);
             }
+            if let Some(foreign) = function.foreign_code() {
+                let item = add_foreign_part(composer, foreign, bound_functions, parts, shader, names)?;
+                accessors.push((foreign.function().to_owned(), item));
+            }
             let accessors: Vec<(&str, PartItem)> = (accessors.iter())
                 .map(|(name, item)| (name.as_str(), *item))
                 .collect();
@@ -1052,7 +1111,7 @@ fn add_part(
             );
             add_leaf_function(composer, read, "constant", "", &body)
         }
-        Called::Sample { leaf, read } => {
+        Called::Sample { leaf, read, levels } => {
             let leaf =
                 (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
             let texture = names.binding(&leaf.name);
@@ -1062,11 +1121,49 @@ fn add_part(
                 &span,
                 names.uniform_variable,
                 &read.encoding,
-                shader.levels,
+                *levels,
             )?;
             add_leaf_function(composer, read, "sample", &constants, &body)
         }
     }
+}
+
+/// The part of `foreign`'s module, each of its read functions implemented by calling what is
+/// wired into the input of its image - `bound_functions` says which of `parts` computes each
+/// input - over the resolution its size input reads, a texture sampled read as `names` names it:
+/// its function, which the ValueFunction's WGSL calls.
+fn add_foreign_part(
+    composer: &mut WgslComposer,
+    foreign: &ForeignCode,
+    bound_functions: &[(String, usize)],
+    parts: &[PartFunction],
+    shader: &FunctionShader,
+    names: &LeafNames,
+) -> Result<PartItem> {
+    let index_of = |id: &str| {
+        (bound_functions.iter())
+            .find(|(bound, _)| bound == id)
+            .map(|(_, index)| *index)
+            .with_internal_context(|| format!("nothing is bound to the foreign read `{id}`"))
+    };
+    let mut implementations = Vec::new();
+    for read in foreign.reads() {
+        let wired = index_of(read.function.as_str())?;
+        implementations.extend(add_read_functions(
+            composer,
+            &read.image,
+            part_of(parts, wired)?,
+            part_of(parts, index_of(read.size.as_str())?)?,
+            shader.sampled_binding_of(wired, names).as_deref(),
+            read.levels,
+        )?);
+    }
+    let bound: Vec<(&str, PartItem)> = (implementations.iter())
+        .map(|(name, item)| (name.as_str(), *item))
+        .collect();
+    composer
+        .add_module_part(foreign.module(), &bound)?
+        .bindable_item(foreign.function())
 }
 
 /// A function `name` of `read`, of body `body`, added to `composer` as a part of its own after

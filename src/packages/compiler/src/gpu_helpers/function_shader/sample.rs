@@ -43,7 +43,7 @@ pub(crate) fn premultiplied(encoding: Encoding) -> Encoding {
 }
 
 /// Which level of an image a function reads it at.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum ImageLevels {
     /// Its base level: the image at its own resolution, however coarse the footprint.
     Base,

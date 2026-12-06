@@ -22,7 +22,7 @@ pub enum ImageReads {
 }
 
 /// Which level of detail the reads of an input sample.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReadLevels {
     /// Each read's footprint is the fragment's own.
     Implicit,

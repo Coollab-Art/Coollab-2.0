@@ -80,15 +80,6 @@ impl PreludeItems {
     }
 }
 
-/// Whether a copied struct keeps its members' names, or prefixes them like the items.
-#[derive(Clone, Copy)]
-pub(super) enum MemberNames {
-    Kept,
-    /// For a shader linked beside others into one pass, whose uniform members all become pins of
-    /// that pass, so two shaders' members of one name would collide.
-    Prefixed,
-}
-
 /// Copies every item `source` declares beyond `bound` - the names it uses, which the prelude or a
 /// stub declares for it - named `<prefix><name>`, its functions' arguments and locals too (naga's
 /// writer names them before the globals, so one named like a binding would rename it). Every use
@@ -99,15 +90,8 @@ pub(super) fn copy_items(
     composed: &mut Module,
     bound: &HashMap<String, Item>,
     prefix: &str,
-    member_names: MemberNames,
 ) -> Result<HashMap<String, Item>> {
-    copy_named_items(&mut Copier::new(
-        source,
-        composed,
-        bound,
-        prefix,
-        member_names,
-    ))
+    copy_named_items(&mut Copier::new(source, composed, bound, prefix))
 }
 
 /// [`copy_items`], and `source`'s entry points, under their own names: a whole shader copied
@@ -118,7 +102,7 @@ pub(super) fn copy_shader(
     bound: &HashMap<String, Item>,
     prefix: &str,
 ) -> Result<()> {
-    let mut copier = Copier::new(source, composed, bound, prefix, MemberNames::Kept);
+    let mut copier = Copier::new(source, composed, bound, prefix);
     copy_named_items(&mut copier)?;
     for entry_point in &source.entry_points {
         let copied = copier.copy_entry_point(entry_point)?;
@@ -179,7 +163,6 @@ struct Copier<'a> {
     composed: &'a mut Module,
     bound: &'a HashMap<String, Item>,
     prefix: &'a str,
-    member_names: MemberNames,
     types: HashMap<Handle<Type>, Handle<Type>>,
     constants: HashMap<Handle<Constant>, Handle<Constant>>,
     overrides: HashMap<Handle<Override>, Handle<Override>>,
@@ -203,14 +186,12 @@ impl<'a> Copier<'a> {
         composed: &'a mut Module,
         bound: &'a HashMap<String, Item>,
         prefix: &'a str,
-        member_names: MemberNames,
     ) -> Self {
         Self {
             source,
             composed,
             bound,
             prefix,
-            member_names,
             types: HashMap::new(),
             constants: HashMap::new(),
             overrides: HashMap::new(),
@@ -326,10 +307,7 @@ impl<'a> Copier<'a> {
                             offset,
                         } = member;
                         Ok(StructMember {
-                            name: match self.member_names {
-                                MemberNames::Kept => name.clone(),
-                                MemberNames::Prefixed => self.renamed(name),
-                            },
+                            name: name.clone(),
                             ty: self.copy_type(*ty)?,
                             binding: binding.clone(),
                             offset: *offset,

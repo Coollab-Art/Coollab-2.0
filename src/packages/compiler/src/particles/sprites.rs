@@ -4,7 +4,7 @@ use super::roles::column_playing;
 use super::shape::carried_shape;
 use super::{Dimension, ParticleShape, attribute_wgsl_type, role_default_wgsl};
 use crate::gpu_helpers::{
-    FunctionShader, HEIGHT_FIELD, HirInitialColorAttachment, HirMeshPass, ImageFilter,
+    FunctionShader, HEIGHT_FIELD, HirInitialColorAttachment, HirMeshPass, ImageFilter, LeafNames,
     UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformFields, WIDTH_FIELD, enum_position_constants_wgsl,
     enum_position_pin, option_constant, set_footprint_wgsl,
 };
@@ -158,7 +158,7 @@ impl TypedHirNode for HirParticleSprites {
             let mut pass = HirMeshPass::new(
                 &vertex.wgsl,
                 &fragment.wgsl,
-                sprite.texture_reads(fragment.names())?,
+                sprite.texture_reads(&LeafNames::own(), fragment.names())?,
             )?;
             pass.label = self.label.or(Some("particle sprites".to_owned()));
             pass.add_color_target("color", Self::IMAGE, Some(ADDITIVE), color_attachment)?;
@@ -174,7 +174,13 @@ impl TypedHirNode for HirParticleSprites {
                 pass.declare_storage_element(name, *read_as)?;
                 pass.input_pin(name)?.connect(member(graph, id)?)?;
             }
-            sprite.plug_bindings(&mut pass, graph, vertex.names(), fragment.names())?;
+            sprite.plug_bindings(
+                &mut pass,
+                graph,
+                &LeafNames::own(),
+                vertex.names(),
+                fragment.names(),
+            )?;
             pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(6))));
             pass.set_instance_end(rows);
             graph.add_node(pass)?

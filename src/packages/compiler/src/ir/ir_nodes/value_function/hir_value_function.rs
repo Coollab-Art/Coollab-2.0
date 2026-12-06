@@ -1,6 +1,9 @@
 use super::RowLayout;
 use crate::FRAME_WGSL;
-use crate::gpu_helpers::{FOOTPRINT_VARIABLE, footprint_wgsl, option_constants_wgsl};
+use crate::gpu_helpers::{
+    FOOTPRINT_VARIABLE, add_read_functions, foreign_read_type, footprint_wgsl,
+    option_constants_wgsl,
+};
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
@@ -14,6 +17,7 @@ use crate::wgsl_composer::{
 };
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::DataType;
+use shader_utils::ReadLevels;
 use slots::prelude::EnumOption;
 use slots::{
     Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter, Parameters, SlotId,
@@ -69,6 +73,67 @@ pub struct HirValueFunction {
     /// The role inputs its code reads from its own arguments, in order: those of a ValueFunction
     /// passed as a function of them, none otherwise.
     pub(crate) role_arguments: Vec<RoleArgument>,
+    /// The foreign code its WGSL calls, if any ([`Self::set_foreign_code`]).
+    foreign: Option<ForeignCode>,
+}
+
+/// Code written in another language - an ISF's GLSL - lowered by naga, which the WGSL of a
+/// [`HirValueFunction`] calls under the name of its function: a part of whatever shader composes
+/// the ValueFunction, with no entry point. It reads its image inputs through their read functions
+/// (`shader_utils::rewrite_image_reads`), declared as stubs, each implemented where it is composed
+/// by calling the function wired into an input of the ValueFunction ([`ForeignImageRead`]).
+#[derive(Debug, Clone)]
+pub struct ForeignCode {
+    /// Shared by every placement of its scene, which each clone it.
+    module: Arc<naga::Module>,
+    /// What identifies `module` in [`HirValueFunction::hash_code`]: a hash of the source it was
+    /// lowered from.
+    source_hash: u64,
+    function: String,
+    reads: Vec<ForeignImageRead>,
+}
+
+impl ForeignCode {
+    /// `module`, lowered from a source of hash `source_hash`, whose function `function` the
+    /// ValueFunction's WGSL calls, reading each of `reads`.
+    pub fn new(
+        module: naga::Module,
+        source_hash: u64,
+        function: &str,
+        reads: Vec<ForeignImageRead>,
+    ) -> Self {
+        Self {
+            module: Arc::new(module),
+            source_hash,
+            function: function.to_owned(),
+            reads,
+        }
+    }
+
+    pub(crate) fn module(&self) -> &naga::Module {
+        &self.module
+    }
+
+    /// The name of its function the ValueFunction's WGSL calls.
+    pub(crate) fn function(&self) -> &str {
+        &self.function
+    }
+
+    pub(crate) fn reads(&self) -> &[ForeignImageRead] {
+        &self.reads
+    }
+}
+
+/// An image foreign code reads through its read functions: the function wired into the input
+/// `function` - a [`foreign_read_type`] - at the levels `levels` says, over the resolution the
+/// input `size` reads, a single `Vector2` (`gpu_helpers::HirForeignReadSize`).
+#[derive(Debug, Clone, Hash)]
+pub struct ForeignImageRead {
+    /// Its name in the code, which its read functions are named after.
+    pub image: String,
+    pub levels: ReadLevels,
+    pub function: SlotId,
+    pub size: SlotId,
 }
 
 /// An input of a ValueFunction: its pin, named after its id and of the type of what is wired into
@@ -291,6 +356,9 @@ impl HirValueFunction {
         for argument in &self.role_arguments {
             (&argument.id, &argument.reads).hash(hasher);
         }
+        if let Some(foreign) = &self.foreign {
+            (foreign.source_hash, &foreign.function, &foreign.reads).hash(hasher);
+        }
         Ok(())
     }
 
@@ -332,7 +400,36 @@ impl HirValueFunction {
             inputs,
             tables: Vec::new(),
             role_arguments: Vec::new(),
+            foreign: None,
         })
+    }
+
+    /// Composes `foreign` with its WGSL, which calls its function. Errs where a read's inputs are
+    /// not inputs of it of the types [`ForeignImageRead`] says.
+    pub fn set_foreign_code(&mut self, foreign: ForeignCode) -> Result<()> {
+        for read in &foreign.reads {
+            let size = ValueFunctionType {
+                encoding: Encoding::Vector2,
+                form: Form::Value,
+            };
+            for (id, reads) in [(&read.function, foreign_read_type()), (&read.size, size)] {
+                let input = self.input_mut(id.as_str())?;
+                if input.reads != reads {
+                    return Err(internal_error!(
+                        "the input `{id}` the read of `{}` reads is a {}, not a {}",
+                        read.image,
+                        input.reads.pin_type(),
+                        reads.pin_type()
+                    ));
+                }
+            }
+        }
+        self.foreign = Some(foreign);
+        Ok(())
+    }
+
+    pub(crate) fn foreign_code(&self) -> Option<&ForeignCode> {
+        self.foreign.as_ref()
     }
 
     /// Reads the Table input `id` through its accessors over its rows packed as `layout` says
@@ -535,6 +632,10 @@ impl HirValueFunction {
     /// Whether its own code reads the footprint it is evaluated over (`footprint()`), so filters
     /// itself at it. What is wired into its inputs is not its code: each is asked on its own.
     pub(crate) fn reads_footprint(&self) -> Result<bool> {
+        // Foreign code never reads it: its read functions set it for the functions they call.
+        if self.foreign.is_some() {
+            return Ok(false);
+        }
         let ComposedAlone { composer, part, .. } = self.composed_alone()?;
         let function = self.verify_signature(&composer, &part)?;
         Ok(reads_footprint(
@@ -567,8 +668,37 @@ impl HirValueFunction {
             .filter(|(id, _)| (self.inputs.iter()).any(|input| input.id.as_str() == id))
             .map(|(id, stub)| (stub.handle(), id.clone()))
             .collect();
+        let foreign = (self.foreign.as_ref())
+            .map(|foreign| {
+                let stub = |id: &SlotId| {
+                    (named_stubs.iter())
+                        .find(|(name, _)| name == id.as_str())
+                        .map(|(_, stub)| *stub)
+                        .with_internal_context(|| format!("no stub of the input `{id}`"))
+                };
+                let mut implementations = Vec::new();
+                for read in &foreign.reads {
+                    implementations.extend(add_read_functions(
+                        &mut composer,
+                        &read.image,
+                        stub(&read.function)?,
+                        stub(&read.size)?,
+                        None,
+                        read.levels,
+                    )?);
+                }
+                let bound: Vec<(&str, PartItem)> = (implementations.iter())
+                    .map(|(name, item)| (name.as_str(), *item))
+                    .collect();
+                let function = (composer.add_module_part(&foreign.module, &bound))
+                    .and_then(|part| part.bindable_item(&foreign.function))
+                    .context("checking the foreign code")?;
+                Ok::<_, Error>((foreign.function.clone(), function))
+            })
+            .transpose()?;
         let mut named_stubs = (named_stubs.into_iter())
             .map(|(id, stub)| (id, PartItem::from(stub)))
+            .chain(foreign)
             .collect::<Vec<_>>();
         for table in &self.tables {
             named_stubs.extend(table.add_accessors(

@@ -7,6 +7,7 @@
 //! see `145-Compiler Crate Merge.md`).
 
 mod enum_position;
+mod foreign_reads;
 mod function_pass;
 mod function_shader;
 mod hir_all_in_one_compute_pass;
@@ -31,13 +32,16 @@ pub(crate) use function_shader::{
     LeafBinding, LeafBindingKind, LeafKind, LeafName, LeafNames, REFERENCE_FRAME_HEIGHT_IN_PIXELS,
     UNIFORM_STRUCT, UNIFORM_VARIABLE, WHITE_AT_ALPHA_ENCODING, WIDTH_FIELD, bind_image_span,
     conversions_wgsl, encoding_read_as, footprint_wgsl, needs_the_fragment_stage_error,
-    reads_images_of, reference_footprint, set_footprint_wgsl, white_at_alpha_wgsl,
+    reads_images_of, reference_footprint, set_footprint_wgsl,
+    white_at_alpha_wgsl,
 };
 pub use hir_all_in_one_compute_pass::*;
 pub use hir_bake::*;
 pub use hir_constant_sampler::*;
 pub use hir_depth_to_image::*;
-pub use hir_foreign_pass::{HirForeignPass, foreign_read_type};
+pub(crate) use foreign_reads::add_read_functions;
+pub use foreign_reads::{HirFilteredAtLevels, HirForeignReadSize, foreign_read_type};
+pub use hir_foreign_pass::HirForeignPass;
 pub use hir_fullscreen_pass::*;
 pub use hir_initial_color_attachment::*;
 pub use hir_initial_depth_stencil_attachment::*;
