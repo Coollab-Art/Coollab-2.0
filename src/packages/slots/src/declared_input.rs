@@ -4,8 +4,9 @@ use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     Accepts, AlphaEncoding, AngleUnit, ByDimension, Carrier, ColorRange, ColorSpace, ColorStorage,
     Condition, CoordinateSpace, DeclaredType, Dimension, DirectionStorage, Domain, EditingSpec,
-    Encoding, FloatWidth, Form, GenericName, InputPart, InputSlot, InputSlotContract, IntWidth,
-    Interface, LeafInput, LeafType, OptionId, Role, SlotId, SlotType, TimeEncoding, ValueType,
+    Encoding, FloatWidth, Form, GenericName, InputPart, InputSlot, InputSlotContract,
+    Interface, LeafInput, LeafType, OptionId, RadianceUnit, Role, SlotId, SlotType, TimeEncoding,
+    ValueType,
     ValueTypeFamily,
 };
 use crate::{DefaultFunction, NamedTable, TableRows};
@@ -108,8 +109,8 @@ impl DeclaredEncoding {
         Self { space, alpha, unit }
     }
 
-    /// What a slot declares to read a `value_type` as a shader works on it
-    /// (`working_shader_encoding`, which a test keeps it in step with): a colour in linear light,
+    /// What a slot declares to read a `value_type` as a shader works on it, which
+    /// [`working_shader_encoding`] reads it in: a colour in linear light,
     /// its alpha premultiplied; an angle and a 2D rotation in radians; a 3D direction in the
     /// scene's frame. Nothing for a ValueType of no choice.
     pub fn working(value_type: ValueType) -> Self {
@@ -164,26 +165,10 @@ impl DeclaredEncoding {
                     )
                     .fix(r#"add `space: "LinearSrgb"` to read it in linear light, where colours blend and add up, or `space: "Srgb"` to read it as a picker shows it"#));
                 };
-                let alpha = match (slot_type.wrappers().with_alpha, alpha) {
-                    (
-                        true,
-                        Some(alpha @ (AlphaEncoding::Straight | AlphaEncoding::Premultiplied)),
-                    ) => alpha,
-                    (true, Some(AlphaEncoding::Opaque) | None) => {
-                        return Err(user_error!(
-                            "it declares no `alpha`, the one its code reads the colour's in"
-                        )
-                        .fix(r#"add `alpha: "Straight"` to read the colour as it is, its alpha beside it, or `alpha: "Premultiplied"` to read it multiplied by its alpha"#));
-                    }
-                    (false, alpha) => {
-                        refuse("alpha", alpha.is_some())?;
-                        AlphaEncoding::Opaque
-                    }
-                };
                 Encoding::Color {
                     storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
                     space,
-                    alpha,
+                    alpha: declared_alpha(slot_type, alpha)?,
                 }
             }
             ValueType::Angle | ValueType::Rotation2D => {
@@ -226,10 +211,13 @@ impl DeclaredEncoding {
                 }
             }
             ValueType::Radiance => {
-                return Err(unsupported_error!(
-                    "a declared {} read by a shader",
-                    value_type.label()
-                ));
+                refuse("space", space.is_some())?;
+                refuse("unit", unit.is_some())?;
+                Encoding::Radiance {
+                    width: FloatWidth::F32,
+                    unit: RadianceUnit::Relative,
+                    alpha: declared_alpha(slot_type, alpha)?,
+                }
             }
             _ => {
                 refuse("space", space.is_some())?;
@@ -246,16 +234,44 @@ impl DeclaredEncoding {
     pub fn shader_encoding(&self, slot_type: &LeafType) -> Result<Encoding> {
         match self.chosen_shader_encoding(slot_type)? {
             Some(declared) => Ok(declared),
-            // An option by its number (`EnumOption::as_int`), as an ISF's `long` reads it.
-            None if *slot_type.value_type() == ValueType::Enum => {
-                Ok(Encoding::Integer(IntWidth::I32))
-            }
             None => {
                 let value_type = *slot_type.value_type();
                 Encoding::of_shader_value(value_type)
                     .ok_or_else(|| unsupported_error!("a {value_type:?} read by a shader"))
             }
         }
+    }
+}
+
+/// The encoding a shader works on a value of `leaf` in, as [`DeclaredEncoding::working`] declares
+/// it: a colour in linear light, its alpha premultiplied, light relative to the scene's, an angle
+/// in radians; its ValueType's own otherwise (`Encoding::of_shader_value`). An unsupported error
+/// for one a shader holds no way.
+pub fn working_shader_encoding(leaf: &LeafType) -> Result<Encoding> {
+    let mut declared = DeclaredEncoding::working(*leaf.value_type());
+    if !leaf.wrappers().with_alpha {
+        declared.alpha = None;
+    }
+    declared.shader_encoding(leaf)
+}
+
+/// The alpha a colour of `slot_type` is read with, `declared` beside it: required, straight or
+/// premultiplied, when it has one; refused when it has none.
+fn declared_alpha(slot_type: &LeafType, declared: Option<AlphaEncoding>) -> Result<AlphaEncoding> {
+    match (slot_type.wrappers().with_alpha, declared) {
+        (true, Some(alpha @ (AlphaEncoding::Straight | AlphaEncoding::Premultiplied))) => {
+            Ok(alpha)
+        }
+        (true, Some(AlphaEncoding::Opaque) | None) => Err(user_error!(
+            "it declares no `alpha`, the one its code reads the colour's in"
+        )
+        .fix(r#"add `alpha: "Straight"` to read the colour as it is, its alpha beside it, or `alpha: "Premultiplied"` to read it multiplied by its alpha"#)),
+        (false, Some(_)) => Err(user_error!(
+            "it declares an `alpha`, which a {} without one has not",
+            slot_type.value_type().label()
+        )
+        .fix("remove `alpha`")),
+        (false, None) => Ok(AlphaEncoding::Opaque),
     }
 }
 
@@ -640,9 +656,9 @@ impl DeclaredInput {
         }
     }
 
-    /// A user error when one is listed twice: the dropdown would tell them apart by a suffix the
-    /// file never wrote.
-    fn enum_options(&self) -> Result<Vec<EnumOption>> {
+    /// Its options, numbered in order. A user error when one is listed twice: the dropdown would
+    /// tell them apart by a suffix the file never wrote.
+    pub fn enum_options(&self) -> Result<Vec<EnumOption>> {
         for (index, option) in self.options.iter().enumerate() {
             if self
                 .options
@@ -1048,24 +1064,6 @@ mod tests {
         assert!(serde_json::from_str::<Vec<DeclaredInput>>(mixed).is_err());
     }
 
-    /// A slot of a generic parameter reads its binding as a shader works on it: what it declares
-    /// for it is `working_shader_encoding`, for every ValueType a shader reads a declared one of.
-    #[test]
-    fn the_working_declaration_is_the_working_shader_encoding() {
-        use strum::IntoEnumIterator;
-        for value_type in ValueType::iter() {
-            let leaf = LeafType::single(value_type).with_alpha_if(value_type.is_color());
-            let declared = DeclaredEncoding::working(value_type);
-            let (Ok(declared), Ok(working)) = (
-                declared.shader_encoding(&declared.with_implied_alpha(leaf.clone())),
-                crate::working_shader_encoding(&leaf),
-            ) else {
-                continue;
-            };
-            assert_eq!(declared, working, "{value_type:?}");
-        }
-    }
-
     /// `T` reads as a generic parameter, bound to a colour a value of it read in linear light,
     /// premultiplied; one declaring an encoding beside it is refused.
     #[test]
@@ -1077,7 +1075,7 @@ mod tests {
         let encoding = as_colour.shader_encoding(Dimension::Two).unwrap();
         assert_eq!(
             encoding,
-            crate::working_shader_encoding(&LeafType::single(ValueType::Color).with_alpha())
+            working_shader_encoding(&LeafType::single(ValueType::Color).with_alpha())
                 .unwrap()
         );
         let with_space = &read(r#"[{"id": "a", "type": "T", "space": "Srgb"}]"#)[0];

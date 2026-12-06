@@ -1,6 +1,6 @@
 use crate::pin::{InputPin, TypedAtConstruction};
 use crate::shader_interface::ShaderInterface;
-use slots::{Encoding, Role, SlotType};
+use slots::{Encoding, Role, SlotType, ValueType};
 use utils::Result;
 
 /// A pass HirNode whose pins are reflected from its shader, one per uniform field among them.
@@ -20,8 +20,21 @@ pub(crate) trait UniformFields {
         encoding: Encoding,
         role: Option<Role>,
     ) -> Result<()> {
+        self.declare_uniform_field_taking(name, encoding.value_type(), encoding, role)
+    }
+
+    /// [`Self::declare_uniform_field`], its pin taking a value of `takes`, which the compiler
+    /// converts into `encoding`'s ValueType (`UboField::taken_value_type`: an Enum's option as its
+    /// number).
+    fn declare_uniform_field_taking(
+        &mut self,
+        name: &str,
+        takes: ValueType,
+        encoding: Encoding,
+        role: Option<Role>,
+    ) -> Result<()> {
         let (interface, inputs) = self.interface_and_inputs();
-        interface.declare_ubo_field(inputs, name, encoding.value_type(), encoding, role)
+        interface.declare_ubo_field(inputs, name, takes, encoding, role)
     }
 
     /// Declares that the storage array `name` holds elements of `element`, which its reflected

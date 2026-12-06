@@ -523,13 +523,17 @@ impl Encoding {
 impl Encoding {
     /// The 32-bit encoding a shader holds a value of `value_type` in, for a ValueType whose
     /// encoding is only its width (`ValueType::has_encoding_choice`): a ValueType with a choice
-    /// declares it (`DeclaredEncoding`). A 2D length or position is in `LengthUnit::SceneUnits`.
-    /// `None` for one with a choice and for a ValueType no shader holds.
+    /// declares it (`DeclaredEncoding`). A 2D length or position is in `LengthUnit::SceneUnits`;
+    /// an Enum is the number of its option, which a uniform write converts it into. `None` for one
+    /// with a choice and for a ValueType no shader holds.
     pub fn of_shader_value(value_type: ValueType) -> Option<Encoding> {
         use FloatWidth::F32;
         Some(match value_type {
             ValueType::Number => Encoding::Number(F32),
-            ValueType::Integer | ValueType::Index => Encoding::Integer(IntWidth::I32),
+            // An option by its number (`EnumOption::as_int`), as an ISF's `long` reads it.
+            ValueType::Integer | ValueType::Index | ValueType::Enum => {
+                Encoding::Integer(IntWidth::I32)
+            }
             ValueType::Percentage => Encoding::Percentage(ChannelWidth::F32),
             ValueType::SignedPercentage => Encoding::SignedPercentage(SignedPercentageWidth::F32),
             // A uniform block forbids `bool`.
@@ -585,7 +589,6 @@ impl Encoding {
             ValueType::Text
             | ValueType::RichText
             | ValueType::Path
-            | ValueType::Enum
             | ValueType::ImageSize
             | ValueType::ImageEncoding
             | ValueType::Date
@@ -638,14 +641,14 @@ mod tests {
     }
 
     /// A ValueType a shader holds without declaring how is held in 32 bits, in an encoding of its
-    /// own ValueType.
+    /// own ValueType - an Enum as its option's number.
     #[test]
     fn a_shader_value_is_held_in_32_bits_of_its_own_kind() {
         use strum::IntoEnumIterator;
         for value_type in ValueType::iter() {
             if let Some(encoding) = Encoding::of_shader_value(value_type) {
                 assert!(
-                    encoding.stores(&value_type),
+                    encoding.stores(&value_type) || value_type == ValueType::Enum,
                     "{value_type:?} as {encoding:?}"
                 );
                 assert!(!value_type.has_encoding_choice(), "{value_type:?}");

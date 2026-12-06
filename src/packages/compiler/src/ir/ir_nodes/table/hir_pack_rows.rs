@@ -5,27 +5,27 @@ use runtime::operations::prelude::*;
 use slots::{Accepts, Encoding};
 use utils::Result;
 
-/// The rows of a Table's columns packed into one buffer of floats (`OpPackRows`): each column
-/// [`Self::add_column`] adds written in its encoding, the rows sorted by the column `sorted_by`
-/// when it is set. What `HirPackTable` expands into.
-#[derive(Debug, Clone, HirNode)]
-#[hir_node(no_default)]
+/// The rows of a Table's columns packed into one buffer of 32-bit words (`OpPackRows`): each
+/// column [`Self::add_column`] adds written in its encoding, the rows in the order they come. What
+/// `HirPackTable` expands into.
+#[derive(Debug, Clone, Default, HirNode)]
 pub struct HirPackRows {
     pub label: Option<String>,
-    pub(crate) columns: Vec<InputPin<TypedAtConstruction>>,
-    pub(crate) encodings: Vec<Encoding>,
-    pub(crate) sorted_by: Option<usize>,
+    #[hir_node(pin_in = "column")]
+    pub(crate) columns: Vec<PackedColumnSlot>,
+}
+
+/// A column [`HirPackRows`] packs, and the encoding it packs it in.
+#[derive(Debug, Clone)]
+pub(crate) struct PackedColumnSlot {
+    pub(crate) column: InputPin<TypedAtConstruction>,
+    pub(crate) encoding: Encoding,
 }
 
 impl HirPackRows {
-    /// No column yet, the rows sorted by the `sorted_by`-th added when it is set.
-    pub fn new(sorted_by: Option<usize>) -> Self {
-        Self {
-            label: None,
-            columns: Vec::new(),
-            encodings: Vec::new(),
-            sorted_by,
-        }
+    /// No column yet.
+    pub fn new() -> Self {
+        Self::default()
     }
 
     /// Packs `column`, of `data_type`, in `encoding` after the columns added before it.
@@ -38,8 +38,10 @@ impl HirPackRows {
         let mut pin = InputPin::new_typed(format!("column_{}", self.columns.len()), data_type)
             .with_part_accepts(Accepts::Any);
         pin.connect(column)?;
-        self.columns.push(pin);
-        self.encodings.push(encoding);
+        self.columns.push(PackedColumnSlot {
+            column: pin,
+            encoding,
+        });
         Ok(())
     }
 

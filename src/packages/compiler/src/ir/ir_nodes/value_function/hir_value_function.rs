@@ -1,5 +1,5 @@
-use super::{RowLayout, accessor_name};
-use crate::gpu_helpers::footprint_wgsl;
+use super::RowLayout;
+use crate::gpu_helpers::{footprint_wgsl, option_constants_wgsl};
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
@@ -11,9 +11,11 @@ use crate::wgsl_composer::{
 };
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::DataType;
+use slots::prelude::EnumOption;
 use slots::{
-    Application, AppliedInput, Encoding, FloatWidth, Form, InputKind, LeafType, Parameter,
+    Application, AppliedInput, Encoding, Form, InputKind, IntWidth, LeafType, Parameter,
     Parameters, SlotId, SlotType, ValueType, application_of_types, placed_output,
+    working_shader_encoding,
 };
 use std::sync::Arc;
 use utils::{
@@ -48,7 +50,7 @@ pub struct HirValueFunction {
     #[hir_node(pin_in = "pin")]
     pub(crate) inputs: Vec<ValueFunctionInput>,
     /// Its Table inputs, each read through accessors over its rows packed into one buffer
-    /// (`RowLayout`), which its pin takes.
+    /// (`RowLayout`), which its consumer packs when it composes it.
     #[hir_node(pin_in = "pin")]
     pub(crate) tables: Vec<ValueFunctionTable>,
     /// The role inputs its code reads from its own arguments, in order: those of a ValueFunction
@@ -67,11 +69,14 @@ pub(crate) struct ValueFunctionInput {
     /// function takes as its arguments.
     pub(crate) kind: InputKind,
     pub(crate) application: Application,
+    /// An Enum's options, each a constant its code compares it with (`extrapolation_REPEAT`);
+    /// none for any other ValueType.
+    pub(crate) options: Vec<EnumOption>,
 }
 
-/// A Table input of a ValueFunction: its pin, named after its id, taking its rows packed as
-/// `layout` says (`HirPackTable`), which its code reads through `<id>_count()` and
-/// `<id>_<member>(row)`.
+/// A Table input of a ValueFunction: its pin, named after its id, taking the Table, whose rows its
+/// consumer packs as `layout` says (`HirPackTable`), which its code reads through `<id>_count()`
+/// and `<id>_<member>(row)`.
 #[derive(Debug, Clone)]
 pub(crate) struct ValueFunctionTable {
     pub(crate) id: SlotId,
@@ -79,9 +84,36 @@ pub(crate) struct ValueFunctionTable {
     pub(crate) layout: RowLayout,
 }
 
-/// What a Table's rows are packed into: a buffer of 32-bit floats.
+/// What a Table's rows are packed into: a buffer of 32-bit words, which a shader reads as
+/// `array<u32>`.
 pub fn packed_rows_type() -> DataType {
-    DataType::Slot(SlotType::column_holding(&Encoding::Number(FloatWidth::F32)))
+    DataType::Slot(SlotType::column_holding(&Encoding::Integer(IntWidth::U32)))
+}
+
+impl ValueFunctionTable {
+    /// Its accessors over `rows`, the `array<u32>` its rows are packed into, which
+    /// `rows_declaration` declares when the composer's prelude does not, added to `composer` as one
+    /// part: each under the name its code calls it by (`keys_count`, `keys_position`,
+    /// `keys_LINEAR`).
+    pub(crate) fn add_accessors(
+        &self,
+        composer: &mut WgslComposer,
+        rows: &str,
+        rows_declaration: &str,
+    ) -> Result<Vec<(String, PartItem)>> {
+        let accessors = self.layout.accessors(self.id.as_str(), rows)?;
+        let wgsl = std::iter::once(rows_declaration)
+            .chain(accessors.iter().map(|(_, wgsl)| wgsl.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let part = composer.add_part(&wgsl, &[], &CodeEnvironment::none())?;
+        (accessors.into_iter())
+            .map(|(name, _)| {
+                let item = part.bindable_item(&name)?;
+                Ok((name, item))
+            })
+            .collect()
+    }
 }
 
 /// A role input a ValueFunction passed as a function reads from its argument.
@@ -109,20 +141,12 @@ impl ValueFunctionType {
         PinType::ValueFunction(self.clone())
     }
 
-    /// A function of `leaf` held as a shader works on its ValueType: a colour in linear light, its
-    /// alpha premultiplied - what a function called by the domain rule is read as, whatever
-    /// computes it.
+    /// A function of `leaf` held as a shader works on its ValueType (`working_shader_encoding`: a
+    /// colour in linear light, its alpha premultiplied) - what a function called by the domain
+    /// rule is read as, whatever computes it.
     pub fn in_working_encoding(leaf: &LeafType) -> Result<Self> {
-        let value_type = *leaf.value_type();
-        let encoding = if value_type == ValueType::Color {
-            Encoding::linear_float_color(leaf.working_alpha())
-        } else {
-            Encoding::of_shader_value(value_type).ok_or_else(|| {
-                unsupported_error!("a function computing a {}", value_type.label())
-            })?
-        };
         Ok(Self {
-            encoding,
+            encoding: working_shader_encoding(leaf)?,
             form: leaf.form().clone(),
         })
     }
@@ -208,6 +232,7 @@ impl HirValueFunction {
                 reads,
                 kind,
                 application: Application::Direct,
+                options: Vec::new(),
             })
             .collect::<Vec<_>>();
         Ok(Self {
@@ -234,11 +259,52 @@ impl HirValueFunction {
             ));
         }
         self.tables.push(ValueFunctionTable {
-            pin: InputPin::new_typed(id.as_str(), packed_rows_type()),
+            // Packed into the encodings its code reads, whatever its columns hold.
+            pin: InputPin::new_typed(id.as_str(), DataType::Slot(layout.table().slot_type()))
+                .with_part_accepts(slots::Accepts::Any),
             id,
             layout,
         });
         Ok(())
+    }
+
+    /// Its code compares its Enum input `input` with a constant per option of `options`, named
+    /// after the input and the option (`extrapolation_REPEAT`), of the number it reads it as.
+    pub fn set_options(&mut self, input: &str, options: Vec<EnumOption>) -> Result<()> {
+        self.input_mut(input)?.options = options;
+        Ok(())
+    }
+
+    /// The constants its code compares its Enum inputs with, added to `composer` as one part, each
+    /// under its name.
+    pub(crate) fn add_option_constants(
+        &self,
+        composer: &mut WgslComposer,
+    ) -> Result<Vec<(String, PartItem)>> {
+        let mut constants = Vec::new();
+        for input in &self.inputs {
+            let options = (input.options.iter())
+                .map(|option| (option.as_string.as_str(), option.as_int));
+            constants.extend(option_constants_wgsl(
+                input.id.as_str(),
+                wgsl_type_of(&input.reads.encoding)?,
+                options,
+            ));
+        }
+        if constants.is_empty() {
+            return Ok(Vec::new());
+        }
+        let wgsl = (constants.iter())
+            .map(|(_, wgsl)| wgsl.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let part = composer.add_part(&wgsl, &[], &CodeEnvironment::none())?;
+        (constants.into_iter())
+            .map(|(name, _)| {
+                let item = part.bindable_item(&name)?;
+                Ok((name, item))
+            })
+            .collect()
     }
 
     /// Reads what is wired into its input `input`, of `wired`, as [`application_of_types`] applies
@@ -378,18 +444,13 @@ impl HirValueFunction {
             })
             .collect::<Result<Vec<_>>>()?;
         for table in &self.tables {
-            let rows = format!(
-                "var<private> stub_rows: array<f32, 1>;\n{}",
-                table.layout.accessors_wgsl("stub_rows")?
-            );
-            let part = composer.add_part(&rows, &[], &CodeEnvironment::none())?;
-            for accessor in table.layout.accessor_names()? {
-                named_stubs.push((
-                    accessor_name(table.id.as_str(), &accessor),
-                    part.bindable_item(&accessor)?,
-                ));
-            }
+            named_stubs.extend(table.add_accessors(
+                &mut composer,
+                "stub_rows",
+                "var<private> stub_rows: array<u32, 1>;",
+            )?);
         }
+        named_stubs.extend(self.add_option_constants(&mut composer)?);
         let stubs: Vec<(&str, PartItem)> = (named_stubs.iter())
             .map(|(name, stub)| (name.as_str(), *stub))
             .collect();

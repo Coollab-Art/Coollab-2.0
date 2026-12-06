@@ -25,7 +25,7 @@ use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, PartNames, W
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::operations::prelude::DtyCount;
-use slots::{Accepts, ElementRole, Encoding, InputSlot, SlotId};
+use slots::{Accepts, ElementRole, Encoding, InputSlot, SlotId, ValueType};
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -129,9 +129,10 @@ pub struct BoundInput {
 pub enum InputBinding {
     /// A field of the `parameters` uniform.
     Uniform {
-        /// What the field stores, when its WGSL type alone does not say it: a Bool's `u32`, a
-        /// Color's `vec4<f32>` (`UniformFields::declare_uniform_field`).
-        stored_as: Option<Encoding>,
+        /// The ValueType the field takes and the encoding it stores, when its WGSL type alone does
+        /// not say it: a Bool's `u32`, a Color's `vec4<f32>`, an Enum's option as its number
+        /// (`UniformFields::declare_uniform_field_taking`).
+        stored_as: Option<(ValueType, Encoding)>,
     },
     /// Read as what its input accepts.
     Texture { accepts: Accepts },
@@ -148,10 +149,10 @@ impl BoundInput {
         value: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
         if let InputBinding::Uniform {
-            stored_as: Some(encoding),
+            stored_as: Some((takes, encoding)),
         } = self.binding
         {
-            pass.declare_uniform_field(&self.name, encoding, None)?;
+            pass.declare_uniform_field_taking(&self.name, takes, encoding, None)?;
         }
         pass.input_pin(&self.name)?.connect(value)
     }

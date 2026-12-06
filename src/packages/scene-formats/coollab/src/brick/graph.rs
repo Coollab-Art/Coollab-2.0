@@ -2,12 +2,10 @@ use super::declaration::{DeclaredOutput, DeclaredOutputKind, DeclaredRuleOutput}
 use super::generics::{Bindings, is_bound_otherwise_by};
 use super::{Brick, BrickOutput};
 use crate::default_function::{role_default_function, type_default_function};
-use compiler::convert_implicitly;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, RowLayout, ValueFunctionType};
 use compiler::particles::{Dimension, RuleOutput};
 use compiler::pin::{InputPin, InputPinGroup};
-use compiler::table::HirPackTable;
 use compiler::{CodeEnvironment, SharedModuleResolver};
 use runtime::operations::prelude::DataType;
 use scene_format::InlinedOutput;
@@ -18,6 +16,7 @@ use slots::{
     Produces, Role, SimulationRole, SlotId, SlotType, ValueRole, ValueType, ValueTypeFamily, Whose,
     declared_input_slots,
 };
+use slots::prelude::EnumOption;
 use std::sync::Arc;
 use utils::{Result, ResultExt, unsupported_error, user_error};
 
@@ -72,21 +71,18 @@ impl Brick {
         let Some((_, first)) = functions.first_mut() else {
             return Ok(graph);
         };
-        // Every function takes the Brick's inputs: the first one's pins type the graph's, but a
-        // Table's, which each reads through its rows packed (`HirPackTable`), and an Enum's, stored
-        // as its option, which its code reads by number (`DeclaredEncoding::shader_encoding`),
-        // converted on the way as an ISF's `long` is.
+        // Every function takes the Brick's inputs: the first one's pins type the graph's, but an
+        // Enum's, which holds its option, and which each function's pin reads by number
+        // (`Encoding::of_shader_value`), converted where it becomes a uniform field.
         let mut declared_parameters = Vec::new();
         for slot in parameters {
             let id = slot.contract.id.as_str();
             let slot_type = slot.contract.slot_type();
-            let named = slot_type.named_table();
             let is_enum =
                 (slot_type.as_leaf()).is_some_and(|leaf| *leaf.value_type() == ValueType::Enum);
-            let pin_type = if named.is_some() || is_enum {
-                DataType::Slot(slot_type).into()
-            } else {
-                first.input_pin(id)?.pin_type()
+            let pin_type = match is_enum {
+                true => DataType::Slot(slot_type).into(),
+                false => first.input_pin(id)?.pin_type(),
             };
             let mut declared = InputPin::new_typed(id, pin_type);
             declared.label = slot.label.clone();
@@ -96,20 +92,11 @@ impl Brick {
                 declared.default = Some(in_dimension.unwrap_or_else(|| default.clone()));
                 declared.editing_spec = slot.editing_spec.clone();
             }
-            declared_parameters.push((id, named, is_enum, declared));
+            declared_parameters.push((id, declared));
         }
-        for (id, named, is_enum, mut declared) in declared_parameters {
+        for (id, mut declared) in declared_parameters {
             graph.forward_input(&mut declared)?;
-            let mut producer = declared.require_producer()?;
-            if is_enum {
-                producer = convert_implicitly(&mut graph, producer, DataType::INTEGER)?;
-            }
-            if let Some(named) = named {
-                let mut rows = HirPackTable::new(RowLayout::of_named(&named)?);
-                rows.label = Some(scene_name.to_owned());
-                rows.table.connect(producer)?;
-                producer = graph.add_node(rows);
-            }
+            let producer = declared.require_producer()?;
             for (_, function) in &mut functions {
                 function.input_pin(id)?.connect(producer.clone())?;
             }
@@ -171,6 +158,7 @@ pub(super) fn brick_outputs(
 ) -> Result<Vec<BrickOutput>> {
     let mut tables = Vec::new();
     let mut values = Vec::new();
+    let mut options = Vec::new();
     for input in declared {
         match &input.declared_type {
             DeclaredType::Table(table) => {
@@ -178,6 +166,9 @@ pub(super) fn brick_outputs(
             }
             DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Generic(_) => {
                 values.push(input);
+                if !input.options.is_empty() {
+                    options.push((input.id.clone(), input.enum_options()?));
+                }
             }
         }
     }
@@ -210,6 +201,7 @@ pub(super) fn brick_outputs(
                     wgsl,
                     reads.get(dimension),
                     &tables,
+                    &options,
                     dimension,
                     environment,
                 )
@@ -220,12 +212,14 @@ pub(super) fn brick_outputs(
 }
 
 /// The function computing the output `declared` of the code `wgsl` in `dimension`, reading
-/// `reads` and the Tables `tables`, composed in `environment`.
+/// `reads` and the Tables `tables`, comparing each Enum input of `options` with its options,
+/// composed in `environment`.
 fn output_function(
     declared: &DeclaredOutput,
     wgsl: &Arc<str>,
     reads: &[(SlotId, ValueFunctionType, InputKind)],
     tables: &[(SlotId, RowLayout)],
+    options: &[(SlotId, Vec<EnumOption>)],
     dimension: Dimension,
     environment: CodeEnvironment,
 ) -> Result<HirValueFunction> {
@@ -242,6 +236,9 @@ fn output_function(
     .context("in the wgsl block")?;
     for (id, layout) in tables {
         function.add_table(id.clone(), layout.clone())?;
+    }
+    for (id, options) in options {
+        function.set_options(id.as_str(), options.clone())?;
     }
     Ok(function)
 }

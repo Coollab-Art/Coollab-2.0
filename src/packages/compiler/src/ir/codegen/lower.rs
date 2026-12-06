@@ -418,10 +418,13 @@ impl Lower for HirPackRows {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpPackRows {
             columns: (self.columns.iter())
-                .map(|column| Ok(InputPin::new(codegen.lower_untyped_pin(column)?.from)))
+                .map(|packed| {
+                    Ok(PackedColumn {
+                        column: InputPin::new(codegen.lower_untyped_pin(&packed.column)?.from),
+                        encoding: packed.encoding,
+                    })
+                })
                 .collect::<Result<_>>()?,
-            encodings: self.encodings.clone(),
-            sorted_by: self.sorted_by,
         };
         Ok(codegen.add_operation(
             Operation::PackRows(operation),

@@ -7,8 +7,8 @@ fn keys_of_colours() -> RowLayout {
     RowLayout::of_named(&NamedTable::KeyframeTable(ValueType::Color)).unwrap()
 }
 
-/// What `call` - an expression of the accessors and of `x`, a `u32` - gives on the GPU at each
-/// of `xs`, over the rows of a `KeyframeTable<Color>` at `positions`, in order.
+/// What `call` - an expression of the accessors of a Table input `keys` and of `x`, a `u32` - gives
+/// on the GPU at each of `xs`, over the rows of a `KeyframeTable<Color>` at `positions`, in order.
 #[expect(
     clippy::disallowed_methods,
     reason = "the accessors' WGSL alone, dispatched on a bare device: no runtime frame to go through"
@@ -18,25 +18,28 @@ fn on_the_gpu(positions: &[f32], xs: &[f32], call: &str) -> Vec<u32> {
     let stride: usize = (layout.members.iter())
         .map(|member| packed_type(&member.encoding).unwrap().component_count())
         .sum();
-    let mut rows = vec![positions.len() as f32];
+    let mut rows = vec![positions.len() as u32];
     for position in positions {
-        let mut row = vec![0.0; stride];
-        row[0] = *position;
+        let mut row = vec![0; stride];
+        row[0] = position.to_bits();
         rows.extend(row);
     }
+    let accessors = (layout.accessors("keys", "rows").unwrap().into_iter())
+        .map(|(_, wgsl)| wgsl)
+        .collect::<Vec<_>>()
+        .join("\n");
     let wgsl = format!(
-        "@group(0) @binding(0) var<storage, read> rows: array<f32>;
+        "@group(0) @binding(0) var<storage, read> rows: array<u32>;
 @group(0) @binding(1) var<storage, read> xs: array<f32>;
 @group(0) @binding(2) var<storage, read_write> results: array<u32>;
-{}
+{accessors}
 @compute @workgroup_size(1) fn evaluate() {{
     for (var index = 0u; index < arrayLength(&xs); index++) {{
         let x = xs[index];
         // Reads `rows` whatever `call` reads, so the layout derived from the shader binds it.
-        results[index] = {call} + 0u * count();
+        results[index] = {call} + 0u * keys_count();
     }}
-}}",
-        layout.accessors_wgsl("rows").unwrap()
+}}"
     );
     let context = pollster::block_on(WgpuContext::new_headless()).unwrap();
     let (device, queue) = (&context.gpu.device, &context.gpu.queue);
@@ -47,13 +50,10 @@ fn on_the_gpu(positions: &[f32], xs: &[f32], call: &str) -> Vec<u32> {
             usage,
         })
     };
-    let bytes_of = |values: &[f32]| -> Vec<u8> {
-        (values.iter())
-            .flat_map(|value| value.to_le_bytes())
-            .collect()
-    };
-    let rows = buffer(&bytes_of(&rows), wgpu::BufferUsages::STORAGE);
-    let inputs = buffer(&bytes_of(xs), wgpu::BufferUsages::STORAGE);
+    let words: Vec<u8> = (rows.iter()).flat_map(|word| word.to_le_bytes()).collect();
+    let rows = buffer(&words, wgpu::BufferUsages::STORAGE);
+    let floats: Vec<u8> = (xs.iter()).flat_map(|x| x.to_le_bytes()).collect();
+    let inputs = buffer(&floats, wgpu::BufferUsages::STORAGE);
     let size = (xs.len() * 4) as u64;
     let results = buffer(
         &vec![0; xs.len() * 4],
@@ -110,7 +110,7 @@ fn on_the_gpu(positions: &[f32], xs: &[f32], call: &str) -> Vec<u32> {
 /// of several at one position, 0 for no row.
 #[test]
 fn segment_finds_the_last_row_at_or_before_a_value() {
-    let segments = |positions: &[f32], xs: &[f32]| on_the_gpu(positions, xs, "segment(x)");
+    let segments = |positions: &[f32], xs: &[f32]| on_the_gpu(positions, xs, "keys_segment(x)");
     assert_eq!(
         segments(&[0.0, 0.5, 1.0], &[-1.0, 0.0, 0.25, 0.5, 0.75, 1.0, 2.0]),
         [0, 0, 0, 1, 1, 2, 2]
@@ -126,9 +126,7 @@ fn segment_finds_the_last_row_at_or_before_a_value() {
 fn an_enum_member_s_options_are_constants_of_their_numbers() {
     let options = slots::Interpolation::options_of(ValueType::Color);
     let call = (options.iter()).fold("0u".to_owned(), |sum, option| {
-        let name = OptionId::normalized_from(&option.as_string)
-            .as_str()
-            .to_uppercase();
+        let name = &crate::gpu_helpers::option_constants_wgsl("keys", "i32", [(option.as_string.as_str(), 0)])[0].0;
         format!("({sum}) * 10u + u32({name})")
     });
     let expected = (options.iter()).fold(0, |sum, option| sum * 10 + option.as_int as u32);

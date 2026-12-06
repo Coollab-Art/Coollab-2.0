@@ -27,7 +27,7 @@ A number shaped by keys: as `t` goes along, the value of each key it reaches, an
 ```
 
 ```wgsl
-import coollab::keyframe_table::{keyframe_bezier, keyframe_extrapolated, keyframe_fraction};
+import coollab::keyframe_table::{keyframe_bezier, keyframe_fraction, keyframe_ping_ponged, keyframe_repeated};
 
 fn main() -> f32 {
     let count = keys_count();
@@ -37,11 +37,11 @@ fn main() -> f32 {
     // The rows are packed sorted by position.
     let first = keys_position(0u);
     let last = keys_position(count - 1u);
-    let x = keyframe_extrapolated(t(), first, last, extrapolation());
+    let x = extrapolated(t(), first, last);
     // The last key at or before `x`: keys at one position jump there.
     let before = keys_segment(x);
     let after = before + 1u;
-    if after == count || x < first {
+    if after == count {
         return keys_value(before);
     }
     let interpolation = keys_interpolation(before);
@@ -59,5 +59,17 @@ fn main() -> f32 {
         );
     }
     return keys_value(before);
+}
+
+/// `x` brought between the first and the last keys as `extrapolation` extends them.
+fn extrapolated(x: f32, first: f32, last: f32) -> f32 {
+    let extrapolation = extrapolation();
+    if extrapolation == extrapolation_REPEAT {
+        return keyframe_repeated(x, first, last);
+    }
+    if extrapolation == extrapolation_PING_PONG {
+        return keyframe_ping_ponged(x, first, last);
+    }
+    return clamp(x, first, last);
 }
 ```

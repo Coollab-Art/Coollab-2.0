@@ -29,7 +29,7 @@ use runtime::operations::prelude::{
 };
 use slots::prelude::Value;
 use slots::{
-    Accepts, EditingSpec, Form, InheritedRole, LeafType, MemberPath, Plug, PlugEnd, PlugTo,
+    Accepts, EditingSpec, Encoding, Form, InheritedRole, LeafType, MemberPath, Plug, PlugEnd, PlugTo,
     Produces, Role, SlotId, SlotType, ValueType, ValueTypeStep, plug,
 };
 use std::fmt;
@@ -75,7 +75,9 @@ impl PinType {
             }
             (PinType::Data(produced), PinType::ValueFunction(expected)) => {
                 data_connection_into(produced, &value_called_as(expected)).or_else(|| {
-                    is_image_read_as_function(produced, expected).then_some(Connection::Converted)
+                    (is_image_read_as_function(produced, expected)
+                        || is_value_held_as(produced, expected))
+                    .then_some(Connection::Converted)
                 })
             }
             (PinType::ValueFunction(produced), PinType::ValueFunction(expected)) => {
@@ -172,6 +174,17 @@ fn value_called_as(function: &ValueFunctionType) -> DataType {
         &function.encoding,
         Form::Value,
     )))
+}
+
+/// Whether `produced` is a single value of a ValueType a shader holds as what `expected` computes
+/// (`Encoding::of_shader_value`: an Enum as its option's number), which the uniform field it is
+/// read through converts (`UboField::taken_value_type`).
+fn is_value_held_as(produced: &DataType, expected: &ValueFunctionType) -> bool {
+    let Some(SlotType::Leaf(leaf)) = produced.as_slot() else {
+        return false;
+    };
+    *leaf.form() == Form::Value
+        && Encoding::of_shader_value(*leaf.value_type()) == Some(expected.encoding)
 }
 
 /// Whether `produced` is an image a function of `expected` reads at a position, through a texture

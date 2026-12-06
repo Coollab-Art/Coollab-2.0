@@ -6,7 +6,7 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    Accepts, BundleContract, ByDimension, Carrier, Encoding, InputSlotContract, LeafInput,
+    Accepts, BundleContract, ByDimension, Carrier, InputSlotContract, LeafInput,
     LeafType, Member, OptionId, SlotId, SlotType, Table, ValueType,
 };
 use serde::{Deserialize, Serialize};
@@ -28,7 +28,7 @@ pub struct KeyframeTable;
 impl KeyframeTable {
     pub const POSITION: &str = "position";
     /// The key's value: a colour's cell sRGB, straight, in [0, 1] (`LeafType::column_encoding`),
-    /// packed for a shader linear and premultiplied ([`table_member_shader_encoding`]).
+    /// packed for a shader linear and premultiplied (`working_shader_encoding`).
     // TODO(Tables) a colour key past 1 (HDR): `Color Ramp.md`.
     pub const VALUE: &str = "value";
     /// How the segment the key starts goes to the next key ([`Interpolation`]).
@@ -278,48 +278,6 @@ impl SlotType {
             SlotType::Leaf(_) => None,
         }
     }
-}
-
-/// The encoding a shader reads a member of a named Table in, packed into floats: as it works on its
-/// ValueType ([`working_shader_encoding`]) - a colour converted from its cell's sRGB, straight, into
-/// linear light, premultiplied - an option as its number.
-pub fn table_member_shader_encoding(leaf: &LeafType) -> Result<Encoding> {
-    match leaf.value_type() {
-        ValueType::Enum => Ok(Encoding::Number(crate::FloatWidth::F32)),
-        _ => working_shader_encoding(leaf),
-    }
-}
-
-/// The encoding a shader works on a value of `leaf` in: a colour in linear light, its alpha
-/// premultiplied, light relative to the scene's; an angle in radians; a member of a family as its
-/// family's code names it (`ValueTypeFamily::shader_encoding`); any other ValueType in its own
-/// shader encoding (`Encoding::of_shader_value`). An unsupported error for one a shader holds no
-/// way.
-pub fn working_shader_encoding(leaf: &LeafType) -> Result<Encoding> {
-    let value_type = *leaf.value_type();
-    let width = crate::FloatWidth::F32;
-    match value_type {
-        ValueType::Color => return Ok(Encoding::linear_float_color(leaf.working_alpha())),
-        ValueType::Radiance => {
-            return Ok(Encoding::Radiance {
-                width,
-                unit: crate::RadianceUnit::Relative,
-                alpha: leaf.working_alpha(),
-            });
-        }
-        ValueType::Angle => {
-            return Ok(Encoding::Angle {
-                width,
-                unit: crate::AngleUnit::Radians,
-            });
-        }
-        _ => {}
-    }
-    if let Some((family, dimension)) = value_type.family() {
-        return Ok(family.shader_encoding(dimension));
-    }
-    Encoding::of_shader_value(value_type)
-        .ok_or_else(|| utils::unsupported_error!("a {} in a shader", value_type.label()))
 }
 
 #[cfg(test)]

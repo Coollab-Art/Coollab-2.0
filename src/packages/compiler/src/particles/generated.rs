@@ -11,7 +11,10 @@ use crate::uniform_field::wgsl_type_of;
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
-use slots::{BoolWidth, ChannelWidth, Encoding, FloatWidth, Form, InputSlot, LeafType, SlotType};
+use slots::{
+    BoolWidth, ChannelWidth, Encoding, FloatWidth, Form, InputSlot, IntWidth, LeafType, SlotType,
+    ValueType,
+};
 use std::sync::LazyLock;
 use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
@@ -244,26 +247,26 @@ pub(super) fn uniform_parameter_wgsl_type(input: &InputSlot) -> Result<&'static 
     })
 }
 
-/// What a uniform field holding `input` stores, when its WGSL type alone does not say it: a
-/// Bool's and an Event's `u32`, a Percentage's or a Frequency's `f32`; for a ValueType with an
-/// encoding choice, the encoding the rule declares its code reads it in (a colour's space and
-/// alpha, an angle's unit), which the uniform write converts a value into (`write_encoded_bytes`) -
-/// each value's ValueType, which a pin typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s
-/// Number) would refuse.
-// TODO(Particles) an Enum input's `u32`, once a uniform field declares a ValueType apart from
-// its encoding's: its pin is an Integer's until then, which an Enum cannot plug.
-pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>> {
+/// The ValueType a uniform field holding `input` takes and what it stores, when its WGSL type
+/// alone does not say it: a Bool's and an Event's `u32`, a Percentage's or a Frequency's `f32`, an
+/// Enum's option as its number in a `u32`; for a ValueType with an encoding choice, the encoding
+/// the rule declares its code reads it in (a colour's space and alpha, an angle's unit), which the
+/// uniform write converts a value into (`write_encoded_bytes`) - each value's ValueType, which a
+/// pin typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s Number) would refuse.
+pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<(ValueType, Encoding)>> {
     let id = &input.contract.id;
     let default = (input.default.as_ref())
         .with_internal_context(|| format!("the input `{id}` has no default"))?;
-    Ok(match default {
-        Value::Bool(_) => Some(Encoding::Bool(BoolWidth::U32)),
-        Value::Event(_) => Some(Encoding::Event(BoolWidth::U32)),
-        Value::Percentage(_) => Some(Encoding::Percentage(ChannelWidth::F32)),
-        Value::Frequency(_) => Some(Encoding::Frequency(FloatWidth::F32)),
-        _ if default.value_type().has_encoding_choice() => Some(read_encoding(input)?),
-        _ => None,
-    })
+    let encoding = match default {
+        Value::Bool(_) => Encoding::Bool(BoolWidth::U32),
+        Value::Event(_) => Encoding::Event(BoolWidth::U32),
+        Value::Percentage(_) => Encoding::Percentage(ChannelWidth::F32),
+        Value::Frequency(_) => Encoding::Frequency(FloatWidth::F32),
+        Value::Enum(_) => Encoding::Integer(IntWidth::U32),
+        _ if default.value_type().has_encoding_choice() => read_encoding(input)?,
+        _ => return Ok(None),
+    };
+    Ok(Some((default.value_type(), encoding)))
 }
 
 /// The encoding `input`'s code reads it in: the one its declaration has it accept
@@ -434,7 +437,7 @@ mod tests {
         let tint = declared(
             r#"{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "default": {"r": 0.5, "g": 0.5, "b": 0.5, "a": 1}, "space": "LinearSrgb", "alpha": "Straight"}"#,
         );
-        let stored = parameter_stored_as(&tint).unwrap().unwrap();
+        let (_, stored) = parameter_stored_as(&tint).unwrap().unwrap();
         assert_eq!(stored.color_space(), Some(slots::ColorSpace::LinearSrgb));
         let (_, literal) = default_literal(&tint).unwrap();
         assert!((first_float(&literal) - 0.214).abs() < 1e-3, "{literal}");
@@ -448,10 +451,13 @@ mod tests {
         );
         assert_eq!(
             parameter_stored_as(&turn).unwrap(),
-            Some(Encoding::Angle {
-                width: FloatWidth::F32,
-                unit: AngleUnit::Degrees
-            })
+            Some((
+                ValueType::Angle,
+                Encoding::Angle {
+                    width: FloatWidth::F32,
+                    unit: AngleUnit::Degrees
+                }
+            ))
         );
         let (ty, literal) = default_literal(&turn).unwrap();
         assert_eq!(ty, "f32");

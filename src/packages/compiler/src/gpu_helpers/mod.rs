@@ -25,6 +25,7 @@ mod uniform_fields;
 pub use color_target::*;
 pub(crate) use enum_position::{
     enum_position_constant, enum_position_constants_wgsl, enum_position_pin,
+    option_constants_wgsl,
 };
 pub use function_shader::ImageFilter;
 pub(crate) use function_shader::{

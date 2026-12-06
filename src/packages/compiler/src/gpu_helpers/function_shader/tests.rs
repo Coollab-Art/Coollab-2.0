@@ -1,7 +1,6 @@
 use super::*;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
 use crate::pin::{InputPinGroup, IntoOutputPin};
-use crate::table::HirPackTable;
 use slots::prelude::NumberValue;
 use slots::{AlphaEncoding, FloatWidth, Form, InputKind, NamedTable, SlotId, ValueType};
 
@@ -48,12 +47,12 @@ fn sum_of_twice(
     graph.add_node(sum)
 }
 
-fn shader_of(graph: &IrGraph, root: OutputPin<TypedAtConstruction>) -> FunctionShader {
+fn shader_of(graph: &mut IrGraph, root: OutputPin<TypedAtConstruction>) -> FunctionShader {
     read_as(graph, root, &of_a_position())
 }
 
 fn read_as(
-    graph: &IrGraph,
+    graph: &mut IrGraph,
     root: OutputPin<TypedAtConstruction>,
     read: &ValueFunctionType,
 ) -> FunctionShader {
@@ -67,7 +66,7 @@ fn a_value_wired_into_two_inputs_is_one_field() {
     let mut graph = IrGraph::new();
     let value = graph.add_node(HirConstant::new(NumberValue(0.5)));
     let sum = sum_of_twice(&mut graph, value, single());
-    assert_eq!(shader_of(&graph, sum).leaves().len(), 1);
+    assert_eq!(shader_of(&mut graph, sum).leaves().len(), 1);
 }
 
 #[test]
@@ -84,7 +83,7 @@ fn a_function_read_twice_is_resolved_once() {
         .unwrap(),
     );
     let sum = sum_of_twice(&mut graph, half, single());
-    let shader = shader_of(&graph, sum);
+    let shader = shader_of(&mut graph, sum);
     assert_eq!(shader.calls.len(), 2);
     let composed = shader.compose(&[], |_, root| {
         Ok(format!(
@@ -129,7 +128,7 @@ fn a_shape_drawn_needs_no_fragment_stage() {
         "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
         Encoding::SignedDistance(FloatWidth::F32),
     );
-    let drawn = read_as(&graph, disk, &of_a_position_computing(COLOR));
+    let drawn = read_as(&mut graph, disk, &of_a_position_computing(COLOR));
     assert!(drawn.fragment_stage_uses().unwrap().is_empty());
 }
 
@@ -141,7 +140,7 @@ fn a_function_calling_a_derivative_needs_the_fragment_stage() {
         "fn main(position: vec2f) -> f32 { return dpdx(position.x); }",
         NUMBER,
     );
-    let uses = shader_of(&graph, edges).fragment_stage_uses().unwrap();
+    let uses = shader_of(&mut graph, edges).fragment_stage_uses().unwrap();
     assert_eq!(uses.len(), 1);
     assert_eq!(uses[0].what, "dpdx");
 }
@@ -156,7 +155,7 @@ fn a_function_composes_into_a_compute_kernel_of_its_caller() {
         "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
         Encoding::SignedDistance(FloatWidth::F32),
     );
-    let shader = read_as(&graph, disk, &of_a_position_computing(COLOR));
+    let shader = read_as(&mut graph, disk, &of_a_position_computing(COLOR));
     let prelude = format!(
         "struct Parameters {{ x: f32 }}\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n@group(0) @binding(1) var<storage, read_write> out: array<vec4<f32>>;\n{}{}",
         footprint_wgsl(),
@@ -207,7 +206,7 @@ fn every_image_a_function_pin_takes_is_read() {
             let mut pin = InputPin::new_typed("function", read.pin_type());
             pin.connect(wired).unwrap();
             for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
-                let composed = FunctionShader::of(&graph, &pin, &read, filter)
+                let composed = FunctionShader::of(&mut graph, &pin, &read, filter)
                         .and_then(|shader| {
                             shader.compose(&[], |written, root| {
                                 Ok(format!(
@@ -248,7 +247,7 @@ fn an_image_wired_is_read_through_a_texture() {
     let mut pin = InputPin::new_typed("function", read.pin_type());
     pin.connect(image.into_output_pin()).unwrap();
     for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
-        let shader = FunctionShader::of(&graph, &pin, &read, filter).unwrap();
+        let shader = FunctionShader::of(&mut graph, &pin, &read, filter).unwrap();
         assert!(matches!(
             shader.leaves(),
             [FunctionLeaf {
@@ -281,12 +280,9 @@ fn reading_keys(
     )
     .unwrap();
     function
-        .add_table(SlotId::new("keys").unwrap(), layout.clone())
+        .add_table(SlotId::new("keys").unwrap(), layout)
         .unwrap();
-    let mut rows = HirPackTable::new(layout);
-    rows.table.connect(table).unwrap();
-    let rows = graph.add_node(rows).unwrap();
-    function.input_pin("keys").unwrap().connect(rows).unwrap();
+    function.input_pin("keys").unwrap().connect(table).unwrap();
     graph.add_node(function)
 }
 
@@ -317,7 +313,7 @@ fn a_function_reading_a_table_composes_with_one_storage_binding_for_it() {
     let mut graph = IrGraph::new();
     let table = keyframe_table(&mut graph, 0);
     let function = reading_keys(&mut graph, table);
-    let shader = shader_of(&graph, function);
+    let shader = shader_of(&mut graph, function);
     assert_eq!(rows_bindings(&shader), 1);
     verify_composes(&shader);
 }
@@ -351,7 +347,7 @@ fn two_functions_reading_two_tables_bind_both() {
     sum.input_pin("a").unwrap().connect(first).unwrap();
     sum.input_pin("b").unwrap().connect(second).unwrap();
     let sum = graph.add_node(sum);
-    let shader = shader_of(&graph, sum);
+    let shader = shader_of(&mut graph, sum);
     assert_eq!(rows_bindings(&shader), 2);
     verify_composes(&shader);
 }

@@ -996,26 +996,3 @@ fn the_shipped_keyframes_gradient_and_mix_read() {
         rule(text).unwrap();
     }
 }
-
-/// `coollab::keyframe_table`'s extrapolation constants are the numbers of the shipped Keyframes'
-/// `extrapolation` options, which its code passes.
-#[test]
-fn the_extrapolation_constants_are_the_keyframes_options() {
-    let module = include_str!("../../../../../apps/editor/res/Library/Modules/keyframe_table.wgsl");
-    let keyframes = read(shipped!("Bricks/Keyframes")).unwrap();
-    let extrapolation = keyframes
-        .interface()
-        .input("extrapolation")
-        .unwrap()
-        .clone();
-    let options = extrapolation.editing_spec.options();
-    assert!(!options.is_empty());
-    for option in options {
-        let constant = format!(
-            "const {}: i32 = {};",
-            option.as_string.to_uppercase(),
-            option.as_int
-        );
-        assert!(module.contains(&constant), "{constant}");
-    }
-}

@@ -76,10 +76,10 @@ pub(super) fn kernel_interface(
                     let names = rule_leaf_names(index, slot);
                     for LeafBinding { name, leaf, kind } in function.shader.bindings(&names) {
                         let binding = match kind {
-                            LeafBindingKind::Field(encoding) => {
+                            LeafBindingKind::Field { takes, encoding } => {
                                 fields += &format!("    {name}: {},\n", wgsl_type_of(encoding)?);
                                 InputBinding::Uniform {
-                                    stored_as: Some(*encoding),
+                                    stored_as: Some((takes, *encoding)),
                                 }
                             }
                             LeafBindingKind::Texture(accepts) => {
@@ -202,7 +202,7 @@ pub(super) fn kernel_interface(
     }
     super::pool::declare_pool_bindings(purpose, plan, &mut bindings)?;
     for name in &rows {
-        bindings.array(Access::Read, name, "f32");
+        bindings.array(Access::Read, name, "u32");
     }
     for name in &textures {
         bindings.texture(name);

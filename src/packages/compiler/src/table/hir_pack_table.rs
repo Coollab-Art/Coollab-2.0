@@ -1,13 +1,16 @@
-use super::{TABLE, member_of};
+use super::{TABLE, member_of, rows_picked};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
-use crate::ir::{HirPackRows, IrGraph, RowLayout, packed_rows_type};
+use crate::ir::{HirConstant, HirPackRows, HirSortOrder, IrGraph, RowLayout, packed_rows_type};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
+use slots::prelude::{BoolValue, TextValue};
 use utils::{OptionExt, Result};
 
-/// The rows of a Table packed into one buffer of floats as `layout` lays them out, what a
+/// The rows of a Table packed into one buffer of 32-bit words as `layout` lays them out, what a
 /// ValueFunction reads a Table input through (`RowLayout`): built against `layout`'s Table, it
-/// packs each of its columns (`HirPackRows`), recomputed only when one changes.
+/// sorts its rows by the member `layout` sorts them by, as `HirSortRows` does (`HirSortOrder`,
+/// then each column gathered in that order), and packs each of its columns (`HirPackRows`),
+/// recomputed only when one changes.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirPackTable {
@@ -20,7 +23,9 @@ impl HirPackTable {
     pub fn new(layout: RowLayout) -> Self {
         Self {
             label: None,
-            table: InputPin::new_typed(TABLE, DataType::Slot(layout.table.slot_type())),
+            // Each column packed in the encoding its layout says, whatever it holds.
+            table: InputPin::new_typed(TABLE, DataType::Slot(layout.table().slot_type()))
+                .with_part_accepts(slots::Accepts::Any),
             layout,
         }
     }
@@ -41,16 +46,36 @@ impl TypedHirNode for HirPackTable {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let table = self.table.require_producer()?;
-        let table_type = &self.layout.table;
-        let mut packed = HirPackRows::new(self.layout.sorted_by);
-        packed.label = self.label;
+        let table_type = self.layout.table();
+        let label = self.label.as_deref();
+        let order = match self.layout.sorted_member() {
+            Some(sorted) => Some({
+                let mut order = HirSortOrder::new(table_type.clone());
+                order.label = self.label.clone();
+                order.table.connect(table.clone())?;
+                order
+                    .key
+                    .connect(graph.add_node(HirConstant::new(TextValue(sorted.to_string()))));
+                order
+                    .descending
+                    .connect(graph.add_node(HirConstant::new(BoolValue(false))));
+                graph.add_node(order)
+            }),
+            None => None,
+        };
+        let mut packed = HirPackRows::new();
+        packed.label = self.label.clone();
         for packed_member in &self.layout.members {
             let id = &packed_member.id;
             let member = (table_type.members().iter())
                 .find(|member| member.id == *id)
                 .with_internal_context(|| format!("the Table packed has no member `{id}`"))?;
+            let mut column = member_of(graph, table_type, &table, member)?;
+            if let Some(order) = order {
+                column = rows_picked(graph, label, member, column, order)?;
+            }
             packed.add_column(
-                member_of(graph, table_type, &table, member)?,
+                column,
                 DataType::Slot(member.slot_type.clone()),
                 packed_member.encoding,
             )?;

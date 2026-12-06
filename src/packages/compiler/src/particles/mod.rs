@@ -247,7 +247,9 @@ impl DeclaredAttribute {
             )
             .fix(holding_numbers()));
         }
+        // An Enum's options would need declaring.
         (Encoding::of_shader_value(value_type))
+            .filter(|encoding| encoding.stores(&value_type))
             .filter(|encoding| attribute_wgsl_type(*encoding).is_ok())
             .ok_or_else(|| {
                 user_error!(

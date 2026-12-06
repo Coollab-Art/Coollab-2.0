@@ -110,7 +110,7 @@ impl FunctionPass<'_> {
         let reads = (bindings.iter())
             .filter_map(|binding| match binding.kind {
                 LeafBindingKind::Texture(accepts) => Some((binding.name.as_str(), accepts)),
-                LeafBindingKind::Field(_) | LeafBindingKind::Sampler | LeafBindingKind::Rows => {
+                LeafBindingKind::Field { .. } | LeafBindingKind::Sampler | LeafBindingKind::Rows => {
                     None
                 }
             })
@@ -130,9 +130,9 @@ impl FunctionPass<'_> {
         }
         for LeafBinding { name, leaf, kind } in bindings {
             match kind {
-                LeafBindingKind::Field(encoding) => {
+                LeafBindingKind::Field { takes, encoding } => {
                     let field = field(&name)?;
-                    pass.declare_uniform_field(field, *encoding, None)?;
+                    pass.declare_uniform_field_taking(field, takes, *encoding, None)?;
                     pass.input_pin(field)?.connect(leaf.producer.clone())?;
                 }
                 LeafBindingKind::Texture(_) | LeafBindingKind::Rows => {

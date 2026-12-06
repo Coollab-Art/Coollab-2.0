@@ -2,30 +2,27 @@
 // module cannot call the accessors its importer reads its table through (`keys_position(i)`), so
 // each Brick finds the keys around a position (`keys_segment(x)`), then calls these on them; it
 // compares a key's `interpolation` with the constants generated beside its accessors
-// (`keys_LINEAR`).
+// (`keys_LINEAR`). Held at the nearest key, a position beyond the table is `clamp(x, first, last)`.
 
-/// How a table extends before its first key and after its last, as a Keyframes' `extrapolation`
-/// option says, by the option's number (a test keeps them in step with its options).
-const CLAMP: i32 = 0;
-const REPEAT: i32 = 1;
-const PING_PONG: i32 = 2;
-
-/// The position `x` brought between `first` and `last`, a table's first and last keys, as
-/// `extrapolation` extends the table beyond them: held at the nearest key, repeated, or repeated
-/// back and forth.
-fn keyframe_extrapolated(x: f32, first: f32, last: f32, extrapolation: i32) -> f32 {
+/// The position `x` brought between `first` and `last`, a table's first and last keys, the table
+/// repeated beyond them.
+fn keyframe_repeated(x: f32, first: f32, last: f32) -> f32 {
     let length = last - first;
     if length <= 0.0 {
         return first;
     }
-    if extrapolation == REPEAT {
-        return first + length * fract((x - first) / length);
+    return first + length * fract((x - first) / length);
+}
+
+/// The position `x` brought between `first` and `last`, a table's first and last keys, the table
+/// repeated back and forth beyond them.
+fn keyframe_ping_ponged(x: f32, first: f32, last: f32) -> f32 {
+    let length = last - first;
+    if length <= 0.0 {
+        return first;
     }
-    if extrapolation == PING_PONG {
-        let along = (x - first) / length;
-        return first + length * (1.0 - abs(2.0 * fract(along / 2.0) - 1.0));
-    }
-    return clamp(x, first, last);
+    let along = (x - first) / length;
+    return first + length * (1.0 - abs(2.0 * fract(along / 2.0) - 1.0));
 }
 
 /// How far `x` is from the position `start` to the position `end`, from 0 to 1: 0 when they are
@@ -56,9 +53,10 @@ fn keyframe_bezier(x: f32, start: vec2<f32>, out_handle: vec2<f32>, in_handle: v
 
 /// The smallest root in [0, 1] of `a u^3 + b u^2 + c u + d`, which the segment's ends make
 /// exist: the cubic is cut where it turns (the roots of its derivative), each piece monotonic, and
-/// the first piece changing sign is bisected. Bisection keeps f32 precision where a closed form
-/// loses it: a cubic term near 0 but not 0 makes Cardano's divide by it. Where rounding loses
-/// every sign change (a double root grazing 0), the cut nearest a root.
+/// the root in the first piece changing sign is found by Newton's method, kept inside the bracket
+/// of that change of sign: a step leaving it bisects instead. The bracket keeps f32 precision
+/// where a closed form loses it: a cubic term near 0 but not 0 makes Cardano's divide by it. Where
+/// rounding loses every sign change (a double root grazing 0), the cut nearest a root.
 fn smallest_root_in_unit(a: f32, b: f32, c: f32, d: f32) -> f32 {
     // Where the derivative, 3a u^2 + 2b u + c, is 0, in the form that keeps its precision when its
     // leading term vanishes; 2 for a root it lacks.
@@ -92,21 +90,43 @@ fn smallest_root_in_unit(a: f32, b: f32, c: f32, d: f32) -> f32 {
             return low;
         }
         if (at_low < 0.0) != (at_high < 0.0) {
-            var below = low;
-            var above = high;
-            for (var iteration = 0; iteration < 24; iteration++) {
-                let middle = 0.5 * (below + above);
-                if (cubic(a, b, c, d, middle) < 0.0) == (at_low < 0.0) {
-                    below = middle;
-                } else {
-                    above = middle;
-                }
-            }
-            return 0.5 * (below + above);
+            return root_in_bracket(a, b, c, d, low, high, at_low < 0.0);
         }
         low = high;
     }
     return nearest;
+}
+
+/// The root of the cubic between `low` and `high`, where it changes sign, negative at `low` when
+/// `negative_at_low`: Newton's steps, each one leaving the bracket replaced by bisecting it.
+fn root_in_bracket(a: f32, b: f32, c: f32, d: f32, low: f32, high: f32, negative_at_low: bool) -> f32 {
+    var below = low;
+    var above = high;
+    var u = 0.5 * (below + above);
+    for (var iteration = 0; iteration < 24; iteration++) {
+        let value = cubic(a, b, c, d, u);
+        if value == 0.0 {
+            return u;
+        }
+        if (value < 0.0) == negative_at_low {
+            below = u;
+        } else {
+            above = u;
+        }
+        let slope = (3.0 * a * u + 2.0 * b) * u + c;
+        var next = 0.5 * (below + above);
+        if slope != 0.0 {
+            let newton = u - value / slope;
+            if newton > below && newton < above {
+                next = newton;
+            }
+        }
+        if next == u || above - below <= 1e-7 {
+            return next;
+        }
+        u = next;
+    }
+    return u;
 }
 
 fn cubic(a: f32, b: f32, c: f32, d: f32, u: f32) -> f32 {
