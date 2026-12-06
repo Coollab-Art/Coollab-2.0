@@ -149,11 +149,11 @@ pub(super) fn drawn_particles(
         // The dispatch covers the capacity; the kernel stops at the count, known only on the GPU
         // for a pool's Table.
         pass.invocation_count_x.connect(rows);
-        pass.input_pin(kernel.binding(ROW_COUNT)?)?.connect(rows)?;
-        pass.input_pin(kernel.binding(DRAWN_COUNT)?)?
+        pass.input_pin(kernel.names().binding(ROW_COUNT)?)?.connect(rows)?;
+        pass.input_pin(kernel.names().binding(DRAWN_COUNT)?)?
             .connect(graph.add_node(HirConstant::new(IntegerValue(0))))?;
         if let DrawnSources::Column(column) = sources {
-            pass.input_pin(kernel.binding(SOURCES)?)?.connect(column)?;
+            pass.input_pin(kernel.names().binding(SOURCES)?)?.connect(column)?;
         }
         for (key, encoding) in &columns {
             let (id, _) = column_of(key)?;
@@ -162,8 +162,8 @@ pub(super) fn drawn_particles(
                 member.bundle.connect(particles.clone())?;
                 graph.add_node(member)
             };
-            let particles_column = kernel.binding(&particles_binding(&id))?;
-            let drawn_column = kernel.binding(&drawn_binding(&id))?;
+            let particles_column = kernel.names().binding(&particles_binding(&id))?;
+            let drawn_column = kernel.names().binding(&drawn_binding(&id))?;
             declare_elements(&mut pass, [(drawn_column, *encoding)])?;
             declare_and_connect_array(&mut pass, particles_column, *encoding, member)?;
             // Written up to the count it counts.
@@ -175,7 +175,7 @@ pub(super) fn drawn_particles(
                 graph.add_node(zeroed)
             };
             pass.input_pin(drawn_column)?.connect(zeroed)?;
-            pass.buffer_counted_by(drawn_column, kernel.binding(DRAWN_COUNT)?)?;
+            pass.buffer_counted_by(drawn_column, kernel.names().binding(DRAWN_COUNT)?)?;
         }
         graph.add_node(pass)
     };
@@ -186,7 +186,7 @@ pub(super) fn drawn_particles(
             let (id, _) = column_of(key)?;
             bundle
                 .input_pin(id.as_str())?
-                .connect(drawn.output_pin_named(kernel.binding(&drawn_binding(&id))?)?)?;
+                .connect(drawn.output_pin_named(kernel.names().binding(&drawn_binding(&id))?)?)?;
         }
         // The particle Table's shape, which every Table drawn of it carries.
         let shape = carried_shape(graph, &particles)

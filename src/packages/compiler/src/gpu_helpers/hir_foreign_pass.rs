@@ -72,6 +72,8 @@ pub struct HirForeignPass {
     pub vertex_end: InputPin<DtyCount>,
     vertex_wgsl: String,
     fragment: naga::Module,
+    /// The first bind group neither stage binds, which the functions it reads are bound in.
+    free_group: u32,
     /// What each texture of the foreign shader's own reads.
     texture_reads: TextureReads,
     interface: ShaderInterface,
@@ -111,10 +113,17 @@ impl HirForeignPass {
             texture_reads.clone(),
             &[],
         )?;
+        let free_group = [&vertex, &fragment]
+            .iter()
+            .flat_map(|module| module.global_variables.iter())
+            .filter_map(|(_, global)| global.binding.as_ref().map(|binding| binding.group + 1))
+            .max()
+            .unwrap_or(0);
         Ok(hir_foreign_pass_with_pins!({
             label: None,
             vertex_wgsl: vertex_wgsl.to_owned(),
             fragment,
+            free_group,
             texture_reads,
             interface,
             inputs,
@@ -230,27 +239,10 @@ impl TypedHirNode for HirForeignPass {
                 .collect();
             composed.push((shader, implemented));
         }
-        let vertex =
-            crate::parse_wgsl::parse_wgsl_we_wrote(&self.vertex_wgsl, "the vertex shader")?;
-        let free_group = [&vertex, &self.fragment]
-            .iter()
-            .flat_map(|module| module.global_variables.iter())
-            .filter_map(|(_, global)| global.binding.as_ref().map(|binding| binding.group + 1))
-            .max()
-            .unwrap_or(0);
-        let (fragment, linked) = link_foreign_shader(
-            &self.fragment,
-            &(composed.iter())
-                .map(|(shader, implemented)| (shader, implemented.clone()))
-                .collect::<Vec<_>>(),
-            free_group,
-        )?;
+        let (fragment, names) =
+            link_foreign_shader(&self.fragment, &composed, self.free_group)?;
         let fragment_wgsl = naga_module_to_wgsl(&fragment)
             .internal_context("writing a foreign shader linked with the functions it reads")?;
-        let names: Vec<_> = linked
-            .iter()
-            .map(|linked| linked.names_in(&fragment))
-            .collect();
 
         let mut texture_reads = self.texture_reads;
         for ((function, _), names) in functions.iter().zip(&names) {

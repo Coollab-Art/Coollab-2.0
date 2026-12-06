@@ -168,12 +168,12 @@ impl TypedHirNode for HirParticleSprites {
             // The pass's pins are named after the fields and bindings as the shaders write them.
             // Both stages declare the one uniform block alike, so the vertex stage's names of its
             // fields are the fragment's too, the sprite's own fields included.
-            let field = |name: &str| vertex.member(UNIFORM_STRUCT, name);
+            let field = |name: &str| vertex.names().member(UNIFORM_STRUCT, name);
             pass.input_pin(field(WIDTH_FIELD)?)?.connect(size.width)?;
             pass.input_pin(field(HEIGHT_FIELD)?)?.connect(size.height)?;
             // Each in the encoding it declares: a colour in linear light, its alpha straight.
             for (role, id, read_as) in &read_columns {
-                let name = vertex.binding(&column_binding(*role))?;
+                let name = vertex.names().binding(&column_binding(*role))?;
                 pass.declare_storage_element(name, *read_as)?;
                 pass.input_pin(name)?.connect(member(graph, id)?)?;
             }

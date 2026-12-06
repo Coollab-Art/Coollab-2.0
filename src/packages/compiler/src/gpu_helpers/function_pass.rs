@@ -101,7 +101,7 @@ impl FunctionPass<'_> {
             graph.add_node(attachment)?
         };
         // The pass's pins are named after the fields and bindings as the shader writes them.
-        let field = |prelude_name: &str| composed.member(UNIFORM_STRUCT, prelude_name);
+        let field = |prelude_name: &str| composed.names().member(UNIFORM_STRUCT, prelude_name);
         let mut pass = HirFullscreenPass::new(
             &composed.wgsl,
             stored,

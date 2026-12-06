@@ -153,7 +153,7 @@ fn force(heights: In) -> Out { var speeds = heights.position; return Out(speeds)
     let composed = composer
         .finish(|written| entry_calling(written, &[names]))
         .unwrap();
-    assert_eq!(composed.binding("speeds").unwrap(), "speeds");
+    assert_eq!(composed.names().binding("speeds").unwrap(), "speeds");
 }
 
 /// A pass dispatching the shader names its pins by what the shader binds: the names naga's writer
@@ -176,9 +176,9 @@ struct Parameters { scale2: f32 }
         })
         .unwrap();
     let mut pass = HirAllInOneComputePass::new(&composed.wgsl, TextureReads::NONE, &[]).unwrap();
-    assert!(pass.input_pin(composed.binding("phase2").unwrap()).is_ok());
+    assert!(pass.input_pin(composed.names().binding("phase2").unwrap()).is_ok());
     assert!(
-        pass.input_pin(composed.member("Parameters", "scale2").unwrap())
+        pass.input_pin(composed.names().member("Parameters", "scale2").unwrap())
             .is_ok()
     );
 }
