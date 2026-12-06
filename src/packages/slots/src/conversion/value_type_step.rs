@@ -16,8 +16,9 @@ pub enum ValueTypeStep {
     /// a uniform field, never offered on a wire.
     ShaderStorage,
     /// The same numbers, read as another ValueType: a number read as a percentage of a range
-    /// (`Percentage`, `SignedPercentage`), which a [`Fit`](super::Fit) may bring into the percentage's range,
-    /// or a percentage read as is, which a reading resolves into ([`WireReading::resolved_step`]).
+    /// (`Percentage`, `SignedPercentage`) or as an `Opacity`, which a [`Fit`](super::Fit) may bring
+    /// into its range, a `Percentage` read as an `Opacity`, or a percentage read as is, which a
+    /// reading resolves into ([`WireReading::resolved_step`]).
     Relabel,
     /// A percentage of a range read as a number or as the other percentage, its range mapped onto
     /// another: what a reading remapping it resolves into ([`WireReading::resolved_step`]), never
@@ -66,7 +67,10 @@ impl ValueTypeStep {
         }
         let reaches = |value_type: ValueType| from.is_subtype_of(&value_type);
         let reading = match to {
-            ValueType::Integer | ValueType::Percentage | ValueType::SignedPercentage
+            ValueType::Integer
+            | ValueType::Percentage
+            | ValueType::SignedPercentage
+            | ValueType::Opacity
                 if reaches(ValueType::Bool) =>
             {
                 WireReading::BoolToNumber
@@ -77,10 +81,14 @@ impl ValueTypeStep {
             ValueType::Bool if reaches(ValueType::Number) || reaches(ValueType::Percentage) => {
                 WireReading::NumberToBool(TruthThreshold::DEFAULT)
             }
+            // A percentage of [0, 1] is already how present something is, 50% half there.
+            ValueType::Opacity if reaches(ValueType::Number) || *from == ValueType::Percentage => {
+                return Some(ValueTypeStep::Relabel);
+            }
             ValueType::Number if from.percentage_range().is_some() => {
                 WireReading::PercentageToNumber(PercentageToNumber::default())
             }
-            ValueType::Number | ValueType::Percentage
+            ValueType::Number | ValueType::Percentage | ValueType::Opacity
                 if reaches(ValueType::Radiance) && !reaches(ValueType::Number) =>
             {
                 WireReading::ColorToNumber(ColorToNumber::default())

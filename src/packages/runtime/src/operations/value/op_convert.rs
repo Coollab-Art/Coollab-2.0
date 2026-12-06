@@ -343,6 +343,14 @@ fn subtype_step(value: &Value, supertype: ValueType) -> Option<Value> {
         | (Value::Number(NumberValue(level)), ValueType::Color) => {
             Value::Color(grey(*level as f32))
         }
+        // White at that alpha, straight as a colour value holds it: the encoding conversion
+        // premultiplies it for a consumer that wants it so.
+        (Value::Opacity(OpacityValue(opacity)), ValueType::Color) => {
+            Value::Color(ColorValue::new(1., 1., 1., *opacity as f32))
+        }
+        (Value::Opacity(OpacityValue(opacity)), ValueType::Number) => {
+            Value::Number(NumberValue(*opacity))
+        }
         // The light it shows, 1 being the reference white.
         (Value::Color(color), ValueType::Radiance) => {
             let [r, g, b] = [color.r, color.g, color.b]
@@ -686,6 +694,20 @@ mod tests {
         for channel in white.channels() {
             assert!((channel - 1.).abs() < 1e-6, "{white:?}");
         }
+    }
+
+    /// An opacity read as a colour is white at that alpha, never the opaque grey of its number,
+    /// and read as a number is that number.
+    #[test]
+    fn an_opacity_is_white_at_its_alpha() {
+        assert_eq!(
+            implicit(Value::Opacity(OpacityValue(0.25)), DataType::COLOR).unwrap(),
+            Value::Color(ColorValue::new(1., 1., 1., 0.25))
+        );
+        assert_eq!(
+            implicit(Value::Opacity(OpacityValue(0.25)), DataType::NUMBER).unwrap(),
+            Value::Number(NumberValue(0.25))
+        );
     }
 
     /// Every supertype a ValueType declares, which the compiler converts it to

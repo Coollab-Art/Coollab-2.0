@@ -128,6 +128,7 @@ impl Domain {
             | ValueType::Integer
             | ValueType::Percentage
             | ValueType::SignedPercentage
+            | ValueType::Opacity
             | ValueType::Length
             | ValueType::Angle
             | ValueType::SignedDistance

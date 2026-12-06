@@ -60,7 +60,7 @@ impl ShaderType {
             | Encoding::Rotation2D { width, .. }
             | Encoding::Length { width, .. }
             | Encoding::SignedDistance(width) => float(width, ShaderType::F32),
-            Encoding::Percentage(width) => match width {
+            Encoding::Percentage(width) | Encoding::Opacity(width) => match width {
                 ChannelWidth::F32 => Some(ShaderType::F32),
                 ChannelWidth::U8 | ChannelWidth::U16 | ChannelWidth::F16 | ChannelWidth::F64 => {
                     None

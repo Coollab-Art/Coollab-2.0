@@ -117,15 +117,15 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shown {
     AsIs,
-    /// In percent, 0.9 as 90%: a percentage of a range, which is stored as a fraction.
+    /// In percent, 0.9 as 90%: a percentage of a range or an opacity, stored as a fraction.
     InPercent,
 }
 
 impl Shown {
-    /// As a number of `value_type` is: in percent for a percentage of a range, as is for any other
-    /// ValueType or an unknown one.
+    /// As a number of `value_type` is: in percent for a percentage of a range or an opacity
+    /// (`ValueType::fraction_range`), as is for any other ValueType or an unknown one.
     pub fn of(value_type: Option<ValueType>) -> Self {
-        match value_type.and_then(ValueType::percentage_range) {
+        match value_type.and_then(ValueType::fraction_range) {
             Some(_) => Shown::InPercent,
             None => Shown::AsIs,
         }

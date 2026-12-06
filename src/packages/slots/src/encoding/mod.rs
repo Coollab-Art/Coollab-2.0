@@ -20,6 +20,7 @@ pub enum Encoding {
     Integer(IntWidth),
     Percentage(ChannelWidth),
     SignedPercentage(SignedPercentageWidth),
+    Opacity(ChannelWidth),
     Bool(BoolWidth),
     Text,
     RichText,
@@ -107,8 +108,8 @@ pub enum FloatWidth {
     F64,
 }
 
-/// The widths of a channel in [0, 1] - a `Percentage`, a colour's channel: the unorm ones hold only
-/// [0, 1], a float one also what leaves it.
+/// The widths of a channel in [0, 1] - a `Percentage`, an `Opacity`, a colour's channel: the unorm
+/// ones hold only [0, 1], a float one also what leaves it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum ChannelWidth {
     // TODO(Slots) A `Percentage` is unbounded, so one past 1 (120%) stored in a unorm width is
@@ -248,6 +249,7 @@ impl Encoding {
             | Encoding::Integer(_)
             | Encoding::Percentage(_)
             | Encoding::SignedPercentage(_)
+            | Encoding::Opacity(_)
             | Encoding::Bool(_)
             | Encoding::Text
             | Encoding::RichText
@@ -327,6 +329,7 @@ impl Encoding {
         matches!(
             self,
             Encoding::Percentage(_)
+                | Encoding::Opacity(_)
                 | Encoding::Duration(TimeEncoding::Seconds(_))
                 | Encoding::Rotation2D {
                     unit: AngleUnit::Radians,
@@ -345,6 +348,7 @@ impl Encoding {
             Encoding::Number(_)
             | Encoding::Percentage(_)
             | Encoding::SignedPercentage(_)
+            | Encoding::Opacity(_)
             | Encoding::Bool(_)
             | Encoding::Text
             | Encoding::RichText
@@ -399,6 +403,7 @@ impl Encoding {
             Encoding::Integer(_) => ValueType::Integer,
             Encoding::Percentage(_) => ValueType::Percentage,
             Encoding::SignedPercentage(_) => ValueType::SignedPercentage,
+            Encoding::Opacity(_) => ValueType::Opacity,
             Encoding::Bool(_) => ValueType::Bool,
             Encoding::Text => ValueType::Text,
             Encoding::RichText => ValueType::RichText,
@@ -451,6 +456,7 @@ impl Encoding {
             ValueType::Integer | ValueType::Index => Encoding::Integer(IntWidth::I64),
             ValueType::Percentage => Encoding::Percentage(ChannelWidth::F64),
             ValueType::SignedPercentage => Encoding::SignedPercentage(SignedPercentageWidth::F64),
+            ValueType::Opacity => Encoding::Opacity(ChannelWidth::F64),
             ValueType::Bool => Encoding::Bool(BoolWidth::Native),
             ValueType::Text => Encoding::Text,
             ValueType::RichText => Encoding::RichText,
@@ -536,6 +542,7 @@ impl Encoding {
             }
             ValueType::Percentage => Encoding::Percentage(ChannelWidth::F32),
             ValueType::SignedPercentage => Encoding::SignedPercentage(SignedPercentageWidth::F32),
+            ValueType::Opacity => Encoding::Opacity(ChannelWidth::F32),
             // A uniform block forbids `bool`.
             ValueType::Bool => Encoding::Bool(BoolWidth::U32),
             ValueType::Event => Encoding::Event(BoolWidth::U32),

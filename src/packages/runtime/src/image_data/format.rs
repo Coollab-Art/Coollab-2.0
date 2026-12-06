@@ -36,12 +36,20 @@ pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
             DirectionStorage::Float(width) => four_floats(*width),
         },
         Encoding::Position3D { width, .. } => four_floats(*width),
-        Encoding::Percentage(ChannelWidth::U8) => Some(TextureFormat::R8Unorm),
-        Encoding::Percentage(ChannelWidth::U16) => Some(TextureFormat::R16Unorm),
-        Encoding::Percentage(ChannelWidth::F16) | Encoding::Number(FloatWidth::F16) => {
+        Encoding::Percentage(ChannelWidth::U8) | Encoding::Opacity(ChannelWidth::U8) => {
+            Some(TextureFormat::R8Unorm)
+        }
+        Encoding::Percentage(ChannelWidth::U16) | Encoding::Opacity(ChannelWidth::U16) => {
+            Some(TextureFormat::R16Unorm)
+        }
+        Encoding::Percentage(ChannelWidth::F16)
+        | Encoding::Opacity(ChannelWidth::F16)
+        | Encoding::Number(FloatWidth::F16) => {
             Some(TextureFormat::R16Float)
         }
-        Encoding::Percentage(ChannelWidth::F32) | Encoding::Number(FloatWidth::F32) => {
+        Encoding::Percentage(ChannelWidth::F32)
+        | Encoding::Opacity(ChannelWidth::F32)
+        | Encoding::Number(FloatWidth::F32) => {
             Some(TextureFormat::R32Float)
         }
         Encoding::Depth(DepthWidth::U16) => Some(TextureFormat::Depth16Unorm),

@@ -148,6 +148,9 @@ pub(crate) fn write_encoded_bytes(
         (Encoding::Percentage(ChannelWidth::F32), ValueRef::Percentage(value)) => {
             write_floats(buffer, [value.0]);
         }
+        (Encoding::Opacity(ChannelWidth::F32), ValueRef::Opacity(value)) => {
+            write_floats(buffer, [value.0]);
+        }
         (Encoding::Frequency(F32), ValueRef::Frequency(value)) => write_floats(buffer, [value.0]),
         (Encoding::TimePoint(TimeEncoding::Seconds(F32)), ValueRef::TimePoint(time)) => {
             write_floats(buffer, [time.in_seconds_f64()]);

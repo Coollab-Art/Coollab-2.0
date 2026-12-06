@@ -76,6 +76,7 @@ mod val_rich_text;
 mod val_rotation2d;
 mod val_rotation3d;
 mod val_signed_distance;
+mod val_opacity;
 mod val_signed_percentage;
 mod val_size2d;
 mod val_text;

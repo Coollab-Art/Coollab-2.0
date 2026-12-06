@@ -266,6 +266,7 @@ fn apply_json_to_value(
         | Value::Integer(_)
         | Value::Percentage(_)
         | Value::SignedPercentage(_)
+        | Value::Opacity(_)
         | Value::Angle(_)
         | Value::Length(_)
         | Value::SignedDistance(_)

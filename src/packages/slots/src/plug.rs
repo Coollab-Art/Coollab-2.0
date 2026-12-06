@@ -344,9 +344,9 @@ fn connect_as_is(from: &SlotType, to: &SlotType) -> Plug {
 /// What a value of `from_type` from a source declaring `from_domain` is fitted into, in an
 /// input of `to_type` declaring `to_domain`: the one place a range is enforced, whatever the
 /// ValueTypes. Its domain, declared or its ValueType's (an `Index` never negative), where the
-/// source may leave it - a hard limit, even on a percentage; else the range of the percentage it
-/// takes, a soft one, from a value that is no percentage and may leave it. A percentage of a range
-/// has no range to be fitted into, unbounded.
+/// source may leave it - a hard limit, even on a percentage; else the range of the percentage or
+/// the opacity it takes ([`ValueType::fraction_range`]), a soft one, from a value that is neither
+/// and may leave it. A percentage of a range has no range to be fitted into, unbounded.
 fn fit_into(
     from_type: &LeafType,
     to_type: &LeafType,
@@ -361,8 +361,8 @@ fn fit_into(
     if let Some(domain) = domain {
         return Some(FitTarget::Domain(domain));
     }
-    (to_type.value_type().percentage_range())
-        .filter(|_| from_type.value_type().percentage_range().is_none())
+    (to_type.value_type().fraction_range())
+        .filter(|_| from_type.value_type().fraction_range().is_none())
         .filter(|range| {
             (range.as_domain()).is_ok_and(|percentage_domain| !percentage_domain.contains(&source))
         })
@@ -603,6 +603,36 @@ mod tests {
         let integer = plugged(ValueType::Integer, ValueType::Percentage);
         assert_eq!(kind_of(integer.clone()), Some(ValueTypeStep::Relabel));
         assert_eq!(fit_of(integer), into_percentage_range());
+    }
+
+    /// An opacity is read as a colour - white at that alpha - and as a number without asking; a
+    /// number is read as one, offered the fits into [0, 1] as a percentage is, and a percentage
+    /// as it is, 50% half there.
+    #[test]
+    fn an_opacity_converts_without_a_reading() {
+        for to in [ValueType::Color, ValueType::Radiance, ValueType::Number] {
+            let offer = allowed(plugged(ValueType::Opacity, to));
+            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Subtype), "{to:?}");
+            assert!(offer.is_implicit(&offer.default_choice()));
+        }
+        assert_eq!(
+            ValueType::Opacity.supertypes().first(),
+            Some(&ValueType::Color),
+            "into a colour directly, never through a number's grey"
+        );
+        let from_number = plugged(ValueType::Number, ValueType::Opacity);
+        assert_eq!(kind_of(from_number.clone()), Some(ValueTypeStep::Relabel));
+        assert_eq!(
+            fit_of(from_number),
+            Some(FitTarget::PercentageRange(ValueRange::new(0.0, 1.0)))
+        );
+        let from_percentage = allowed(plugged(ValueType::Percentage, ValueType::Opacity));
+        assert_eq!(
+            from_percentage.value_type_step(),
+            Some(ValueTypeStep::Relabel)
+        );
+        assert_eq!(from_percentage.fit_into(), None);
+        assert!(!from_percentage.has_choice());
     }
 
     #[test]

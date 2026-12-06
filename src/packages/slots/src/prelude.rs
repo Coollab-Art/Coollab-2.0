@@ -31,6 +31,7 @@ pub use crate::val_rich_text::*;
 pub use crate::val_rotation2d::*;
 pub use crate::val_rotation3d::*;
 pub use crate::val_signed_distance::*;
+pub use crate::val_opacity::*;
 pub use crate::val_signed_percentage::*;
 pub use crate::val_size2d::*;
 pub use crate::val_text::*;

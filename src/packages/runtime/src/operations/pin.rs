@@ -220,6 +220,9 @@ macro_rules! declaration_of {
     (SignedPercentage) => {
         WidthOnly
     };
+    (Opacity) => {
+        WidthOnly
+    };
     (Size2D) => {
         WidthOnly
     };

@@ -17,6 +17,11 @@ pub enum ValueType {
     /// A percentage of a range centred on 0: -100% its start, 100% its end (a joystick's axis,
     /// a bipolar LFO). Stored as a fraction too; not bounded either.
     SignedPercentage,
+    /// How present something is, from 0 (absent) to 1 (fully there): what a drawn shape computes,
+    /// a particle's opacity. Read as a colour it is white at that alpha, never a grey. Stored as a
+    /// fraction and shown in percent, as a `Percentage`, its soft range [0, 1]; read as a `Number`
+    /// as it is.
+    Opacity,
     Bool,
     Text,
     RichText,
@@ -79,6 +84,7 @@ impl ValueType {
             ValueType::Index => "Index",
             ValueType::Percentage => "Percentage",
             ValueType::SignedPercentage => "Signed Percentage",
+            ValueType::Opacity => "Opacity",
             ValueType::Bool => "Bool",
             ValueType::Text => "Text",
             ValueType::RichText => "Rich Text",
@@ -127,6 +133,7 @@ impl ValueType {
             ValueType::Index => "index",
             ValueType::Percentage => "percentage",
             ValueType::SignedPercentage => "signed_percentage",
+            ValueType::Opacity => "opacity",
             ValueType::Bool => "bool",
             ValueType::Text => "text",
             ValueType::RichText => "rich_text",
@@ -182,6 +189,16 @@ impl ValueType {
         }
     }
 
+    /// The range a value shown in percent is a fraction of, which it may leave: a percentage of a
+    /// range's ([`Self::percentage_range`]), or an `Opacity`'s, [0, 1], which no reading remaps;
+    /// `None` for any other ValueType.
+    pub fn fraction_range(self) -> Option<ValueRange> {
+        match self {
+            ValueType::Opacity => Some(ValueRange::new(0.0, 1.0)),
+            value_type => value_type.percentage_range(),
+        }
+    }
+
     /// Whether it is a single number of one component, whatever it measures: what a function of
     /// one number takes as its parameter, and the keys a curve shapes with handles.
     pub fn is_scalar_number(self) -> bool {
@@ -190,6 +207,7 @@ impl ValueType {
             ValueType::Number
                 | ValueType::Percentage
                 | ValueType::SignedPercentage
+                | ValueType::Opacity
                 | ValueType::Length
                 | ValueType::SignedDistance
                 | ValueType::Frequency
@@ -204,6 +222,7 @@ impl ValueType {
             ValueType::Number
             | ValueType::Percentage
             | ValueType::SignedPercentage
+            | ValueType::Opacity
             | ValueType::Length
             | ValueType::SignedDistance
             | ValueType::Frequency
@@ -278,6 +297,7 @@ impl ValueType {
             | ValueType::Index
             | ValueType::Percentage
             | ValueType::SignedPercentage
+            | ValueType::Opacity
             | ValueType::Bool
             | ValueType::Text
             | ValueType::RichText
@@ -344,6 +364,7 @@ impl ValueType {
             | ValueType::Index
             | ValueType::Percentage
             | ValueType::SignedPercentage
+            | ValueType::Opacity
             | ValueType::Bool
             | ValueType::Angle
             | ValueType::Length
@@ -392,8 +413,8 @@ impl ValueType {
 
 /// The ValueTypes `value_type` converts into with a single sensible reading: a value kept
 /// (`Integer` into `Number`), a greyscale read as grey (`Number` into
-/// `Color`), a `Color` read as `Radiance` (1 is the reference white), a
-/// meaningful vector read as a generic one.
+/// `Color`), an `Opacity` read as white at that alpha (into `Color`) or as its number, a `Color`
+/// read as `Radiance` (1 is the reference white), a meaningful vector read as a generic one.
 fn supertypes(value_type: ValueType) -> &'static [ValueType] {
     match value_type {
         ValueType::Index => &[ValueType::Integer],
@@ -403,6 +424,9 @@ fn supertypes(value_type: ValueType) -> &'static [ValueType] {
         // remapped), so it lists `Color` itself rather than reaching it
         // through `Number`.
         ValueType::Percentage | ValueType::Number => &[ValueType::Color],
+        // A colour first, so a conversion into one takes its own step, white at that alpha,
+        // never the grey of a `Number`'s (`widened` takes the first supertype reaching it).
+        ValueType::Opacity => &[ValueType::Color, ValueType::Number],
         ValueType::Color => &[ValueType::Radiance],
         ValueType::Text => &[ValueType::RichText],
         ValueType::ImageSize => &[ValueType::Size2D, ValueType::IntVector2],

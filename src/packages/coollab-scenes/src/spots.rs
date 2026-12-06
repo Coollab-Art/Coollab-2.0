@@ -127,6 +127,7 @@ impl MainTab {
             | ValueType::Index
             | ValueType::Percentage
             | ValueType::SignedPercentage
+            | ValueType::Opacity
             | ValueType::Angle
             | ValueType::Length
             | ValueType::SignedDistance

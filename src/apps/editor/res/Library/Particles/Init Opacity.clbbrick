@@ -7,7 +7,7 @@ Gives every newborn particle its opacity, on top of its colour's alpha.
 ```json5
 {
     inputs: [
-        {id: "opacity", label: "Opacity", type: {value_type: "Percentage"}, default: 1},
+        {id: "opacity", label: "Opacity", type: {value_type: "Opacity"}, default: 1},
         {id: "variation", label: "Variation", type: {value_type: "Percentage"}, default: 0},
     ],
     outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "opacity"}}}],

@@ -139,7 +139,7 @@ mod tests {
     use crate::test_utils::{compile_blocking, compile_root_blocking};
     use crate::wgsl_composer::CodeEnvironment;
     use slots::prelude::{ColorValue, NumberValue};
-    use slots::{AlphaEncoding, FloatWidth, Form, InputKind, SlotId, ValueType};
+    use slots::{AlphaEncoding, ChannelWidth, FloatWidth, Form, InputKind, SlotId, ValueType};
 
     const COLOR: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
 
@@ -345,6 +345,70 @@ mod tests {
         let mut graph = HirGraph::new();
         let disk = graph.add_node(disk());
         graph.set_output(disk);
+        let spec = &graph.output_pin_specs()[0];
+        let rendered = rendered_output_type(spec).unwrap();
+        assert_eq!(
+            rendered
+                .as_slot()
+                .and_then(SlotType::as_leaf)
+                .map(|leaf| *leaf.value_type()),
+            Some(ValueType::Color)
+        );
+        compiles(graph);
+    }
+
+    /// 1 inside a disk of radius 0.5, fading to 0 at radius 1.
+    fn opacity() -> HirValueFunction {
+        HirValueFunction::new(
+            "fn main(position: vec2f) -> f32 { return clamp(2.0 - 2.0 * length(position), 0.0, 1.0); }",
+            "main",
+            of_a_position(Encoding::Opacity(ChannelWidth::F32)),
+            vec![],
+            CodeEnvironment::none(),
+        )
+        .unwrap()
+    }
+
+    /// An opacity read as a colour is white at that alpha, computed premultiplied, then converted
+    /// into the encoding its reader declares, straight or premultiplied alike.
+    #[test]
+    fn an_opacity_read_as_a_colour_is_white_at_its_alpha() {
+        assert_eq!(
+            encoding_read_as(&Encoding::Opacity(ChannelWidth::F32), ValueType::Color).unwrap(),
+            COLOR,
+            "`vec4f(alpha)`, not an opaque grey"
+        );
+        for alpha in [AlphaEncoding::Premultiplied, AlphaEncoding::Straight] {
+            let read = Encoding::linear_float_color(alpha);
+            let mut graph = HirGraph::new();
+            let opacity = graph.add_node(opacity());
+            let darkened = {
+                let mut darken = HirValueFunction::new(
+                    "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
+                    "main",
+                    of_a_position(read),
+                    vec![(
+                        SlotId::new("color").unwrap(),
+                        of_a_position(read),
+                        InputKind::Ordinary,
+                    )],
+                    CodeEnvironment::none(),
+                )
+                .unwrap();
+                darken.input_pin("color").unwrap().connect(opacity).unwrap();
+                graph.add_node(darken)
+            };
+            graph.set_output(darkened);
+            compiles(graph);
+        }
+    }
+
+    /// An opacity at the root is shown as a colour, white at that alpha.
+    #[test]
+    fn an_opacity_at_the_root_is_shown_white() {
+        let mut graph = HirGraph::new();
+        let opacity = graph.add_node(opacity());
+        graph.set_output(opacity);
         let spec = &graph.output_pin_specs()[0];
         let rendered = rendered_output_type(spec).unwrap();
         assert_eq!(

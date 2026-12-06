@@ -248,11 +248,12 @@ pub(super) fn uniform_parameter_wgsl_type(input: &InputSlot) -> Result<&'static 
 }
 
 /// The ValueType a uniform field holding `input` takes and what it stores, when its WGSL type
-/// alone does not say it: a Bool's and an Event's `u32`, a Percentage's or a Frequency's `f32`, an
-/// Enum's option as its number in a `u32`; for a ValueType with an encoding choice, the encoding
-/// the rule declares its code reads it in (a colour's space and alpha, an angle's unit), which the
-/// uniform write converts a value into (`write_encoded_bytes`) - each value's ValueType, which a
-/// pin typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s Number) would refuse.
+/// alone does not say it: a Bool's and an Event's `u32`, a Percentage's, an Opacity's or a
+/// Frequency's `f32`, an Enum's option as its number in a `u32`; for a ValueType with an encoding
+/// choice, the encoding the rule declares its code reads it in (a colour's space and alpha, an
+/// angle's unit), which the uniform write converts a value into (`write_encoded_bytes`) - each
+/// value's ValueType, which a pin typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s
+/// Number) would refuse.
 pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<(ValueType, Encoding)>> {
     let id = &input.contract.id;
     let default = (input.default.as_ref())
@@ -261,6 +262,7 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<(ValueType
         Value::Bool(_) => Encoding::Bool(BoolWidth::U32),
         Value::Event(_) => Encoding::Event(BoolWidth::U32),
         Value::Percentage(_) => Encoding::Percentage(ChannelWidth::F32),
+        Value::Opacity(_) => Encoding::Opacity(ChannelWidth::F32),
         Value::Frequency(_) => Encoding::Frequency(FloatWidth::F32),
         Value::Enum(_) => Encoding::Integer(IntWidth::U32),
         _ if default.value_type().has_encoding_choice() => read_encoding(input)?,
@@ -333,6 +335,7 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
     Ok(match value {
         Value::Number(number) => ("f32", float(number.0)?),
         Value::Percentage(number) => ("f32", float(number.0)?),
+        Value::Opacity(number) => ("f32", float(number.0)?),
         Value::Integer(integer) => {
             let narrowed = i32::try_from(integer.0)
                 .with_context(|| format!("its default {} does not fit in 32 bits", integer.0))?;

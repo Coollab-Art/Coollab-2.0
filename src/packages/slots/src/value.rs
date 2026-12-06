@@ -40,6 +40,7 @@ use crate::val_rich_text::*;
 use crate::val_rotation2d::*;
 use crate::val_rotation3d::*;
 use crate::val_signed_distance::*;
+use crate::val_opacity::*;
 use crate::val_signed_percentage::*;
 use crate::val_size2d::*;
 use crate::val_text::*;
@@ -96,6 +97,7 @@ macro_rules! for_each_value_variant {
             Rotation2D => Rotation2DValue;
             Rotation3D => Rotation3DValue;
             SignedPercentage => SignedPercentageValue;
+            Opacity => OpacityValue;
             Size2D => Size2DValue;
             TimePoint => TimePointValue;
         }
@@ -193,6 +195,7 @@ impl Value {
             Value::Number(NumberValue(scalar))
             | Value::Percentage(PercentageValue(scalar))
             | Value::SignedPercentage(SignedPercentageValue(scalar))
+            | Value::Opacity(OpacityValue(scalar))
             | Value::Angle(AngleValue(scalar))
             | Value::Length(LengthValue(scalar))
             | Value::SignedDistance(SignedDistanceValue(scalar))
@@ -241,6 +244,7 @@ impl Value {
             Value::Number(NumberValue(scalar))
             | Value::Percentage(PercentageValue(scalar))
             | Value::SignedPercentage(SignedPercentageValue(scalar))
+            | Value::Opacity(OpacityValue(scalar))
             | Value::Angle(AngleValue(scalar))
             | Value::Length(LengthValue(scalar))
             | Value::SignedDistance(SignedDistanceValue(scalar))
@@ -410,6 +414,7 @@ impl Value {
             ValueType::Rotation3D => Value::Rotation3D(Rotation3DValue::IDENTITY),
             ValueType::Radiance => Value::Radiance(RadianceValue::BLACK),
             ValueType::SignedPercentage => Value::SignedPercentage(SignedPercentageValue(0.0)),
+            ValueType::Opacity => Value::Opacity(OpacityValue(0.0)),
             ValueType::Size2D => Value::Size2D(Size2DValue(glam::DVec2::ZERO)),
             ValueType::TimePoint => Value::TimePoint(TimePointValue(0)),
         })
@@ -468,6 +473,7 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         ValueRef::ImageSize(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Percentage(PercentageValue(scalar))
         | ValueRef::SignedPercentage(SignedPercentageValue(scalar))
+        | ValueRef::Opacity(OpacityValue(scalar))
         | ValueRef::Angle(AngleValue(scalar))
         | ValueRef::Length(LengthValue(scalar))
         | ValueRef::SignedDistance(SignedDistanceValue(scalar))
@@ -515,6 +521,7 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         ValueRef::Integer(value) => Ok(value.0 as f64),
         ValueRef::Percentage(PercentageValue(scalar))
         | ValueRef::SignedPercentage(SignedPercentageValue(scalar))
+        | ValueRef::Opacity(OpacityValue(scalar))
         | ValueRef::Angle(AngleValue(scalar))
         | ValueRef::Length(LengthValue(scalar))
         | ValueRef::SignedDistance(SignedDistanceValue(scalar))

@@ -13,7 +13,7 @@ Tip: Init Lifetime says how long that life is; a particle living forever (Never 
         {
             id: "opacity",
             label: "Opacity",
-            type: {parameters: [{id: "age", type: "Percentage"}], returns: "Percentage"},
+            type: {parameters: [{id: "age", type: "Percentage"}], returns: "Opacity"},
             default: {
                 function: "coollab::Keyframes",
                 inputs: {keys: [{position: 0, value: 1, interpolation: "Linear"}, {position: 1, value: 0, interpolation: "Linear"}]},

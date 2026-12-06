@@ -556,6 +556,14 @@ mod tests {
         assert!(interface.bind(None, disagreeing).is_err());
     }
 
+    /// An opacity mixes, as the number it is (`coollab::mix`'s `Any`, a straight line).
+    #[test]
+    fn interpolable_takes_an_opacity() {
+        let opacities = wired(Some(ValueType::Opacity), None);
+        let bound = mixes().bind(None, opacities).unwrap();
+        assert_eq!(bound.parameter(&t()), Some(ValueType::Opacity));
+    }
+
     #[test]
     fn interpolable_refuses_text() {
         let interface = mixes();

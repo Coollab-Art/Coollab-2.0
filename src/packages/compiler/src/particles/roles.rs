@@ -82,7 +82,7 @@ pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
         }
         ElementRole::Rotation => ValueTypeFamily::Rotation.shader_encoding(dimension),
         ElementRole::Color => STORED_COLOR,
-        ElementRole::Opacity => Encoding::Percentage(ChannelWidth::F32),
+        ElementRole::Opacity => Encoding::Opacity(ChannelWidth::F32),
         ElementRole::Age | ElementRole::Lifetime => {
             Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32))
         }

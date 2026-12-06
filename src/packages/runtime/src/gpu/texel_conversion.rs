@@ -279,6 +279,11 @@ fn pixel_value_type_step(
     from: &Encoding,
 ) -> Result<Option<PixelValueTypeStep>> {
     Ok(match step {
+        // TODO(Conversions) an image of opacities into colours, white at each pixel's alpha: a step
+        // writing the alpha, which `apply_value_conversion` cannot yet.
+        ValueTypeStep::Subtype if from.value_type() == ValueType::Opacity => {
+            return Err(unsupported_error!("converting an image of opacities"));
+        }
         ValueTypeStep::Subtype => {
             (!from.value_type().is_color()).then_some(PixelValueTypeStep::Grey)
         }

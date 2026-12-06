@@ -1073,6 +1073,7 @@ pub(crate) fn image_working_encoding(leaf: &LeafType) -> Result<Encoding> {
         ValueType::Color => Ok(Encoding::working_color(leaf.working_alpha())),
         ValueType::Radiance => Ok(Encoding::working_radiance(leaf.working_alpha())),
         ValueType::Percentage => Ok(Encoding::Percentage(ChannelWidth::F16)),
+        ValueType::Opacity => Ok(Encoding::Opacity(ChannelWidth::F16)),
         ValueType::Number => Ok(Encoding::Number(FloatWidth::F16)),
         value_type => Err(unsupported_error!(
             "an image of {value_type:?} in a float encoding"

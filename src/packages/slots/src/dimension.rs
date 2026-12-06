@@ -445,7 +445,7 @@ impl ValueRole {
                 Family(ValueTypeFamily::Displacement)
             }
             ValueRole::Element(ElementRole::Color) => Exact(ValueType::Color),
-            ValueRole::Element(ElementRole::Opacity) => Exact(ValueType::Percentage),
+            ValueRole::Element(ElementRole::Opacity) => Exact(ValueType::Opacity),
             ValueRole::Element(ElementRole::Rotation) => Family(ValueTypeFamily::Rotation),
             ValueRole::Element(
                 ElementRole::Age | ElementRole::Lifetime | ElementRole::Size | ElementRole::Id,

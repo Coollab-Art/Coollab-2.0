@@ -445,6 +445,7 @@ impl Encoding {
             | Encoding::Integer(_)
             | Encoding::Percentage(_)
             | Encoding::SignedPercentage(_)
+            | Encoding::Opacity(_)
             | Encoding::Bool(_)
             | Encoding::Text
             | Encoding::RichText

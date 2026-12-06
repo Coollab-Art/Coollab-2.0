@@ -224,8 +224,8 @@ fn is_drawn(produced: &LeafType, expected: &LeafType) -> bool {
 
 /// The ValueType of the image a pin of `data_type` reads a ValueFunction of `function` baked
 /// into ([`HirBake::read_by`]): the function's own, for a pin reading images of it or of any
-/// ValueType, or a colour for a shape, drawn, into a pin reading colours or any image - a shape
-/// stored in an image could only be drawn per texel. A constant function fills the image. `None`
+/// ValueType, or a colour for a shape, drawn, or an opacity, white at that alpha, into a pin
+/// reading colours or any image - a shape stored in an image could only be drawn per texel. A constant function fills the image. `None`
 /// where it is baked into nothing: a function of anything but one position, a pin of images of
 /// another ValueType or of other data. See `308-Called and Inlined Scenes.md`.
 pub(crate) fn baked_value_type(
@@ -243,7 +243,9 @@ pub(crate) fn baked_value_type(
     if !computed.is_image() {
         return None;
     }
-    let shown = if is_drawn(&computed, &LeafType::of(ValueType::Color, Form::IMAGE)) {
+    let shown = if is_drawn(&computed, &LeafType::of(ValueType::Color, Form::IMAGE))
+        || *computed.value_type() == ValueType::Opacity
+    {
         ValueType::Color
     } else {
         *computed.value_type()

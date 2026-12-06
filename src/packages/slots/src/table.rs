@@ -196,6 +196,7 @@ impl LeafType {
         let encoding = match value_type {
             ValueType::Color | ValueType::Radiance => return held(),
             ValueType::Percentage
+            | ValueType::Opacity
             | ValueType::TimePoint
             | ValueType::Duration
             | ValueType::Date
