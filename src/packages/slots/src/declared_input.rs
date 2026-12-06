@@ -2,7 +2,7 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    AcceptedEncodings, AlphaEncoding, AngleUnit, ByDimension, Carrier, ColorRange, Condition,
+    AcceptedEncodings, AlphaEncoding, AngleUnit, Bounds, ByDimension, Carrier, ColorRange, Condition,
     CoordinateFrame, DeclaredType, Dimension, DirectionRemap, Domain, EditingSpec, Encoding, Form,
     GenericName, InputFields, InputPart, InputSlot, InputSlotContract, Interface, LeafInput,
     LeafType, OptionId, RadianceUnit, Role, SlotId, SlotType, TimeEncodingUnit, Transfer,
@@ -54,6 +54,10 @@ pub struct DeclaredInput {
     /// kind derives it.
     #[serde(default)]
     pub used_when: Option<Condition>,
+    /// A function input's: how far from the point its function is evaluated at its code calls it.
+    /// Needed only where its code calls it elsewhere (`compiler`'s `calls_elsewhere`).
+    #[serde(default)]
+    pub bounds: Option<Bounds>,
     /// What its code reads it in, beyond what a WGSL type says.
     #[serde(flatten)]
     pub encoding: DeclaredEncoding,

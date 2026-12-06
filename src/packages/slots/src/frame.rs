@@ -46,6 +46,24 @@ pub fn scene_from_uv(uv: DVec2, size: DVec2) -> DVec2 {
     scene_from_pixel(uv * size, size)
 }
 
+/// The texture uv of `position`, a point of the scene frame, over an image spanning the region
+/// from `min` to `max` of it (`Region2D`) rather than the frame its size gives.
+pub fn uv_in_region(position: DVec2, min: DVec2, max: DVec2) -> DVec2 {
+    DVec2::new(
+        (position.x - min.x) / (max.x - min.x),
+        (max.y - position.y) / (max.y - min.y),
+    )
+}
+
+/// The point of the scene frame at the texture uv `uv` of an image spanning the region from `min`
+/// to `max`: the inverse of [`uv_in_region`].
+pub fn scene_from_uv_in_region(uv: DVec2, min: DVec2, max: DVec2) -> DVec2 {
+    DVec2::new(
+        min.x + uv.x * (max.x - min.x),
+        max.y - uv.y * (max.y - min.y),
+    )
+}
+
 /// The clip-space `xy` of `position`, a point of the scene frame over an image `size` pixels
 /// large: `y` up, `-1` and `1` at the image's edges.
 pub fn clip_from_scene(position: DVec2, size: DVec2) -> DVec2 {
@@ -155,6 +173,21 @@ mod tests {
         assert_near(uv_from_scene(DVec2::new(-2., 1.), size), DVec2::ZERO);
         assert_near(uv_from_scene(DVec2::new(2., -1.), size), DVec2::ONE);
         assert_near(uv_from_scene(DVec2::ZERO, size), DVec2::splat(0.5));
+    }
+
+    /// An image spanning the frame its size gives maps a point as an image of that size does.
+    #[test]
+    fn an_image_spanning_its_own_frame_maps_as_its_size_does() {
+        let size = DVec2::new(200., 100.);
+        let (min, max) = (DVec2::new(-2., -1.), DVec2::new(2., 1.));
+        for position in [DVec2::new(0.3, -0.7), DVec2::new(-2.5, 1.2)] {
+            assert_near(
+                uv_in_region(position, min, max),
+                uv_from_scene(position, size),
+            );
+            let uv = uv_in_region(position, min, max);
+            assert_near(scene_from_uv_in_region(uv, min, max), position);
+        }
     }
 
     /// Clip space and texture uv cover the same image, one `y` up from `-1`, the other `y` down
