@@ -8,7 +8,7 @@ pub struct OpUninitializedImage {
     /// What its pixels hold and how; its texture's format follows it
     /// (`texture_format_of`).
     #[input_pins]
-    pub encoding: EncodingSource,
+    pub stored: StorageSource,
     /// What it is written through beyond what every image allows (sampling,
     /// copies, rendering): `STORAGE_BINDING` for a compute pass's target.
     pub extra_usage: wgpu::TextureUsages,
@@ -24,7 +24,7 @@ pub enum FixedOrFromPin<T: Hash> {
 }
 
 /// An image's encoding and format, as an op takes it.
-pub type EncodingSource = FixedOrFromPin<Stored>;
+pub type StorageSource = FixedOrFromPin<Stored>;
 
 impl<T: Hash + Copy> FixedOrFromPin<T> {
     /// Its value, the stored encoding its pin gives made one by
@@ -55,7 +55,7 @@ pub(crate) fn stored_from_pin(
 impl Execute for OpUninitializedImage {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let size = ctx.resolve(&self.size)?.0;
-        let stored = self.encoding.resolve(ctx, Ok)?;
+        let stored = self.stored.resolve(ctx, Ok)?;
         let texture = ctx.acquire_texture(&uninitialized_image_spec(
             size,
             texture_format_of(&stored)?,

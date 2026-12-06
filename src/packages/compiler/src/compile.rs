@@ -25,7 +25,7 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_err
 /// What a driver renders, compiled: `root` through [`compile_unit`], each of
 /// its leaf image outputs fitted, letterboxed, to the render size the
 /// driver gives and converted to the encoding it asks
-/// (`InheritedRole::OutputEncoding`), in one op (`HirConvertImage::fitted`).
+/// (`InheritedRole::OutputStorage`), in one op (`HirConvertImage::fitted`).
 /// A ValueFunction it outputs is drawn first, at the render size: a function of one number
 /// plotted (`HirPlot`), or shown as a ramp where it computes a colour (`HirRamp`), any other
 /// baked (`HirBake`). Only the root is sized: a scene placed in it keeps its own size
@@ -305,8 +305,8 @@ fn fitted_and_encoded(
     // each render.
     let losses = image_conversion(declared_kind, &display_sink(), None, name, None)?
         .map_or(ColorLosses::default(), |conversion| conversion.losses);
-    let output_encoding = graph
-        .role_parameter(&InheritedRole::OutputEncoding)
+    let output_storage = graph
+        .role_parameter(&InheritedRole::OutputStorage)
         .try_typed::<DtyImageStorage>()?;
     let mut fitted = HirConvertImage::fitted(
         graph.render_size(),
@@ -318,7 +318,7 @@ fn fitted_and_encoded(
     fitted.label = Some("Fit to the render size".into());
     fitted.losses = losses;
     fitted.image.connect(image)?;
-    fitted.target.connect(output_encoding);
+    fitted.target.connect(output_storage);
     Ok(graph.add_node(fitted))
 }
 

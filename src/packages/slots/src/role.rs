@@ -95,7 +95,7 @@ pub enum InheritedRole {
     TickProgress,
     /// How its caller asks its image output to be encoded, at each render:
     /// the preview, an 8-bit PNG and an HDR export each ask their own.
-    OutputEncoding,
+    OutputStorage,
     /// Which placement of the scene this is, among every placement of it: a
     /// value its caller derives from the UiNodes placing the calls that led
     /// to it, from the entry's (`runtime::CallPath::placement`), so two
@@ -309,7 +309,7 @@ impl InheritedRole {
             InheritedRole::CurrentDate => SlotId::normalized_from("current_date"),
             InheritedRole::RenderSize { .. } => SlotId::normalized_from("render_size"),
             InheritedRole::TickProgress => SlotId::normalized_from("tick_progress"),
-            InheritedRole::OutputEncoding => SlotId::normalized_from("output_encoding"),
+            InheritedRole::OutputStorage => SlotId::normalized_from("output_storage"),
             InheritedRole::Placement => SlotId::normalized_from("placement"),
             InheritedRole::ViewedArguments => SlotId::normalized_from("viewed_arguments"),
             InheritedRole::ViewedValues => SlotId::normalized_from("viewed_values"),
@@ -323,7 +323,7 @@ impl InheritedRole {
             InheritedRole::CurrentDate => "Date",
             InheritedRole::RenderSize { .. } => "Render Size",
             InheritedRole::TickProgress => "Tick Progress",
-            InheritedRole::OutputEncoding => "Output Encoding",
+            InheritedRole::OutputStorage => "Output Storage",
             InheritedRole::Placement => "Placement",
             InheritedRole::ViewedArguments => "Viewed Arguments",
             InheritedRole::ViewedValues => "Viewed Values",
@@ -341,7 +341,7 @@ impl InheritedRole {
             InheritedRole::CurrentDate => ValueType::Date,
             InheritedRole::RenderSize { .. } => ValueType::ImageSize,
             InheritedRole::TickProgress => ValueType::Percentage,
-            InheritedRole::OutputEncoding => ValueType::ImageStorage,
+            InheritedRole::OutputStorage => ValueType::ImageStorage,
             InheritedRole::Placement => ValueType::Integer,
             InheritedRole::ViewedArguments | InheritedRole::ViewedValues => ValueType::Vector2,
         })
@@ -354,7 +354,7 @@ impl InheritedRole {
             InheritedRole::CurrentDate => Encoding::Date,
             InheritedRole::RenderSize { .. } => Encoding::ImageSize,
             InheritedRole::TickProgress => Encoding::Percentage,
-            InheritedRole::OutputEncoding => Encoding::ImageStorage,
+            InheritedRole::OutputStorage => Encoding::ImageStorage,
             InheritedRole::Placement => Encoding::Integer,
             InheritedRole::ViewedArguments | InheritedRole::ViewedValues => Encoding::Vector2,
         }

@@ -158,7 +158,7 @@ fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
     assert!(matches!(target_format, TargetFormat::FromPin(pin) if pin.from == join));
     let attachment_encoded_by_join = function.code.operations.iter().any(|op| {
         matches!(op, Operation::UninitializedImage(image)
-            if matches!(&image.encoding, EncodingSource::FromPin(pin) if pin.from == join))
+            if matches!(&image.stored, StorageSource::FromPin(pin) if pin.from == join))
     });
     assert!(attachment_encoded_by_join);
 }

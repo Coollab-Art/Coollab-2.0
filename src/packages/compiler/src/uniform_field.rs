@@ -13,7 +13,7 @@ use utils::{Result, unsupported_error};
 
 /// Errors for data no uniform holds (a 64-bit format, a text).
 pub(crate) fn glsl_type_of(stored: &Stored) -> Result<&'static str> {
-    stored_shader_type(stored).map(ShaderType::glsl)
+    shader_type_of_stored(stored).map(ShaderType::glsl)
 }
 
 /// The WGSL type of a shader's value in `encoding`; errors for an encoding no WGSL value holds
@@ -25,12 +25,12 @@ pub(crate) fn wgsl_type_of(encoding: &Encoding) -> Result<&'static str> {
 /// The shader type holding a shader's value in `encoding` (`Stored::of_shader_encoding`); an
 /// unsupported error where none does.
 pub(crate) fn shader_type_of(encoding: &Encoding) -> Result<ShaderType> {
-    stored_shader_type(&Stored::of_shader_encoding(*encoding)?)
+    shader_type_of_stored(&Stored::of_shader_encoding(*encoding)?)
 }
 
 /// The shader type holding data stored as `stored` ([`ShaderType::of_stored`]); an unsupported
 /// error where none does.
-pub(crate) fn stored_shader_type(stored: &Stored) -> Result<ShaderType> {
+pub(crate) fn shader_type_of_stored(stored: &Stored) -> Result<ShaderType> {
     ShaderType::of_stored(stored).ok_or_else(|| unsupported_error!("no shader type holds {stored:?}"))
 }
 

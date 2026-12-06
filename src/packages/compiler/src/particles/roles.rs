@@ -3,7 +3,7 @@
 
 use super::{Derived, Dimension};
 use crate::shader_interface::shader_type_of_type;
-use crate::uniform_field::stored_shader_type;
+use crate::uniform_field::shader_type_of_stored;
 use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
 use slots::ValueTypeFamily;
@@ -47,7 +47,7 @@ pub fn attribute_domain(encoding: Encoding) -> Option<Domain> {
 
 /// The shader type holding a particle attribute of `encoding` ([`attribute_stored`]).
 pub fn attribute_shader_type(encoding: Encoding) -> Result<ShaderType> {
-    stored_shader_type(&attribute_stored(encoding)?)
+    shader_type_of_stored(&attribute_stored(encoding)?)
 }
 
 /// How WGSL writes a value of an attribute encoding: the type holding it, whatever its numbers
@@ -80,7 +80,7 @@ fn attribute_wgsl_of_shader_type(shader_type: ShaderType) -> Result<&'static str
 
 /// A particle's colour as its system stores it: in linear light, where colours blend and add up,
 /// its alpha straight, overshooting 1 to hold light brighter than white.
-pub const STORED_COLOR: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
+pub const PARTICLE_COLOR_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
 
 /// Where a particle born of a row of a Table takes an attribute from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -116,7 +116,7 @@ pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
             ValueTypeFamily::Vector.shader_encoding(dimension)
         }
         ElementRole::Rotation => ValueTypeFamily::Rotation.shader_encoding(dimension),
-        ElementRole::Color => STORED_COLOR,
+        ElementRole::Color => PARTICLE_COLOR_ENCODING,
         ElementRole::Opacity => Encoding::Opacity,
         ElementRole::Age | ElementRole::Lifetime => Encoding::Duration {
             unit: TimeEncodingUnit::Seconds,
@@ -267,7 +267,7 @@ mod tests {
         let two = Dimension::Two;
         assert_eq!(
             column_read_encoding(ValueType::Color, ElementRole::Color, two),
-            Some(STORED_COLOR)
+            Some(PARTICLE_COLOR_ENCODING)
         );
         assert_eq!(
             column_read_encoding(ValueType::Number, ElementRole::Opacity, two),

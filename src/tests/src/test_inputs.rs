@@ -214,7 +214,7 @@ impl TestArguments {
                 Ok(Value::Vector2(Vector2Value(glam::DVec2::new(-1.2, 1.2))))
             }
             // What a reference PNG holds.
-            InheritedRole::OutputEncoding => Ok(Value::ImageStorage(ImageStorageValue(
+            InheritedRole::OutputStorage => Ok(Value::ImageStorage(ImageStorageValue(
                 Stored::SRGB_U8_STRAIGHT,
             ))),
         }

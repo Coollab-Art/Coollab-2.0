@@ -112,7 +112,7 @@ fn draw(
         ]), // first + 1
         pipeline(first, first + 1), // first + 2
         Operation::UninitializedImage(OpUninitializedImage {
-            encoding: EncodingSource::Fixed(Stored::SRGB_U8_STRAIGHT),
+            stored: StorageSource::Fixed(Stored::SRGB_U8_STRAIGHT),
             extra_usage: wgpu::TextureUsages::STORAGE_BINDING,
             size: InputPin::new(render_size),
         }), // first + 3
@@ -420,7 +420,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
         }]), // 1
         pipeline(0, 1),                   // 2
         Operation::UninitializedImage(OpUninitializedImage {
-            encoding: EncodingSource::Fixed(Stored::SRGB_U8_STRAIGHT),
+            stored: StorageSource::Fixed(Stored::SRGB_U8_STRAIGHT),
             extra_usage: wgpu::TextureUsages::STORAGE_BINDING,
             size: InputPin::new(render_size),
         }), // 3

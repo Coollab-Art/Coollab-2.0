@@ -207,7 +207,7 @@ pub(crate) fn role_values(
     view: PlotView,
 ) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
     roles_only(move |role: &InheritedRole| match role {
-        InheritedRole::OutputEncoding => {
+        InheritedRole::OutputStorage => {
             Ok(Value::ImageStorage(ImageStorageValue(output_storage)))
         }
         InheritedRole::Clock(role) => Ok(clock.value_of(*role)),

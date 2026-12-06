@@ -3,7 +3,7 @@ use crate::image::image_type_of;
 use crate::ir::codegen::Codegen;
 use crate::ir::{FixedOrFromPinSlot, HirJoinImageStorage, HirRenderPipeline};
 use crate::pin::{InputPin, InputPinGroup, InputPinView, OutputPin, TypedAtConstruction, named_by_pin};
-use runtime::operations::prelude::{DtyImageStorage, EncodingSource};
+use runtime::operations::prelude::{DtyImageStorage, StorageSource};
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::{LeafType, ProducedEncoding, Stored};
@@ -46,7 +46,7 @@ impl ColorTarget {
         let mut pin = InputPin::new(STORED_PIN_NAME);
         pin.connect(stored);
         Ok(Self {
-            stored: FixedOrFromPinSlot::FromPin { encoding: pin },
+            stored: FixedOrFromPinSlot::FromPin { stored: pin },
             image_type,
         })
     }
@@ -91,7 +91,7 @@ impl ColorTarget {
     pub(crate) fn produces(&self) -> ProducedEncoding {
         match &self.stored {
             FixedOrFromPinSlot::Fixed { value } => ProducedEncoding::stored(*value),
-            FixedOrFromPinSlot::FromPin { encoding } => named_by_pin(&encoding.name),
+            FixedOrFromPinSlot::FromPin { stored } => named_by_pin(&stored.name),
         }
     }
 
@@ -111,15 +111,15 @@ impl ColorTarget {
                     write_mask: wgpu::ColorWrites::ALL,
                 });
             }
-            FixedOrFromPinSlot::FromPin { encoding } => {
-                pipeline.add_color_target_from_pin(encoding.require_producer()?, blend);
+            FixedOrFromPinSlot::FromPin { stored } => {
+                pipeline.add_color_target_from_pin(stored.require_producer()?, blend);
             }
         }
         Ok(())
     }
 
     /// Errs on data no texture stores.
-    pub(crate) fn lower(&self, codegen: &mut Codegen<'_>) -> Result<EncodingSource> {
+    pub(crate) fn lower(&self, codegen: &mut Codegen<'_>) -> Result<StorageSource> {
         if let FixedOrFromPinSlot::Fixed { value } = &self.stored {
             texture_format_of(value)?;
         }

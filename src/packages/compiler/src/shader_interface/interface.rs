@@ -15,7 +15,7 @@ use crate::hir_graph::GraphBuilder;
 use crate::image::image_type_of;
 use crate::ir::{BindingSlot, HirUniformBuffer, StorageContent, UboLayout, UniformProducers};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
-use crate::uniform_field::{stored_shader_type, value_type_of};
+use crate::uniform_field::{shader_type_of_stored, value_type_of};
 use runtime::format_of_texture;
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
@@ -267,7 +267,7 @@ impl ShaderInterface {
         };
         // Declared again, its type is still what it was reflected as.
         let stored = declared.with_encoding(element)?;
-        if stored_shader_type(&stored)? != stored_shader_type(&declared)? {
+        if shader_type_of_stored(&stored)? != shader_type_of_stored(&declared)? {
             return Err(internal_error!(
                 "the storage array '{name}' of {declared:?} is declared to hold {element:?}"
             ));

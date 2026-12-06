@@ -30,14 +30,14 @@ pub enum PresentOutcome {
 /// future video file...). Each implementation owns whatever resources it
 /// needs to publish a `wgpu::TextureView` of the rendered frame. A driver,
 /// like a preview or an export: it renders a root graph asking what it holds
-/// ([`Output::output_encoding`]), and then only copies the frame out.
+/// ([`Output::output_storage`]), and then only copies the frame out.
 pub trait Output: Send + Sync + std::fmt::Debug {
-    /// What the driver presenting to it gives `InheritedRole::OutputEncoding`
+    /// What the driver presenting to it gives `InheritedRole::OutputStorage`
     /// at each render: what it holds, so the compiler converts the frame and
     /// `present` converts nothing.
-    fn output_encoding(&self) -> Result<Stored>;
+    fn output_storage(&self) -> Result<Stored>;
 
-    /// Copies the frame, rendered in [`Self::output_encoding`], out.
+    /// Copies the frame, rendered in [`Self::output_storage`], out.
     fn present(
         &mut self,
         ctx: &WgpuContext,
@@ -97,8 +97,8 @@ impl WindowOutput {
 }
 
 impl Output for WindowOutput {
-    fn output_encoding(&self) -> Result<Stored> {
-        surface_encoding(self.surface_format, self.alpha_mode)
+    fn output_storage(&self) -> Result<Stored> {
+        surface_storage(self.surface_format, self.alpha_mode)
     }
 
     #[expect(
@@ -135,7 +135,7 @@ impl Output for WindowOutput {
             // Keeps the UI drawn around the preview.
             load: wgpu::LoadOp::Load,
             filter: wgpu::FilterMode::Linear,
-            // The frame is already in `output_encoding`.
+            // The frame is already in `output_storage`.
             conversion: TexelConversion::default(),
         };
         ctx.gpu
@@ -193,7 +193,7 @@ impl Output for WindowOutput {
 /// itself. An `*Srgb` format encodes in hardware, so it is handed linear
 /// light. A `Color` is clamped into [0, 1] on the way, by the root's
 /// conversion to it; one of extended range (`Rgba16Float`) holds `Radiance`.
-fn surface_encoding(
+fn surface_storage(
     format: wgpu::TextureFormat,
     alpha_mode: wgpu::CompositeAlphaMode,
 ) -> Result<Stored> {
@@ -241,7 +241,7 @@ mod tests {
     /// composited over black by default.
     #[test]
     fn an_opaque_surface_asks_colours_without_alpha() {
-        let stored = surface_encoding(
+        let stored = surface_storage(
             wgpu::TextureFormat::Bgra8UnormSrgb,
             wgpu::CompositeAlphaMode::Opaque,
         )

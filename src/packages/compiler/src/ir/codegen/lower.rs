@@ -199,7 +199,7 @@ impl Lower for HirUninitializedImage {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpUninitializedImage {
-            encoding: self.stored.lower(codegen)?,
+            stored: self.stored.lower(codegen)?,
             // What it feeds grants it more (`grant_storage_usage`).
             extra_usage: wgpu::TextureUsages::empty(),
             size: codegen.lower_pin(&self.size)?,

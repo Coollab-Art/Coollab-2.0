@@ -6,7 +6,7 @@
 use super::*;
 use crate::Counter;
 use crate::operations::{
-    ClampedReading, ColorTargetDesc, EncodingSource, OpColorAttachment, OpConvertImage,
+    ClampedReading, ColorTargetDesc, StorageSource, OpColorAttachment, OpConvertImage,
     OpCountFromInteger, OpJoinImageStorage, OpMipmapped, OpRenderPass, OpRenderPipeline,
     OpUninitializedImage, TargetFormat,
 };
@@ -35,7 +35,7 @@ fn srgb_f16_overshoot() -> Stored {
 /// An image at the render size in the encoding `encoding` gives.
 fn uninitialized_image(encoding: Operand) -> Operation {
     Operation::UninitializedImage(OpUninitializedImage {
-        encoding: EncodingSource::FromPin(InputPin::new(encoding)),
+        stored: StorageSource::FromPin(InputPin::new(encoding)),
         extra_usage: wgpu::TextureUsages::empty(),
         size: InputPin::new(Operand::Parameter(0)),
     })

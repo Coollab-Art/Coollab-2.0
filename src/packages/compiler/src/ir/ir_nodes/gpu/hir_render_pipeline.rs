@@ -73,7 +73,7 @@ impl HirRenderPipeline {
         let location = self.color_targets.len();
         let (pin, result) = connected_pin(format!("color_target_{location}_encoding"), encoding);
         self.color_targets.push(ColorTargetSlot {
-            format: FixedOrFromPinSlot::FromPin { encoding: pin },
+            format: FixedOrFromPinSlot::FromPin { stored: pin },
             blend,
             write_mask: wgpu::ColorWrites::ALL,
         });

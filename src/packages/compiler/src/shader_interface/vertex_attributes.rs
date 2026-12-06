@@ -5,7 +5,7 @@
 //! follow from their declared types.
 
 use super::reflect::{VertexAttribute, reflect_vertex_attributes};
-use crate::uniform_field::stored_shader_type;
+use crate::uniform_field::shader_type_of_stored;
 use runtime::operations::prelude::VertexBufferLayoutDesc;
 use runtime::operations::wgpu;
 use slots::{Encoding, Stored};
@@ -43,8 +43,8 @@ impl VertexAttributes {
         let attribute = &mut self.0[index];
         let declared = Stored::of_shader_encoding(encoding)?;
         let (declared_type, reflected_type) = (
-            stored_shader_type(&declared)?,
-            stored_shader_type(&attribute.stored)?,
+            shader_type_of_stored(&declared)?,
+            shader_type_of_stored(&attribute.stored)?,
         );
         if declared_type != reflected_type {
             return Err(internal_error!(

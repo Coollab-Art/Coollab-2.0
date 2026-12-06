@@ -32,7 +32,7 @@ pub enum FixedOrFromPinSlot<T> {
         value: T,
     },
     FromPin {
-        encoding: InputPin<DtyImageStorage>,
+        stored: InputPin<DtyImageStorage>,
     },
 }
 
@@ -40,7 +40,7 @@ impl<T: Copy + Hash> FixedOrFromPinSlot<T> {
     pub(crate) fn lower(&self, codegen: &mut Codegen<'_>) -> Result<FixedOrFromPin<T>> {
         Ok(match self {
             Self::Fixed { value } => FixedOrFromPin::Fixed(*value),
-            Self::FromPin { encoding } => FixedOrFromPin::FromPin(codegen.lower_pin(encoding)?),
+            Self::FromPin { stored } => FixedOrFromPin::FromPin(codegen.lower_pin(stored)?),
         })
     }
 }
