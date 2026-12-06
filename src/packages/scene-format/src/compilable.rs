@@ -1,22 +1,20 @@
-use crate::{InlinedGraph, InlinedOutput, InterfaceState, Linkage, Loaded, SceneFormat, SceneId};
-use compiler::hir_graph::{ErasedHirNode, HirGraph};
+use crate::{InterfaceState, SceneFormat, SceneId};
+use compiler::hir_graph::ErasedHirNode;
 use compiler::ir::HirCall;
 use compiler::ir::UpdateRate;
-use compiler::{BoundSlots, Callee, WeakCallee};
+use compiler::{BoundSlots, Callee, OutputsAs, WeakCallee};
 use derivative::Derivative;
-use slots::{BoundTypes, Interface, SlotId};
+use slots::{Carrier, InputKind, Interface, OutputSlot, OutputSlotContract, SlotId, SlotType};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
-use utils::{Error, OptionExt, Result, session_hash, unsupported_error};
+use utils::{Error, OptionExt, Result, session_hash};
 
-/// A scene ready to be placed in a graph: its interface, and how it is linked, as its format
-/// decides ([`Linkage`]). Called, through its [`Callee`]s, one per [`BoundSlots`]
-/// (the types its generic inputs are bound to, the scenes picked for its function slots; one
-/// for a scene with neither), each compiled once, in a task of its own, by the
-/// first compile of a graph placing it so, and shared by every such
-/// placement and every compile while it lives. Or inlined, its graph built for each placement,
-/// into the graph placing it. A clone shares the interface
-/// and the compiles.
+/// A scene ready to be placed in a graph: its interface, and its [`Callee`]s, one per
+/// [`BoundSlots`] (the types its generic inputs are bound to, the scenes picked for its function
+/// slots, what it is read as at its outputs; one for a scene with none), each compiled once, in a
+/// task of its own, by the first compile of a graph placing it so, and shared by every such
+/// placement and every compile while it lives - specialized for the code of the functions wired
+/// into it by the graph placing it. A clone shares the interface and the compiles.
 ///
 /// A compile depends only on what the scene was made from and what it is
 /// bound to, so its result, an error included, is cached with it: its
@@ -34,14 +32,13 @@ pub struct Scene {
     /// (an ISF of an unsupported version read as V2).
     interface_warnings: Vec<Error>,
     hashes: SceneHashes,
-    /// Its compiles, or what builds the graph each placement inlines into the graph placing it.
-    linkage: Linkage<Callees, InlinedGraph>,
+    callees: Callees,
     /// The scene each of its function inputs places while nothing is wired into it, by input:
     /// what its holder resolved the default it names to (`slots::InputSlot::default_function`).
     default_functions: BTreeMap<SlotId, SceneId>,
 }
 
-/// The compiles of a scene called.
+/// The compiles of a scene.
 #[derive(Clone, Derivative)]
 #[derivative(Debug)]
 struct Callees {
@@ -52,20 +49,6 @@ struct Callees {
     compiled: Arc<Mutex<HashMap<BoundSlots, WeakCallee>>>,
     #[derivative(Debug = "ignore")]
     new_callee: Arc<NewCallee>,
-}
-
-impl Linkage<HirCall> {
-    /// The call placing a scene that is called; an internal error on one that is inlined, for a
-    /// caller handling calls only.
-    pub fn into_call(self) -> Result<HirCall> {
-        match self {
-            Linkage::Called(call) => Ok(call),
-            Linkage::Inlined(graph) => Err(utils::internal_error!(
-                "the scene {:?} is inlined, but is placed as a call",
-                graph.label
-            )),
-        }
-    }
 }
 
 /// Makes the callee compiling a scene for what a placement binds.
@@ -95,9 +78,8 @@ impl SceneHashes {
 
 impl Scene {
     /// The scene `id` of `source`, named `name`, which also labels what it
-    /// compiles to: loaded now ([`SceneFormat::load`]: a GLSL scene's
-    /// parses its code, to find the builtins it reads), its compile left for
-    /// the first compile of a graph placing it - or for a scene inlined, its graph built now.
+    /// compiles to: its interface read now, its graph built and compiled for
+    /// the first compile of a graph placing it.
     pub fn from_source<S: SceneFormat + Send + Sync + 'static>(
         id: SceneId,
         name: impl Into<String>,
@@ -115,12 +97,8 @@ impl Scene {
         source: Arc<S>,
     ) -> Self {
         let name = name.into();
-        let Loaded {
-            interface,
-            warnings,
-            linkage,
-        } = match source.load(&name) {
-            Ok(loaded) => loaded,
+        let (interface, warnings) = match source.interface() {
+            Ok(interface) => interface,
             Err(error) => {
                 return Self {
                     hashes,
@@ -131,28 +109,25 @@ impl Scene {
         // A default or an identity outside its input's domain is refused
         // here, whatever the format: the scene does not load.
         let interface = (interface.verify_values().map(|()| Arc::new(interface))).into();
-        let linkage = match linkage {
-            Linkage::Called(()) => Self::called(id, &name, hashes, source),
-            Linkage::Inlined(graph) => Linkage::Inlined(graph),
-        };
+        let callees = Self::callees(id, &name, hashes, source);
         Self {
             id,
             name,
             interface,
             interface_warnings: warnings,
             hashes,
-            linkage,
+            callees,
             default_functions: BTreeMap::new(),
         }
     }
 
-    /// The compiles of a scene called, `id` of `source`, named `name`.
-    fn called<S: SceneFormat + Send + Sync + 'static>(
+    /// The compiles of the scene `id` of `source`, named `name`.
+    fn callees<S: SceneFormat + Send + Sync + 'static>(
         id: SceneId,
         name: &str,
         hashes: SceneHashes,
         source: Arc<S>,
-    ) -> Linkage<Callees, InlinedGraph> {
+    ) -> Callees {
         let scene_name: Arc<str> = name.into();
         let new_callee = move |bound: &BoundSlots| {
             let (source, scene_name) = (source.clone(), scene_name.clone());
@@ -173,10 +148,10 @@ impl Scene {
                 },
             )
         };
-        Linkage::Called(Callees {
+        Callees {
             compiled: Arc::default(),
             new_callee: Arc::new(new_callee),
-        })
+        }
     }
 
     /// A scene that does not load, for `error`: what a holder keeps for a
@@ -234,10 +209,10 @@ impl Scene {
             interface,
             interface_warnings: Vec::new(),
             hashes,
-            linkage: Linkage::Called(Callees {
+            callees: Callees {
                 compiled: Arc::default(),
                 new_callee: Arc::new(new_callee),
-            }),
+            },
             default_functions: BTreeMap::new(),
         }
     }
@@ -288,35 +263,26 @@ impl Scene {
 
     /// Its compile for `bound`, which every UiNode placing it so shares.
     /// Compiled once for as long as something placing or linking it lives: a placement after
-    /// the last of them gets a new one, which compiles again (`260-Generic Interfaces.md`). Errs on a scene inlined, which compiles in the graph
-    /// placing it only.
-    pub fn callee_for(&self, bound: &BoundSlots) -> Result<Callee> {
-        let Linkage::Called(Callees {
+    /// the last of them gets a new one, which compiles again (`260-Generic Interfaces.md`).
+    pub fn callee_for(&self, bound: &BoundSlots) -> Callee {
+        let Callees {
             compiled: callees,
             new_callee,
-        }) = &self.linkage
-        else {
-            return Err(unsupported_error!(
-                "calling the scene '{}', which only a graph placing it compiles",
-                self.name
-            ));
-        };
+        } = &self.callees;
         let mut callees = utils::lock(callees);
         if let Some(callee) = callees.get(bound).and_then(WeakCallee::upgrade) {
-            return Ok(callee);
+            return callee;
         }
         callees.retain(|_, callee| callee.upgrade().is_some());
         let callee = new_callee(bound);
         callees.insert(bound.clone(), callee.downgrade());
-        Ok(callee)
+        callee
     }
 
     /// It placed in a graph, labelled `label`, its generic slots bound as
     /// `bound` says (`Interface::bind`, a scene picked per function slot): a
     /// `HirCall` compiling with the graph holding the call, once for those, stepping its callee
-    /// at `update_rate`; or its graph built for those types, inlined, which steps with the graph
-    /// placing it.
-    /// Also what its interface loaded
+    /// at `update_rate`. Also what its interface loaded
     /// differently from what its source asked for, for the app to show on
     /// the UiNode; what it compiled degraded comes from the compile.
     pub fn place(
@@ -324,42 +290,72 @@ impl Scene {
         label: impl Into<String>,
         bound: &BoundSlots,
         update_rate: UpdateRate,
-    ) -> Result<(Linkage<HirCall>, Vec<Error>)> {
+    ) -> Result<(HirCall, Vec<Error>)> {
         let interface = self.interface.ready_or_error()?;
-        let placed = match &self.linkage {
-            Linkage::Called(_) => Linkage::Called(HirCall::new(
-                label,
-                interface,
-                &bound.types,
-                self.callee_for(bound)?,
-                update_rate,
-            )?),
-            Linkage::Inlined(graph) => {
-                let mut graph = graph.build(&bound.types, InlinedOutput::Computed)?;
-                graph.label = Some(label.into());
-                Linkage::Inlined(graph)
-            }
-        };
-        Ok((placed, self.interface_warnings.clone()))
+        let call = HirCall::new(
+            label,
+            interface,
+            &bound.types,
+            self.callee_for(bound),
+            update_rate,
+        )?;
+        Ok((call, self.interface_warnings.clone()))
     }
 
-    /// It placed as the function of its role inputs, labelled `label`, its other inputs bound as
-    /// `bound` says ([`InlinedOutput::FunctionOfRoleInputs`]): an inlined scene's graph. An
-    /// internal error for a called scene, which no wire passes as a function.
+    /// It placed as `function_type`, the function of its role inputs its one output computes
+    /// (`slots::Passability::Passable`), labelled `label`, its other inputs bound as `bound` says
+    /// ([`OutputsAs::FunctionOfRoleInputs`]): a call taking its other inputs, returning that
+    /// function.
     pub fn place_as_function_of_role_inputs(
         &self,
         label: impl Into<String>,
-        bound: &BoundTypes,
-    ) -> Result<HirGraph> {
-        let Linkage::Inlined(graph) = &self.linkage else {
+        bound: &BoundSlots,
+        function_type: &SlotType,
+    ) -> Result<HirCall> {
+        let interface = self.interface.ready_or_error()?;
+        let [output] = interface.outputs.as_slice() else {
             return Err(utils::internal_error!(
-                "'{}', a called scene, passed as the function of its role inputs",
+                "'{}', of {} outputs, passed as the function of its role inputs",
+                self.name,
+                interface.outputs.len()
+            ));
+        };
+        let dimension = bound.types.dimension();
+        let (Some(computed), Some(function)) =
+            (output.contract.leaf_in(dimension), function_type.as_leaf())
+        else {
+            return Err(utils::internal_error!(
+                "'{}' is passed as a {function_type}, which is no function of a value",
                 self.name
             ));
         };
-        let mut graph = graph.build(bound, InlinedOutput::FunctionOfRoleInputs)?;
-        graph.label = Some(label.into());
-        Ok(graph)
+        let mut contract = OutputSlotContract::new(
+            output.contract.id.clone(),
+            function.clone(),
+            computed.encoding.clone(),
+        );
+        for leaf in contract.leaves_mut() {
+            leaf.carrier = Carrier::Code;
+        }
+        let as_function = Interface {
+            inputs: (interface.inputs.iter())
+                .filter(|input| input.contract.input_kind() != InputKind::Role)
+                .cloned()
+                .collect(),
+            outputs: vec![OutputSlot::new(contract)],
+            functions: interface.functions.clone(),
+        };
+        let bound = BoundSlots {
+            outputs: OutputsAs::FunctionOfRoleInputs,
+            ..bound.clone()
+        };
+        HirCall::new(
+            label,
+            &as_function,
+            &bound.types,
+            self.callee_for(&bound),
+            UpdateRate::EveryFrame,
+        )
     }
 }
 
@@ -401,10 +397,8 @@ impl Scenes {
     pub fn insert_keeping_compiles(&mut self, mut scene: Scene) {
         if let Some(replaced) = self.scenes.get(&scene.id)
             && replaced.compile_hash() == scene.compile_hash()
-            && let Linkage::Called(callees) = &mut scene.linkage
-            && let Linkage::Called(replaced) = &replaced.linkage
         {
-            callees.compiled = replaced.compiled.clone();
+            scene.callees.compiled = replaced.callees.compiled.clone();
         }
         self.scenes.insert(scene.id, scene);
     }
@@ -461,7 +455,7 @@ mod tests {
     use runtime::operations::prelude::DtyInteger;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
-        AcceptedEncodings, BoundTypes, BundleContract, Encoding, InputSlot, InputSlotContract,
+        AcceptedEncodings, BundleContract, Encoding, InputSlot, InputSlotContract,
         LeafType, Member, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotType,
         Table, ValueType,
     };
@@ -491,10 +485,6 @@ mod tests {
                 functions: Vec::new(),
             };
             Ok((interface, Vec::new()))
-        }
-
-        fn load(&self, _: &str) -> Result<Loaded> {
-            Ok(Loaded::called(self.interface()?))
         }
 
         async fn build_graph(
@@ -566,16 +556,14 @@ mod tests {
                 .place("first", &BoundSlots::default(), UpdateRate::EveryFrame)
                 .unwrap()
                 .0
-                .into_call()
-                .unwrap(),
+                ,
         );
         graph.add_node(
             second
                 .place("second", &BoundSlots::default(), UpdateRate::EveryFrame)
                 .unwrap()
                 .0
-                .into_call()
-                .unwrap(),
+                ,
         );
         graph.set_output(first.output_pin().unwrap());
         let (executable, _) = tasks
@@ -597,14 +585,12 @@ mod tests {
         assert!(
             first
                 .callee_for(&BoundSlots::default())
-                .unwrap()
                 .compiled()
                 .is_ok()
         );
         assert!(
             second
                 .callee_for(&BoundSlots::default())
-                .unwrap()
                 .compiled()
                 .is_ok()
         );
@@ -666,7 +652,7 @@ mod tests {
                     UpdateRate::EveryFrame,
                 )
                 .unwrap();
-            let mut call = call.into_call().unwrap();
+            let mut call = call;
             call.input_pin("table").unwrap().connect(table).unwrap();
             let count = graph.add_node(HirConstant::new(IntegerValue(1)));
             call.input_pin("count").unwrap().connect(count).unwrap();
@@ -677,14 +663,12 @@ mod tests {
         assert!(
             scene
                 .callee_for(&placed[0])
-                .unwrap()
-                .is_same(&scene.callee_for(&placed[1]).unwrap())
+                .is_same(&scene.callee_for(&placed[1]))
         );
         assert!(
             !scene
                 .callee_for(&placed[0])
-                .unwrap()
-                .is_same(&scene.callee_for(&placed[2]).unwrap())
+                .is_same(&scene.callee_for(&placed[2]))
         );
         let tasks = Tasks::new(Config {
             cpu_workers: 1,
@@ -700,7 +684,7 @@ mod tests {
         tasks.shutdown();
         assert_eq!(source.compiles.load(Ordering::Relaxed), 2);
         for bound in &placed {
-            assert!(scene.callee_for(bound).unwrap().compiled().is_ok());
+            assert!(scene.callee_for(bound).compiled().is_ok());
         }
     }
 
@@ -713,13 +697,12 @@ mod tests {
         let other = Scene::from_source(SceneId::from_raw(2), "b", SceneHashes::of_whole_source(8), source.clone());
         let executable = compile_both_at_once(&scene, &other);
         assert_eq!(source.compiles.load(Ordering::Relaxed), 2);
-        let held = scene.callee_for(&BoundSlots::default()).unwrap();
+        let held = scene.callee_for(&BoundSlots::default());
         assert!(held.compiled().is_ok());
         drop((held, executable));
         assert!(
             scene
                 .callee_for(&BoundSlots::default())
-                .unwrap()
                 .compiled()
                 .is_err()
         );
@@ -745,69 +728,13 @@ mod tests {
                 let table = Table::new(vec![column], vec![]).unwrap().slot_type();
                 let bound =
                     BoundSlots::of_types(interface.bind(None, |_| Some(table.clone())).unwrap());
-                let callee = scene.callee_for(&bound).unwrap();
+                let callee = scene.callee_for(&bound);
                 (bound, callee)
             })
             .collect();
         for (bound, callee) in &callees {
-            assert!(scene.callee_for(bound).unwrap().is_same(callee));
+            assert!(scene.callee_for(bound).is_same(callee));
         }
-    }
-
-    /// A format placing its scenes inlined: a constant, read once, when the scene is made, its
-    /// graph built for each placement.
-    #[derive(Debug, Default)]
-    struct InlinedConstant {
-        loads: AtomicUsize,
-    }
-
-    impl SceneFormat for InlinedConstant {
-        fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-            Counted::default().interface()
-        }
-
-        fn load(&self, _: &str) -> Result<Loaded> {
-            self.loads.fetch_add(1, Ordering::Relaxed);
-            let build = |_: &BoundTypes, _: InlinedOutput| {
-                let mut graph = HirGraph::new();
-                let constant = graph.add_node(HirConstant::new(NumberValue(1.0)));
-                graph.set_output(constant);
-                Ok(graph)
-            };
-            Ok(Loaded {
-                linkage: Linkage::Inlined(InlinedGraph::new(build)),
-                ..Loaded::called(self.interface()?)
-            })
-        }
-
-        async fn build_graph(
-            &self,
-            _: &str,
-            _: &BoundSlots,
-            _: &TaskContext,
-        ) -> Result<(HirGraph, Vec<Error>)> {
-            panic!("an inlined scene compiles in the graph placing it");
-        }
-    }
-
-    /// Each placement of an inlined scene builds its graph, labelled as placed, from what was read
-    /// when it was made; nothing calls it.
-    #[test]
-    fn an_inlined_scene_is_placed_as_its_graph() {
-        let source = Arc::new(InlinedConstant::default());
-        let scene =
-            Scene::from_shared_source(ID, "one", SceneHashes::of_whole_source(7), source.clone());
-        for label in ["first", "second"] {
-            let (placed, _) = scene
-                .place(label, &BoundSlots::default(), UpdateRate::EveryFrame)
-                .unwrap();
-            let Linkage::Inlined(graph) = placed else {
-                panic!("an inlined scene is placed as its graph");
-            };
-            assert_eq!(graph.label.as_deref(), Some(label));
-        }
-        assert_eq!(source.loads.load(Ordering::Relaxed), 1);
-        assert!(scene.callee_for(&BoundSlots::default()).is_err());
     }
 
     #[test]
@@ -836,7 +763,6 @@ mod tests {
                 .get(ID)
                 .unwrap()
                 .callee_for(&BoundSlots::default())
-                .unwrap()
         };
         let mut scenes = Scenes::new();
         scenes.insert_keeping_compiles(derived(1, 1));

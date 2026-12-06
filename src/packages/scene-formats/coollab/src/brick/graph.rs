@@ -6,9 +6,8 @@ use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, RowLayout, ValueFunctionType};
 use compiler::particles::{Dimension, RuleOutput};
 use compiler::pin::{InputPin, InputPinGroup};
-use compiler::{CodeEnvironment, SharedModuleResolver};
+use compiler::{CodeEnvironment, OutputsAs, SharedModuleResolver};
 use runtime::operations::prelude::DataType;
-use scene_format::InlinedOutput;
 use slots::prelude::EnumOption;
 use slots::{
     BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
@@ -25,14 +24,14 @@ impl Brick {
     /// parameter of the graph - edited from the default it declares, in that dimension - and each
     /// output computed by a function of the graph. Each input `bound` binds is applied to the
     /// function of that type wired into it (`HirValueFunction::apply_wired`). Built as
-    /// [`InlinedOutput::FunctionOfRoleInputs`], each is the function of its role inputs, which are
+    /// [`OutputsAs::FunctionOfRoleInputs`], each is the function of its role inputs, which are
     /// its arguments: no parameter of the graph, whatever `bound` binds them to. A Brick none of
     /// whose outputs a graph wires is an empty graph.
     pub fn graph(
         &self,
         scene_name: &str,
         bound: &BoundTypes,
-        output: InlinedOutput,
+        output: OutputsAs,
     ) -> Result<HirGraph> {
         if let Some(reading) = &self.generic_reading
             && is_bound_otherwise_by(&reading.bindings, |name| bound.parameter(name))
@@ -45,7 +44,7 @@ impl Brick {
         }
         let mut graph = HirGraph::new();
         let is_argument = |slot: &&InputSlot| {
-            output == InlinedOutput::FunctionOfRoleInputs
+            output == OutputsAs::FunctionOfRoleInputs
                 && slot.contract.input_kind() == InputKind::Role
         };
         let parameters: Vec<&InputSlot> = (self.inputs.iter())
@@ -63,7 +62,7 @@ impl Brick {
                         .with_context(|| format!("applying what is wired into `{id}`"))?;
                 }
             }
-            if output == InlinedOutput::FunctionOfRoleInputs {
+            if output == OutputsAs::FunctionOfRoleInputs {
                 function = function.as_function_of_role_inputs()?;
             }
             functions.push((function_output.slot.contract.id.as_str(), function));

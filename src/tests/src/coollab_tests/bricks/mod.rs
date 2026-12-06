@@ -1,5 +1,6 @@
-//! Bricks, the WGSL scene files: each placed inlined, its ValueFunction spliced into the shader of
-//! what reads it, a shape drawn where a colour is read, baked where stored data is. A function
+//! Bricks, the WGSL scene files: each called like any scene, the code of the functions wired into
+//! it spliced into its own, what it returns into the shader of what reads it, a shape drawn where a
+//! colour is read, baked where stored data is. A function
 //! wired where a Brick reads one value is lifted, or read by the domain rule.
 
 use crate::Result;

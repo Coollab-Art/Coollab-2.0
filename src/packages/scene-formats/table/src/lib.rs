@@ -26,7 +26,7 @@ use compiler::ir::{HirConstant, HirReadTable};
 use compiler::table::HirLoadCsv;
 use proposal::propose_columns;
 use runtime::{ColumnId, TableCellsSource, TableId};
-use scene_format::{EntryDeclaration, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat};
+use scene_format::{EntryDeclaration, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
@@ -279,10 +279,6 @@ impl SceneFormat for TableSource<FileOnDisk> {
             },
             left_out,
         ))
-    }
-
-    fn load(&self, _: &str) -> Result<Loaded> {
-        Ok(Loaded::called(self.interface()?))
     }
 
     /// `scene_name` labels the read. Quick: the rows are read when the

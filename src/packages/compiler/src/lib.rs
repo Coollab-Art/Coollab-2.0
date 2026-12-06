@@ -111,7 +111,7 @@ pub mod shader_interface;
 pub mod table;
 pub mod text;
 
-pub use bound_slots::{BoundFunction, BoundSlots};
+pub use bound_slots::{BoundFunction, BoundSlots, OutputsAs};
 pub use callee::{Built, BuildFuture, Callee, Compiled, WeakCallee};
 pub use compile::{
     NotShownAsAnImage, compile_root, compile_unit, expand, is_shown_as_a_plot_or_ramp,

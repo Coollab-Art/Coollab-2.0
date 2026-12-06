@@ -4,7 +4,8 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    Application, AppliedInput, BoundTypes, Carrier, Dimension, Interface, Offer, Plug, PlugEnd,
+    Application, AppliedInput, BoundTypes, Carrier, Dimension, Interface, Offer, OutputSlotContract,
+    Plug, PlugEnd,
     PlugTo, QuickFix, RowSource, SlotId, SlotPath, SlotType, placed_output, plug, refusal_error,
 };
 use std::collections::BTreeMap;
@@ -173,13 +174,7 @@ impl Interface {
             .outputs
             .iter()
             .map(|output| {
-                let leaf = output.contract.leaf_in(bound_types.dimension());
-                let bound = match (leaf, applied.is_empty()) {
-                    (Some(leaf), false) if leaf.carrier == Carrier::Code => {
-                        SlotType::Leaf(placed_output(&leaf.slot_type, &applied)?)
-                    }
-                    _ => output.contract.bound_type(&bound_types)?,
-                };
+                let bound = placed_output_type(&output.contract, &bound_types, &applied)?;
                 Ok(if rows_read.is_empty() {
                     Some(bound)
                 } else {
@@ -195,6 +190,33 @@ impl Interface {
             rows_read,
             output_types,
         })
+    }
+
+    /// The type of its output `output` at a placement binding `bound_types`
+    /// ([`Placement::output_types`], before any row is read).
+    pub fn placed_output_type(
+        &self,
+        output: &OutputSlotContract,
+        bound_types: &BoundTypes,
+    ) -> Result<SlotType> {
+        let applied: Vec<AppliedInput> = (self.positional_inputs())
+            .filter_map(|input| {
+                let contract = &input.contract;
+                let wired = bound_types.type_of(&contract.id)?;
+                let application = contract.application_of(wired, bound_types.dimension());
+                match (application, wired) {
+                    (Application::Lifted | Application::ByDomainRule, SlotType::Leaf(leaf)) => {
+                        Some(AppliedInput {
+                            id: contract.id.clone(),
+                            application,
+                            wired: leaf.clone(),
+                        })
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        placed_output_type(output, bound_types, &applied)
     }
 
     /// Its placement while nothing binds it: each slot of the type it
@@ -370,5 +392,21 @@ mod tests {
             _ => None,
         });
         assert!(wired.is_err());
+    }
+}
+
+/// The type of `output` at a placement binding `bound_types` where `applied` apply a function
+/// wired into them by type: its bound one, or for an output computed by code, what it computes
+/// once they apply it ([`placed_output`]).
+fn placed_output_type(
+    output: &OutputSlotContract,
+    bound_types: &BoundTypes,
+    applied: &[AppliedInput],
+) -> Result<SlotType> {
+    match output.leaf_in(bound_types.dimension()) {
+        Some(leaf) if leaf.carrier == Carrier::Code && !applied.is_empty() => {
+            Ok(SlotType::Leaf(placed_output(&leaf.slot_type, applied)?))
+        }
+        _ => output.bound_type(bound_types),
     }
 }

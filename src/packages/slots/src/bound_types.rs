@@ -23,7 +23,7 @@ use utils::{OptionExt, Result, internal_error, user_error};
 /// (`InputSlotContract::generic`), and the inputs whose code applies a function wired into them
 /// by type (`Application`): each the type of what is wired into it, and the dimension of a scene
 /// generic over it (`InputSlotContract::follows_dimension`). Empty for a scene with none of them. A
-/// compiled scene is compiled once per set of bound types, an inlined one built for it.
+/// scene is compiled once per set of bound types.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct BoundTypes {
     types: BTreeMap<SlotId, SlotType>,

@@ -71,6 +71,7 @@ impl HirShadertoy {
             .map(|slot| argument_pin(slot, &BoundTypes::default()))
             .collect::<Result<_>>()?;
         let output = callee_output_spec(
+            &interface,
             (interface.outputs.first()).internal_context("a Shadertoy outputs its image")?,
             &BoundTypes::default(),
         )?;
@@ -260,7 +261,7 @@ impl TypedHirNode for HirShadertoy {
                 call.input_pin(&input.name)?.connect(producer)?;
             }
         }
-        graph.add_node(call).output_pin()?.try_typed()
+        graph.add_node(call)?.output_pin()?.try_typed()
     }
 }
 

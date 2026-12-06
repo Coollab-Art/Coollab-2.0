@@ -24,7 +24,7 @@ use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::particles::{Dimension, ParticleRule, ParticleShape, ReflectedRule, RuleDeclaration};
 use runtime::NodeId;
-use scene_format::{InterfaceState, Loaded, SceneFormat, SceneId, Scenes};
+use scene_format::{InterfaceState, SceneFormat, SceneId, Scenes};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
 use slots::{ElementRole, Interface};
@@ -275,10 +275,6 @@ impl SceneFormat for ParticleScene {
             Interface::clone(self.interface.ready_or_error()?),
             Vec::new(),
         ))
-    }
-
-    fn load(&self, _: &str) -> Result<Loaded> {
-        Ok(Loaded::called(self.interface()?))
     }
 
     async fn build_graph(

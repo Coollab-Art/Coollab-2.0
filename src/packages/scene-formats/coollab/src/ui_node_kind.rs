@@ -6,6 +6,7 @@
 //! What the document stores of it, and what the lowering matches on.
 
 use crate::{HeldRule, RuleId};
+use compiler::ir::ValueFunctionType;
 use compiler::particles::Dimension;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, ValueKey};
@@ -13,7 +14,7 @@ use scene_format::{InterfaceState, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    AcceptedEncodings, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec,
+    AcceptedEncodings, ArchetypePart, BundleContract, Carrier, ClockRole, ColorAccepts, EditingSpec,
     Encoding, Form, Format, Generic, Held, InheritedRole, InputSlot, InputSlotContract, Interface,
     LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, RadianceParts, Role, SlotId,
     SlotPath, SlotType, Stored, ValueType,
@@ -761,6 +762,25 @@ impl OutputDeclaration {
             slot.contract.role = Some(Role::Archetype(part));
         }
         Ok(slot)
+    }
+
+    /// The output it declares in its graph's interface where its graph returns `function`
+    /// ([`crate::graph_scene::returned_function_type`]): computed by code, its caller composing it
+    /// where it reads it.
+    pub fn returned_function_slot(&self, function: &LeafType) -> Result<OutputSlot> {
+        let encoding = ValueFunctionType::in_working_encoding(function)?.encoding;
+        let mut contract = OutputSlotContract::new(
+            self.id.clone(),
+            function.clone(),
+            ProducedEncoding::Fixed(Held::Value(encoding)),
+        );
+        for leaf in contract.leaves_mut() {
+            leaf.carrier = Carrier::Code;
+        }
+        if let Some(part) = self.archetype_part {
+            contract.role = Some(Role::Archetype(part));
+        }
+        Ok(OutputSlot::new(contract).with_label(Some(self.label.to_owned()), None))
     }
 
     /// [`Self::interface_slot`], playing no part of its graph's archetype.

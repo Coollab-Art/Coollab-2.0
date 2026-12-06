@@ -13,7 +13,7 @@ use coollab_formats::{BrickSource, BrickText, BuiltInSource, ModuleText, ParsedB
 use image_file::ImageSource;
 use isf::IsfSource;
 use scene_format::{
-    EntryDeclaration, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat, has_one_of_extensions,
+    EntryDeclaration, FileFormat, FileOnDisk, ReadBy, SceneFormat, has_one_of_extensions,
 };
 use serde::{Deserialize, Serialize};
 use slots::{Interface, LibraryEntryId};
@@ -423,16 +423,6 @@ impl SceneFormat for LoadableScene {
             LoadableScene::Table(table) => table.interface(),
             LoadableScene::Brick(brick) => brick.interface(),
             LoadableScene::BuiltIn(built_in) => built_in.interface(),
-        }
-    }
-
-    fn load(&self, scene_name: &str) -> Result<Loaded> {
-        match self {
-            LoadableScene::Isf(isf) => isf.load(scene_name),
-            LoadableScene::Image(image) => image.load(scene_name),
-            LoadableScene::Table(table) => table.load(scene_name),
-            LoadableScene::Brick(brick) => brick.load(scene_name),
-            LoadableScene::BuiltIn(built_in) => built_in.load(scene_name),
         }
     }
 

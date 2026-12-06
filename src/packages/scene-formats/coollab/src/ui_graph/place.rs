@@ -6,6 +6,7 @@ use super::{
     InputsFrom, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at, renderer_table_input,
 };
 use crate::default_function::places_a_function;
+use crate::graph_scene::returned_function_type;
 use crate::ui_node_kind::{graph_ui_node_pin_id, image_working_storage};
 use crate::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene,
@@ -13,21 +14,23 @@ use crate::{
 };
 use compiler::hir_graph::HirGraph;
 use compiler::ir::UpdateRate;
-use compiler::ir::{HirAsImage, HirConstant, HirForEachRow};
+use compiler::ir::{HirAsImage, HirConstant, HirForEachRow, ValueFunctionType};
 use compiler::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
     baked_image_type,
 };
-use compiler::{BoundFunction, BoundSlots, convert_implicitly};
+use compiler::{BoundFunction, BoundSlots, OutputsAs, convert_implicitly};
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
-use scene_format::{Linkage, Scene, SceneId, Scenes};
+use scene_format::{Scene, SceneId, Scenes};
 use slots::{
     AcceptedEncodings, BoundTypes, DefaultFunction, Dimension, InputKind, InputSlotContract,
-    Interface, OutputSlotContract, PassedAsFunction, Placement, SlotId, SlotPath,
+    Interface, OutputSlotContract, Passability, PassedAsFunction, Placement, SlotId, SlotPath,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
+use utils::{
+    Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error,
+};
 
 /// One scene's UiNodes being lowered: what placing any of them reads - the scene, where it is,
 /// what its Input UiNodes give - and the outputs of those placed so far. One per scene lowered,
@@ -263,14 +266,36 @@ impl<'a> SceneLowering<'a> {
         index: UiNodeIndex,
         output: &OutputDeclaration,
     ) -> Result<(OutputPins, Vec<Error>)> {
-        let interface = interface_of(&self.ui_node(index)?.kind, self.scenes)?;
-        let wired = self.wires_into(graph, index, Some(&interface))?;
+        let returned = returned_function_type(self.ui_graph, self.scenes, index, output);
+        // An Output returning a function reads none: its own pin is of a single value, which some
+        // ValueTypes have no storage for.
+        let interface = match returned {
+            Some(_) => None,
+            None => Some(interface_of(&self.ui_node(index)?.kind, self.scenes)?),
+        };
+        let wired = self.wires_into(graph, index, interface.as_deref())?;
         let path = SlotPath::of_slot(graph_ui_node_pin_id());
         let Some(wire) = wired.get(&path) else {
             return Err(
                 user_error!("nothing is wired into the output '{}'", output.label)
                     .fix("wire what the scene gives into it, or delete it"),
             );
+        };
+        let Some(interface) = interface else {
+            let returned = returned.as_ref().internal_context("no function returned")?;
+            let returned =
+                PinType::ValueFunction(ValueFunctionType::in_working_encoding(returned)?);
+            if wire.producer.pin_type() != returned {
+                // TODO(Compiler) a function computed in another encoding than its ValueType's
+                // working one, converted where it is returned: no Brick computes one yet.
+                return Err(unsupported_error!(
+                    "returning a {} from the output '{}', which returns a {returned}",
+                    wire.producer.pin_type(),
+                    output.label
+                ));
+            }
+            let returned = vec![(GRAPH_UI_NODE_PIN.to_owned(), wire.producer.clone())];
+            return Ok((OutputPins::new(returned), Vec::new()));
         };
         let accepts = match output.slot_type.as_leaf() {
             Some(leaf) if leaf.is_image() => Some(AcceptedEncodings::only(
@@ -363,79 +388,59 @@ impl<'a> SceneLowering<'a> {
         // No UiNode name in these errors: `lower` adds it.
         let placement = placement_of(interface, &wired, implicit.as_ref())
             .map_err(pointing_to_a_particle_scene)?;
-        let bound = bound_slots_of(self.scenes, placed_scene, interface, &placement)?;
-        let update_rate = ui_node
+        let bound = bound_slots_of(self.scenes, placed_scene, interface, &placement)?;        let update_rate = ui_node
             .update_rate
             .map(|rate| graph.add_node(HirConstant::new(rate.clone())));
-        let (linkage, mut warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
+        let (mut call, mut warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
         let wiring = NodeWires::new(self, ui_node, interface, &wired);
-        let placed = match linkage {
-            Linkage::Called(mut call) => {
-                call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
-                if let Some(implicit) = implicit {
-                    call.input_pin(implicit.id.as_str())?
-                        .connect(implicit.producer)?;
-                }
-                let outputs = if placement.is_per_row() {
-                    let mut call = HirForEachRow::new(call, &placement.rows_read)?;
-                    warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
-                    call.add_split(graph)?
-                } else {
-                    warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
-                    graph.add_node(call)
-                };
-                Placed::outputs(outputs)
+        call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
+        if let Some(implicit) = implicit {
+            call.input_pin(implicit.id.as_str())?
+                .connect(implicit.producer)?;
+        }
+        let outputs = if placement.is_per_row() {
+            let mut call = HirForEachRow::new(call, &placement.rows_read)?;
+            warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
+            call.add_split(graph)?
+        } else {
+            warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
+            graph.add_node(call)
+        };
+        let function = match &passed_as_function {
+            Some(passed) if self.is_read_as_function(index, passed) => {
+                Some(self.place_as_function(graph, ui_node, scene, &wired, &bound, passed)?)
             }
-            Linkage::Inlined(mut inlined) => {
-                // An inlined scene steps with the graph placing it.
-                if ui_node.update_rate != UpdateRate::EveryFrame {
-                    return Err(user_error!(
-                        "'{}' sets its own update rate, which a Brick, or a scene with an input taking a function, does not take: it is computed wherever it is read",
-                        ui_node.instance_label
-                    )
-                    .fix("set it to update every frame"));
-                }
-                if placement.is_per_row() {
-                    return Err(unsupported_error!(
-                        "applying '{}' to each row of a Table",
-                        scene.name()
-                    ));
-                }
-                if let Some(implicit) = implicit {
-                    inlined
-                        .input_pin(implicit.id.as_str())?
-                        .connect(implicit.producer)?;
-                }
-                warnings.extend(connect_and_plug(graph, &mut inlined, &wiring)?);
-                let function = match &passed_as_function {
-                    Some(passed) if self.is_read_as_function(index, passed) => {
-                        Some(self.place_as_function(graph, ui_node, scene, &wired, &bound.types)?)
-                    }
-                    Some(_) | None => None,
-                };
-                Placed {
-                    outputs: graph.add_node(inlined),
-                    passed_as_function,
-                    function,
-                }
-            }
+            Some(_) | None => None,
+        };
+        let placed = Placed {
+            outputs,
+            passed_as_function,
+            function,
         };
         Ok((placed, warnings))
     }
 
-    /// The Brick `scene`, which `ui_node` places, as the function of its role inputs: its other
-    /// inputs wired as `wired` wires them, bound to `bound`. Its warnings are its value's.
+    /// The Brick `scene`, which `ui_node` places, as the function of its role inputs `passed`
+    /// says: its other inputs wired as `wired` wires them, bound to `bound`. Its warnings are its
+    /// value's.
     fn place_as_function(
         &self,
         graph: &mut HirGraph,
         ui_node: &UiNode,
         scene: &Scene,
         wired: &BTreeMap<SlotPath, Wire>,
-        bound: &BoundTypes,
+        bound: &BoundSlots,
+        passed: &PassedAsFunction,
     ) -> Result<OutputPin<TypedAtConstruction>> {
         let interface = scene.interface().ready_or_error()?;
+        let Passability::Passable(function_type) = &passed.passability else {
+            return Err(internal_error!(
+                "'{}' is read as a function, which it cannot be passed as",
+                ui_node.instance_label
+            ));
+        };
         let mut function =
-            scene.place_as_function_of_role_inputs(&ui_node.instance_label, bound)?;
+            scene.place_as_function_of_role_inputs(&ui_node.instance_label, bound, function_type)?;
         // Its role inputs are its arguments: what is wired into them is their default, never read.
         let parameters: BTreeMap<SlotPath, Wire> = (wired.iter())
             .filter(|(path, _)| {
@@ -453,7 +458,7 @@ impl<'a> SceneLowering<'a> {
     /// ([`places_a_function`]) and `wired` wires nothing into is fed, as a wire into it: the scene
     /// `picks` names for it, picked by the UiNode placing `scene`, else its default function
     /// ([`slots::InputSlot::default_function`]), the scene its holder resolved it to
-    /// ([`Scene::default_function`]), inlined into `graph`. A user error where neither stands in
+    /// ([`Scene::default_function`]), placed in `graph`. A user error where neither stands in
     /// for its type. `placing` are the defaults being placed, the outermost first, to refuse one
     /// placing itself.
     pub(super) fn wired_default_functions(
@@ -530,7 +535,7 @@ impl<'a> SceneLowering<'a> {
         Ok(defaults)
     }
 
-    /// The scene `id` inlined into `graph` as a default function of the input `reader`, its value
+    /// The scene `id` placed in `graph` as a default function of the input `reader`, its value
     /// inputs at what `set` sets them to, else at their defaults, and its function inputs at their
     /// own defaults: its output - or the function of its role inputs, where `reader` takes that
     /// function, as a wire passes it (a Keyframes into a function of the age) - and what its
@@ -578,39 +583,24 @@ impl<'a> SceneLowering<'a> {
         .into_iter()
         .collect();
         placing.pop();
-        let bound = BoundSlots {
-            types: placement_of(interface, &wired, None)?.bound_types,
-            functions: BTreeMap::new(),
-        };
+        let bound = BoundSlots::of_types(placement_of(interface, &wired, None)?.bound_types);
         let contract = (interface.outputs.first()).map(|output| output.contract.clone());
         let wired_type = |input: &SlotId| wired_slot_type(&wired, input);
         let dimension = (interface.bound_dimension(None, wired_type)?).unwrap_or_default();
         let passed = interface.passed_as_function(scene.name(), dimension, wired_type);
+        let wiring = NodeWires::of_default_function(interface, &wired, set);
         if let Some(passed) = passed
             && matches!(passed.function_read_by(reader), Ok(Some(_)))
+            && let Passability::Passable(function_type) = &passed.passability
         {
             let mut function =
-                scene.place_as_function_of_role_inputs(scene.name(), &bound.types)?;
-            connect_and_plug(
-                graph,
-                &mut function,
-                &NodeWires::of_default_function(interface, &wired, set),
-            )?;
+                scene.place_as_function_of_role_inputs(scene.name(), &bound, function_type)?;
+            connect_and_plug(graph, &mut function, &wiring)?;
             return Ok((graph.add_node(function).output_pin()?, contract));
         }
-        let (placed, _) = scene.place(scene.name(), &bound, UpdateRate::EveryFrame)?;
-        let Linkage::Inlined(mut inlined) = placed else {
-            return Err(unsupported_error!(
-                "the default function '{}', which is not a Brick",
-                scene.name()
-            ));
-        };
-        connect_and_plug(
-            graph,
-            &mut inlined,
-            &NodeWires::of_default_function(interface, &wired, set),
-        )?;
-        Ok((graph.add_node(inlined).output_pin()?, contract))
+        let (mut call, _) = scene.place(scene.name(), &bound, UpdateRate::EveryFrame)?;
+        connect_and_plug(graph, &mut call, &wiring)?;
+        Ok((graph.add_node(call).output_pin()?, contract))
     }
 }
 
@@ -659,6 +649,7 @@ fn bound_slots_of(
             &placement.bound_types,
         )?,
         types: placement.bound_types.clone(),
+        outputs: OutputsAs::Computed,
     })
 }
 
@@ -691,9 +682,7 @@ fn picked_functions(
             .fit(picked_interface, bound_types)
             .with_context(|| format!("{} does not fit it", picked_as()))
             .fix("pick another scene in its dropdown")?;
-        let callee = (scene.callee_for(&BoundSlots::default()))
-            .with_context(picked_as)
-            .fix("pick another scene in its dropdown")?;
+        let callee = scene.callee_for(&BoundSlots::default());
         let function = BoundFunction::new(picked_interface.clone(), callee)?;
         functions.insert(slot.id.clone(), function);
     }

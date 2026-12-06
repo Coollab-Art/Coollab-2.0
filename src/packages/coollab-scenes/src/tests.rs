@@ -452,16 +452,14 @@ fn a_brick_importing_a_library_module_compiles() {
         panic!("not a Brick");
     };
     let modules = SharedModuleResolver::new(lib.modules().as_ref().clone());
-    let scene_format::Linkage::Inlined(inlined) =
-        text.load_with("tinted", &modules).unwrap().linkage
-    else {
-        panic!("a Brick is inlined");
-    };
-    let graph = (inlined.build(
-        &slots::BoundTypes::default(),
-        scene_format::InlinedOutput::Computed,
-    ))
-    .unwrap();
+    let graph = coollab_formats::read_brick(text.text(), &modules)
+        .unwrap()
+        .graph(
+            "tinted",
+            &slots::BoundTypes::default(),
+            compiler::OutputsAs::Computed,
+        )
+        .unwrap();
     let tasks = tasks::Tasks::new(tasks::Config {
         worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
         ..tasks::Config::default()

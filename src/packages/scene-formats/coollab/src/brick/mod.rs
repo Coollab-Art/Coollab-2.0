@@ -22,7 +22,7 @@
 //! role input places a function, as a function input does: the entry its `default` names
 //! (`default: "coollab::Disk"`), else its type's (`default_function`). A Brick computing a single
 //! value is also the function of its role inputs, which a reader of such a function takes while
-//! nothing is wired into them (`scene_format::InlinedOutput::FunctionOfRoleInputs`).
+//! nothing is wired into them (`compiler::OutputsAs::FunctionOfRoleInputs`).
 //!
 //! An output may instead play a simulation role (`role: "force"`, `slots::SimulationRole`): its
 //! parameters and the members it returns are declared by role, each named and typed as its role
@@ -68,7 +68,7 @@ use graph::wired_as;
 use graph::{brick_outputs, graph_inputs, wired_outputs};
 use runtime::operations::prelude::{names_used_in_template, verify_math_expression};
 use scene_format::{
-    EntryDeclaration, FileFormat, InlinedGraph, InlinedOutput, Linkage, Loaded, ReadBy,
+    EntryDeclaration, FileFormat, ReadBy,
     SceneFormat, SceneId,
 };
 use serde::{Deserialize, Serialize};
@@ -398,21 +398,6 @@ impl BrickText {
         parse_brick(&self.text)
     }
 
-    /// [`SceneFormat::load`], its imports resolved through `modules`, its holder's. Its code is
-    /// not verified: the compile composing it does.
-    pub fn load_with(&self, scene_name: &str, modules: &SharedModuleResolver) -> Result<Loaded> {
-        let brick = Arc::new(read_unverified_brick(&self.text, modules)?);
-        let interface = brick.interface();
-        let scene_name = scene_name.to_owned();
-        Ok(Loaded {
-            interface,
-            warnings: Vec::new(),
-            linkage: Linkage::Inlined(InlinedGraph::new(move |bound, output| {
-                brick.graph(&scene_name, bound, output)
-            })),
-        })
-    }
-
     /// The rule its outputs playing simulation roles make ([`ParsedBrick::reflect_rule`]) - its
     /// code read by naga, slow-ish - its imports resolved through `modules`, its holder's.
     pub fn reflect_rule(&self, modules: &SharedModuleResolver) -> Result<ParticleRule> {
@@ -444,13 +429,7 @@ impl SceneFormat for BrickSource {
         Ok((brick.interface(), Vec::new()))
     }
 
-    /// Inlined: it is a ValueFunction, spliced into the shader of what reads it. Read once, its
-    /// graph built for each placement.
-    fn load(&self, scene_name: &str) -> Result<Loaded> {
-        self.text.load_with(scene_name, &self.modules)
-    }
-
-    /// Its graph, as it is inlined ([`Brick::graph`]).
+    /// Its graph ([`Brick::graph`]), its outputs computed or passed as `bound` says.
     async fn build_graph(
         &self,
         scene_name: &str,
@@ -459,7 +438,7 @@ impl SceneFormat for BrickSource {
     ) -> Result<(HirGraph, Vec<Error>)> {
         let brick = read_unverified_brick(&self.text.text, &self.modules)?;
         Ok((
-            brick.graph(scene_name, &bound.types, InlinedOutput::Computed)?,
+            brick.graph(scene_name, &bound.types, bound.outputs)?,
             Vec::new(),
         ))
     }

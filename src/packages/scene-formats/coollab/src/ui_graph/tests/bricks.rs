@@ -73,10 +73,10 @@ fn calls_a_scene(executable: &Executable) -> bool {
         .any(|operation| matches!(operation, Operation::Call(_)))
 }
 
-/// A shape wired into a Brick reading one is spliced into its code; each unwired value
-/// input is read from the value store, a uniform: editing it never recompiles.
+/// A shape wired into a Brick reading one crosses its call as code, spliced into the Brick's;
+/// each unwired value input is read from the value store, a uniform: editing it never recompiles.
 #[test]
-fn a_shape_into_a_brick_reading_one_is_inlined() {
+fn a_shape_into_a_brick_reading_one_crosses_its_call_as_code() {
     let (disk, outline) = (ui_node(DISK_ID, "disk"), ui_node(OUTLINE_ID, "outline"));
     let previewed = Previewed {
         graph: UiGraph {
@@ -87,7 +87,7 @@ fn a_shape_into_a_brick_reading_one_is_inlined() {
         shown: UiNodeIndex(1),
     };
     let executable = compile_against(&previewed, &brick_scenes()).unwrap();
-    assert!(!calls_a_scene(&executable));
+    assert!(calls_a_scene(&executable));
     let mut read = unwired_inputs_read(&executable);
     read.sort();
     let mut expected = vec![
@@ -115,7 +115,7 @@ fn an_unwired_shape_input_places_the_projects_copy_of_its_default() {
     assert!(compile_against(&previewed, &brick_scenes()).is_err());
     let scenes = brick_scenes_with_outline_default(DISK_ID);
     let executable = compile_against(&previewed, &scenes).unwrap();
-    assert!(!calls_a_scene(&executable));
+    assert!(calls_a_scene(&executable));
     assert_eq!(
         unwired_inputs_read(&executable),
         [(outline.id, "thickness".to_owned())]
@@ -175,11 +175,9 @@ fn a_resolution_chosen_on_a_wire_is_what_its_input_bakes_at() {
             shown: UiNodeIndex(1),
         };
         let (graph, warnings) = build_preview(&previewed, &brick_scenes()).unwrap();
-        let call = (graph.nodes().iter())
-            .find_map(|node| node.as_any().downcast_ref::<HirCall>())
-            .unwrap();
-        let input = (call.arguments().iter())
-            .find(|pin| pin.name == "input_image")
+        let input = (graph.nodes().iter())
+            .filter_map(|node| node.as_any().downcast_ref::<HirCall>())
+            .find_map(|call| (call.arguments().iter()).find(|pin| pin.name == "input_image"))
             .unwrap();
         let resolution = input.root_storage().unwrap().resolution.clone();
         (resolution, warnings.len())
@@ -326,9 +324,9 @@ fn an_unwired_function_input_no_function_stands_in_for_is_named() {
     assert!(format!("{error:?}").contains("curve"), "{error:?}");
 }
 
-/// A Brick steps with what reads it: an update rate set on one is refused, not ignored.
+/// A Brick is called like any scene: an update rate set on one steps it at that rate.
 #[test]
-fn an_update_rate_on_a_brick_is_refused() {
+fn a_brick_steps_at_its_own_update_rate() {
     let mut disk = ui_node(DISK_ID, "disk");
     disk.update_rate = UpdateRate::Fixed {
         rate: FrequencyValue(10.0),
@@ -342,8 +340,7 @@ fn an_update_rate_on_a_brick_is_refused() {
         },
         shown: UiNodeIndex(0),
     };
-    let error = compile_against(&previewed, &more_brick_scenes()).unwrap_err();
-    assert_eq!(error.kind(), utils::ErrorKind::User, "{error}");
+    compile_against(&previewed, &more_brick_scenes()).unwrap();
 }
 
 /// A shape wired into a graph scene's image Output - an image of any colour - is baked
@@ -380,6 +377,43 @@ fn a_shape_into_an_image_output_reaches_the_caller_drawn() {
         },
         shown: UiNodeIndex(1),
     };
+    compile_against(&previewed, &scenes).unwrap();
+}
+
+/// A graph scene whose Output a shape is wired into returns that shape as a function, which feeds
+/// an input reading one as a Brick does: a user's own Disk -> Outline outlined again.
+#[test]
+fn a_graph_scene_returns_the_function_wired_into_its_output() {
+    let output = OutputDeclaration {
+        id: SlotId::new("shape").unwrap(),
+        label: "shape".to_owned(),
+        slot_type: SlotType::single(slots::ValueType::SignedDistance),
+        archetype_part: None,
+    };
+    let child = UiGraph {
+        scene: CHILD_ID,
+        nodes: vec![
+            ui_node(DISK_ID, "disk"),
+            ui_node(OUTLINE_ID, "outline"),
+            ui_node_of(UiNodeKind::Output(output), "shape output"),
+        ],
+        connections: vec![
+            connection(0, "main", 1, "shape"),
+            connection(1, "main", 2, GRAPH_UI_NODE_PIN),
+        ],
+    };
+    let mut scenes = brick_scenes();
+    let child = crate::GraphScene::new(child, scenes.clone());
+    scenes.insert_keeping_compiles(Scene::from_source(
+        CHILD_ID,
+        "child",
+        SceneHashes::of_whole_source(0),
+        child,
+    ));
+    let previewed = shown_last(
+        vec![ui_node(CHILD_ID, "child"), ui_node(OUTLINE_ID, "outline")],
+        vec![connection(0, "shape", 1, "shape")],
+    );
     compile_against(&previewed, &scenes).unwrap();
 }
 

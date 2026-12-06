@@ -7,7 +7,7 @@ use compiler::table::HirLoadCsv;
 use runtime::operations::prelude::DataType;
 use runtime::operations::prelude::{DataFunction, OpIndex, Operand, Operation};
 use runtime::operations::{OpCall, OpConvert, OpForEachRow, RowArgument};
-use scene_format::{Loaded, SceneFormat};
+use scene_format::SceneFormat;
 use slots::prelude::{IntegerValue, NumberValue, PathValue};
 use slots::{
     AcceptedEncodings, BundleContract, EditingSpec, Encoding, Fit, InputSlot, InputSlotContract,
@@ -134,10 +134,6 @@ impl SceneFormat for NumberScene {
             },
         };
         Ok((interface, Vec::new()))
-    }
-
-    fn load(&self, _: &str) -> Result<Loaded> {
-        Ok(Loaded::called(self.interface()?))
     }
 
     async fn build_graph(
@@ -359,7 +355,7 @@ fn the_scene_picked_for_a_function_slot_is_called() {
             .get(picked)
             .unwrap()
             .callee_for(&BoundSlots::default())
-            .unwrap();
+            ;
         assert!(callee.compiled().is_ok(), "{picked}");
     }
 }
@@ -1205,7 +1201,7 @@ mod graph_scenes {
             .get(CHILD_ID)
             .unwrap()
             .callee_for(&BoundSlots::default())
-            .unwrap();
+            ;
         let child_executable = &compiled.compiled().unwrap().executable;
         let (_, takes_number) = call_labelled(child_executable.entry_function(), "takes number");
         assert_eq!(arguments(&takes_number), [Operand::Parameter(0)]);

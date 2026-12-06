@@ -10,9 +10,9 @@ use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownValueType, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use scene_format::{Loaded, SceneFormat, Scenes};
+use scene_format::{SceneFormat, Scenes};
 use slots::{
-    Carrier, Dimension, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
+    Carrier, Dimension, Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
     OutputSlot, OutputSlotContract, SlotId, SlotPath, SlotType, ValueType,
 };
 use std::borrow::Cow;
@@ -48,10 +48,6 @@ impl SceneFormat for GraphScene {
         Ok((self.interface.clone()?, Vec::new()))
     }
 
-    fn load(&self, _: &str) -> Result<Loaded> {
-        Ok(Loaded::called(self.interface()?))
-    }
-
     async fn build_graph(
         &self,
         _: &str,
@@ -77,8 +73,14 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface>
     let mut inputs = input_slots(ui_graph)?;
     let mut outputs: Vec<OutputSlot> = Vec::new();
     for (index, output) in ui_graph.output_nodes() {
-        let shown = shown_value_type(ui_graph, scenes, index, output, &inputs);
-        let slot = output.interface_slot(shown).with_context(|| {
+        let slot = match returned_function_type(ui_graph, scenes, index, output) {
+            Some(function) => output.returned_function_slot(&function),
+            None => {
+                let shown = shown_value_type(ui_graph, scenes, index, output, &inputs);
+                output.interface_slot(shown)
+            }
+        };
+        let slot = slot.with_context(|| {
             let label = ui_graph
                 .nodes
                 .get(index.0)
@@ -162,6 +164,30 @@ fn shown_value_type<'a>(
         Some(input) => ShownValueType::Of(input),
         None => ShownValueType::Fixed(shown),
     })
+}
+
+/// The function the Output UiNode at `index`, declaring `output`, returns: what is wired into it
+/// where that is a function computing the single value it declares, which its graph returns as
+/// code for its caller to compose. `None` for an image output - a function wired into one is
+/// baked - and for anything else wired.
+pub(crate) fn returned_function_type(
+    ui_graph: &UiGraph,
+    scenes: &Scenes,
+    index: UiNodeIndex,
+    output: &OutputDeclaration,
+) -> Option<LeafType> {
+    let declared = output.slot_type.as_leaf()?;
+    if *declared.form() != Form::Value {
+        return None;
+    }
+    let wired = wired_type(ui_graph, scenes, index, &|_| ValueType::Color)?;
+    let wired = wired.as_leaf()?;
+    let (from, to) = (wired.value_type(), declared.value_type());
+    let computes_it = from == to || (from.is_color() && to.is_color());
+    if !matches!(wired.form(), Form::Function { .. }) || !computes_it {
+        return None;
+    }
+    LeafType::new(*to, wired.form().clone(), declared.wrappers()).ok()
 }
 
 /// The type of what is wired whole into the one pin of the Output UiNode at

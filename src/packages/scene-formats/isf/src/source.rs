@@ -9,7 +9,7 @@ use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use runtime::operations::image_file_extensions;
 use scene_format::{
-    EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat,
+    EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat,
 };
 use serde::{Deserialize, Serialize};
 use slots::Interface;
@@ -166,10 +166,6 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         let isf = parse_isf(&self.fragment)?;
         let stages = ParsedStages::parse(isf.code, self.vertex.as_deref())?;
         Ok((interface_of(&isf, &stages.variables_read)?.0, isf.warnings))
-    }
-
-    fn load(&self, _: &str) -> Result<Loaded> {
-        Ok(Loaded::called(self.interface()?))
     }
 
     /// `scene_name` labels its passes. Its `PERSISTENT` buffers' states are

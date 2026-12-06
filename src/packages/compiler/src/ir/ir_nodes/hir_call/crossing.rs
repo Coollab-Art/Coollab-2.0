@@ -40,7 +40,7 @@ pub(crate) struct BuildFirst(pub(crate) Callee);
 
 impl HirCall {
     /// Whether a function crosses it, in or out.
-    pub(super) fn crosses_functions(&self) -> bool {
+    pub(crate) fn crosses_functions(&self) -> bool {
         let is_function = |pin_type: &PinType| matches!(pin_type, PinType::ValueFunction(_));
         (self.arguments.iter()).any(|pin| is_function(&pin.pin_type()))
             || (self.outputs.iter()).any(|spec| is_function(&spec.pin_type))

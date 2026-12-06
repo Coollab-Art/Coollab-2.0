@@ -1,11 +1,11 @@
 use crate::hir_graph::{AddressedOutputs, ErasedHirNode, ErasedOutputs, HirNode, TypedHirNode};
-use crate::ir::{HirConstantDyn, HirParameterDyn, HirStoredReadDyn, IrGraph};
+use crate::ir::{HirConstantDyn, HirParameterDyn, HirStoredReadDyn, IrGraph, input_pin_type};
 use crate::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
     OutputPinSpec, OutputPins, PinType, StaticPinKind, TypedAtConstruction,
 };
 use crate::roles::{RoleProducers, connect_role_inputs, role_input};
-use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};
+use runtime::operations::prelude::{DtyImageSize, WithDataType};
 use runtime::{EntryDeclaration, ValueKey};
 use slots::EditingSpec;
 use slots::prelude::Value;
@@ -237,7 +237,7 @@ impl HirGraph {
                 None if !after_a_role => {
                     let mut pin = InputPin::new_typed(
                         contract.id.as_str(),
-                        DataType::Slot(contract.bound_type(bound_types)?),
+                        input_pin_type(contract, bound_types)?,
                     );
                     pin.role = contract.role.clone();
                     positional.push(self.declare_parameter(pin));
@@ -507,7 +507,7 @@ mod tests {
     use crate::image::flat_color_image;
     use crate::ir::{HirConstant, HirFlatColorImage};
     use crate::test_utils::{codegen_blocking, compile_blocking};
-    use runtime::operations::prelude::DtyNumber;
+    use runtime::operations::prelude::{DataType, DtyNumber};
     use slots::Role;
     use slots::prelude::ColorValue;
 

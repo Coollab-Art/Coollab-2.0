@@ -82,7 +82,7 @@ void main() {
         );
         let (placed, _) =
             scene.place("difference", &BoundSlots::default(), UpdateRate::EveryFrame)?;
-        let mut difference = placed.into_call()?;
+        let mut difference = placed;
         difference.input_pin("current")?.connect(moving_disk)?;
         difference.input_pin("previous")?.connect(previous_frame)?;
         graph.add_node(difference).output_pin()?

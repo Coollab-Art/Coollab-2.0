@@ -7,12 +7,25 @@ use utils::{OptionExt, Result};
 
 /// What a placement binds its scene's generic slots to: each generic
 /// input's type (`Interface::bind`), and the function picked for each
-/// function slot (`slots::FunctionSlot`). A compiled scene is compiled once
-/// per `BoundSlots`, a function picked being part of its code.
+/// function slot (`slots::FunctionSlot`), and what it reads at its outputs. A compiled scene is
+/// compiled once per `BoundSlots`, a function picked being part of its code.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct BoundSlots {
     pub types: BoundTypes,
     pub functions: BTreeMap<SlotId, BoundFunction>,
+    pub outputs: OutputsAs,
+}
+
+/// What a placement reads at a scene's outputs.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum OutputsAs {
+    /// What it computes where it is placed.
+    #[default]
+    Computed,
+    /// The function of its role inputs each computes, which a wire reads in place of its value
+    /// where `slots::PassedAsFunction::function_read_by` says: its role inputs are that
+    /// function's arguments, with no pin, whatever is bound to them. A Brick's.
+    FunctionOfRoleInputs,
 }
 
 /// A scene picked for a function slot, ready to be called: its interface,
@@ -30,11 +43,12 @@ impl BoundSlots {
         Self {
             types,
             functions: BTreeMap::new(),
+            outputs: OutputsAs::Computed,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.types.is_empty() && self.functions.is_empty()
+        self.types.is_empty() && self.functions.is_empty() && self.outputs == OutputsAs::Computed
     }
 
     /// The function picked for the slot `id`.

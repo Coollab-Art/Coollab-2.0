@@ -2,7 +2,7 @@ use crate::Callee;
 use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{
-    InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins, StaticPinKind,
+    InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins, PinType, StaticPinKind,
     TypedAtConstruction,
 };
 use runtime::UiNodePath;
@@ -11,7 +11,8 @@ use runtime::operations::prelude::{
 };
 use crate::ir::ValueFunctionType;
 use slots::{
-    AcceptedEncodings, BoundTypes, Carrier, ClockRole, Encoding, Held, LeafType, ProducedEncoding, Genericity, InheritedRole, InputSlot, Interface,
+    AcceptedEncodings, Application, BoundTypes, Carrier, ClockRole, Encoding, Held, InputSlotContract, LeafType,
+    ProducedEncoding, SlotType, Genericity, InheritedRole, InputSlot, Interface,
     OutputSlot, Role,
 };
 use std::num::NonZeroU32;
@@ -257,7 +258,7 @@ impl HirCall {
         let outputs = interface
             .outputs
             .iter()
-            .map(|slot| callee_output_spec(slot, bound_types))
+            .map(|slot| callee_output_spec(interface, slot, bound_types))
             .collect::<Result<_>>()?;
         let output_roles = interface
             .outputs
@@ -352,16 +353,26 @@ impl IntoIrNode for HirCall {
     }
 }
 
-/// The output a call gives for `slot`, and what each of its parts produces,
-/// at a placement binding its generic slots `bound_types`.
-pub fn callee_output_spec(slot: &OutputSlot, bound_types: &BoundTypes) -> Result<OutputPinSpec> {
-    let bound_type = slot.contract.bound_type(bound_types)?;
+/// The output a call gives for `slot`, an output of `interface`, and what each of its parts
+/// produces, at a placement binding its generic slots `bound_types`.
+pub fn callee_output_spec(
+    interface: &Interface,
+    slot: &OutputSlot,
+    bound_types: &BoundTypes,
+) -> Result<OutputPinSpec> {
+    let bound_type = interface.placed_output_type(&slot.contract, bound_types)?;
     let produced = slot.contract.leaf_in(bound_types.dimension());
     if let (Some(leaf), Some(produced)) = (bound_type.as_leaf(), produced)
         && produced.carrier == Carrier::Code
     {
+        // Its own encoding only while it computes its own type: an output applying what is wired
+        // into it computes what that computes.
         let encoding = match &produced.encoding {
-            ProducedEncoding::Fixed(Held::Value(encoding)) => Some(*encoding),
+            ProducedEncoding::Fixed(Held::Value(encoding))
+                if leaf.value_type() == produced.slot_type.value_type() =>
+            {
+                Some(*encoding)
+            }
             _ => None,
         };
         return Ok(OutputPinSpec::new(
@@ -373,6 +384,46 @@ pub fn callee_output_spec(slot: &OutputSlot, bound_types: &BoundTypes) -> Result
         OutputPinSpec::new(slot.contract.id.as_str(), DataType::Slot(bound_type))
             .with_produces(slot.contract.bound_leaf_produces(bound_types)?),
     )
+}
+
+/// The type of what takes the input `contract` at a placement binding `bound_types`: data, or for
+/// an input whose code calls what it reads ([`Carrier::Code`], a Brick's) the function its code
+/// calls - of its own type, of the parameters of a function lifted into it, or the function read
+/// by the domain rule (`HirValueFunction::apply_wired`).
+pub fn input_pin_type(contract: &InputSlotContract, bound_types: &BoundTypes) -> Result<PinType> {
+    let dimension = bound_types.dimension();
+    let bound_type = contract.bound_type(bound_types)?;
+    let read = match contract.leaf_in(dimension) {
+        Some(read) if read.carrier == Carrier::Code => read,
+        Some(_) | None => return Ok(DataType::Slot(bound_type).into()),
+    };
+    let wired = (bound_types.type_of(&contract.id)).and_then(SlotType::as_leaf);
+    let application = wired.map_or(Application::Direct, |wired| {
+        contract.application_of(&SlotType::Leaf(wired.clone()), dimension)
+    });
+    let own = || -> Result<ValueFunctionType> {
+        let declared = match application {
+            Application::Direct => bound_type.as_leaf().unwrap_or(&read.slot_type),
+            Application::Lifted | Application::ByDomainRule => &read.slot_type,
+        };
+        let encoding = match &read.encodings {
+            AcceptedEncodings::List(encodings) => match encodings.as_slice() {
+                [encoding] => Some(*encoding),
+                _ => None,
+            },
+            AcceptedEncodings::Any | AcceptedEncodings::Color(_) => None,
+        };
+        code_function_type(declared, encoding)
+    };
+    let function = match (application, wired) {
+        (Application::Lifted, Some(wired)) => ValueFunctionType {
+            form: wired.form().clone(),
+            ..own()?
+        },
+        (Application::ByDomainRule, Some(wired)) => ValueFunctionType::in_working_encoding(wired)?,
+        (Application::Direct, _) | (Application::Lifted | Application::ByDomainRule, None) => own()?,
+    };
+    Ok(function.pin_type())
 }
 
 /// The function a leaf of `leaf` crossing a call as code is ([`Carrier::Code`]): in `encoding`
@@ -393,19 +444,10 @@ pub fn argument_pin(
     slot: &InputSlot,
     bound_types: &BoundTypes,
 ) -> Result<InputPin<TypedAtConstruction>> {
-    let bound_type = slot.contract.bound_type(bound_types)?;
-    let read = slot.contract.leaf_in(bound_types.dimension());
-    let pin_type = match (bound_type.as_leaf(), read) {
-        (Some(leaf), Some(read)) if read.carrier == Carrier::Code => {
-            let encoding = match &read.encodings {
-                AcceptedEncodings::List(encodings) if encodings.len() == 1 => encodings.first().copied(),
-                _ => None,
-            };
-            code_function_type(leaf, encoding)?.pin_type()
-        }
-        _ => DataType::Slot(bound_type).into(),
-    };
-    let mut pin = InputPin::new_typed(slot.contract.id.as_str(), pin_type);
+    let mut pin = InputPin::new_typed(
+        slot.contract.id.as_str(),
+        input_pin_type(&slot.contract, bound_types)?,
+    );
     let fields = slot.fields(bound_types.dimension());
     pin.label = fields.label.clone();
     pin.description = fields.description.clone();

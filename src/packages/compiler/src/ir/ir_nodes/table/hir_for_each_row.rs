@@ -62,6 +62,14 @@ impl HirForEachRow {
             )
             .fix("set it to update every frame, or wire single values into it"));
         }
+        // TODO(Compiler) its callee specialized for the code crossing it, as a call's is
+        // (`HirCall::expand_crossing`), and a function it returns per row gathered as code.
+        if call.crosses_functions() {
+            return Err(unsupported_error!(
+                "a scene applied to every row taking or returning a function"
+            )
+            .fix("wire single values into it"));
+        }
         if let Some(id) = rows_read
             .keys()
             .find(|id| !call.arguments().iter().any(|pin| pin.name == id.as_str()))

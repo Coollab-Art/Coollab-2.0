@@ -83,10 +83,9 @@ impl FunctionConstraint {
                     .fix("pick a scene with no function slot"),
             );
         }
-        // An inlined scene is placed into the graph placing it: nothing calls it
-        // (`scene_format::Scene::callee_for`). Whether a scene is inlined is its format's
-        // (`scene_format::Linkage`), which slots cannot see: an output computed by code stands in
-        // for it, as only an inlined scene (a Brick) computes one.
+        // TODO(Compiler) A scene computing its outputs by code (a Brick) gives functions, where a
+        // function slot reads each output as data, row by row or as the part it plays: picking
+        // one wants its outputs computed where the slot reads them.
         let is_code = |output: &OutputSlot| output.contract.carrier() == Some(Carrier::Code);
         if candidate.outputs.iter().any(is_code) {
             return Err(
@@ -333,8 +332,8 @@ mod tests {
         assert!(on_row().fit(&two, &bound_types).is_err());
     }
 
-    /// A Brick is inlined where it is placed, never called: it fits no function slot, whatever
-    /// it reads and gives.
+    /// A Brick gives functions, which a function slot does not read: it fits none, whatever it
+    /// reads and gives.
     #[test]
     fn a_function_computed_by_code_does_not_fit() {
         let mut brick = predicate(&["size"]);

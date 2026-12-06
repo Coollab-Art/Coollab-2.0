@@ -4,6 +4,7 @@ use compiler::ir::ValueFunctionType;
 use compiler::particles::{
     ConstraintOptions, Field, NeighborReach, ParticleShape, ReflectedRule, RoleOptions,
 };
+use compiler::OutputsAs;
 use compiler::pin::{InputPinGroup, PinType};
 use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
@@ -381,7 +382,7 @@ fn a_brick_built_as_the_function_of_its_role_input_takes_it_as_its_argument() {
     let image = SlotType::Leaf(slots::LeafType::COLOR_IMAGE);
     let defaulted = BoundTypes::binding(SlotId::new("color").unwrap(), image);
     let mut graph = (read(INVERT).unwrap())
-        .graph("invert", &defaulted, InlinedOutput::FunctionOfRoleInputs)
+        .graph("invert", &defaulted, OutputsAs::FunctionOfRoleInputs)
         .unwrap();
     assert!(graph.input_pin("color").is_err());
     let [(_, output)] = graph.outputs() else {
@@ -448,7 +449,7 @@ fn a_brick_following_the_dimension_composes_in_3d() {
         .bind(Some(Dimension::Three), |_| None)
         .unwrap();
     let graph = brick
-        .graph("translate", &in_3d, InlinedOutput::Computed)
+        .graph("translate", &in_3d, OutputsAs::Computed)
         .unwrap();
     let [(_, output)] = graph.outputs() else {
         panic!("one output");
@@ -565,7 +566,7 @@ fn an_output_meaning_nothing_on_a_wire_has_no_pin() {
         .collect();
     assert_eq!(ids, ["pull"]);
     let graph = brick
-        .graph("fall", &BoundTypes::default(), InlinedOutput::Computed)
+        .graph("fall", &BoundTypes::default(), OutputsAs::Computed)
         .unwrap();
     let outputs: Vec<&str> = (graph.outputs().iter())
         .map(|(id, _)| id.as_str())
@@ -860,7 +861,7 @@ fn a_brick_with_generics_binds_its_slots_to_what_is_wired() {
         .bind(None, |id| (*id == a).then(|| colour.clone()))
         .unwrap();
     assert_eq!(bound.parameter(&t()), Some(ValueType::Color));
-    brick.graph("mix", &bound, InlinedOutput::Computed).unwrap();
+    brick.graph("mix", &bound, OutputsAs::Computed).unwrap();
     let as_colours = parse_brick(GENERIC_MIX)
         .unwrap()
         .brick_bound(&shipped_modules(), &[(t(), ValueType::Color)].into())
@@ -937,7 +938,7 @@ fn a_brick_with_generics_and_a_table_input_reads() {
     let keys = brick.interface().input("keys").unwrap().clone();
     assert_eq!(keys.default_rows.map(|rows| rows.rows.len()), Some(1));
     let mut graph = brick
-        .graph("first key", &BoundTypes::default(), InlinedOutput::Computed)
+        .graph("first key", &BoundTypes::default(), OutputsAs::Computed)
         .unwrap();
     let pin = graph.input_pin("keys").unwrap();
     assert!(matches!(

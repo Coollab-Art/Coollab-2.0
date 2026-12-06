@@ -132,6 +132,6 @@ void main() {{
             self.render_size.require_producer()?,
         );
         connect_role_inputs(&mut call, |role| roles.producer_of(role))?;
-        graph.add_node(call).output_pin()?.try_typed()
+        graph.add_node(call)?.output_pin()?.try_typed()
     }
 }

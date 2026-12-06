@@ -70,7 +70,7 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
     let (placed, _) = scene
         .place(isf_stem, &BoundSlots::default(), UpdateRate::EveryFrame)
         .context("Loading failed")?;
-    let mut node = placed.into_call()?;
+    let mut node = placed;
 
     let interface = scene.interface().ready_or_error()?;
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {

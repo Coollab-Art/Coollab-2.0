@@ -4,9 +4,8 @@
 //! reads ([`FileOnDisk`]), and a scene ready to be placed in a graph
 //! ([`Scene`]), compiled once to an `Executable` of its own that every
 //! placement calls - once per [`BoundSlots`]: the types its generic inputs
-//! are bound to, the scenes picked for its function slots - or, a scene of
-//! ValueFunctions, its graph inlined into each graph placing it
-//! ([`Linkage`]). A format - an
+//! are bound to, the scenes picked for its function slots, and once per code of the functions
+//! wired into it (`compiler`'s functions crossing calls). A format - an
 //! ISF, an image file, a HirNode built in, Coollab's own graph - is
 //! the implementation detail behind a scene, which the user sees as a black
 //! box with inputs and outputs. A format hands out its scene's graph;
@@ -32,12 +31,10 @@ pub use runtime::SceneId;
 
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use derivative::Derivative;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use slots::{BoundTypes, Interface};
+use slots::Interface;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result};
 
@@ -54,10 +51,6 @@ pub trait SceneFormat: Sized + std::fmt::Debug {
     /// what loaded differently from what the source asked for, for the app
     /// to show.
     fn interface(&self) -> Result<(Interface, Vec<Error>)>;
-
-    /// Its [`Self::interface`] and its [`Linkage`], from one read of it: what a [`Scene`] is made
-    /// of. `scene_name` labels what it builds.
-    fn load(&self, scene_name: &str) -> Result<Loaded>;
 
     /// `self` as a graph of its own, which the compiler compiles to an
     /// executable whose entry takes and returns what [`Self::interface`] says, its
@@ -76,75 +69,6 @@ pub trait SceneFormat: Sized + std::fmt::Debug {
         bound: &BoundSlots,
         task: &TaskContext,
     ) -> impl Future<Output = Result<(HirGraph, Vec<Error>)>> + Send;
-}
-
-/// A scene read by its format ([`SceneFormat::load`]).
-#[derive(Debug)]
-pub struct Loaded {
-    pub interface: Interface,
-    /// What loaded differently from what the source asked for, for the app to show.
-    pub warnings: Vec<Error>,
-    pub linkage: Linkage<(), InlinedGraph>,
-}
-
-impl Loaded {
-    /// A scene called, of the interface and warnings [`SceneFormat::interface`] gives.
-    pub fn called((interface, warnings): (Interface, Vec<Error>)) -> Self {
-        Self {
-            interface,
-            warnings,
-            linkage: Linkage::Called(()),
-        }
-    }
-}
-
-/// How a scene is linked into the graphs placing it: called, compiled on its own from
-/// [`SceneFormat::build_graph`]; or inlined, its graph built for each placement, from what is
-/// read when it is loaded, into the graph placing it - a scene of ValueFunctions, which never
-/// cross a compilation unit. Decided by its format, for now. A format says which, a [`Scene`]
-/// holds the compiles or the builder, and placing one gives the call or the graph. See
-/// `308-Called and Inlined Scenes.md`.
-// TODO(Functions) decided by the scene's content: inlined where it is a graph of ValueFunctions
-// (step 11 of the functions plan).
-#[derive(Debug, Clone)]
-pub enum Linkage<Call = (), Graph = HirGraph> {
-    Called(Call),
-    /// Its graph, a HirNode of its own, which expanding the graph placing it flattens into it:
-    /// the ValueFunctions at its outputs splice into their consumers.
-    Inlined(Graph),
-}
-
-/// What builds an inlined scene's graph for one placement, typed as what is wired into its
-/// inputs (`slots::Placement::bound_types`): a function lifted into a ValueFunction's input
-/// changes what it computes. Cheap: its source is read when the scene is loaded. See
-/// `315-Lifting and the Domain Rule.md`.
-#[derive(Clone, Derivative)]
-#[derivative(Debug)]
-pub struct InlinedGraph(#[derivative(Debug = "ignore")] Arc<BuildGraph>);
-
-type BuildGraph = dyn Fn(&BoundTypes, InlinedOutput) -> Result<HirGraph> + Send + Sync;
-
-/// What an inlined scene's graph gives at its output.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum InlinedOutput {
-    /// What it computes where it is placed.
-    Computed,
-    /// The function of its role inputs it computes, which a wire reads in place of its value
-    /// where `slots::PassedAsFunction::function_read_by` says: its role inputs are that function's
-    /// arguments, with no pin, whatever is bound to them.
-    FunctionOfRoleInputs,
-}
-
-impl InlinedGraph {
-    pub fn new(
-        build: impl Fn(&BoundTypes, InlinedOutput) -> Result<HirGraph> + Send + Sync + 'static,
-    ) -> Self {
-        Self(Arc::new(build))
-    }
-
-    pub fn build(&self, bound: &BoundTypes, output: InlinedOutput) -> Result<HirGraph> {
-        (self.0)(bound, output)
-    }
 }
 
 /// A format whose entries are files: what a library reads and watches, and a

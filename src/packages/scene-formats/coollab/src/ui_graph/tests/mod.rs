@@ -438,7 +438,7 @@ fn renaming_a_scene_keeps_its_state_ids() {
 }
 
 /// The `Scenes` a project hands every build share each scene's
-/// compile: a recompile of the graph compiles none of its scenes again.
+/// compile: a recompile of the graph while the last build lives compiles none of its scenes again.
 #[test]
 fn a_scene_compiles_once_across_builds() {
     let scenes = scenes();
@@ -454,15 +454,14 @@ fn a_scene_compiles_once_across_builds() {
         let scene = scenes.get(GENERATOR_ID).unwrap();
         scene
             .callee_for(&BoundSlots::default())
-            .unwrap()
             .compiled()
             .unwrap()
             .executable
             .clone()
     };
-    compile_against(&previewed, &scenes).unwrap();
+    let _last_build = compile_against(&previewed, &scenes).unwrap();
     let first = executable();
-    compile_against(&previewed, &scenes.clone()).unwrap();
+    let _build = compile_against(&previewed, &scenes.clone()).unwrap();
     let second = executable();
     assert!(Arc::ptr_eq(&first, &second));
 }
@@ -587,5 +586,5 @@ fn a_previewed_ui_node_not_in_the_graph_is_an_error() {
 /// operand each call argument is.
 mod scenes_of_numbers;
 
-/// Bricks, placed inlined: each a ValueFunction spliced into the shader of what reads it.
+/// Bricks, each called with the code of the functions wired into it spliced into its own.
 mod bricks;
