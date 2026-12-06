@@ -102,6 +102,11 @@ impl HirBake {
         &self.function_type
     }
 
+    /// How its image is stored.
+    pub fn stored(&self) -> Stored {
+        self.stored
+    }
+
     /// Its image: of its encoding, whatever its grid.
     pub fn image_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(

@@ -16,7 +16,7 @@ use crate::pin::{
     InputPinGroup, NodeIndex, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, DtyImageSize};
-use slots::{InheritedRole, ResolutionSource, Role, StorageFormats, StorageRequirement};
+use slots::{Format, InheritedRole, ResolutionSource, Role, StorageRequirement};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
@@ -142,8 +142,8 @@ fn graph_node_name(graph: &IrGraph, node: NodeIndex) -> String {
     }
 }
 
-/// The bakes inserted so far, each shared by every input reading the same function as the same
-/// type, at the same resolution, in the same formats.
+/// The bakes inserted so far, each shared by every input reading the same function baked alike:
+/// into the same type, stored in the same format, at the same resolution.
 #[derive(Default)]
 struct Bakes {
     inserted: HashMap<BakeKey, OutputPin<TypedAtConstruction>>,
@@ -154,9 +154,9 @@ struct Bakes {
 #[derive(PartialEq, Eq, Hash)]
 struct BakeKey {
     function: OutputPinAddress,
-    read: DataType,
+    baked: ValueFunctionType,
+    format: Format,
     resolution: OutputPinAddress,
-    formats: Option<StorageFormats>,
 }
 
 impl Bakes {
@@ -173,17 +173,17 @@ impl Bakes {
     ) -> Result<OutputPin<TypedAtConstruction>> {
         let source = storage.map_or(&ResolutionSource::Native, |storage| &storage.resolution);
         let resolution = self.resolution(graph, reader, source)?;
-        let formats = storage.map(|storage| storage.formats.clone());
+        let formats = storage.map(|storage| &storage.formats);
+        let mut bake = HirBake::read_by(function_type, read, formats)?;
         let key = BakeKey {
             function,
-            read: read.clone(),
+            baked: bake.function_type().clone(),
+            format: bake.stored().format(),
             resolution: resolution.address,
-            formats: formats.clone(),
         };
         if let Some(baked) = self.inserted.get(&key) {
             return Ok(baked.clone());
         }
-        let mut bake = HirBake::read_by(function_type, read, formats.as_ref())?;
         bake.function
             .connect(OutputPin::new_typed(function, function_type.pin_type()))?;
         bake.resolution.connect(resolution);
@@ -215,10 +215,11 @@ impl Bakes {
                     .with_internal_context(|| {
                         format!("the resolution comes from the input `{slot}`, which it has not")
                     })?;
-                let from = input.from().with_internal_context(|| {
-                    format!("the input `{slot}` the resolution comes from is unplugged")
-                })?;
-                Ok(OutputPin::new(from))
+                // Where nothing gives a size, a function has none of its own.
+                match input.from() {
+                    Some(from) => Ok(OutputPin::new(from)),
+                    None => render_size(graph),
+                }
             }
             ResolutionSource::HostFootprint => {
                 if let Some(size) = &self.host_footprint_size {

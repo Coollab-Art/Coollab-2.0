@@ -1,4 +1,5 @@
 use super::particles::carried_shape_drawings;
+use compiler::gpu_helpers::HirBake;
 use super::wiring::{
     NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image, wired_slot_type,
 };
@@ -286,10 +287,12 @@ impl<'a> SceneLowering<'a> {
         // A graph's output crosses into its caller, which no ValueFunction does: one wired into
         // an image Output is given as the image it is baked into (`insert_bakes`), as an input
         // requiring stored data bakes it (a shape drawn, as a colour).
-        if let PinType::ValueFunction(_) = producer.pin_type()
+        if let PinType::ValueFunction(function) = producer.pin_type()
             && output.slot_type.is_image()
         {
-            producer = graph.stored(producer, DataType::Slot(output.slot_type.clone()));
+            let declared = DataType::Slot(output.slot_type.clone());
+            let baked = HirBake::read_by(&function, &declared, None)?.image_type();
+            producer = graph.stored(producer, baked);
         }
         // A value of a subtype plugs as it is, the compiler converting it where
         // an input reads it: none reads a graph's output, so it is converted
