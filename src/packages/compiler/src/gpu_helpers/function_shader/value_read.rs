@@ -83,9 +83,7 @@ impl ValueRead {
         }
         match ValueTypeStep::between(&from, &value_type) {
             Some(ValueTypeStep::Drawn) => Ok(ValueRead::Drawn),
-            Some(ValueTypeStep::Subtype)
-                if from == ValueType::Opacity && value_type.is_color() =>
-            {
+            Some(ValueTypeStep::Subtype) if from == ValueType::Opacity && value_type.is_color() => {
                 Ok(ValueRead::WhiteAtAlpha)
             }
             step => Err(unsupported_error!(

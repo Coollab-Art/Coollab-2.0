@@ -13,10 +13,10 @@ use scene_format::{InterfaceState, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    Accepts, ArchetypePart, BundleContract, ChannelWidth, ClockRole, ColorAccepts, EditingSpec, Generic,
-    Encoding, FloatWidth, Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
-    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, SlotId, SlotPath,
-    SlotType, ValueType,
+    Accepts, ArchetypePart, BundleContract, ChannelWidth, ClockRole, ColorAccepts, EditingSpec,
+    Encoding, FloatWidth, Form, Generic, InheritedRole, InputSlot, InputSlotContract, Interface,
+    LeafType, OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, SlotId,
+    SlotPath, SlotType, ValueType,
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
