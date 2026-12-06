@@ -98,7 +98,7 @@ pub fn rewrite_image_reads(
     translation_unit: &mut ast::TranslationUnit,
     image_names: &[String],
     initializer_scope: InitializerScope,
-) -> Result<Vec<(String, ImageReads)>> {
+) -> Result<Vec<ImageReads>> {
     if image_names.is_empty() {
         return Ok(Vec::new());
     }
@@ -137,7 +137,7 @@ pub fn rewrite_image_reads(
         translation_unit.0.splice(0..0, helper.0);
     }
 
-    Ok(image_names.iter().cloned().zip(reads).collect())
+    Ok(reads)
 }
 
 /// `textureProj`'s coordinate divided by its last component, whichever its size: the AST does
@@ -399,7 +399,7 @@ fn rewritten_read(
 mod tests {
     use super::*;
 
-    fn rewrite(code: &str, images: &[&str]) -> (String, Vec<(String, ImageReads)>) {
+    fn rewrite(code: &str, images: &[&str]) -> (String, Vec<ImageReads>) {
         let mut translation_unit = ast::parse(code).unwrap();
         let images: Vec<String> = images.iter().map(|image| (*image).to_owned()).collect();
         let reads = rewrite_image_reads(
@@ -413,8 +413,7 @@ mod tests {
 
     fn rewrite_body(body: &str) -> (String, ImageReads) {
         let (code, mut reads) = rewrite(&format!("void main() {{ {body} }}"), &["img"]);
-        let (_, reads) = reads.remove(0);
-        (code, reads)
+        (code, reads.remove(0))
     }
 
     fn compact(code: &str) -> String {
@@ -563,7 +562,7 @@ mod tests {
         assert!(
             reads
                 .iter()
-                .all(|(_, reads)| matches!(reads, ImageReads::Rewritten { .. })),
+                .all(|reads| matches!(reads, ImageReads::Rewritten { .. })),
             "{reads:?}"
         );
         assert!(
@@ -592,7 +591,7 @@ mod tests {
               void main() { vec4 c = texture(img, uv) + blur(img); }",
             &["img"],
         );
-        let (_, reads) = reads.remove(0);
+        let reads = reads.remove(0);
         let ImageReads::KeptAsTexture { reason } = reads else {
             panic!("{reads:?}")
         };

@@ -92,11 +92,15 @@ pub(crate) struct ParsedStages {
 
 impl ParsedStages {
     /// Applies the fixes that don't need the names of the images bound as textures (see
-    /// `parse_and_adapt_isf_glsl`), after rewriting the fragment stage's reads of the image
+    /// `adapt_isf_glsl`), after rewriting the fragment stage's reads of the image
     /// INPUTS of `isf` the vertex stage does not read, read at `levels`.
     pub fn parse(isf: &isf::ParsedIsf, vertex: Option<&str>, levels: IsfLevels) -> Result<Self> {
         let vertex = vertex
-            .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex, |_| Ok(())))
+            .map(|code| {
+                let mut translation_unit = parse_isf_glsl(code, naga::ShaderStage::Vertex)?;
+                adapt_isf_glsl(&mut translation_unit, naga::ShaderStage::Vertex)?;
+                Ok::<_, Error>(translation_unit)
+            })
             .transpose()?;
         let read_by_the_vertex_stage = vertex
             .as_ref()
@@ -107,34 +111,32 @@ impl ParsedStages {
             .map(|input| input.NAME.clone())
             .filter(|name| !read_by_the_vertex_stage.contains(name))
             .collect();
+        let mut fragment = parse_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
+        // Before the Y-flip and the `texture2D` rename of `adapt_isf_glsl`: a read rewritten keeps
+        // the coordinates the shader wrote.
+        expand_image_macros_into_reads(&mut fragment, &rewritable);
+        // `ExcludesDeclaredNames`, as the macros it expanded read: `vec4 img = IMG_PIXEL(img, c)`
+        // reads the image in its own initializer.
+        let reads = rewrite_image_reads(
+            &mut fragment,
+            &rewritable,
+            InitializerScope::ExcludesDeclaredNames,
+        )?;
         let mut function_reads = Vec::new();
         let mut kept_as_textures = Vec::new();
-        let fragment =
-            parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment, |translation_unit| {
-                expand_image_macros_into_reads(translation_unit, &rewritable);
-                // `ExcludesDeclaredNames`, as the macros it expanded read: `vec4 img =
-                // IMG_PIXEL(img, c)` reads the image in its own initializer.
-                let reads = rewrite_image_reads(
-                    translation_unit,
-                    &rewritable,
-                    InitializerScope::ExcludesDeclaredNames,
-                )?;
-                for (name, reads) in reads {
-                    match reads {
-                        ImageReads::Rewritten { levels: picked } => function_reads.push((
-                            name,
-                            match levels {
-                                IsfLevels::Picked => picked,
-                                IsfLevels::Base => ReadLevels::Implicit,
-                            },
-                        )),
-                        ImageReads::KeptAsTexture { reason } => {
-                            kept_as_textures.push((name, reason));
-                        }
-                    }
-                }
-                Ok(())
-            })?;
+        for (name, reads) in rewritable.into_iter().zip(reads) {
+            match reads {
+                ImageReads::Rewritten { levels: picked } => function_reads.push((
+                    name,
+                    match levels {
+                        IsfLevels::Picked => picked,
+                        IsfLevels::Base => ReadLevels::Implicit,
+                    },
+                )),
+                ImageReads::KeptAsTexture { reason } => kept_as_textures.push((name, reason)),
+            }
+        }
+        adapt_isf_glsl(&mut fragment, naga::ShaderStage::Fragment)?;
         let variables_read = [Some(&fragment), vertex.as_ref()]
             .into_iter()
             .flatten()
@@ -177,27 +179,23 @@ impl ParsedStages {
     }
 }
 
-/// Applies only the fixes that don't need the names of the images bound as textures, after
-/// `rewrite_reads`, which sees the code as written. The image-call expansion and sampler
-/// aliasing of the images bound as textures run later, in `ShaderCodeBuilder::build`, once
-/// their names are known.
-fn parse_and_adapt_isf_glsl(
-    raw_code: &str,
-    stage: naga::ShaderStage,
-    rewrite_reads: impl FnOnce(&mut ast::TranslationUnit) -> Result<()>,
-) -> Result<ast::TranslationUnit> {
+/// The ISF code of the stage `stage`, parsed.
+fn parse_isf_glsl(raw_code: &str, stage: naga::ShaderStage) -> Result<ast::TranslationUnit> {
     // PASSINDEX in a directive can't be resolved (we preprocess with it undefined),
     // so reject it early on the raw source, before parsing strips directives.
     verify_no_pass_index_in_directives(raw_code)?;
+    ast::parse(raw_code).with_context(|| format!("In the {stage:?} shader"))
+}
 
-    let mut translation_unit =
-        ast::parse(raw_code).with_context(|| format!("In the {stage:?} shader"))?;
-    // Before the Y-flip and the `texture2D` rename: a read rewritten keeps the coordinates the
-    // shader wrote.
-    rewrite_reads(&mut translation_unit)?;
-
+/// Applies only the fixes that don't need the names of the images bound as textures. The
+/// image-call expansion and sampler aliasing of the images bound as textures run later, in
+/// `ShaderCodeBuilder::build`, once their names are known.
+fn adapt_isf_glsl(
+    translation_unit: &mut ast::TranslationUnit,
+    stage: naga::ShaderStage,
+) -> Result<()> {
     apply_foreign_glsl_fixes(
-        &mut translation_unit,
+        translation_unit,
         stage,
         ForeignGlslFixes {
             // ISF shaders are OpenGL-style GLSL.
@@ -212,8 +210,8 @@ fn parse_and_adapt_isf_glsl(
     )?;
     // ISF-specific aliases: `vv_*` from v1 stay valid in v2 shaders that still ship
     // them, but naga doesn't know about that history. See `20-ISF Versions.md`.
-    isf_v1_to_v2(&mut translation_unit);
-    Ok(translation_unit)
+    isf_v1_to_v2(translation_unit);
+    Ok(())
 }
 
 /// We preprocess once with `PASSINDEX` undefined, so a directive branching on it would

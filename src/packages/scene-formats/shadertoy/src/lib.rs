@@ -159,7 +159,7 @@ impl ParsedShadertoy {
         )?;
         let channels = (CHANNELS.into_iter().enumerate())
             .filter_map(|(index, name)| {
-                let (_, reads) = reads.iter().find(|(read, _)| read == name)?;
+                let (_, reads) = (channel_names.iter().zip(&reads)).find(|(read, _)| *read == name)?;
                 Some(Channel {
                     index,
                     name,
