@@ -17,6 +17,7 @@ graph_tests!(
     fixed_rate_call,
     min_rate_call,
     flat_color_image,
+    function_returned_from_a_state,
     load_image {
         test_load_file,
         test_embedded_file,

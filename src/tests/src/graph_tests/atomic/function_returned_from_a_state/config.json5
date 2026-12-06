@@ -1,0 +1,6 @@
+[
+  {
+    // Frames 0 and 1 still show the state's seed; from frame 2, the colour of two frames earlier.
+    clock: { frames: [0, 2, 5] },
+  },
+]

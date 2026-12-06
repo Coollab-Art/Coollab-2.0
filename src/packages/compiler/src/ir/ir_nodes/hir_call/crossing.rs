@@ -8,10 +8,11 @@ use crate::Callee;
 use crate::compile::expand;
 use crate::gpu_helpers::{FunctionCode, FunctionShader, ImageFilter};
 use crate::hir_graph::{ErasedHirNode, HirGraph};
-use crate::ir::{HirCapturedFunction, IrGraph, IrNode};
+use crate::ir::{HirCapturedFunction, IrGraph, IrNode, output_spec};
 use crate::pin::{
     InputPin, OutputPin, OutputPinSpec, OutputPins, PinType, TypedAtConstruction,
 };
+use slots::LeafProduction;
 use utils::{OptionExt, Result, internal_error, session_hash};
 
 /// A function a specialized callee returns: its code, composed where it computes it, and what
@@ -25,12 +26,13 @@ pub(crate) struct ReturnedFunction {
 }
 
 /// What feeds a capture of a function a call returns.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Capture {
     /// The argument at this index of the call: a function returning what it was passed.
     Argument(usize),
-    /// The output of the call it is named after (`capture_name`).
-    Output,
+    /// The output of the call it is named after (`capture_name`), producing what its producer in
+    /// the callee does.
+    Output(Vec<LeafProduction>),
 }
 
 /// Attached to the error of an expansion meeting a call whose callee must be built first, which
@@ -153,11 +155,11 @@ impl HirCall {
         }
         for function in &returned {
             for (index, pin_type) in function.code.capture_types().iter().enumerate() {
-                if matches!(function.captures.get(index), Some(Capture::Output)) {
-                    outputs.push(OutputPinSpec::new(
-                        capture_name(&function.output, index),
-                        pin_type.clone(),
-                    ));
+                if let Some(Capture::Output(produces)) = function.captures.get(index) {
+                    outputs.push(
+                        OutputPinSpec::new(capture_name(&function.output, index), pin_type.clone())
+                            .with_produces(produces.clone()),
+                    );
                     output_roles.push(None);
                 }
             }
@@ -192,7 +194,7 @@ impl HirCall {
                                 .with_internal_context(|| {
                                     format!("no argument {argument} feeds a returned capture")
                                 }),
-                            Capture::Output => called
+                            Capture::Output(_) => called
                                 .output_pin_named(&capture_name(&function.output, index)),
                         })
                         .collect::<Result<Vec<_>>>()?;
@@ -274,8 +276,9 @@ fn specialize(
                 Ok(match node {
                     IrNode::Parameter(parameter) => Capture::Argument(parameter.index),
                     _ => {
+                        let produces = output_spec(&graph.nodes, producer.address)?.produces;
                         capture_outputs.push((capture_name(&output.name, index), producer));
-                        Capture::Output
+                        Capture::Output(produces)
                     }
                 })
             })
