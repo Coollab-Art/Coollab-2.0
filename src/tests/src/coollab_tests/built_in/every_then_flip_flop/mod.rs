@@ -4,6 +4,7 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::ui_node;
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNodeIndex};
@@ -13,7 +14,6 @@ use runtime::ValueKey;
 use scene_format::{Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{DurationValue, Value};
 use slots::{SlotId, SlotPath};
-use crate::coollab_tests::{ui_node};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const EVERY: SceneId = SceneId::from_raw(1);
@@ -71,4 +71,3 @@ fn scenes() -> Result<Scenes> {
     }
     Ok(scenes)
 }
-

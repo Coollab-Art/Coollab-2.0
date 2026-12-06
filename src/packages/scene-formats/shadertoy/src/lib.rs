@@ -159,7 +159,8 @@ impl ParsedShadertoy {
         )?;
         let channels = (CHANNELS.into_iter().enumerate())
             .filter_map(|(index, name)| {
-                let (_, reads) = (channel_names.iter().zip(&reads)).find(|(read, _)| *read == name)?;
+                let (_, reads) =
+                    (channel_names.iter().zip(&reads)).find(|(read, _)| *read == name)?;
                 Some(Channel {
                     index,
                     name,
@@ -418,7 +419,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<HirGraph> 
     // A Shadertoy reads the raw values of its textures, as WebGL uploads them.
     let texture_reads = TextureReads::ByName(
         (texture_names.iter())
-        .map(|name| (texture_binding_name(name), foreign_image_accepts()))
+            .map(|name| (texture_binding_name(name), foreign_image_accepts()))
             .collect(),
     );
     let mut pass = HirForeignPass::new(

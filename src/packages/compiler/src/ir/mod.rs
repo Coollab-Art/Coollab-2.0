@@ -39,9 +39,9 @@ use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
     PinType,
 };
+use crate::role_input;
 use runtime::operations::prelude::*;
 use runtime::{NodeId, UiNodePath};
-use crate::role_input;
 use slots::{AcceptedEncodings, InheritedRole, Role};
 use utils::{OptionExt, Result};
 

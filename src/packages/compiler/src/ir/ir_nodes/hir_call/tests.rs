@@ -6,9 +6,8 @@ use crate::test_utils::{compile_root_blocking, image_function, image_function_ty
 use runtime::operations::Executable;
 use slots::prelude::NumberValue;
 use slots::{
-    Encoding, LeafType, ProducedEncoding,
-    AlphaEncoding, InputSlotContract, OutputSlotContract, ResolutionSource, SampleType, SlotId,
-    StorageFormats, StorageRequirement,
+    AlphaEncoding, Encoding, InputSlotContract, LeafType, OutputSlotContract, ProducedEncoding,
+    ResolutionSource, SampleType, SlotId, StorageFormats, StorageRequirement,
 };
 
 fn shape_encoding() -> Encoding {

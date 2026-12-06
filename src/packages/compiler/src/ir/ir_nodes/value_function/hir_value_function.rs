@@ -1,6 +1,6 @@
 use super::RowLayout;
-use crate::gpu_helpers::{FOOTPRINT_VARIABLE, footprint_wgsl, option_constants_wgsl};
 use crate::FRAME_WGSL;
+use crate::gpu_helpers::{FOOTPRINT_VARIABLE, footprint_wgsl, option_constants_wgsl};
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
@@ -143,11 +143,11 @@ pub fn placed_function_type(
     applied: &[AppliedInput],
 ) -> Result<ValueFunctionType> {
     let placed = placed_output(&declared.leaf_type(), applied)?;
-    let encoding = match (applied.iter()).find(|input| input.application == Application::ByDomainRule)
-    {
-        Some(domain) => ValueFunctionType::in_working_encoding(&domain.wired)?.encoding,
-        None => declared.encoding,
-    };
+    let encoding =
+        match (applied.iter()).find(|input| input.application == Application::ByDomainRule) {
+            Some(domain) => ValueFunctionType::in_working_encoding(&domain.wired)?.encoding,
+            None => declared.encoding,
+        };
     Ok(ValueFunctionType {
         encoding,
         form: placed.form().clone(),

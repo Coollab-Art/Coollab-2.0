@@ -5,6 +5,7 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::wire;
 use crate::test_definition::Authored;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
@@ -19,7 +20,6 @@ use runtime::NodeId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{SlotId, SlotType};
 use std::path::Path;
-use crate::coollab_tests::{wire};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const PARTICLES: SceneId = SceneId::from_raw(1);
@@ -101,4 +101,3 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
     UiNode::new(NodeId::new(0, counter), label, kind)
 }
-

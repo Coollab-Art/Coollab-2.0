@@ -6,17 +6,17 @@
 //! transparent.
 
 use crate::Result;
+use compiler::GlslUniformBlock;
+use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, TextureReads};
 use compiler::hir_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::{Callee, CodeEnvironment, SharedModuleResolver};
 use runtime::operations::prelude::{DtyColorImage, StateId};
-use compiler::GlslUniformBlock;
-use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, TextureReads};
 use slots::prelude::*;
 use slots::{
-    ClockRole, InheritedRole, Role, Stored, AlphaEncoding, Encoding, Form, InputKind, InputSlot, Interface, LeafType,
-    OutputSlot, OutputSlotContract, SlotId,
+    AlphaEncoding, ClockRole, Encoding, Form, InheritedRole, InputKind, InputSlot, Interface,
+    LeafType, OutputSlot, OutputSlotContract, Role, SlotId, Stored,
 };
 use std::num::NonZeroUsize;
 
@@ -100,8 +100,11 @@ fn stateful_scene() -> Result<(HirGraph, Interface)> {
         scene.add_node(disk)
     };
     scene.add_output("main", disk);
-    let returned =
-        OutputSlotContract::computed_by_code(SlotId::new("main")?, LeafType::COLOR_IMAGE, colours().encoding);
+    let returned = OutputSlotContract::computed_by_code(
+        SlotId::new("main")?,
+        LeafType::COLOR_IMAGE,
+        colours().encoding,
+    );
     let interface = Interface {
         inputs: (scene.role_parameters().into_iter())
             .map(|role| InputSlot::of_inherited_role(role.clone()))

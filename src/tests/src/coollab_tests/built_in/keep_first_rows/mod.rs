@@ -5,6 +5,7 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::{ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
@@ -15,7 +16,6 @@ use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{IntegerValue, Value};
 use slots::{SlotId, SlotPath};
 use std::path::Path;
-use crate::coollab_tests::{ui_node, wire};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const WORDS: SceneId = SceneId::from_raw(1);
@@ -80,4 +80,3 @@ fn pin_key(node: &UiNode, input: &str) -> Result<ValueKey> {
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }
-

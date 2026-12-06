@@ -11,9 +11,9 @@ use compiler::gpu_helpers::foreign_read_type;
 use shader_utils::{foreign_color_convention, foreign_function_input, foreign_image_input};
 use slots::prelude::ColorValue;
 use slots::{
-    AcceptedEncodings, Archetype, ArchetypePart, Encoding, Form, InheritedRole,
-    InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
-    ProducedEncoding, Role, SlotId,
+    AcceptedEncodings, Archetype, ArchetypePart, Encoding, Form, InheritedRole, InputSlot,
+    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, Role,
+    SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -69,16 +69,16 @@ pub(crate) fn interface_of(
             OutputSlotContract::computed_by_code(output_id, function.leaf_type(), function.encoding)
         } else {
             match target {
-            PassTarget::Format(format) => OutputSlotContract::stored(
-                output_id,
-                LeafType::COLOR_IMAGE,
-                foreign_color_convention(format)?,
-            ),
-            PassTarget::JoinOfImageInputs => OutputSlotContract::new(
-                output_id,
-                LeafType::COLOR_IMAGE,
-                ProducedEncoding::Join(image_inputs),
-            ),
+                PassTarget::Format(format) => OutputSlotContract::stored(
+                    output_id,
+                    LeafType::COLOR_IMAGE,
+                    foreign_color_convention(format)?,
+                ),
+                PassTarget::JoinOfImageInputs => OutputSlotContract::new(
+                    output_id,
+                    LeafType::COLOR_IMAGE,
+                    ProducedEncoding::Join(image_inputs),
+                ),
             }
         };
         let part = (archetype.output_part())

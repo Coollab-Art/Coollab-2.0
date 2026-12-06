@@ -23,7 +23,7 @@ mod pass_shaders;
 mod shader_code;
 mod source;
 
+pub use compile::IsfLevels;
 pub use hir_side_by_side::HirSideBySide;
 pub use parse::{ParsedIsf, parse_isf};
-pub use compile::IsfLevels;
 pub use source::IsfSource;

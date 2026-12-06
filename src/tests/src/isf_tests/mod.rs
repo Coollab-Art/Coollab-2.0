@@ -13,12 +13,12 @@ use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, forward_unwired_value_inputs, plug_unwired_image_inputs_with};
 use isf::{IsfLevels, IsfSource};
 use scene_format::{FileOnDisk, SceneFormat};
-use slots::Interface;
-use tasks::TaskContext;
 use scene_format::{Scene, SceneHashes, SceneId};
+use slots::Interface;
 use slots::prelude::PathValue;
 use slots::{ArchetypePart, Role};
 use std::path::{Path, PathBuf};
+use tasks::TaskContext;
 use utils::{OptionExt, ResultExt};
 
 pub fn tests() -> Result<Vec<TestDef>> {

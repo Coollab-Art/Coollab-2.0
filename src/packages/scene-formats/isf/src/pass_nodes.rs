@@ -268,7 +268,7 @@ impl IsfExpansion<'_> {
 
         let shared = SharedPassBindings {
             uniforms,
-            shared_images: &shared_images,
+            shared_images,
             sampler: shared_sampler,
         };
         // Bufferless fullscreen passes: every pass draws the same vertex count

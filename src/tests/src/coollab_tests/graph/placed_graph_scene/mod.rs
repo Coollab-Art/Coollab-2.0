@@ -7,19 +7,19 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, PlacedScene, UiNodeKind,
-    ValueDeclaration, own_ui_node_value_key,
+    GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, PlacedScene, UiNodeKind, ValueDeclaration,
+    own_ui_node_value_key,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{NumberValue, Value};
 use slots::{EditingSpec, SlotId, SlotType, ValueType};
 use std::path::Path;
-use crate::coollab_tests::{ui_node, wire, image_output};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const DISC: SceneId = SceneId::from_raw(1);
@@ -31,7 +31,10 @@ pub fn test() -> Result<Project> {
         nodes: vec![
             ui_node("radius", UiNodeKind::Input(number_input("radius")?)),
             ui_node("disc", UiNodeKind::Scene(PlacedScene::new(DISC))),
-            ui_node("child image", UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?)),
+            ui_node(
+                "child image",
+                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+            ),
         ],
         connections: vec![
             wire(0, GRAPH_UI_NODE_PIN, 1, "radius")?,
@@ -49,7 +52,10 @@ pub fn test() -> Result<Project> {
         nodes: vec![
             size,
             ui_node("child", UiNodeKind::Scene(PlacedScene::new(CHILD))),
-            ui_node("image", UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?)),
+            ui_node(
+                "image",
+                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+            ),
         ],
         connections: vec![
             wire(0, GRAPH_UI_NODE_PIN, 1, "radius")?,
@@ -107,4 +113,3 @@ fn number_value(label: &str) -> ValueDeclaration {
         editing_spec: EditingSpec::default(),
     }
 }
-

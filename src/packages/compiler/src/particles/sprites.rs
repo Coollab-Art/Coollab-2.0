@@ -150,7 +150,8 @@ impl TypedHirNode for HirParticleSprites {
             graph.add_node(split)
         };
         let color_attachment = {
-            let attachment = HirInitialColorAttachment::transparent(graph, Self::IMAGE, render_size);
+            let attachment =
+                HirInitialColorAttachment::transparent(graph, Self::IMAGE, render_size);
             graph.add_node(attachment)?
         };
         let mesh_pass = {
@@ -416,8 +417,8 @@ mod tests {
     use super::*;
     use crate::plug_unwired_value_inputs_with_constants;
     use crate::test_utils::compile_blocking;
-    use slots::{Member, SlotType, ValueType};
     use slots::prelude::ColorValue;
+    use slots::{Member, SlotType, ValueType};
 
     /// The columns it finds by role reach its vertex stage, the roles it lacks reading their
     /// default: it codegens with a position and no colour, opacity or size.

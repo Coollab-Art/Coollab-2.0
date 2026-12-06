@@ -5,17 +5,17 @@ use super::*;
 use crate::convert_function_with;
 use crate::hir_graph::HirGraph;
 use crate::ir::HirConstant;
+use crate::ir::callee_output_spec;
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
 use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
 use slots::prelude::NumberValue;
-use crate::ir::callee_output_spec;
 use slots::{
-    AcceptedEncodings, Affine, AlphaEncoding, ArchetypePart, BoundTypes,
-    ColorToNumber, Domain, Encoding, Fit, Form, InputKind, InputSlot, InputSlotContract,
-    Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters,
-    ResolvedConversion, ResolvedFit, ResolvedValueConversion, Role, Rounding, SlotId, SlotType,
-    TruthThreshold, ValueType, ValueTypeStep, WireReading,
+    AcceptedEncodings, Affine, AlphaEncoding, ArchetypePart, BoundTypes, ColorToNumber, Domain,
+    Encoding, Fit, Form, InputKind, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
+    OutputSlotContract, Parameter, Parameters, ResolvedConversion, ResolvedFit,
+    ResolvedValueConversion, Role, Rounding, SlotId, SlotType, TruthThreshold, ValueType,
+    ValueTypeStep, WireReading,
 };
 
 fn typed(value_type: ValueType, form: Form) -> ValueFunctionType {
@@ -524,7 +524,8 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
     let output = callee_output_spec(&interface, &interface.outputs[0], &bound).unwrap();
     assert_eq!(
         rotate.computed_type().encoding,
-        (ValueFunctionType::in_working_encoding(&LeafType::single(ValueType::Angle)).unwrap()).encoding
+        (ValueFunctionType::in_working_encoding(&LeafType::single(ValueType::Angle)).unwrap())
+            .encoding
     );
     assert_eq!(output.pin_type, rotate.computed_type().pin_type());
 }

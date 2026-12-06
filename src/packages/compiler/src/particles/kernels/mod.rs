@@ -685,7 +685,8 @@ fn compose_kernel(
             .collect::<Result<_>>()?;
     let bound_inputs = (interface.bound_inputs.into_iter())
         .map(|input| {
-            let field = |name: &str| Ok(composed.names().member(PARAMETERS_STRUCT, name)?.to_owned());
+            let field =
+                |name: &str| Ok(composed.names().member(PARAMETERS_STRUCT, name)?.to_owned());
             let binding = |name: &str| Ok(composed.names().binding(name)?.to_owned());
             let (name, binding) = match input.binding {
                 InputBinding::Uniform { .. } => (field(&input.name)?, input.binding),

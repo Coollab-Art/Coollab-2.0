@@ -2,9 +2,8 @@ use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, Encoding,
-    Generic,
-    Genericity, Held, LeafType, Member, MemberPath, NamedTable, OptionId, ProducedEncoding, Role,
-    SlotId, SlotType, StorageRequirement, Stored,
+    Generic, Genericity, Held, LeafType, Member, MemberPath, NamedTable, OptionId,
+    ProducedEncoding, Role, SlotId, SlotType, StorageRequirement, Stored,
 };
 use serde::{Deserialize, Serialize};
 use utils::Result;
@@ -556,7 +555,6 @@ impl OutputSlotContract {
             ByDimension::Same(LeafOutput::computed_by_code(slot_type, encoding)),
         )
     }
-
 
     /// An output of `leaves`: one, or one per dimension.
     pub fn of_leaves(id: SlotId, leaves: ByDimension<LeafOutput>) -> Self {

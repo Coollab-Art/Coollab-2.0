@@ -28,7 +28,7 @@ use crate::pin::{
 use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
-    CodeEnvironment, ComposedShader, PartFunction, PartItem, BindingNames, WgslComposer,
+    BindingNames, CodeEnvironment, ComposedShader, PartFunction, PartItem, WgslComposer,
     WrittenNames,
 };
 use glam::DVec2;

@@ -213,8 +213,9 @@ impl Interface {
 mod tests {
     use super::*;
     use crate::{
-        AcceptedEncodings, ArchetypePart, BundleContract, Encoding, InputSlot, InputSlotContract,
-        Dimension, OutputSlot, OutputSlotContract, ProducedEncoding, Role, Table, ValueType,
+        AcceptedEncodings, ArchetypePart, BundleContract, Dimension, Encoding, InputSlot,
+        InputSlotContract, OutputSlot, OutputSlotContract, ProducedEncoding, Role, Table,
+        ValueType,
     };
 
     fn id(text: &str) -> SlotId {

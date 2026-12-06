@@ -176,7 +176,10 @@ struct Parameters { scale2: f32 }
         })
         .unwrap();
     let mut pass = HirAllInOneComputePass::new(&composed.wgsl, TextureReads::NONE, &[]).unwrap();
-    assert!(pass.input_pin(composed.names().binding("phase2").unwrap()).is_ok());
+    assert!(
+        pass.input_pin(composed.names().binding("phase2").unwrap())
+            .is_ok()
+    );
     assert!(
         pass.input_pin(composed.names().member("Parameters", "scale2").unwrap())
             .is_ok()

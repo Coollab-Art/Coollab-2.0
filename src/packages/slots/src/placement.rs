@@ -4,9 +4,9 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    AppliedInput, BoundTypes, Carrier, Dimension, Interface, Offer,
-    OutputSlotContract, Plug, PlugEnd, PlugTo, QuickFix, RowSource, SlotId, SlotPath, SlotType,
-    placed_output, plug, refusal_error,
+    AppliedInput, BoundTypes, Carrier, Dimension, Interface, Offer, OutputSlotContract, Plug,
+    PlugEnd, PlugTo, QuickFix, RowSource, SlotId, SlotPath, SlotType, placed_output, plug,
+    refusal_error,
 };
 use std::collections::BTreeMap;
 use utils::{Error, Result, ResultExt, internal_error, user_error};

@@ -12,14 +12,10 @@ use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::ShaderInterface;
-use crate::wgsl_composer::{
-    BindingNames, StubImplementation, WrittenNames, link_foreign_shader,
-};
+use crate::wgsl_composer::{BindingNames, StubImplementation, WrittenNames, link_foreign_shader};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use shader_utils::{
-    ImageReadFunction, ReadLevels, foreign_read_encoding, naga_module_to_wgsl,
-};
+use shader_utils::{ImageReadFunction, ReadLevels, foreign_read_encoding, naga_module_to_wgsl};
 use slots::{
     AcceptedEncodings, AlphaEncoding, Encoding, Form, ResolutionSource, Role, SampleType,
     StorageFormats, StorageRequirement, ValueType,
@@ -215,7 +211,8 @@ impl TypedHirNode for HirForeignPass {
         let target = self.target.clone();
         let mut pass = self.mesh_pass(graph, &functions, &names, &fragment_wgsl)?;
         let attachment = {
-            let attachment = HirInitialColorAttachment::transparent(graph, target.clone(), pass_size);
+            let attachment =
+                HirInitialColorAttachment::transparent(graph, target.clone(), pass_size);
             graph.add_node(attachment)?
         };
         let output = pass.sole_color_output("color")?;
@@ -317,7 +314,7 @@ impl HirForeignPass {
             function.plug_bindings(&mut pass, graph, names, names)?;
             let field = names.member(UNIFORM_STRUCT, SIZE_FIELD)?;
             pass.declare_uniform_field(field, Encoding::Vector2, None)?;
-            pass.input_pin(field)?.connect(size.clone().into_output_pin())?;
+            pass.input_pin(field)?.connect((*size).into_output_pin())?;
         }
         pass.set_vertex_end(self.vertex_end.require_producer()?);
         Ok(pass)

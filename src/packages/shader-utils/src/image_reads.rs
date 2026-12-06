@@ -66,8 +66,12 @@ impl ImageReadFunction {
     fn stub_glsl(self, image: &str) -> String {
         let name = self.name(image);
         match self {
-            Self::Read => format!("vec4 {name}(vec2 uv, float footprint_scale) {{ return vec4(0.0); }}"),
-            Self::ReadAt => format!("vec4 {name}(vec2 uv, vec2 footprint_uv) {{ return vec4(0.0); }}"),
+            Self::Read => {
+                format!("vec4 {name}(vec2 uv, float footprint_scale) {{ return vec4(0.0); }}")
+            }
+            Self::ReadAt => {
+                format!("vec4 {name}(vec2 uv, vec2 footprint_uv) {{ return vec4(0.0); }}")
+            }
             Self::Size => format!("ivec2 {name}(int lod) {{ return ivec2(1); }}"),
             Self::Levels => format!("int {name}() {{ return 1; }}"),
         }
@@ -122,7 +126,11 @@ pub fn rewrite_image_reads(
         usages: vec![Usage::default(); image_names.len()],
     };
     translation_unit.visit(&mut classify);
-    let reads: Vec<ImageReads> = classify.usages.into_iter().map(Usage::into_image_reads).collect();
+    let reads: Vec<ImageReads> = classify
+        .usages
+        .into_iter()
+        .map(Usage::into_image_reads)
+        .collect();
 
     let mut rewrite = Rewrite {
         image_names,
@@ -301,10 +309,16 @@ fn rewritten_read(
 ) -> Option<(glsl_ast::Expr, ReadLevels)> {
     use ReadLevels::{Explicit, Implicit};
     let read = |uv, footprint_scale| {
-        ast::function_call(&ImageReadFunction::Read.name(image), vec![uv, footprint_scale])
+        ast::function_call(
+            &ImageReadFunction::Read.name(image),
+            vec![uv, footprint_scale],
+        )
     };
     let read_at = |uv, footprint_uv| {
-        ast::function_call(&ImageReadFunction::ReadAt.name(image), vec![uv, footprint_uv])
+        ast::function_call(
+            &ImageReadFunction::ReadAt.name(image),
+            vec![uv, footprint_uv],
+        )
     };
     let size = |lod| ast::function_call(&ImageReadFunction::Size.name(image), vec![lod]);
     // The size of a texel of the base level, in uv units, is 1 over this.
@@ -320,7 +334,8 @@ fn rewritten_read(
             center,
             ast::function_call("vec2", vec![size(lod.clone())]),
         );
-        let level_scale = ast::function_call("exp2", vec![ast::function_call("float", vec![lod.clone()])]);
+        let level_scale =
+            ast::function_call("exp2", vec![ast::function_call("float", vec![lod.clone()])]);
         read_at(
             uv,
             binary(glsl_ast::BinaryOpData::Div, level_scale, base_resolution()),
@@ -338,7 +353,8 @@ fn rewritten_read(
         )
     };
     let exp2 = |exponent: &glsl_ast::Expr| ast::function_call("exp2", vec![exponent.clone()]);
-    let projected = |coord: &glsl_ast::Expr| ast::function_call(PROJECTED_UV_FUNCTION, vec![coord.clone()]);
+    let projected =
+        |coord: &glsl_ast::Expr| ast::function_call(PROJECTED_UV_FUNCTION, vec![coord.clone()]);
 
     Some(match (function, arguments) {
         ("texture" | "texture2D", [uv]) => (read(uv.clone(), float(1.0)), Implicit),
@@ -358,7 +374,10 @@ fn rewritten_read(
                     ast::function_call("length", vec![uv_per_y.clone()]),
                 ],
             );
-            (read_at(uv.clone(), ast::function_call("vec2", vec![footprint])), Explicit)
+            (
+                read_at(uv.clone(), ast::function_call("vec2", vec![footprint])),
+                Explicit,
+            )
         }
         ("texelFetch", [texel, lod]) => (fetch(texel.clone(), lod), Explicit),
         ("texelFetchOffset", [texel, lod, offset]) => {
@@ -443,7 +462,10 @@ mod tests {
     fn assert_rewritten(body: &str, expected: &str, levels: ReadLevels) {
         let (code, reads) = rewrite_body(body);
         assert_eq!(reads, ImageReads::Rewritten { levels }, "{code}");
-        assert!(compact(&code).contains(&compact(&named(expected))), "{code}");
+        assert!(
+            compact(&code).contains(&compact(&named(expected))),
+            "{code}"
+        );
         assert!(!code.contains("(img"), "{code}");
         assert!(ast::parse(&code).is_ok(), "{code}");
     }

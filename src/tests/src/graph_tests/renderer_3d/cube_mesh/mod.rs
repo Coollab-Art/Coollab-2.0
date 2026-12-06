@@ -17,7 +17,11 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let render_size = graph.render_size();
 
     let color_attachment = {
-        let attachment = HirInitialColorAttachment::transparent(&mut graph, Stored::SRGB_U8_STRAIGHT, render_size);
+        let attachment = HirInitialColorAttachment::transparent(
+            &mut graph,
+            Stored::SRGB_U8_STRAIGHT,
+            render_size,
+        );
         graph.add_node(attachment)
     };
 

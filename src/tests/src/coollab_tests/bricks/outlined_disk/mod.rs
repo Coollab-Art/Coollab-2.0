@@ -14,6 +14,7 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
@@ -24,7 +25,6 @@ use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{LeafType, SlotId, SlotType, ValueType};
 use std::collections::BTreeMap;
 use std::path::Path;
-use crate::coollab_tests::{ui_node, wire, image_output};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const DISK: SceneId = SceneId::from_raw(1);
@@ -34,7 +34,10 @@ const DISK_GRAPH: SceneId = SceneId::from_raw(3);
 pub fn test_wired() -> Result<Project> {
     let disk = ui_node("disk", UiNodeKind::Scene(PlacedScene::new(DISK)));
     let outline = ui_node("outline", UiNodeKind::Scene(PlacedScene::new(OUTLINE)));
-    let image = ui_node("image", UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?));
+    let image = ui_node(
+        "image",
+        UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?),
+    );
     let graph = UiGraph {
         scene: ROOT,
         nodes: vec![disk, outline, image],
@@ -53,7 +56,10 @@ pub fn test_wired() -> Result<Project> {
 
 pub fn test_unwired() -> Result<Project> {
     let outline = ui_node("outline", UiNodeKind::Scene(PlacedScene::new(OUTLINE)));
-    let image = ui_node("image", UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?));
+    let image = ui_node(
+        "image",
+        UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?),
+    );
     let graph = UiGraph {
         scene: ROOT,
         nodes: vec![outline, image],
@@ -88,7 +94,10 @@ pub fn test_through_a_graph_scene() -> Result<Project> {
         UiNodeKind::Scene(PlacedScene::new(DISK_GRAPH)),
     );
     let outline = ui_node("outline", UiNodeKind::Scene(PlacedScene::new(OUTLINE)));
-    let image = ui_node("image", UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?));
+    let image = ui_node(
+        "image",
+        UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?),
+    );
     let graph = UiGraph {
         scene: ROOT,
         nodes: vec![disk, outline, image],
@@ -136,4 +145,3 @@ fn shape_output() -> Result<OutputDeclaration> {
         archetype_part: None,
     })
 }
-

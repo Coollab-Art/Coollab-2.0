@@ -8,10 +8,7 @@ use crate::coollab_tests::{INTO_ISF_SOURCE, Project, copied_scene, into_isf};
 
 pub fn test() -> Result<Project> {
     into_isf(
-        copied_scene(
-            INTO_ISF_SOURCE,
-            "src/coollab_tests/bricks/disk.clbbrick",
-        )?,
+        copied_scene(INTO_ISF_SOURCE, "src/coollab_tests/bricks/disk.clbbrick")?,
         "main",
         "src/coollab_tests/bricks/disk_into_isf_by_texel_fetch/fetch.fs",
     )

@@ -7,6 +7,7 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::{ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
@@ -14,7 +15,6 @@ use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use std::path::Path;
-use crate::coollab_tests::{ui_node, wire};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const WORDS: SceneId = SceneId::from_raw(1);
@@ -70,4 +70,3 @@ fn scenes() -> Result<Scenes> {
     }
     Ok(scenes)
 }
-

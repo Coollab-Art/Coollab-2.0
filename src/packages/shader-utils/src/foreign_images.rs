@@ -5,10 +5,9 @@
 use crate::ast;
 use crate::{InitializerScope, rewrite_unshadowed_variables};
 use slots::{
-    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts,
-    ColorParts, ColorRange, Encoding, Format, Held, InputSlotContract, LeafType, Part,
-    ProducedEncoding, RadianceToColor, SampleType, SlotId, StorageFormats, StorageRequirement,
-    Stored, Transfer,
+    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
+    ColorRange, Encoding, Format, Held, InputSlotContract, LeafType, Part, ProducedEncoding,
+    RadianceToColor, SampleType, SlotId, StorageFormats, StorageRequirement, Stored, Transfer,
 };
 use utils::{Result, ResultExt, internal_error};
 

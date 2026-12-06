@@ -1,7 +1,7 @@
 use crate::Callee;
 use crate::hir_graph::{HirNode, TypedHirNode};
-use crate::ir::{ValueFunctionType, placed_function_type};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
+use crate::ir::{ValueFunctionType, placed_function_type};
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins, PinType, StaticPinKind,
     TypedAtConstruction,
@@ -436,7 +436,9 @@ pub fn argument_pin(
         pin = pin.with_part_accepts(AcceptedEncodings::Any);
     }
     if let Some(default) = &fields.default {
-        let in_dimension = slot.contract.value_in_bound_dimension(default, bound_types)?;
+        let in_dimension = slot
+            .contract
+            .value_in_bound_dimension(default, bound_types)?;
         pin.default = Some(in_dimension.unwrap_or_else(|| default.clone()));
         pin.editing_spec = fields.editing_spec.clone();
     }

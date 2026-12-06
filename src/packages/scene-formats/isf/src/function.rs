@@ -7,8 +7,8 @@ use super::inputs::{ISF_BUILTINS, add_isf_variable_inputs};
 use super::parse as isf;
 use super::pass_shaders::isf_defines;
 use super::shader_code::ShaderCodeBuilder;
-use compiler::hir_graph::HirGraph;
 use compiler::gpu_helpers::foreign_read_type;
+use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, ValueFunctionType};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use compiler::{CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding};
@@ -36,8 +36,7 @@ pub(crate) fn is_a_function(isf: &isf::ParsedIsf, stages: &ParsedStages) -> bool
     let passes = determine_passes(isf);
     let single_pass = matches!(passes.as_slice(), [pass] if pass.TARGET.is_none());
     let reads_no_image = (isf.header.INPUTS.iter()).all(|input| !input.input_type.is_texture())
-        && (isf.header.IMPORTED.as_ref())
-        .is_none_or(|imported| imported.is_empty());
+        && (isf.header.IMPORTED.as_ref()).is_none_or(|imported| imported.is_empty());
     single_pass && stages.vertex.is_none() && reads_no_image
 }
 

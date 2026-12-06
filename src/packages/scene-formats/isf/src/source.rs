@@ -159,7 +159,10 @@ impl IsfSource<FileOnDisk> {
         )
         .await?;
         graph.set_output(image);
-        Ok((graph, kept_as_textures.into_iter().chain(warnings).collect()))
+        Ok((
+            graph,
+            kept_as_textures.into_iter().chain(warnings).collect(),
+        ))
     }
 }
 

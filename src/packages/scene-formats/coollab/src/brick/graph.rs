@@ -9,11 +9,11 @@ use compiler::pin::InputPinGroup;
 use compiler::{CodeEnvironment, OutputsAs, SharedModuleResolver};
 use slots::prelude::EnumOption;
 use slots::{
-    BoundTypes, ByDimension, DeclaredEncoding, DeclaredFunction, DeclaredInput,
-    DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType,
-    DefaultFunction, ElementRole, InputKind, InputSlot, LeafOutput, OutputFields, OutputSlot,
-    OutputSlotContract, Role, SimulationRole, SlotId, SlotType, ValueRole,
-    ValueTypeFamily, Whose, declared_input_slots,
+    BoundTypes, ByDimension, DeclaredEncoding, DeclaredFunction, DeclaredInput, DeclaredLeaf,
+    DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType, DefaultFunction,
+    ElementRole, InputKind, InputSlot, LeafOutput, OutputFields, OutputSlot, OutputSlotContract,
+    Role, SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose,
+    declared_input_slots,
 };
 use std::sync::Arc;
 use utils::{Result, ResultExt, unsupported_error, user_error};

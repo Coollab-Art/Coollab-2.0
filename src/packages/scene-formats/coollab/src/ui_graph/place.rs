@@ -281,8 +281,7 @@ impl<'a> SceneLowering<'a> {
         };
         let Some(interface) = interface else {
             let function = returned.as_ref().internal_context("no function returned")?;
-            let returned_type =
-                ValueFunctionType::in_working_encoding(function)?.pin_type();
+            let returned_type = ValueFunctionType::in_working_encoding(function)?.pin_type();
             let wired_type = wire.producer.pin_type();
             if wired_type != returned_type {
                 // TODO(Compiler) a function computed in another encoding than its ValueType's

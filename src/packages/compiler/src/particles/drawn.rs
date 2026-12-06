@@ -149,11 +149,13 @@ pub(super) fn drawn_particles(
         // The dispatch covers the capacity; the kernel stops at the count, known only on the GPU
         // for a pool's Table.
         pass.invocation_count_x.connect(rows);
-        pass.input_pin(kernel.names().binding(ROW_COUNT)?)?.connect(rows)?;
+        pass.input_pin(kernel.names().binding(ROW_COUNT)?)?
+            .connect(rows)?;
         pass.input_pin(kernel.names().binding(DRAWN_COUNT)?)?
             .connect(graph.add_node(HirConstant::new(IntegerValue(0))))?;
         if let DrawnSources::Column(column) = sources {
-            pass.input_pin(kernel.names().binding(SOURCES)?)?.connect(column)?;
+            pass.input_pin(kernel.names().binding(SOURCES)?)?
+                .connect(column)?;
         }
         for (key, encoding) in &columns {
             let (id, _) = column_of(key)?;

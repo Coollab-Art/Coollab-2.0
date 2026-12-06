@@ -330,14 +330,13 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
         connect: impl FnOnce(&mut HirFullscreenPass),
     ) -> OutputPin<TypedAtConstruction> {
         let stored = Stored::of_shader_encoding(COLOR).unwrap();
-        let attachment =
-            {
-                let size = graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new_clamped(
-                    8, 8,
-                ))));
-                let attachment = HirInitialColorAttachment::transparent(graph, stored, size);
-                graph.add_node(attachment)
-            };
+        let attachment = {
+            let size = graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new_clamped(
+                8, 8,
+            ))));
+            let attachment = HirInitialColorAttachment::transparent(graph, stored, size);
+            graph.add_node(attachment)
+        };
         let reads =
             TextureReads::ByName(vec![("picture".to_owned(), AcceptedEncodings::only(COLOR))]);
         let mut pass = HirFullscreenPass::new(READS_A_TEXTURE, stored, reads).unwrap();

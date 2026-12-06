@@ -18,10 +18,7 @@ pub fn test_by_texture2d() -> Result<Project> {
 
 fn disk_into(isf: &str) -> Result<Project> {
     into_isf(
-        copied_scene(
-            INTO_ISF_SOURCE,
-            "src/coollab_tests/bricks/disk.clbbrick",
-        )?,
+        copied_scene(INTO_ISF_SOURCE, "src/coollab_tests/bricks/disk.clbbrick")?,
         "main",
         isf,
     )

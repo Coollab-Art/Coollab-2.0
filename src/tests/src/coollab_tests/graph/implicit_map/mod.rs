@@ -10,6 +10,7 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::{ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
@@ -22,7 +23,6 @@ use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{NumberValue, Value};
 use slots::{EditingSpec, SlotType, ValueType};
 use std::path::Path;
-use crate::coollab_tests::{ui_node, wire};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const ROWS: SceneId = SceneId::from_raw(1);
@@ -96,4 +96,3 @@ fn number_value(label: &str) -> ValueDeclaration {
         editing_spec: EditingSpec::default(),
     }
 }
-

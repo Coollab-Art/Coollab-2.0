@@ -8,6 +8,7 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::{image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::UiNode;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
@@ -17,7 +18,6 @@ use scene_format::SceneId;
 use scene_format::{FileFormat, Scene, SceneHashes, Scenes};
 use slots::{ClockRole, InheritedRole};
 use std::path::{Path, PathBuf};
-use crate::coollab_tests::{ui_node, wire, image_output_node};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const SINE: SceneId = SceneId::from_raw(1);
@@ -79,4 +79,3 @@ fn scenes(bricks: &[(SceneId, &str, PathBuf)]) -> Result<Scenes> {
 fn placing(label: &str, scene: SceneId) -> UiNode {
     ui_node(label, UiNodeKind::Scene(PlacedScene::new(scene)))
 }
-

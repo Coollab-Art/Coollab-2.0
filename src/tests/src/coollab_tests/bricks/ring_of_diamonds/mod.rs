@@ -11,6 +11,7 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
@@ -20,7 +21,6 @@ use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::Package;
 use slots::{LeafType, SlotType};
 use std::path::{Path, PathBuf};
-use crate::coollab_tests::{ui_node, wire, image_output};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const DIAMOND: SceneId = SceneId::from_raw(1);
@@ -29,7 +29,10 @@ const RING: SceneId = SceneId::from_raw(2);
 pub fn test() -> Result<Project> {
     let diamond = ui_node("diamond", UiNodeKind::Scene(PlacedScene::new(DIAMOND)));
     let ring = ui_node("ring", UiNodeKind::Scene(PlacedScene::new(RING)));
-    let image = ui_node("image", UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?));
+    let image = ui_node(
+        "image",
+        UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?),
+    );
     let graph = UiGraph {
         scene: ROOT,
         nodes: vec![diamond, ring, image],
@@ -84,4 +87,3 @@ fn library_modules(root: &Path) -> Result<LibraryModules> {
     }
     Ok(modules)
 }
-

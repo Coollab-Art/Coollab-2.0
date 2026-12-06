@@ -107,7 +107,11 @@ fn crossfade() -> Result<HirGraph> {
         SamplerAddressModes::default(),
     ));
     let attachment = {
-        let attachment = HirInitialColorAttachment::transparent(&mut transition, Stored::SRGB_U8_STRAIGHT, render_size);
+        let attachment = HirInitialColorAttachment::transparent(
+            &mut transition,
+            Stored::SRGB_U8_STRAIGHT,
+            render_size,
+        );
         transition.add_node(attachment)
     };
 

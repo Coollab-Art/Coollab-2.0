@@ -77,7 +77,10 @@ pub(super) struct ValueGlobal {
 impl ValueGlobal {
     /// Its declaration, initialized from its uniform field.
     pub fn initialized_declaration(&self) -> String {
-        format!("{} {} = {};\n", self.glsl_type, self.name, self.read_expression)
+        format!(
+            "{} {} = {};\n",
+            self.glsl_type, self.name, self.read_expression
+        )
     }
 
     /// Its declaration alone, which [`Self::assignment`] then sets.

@@ -10,8 +10,8 @@ use runtime::gpu::texel_conversion::luminance_wgsl;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
-    AcceptedEncodings, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding, InheritedRole,
-    EnumValueBridge, Form, LeafType, Member, OutputSlotContract, ResolutionSource,
+    AcceptedEncodings, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding,
+    EnumValueBridge, Form, InheritedRole, LeafType, Member, OutputSlotContract, ResolutionSource,
     ResolvedConversion, Role, Rounding, SampleType, SlotId, SlotType, StorageFormats,
     StorageRequirement, Stored, Table, WireReading,
 };

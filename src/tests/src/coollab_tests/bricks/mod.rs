@@ -7,6 +7,7 @@ use crate::Result;
 use crate::coollab_tests;
 use crate::coollab_tests::Project;
 use crate::coollab_tests::shipped_brick;
+use crate::coollab_tests::{image_output_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
@@ -15,7 +16,6 @@ use runtime::{NodeId, ValueKey};
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, Position2DValue, Value};
 use slots::{SlotId, SlotPath};
-use crate::coollab_tests::{wire, image_output_node};
 
 coollab_tests!(
     checkerboard_into_isf_lod_blur,
@@ -130,4 +130,3 @@ fn placing(label: &str, scene: SceneId) -> UiNode {
         UiNodeKind::Scene(PlacedScene::new(scene)),
     )
 }
-

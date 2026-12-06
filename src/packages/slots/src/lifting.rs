@@ -71,13 +71,14 @@ impl InputSlotContract {
     /// `None` where it reads it as it is ([`Self::application_of`]).
     pub fn applied(&self, wired: &SlotType, dimension: Dimension) -> Option<AppliedInput> {
         match (self.application_of(wired, dimension), wired) {
-            (application @ (Application::Lifted | Application::ByDomainRule), SlotType::Leaf(leaf)) => {
-                Some(AppliedInput {
-                    id: self.id.clone(),
-                    application,
-                    wired: leaf.clone(),
-                })
-            }
+            (
+                application @ (Application::Lifted | Application::ByDomainRule),
+                SlotType::Leaf(leaf),
+            ) => Some(AppliedInput {
+                id: self.id.clone(),
+                application,
+                wired: leaf.clone(),
+            }),
             _ => None,
         }
     }

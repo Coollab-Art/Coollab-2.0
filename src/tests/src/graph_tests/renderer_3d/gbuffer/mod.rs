@@ -126,7 +126,8 @@ fn lighting_pass(
         ]),
     )?;
     pass.label = Some("Lighting Pass".into());
-    let attachment = HirInitialColorAttachment::transparent(graph, Stored::SRGB_U8_STRAIGHT, render_size);
+    let attachment =
+        HirInitialColorAttachment::transparent(graph, Stored::SRGB_U8_STRAIGHT, render_size);
     pass.color_attachment.connect(graph.add_node(attachment));
     pass.input_pin("t_albedo")?
         .connect(gbuffer_pass.output_pin_named("albedo")?)?;
@@ -158,7 +159,8 @@ fn normal_view(
         ]),
     )?;
     pass.label = Some("Normal View".into());
-    let attachment = HirInitialColorAttachment::transparent(graph, Stored::SRGB_U8_STRAIGHT, render_size);
+    let attachment =
+        HirInitialColorAttachment::transparent(graph, Stored::SRGB_U8_STRAIGHT, render_size);
     pass.color_attachment.connect(graph.add_node(attachment));
     pass.input_pin("t_albedo")?
         .connect(gbuffer_pass.output_pin_named("albedo")?)?;

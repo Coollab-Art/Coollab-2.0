@@ -99,6 +99,7 @@ fn initial_color_attachment(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPin<DtyColorAttachment>> {
-    let attachment = HirInitialColorAttachment::transparent(graph, Stored::SRGB_U8_STRAIGHT, render_size);
+    let attachment =
+        HirInitialColorAttachment::transparent(graph, Stored::SRGB_U8_STRAIGHT, render_size);
     graph.add_node(attachment)
 }

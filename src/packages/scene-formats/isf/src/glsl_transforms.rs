@@ -105,11 +105,7 @@ fn expand_image_macros(
 }
 
 /// The read the ISF macro `name` reading `image` with `arguments` (the image first) stands for.
-fn macro_as_read(
-    name: &str,
-    image: &str,
-    arguments: &[glsl_ast::Expr],
-) -> Option<glsl_ast::Expr> {
+fn macro_as_read(name: &str, image: &str, arguments: &[glsl_ast::Expr]) -> Option<glsl_ast::Expr> {
     let with_rest = |function: &str| {
         let mut read_arguments = vec![ast::variable(image)];
         read_arguments.extend(arguments.iter().skip(1).cloned());
@@ -159,9 +155,12 @@ pub fn apply_image_passes(
 /// Matches by name and, unlike [`sampler_alias`], deliberately ignores shadowing
 /// ([`expand_image_macros`]).
 fn expand_image_calls(translation_unit: &mut ast::TranslationUnit, image_names: &[String]) {
-    expand_image_macros(translation_unit, image_names, expand_one_image_call, |image| {
-        ast::variable(&size_field_name(image))
-    });
+    expand_image_macros(
+        translation_unit,
+        image_names,
+        expand_one_image_call,
+        |image| ast::variable(&size_field_name(image)),
+    );
 }
 
 /// What the call of `name` reading `image` with `arguments` (the image first) becomes; `None`

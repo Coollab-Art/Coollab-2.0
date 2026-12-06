@@ -176,13 +176,17 @@ impl HirCall {
             }
         }
         for function in specialized.returned() {
-            let returned_as = (self.outputs.get(function.output))
-                .with_internal_context(|| format!("'{}' has no output {}", self.label, function.output))?;
+            let returned_as = (self.outputs.get(function.output)).with_internal_context(|| {
+                format!("'{}' has no output {}", self.label, function.output)
+            })?;
             for (index, pin_type) in function.code.capture_types().iter().enumerate() {
                 if let Some(Capture::Output(produces)) = function.captures.get(index) {
                     outputs.push(
-                        OutputPinSpec::new(capture_name(&returned_as.name, index), pin_type.clone())
-                            .with_produces(produces.clone()),
+                        OutputPinSpec::new(
+                            capture_name(&returned_as.name, index),
+                            pin_type.clone(),
+                        )
+                        .with_produces(produces.clone()),
                     );
                     output_roles.push(None);
                 }

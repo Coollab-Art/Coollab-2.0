@@ -9,18 +9,17 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, GraphScene, InheritedInputDeclaration, PlacedScene,
-    UiNodeKind,
+    GRAPH_UI_NODE_PIN, GraphScene, InheritedInputDeclaration, PlacedScene, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{ClockRole, InheritedRole, SlotType};
 use std::path::Path;
-use crate::coollab_tests::{ui_node, wire, image_output};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const MOVING_DISC: SceneId = SceneId::from_raw(1);
@@ -38,7 +37,10 @@ pub fn test() -> Result<Project> {
                 "moving disc",
                 UiNodeKind::Scene(PlacedScene::new(MOVING_DISC)),
             ),
-            ui_node("child image", UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?)),
+            ui_node(
+                "child image",
+                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+            ),
         ],
         connections: vec![
             wire(0, GRAPH_UI_NODE_PIN, 1, "t")?,
@@ -49,7 +51,10 @@ pub fn test() -> Result<Project> {
         scene: ROOT,
         nodes: vec![
             ui_node("child", UiNodeKind::Scene(PlacedScene::new(CHILD))),
-            ui_node("image", UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?)),
+            ui_node(
+                "image",
+                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+            ),
         ],
         connections: vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],
     };
@@ -83,4 +88,3 @@ fn scenes(child: UiGraph) -> Result<Scenes> {
     ));
     Ok(scenes)
 }
-

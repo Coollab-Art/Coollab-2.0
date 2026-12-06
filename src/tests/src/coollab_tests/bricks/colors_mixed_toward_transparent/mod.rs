@@ -5,18 +5,18 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::{image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, ValueDeclaration,
-    own_ui_node_value_key, shipped_modules,
+    BrickText, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, ValueDeclaration, own_ui_node_value_key,
+    shipped_modules,
 };
 use runtime::{NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{ColorValue, PercentageValue, Value};
 use slots::{EditingSpec, LeafType, SlotId, SlotPath, SlotType, ValueType};
 use std::path::Path;
-use crate::coollab_tests::{ui_node, wire, image_output_node};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const MIX: SceneId = SceneId::from_raw(1);
@@ -104,4 +104,3 @@ fn scenes() -> Result<Scenes> {
 fn placing(label: &str, scene: SceneId) -> UiNode {
     ui_node(label, UiNodeKind::Scene(PlacedScene::new(scene)))
 }
-

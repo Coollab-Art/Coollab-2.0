@@ -7,6 +7,7 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
@@ -15,7 +16,6 @@ use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::SlotType;
 use std::path::Path;
-use crate::coollab_tests::{ui_node, wire, image_output};
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const BRIGHT_RAMP: SceneId = SceneId::from_raw(1);
@@ -29,7 +29,10 @@ pub fn test() -> Result<Project> {
     );
     let blur = ui_node("blur", UiNodeKind::Scene(PlacedScene::new(BLUR)));
     let quarter = ui_node("quarter", UiNodeKind::Scene(PlacedScene::new(QUARTER)));
-    let image = ui_node("image", UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?));
+    let image = ui_node(
+        "image",
+        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+    );
     let graph = UiGraph {
         scene: ROOT,
         nodes: vec![ramp, blur, quarter, image],
@@ -67,4 +70,3 @@ fn scenes() -> Result<Scenes> {
     }
     Ok(scenes)
 }
-
