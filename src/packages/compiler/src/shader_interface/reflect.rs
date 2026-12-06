@@ -623,15 +623,24 @@ fn reflect_global(
             naga::ir::TypeInner::Image {
                 dim: naga::ir::ImageDimension::D2,
                 arrayed: false,
-                class: naga::ir::ImageClass::Sampled { multi: false, .. },
+                class: naga::ir::ImageClass::Sampled { multi: false, kind },
             },
         ) => wgpu::BindingType::Texture {
             multisampled: false,
             view_dimension: wgpu::TextureViewDimension::D2,
-            // naga carries no filterability info; `filterable` / `Filtering`
-            // (below) are deliberate hardcodes matching the runtime's sampler
-            // creation.
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            sample_type: match kind {
+                naga::ScalarKind::Sint => wgpu::TextureSampleType::Sint,
+                naga::ScalarKind::Uint => wgpu::TextureSampleType::Uint,
+                // naga carries no filterability info; `filterable` / `Filtering`
+                // (below) are deliberate hardcodes matching the runtime's sampler
+                // creation.
+                naga::ScalarKind::Float
+                | naga::ScalarKind::Bool
+                | naga::ScalarKind::AbstractInt
+                | naga::ScalarKind::AbstractFloat => {
+                    wgpu::TextureSampleType::Float { filterable: true }
+                }
+            },
         },
         (
             naga::AddressSpace::Handle,

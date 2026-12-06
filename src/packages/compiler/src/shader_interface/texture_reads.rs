@@ -1,5 +1,5 @@
 use runtime::operations::wgpu;
-use slots::AcceptedEncodings;
+use slots::{AcceptedEncodings, SampleType, StorageFormats, StorageRequirement};
 use utils::{Result, internal_error};
 
 /// What each texture a shader samples accepts, best first, of its own type -
@@ -63,4 +63,69 @@ pub(crate) fn is_sampled_texture(ty: &wgpu::BindingType) -> bool {
         wgpu::BindingType::Texture { sample_type, .. }
             if *sample_type != wgpu::TextureSampleType::Depth
     )
+}
+
+/// What a texture binding of type `ty` stores what it reads in, as the shader declares it
+/// (`texture_2d<f32>`, `texture_2d<u32>`), a function wired into it baked at its native
+/// resolution; `None` for any other binding.
+pub(crate) fn sampled_storage(ty: &wgpu::BindingType) -> Option<StorageRequirement> {
+    let wgpu::BindingType::Texture { sample_type, .. } = ty else {
+        return None;
+    };
+    let sample_type = match sample_type {
+        wgpu::TextureSampleType::Float { filterable } => SampleType::Float {
+            filterable: *filterable,
+        },
+        wgpu::TextureSampleType::Sint => SampleType::Sint,
+        wgpu::TextureSampleType::Uint => SampleType::Uint,
+        wgpu::TextureSampleType::Depth => SampleType::Depth,
+    };
+    Some(StorageRequirement::native(StorageFormats::Sampled(
+        sample_type,
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shader_interface::reflect_bind_group_layouts;
+    use slots::Format;
+
+    /// The storage of each texture binding of `wgsl`, by name.
+    fn storages(wgsl: &str) -> Vec<(String, StorageRequirement)> {
+        let module = naga::front::wgsl::parse_str(wgsl).unwrap();
+        let layouts =
+            reflect_bind_group_layouts(&[(&module, wgpu::ShaderStages::FRAGMENT)]).unwrap();
+        (layouts.iter().flat_map(|layout| &layout.entries))
+            .filter_map(|entry| Some((entry.name.clone(), sampled_storage(&entry.entry.ty)?)))
+            .collect()
+    }
+
+    /// A `texture_2d<f32>` read through a filtering sampler stores floats and fractions, never an
+    /// integer; a `texture_2d<u32>` unsigned integers only.
+    #[test]
+    fn a_sampled_requirement_is_reflected_from_its_binding() {
+        let storages = storages(
+            r"
+@group(0) @binding(0) var colors: texture_2d<f32>;
+@group(0) @binding(1) var colors_sampler: sampler;
+@group(0) @binding(2) var ids: texture_2d<u32>;
+@fragment
+fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+    let id = textureLoad(ids, vec2i(pixel.xy), 0).x;
+    return textureSample(colors, colors_sampler, pixel.xy) + f32(id);
+}
+",
+        );
+        let of = |name: &str| {
+            (storages.iter())
+                .find(|(binding, _)| binding == name)
+                .map(|(_, storage)| storage.formats.clone())
+                .unwrap()
+        };
+        let colors = of("colors");
+        assert!(colors.allows(&Format::F16) && colors.allows(&Format::UNORM8));
+        assert!(!colors.allows(&Format::U32) && !colors.allows(&Format::I32));
+        assert_eq!(of("ids").candidates(), vec![Format::U32]);
+    }
 }

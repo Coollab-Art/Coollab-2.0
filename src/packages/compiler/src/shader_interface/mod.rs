@@ -24,5 +24,5 @@ pub(crate) use fragment_stage::{FragmentStageUse, fragment_stage_uses};
 pub(crate) use interface::{ShaderInterface, WrittenBindingKind, data_type_of_binding};
 pub use reflect::*;
 pub use texture_reads::TextureReads;
-pub(crate) use texture_reads::is_sampled_texture;
+pub(crate) use texture_reads::{is_sampled_texture, sampled_storage};
 pub(crate) use vertex_attributes::VertexAttributes;

@@ -5,7 +5,7 @@
 //! GLSL/naga knowledge. See `115-Bind Groups and Layouts as IR Nodes.md`.
 
 use super::bind_group_layout::BindGroupLayout;
-use super::{TextureReads, is_sampled_texture};
+use super::{TextureReads, is_sampled_texture, sampled_storage};
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
     BindingSlot, HirBindGroupLayout, HirComputePipeline, HirRenderPipeline, binding_slot,
@@ -143,7 +143,11 @@ impl BindGroupLayouts {
             slot.length_read = layout_entry.length_read;
             if is_sampled_texture(&layout_entry.entry.ty) {
                 let accepts = texture_reads.of(&slot.name)?;
-                slot.resource.accepts = vec![(MemberPath::root(), accepts.clone(), None)];
+                slot.resource.accepts = vec![(
+                    MemberPath::root(),
+                    accepts.clone(),
+                    sampled_storage(&layout_entry.entry.ty),
+                )];
             }
             bindings.push(slot);
         }
