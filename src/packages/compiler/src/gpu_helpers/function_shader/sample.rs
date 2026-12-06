@@ -42,6 +42,16 @@ pub(crate) fn premultiplied(encoding: Encoding) -> Encoding {
     }
 }
 
+/// Which level of an image a function reads it at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ImageLevels {
+    /// Its base level: the image at its own resolution, however coarse the footprint.
+    Base,
+    /// The level its footprint gives - a reader asking for a coarse footprint reads a coarse
+    /// level - so the image it reads is built with levels (`place_mip_chains`).
+    ByFootprint,
+}
+
 /// The body of a function of the point `argument_0` reading the texture `texture` there, the
 /// texture spanning the frame as the fields `span` names say - fields of `uniform_variable` -
 /// filtered by its sampler where `span` names one, else by hand - past its region as `span` says
@@ -49,12 +59,13 @@ pub(crate) fn premultiplied(encoding: Encoding) -> Encoding {
 /// `encoding`: what the texture holds, premultiplied for a hardware sampler (`ImageFilter`); and
 /// the WGSL constants it compares what the image is outside its region with. A hardware sampler
 /// wraps as its address modes say, read from the same span, and fades out past the edge of an
-/// image transparent outside it as the hand filter does.
+/// image transparent outside it as the hand filter does. It reads the level `levels` says.
 pub(crate) fn sample_body_wgsl(
     texture: &str,
     span: &ImageSpanNames,
     uniform_variable: &str,
     encoding: &Encoding,
+    levels: ImageLevels,
 ) -> Result<(String, String)> {
     let point = argument_name(0);
     let shader_type = shader_type_of(encoding)?;
@@ -67,9 +78,35 @@ pub(crate) fn sample_body_wgsl(
         position: &outside,
         constant: &constant,
     };
+    let (min, max) = (field(&span.region_min), field(&span.region_max));
+    // The level, a WGSL expression, and the statements binding what it reads.
+    let (level_wgsl, level) = match levels {
+        ImageLevels::Base => (
+            String::new(),
+            match span.sampler {
+                Some(_) => "0.0",
+                None => "0",
+            },
+        ),
+        // The footprint in texels of the base level, as many along each axis as the region
+        // spans in the scene; past one texel, a level of half the resolution per doubling.
+        ImageLevels::ByFootprint => (
+            format!(
+                r"    let texels_per_unit = vec2<f32>(textureDimensions({texture})) / ({max} - {min});
+    let footprint_in_texels = footprint_per_axis() * abs(texels_per_unit);
+    let fractional_level = clamp(log2(max(footprint_in_texels.x, footprint_in_texels.y)), 0.0, f32(textureNumLevels({texture}) - 1));
+"
+            ),
+            match span.sampler {
+                Some(_) => "fractional_level",
+                // The hand filter reads one level: the nearest.
+                None => "i32(round(fractional_level))",
+            },
+        ),
+    };
     let filtered = match &span.sampler {
         Some(sampler) => format!(
-            r"    let sampled = textureSampleLevel({texture}, {sampler}, uv, 0.0);
+            r"    let sampled = textureSampleLevel({texture}, {sampler}, uv, {level});
     let size = vec2<f32>(textureDimensions({texture}));
     let at = uv * size;
     let coverage = clamp(at + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)) * clamp(size + 0.5 - at, vec2<f32>(0.0), vec2<f32>(1.0));
@@ -78,11 +115,11 @@ pub(crate) fn sample_body_wgsl(
             constant(Outside::Transparent)
         ),
         None if is_straight_colour => {
-            bilinear_filter_wgsl(texture, "uv", "0", read_outside, |texel| {
+            bilinear_filter_wgsl(texture, "uv", level, read_outside, |texel| {
                 format!("vec4<f32>({texel}.rgb * {texel}.a, {texel}.a)")
             })
         }
-        None => bilinear_filter_wgsl(texture, "uv", "0", read_outside, str::to_owned),
+        None => bilinear_filter_wgsl(texture, "uv", level, read_outside, str::to_owned),
     };
     let result = if is_straight_colour {
         // A fully transparent colour stays transparent black.
@@ -96,11 +133,10 @@ pub(crate) fn sample_body_wgsl(
         };
         format!("filtered{components}")
     };
-    let (min, max) = (field(&span.region_min), field(&span.region_max));
     Ok((
         enum_position_constants_wgsl::<Outside>(OUTSIDE_PREFIX),
         format!(
-            "let uv = uv_from_scene_in_region({point}, {min}, {max});\n{filtered}    return {result};"
+            "let uv = uv_from_scene_in_region({point}, {min}, {max});\n{level_wgsl}{filtered}    return {result};"
         ),
     ))
 }

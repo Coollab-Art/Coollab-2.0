@@ -11,7 +11,7 @@ mod value_read;
 
 use placed::add_placed_function;
 pub(crate) use sample::reads_images_of;
-use sample::{premultiplied, sample_body_wgsl};
+use sample::{ImageLevels, premultiplied, sample_body_wgsl};
 use value_read::read_as;
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
@@ -139,6 +139,8 @@ pub(crate) struct FunctionShader {
     leaves: Vec<FunctionLeaf>,
     /// How each image it samples is filtered: its consumer's choice.
     filter: ImageFilter,
+    /// Which level of each image it samples it reads: its consumer's choice.
+    levels: ImageLevels,
 }
 
 /// The code of a [`FunctionShader`] apart from what feeds its leaves - its captures: what crosses a
@@ -490,7 +492,17 @@ impl FunctionShader {
             root,
             leaves,
             filter,
+            levels: ImageLevels::Base,
         })
+    }
+
+    /// It, reading each image it samples at the level its footprint gives, instead of its base
+    /// level: for a reader asking for a coarser footprint than the pixel it is drawn at.
+    pub(crate) fn sampling_levels_by_footprint(self) -> Self {
+        Self {
+            levels: ImageLevels::ByFootprint,
+            ..self
+        }
     }
 
     pub(crate) fn leaves(&self) -> &[FunctionLeaf] {
@@ -1004,8 +1016,13 @@ fn add_part(
                 (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
             let texture = names.binding(&leaf.name);
             let span = ImageSpanNames::of(&texture, shader.filter);
-            let (constants, body) =
-                sample_body_wgsl(&texture, &span, names.uniform_variable, &read.encoding)?;
+            let (constants, body) = sample_body_wgsl(
+                &texture,
+                &span,
+                names.uniform_variable,
+                &read.encoding,
+                shader.levels,
+            )?;
             add_leaf_function(composer, read, "sample", &constants, &body)
         }
     }

@@ -169,7 +169,8 @@ fn a_function_composes_into_a_compute_kernel_of_its_caller() {
 }
 
 /// Every image a ValueFunction pin connects to (`PinType::connection_into`) is read by the
-/// function its consumer composes, with either filter: none is refused only once it expands.
+/// function its consumer composes, with either filter, at its base level or the one its footprint
+/// gives: none is refused only once it expands.
 #[test]
 fn every_image_a_function_pin_takes_is_read() {
     use crate::ir::HirParameterDyn;
@@ -196,8 +197,15 @@ fn every_image_a_function_pin_takes_is_read() {
             let wired = graph.add_node(HirParameterDyn::new(0, produced_type.clone()));
             let mut pin = InputPin::new_typed("function", read.pin_type());
             pin.connect(wired).unwrap();
-            for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
+            for (filter, by_footprint) in [ImageFilter::ByHand, ImageFilter::Hardware]
+                .into_iter()
+                .flat_map(|filter| [(filter, false), (filter, true)])
+            {
                 let composed = FunctionShader::of(&graph, &pin, &read, filter)
+                        .map(|shader| match by_footprint {
+                            true => shader.sampling_levels_by_footprint(),
+                            false => shader,
+                        })
                         .and_then(|shader| {
                             shader.compose(&[], |written, root| {
                                 Ok(format!(
@@ -208,7 +216,7 @@ fn every_image_a_function_pin_takes_is_read() {
                         });
                 if let Err(error) = composed {
                     failures.push(format!(
-                        "{produced:?} read as {read_value_type:?}, {filter:?}: {error}"
+                        "{produced:?} read as {read_value_type:?}, {filter:?}, levels by footprint {by_footprint}: {error}"
                     ));
                 }
             }

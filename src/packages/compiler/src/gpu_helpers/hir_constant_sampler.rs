@@ -43,13 +43,13 @@ impl HirConstantSampler {
         }
     }
 
-    /// Linear in both directions with no mipmap, as a hand bilinear filter reads: what a function
-    /// reading an image filters it with in the hardware (`ImageFilter::Hardware`), wrapping as
-    /// `address_mode` says.
+    /// Linear in both directions and between levels, as a hand bilinear filter reads one level:
+    /// what a function reading an image filters it with in the hardware (`ImageFilter::Hardware`),
+    /// wrapping as `address_mode` says. A read of level 0 alone builds no mip chain.
     pub(crate) fn linear(address_mode: OutputPin<DtySamplerAddressMode>) -> Self {
         let mut sampler = Self::new(
             SamplerFilter::Linear,
-            MipmapMode::Nearest,
+            MipmapMode::Linear,
             NO_ANISOTROPY,
             SamplerAddressModes::default(),
         );
