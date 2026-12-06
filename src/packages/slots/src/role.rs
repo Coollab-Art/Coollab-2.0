@@ -1,6 +1,6 @@
 use crate::{
-    BoolWidth, ChannelWidth, Encoding, FloatWidth, Form, IntWidth, LeafType, SimulationRole,
-    SlotId, SlotType, TimeEncoding, ValueType, parse_one_of,
+    Encoding, Form, LeafType, SimulationRole, SlotId, SlotType, TimeEncodingUnit, ValueType,
+    parse_one_of,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -347,17 +347,17 @@ impl InheritedRole {
         })
     }
 
-    /// The 64-bit form a driver gives its value in.
+    /// The encoding a driver gives its value in, as a CPU value (`Format::of_cpu_value`).
     pub fn driver_encoding(&self) -> Encoding {
         match self {
             InheritedRole::Clock(role) => role.driver_encoding(),
             InheritedRole::CurrentDate => Encoding::Date,
-            InheritedRole::RenderSize { .. } => Encoding::ImageSize(IntWidth::I64),
-            InheritedRole::TickProgress => Encoding::Percentage(ChannelWidth::F64),
+            InheritedRole::RenderSize { .. } => Encoding::ImageSize,
+            InheritedRole::TickProgress => Encoding::Percentage,
             InheritedRole::OutputEncoding => Encoding::ImageEncoding,
-            InheritedRole::Placement => Encoding::Integer(IntWidth::I64),
+            InheritedRole::Placement => Encoding::Integer,
             InheritedRole::ViewedArguments | InheritedRole::ViewedValues => {
-                Encoding::Vector2(FloatWidth::F64)
+                Encoding::Vector2
             }
         }
     }
@@ -416,11 +416,15 @@ impl ClockRole {
 
     pub fn driver_encoding(self) -> Encoding {
         match self {
-            ClockRole::CurrentTime => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
-            ClockRole::FrameDelta => Encoding::Duration(TimeEncoding::NanosecondsI64),
-            ClockRole::FrameIndex | ClockRole::StepIndex => Encoding::Integer(IntWidth::I64),
-            ClockRole::FrameRate => Encoding::Frequency(FloatWidth::F64),
-            ClockRole::TimeJump => Encoding::Event(BoolWidth::Native),
+            ClockRole::CurrentTime => Encoding::TimePoint {
+                unit: TimeEncodingUnit::Nanoseconds,
+            },
+            ClockRole::FrameDelta => Encoding::Duration {
+                unit: TimeEncodingUnit::Nanoseconds,
+            },
+            ClockRole::FrameIndex | ClockRole::StepIndex => Encoding::Integer,
+            ClockRole::FrameRate => Encoding::Frequency,
+            ClockRole::TimeJump => Encoding::Event,
         }
     }
 }
@@ -644,8 +648,8 @@ impl Archetype {
 mod tests {
     use super::*;
     use crate::{
-        Accepts, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, LeafType,
-        OutputSlot, OutputSlotContract, Produces, SlotId, ValueType,
+        AcceptedEncodings, Encoding, InputSlot, InputSlotContract, Interface, LeafType,
+        OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, ValueType,
     };
 
     /// An interface whose inputs play `parts` in that order, plus the
@@ -656,7 +660,7 @@ mod tests {
             let mut contract = InputSlotContract::new(
                 SlotId::new(format!("input_{index}")).unwrap(),
                 number(),
-                Accepts::only(Encoding::Number(FloatWidth::F64)),
+                AcceptedEncodings::only(Encoding::Number),
             );
             contract.role = Some(Role::Archetype(part));
             InputSlot::new(contract)
@@ -664,7 +668,7 @@ mod tests {
         let mut output_contract = OutputSlotContract::new(
             SlotId::new("output").unwrap(),
             number(),
-            Produces::AtRuntime,
+            ProducedEncoding::AtRuntime,
         );
         output_contract.role = Some(Role::Archetype(output));
         Interface {

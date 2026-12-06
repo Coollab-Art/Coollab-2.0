@@ -11,9 +11,10 @@
 
 use crate::prelude::Value;
 use crate::{
-    Accepts, Dimension, Generic, GenericBound, GenericName, Genericity, InputSlotContract,
+    AcceptedEncodings, Dimension, Generic, GenericBound, GenericName, Genericity, InputSlotContract,
     Interface, KeyframeTable, MemberPath, OutputContent, OutputSlotContract, ParameterBindings,
-    Produces, SlotId, SlotType, ValueType, columns_added_produces, same_as_produces,
+    LeafProduction, ProducedEncoding, RequiredFormat, SlotId, SlotType, ValueType,
+    columns_added_produces, same_as_produces,
     working_shader_encoding,
 };
 use std::collections::BTreeMap;
@@ -362,11 +363,15 @@ impl InputSlotContract {
     pub fn bound_leaf_accepts(
         &self,
         bound_types: &BoundTypes,
-    ) -> Result<Vec<(MemberPath, Accepts)>> {
+    ) -> Result<Vec<(MemberPath, AcceptedEncodings, Option<RequiredFormat>)>> {
         let leaf = self.leaf_in(bound_types.dimension());
         if !self.is_generic() {
             return Ok(match leaf {
-                Some(leaf) => vec![(MemberPath::root(), leaf.accepts.clone())],
+                Some(leaf) => vec![(
+                    MemberPath::root(),
+                    leaf.encodings.clone(),
+                    leaf.format.clone(),
+                )],
                 None => self.leaf_accepts(),
             });
         }
@@ -379,13 +384,16 @@ impl InputSlotContract {
             return match &bound {
                 SlotType::Leaf(leaf) => Ok(vec![(
                     MemberPath::root(),
-                    Accepts::only(working_shader_encoding(leaf)?),
+                    AcceptedEncodings::only(working_shader_encoding(leaf)?),
+                    None,
                 )]),
                 SlotType::Bundle { .. } => Ok(self.leaf_accepts()),
             };
         }
         if let Some(leaf) = leaf {
-            let (Accepts::Color(colors), Some(bound)) = (&leaf.accepts, bound.as_leaf()) else {
+            let (AcceptedEncodings::Color(colors), Some(bound)) =
+                (&leaf.encodings, bound.as_leaf())
+            else {
                 return Err(internal_error!(
                     "`{}`, any colour, accepts no colours part by part, or is bound to a {bound}",
                     self.id
@@ -393,7 +401,8 @@ impl InputSlotContract {
             };
             return Ok(vec![(
                 MemberPath::root(),
-                Accepts::Color(colors.of_value_type(bound.value_type())),
+                AcceptedEncodings::Color(colors.of_value_type(bound.value_type())),
+                leaf.format.clone(),
             )]);
         }
         let matched = bound
@@ -406,7 +415,7 @@ impl InputSlotContract {
             })?;
         Ok((self.leaf_accepts().into_iter())
             .zip(matched)
-            .map(|((_, accepts), leaf)| (leaf.produced, accepts))
+            .map(|((_, accepts, format), leaf)| (leaf.produced, accepts, format))
             .collect())
     }
 }
@@ -448,7 +457,7 @@ impl OutputSlotContract {
     pub fn bound_leaf_produces(
         &self,
         bound_types: &BoundTypes,
-    ) -> Result<Vec<(MemberPath, Produces)>> {
+    ) -> Result<Vec<LeafProduction>> {
         match &self.content {
             OutputContent::SameAs(same_as) => Ok(same_as_produces(
                 &self.bound_type(bound_types)?,
@@ -461,15 +470,15 @@ impl OutputSlotContract {
                 &columns_added.columns_from.input,
             )),
             OutputContent::Leaf(leaves) => {
-                let produces = &leaves.get(bound_types.dimension()).produces;
+                let leaf = leaves.get(bound_types.dimension());
                 // What a generic one computes is in the encoding a shader works on its binding in.
-                let produces = match (produces, &self.bound_type(bound_types)?) {
-                    (Produces::Fixed(_), SlotType::Leaf(bound)) if self.generic.is_some() => {
-                        Produces::Fixed(working_shader_encoding(bound)?)
+                let (encoding, format) = match (&leaf.encoding, &self.bound_type(bound_types)?) {
+                    (ProducedEncoding::Fixed(_), SlotType::Leaf(bound)) if self.generic.is_some() => {
+                        (ProducedEncoding::Fixed(working_shader_encoding(bound)?), None)
                     }
-                    (produces, _) => produces.clone(),
+                    (encoding, _) => (encoding.clone(), leaf.format),
                 };
-                Ok(vec![(MemberPath::root(), produces)])
+                Ok(vec![(MemberPath::root(), encoding, format)])
             }
             OutputContent::Bundle(_) => Ok(self.leaf_produces()),
         }
@@ -480,9 +489,9 @@ impl OutputSlotContract {
 mod tests {
     use super::*;
     use crate::{
-        AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ChannelWidth, ColorAccepts,
-        ColorParts, ColorSpace, ElementRole, Encoding, FloatWidth, InputSlot, LeafType, OutputSlot,
-        Part, RadianceParts, RadianceToColor, Role, Signature, ValueType,
+        AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ColorAccepts, ColorParts,
+        ElementRole, Encoding, InputSlot, LeafType, OutputSlot, Part, RadianceParts,
+        RadianceToColor, Role, Signature, Transfer, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -507,14 +516,14 @@ mod tests {
             InputSlotContract::new(
                 id(name),
                 LeafType::single(ValueType::Number),
-                Accepts::only(Encoding::Number(FloatWidth::F32)),
+                AcceptedEncodings::only(Encoding::Number),
             )
             .generic_over(generic(GenericBound::Interpolable))
         };
         let mixed = OutputSlotContract::new(
             id("mixed"),
             LeafType::single(ValueType::Number),
-            Produces::Fixed(Encoding::Number(FloatWidth::F32)),
+            ProducedEncoding::Fixed(Encoding::Number),
         )
         .generic_over(generic(GenericBound::Interpolable));
         Interface {
@@ -575,7 +584,7 @@ mod tests {
         let contract = InputSlotContract::new(
             id(name),
             LeafType::list(value_type),
-            Accepts::only(Encoding::Vector2(FloatWidth::F64)),
+            AcceptedEncodings::only(Encoding::Vector2),
         );
         match role {
             Some(role) => contract.with_role(role),
@@ -645,14 +654,14 @@ mod tests {
             .contract
             .bound_leaf_accepts(&bound_types)
             .unwrap();
-        let paths: Vec<_> = accepts.iter().map(|(path, _)| path.clone()).collect();
+        let paths: Vec<_> = accepts.iter().map(|(path, _, _)| path.clone()).collect();
         assert_eq!(paths, [MemberPath::root().then(&id("where"))]);
         let produces = output.bound_leaf_produces(&bound_types).unwrap();
         assert_eq!(produces.len(), wired.leaves().len());
         assert!(
             produces
                 .iter()
-                .all(|(_, produces)| *produces == Produces::SameAs(id("table")))
+                .all(|(_, produces, _)| *produces == ProducedEncoding::SameAs(id("table")))
         );
     }
 
@@ -710,8 +719,8 @@ mod tests {
             .bound_leaf_produces(&bound_types)
             .unwrap()
             .into_iter()
-            .map(|(_, produces)| match produces {
-                Produces::SameAs(input) => input.to_string(),
+            .map(|(_, produces, _)| match produces {
+                ProducedEncoding::SameAs(input) => input.to_string(),
                 other => panic!("an added column is produced as {other:?}"),
             })
             .collect();
@@ -744,19 +753,16 @@ mod tests {
         assert!(interface.bind(None, |_| Some(no_position.clone())).is_err());
     }
 
-    /// What a blur reads: a `Color` in sRGB at any width, an overshoot
-    /// kept, or `Radiance` in a float width.
-    fn srgb_any_width() -> Accepts {
-        Accepts::Color(ColorAccepts {
+    /// What a blur reads: a `Color` in sRGB, an overshoot kept, or `Radiance`.
+    fn srgb_any_width() -> AcceptedEncodings {
+        AcceptedEncodings::Color(ColorAccepts {
             color: Some(ColorParts {
-                spaces: Part::List(vec![ColorSpace::Srgb]),
+                transfers: Part::List(vec![Transfer::Srgb]),
                 alphas: Part::List(vec![AlphaEncoding::Straight]),
-                widths: Part::List(vec![ChannelWidth::U8, ChannelWidth::F16, ChannelWidth::F32]),
                 range: AcceptedRange::Overshoot,
             }),
             radiance: Some(RadianceParts {
                 alphas: Part::List(vec![AlphaEncoding::Straight]),
-                widths: Part::List(vec![FloatWidth::F16, FloatWidth::F32]),
             }),
             alpha_removal: AlphaRemoval::default(),
             radiance_to_color: RadianceToColor::default(),
@@ -841,7 +847,7 @@ mod tests {
             );
             assert_eq!(
                 output.bound_leaf_produces(&bound_types).unwrap(),
-                [(MemberPath::root(), Produces::AtRuntime)]
+                [(MemberPath::root(), ProducedEncoding::AtRuntime, None)]
             );
         }
         let not_generic = InputSlotContract {
@@ -862,7 +868,7 @@ mod tests {
             let bound_types = interface
                 .bind(None, |_| Some(SlotType::Leaf(LeafType::image(value_type))))
                 .unwrap();
-            let [(path, accepts)] = &input.bound_leaf_accepts(&bound_types).unwrap()[..] else {
+            let [(path, accepts, _)] = &input.bound_leaf_accepts(&bound_types).unwrap()[..] else {
                 panic!("a leaf input has one leaf");
             };
             assert!(path.is_root());
@@ -873,7 +879,7 @@ mod tests {
             srgb_any_width().listed(&ValueType::Color).unwrap()
         );
         let light = accepts_when_bound_to(ValueType::Radiance);
-        assert_eq!(light.len(), 2, "F16 and F32: {light:?}");
+        assert_eq!(light.len(), 1, "straight: {light:?}");
         assert!(light.iter().all(|encoding| {
             matches!(encoding, Encoding::Radiance { .. }) && !encoding.is_in_range()
         }));
@@ -883,7 +889,7 @@ mod tests {
     /// either ValueType.
     #[test]
     fn a_generic_leaf_input_is_any_colour() {
-        let verifies = |slot_type: LeafType, accepts: Accepts| {
+        let verifies = |slot_type: LeafType, accepts: AcceptedEncodings| {
             Signature {
                 inputs: vec![
                     InputSlotContract::new(id("x"), slot_type, accepts).generic_over(any_colour()),
@@ -899,7 +905,7 @@ mod tests {
         ));
         assert!(!verifies(
             LeafType::single(ValueType::Number),
-            Accepts::only(Encoding::Number(FloatWidth::F32)),
+            AcceptedEncodings::only(Encoding::Number),
         ));
         assert!(
             !verifies(LeafType::COLOR_IMAGE, srgb_any_width()),
@@ -912,19 +918,18 @@ mod tests {
         assert!(
             !verifies(
                 LeafType::RADIANCE_IMAGE,
-                Accepts::only(Encoding::Radiance {
-                    width: FloatWidth::F16,
+                AcceptedEncodings::only(Encoding::Radiance {
                     unit: crate::RadianceUnit::Relative,
                     alpha: AlphaEncoding::Straight,
                 })
             ),
             "accepted part by part, to be built for either kind"
         );
-        let no_radiance = Accepts::Color(ColorAccepts {
+        let no_radiance = AcceptedEncodings::Color(ColorAccepts {
             radiance: None,
             ..match srgb_any_width() {
-                Accepts::Color(colors) => colors,
-                Accepts::Any | Accepts::List(_) => unreachable!(),
+                AcceptedEncodings::Color(colors) => colors,
+                AcceptedEncodings::Any | AcceptedEncodings::List(_) => unreachable!(),
             }
         });
         assert!(

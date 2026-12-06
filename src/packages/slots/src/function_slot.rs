@@ -214,8 +214,8 @@ impl Interface {
 mod tests {
     use super::*;
     use crate::{
-        Accepts, ArchetypePart, BundleContract, Encoding, FloatWidth, InputSlot, InputSlotContract,
-        OutputSlot, OutputSlotContract, Produces, Role, Table, ValueType,
+        AcceptedEncodings, ArchetypePart, BundleContract, Encoding, InputSlot, InputSlotContract,
+        OutputSlot, OutputSlotContract, ProducedEncoding, Role, Table, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -226,12 +226,12 @@ mod tests {
         InputSlot::new(InputSlotContract::new(
             id(name),
             LeafType::single(value_type),
-            Accepts::only(Encoding::Number(FloatWidth::F64)),
+            AcceptedEncodings::only(Encoding::Number),
         ))
     }
 
     fn output(name: &str, leaf: LeafType) -> OutputSlot {
-        OutputSlot::new(OutputSlotContract::new(id(name), leaf, Produces::AtRuntime))
+        OutputSlot::new(OutputSlotContract::new(id(name), leaf, ProducedEncoding::AtRuntime))
     }
 
     /// Takes `inputs`, numbers, and gives one Bool.
@@ -351,7 +351,7 @@ mod tests {
         image.inputs.push(InputSlot::new(InputSlotContract::new(
             id("image"),
             LeafType::RADIANCE_IMAGE,
-            Accepts::only(Encoding::SRGB_U8_STRAIGHT),
+            AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
         )));
         assert!(on_row().fit(&image, &unbound).is_err());
     }
@@ -366,13 +366,13 @@ mod tests {
             InputSlot::new(InputSlotContract::new(
                 id(name),
                 LeafType::RADIANCE_IMAGE,
-                Accepts::only(Encoding::SRGB_U8_STRAIGHT),
+                AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
             ))
         };
         let modifier = Interface {
             inputs: vec![part(image_input("from"), ArchetypePart::ModifierInput)],
             outputs: vec![OutputSlot::new(
-                OutputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, Produces::AtRuntime)
+                OutputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, ProducedEncoding::AtRuntime)
                     .with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
             )],
             functions: Vec::new(),
@@ -387,7 +387,7 @@ mod tests {
                 ),
             ],
             outputs: vec![OutputSlot::new(
-                OutputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, Produces::AtRuntime)
+                OutputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, ProducedEncoding::AtRuntime)
                     .with_role(Role::Archetype(ArchetypePart::TransitionOutput)),
             )],
             functions: Vec::new(),

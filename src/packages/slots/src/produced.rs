@@ -1,113 +1,67 @@
 //! What a producer's declared encodings stand for once its inputs are
 //! known: the second half of the rule `bound_types` starts, an output
-//! declared the same as an input (`Produces::SameAs`) is what that input
+//! declared the same as an input (`ProducedEncoding::SameAs`) is what that input
 //! received. Resolved after expansion, since most producers only exist then.
 
-use crate::{
-    AlphaEncoding, ColorSpace, ColorStorage, Encoding, MemberPath, Produced, Produces,
-    RadianceUnit, SlotId, ValueType,
-};
-use utils::{Result, ResultExt, internal_error};
+use crate::{Format, Held, MemberPath, ProducedEncoding, SlotId, Stored};
+use utils::{Result, ResultExt};
 
 /// The inputs of a producer whose declared encodings [`resolve_produced`]
 /// reads, as the wires into them make them.
 pub trait ProducerInputs {
-    /// The encoding the input `input` received at `path`, after the
-    /// conversion in front of it; `None` when known only at runtime.
-    fn received(&mut self, input: &SlotId, path: &MemberPath) -> Result<Option<Encoding>>;
+    /// What the input `input` received at `path`, after the conversion in front of it; `None`
+    /// when known only at runtime.
+    fn received(&mut self, input: &SlotId, path: &MemberPath) -> Result<Option<Held>>;
 
-    /// The encoding the input `input` holds as its value (a conversion's
-    /// target); `None` when known only at runtime.
-    fn held(&mut self, input: &SlotId) -> Result<Option<Encoding>>;
+    /// The stored description the input `input` holds as its value (a conversion's target);
+    /// `None` when known only at runtime.
+    fn held(&mut self, input: &SlotId) -> Result<Option<Stored>>;
 }
 
-/// The encoding `produces`, declared for the part at `path` of an output,
-/// a value of `value_type` when known, stands for once its producer's `inputs`
-/// are known: `None` when only the data says, at runtime. The one reading of
-/// what any producer declares - a scene's output, a pass's attachment, a
-/// conversion - each followed along the wires into it.
+/// What `encoding`, declared for the part at `path` of an output storing its data in `format`
+/// where it fixes one, stands for once its producer's `inputs` are known: `None` when only the
+/// data says, at runtime. The one reading of what any producer declares - a scene's output, a
+/// pass's attachment, a conversion - each followed along the wires into it.
 pub fn resolve_produced(
-    produces: &Produces,
-    value_type: Option<&ValueType>,
+    encoding: &ProducedEncoding,
+    format: Option<&Format>,
     path: &MemberPath,
     inputs: &mut impl ProducerInputs,
-) -> Result<Option<Encoding>> {
-    Ok(match produces {
-        Produces::Fixed(encoding) => Some(*encoding),
-        Produces::SameAs(input) => inputs.received(input, path)?,
-        Produces::NamedBy(input) => inputs.held(input)?,
-        Produces::AtRuntime => None,
-        Produces::Join(joined) => {
+) -> Result<Option<Held>> {
+    Ok(match encoding {
+        ProducedEncoding::Fixed(encoding) => Some(match format {
+            Some(format) => Held::Stored(
+                Stored::new(*encoding, *format)
+                    .internal_context("resolving an output of a fixed encoding and format")?,
+            ),
+            None => Held::Value(*encoding),
+        }),
+        ProducedEncoding::SameAs(input) => inputs.received(input, path)?,
+        ProducedEncoding::NamedBy(input) => inputs.held(input)?.map(Held::Stored),
+        ProducedEncoding::AtRuntime => None,
+        ProducedEncoding::Join(joined) => {
             let received = (joined.iter())
-                .map(|input| inputs.received(input, path))
+                .map(|input| {
+                    Ok(inputs
+                        .received(input, path)?
+                        .and_then(|held| held.stored()))
+                })
                 .collect::<Result<Option<Vec<_>>>>()?;
             let Some(received) = received else {
                 return Ok(None);
             };
-            Some(
-                Encoding::join(received)
+            Some(Held::Stored(
+                Stored::join(received)
                     .internal_context("resolving an output joining its inputs' encodings")?,
-            )
-        }
-        Produces::Color(parts) => {
-            let space = resolve_part(&parts.space, path, inputs, Encoding::color_space)?;
-            let alpha = resolve_part(&parts.alpha, path, inputs, Encoding::alpha)?;
-            let storage = resolve_part(&parts.storage, path, inputs, Encoding::color_storage)?;
-            match (value_type, space, alpha, storage) {
-                (Some(value_type), Some(space), Some(alpha), Some(storage)) => Some(
-                    color_of_value_type(value_type, space, alpha, storage)
-                        .internal_context("resolving a colour produced part by part")?,
-                ),
-                _ => None,
-            }
+            ))
         }
     })
-}
-
-/// One part of a colour's encoding, as [`resolve_produced`] resolves it. A
-/// part an input names holds a value (a space picked at runtime): it is
-/// known only then.
-fn resolve_part<T: Copy>(
-    produced: &Produced<T>,
-    path: &MemberPath,
-    inputs: &mut impl ProducerInputs,
-    part_of: impl Fn(&Encoding) -> Option<T>,
-) -> Result<Option<T>> {
-    Ok(match produced {
-        Produced::Fixed(part) => Some(*part),
-        Produced::SameAs(input) => inputs
-            .received(input, path)?
-            .and_then(|encoding| part_of(&encoding)),
-        Produced::NamedBy(_) | Produced::AtRuntime => None,
-    })
-}
-
-/// A colour of `value_type` from its parts: a `Color` as given, `Radiance` only
-/// in linear light and a float width, relative to the reference white.
-fn color_of_value_type(
-    value_type: &ValueType,
-    space: ColorSpace,
-    alpha: AlphaEncoding,
-    storage: ColorStorage,
-) -> Result<Encoding> {
-    match value_type {
-        ValueType::Color => Encoding::color(space, alpha, storage),
-        ValueType::Radiance => match (space, storage) {
-            (ColorSpace::LinearSrgb, ColorStorage::Float { width, .. }) => {
-                Ok(Encoding::radiance(width, RadianceUnit::Relative, alpha))
-            }
-            _ => Err(internal_error!(
-                "`Radiance` is linear in a float width, never {space:?} in {storage:?}"
-            )),
-        },
-        value_type => Err(internal_error!("a {value_type:?} is not a colour")),
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AlphaEncoding, ColorProduces, ColorRange, ColorSpace, ColorStorage, FloatWidth};
+    use crate::{AlphaEncoding, ColorRange, Encoding, Transfer};
 
     fn id(text: &str) -> SlotId {
         SlotId::new(text).unwrap()
@@ -115,22 +69,22 @@ mod tests {
 
     /// Inputs answering from a table: what each received, and what each
     /// holds.
-    struct Known(Vec<(&'static str, Encoding)>);
+    struct Known(Vec<(&'static str, Stored)>);
 
     impl ProducerInputs for Known {
-        fn received(&mut self, input: &SlotId, _: &MemberPath) -> Result<Option<Encoding>> {
-            Ok(self.find(input))
+        fn received(&mut self, input: &SlotId, _: &MemberPath) -> Result<Option<Held>> {
+            Ok(self.find(input).map(Held::Stored))
         }
-        fn held(&mut self, input: &SlotId) -> Result<Option<Encoding>> {
+        fn held(&mut self, input: &SlotId) -> Result<Option<Stored>> {
             Ok(self.find(input))
         }
     }
 
     impl Known {
-        fn find(&self, input: &SlotId) -> Option<Encoding> {
+        fn find(&self, input: &SlotId) -> Option<Stored> {
             self.0
                 .iter()
-                .find_map(|(name, encoding)| (*name == input.as_str()).then_some(*encoding))
+                .find_map(|(name, stored)| (*name == input.as_str()).then_some(*stored))
         }
     }
 
@@ -138,71 +92,52 @@ mod tests {
     /// known only at runtime while any is.
     #[test]
     fn a_join_is_known_once_every_input_it_joins_is() {
-        let overshoot = Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
-            space: ColorSpace::Srgb,
-            alpha: AlphaEncoding::Straight,
+        let overshoot = Stored::new(
+            Encoding::Color {
+                transfer: Transfer::Srgb,
+                alpha: AlphaEncoding::Straight,
+                range: ColorRange::Overshoot,
+            },
+            Format::F16,
+        )
+        .unwrap();
+        let produces = ProducedEncoding::Join(vec![id("image"), id("mask")]);
+        let resolve = |known: Vec<(&'static str, Stored)>| {
+            resolve_produced(&produces, None, &MemberPath::root(), &mut Known(known)).unwrap()
         };
-        let produces = Produces::Join(vec![id("image"), id("mask")]);
-        let resolve = |known: Vec<(&'static str, Encoding)>| {
+        assert_eq!(
+            resolve(vec![("image", Stored::SRGB_U8_STRAIGHT), ("mask", overshoot)]),
+            Some(Held::Stored(overshoot))
+        );
+        assert_eq!(resolve(vec![("image", Stored::SRGB_U8_STRAIGHT)]), None);
+    }
+
+    /// A fixed encoding is a stored description where the output fixes its format, a value's
+    /// encoding where it stores nothing.
+    #[test]
+    fn a_fixed_encoding_is_stored_where_its_format_is_fixed() {
+        let resolve = |format: Option<&Format>| {
             resolve_produced(
-                &produces,
-                Some(&ValueType::Color),
+                &ProducedEncoding::Fixed(Encoding::Number),
+                format,
                 &MemberPath::root(),
-                &mut Known(known),
+                &mut Known(Vec::new()),
             )
             .unwrap()
         };
+        assert_eq!(resolve(None), Some(Held::Value(Encoding::Number)));
         assert_eq!(
-            resolve(vec![
-                ("image", Encoding::SRGB_U8_STRAIGHT),
-                ("mask", overshoot)
-            ]),
-            Some(overshoot)
+            resolve(Some(&Format::F32)),
+            Some(Held::Stored(Stored::new(Encoding::Number, Format::F32).unwrap()))
         );
-        assert_eq!(resolve(vec![("image", Encoding::SRGB_U8_STRAIGHT)]), None);
-    }
-
-    /// A colour produced part by part takes each part from where it says:
-    /// its space from what an input received, its width fixed.
-    #[test]
-    fn a_colour_is_resolved_part_by_part() {
-        let mut inputs = Known(vec![("image", Encoding::SRGB_U8_STRAIGHT)]);
-        let produces = Produces::Color(ColorProduces {
-            space: Produced::SameAs(id("image")),
-            alpha: Produced::Fixed(AlphaEncoding::Premultiplied),
-            storage: Produced::Fixed(ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot)),
-        });
-        let resolved = resolve_produced(
-            &produces,
-            Some(&ValueType::Color),
-            &MemberPath::root(),
-            &mut inputs,
-        )
-        .unwrap();
-        assert_eq!(
-            resolved,
-            Some(Encoding::Color {
-                storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
-                space: ColorSpace::Srgb,
-                alpha: AlphaEncoding::Premultiplied,
-            })
-        );
-        // A part picked at runtime leaves the whole known only then.
-        let picked = Produces::Color(ColorProduces {
-            space: Produced::NamedBy(id("space")),
-            alpha: Produced::Fixed(AlphaEncoding::Premultiplied),
-            storage: Produced::Fixed(ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot)),
-        });
-        assert_eq!(
+        assert!(
             resolve_produced(
-                &picked,
-                Some(&ValueType::Color),
+                &ProducedEncoding::Fixed(Encoding::Number),
+                Some(&Format::I32),
                 &MemberPath::root(),
-                &mut inputs
+                &mut Known(Vec::new()),
             )
-            .unwrap(),
-            None
+            .is_err()
         );
     }
 }

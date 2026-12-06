@@ -1,4 +1,4 @@
-use crate::{AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth};
+use crate::{AlphaEncoding, ColorRange, Encoding, Transfer};
 use serde::{Deserialize, Serialize};
 
 /// A `Color` as a picker shows it, in `ColorValue::ENCODING`: it may
@@ -29,9 +29,9 @@ impl ColorValue {
     /// How every colour value holds its colour: there is no conversion of a
     /// value yet, so this is the one a slot reading a colour value accepts.
     pub const ENCODING: Encoding = Encoding::Color {
-        storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
-        space: ColorSpace::Srgb,
+        transfer: Transfer::Srgb,
         alpha: AlphaEncoding::Straight,
+        range: ColorRange::Overshoot,
     };
 
     pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Self {

@@ -3,7 +3,7 @@ use crate::prelude::{
     Position3DValue, Rotation2DValue, Rotation3DValue, Value, Vector2Value, Vector3Value,
 };
 use crate::{
-    AngleUnit, CoordinateSpace, DirectionStorage, ElementRole, Encoding, FloatWidth, Form,
+    AngleUnit, CoordinateFrame, DirectionRemap, ElementRole, Encoding, Form,
     LeafType, Parameter, Parameters, SimulationValue, SlotType, ValueRole, ValueType, names_of,
 };
 use glam::{DQuat, DVec2};
@@ -196,19 +196,17 @@ impl ValueTypeFamily {
         members[dimension]
     }
 
-    /// The 32-bit encoding a shader holds its member in `dimension` in: what every WGSL type of a
+    /// The encoding a shader holds its member in `dimension` in: what every WGSL type of a
     /// family is derived from (`compiler::family_aliases_wgsl`), its ValueType's own
     /// (`Encoding::of_shader_value`), a choice made where it has one - a 3D direction in the
     /// scene's frame, a 2D rotation in radians.
     pub fn shader_encoding(self, dimension: Dimension) -> Encoding {
-        let width = FloatWidth::F32;
         match self.in_dimension(dimension) {
             ValueType::Direction3D => Encoding::Direction3D {
-                storage: DirectionStorage::Float(width),
-                space: CoordinateSpace::World,
+                frame: CoordinateFrame::World,
+                remap: DirectionRemap::None,
             },
             ValueType::Rotation2D => Encoding::Rotation2D {
-                width,
                 unit: AngleUnit::Radians,
             },
             #[expect(

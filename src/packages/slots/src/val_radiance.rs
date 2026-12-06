@@ -1,4 +1,4 @@
-use crate::{AlphaEncoding, Encoding, FloatWidth, RadianceUnit};
+use crate::{AlphaEncoding, Encoding, RadianceUnit};
 use serde::{Deserialize, Serialize};
 
 /// `Radiance`, linear with straight alpha, in `RadianceValue::ENCODING`: 1 is the
@@ -26,7 +26,6 @@ impl RadianceValue {
     pub const BLACK: Self = Self::new(0., 0., 0., 1.);
     /// How every `Radiance` value holds it.
     pub const ENCODING: Encoding = Encoding::Radiance {
-        width: FloatWidth::F32,
         unit: RadianceUnit::Relative,
         alpha: AlphaEncoding::Straight,
     };

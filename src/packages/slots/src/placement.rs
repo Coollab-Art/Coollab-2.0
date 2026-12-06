@@ -218,8 +218,8 @@ pub fn refused_wire_into_value_only(label: &str) -> Error {
 mod tests {
     use super::*;
     use crate::{
-        Accepts, BundleContract, Encoding, FloatWidth, InputSlot, InputSlotContract, LeafType,
-        Member, OutputSlot, OutputSlotContract, Produces, Table, ValueType,
+        AcceptedEncodings, BundleContract, Encoding, InputSlot, InputSlotContract, LeafType,
+        Member, OutputSlot, OutputSlotContract, ProducedEncoding, Table, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -232,7 +232,7 @@ mod tests {
             InputSlot::new(InputSlotContract::new(
                 id(name),
                 LeafType::single(ValueType::Number),
-                Accepts::only(Encoding::Number(FloatWidth::F64)),
+                AcceptedEncodings::only(Encoding::Number),
             ))
         };
         Interface {
@@ -240,7 +240,7 @@ mod tests {
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 id("sum"),
                 LeafType::single(ValueType::Number),
-                Produces::AtRuntime,
+                ProducedEncoding::AtRuntime,
             ))],
             functions: Vec::new(),
         }
@@ -333,7 +333,7 @@ mod tests {
         interface.outputs = vec![OutputSlot::new(OutputSlotContract::new(
             id("image"),
             LeafType::RADIANCE_IMAGE,
-            Produces::AtRuntime,
+            ProducedEncoding::AtRuntime,
         ))];
         let placement = interface
             .placement(None, |input| (input.as_str() == "x").then(table_of_x))

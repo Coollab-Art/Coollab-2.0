@@ -1,5 +1,7 @@
 use crate::slot_type::MemberMatch;
-use crate::{Bundle, ElementRole, Encoding, LeafType, Member, Role, SlotType, ValueType};
+use crate::{
+    Bundle, ElementRole, Encoding, Format, LeafType, Member, Role, SlotType, Stored, ValueType,
+};
 use std::ops::Deref;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -154,22 +156,22 @@ impl LeafType {
     /// How each value of a Table's column of this type is stored, its form
     /// aside: what a CSV is parsed into, a function applied to every row
     /// gathers into, and an authored table stores - its
-    /// [`Self::value_encoding`], for the ValueTypes a column holds. Errs on a type
+    /// [`Self::value_storage`], for the ValueTypes a column holds. Errs on a type
     /// a column can't hold yet.
     // TODO(Tables) the ValueTypes a column does not hold yet, which a CSV would
     // need a text spelling of.
-    pub fn column_encoding(&self) -> Result<Encoding> {
+    pub fn column_storage(&self) -> Result<Stored> {
         match self.value_type() {
             // sRGB in [0, 1], what a CSV's colours usually are: the parser
             // refuses a component outside it.
             ValueType::Color => Ok(if self.wrappers().with_alpha {
-                Encoding::SRGB_F64_STRAIGHT
+                Stored::SRGB_F64_STRAIGHT
             } else {
-                Encoding::SRGB_F64_OPAQUE
+                Stored::SRGB_F64_OPAQUE
             }),
             // An option, by its number (`EnumOption::as_int`): what a cell holds, which renaming
             // an option keeps, and what a shader compares it with.
-            ValueType::Enum => Ok(Encoding::Integer(crate::IntWidth::I64)),
+            ValueType::Enum => Stored::new(Encoding::Integer, Format::I64),
             value_type @ (ValueType::Radiance
             | ValueType::Percentage
             | ValueType::TimePoint
@@ -177,21 +179,20 @@ impl LeafType {
             | ValueType::Date
             | ValueType::Event) => Err(unsupported_error!("a Table's column of {value_type:?}")),
             _ => self
-                .value_encoding()
+                .value_storage()
                 .with_context(|| format!("a Table's column of {:?}", self.value_type())),
         }
     }
 
-    /// The 64-bit encoding the CPU holds one value of this type in, whatever
-    /// its form (`Encoding::of_cpu_value`). Errs on a type not supported here
-    /// yet.
-    // TODO(Slots) every ValueType `Encoding::of_cpu_value` holds, once what asks
+    /// How the CPU stores one value of this type, whatever its form (`Stored::of_cpu_value`).
+    /// Errs on a type not supported here yet.
+    // TODO(Slots) every ValueType `Stored::of_cpu_value` holds, once what asks
     // this (a Table's column, a CSV) supports it.
-    pub fn value_encoding(&self) -> Result<Encoding> {
+    pub fn value_storage(&self) -> Result<Stored> {
         let value_type = *self.value_type();
         let held = || {
-            Encoding::of_cpu_value(value_type)
-                .with_internal_context(|| format!("a value of {value_type:?} holds no encoding"))
+            Stored::of_cpu_value(value_type)
+                .with_internal_context(|| format!("a value of {value_type:?} is stored no way"))
         };
         let encoding = match value_type {
             ValueType::Color | ValueType::Radiance => return held(),

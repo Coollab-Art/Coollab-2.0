@@ -1,177 +1,110 @@
 use crate::ValueType;
 use serde::{Deserialize, Serialize};
+use utils::{Result, user_error};
 
 mod color;
+mod format;
 mod narrowing;
+mod stored;
 
 pub use color::*;
+pub use format::*;
 pub use narrowing::*;
+pub use stored::*;
 
-/// How a value of one ValueType is stored: its width and that ValueType's own
-/// parameters (a unit, a colour space). One variant per ValueType, so an encoding
-/// that cannot hold its ValueType's values - an `Integer` in a float, `Radiance` in 8
-/// bits - cannot be written. An encoding may hold only part of its ValueType's
-/// values where the compiler narrows into it by a policy of its own: a
-/// `Color` in [0, 1] (`ColorRange`), as an integer narrows to 32 bits
-/// (`Narrowing`). A Bundle has none: its layout is an encoding of its own.
+/// What the numbers of a value of one ValueType mean: that ValueType's own parameters (a unit,
+/// a colour's transfer and alpha), never how they sit in memory, which is its `Format`. One
+/// variant per ValueType, so an encoding of another ValueType's values cannot be written. A
+/// stored value is described by both (`Stored`), the pairs a format holds checked in one place
+/// (`Encoding::admits`). See `162-Value Widths and Shader Types.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Encoding {
-    Number(FloatWidth),
-    Integer(IntWidth),
-    Percentage(ChannelWidth),
-    SignedPercentage(SignedPercentageWidth),
-    Opacity(ChannelWidth),
-    Bool(BoolWidth),
+    Number,
+    Integer,
+    Percentage,
+    SignedPercentage,
+    Opacity,
+    Bool,
     Text,
     RichText,
     Path,
     Enum,
-    Event(BoolWidth),
+    Event,
     Color {
-        storage: ColorStorage,
-        space: ColorSpace,
+        transfer: Transfer,
         alpha: AlphaEncoding,
+        range: ColorRange,
     },
     /// Always linear, in Rec. 709 primaries: a transfer function means
     /// nothing for `Radiance`.
     Radiance {
-        width: FloatWidth,
         unit: RadianceUnit,
         alpha: AlphaEncoding,
     },
     Angle {
-        width: FloatWidth,
         unit: AngleUnit,
     },
     Length {
-        width: FloatWidth,
         unit: LengthUnit,
     },
     // TODO(Slots) in its position's unit, once the length units are designed (`LengthUnit`).
-    SignedDistance(FloatWidth),
+    SignedDistance,
     Position2D {
-        width: FloatWidth,
         unit: LengthUnit,
     },
     Position3D {
-        width: FloatWidth,
         unit: LengthUnit,
-        space: CoordinateSpace,
+        frame: CoordinateFrame,
     },
     Displacement2D {
-        width: FloatWidth,
         unit: LengthUnit,
     },
     Displacement3D {
-        width: FloatWidth,
         unit: LengthUnit,
     },
-    Direction2D(FloatWidth),
+    Direction2D,
     Direction3D {
-        storage: DirectionStorage,
-        space: CoordinateSpace,
+        frame: CoordinateFrame,
+        remap: DirectionRemap,
     },
     Rotation2D {
-        width: FloatWidth,
         unit: AngleUnit,
     },
     /// A unit quaternion, `x, y, z, w`: a `vec4f` in a shader.
-    Rotation3D(FloatWidth),
+    Rotation3D,
     /// In hertz.
-    Frequency(FloatWidth),
+    Frequency,
     Size2D {
-        width: FloatWidth,
         unit: LengthUnit,
     },
-    ImageSize(IntWidth),
-    TimePoint(TimeEncoding),
-    Duration(TimeEncoding),
+    ImageSize,
+    TimePoint {
+        unit: TimeEncodingUnit,
+    },
+    Duration {
+        unit: TimeEncodingUnit,
+    },
     Date,
-    Depth(DepthWidth),
-    RelativeDepth(FloatWidth),
+    Depth,
+    RelativeDepth,
     ImageEncoding,
-    Vector2(FloatWidth),
-    Vector3(FloatWidth),
-    Vector4(FloatWidth),
-    IntVector2(IntWidth),
-    IntVector3(IntWidth),
-    IntVector4(IntWidth),
-    Matrix3(FloatWidth),
-    Matrix4(FloatWidth),
+    Vector2,
+    Vector3,
+    Vector4,
+    IntVector2,
+    IntVector3,
+    IntVector4,
+    Matrix3,
+    Matrix4,
 }
 
-/// The widths of a float with no range of its own, narrowest first.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
-pub enum FloatWidth {
-    F16,
-    F32,
-    F64,
-}
-
-/// The widths of a channel in [0, 1] - a `Percentage`, an `Opacity`, a colour's channel: the unorm
-/// ones hold only [0, 1], a float one also what leaves it.
+/// What a time or a duration is counted in.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum ChannelWidth {
-    // TODO(Slots) A `Percentage` is unbounded, so one past 1 (120%) stored in a unorm width is
-    // clamped to 1 by the texture write without anyone knowing: warn where a value is narrowed
-    // into one, or pick a float width when the values leave [0, 1].
-    U8,
-    U16,
-    F16,
-    F32,
-    F64,
-}
-
-/// The widths of a `SignedPercentage`: the snorm ones hold only [-1, 1], a float one also what
-/// leaves it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum SignedPercentageWidth {
-    I8,
-    I16,
-    F16,
-    F32,
-    F64,
-}
-
-/// The unsigned widths hold only a slot whose domain is at or above 0: being
-/// unsigned is a domain, not a type (`162-Value Widths and Shader Types.md`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum IntWidth {
-    I32,
-    I64,
-    U32,
-}
-
-impl IntWidth {
-    pub fn is_unsigned(self) -> bool {
-        match self {
-            IntWidth::U32 => true,
-            IntWidth::I32 | IntWidth::I64 => false,
-        }
-    }
-}
-
-/// How a truth value is stored: as itself, or as a `u32` where a uniform
-/// block forbids `bool`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum BoolWidth {
-    Native,
-    U32,
-}
-
-/// The depth formats a GPU stores.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum DepthWidth {
-    U16,
-    F32,
-}
-
-/// How a time or a duration is stored.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum TimeEncoding {
-    NanosecondsI64,
-    /// An `f32` of seconds only resolves about 8 ms after a day.
-    Seconds(FloatWidth),
+pub enum TimeEncodingUnit {
+    /// In a float, which only resolves about 8 ms after a day in 32 bits.
+    Seconds,
+    /// In a 64-bit integer: exact.
+    Nanoseconds,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter)]
@@ -200,12 +133,12 @@ impl AngleUnit {
     }
 }
 
-// TODO(Slots) the length units the HirNodes need are settled by step 5b's unit design (`Length Unit.md`), which replaces `SceneUnits`.
+// TODO(Slots) the length units the HirNodes need are settled by step 5b2's unit design (`Length Unit.md`), which replaces `SceneUnits`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum LengthUnit {
     Pixels,
     Meters,
-    /// Provisional: the one frame every 2D length and position is in until step 5b designs the
+    /// Provisional: the one frame every 2D length and position is in until step 5b2 designs the
     /// units. The frame a ValueFunction of a `Position2D` is evaluated in where it is baked
     /// (`compiler::gpu_helpers::HirBake`), and the particle sprites are drawn in: `y` from -1 at
     /// the bottom of the image to 1 at its top, `x` as far as the aspect takes it. A length of 1
@@ -213,19 +146,18 @@ pub enum LengthUnit {
     SceneUnits,
 }
 
-/// How a direction's components, each in [-1, 1], are stored.
+/// How a direction's components, each in [-1, 1], are written.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum DirectionStorage {
-    /// As they are, in a float.
-    Float(FloatWidth),
-    /// Mapped into [0, 1], `v * 0.5 + 0.5`, so a unorm width holds them: an
-    /// 8-bit normal map.
-    Mapped(ChannelWidth),
+pub enum DirectionRemap {
+    /// As they are.
+    None,
+    /// Mapped into [0, 1], `v * 0.5 + 0.5`, so a unorm format holds them: a normal map.
+    HalfOffset,
 }
 
 /// The frame a position or a direction is expressed in.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum CoordinateSpace {
+pub enum CoordinateFrame {
     /// The scene's: a G-buffer's normals and positions.
     World,
     /// A surface's, its z along the surface normal: a material's normal map.
@@ -233,161 +165,138 @@ pub enum CoordinateSpace {
 }
 
 impl Encoding {
-    /// Whether `other` holds the same values in the same way but for its
-    /// storage - its width and, for a direction, whether it is mapped: a copy
-    /// between them only rewrites each texel's number format.
-    pub fn differs_only_in_storage(&self, other: &Encoding) -> bool {
-        let (value_type, other_value_type) = (self.value_type(), other.value_type());
-        // A `Color` in linear light and `Radiance` relative to the
-        // reference white hold the same numbers.
-        if value_type != other_value_type && !(value_type.is_color() && other_value_type.is_color())
-        {
-            return false;
+    /// Whether `format` holds values of this encoding faithfully, the one place the pairs are
+    /// constrained: floats hold any number; an integer format, integers (a truth value an unsigned
+    /// one); a unorm format, values in [0, 1] only - a percentage, an opacity, a colour in range
+    /// (`ColorRange::InRange`), a direction mapped into it (`DirectionRemap::HalfOffset`, which
+    /// nothing but a unorm holds) -, a snorm one a signed percentage; a linear colour never in
+    /// 8 bits, which band its dark tones; nanoseconds only a 64-bit integer. A user error saying
+    /// why; a text, a path, a date and an image's encoding sit in no format.
+    pub fn admits(&self, format: &Format) -> Result<()> {
+        let refused = |why: &str| {
+            Err(user_error!(
+                "a {} stored as {format:?}: {why}",
+                self.value_type().label()
+            ))
+        };
+        if format.order == ChannelOrder::Bgra && !matches!(self, Encoding::Color { .. }) {
+            return refused("only a colour's channels are ordered BGRA");
         }
-        match *self {
-            Encoding::Number(_)
-            | Encoding::Integer(_)
-            | Encoding::Percentage(_)
-            | Encoding::SignedPercentage(_)
-            | Encoding::Opacity(_)
-            | Encoding::Bool(_)
-            | Encoding::Text
+        let unorm_or_snorm = |normalisation| {
+            format.normalised == normalisation
+                && format.packing == Packing::None
+                && matches!(format.bits, Bits::Eight | Bits::Sixteen)
+        };
+        match self {
+            Encoding::Number
+            | Encoding::Angle { .. }
+            | Encoding::Length { .. }
+            | Encoding::SignedDistance
+            | Encoding::Position2D { .. }
+            | Encoding::Position3D { .. }
+            | Encoding::Displacement2D { .. }
+            | Encoding::Displacement3D { .. }
+            | Encoding::Direction2D
+            | Encoding::Rotation2D { .. }
+            | Encoding::Rotation3D
+            | Encoding::Frequency
+            | Encoding::Size2D { .. }
+            | Encoding::RelativeDepth
+            | Encoding::Vector2
+            | Encoding::Vector3
+            | Encoding::Vector4
+            | Encoding::Matrix3
+            | Encoding::Matrix4
+            | Encoding::Radiance { .. }
+            | Encoding::Direction3D {
+                remap: DirectionRemap::None,
+                ..
+            }
+            | Encoding::TimePoint {
+                unit: TimeEncodingUnit::Seconds,
+            }
+            | Encoding::Duration {
+                unit: TimeEncodingUnit::Seconds,
+            } => {
+                if !format.is_float() {
+                    return refused("its numbers need a float format");
+                }
+            }
+            Encoding::Integer
+            | Encoding::IntVector2
+            | Encoding::IntVector3
+            | Encoding::IntVector4
+            | Encoding::ImageSize
+            | Encoding::Enum => {
+                if !format.is_integer() {
+                    return refused("its integers need an integer format");
+                }
+            }
+            Encoding::Bool | Encoding::Event => {
+                if !(format.is_integer() && format.scalar == Scalar::Uint) {
+                    return refused("a truth value needs an unsigned integer format");
+                }
+            }
+            Encoding::Percentage | Encoding::Opacity => {
+                if !(format.is_float() || unorm_or_snorm(Normalisation::Unorm)) {
+                    return refused("it needs a float format, or a unorm one of 8 or 16 bits");
+                }
+            }
+            Encoding::SignedPercentage => {
+                if !(format.is_float() || unorm_or_snorm(Normalisation::Snorm)) {
+                    return refused("it needs a float format, or a snorm one of 8 or 16 bits");
+                }
+            }
+            Encoding::Direction3D {
+                remap: DirectionRemap::HalfOffset,
+                ..
+            } => {
+                if !unorm_or_snorm(Normalisation::Unorm) {
+                    return refused("a direction mapped into [0, 1] is stored in a unorm format");
+                }
+            }
+            Encoding::TimePoint {
+                unit: TimeEncodingUnit::Nanoseconds,
+            }
+            | Encoding::Duration {
+                unit: TimeEncodingUnit::Nanoseconds,
+            } => {
+                if *format != Format::I64 {
+                    return refused("nanoseconds need a 64-bit integer");
+                }
+            }
+            Encoding::Depth => {
+                if !(*format == Format::UNORM16 || *format == Format::F32) {
+                    return refused("a depth is stored in 16-bit unorm or 32-bit floats");
+                }
+            }
+            Encoding::Color {
+                transfer, range, ..
+            } => return color_admits(*transfer, *range, format),
+            Encoding::Text
             | Encoding::RichText
             | Encoding::Path
-            | Encoding::Enum
-            | Encoding::Event(_)
-            | Encoding::SignedDistance(_)
-            | Encoding::Direction2D(_)
-            | Encoding::Rotation3D(_)
-            | Encoding::Frequency(_)
-            | Encoding::ImageSize(_)
             | Encoding::Date
-            | Encoding::Depth(_)
-            | Encoding::RelativeDepth(_)
-            | Encoding::ImageEncoding
-            | Encoding::Vector2(_)
-            | Encoding::Vector3(_)
-            | Encoding::Vector4(_)
-            | Encoding::IntVector2(_)
-            | Encoding::IntVector3(_)
-            | Encoding::IntVector4(_)
-            | Encoding::Matrix3(_)
-            | Encoding::Matrix4(_) => true,
-            // Nanoseconds and seconds are two units, not two widths.
-            Encoding::TimePoint(time) | Encoding::Duration(time) => match other {
-                Encoding::TimePoint(other) | Encoding::Duration(other) => matches!(
-                    (time, other),
-                    (TimeEncoding::NanosecondsI64, TimeEncoding::NanosecondsI64)
-                        | (TimeEncoding::Seconds(_), TimeEncoding::Seconds(_))
-                ),
-                _ => false,
-            },
-            // A clamp into [0, 1] is no copy.
-            Encoding::Color { .. } | Encoding::Radiance { .. } => {
-                self.has_same_space_and_alpha(other)
-                    && self.radiance_unit() == other.radiance_unit()
-                    && !self.is_clamped_into(other)
-            }
-            Encoding::Angle { unit, .. } => {
-                matches!(other, Encoding::Angle { unit: other, .. } if *other == unit)
-            }
-            Encoding::Rotation2D { unit, .. } => {
-                matches!(other, Encoding::Rotation2D { unit: other, .. } if *other == unit)
-            }
-            Encoding::Length { unit, .. } => {
-                matches!(other, Encoding::Length { unit: other, .. } if *other == unit)
-            }
-            Encoding::Position2D { unit, .. } => {
-                matches!(other, Encoding::Position2D { unit: other, .. } if *other == unit)
-            }
-            Encoding::Displacement2D { unit, .. } => {
-                matches!(other, Encoding::Displacement2D { unit: other, .. } if *other == unit)
-            }
-            Encoding::Displacement3D { unit, .. } => {
-                matches!(other, Encoding::Displacement3D { unit: other, .. } if *other == unit)
-            }
-            Encoding::Size2D { unit, .. } => {
-                matches!(other, Encoding::Size2D { unit: other, .. } if *other == unit)
-            }
-            Encoding::Position3D { unit, space, .. } => matches!(
-                other,
-                Encoding::Position3D { unit: other_unit, space: other_space, .. }
-                    if *other_unit == unit && *other_space == space
-            ),
-            Encoding::Direction3D { space, .. } => matches!(
-                other,
-                Encoding::Direction3D { space: other_space, .. } if *other_space == space
-            ),
+            | Encoding::ImageEncoding => return refused("it sits in no format"),
         }
+        Ok(())
     }
 
-    /// The width of its integer components, for an encoding of integers.
     /// Whether a plain number is a value of this encoding as it is, in its
     /// unit: an opacity, a duration in seconds, a 2D rotation in radians -
     /// what a CSV's column of numbers stands for.
     pub fn holds_plain_numbers(&self) -> bool {
         matches!(
             self,
-            Encoding::Percentage(_)
-                | Encoding::Opacity(_)
-                | Encoding::Duration(TimeEncoding::Seconds(_))
+            Encoding::Percentage
+                | Encoding::Opacity
+                | Encoding::Duration {
+                    unit: TimeEncodingUnit::Seconds
+                }
                 | Encoding::Rotation2D {
                     unit: AngleUnit::Radians,
-                    ..
                 }
         )
-    }
-
-    pub fn int_width(&self) -> Option<IntWidth> {
-        match self {
-            Encoding::Integer(width)
-            | Encoding::ImageSize(width)
-            | Encoding::IntVector2(width)
-            | Encoding::IntVector3(width)
-            | Encoding::IntVector4(width) => Some(*width),
-            Encoding::Number(_)
-            | Encoding::Percentage(_)
-            | Encoding::SignedPercentage(_)
-            | Encoding::Opacity(_)
-            | Encoding::Bool(_)
-            | Encoding::Text
-            | Encoding::RichText
-            | Encoding::Path
-            | Encoding::Enum
-            | Encoding::Event(_)
-            | Encoding::Color { .. }
-            | Encoding::Radiance { .. }
-            | Encoding::Angle { .. }
-            | Encoding::Length { .. }
-            | Encoding::SignedDistance(_)
-            | Encoding::Position2D { .. }
-            | Encoding::Position3D { .. }
-            | Encoding::Displacement2D { .. }
-            | Encoding::Displacement3D { .. }
-            | Encoding::Direction2D(_)
-            | Encoding::Direction3D { .. }
-            | Encoding::Rotation2D { .. }
-            | Encoding::Rotation3D(_)
-            | Encoding::Frequency(_)
-            | Encoding::Size2D { .. }
-            | Encoding::TimePoint(_)
-            | Encoding::Duration(_)
-            | Encoding::Date
-            | Encoding::Depth(_)
-            | Encoding::RelativeDepth(_)
-            | Encoding::ImageEncoding
-            | Encoding::Vector2(_)
-            | Encoding::Vector3(_)
-            | Encoding::Vector4(_)
-            | Encoding::Matrix3(_)
-            | Encoding::Matrix4(_) => None,
-        }
-    }
-
-    /// Whether it stores integers without a sign, which only a slot whose
-    /// domain is at or above 0 may declare.
-    pub fn is_unsigned(&self) -> bool {
-        self.int_width().is_some_and(IntWidth::is_unsigned)
     }
 
     /// Whether this encoding stores values of `value_type`, as `value_type` is held
@@ -399,166 +308,148 @@ impl Encoding {
     /// The ValueType this encoding stores.
     pub fn value_type(&self) -> ValueType {
         match self {
-            Encoding::Number(_) => ValueType::Number,
-            Encoding::Integer(_) => ValueType::Integer,
-            Encoding::Percentage(_) => ValueType::Percentage,
-            Encoding::SignedPercentage(_) => ValueType::SignedPercentage,
-            Encoding::Opacity(_) => ValueType::Opacity,
-            Encoding::Bool(_) => ValueType::Bool,
+            Encoding::Number => ValueType::Number,
+            Encoding::Integer => ValueType::Integer,
+            Encoding::Percentage => ValueType::Percentage,
+            Encoding::SignedPercentage => ValueType::SignedPercentage,
+            Encoding::Opacity => ValueType::Opacity,
+            Encoding::Bool => ValueType::Bool,
             Encoding::Text => ValueType::Text,
             Encoding::RichText => ValueType::RichText,
             Encoding::Path => ValueType::Path,
             Encoding::Enum => ValueType::Enum,
-            Encoding::Event(_) => ValueType::Event,
+            Encoding::Event => ValueType::Event,
             Encoding::Color { .. } => ValueType::Color,
             Encoding::Radiance { .. } => ValueType::Radiance,
             Encoding::Angle { .. } => ValueType::Angle,
             Encoding::Length { .. } => ValueType::Length,
-            Encoding::SignedDistance(_) => ValueType::SignedDistance,
+            Encoding::SignedDistance => ValueType::SignedDistance,
             Encoding::Position2D { .. } => ValueType::Position2D,
             Encoding::Position3D { .. } => ValueType::Position3D,
             Encoding::Displacement2D { .. } => ValueType::Displacement2D,
             Encoding::Displacement3D { .. } => ValueType::Displacement3D,
-            Encoding::Direction2D(_) => ValueType::Direction2D,
+            Encoding::Direction2D => ValueType::Direction2D,
             Encoding::Direction3D { .. } => ValueType::Direction3D,
             Encoding::Rotation2D { .. } => ValueType::Rotation2D,
-            Encoding::Rotation3D(_) => ValueType::Rotation3D,
-            Encoding::Frequency(_) => ValueType::Frequency,
+            Encoding::Rotation3D => ValueType::Rotation3D,
+            Encoding::Frequency => ValueType::Frequency,
             Encoding::Size2D { .. } => ValueType::Size2D,
-            Encoding::ImageSize(_) => ValueType::ImageSize,
-            Encoding::TimePoint(_) => ValueType::TimePoint,
-            Encoding::Duration(_) => ValueType::Duration,
+            Encoding::ImageSize => ValueType::ImageSize,
+            Encoding::TimePoint { .. } => ValueType::TimePoint,
+            Encoding::Duration { .. } => ValueType::Duration,
             Encoding::Date => ValueType::Date,
-            Encoding::Depth(_) => ValueType::Depth,
-            Encoding::RelativeDepth(_) => ValueType::RelativeDepth,
+            Encoding::Depth => ValueType::Depth,
+            Encoding::RelativeDepth => ValueType::RelativeDepth,
             Encoding::ImageEncoding => ValueType::ImageEncoding,
-            Encoding::Vector2(_) => ValueType::Vector2,
-            Encoding::Vector3(_) => ValueType::Vector3,
-            Encoding::Vector4(_) => ValueType::Vector4,
-            Encoding::IntVector2(_) => ValueType::IntVector2,
-            Encoding::IntVector3(_) => ValueType::IntVector3,
-            Encoding::IntVector4(_) => ValueType::IntVector4,
-            Encoding::Matrix3(_) => ValueType::Matrix3,
-            Encoding::Matrix4(_) => ValueType::Matrix4,
+            Encoding::Vector2 => ValueType::Vector2,
+            Encoding::Vector3 => ValueType::Vector3,
+            Encoding::Vector4 => ValueType::Vector4,
+            Encoding::IntVector2 => ValueType::IntVector2,
+            Encoding::IntVector3 => ValueType::IntVector3,
+            Encoding::IntVector4 => ValueType::IntVector4,
+            Encoding::Matrix3 => ValueType::Matrix3,
+            Encoding::Matrix4 => ValueType::Matrix4,
         }
     }
 }
 
 impl Encoding {
-    /// The form a CPU `Value` of `value_type` holds its value in, 64-bit where it
-    /// is a number: there is one per ValueType, a `Value` carrying no encoding at
-    /// runtime. A 2D length or position is in `LengthUnit::SceneUnits`; `None` for a 3D position,
-    /// whose unit is not designed yet, and for a depth, whose `f64` no `DepthWidth` names.
+    /// The encoding a CPU `Value` of `value_type` holds its value in: there is one per ValueType,
+    /// a `Value` carrying no encoding at runtime (its format is `Format::of_cpu_value`'s). A 2D
+    /// length or position is in `LengthUnit::SceneUnits`; `None` for a depth, which no `Value`
+    /// holds.
     pub fn of_cpu_value(value_type: ValueType) -> Option<Encoding> {
         use crate::prelude::{ColorValue, RadianceValue};
+        let unit = LengthUnit::SceneUnits;
         Some(match value_type {
-            ValueType::Number => Encoding::Number(FloatWidth::F64),
-            ValueType::Integer | ValueType::Index => Encoding::Integer(IntWidth::I64),
-            ValueType::Percentage => Encoding::Percentage(ChannelWidth::F64),
-            ValueType::SignedPercentage => Encoding::SignedPercentage(SignedPercentageWidth::F64),
-            ValueType::Opacity => Encoding::Opacity(ChannelWidth::F64),
-            ValueType::Bool => Encoding::Bool(BoolWidth::Native),
+            ValueType::Number => Encoding::Number,
+            ValueType::Integer | ValueType::Index => Encoding::Integer,
+            ValueType::Percentage => Encoding::Percentage,
+            ValueType::SignedPercentage => Encoding::SignedPercentage,
+            ValueType::Opacity => Encoding::Opacity,
+            ValueType::Bool => Encoding::Bool,
             ValueType::Text => Encoding::Text,
             ValueType::RichText => Encoding::RichText,
             ValueType::Path => Encoding::Path,
             ValueType::Enum => Encoding::Enum,
-            ValueType::Event => Encoding::Event(BoolWidth::Native),
+            ValueType::Event => Encoding::Event,
             ValueType::Color => ColorValue::ENCODING,
             ValueType::Radiance => RadianceValue::ENCODING,
             ValueType::Angle => Encoding::Angle {
-                width: FloatWidth::F64,
                 unit: AngleUnit::Radians,
             },
             ValueType::Rotation2D => Encoding::Rotation2D {
-                width: FloatWidth::F64,
                 unit: AngleUnit::Radians,
             },
-            ValueType::Rotation3D => Encoding::Rotation3D(FloatWidth::F64),
-            ValueType::Length => Encoding::Length {
-                width: FloatWidth::F64,
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueType::Position2D => Encoding::Position2D {
-                width: FloatWidth::F64,
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueType::Displacement2D => Encoding::Displacement2D {
-                width: FloatWidth::F64,
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueType::Displacement3D => Encoding::Displacement3D {
-                width: FloatWidth::F64,
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueType::Size2D => Encoding::Size2D {
-                width: FloatWidth::F64,
-                unit: LengthUnit::SceneUnits,
-            },
+            ValueType::Rotation3D => Encoding::Rotation3D,
+            ValueType::Length => Encoding::Length { unit },
+            ValueType::Position2D => Encoding::Position2D { unit },
+            ValueType::Displacement2D => Encoding::Displacement2D { unit },
+            ValueType::Displacement3D => Encoding::Displacement3D { unit },
+            ValueType::Size2D => Encoding::Size2D { unit },
             ValueType::Position3D => Encoding::Position3D {
-                width: FloatWidth::F64,
-                unit: LengthUnit::SceneUnits,
-                space: CoordinateSpace::World,
+                unit,
+                frame: CoordinateFrame::World,
             },
-            ValueType::SignedDistance => Encoding::SignedDistance(FloatWidth::F64),
-            ValueType::Direction2D => Encoding::Direction2D(FloatWidth::F64),
+            ValueType::SignedDistance => Encoding::SignedDistance,
+            ValueType::Direction2D => Encoding::Direction2D,
             // A value set on an input is in the scene's frame.
             ValueType::Direction3D => Encoding::Direction3D {
-                storage: DirectionStorage::Float(FloatWidth::F64),
-                space: CoordinateSpace::World,
+                frame: CoordinateFrame::World,
+                remap: DirectionRemap::None,
             },
-            ValueType::Frequency => Encoding::Frequency(FloatWidth::F64),
-            ValueType::ImageSize => Encoding::ImageSize(IntWidth::U32),
+            ValueType::Frequency => Encoding::Frequency,
+            ValueType::ImageSize => Encoding::ImageSize,
             ValueType::ImageEncoding => Encoding::ImageEncoding,
-            ValueType::TimePoint => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
-            ValueType::Duration => Encoding::Duration(TimeEncoding::NanosecondsI64),
+            ValueType::TimePoint => Encoding::TimePoint {
+                unit: TimeEncodingUnit::Nanoseconds,
+            },
+            ValueType::Duration => Encoding::Duration {
+                unit: TimeEncodingUnit::Nanoseconds,
+            },
             ValueType::Date => Encoding::Date,
             ValueType::Depth => return None,
-            ValueType::RelativeDepth => Encoding::RelativeDepth(FloatWidth::F64),
-            ValueType::Vector2 => Encoding::Vector2(FloatWidth::F64),
-            ValueType::Vector3 => Encoding::Vector3(FloatWidth::F64),
-            ValueType::Vector4 => Encoding::Vector4(FloatWidth::F64),
-            ValueType::IntVector2 => Encoding::IntVector2(IntWidth::I64),
-            ValueType::IntVector3 => Encoding::IntVector3(IntWidth::I64),
-            ValueType::IntVector4 => Encoding::IntVector4(IntWidth::I64),
-            ValueType::Matrix3 => Encoding::Matrix3(FloatWidth::F64),
-            ValueType::Matrix4 => Encoding::Matrix4(FloatWidth::F64),
+            ValueType::RelativeDepth => Encoding::RelativeDepth,
+            ValueType::Vector2 => Encoding::Vector2,
+            ValueType::Vector3 => Encoding::Vector3,
+            ValueType::Vector4 => Encoding::Vector4,
+            ValueType::IntVector2 => Encoding::IntVector2,
+            ValueType::IntVector3 => Encoding::IntVector3,
+            ValueType::IntVector4 => Encoding::IntVector4,
+            ValueType::Matrix3 => Encoding::Matrix3,
+            ValueType::Matrix4 => Encoding::Matrix4,
         })
     }
-}
 
-impl Encoding {
-    /// The 32-bit encoding a shader holds a value of `value_type` in, for a ValueType whose
-    /// encoding is only its width (`ValueType::has_encoding_choice`): a ValueType with a choice
-    /// declares it (`DeclaredEncoding`). A 2D length or position is in `LengthUnit::SceneUnits`;
-    /// an Enum is the number of its option, which a uniform write converts it into. `None` for one
-    /// with a choice and for a ValueType no shader holds.
+    /// The encoding a shader holds a value of `value_type` in, for a ValueType whose encoding has
+    /// no choice (`ValueType::has_encoding_choice`): a ValueType with a choice declares it
+    /// (`DeclaredEncoding`). A 2D length or position is in `LengthUnit::SceneUnits`; an Enum is
+    /// the number of its option, which a uniform write converts it into. `None` for one with a
+    /// choice and for a ValueType no shader holds. Its format is `Format::of_shader_value`'s.
     pub fn of_shader_value(value_type: ValueType) -> Option<Encoding> {
-        use FloatWidth::F32;
+        let unit = LengthUnit::SceneUnits;
         Some(match value_type {
-            ValueType::Number => Encoding::Number(F32),
+            ValueType::Number => Encoding::Number,
             // An option by its number (`EnumOption::as_int`), as an ISF's `long` reads it.
-            ValueType::Integer | ValueType::Index | ValueType::Enum => {
-                Encoding::Integer(IntWidth::I32)
-            }
-            ValueType::Percentage => Encoding::Percentage(ChannelWidth::F32),
-            ValueType::SignedPercentage => Encoding::SignedPercentage(SignedPercentageWidth::F32),
-            ValueType::Opacity => Encoding::Opacity(ChannelWidth::F32),
-            // A uniform block forbids `bool`.
-            ValueType::Bool => Encoding::Bool(BoolWidth::U32),
-            ValueType::Event => Encoding::Event(BoolWidth::U32),
-            ValueType::SignedDistance => Encoding::SignedDistance(F32),
-            ValueType::Direction2D => Encoding::Direction2D(F32),
-            ValueType::Frequency => Encoding::Frequency(F32),
-            ValueType::RelativeDepth => Encoding::RelativeDepth(F32),
-            ValueType::Vector2 => Encoding::Vector2(F32),
-            ValueType::Vector3 => Encoding::Vector3(F32),
-            ValueType::Vector4 => Encoding::Vector4(F32),
-            ValueType::Rotation3D => Encoding::Rotation3D(F32),
-            ValueType::IntVector2 => Encoding::IntVector2(IntWidth::I32),
-            ValueType::IntVector3 => Encoding::IntVector3(IntWidth::I32),
-            ValueType::IntVector4 => Encoding::IntVector4(IntWidth::I32),
-            ValueType::Matrix3 => Encoding::Matrix3(F32),
-            ValueType::Matrix4 => Encoding::Matrix4(F32),
+            ValueType::Integer | ValueType::Index | ValueType::Enum => Encoding::Integer,
+            ValueType::Percentage => Encoding::Percentage,
+            ValueType::SignedPercentage => Encoding::SignedPercentage,
+            ValueType::Opacity => Encoding::Opacity,
+            ValueType::Bool => Encoding::Bool,
+            ValueType::Event => Encoding::Event,
+            ValueType::SignedDistance => Encoding::SignedDistance,
+            ValueType::Direction2D => Encoding::Direction2D,
+            ValueType::Frequency => Encoding::Frequency,
+            ValueType::RelativeDepth => Encoding::RelativeDepth,
+            ValueType::Vector2 => Encoding::Vector2,
+            ValueType::Vector3 => Encoding::Vector3,
+            ValueType::Vector4 => Encoding::Vector4,
+            ValueType::Rotation3D => Encoding::Rotation3D,
+            ValueType::IntVector2 => Encoding::IntVector2,
+            ValueType::IntVector3 => Encoding::IntVector3,
+            ValueType::IntVector4 => Encoding::IntVector4,
+            ValueType::Matrix3 => Encoding::Matrix3,
+            ValueType::Matrix4 => Encoding::Matrix4,
             ValueType::Color
             | ValueType::Radiance
             | ValueType::Angle
@@ -566,33 +457,17 @@ impl Encoding {
             | ValueType::TimePoint
             | ValueType::Duration
             | ValueType::Direction3D => return None,
-            // TODO(Slots) in the unit each declares, once step 5b designs the length units
+            // TODO(Slots) in the unit each declares, once step 5b2 designs the length units
             // (`LengthUnit`): all in `LengthUnit::SceneUnits` until then, as their values are.
             ValueType::Position3D => Encoding::Position3D {
-                width: F32,
-                unit: LengthUnit::SceneUnits,
-                space: CoordinateSpace::World,
+                unit,
+                frame: CoordinateFrame::World,
             },
-            ValueType::Length => Encoding::Length {
-                width: F32,
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueType::Position2D => Encoding::Position2D {
-                width: F32,
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueType::Displacement2D => Encoding::Displacement2D {
-                width: F32,
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueType::Displacement3D => Encoding::Displacement3D {
-                width: F32,
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueType::Size2D => Encoding::Size2D {
-                width: F32,
-                unit: LengthUnit::SceneUnits,
-            },
+            ValueType::Length => Encoding::Length { unit },
+            ValueType::Position2D => Encoding::Position2D { unit },
+            ValueType::Displacement2D => Encoding::Displacement2D { unit },
+            ValueType::Displacement3D => Encoding::Displacement3D { unit },
+            ValueType::Size2D => Encoding::Size2D { unit },
             ValueType::Text
             | ValueType::RichText
             | ValueType::Path
@@ -604,14 +479,102 @@ impl Encoding {
     }
 }
 
-impl FloatWidth {
-    /// The same width, as a channel.
-    pub fn as_channel_width(self) -> ChannelWidth {
-        match self {
-            FloatWidth::F16 => ChannelWidth::F16,
-            FloatWidth::F32 => ChannelWidth::F32,
-            FloatWidth::F64 => ChannelWidth::F64,
-        }
+impl Format {
+    /// The format a CPU `Value` of `value_type` holds its numbers in: 64-bit, but a colour's
+    /// channels (`ColorValue`'s `f32`s), an image size's (`u32`s) and a truth value's byte.
+    /// `None` for a ValueType whose value is no numbers (a text) and for a depth.
+    pub fn of_cpu_value(value_type: ValueType) -> Option<Format> {
+        Some(match value_type {
+            ValueType::Number
+            | ValueType::Percentage
+            | ValueType::SignedPercentage
+            | ValueType::Opacity
+            | ValueType::Angle
+            | ValueType::Rotation2D
+            | ValueType::Rotation3D
+            | ValueType::Length
+            | ValueType::Position2D
+            | ValueType::Position3D
+            | ValueType::Displacement2D
+            | ValueType::Displacement3D
+            | ValueType::Size2D
+            | ValueType::SignedDistance
+            | ValueType::Direction2D
+            | ValueType::Direction3D
+            | ValueType::Frequency
+            | ValueType::RelativeDepth
+            | ValueType::Vector2
+            | ValueType::Vector3
+            | ValueType::Vector4
+            | ValueType::Matrix3
+            | ValueType::Matrix4 => Format::F64,
+            ValueType::Integer
+            | ValueType::Index
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::IntVector2
+            | ValueType::IntVector3
+            | ValueType::IntVector4 => Format::I64,
+            ValueType::Color | ValueType::Radiance => Format::F32,
+            ValueType::ImageSize => Format::U32,
+            ValueType::Bool | ValueType::Event => Format::U8,
+            ValueType::Text
+            | ValueType::RichText
+            | ValueType::Path
+            | ValueType::Enum
+            | ValueType::ImageEncoding
+            | ValueType::Date
+            | ValueType::Depth => return None,
+        })
+    }
+
+    /// The 32-bit format a shader holds a value of `value_type` in: a float, an `i32` for an
+    /// integer (an Enum's option's number), a `u32` for a truth value, as a uniform block forbids
+    /// `bool`. `None` for a ValueType no shader holds.
+    pub fn of_shader_value(value_type: ValueType) -> Option<Format> {
+        Some(match value_type {
+            ValueType::Number
+            | ValueType::Percentage
+            | ValueType::SignedPercentage
+            | ValueType::Opacity
+            | ValueType::Color
+            | ValueType::Radiance
+            | ValueType::Angle
+            | ValueType::Rotation2D
+            | ValueType::Rotation3D
+            | ValueType::Length
+            | ValueType::Position2D
+            | ValueType::Position3D
+            | ValueType::Displacement2D
+            | ValueType::Displacement3D
+            | ValueType::Size2D
+            | ValueType::SignedDistance
+            | ValueType::Direction2D
+            | ValueType::Direction3D
+            | ValueType::Frequency
+            | ValueType::RelativeDepth
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::Vector2
+            | ValueType::Vector3
+            | ValueType::Vector4
+            | ValueType::Matrix3
+            | ValueType::Matrix4 => Format::F32,
+            ValueType::Integer
+            | ValueType::Index
+            | ValueType::Enum
+            | ValueType::IntVector2
+            | ValueType::IntVector3
+            | ValueType::IntVector4 => Format::I32,
+            ValueType::Bool | ValueType::Event => Format::U32,
+            ValueType::Text
+            | ValueType::RichText
+            | ValueType::Path
+            | ValueType::ImageSize
+            | ValueType::ImageEncoding
+            | ValueType::Date
+            | ValueType::Depth => return None,
+        })
     }
 }
 
@@ -621,11 +584,10 @@ mod tests {
 
     #[test]
     fn an_encoding_stores_its_own_kind_only() {
-        assert!(Encoding::Number(FloatWidth::F32).stores(&ValueType::Number));
-        assert!(!Encoding::Number(FloatWidth::F32).stores(&ValueType::Integer));
+        assert!(Encoding::Number.stores(&ValueType::Number));
+        assert!(!Encoding::Number.stores(&ValueType::Integer));
         assert!(Encoding::Enum.stores(&ValueType::Enum));
         let light = Encoding::Radiance {
-            width: FloatWidth::F16,
             unit: RadianceUnit::Relative,
             alpha: AlphaEncoding::Straight,
         };
@@ -633,7 +595,7 @@ mod tests {
     }
 
     /// A value's encoding stores its own ValueType, so a CPU value pin accepting
-    /// it (`Accepts::of_cpu_value`) reads what arrives as it is.
+    /// it (`AcceptedEncodings::of_cpu_value`) reads what arrives as it is; its format admits it.
     #[test]
     fn a_value_holds_an_encoding_of_its_own_kind() {
         use strum::IntoEnumIterator;
@@ -643,12 +605,15 @@ mod tests {
                     encoding.stores(&value_type),
                     "{value_type:?} held as {encoding:?}"
                 );
+                if let Some(format) = Format::of_cpu_value(value_type) {
+                    assert!(encoding.admits(&format).is_ok(), "{value_type:?}");
+                }
             }
         }
     }
 
-    /// A ValueType a shader holds without declaring how is held in 32 bits, in an encoding of its
-    /// own ValueType - an Enum as its option's number.
+    /// A ValueType a shader holds without declaring how is held in an encoding of its own
+    /// ValueType - an Enum as its option's number -, in a 32-bit format admitting it.
     #[test]
     fn a_shader_value_is_held_in_32_bits_of_its_own_kind() {
         use strum::IntoEnumIterator;
@@ -659,40 +624,103 @@ mod tests {
                     "{value_type:?} as {encoding:?}"
                 );
                 assert!(!value_type.has_encoding_choice(), "{value_type:?}");
+                let format = Format::of_shader_value(value_type).unwrap();
+                assert_eq!(format.bits, Bits::ThirtyTwo);
+                assert!(encoding.admits(&format).is_ok(), "{value_type:?}");
             }
         }
     }
 
-    /// Seconds in two widths are one unit; nanoseconds and seconds are two,
-    /// which a copy would misread.
-    #[test]
-    fn nanoseconds_and_seconds_differ_in_more_than_storage() {
-        let seconds = |width| Encoding::Duration(TimeEncoding::Seconds(width));
-        assert!(seconds(FloatWidth::F32).differs_only_in_storage(&seconds(FloatWidth::F64)));
-        assert!(
-            !Encoding::Duration(TimeEncoding::NanosecondsI64)
-                .differs_only_in_storage(&seconds(FloatWidth::F32))
-        );
+    fn color(transfer: Transfer, range: ColorRange) -> Encoding {
+        Encoding::Color {
+            transfer,
+            alpha: AlphaEncoding::Straight,
+            range,
+        }
     }
 
-    /// A direction mapped into 8 bits and one stored as floats in the same
-    /// space differ only in how each texel is stored; one in another space
-    /// holds other values.
+    /// A linear colour in 8 bits would band, an overshoot doesn't fit a unorm format, a
+    /// nanosecond count needs 64 integer bits: each refused.
     #[test]
-    fn only_storage_differs_between_two_directions_of_one_space() {
-        let direction = |storage, space| Encoding::Direction3D { storage, space };
-        let mapped = direction(
-            DirectionStorage::Mapped(ChannelWidth::U8),
-            CoordinateSpace::Tangent,
+    fn a_format_refuses_what_it_cannot_hold_faithfully() {
+        use ColorRange::{InRange, Overshoot};
+        assert!(
+            color(Transfer::Linear, InRange)
+                .admits(&Format::UNORM8)
+                .is_err()
         );
-        assert!(mapped.differs_only_in_storage(&direction(
-            DirectionStorage::Float(FloatWidth::F16),
-            CoordinateSpace::Tangent
-        )));
-        assert!(!mapped.differs_only_in_storage(&direction(
-            DirectionStorage::Mapped(ChannelWidth::U8),
-            CoordinateSpace::World
-        )));
-        assert!(!mapped.differs_only_in_storage(&Encoding::Vector3(FloatWidth::F16)));
+        assert!(
+            color(Transfer::Srgb, Overshoot)
+                .admits(&Format::UNORM8)
+                .is_err()
+        );
+        assert!(
+            color(Transfer::Srgb, Overshoot)
+                .admits(&Format::UNORM16)
+                .is_err()
+        );
+        let nanoseconds = Encoding::Duration {
+            unit: TimeEncodingUnit::Nanoseconds,
+        };
+        assert!(nanoseconds.admits(&Format::F64).is_err());
+        assert!(nanoseconds.admits(&Format::I32).is_err());
+        let mapped = Encoding::Direction3D {
+            frame: CoordinateFrame::Tangent,
+            remap: DirectionRemap::HalfOffset,
+        };
+        assert!(mapped.admits(&Format::F16).is_err());
+        assert!(Encoding::Number.admits(&Format::I32).is_err());
+        assert!(Encoding::Integer.admits(&Format::F32).is_err());
+        assert!(Encoding::Bool.admits(&Format::I32).is_err());
+        assert!(Encoding::Text.admits(&Format::U8).is_err());
+    }
+
+    /// The pairs stored everywhere today are admitted.
+    #[test]
+    fn a_format_admits_the_usual_pairs() {
+        use ColorRange::{InRange, Overshoot};
+        let admitted = [
+            (color(Transfer::Srgb, InRange), Format::UNORM8),
+            (color(Transfer::Linear, InRange), Format::UNORM16),
+            (color(Transfer::Linear, Overshoot), Format::F16),
+            (color(Transfer::Srgb, Overshoot), Format::F32),
+            (
+                Encoding::Radiance {
+                    unit: RadianceUnit::Relative,
+                    alpha: AlphaEncoding::Premultiplied,
+                },
+                Format::F16,
+            ),
+            (
+                Encoding::Direction3D {
+                    frame: CoordinateFrame::Tangent,
+                    remap: DirectionRemap::HalfOffset,
+                },
+                Format::UNORM8,
+            ),
+            (
+                Encoding::Duration {
+                    unit: TimeEncodingUnit::Nanoseconds,
+                },
+                Format::I64,
+            ),
+            (
+                Encoding::Duration {
+                    unit: TimeEncodingUnit::Seconds,
+                },
+                Format::F32,
+            ),
+            (Encoding::Percentage, Format::UNORM8),
+            (Encoding::SignedPercentage, Format::SNORM16),
+            (Encoding::Integer, Format::U32),
+            (Encoding::Bool, Format::U8),
+            (Encoding::Depth, Format::F32),
+        ];
+        for (encoding, format) in admitted {
+            assert!(
+                encoding.admits(&format).is_ok(),
+                "{encoding:?} in {format:?}"
+            );
+        }
     }
 }

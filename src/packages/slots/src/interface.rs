@@ -1,9 +1,9 @@
 use crate::TableRows;
 use crate::prelude::Value;
 use crate::{
-    Accepts, Archetype, ArchetypePart, ByDimension, Dimension, Domain, EditingSpec, FunctionSlot,
+    AcceptedEncodings, Archetype, ArchetypePart, ByDimension, Dimension, Domain, EditingSpec, FunctionSlot,
     InheritedRole, InputContent, InputSlotContract, LeafType, LibraryEntryId, OptionId,
-    OutputContent, OutputSlotContract, Produces, Role, Signature, SlotId, SlotPath, SoftRange,
+    OutputContent, OutputSlotContract, ProducedEncoding, Role, Signature, SlotId, SlotPath, SoftRange,
 };
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -231,7 +231,7 @@ impl InputSlot {
         let contract = InputSlotContract::new(
             role.slot_id(),
             role.leaf_type(),
-            Accepts::only(role.driver_encoding()),
+            AcceptedEncodings::only(role.driver_encoding()),
         );
         Self::new(contract.with_role(Role::Inherited(role)))
     }
@@ -262,7 +262,7 @@ pub(crate) fn shown_label<'a>(label: Option<&'a str>, id: &SlotId) -> Cow<'a, st
 
 impl Interface {
     /// No input, an image of `image_type` out, produced as `produces` says.
-    pub fn image_generator(image_type: LeafType, produces: Produces) -> Result<Self> {
+    pub fn image_generator(image_type: LeafType, produces: ProducedEncoding) -> Result<Self> {
         let output = OutputSlotContract::new(SlotId::new("image")?, image_type, produces)
             .with_role(Role::Archetype(ArchetypePart::GeneratorOutput));
         Ok(Self {

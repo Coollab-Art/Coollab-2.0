@@ -6,7 +6,7 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    Accepts, BundleContract, ByDimension, Carrier, EnumValueBridge, InputSlotContract, LeafInput,
+    AcceptedEncodings, BundleContract, ByDimension, Carrier, EnumValueBridge, InputSlotContract, LeafInput,
     LeafType, Member, OptionId, SlotId, SlotType, Table, ValueType,
 };
 use serde::{Deserialize, Serialize};
@@ -168,7 +168,8 @@ impl NamedTable {
                     member,
                     ByDimension::Same(LeafInput {
                         slot_type: leaf.in_form(crate::Form::List),
-                        accepts: Accepts::Any,
+                        encodings: AcceptedEncodings::Any,
+                        format: None,
                         same_encoding_as: None,
                         domain: None,
                         options: OptionId::normalized_distinct(

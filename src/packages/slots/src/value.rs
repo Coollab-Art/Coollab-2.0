@@ -2,7 +2,7 @@
 // integer - see `162-Value Widths and Shader Types.md`. A shader's 32-bit
 // encodings are an `Encoding`, not a `Value`.
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
-use crate::{Encoding, ResolvedFit, ValueType};
+use crate::{ResolvedFit, Stored, ValueType};
 use std::path::PathBuf;
 use utils::{Error, OptionExt, ResultExt, user_error};
 use utils::{ImageSize, Result};
@@ -389,7 +389,7 @@ impl Value {
             ValueType::Path => Value::Path(PathValue::new(PathBuf::new())),
             ValueType::ImageSize => Value::ImageSize(ImageSizeValue(ImageSize::FULL_HD)),
             ValueType::ImageEncoding => {
-                Value::ImageEncoding(ImageEncodingValue(Encoding::SRGB_U8_STRAIGHT))
+                Value::ImageEncoding(ImageEncodingValue(Stored::SRGB_U8_STRAIGHT))
             }
             ValueType::Angle => Value::Angle(AngleValue(0.0)),
             ValueType::Depth => Value::Depth(DepthValue(0.0)),

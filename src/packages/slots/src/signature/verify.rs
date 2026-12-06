@@ -3,9 +3,9 @@ use super::{
     OutputContent, OutputSlotContract, SameAsInput, Signature,
 };
 use crate::{
-    Accepts, AlphaEncoding, AlphaRemoval, ByDimension, ColorProduces, ConvertedInto, Domain,
-    Encoding, Generic, GenericBound, Genericity, InheritedRole, LeafType, OptionId, Produced,
-    Produces, Role, Side, SlotId, SlotType, ValueType,
+    AcceptedEncodings, AlphaEncoding, AlphaRemoval, ByDimension, ConvertedInto, Domain, Format,
+    Encoding, Generic, GenericBound, Genericity, InheritedRole, LeafType, OptionId, RequiredFormat, Scalar,
+    ProducedEncoding, Role, Side, SlotId, SlotType, ValueType,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -179,14 +179,15 @@ impl Signature {
     /// "any colour" may be bound to), accepts something, reads only inputs
     /// that exist, and stores an alpha exactly for a type with one.
     fn verify_accepts(&self, input: &LeafInput, value_type: &ValueType) -> Result<()> {
-        let colors = match &input.accepts {
-            Accepts::Any => return Ok(()),
-            Accepts::List(list) => {
+        let required = input.format.as_ref().map(RequiredFormat::formats);
+        verify_unsigned(required.unwrap_or_default(), input.domain.as_ref())?;
+        let colors = match &input.encodings {
+            AcceptedEncodings::Any => return Ok(()),
+            AcceptedEncodings::List(list) => {
                 verify_encodings(value_type, list)?;
-                verify_unsigned(list, input.domain.as_ref())?;
                 return verify_alpha(&input.slot_type, list.iter().filter_map(Encoding::alpha));
             }
-            Accepts::Color(colors) => colors,
+            AcceptedEncodings::Color(colors) => colors,
         };
         if !value_type.is_color() {
             return Err(user_error!("a {value_type:?} accepts no colour parts"));
@@ -206,11 +207,11 @@ impl Signature {
                 "it drops the alpha of what it reads, but accepts no colour without alpha"
             ));
         }
-        match input.accepts.listed(value_type) {
+        match input.encodings.listed(value_type) {
             Some(listed) if listed.is_empty() => Err(user_error!(
                 "none of the colour encodings it lists can hold a {value_type:?}"
             )
-            .fix("list a float width, or sRGB in 8 bits")),
+            .fix("list a transfer and an alpha")),
             Some(_) | None => Ok(()),
         }
     }
@@ -277,20 +278,30 @@ impl Signature {
         }
     }
 
-    /// What `output` produces holds its ValueType, reads only inputs that exist,
-    /// and stores an alpha exactly for a type with one.
+    /// What `output` produces holds its ValueType, in a format it admits, reads only inputs that
+    /// exist, and stores an alpha exactly for a type with one. Only a fixed encoding fixes a
+    /// format: any other's follows what it is resolved to.
     fn verify_produces(&self, output: &LeafOutput) -> Result<()> {
         let value_type = output.slot_type.value_type();
-        match &output.produces {
-            Produces::Fixed(encoding) => {
-                let encodings = std::slice::from_ref(encoding);
-                verify_encodings(value_type, encodings)?;
-                verify_unsigned(encodings, output.domain.as_ref())?;
+        if let Some(format) = &output.format {
+            let ProducedEncoding::Fixed(encoding) = &output.encoding else {
+                return Err(user_error!(
+                    "it fixes its format, {format:?}, but not its encoding"
+                ));
+            };
+            encoding.admits(format)?;
+            verify_unsigned(std::slice::from_ref(format), output.domain.as_ref())?;
+        }
+        match &output.encoding {
+            ProducedEncoding::Fixed(encoding) => {
+                verify_encodings(value_type, std::slice::from_ref(encoding))?;
                 verify_alpha(&output.slot_type, encoding.alpha())
             }
-            Produces::SameAs(slot) | Produces::NamedBy(slot) => self.verify_reads_inputs([slot]),
-            Produces::AtRuntime => Ok(()),
-            Produces::Join(joined) => {
+            ProducedEncoding::SameAs(slot) | ProducedEncoding::NamedBy(slot) => {
+                self.verify_reads_inputs([slot])
+            }
+            ProducedEncoding::AtRuntime => Ok(()),
+            ProducedEncoding::Join(joined) => {
                 if !matches!(value_type, ValueType::Color) {
                     return Err(user_error!(
                         "a {value_type:?} joins no encodings: only `Color`s join"
@@ -301,27 +312,6 @@ impl Signature {
                 }
                 self.verify_reads_inputs(joined)?;
                 self.verify_joined_inputs(joined)
-            }
-            Produces::Color(ColorProduces {
-                space,
-                alpha,
-                storage,
-            }) => {
-                if !value_type.is_color() {
-                    return Err(user_error!("a {value_type:?} produces no colour parts"));
-                }
-                if let Produced::Fixed(alpha) = alpha {
-                    verify_alpha(&output.slot_type, Some(*alpha))?;
-                }
-                self.verify_reads_inputs(
-                    [
-                        produced_slot(space),
-                        produced_slot(alpha),
-                        produced_slot(storage),
-                    ]
-                    .into_iter()
-                    .flatten(),
-                )
             }
         }
     }
@@ -340,10 +330,10 @@ impl Signature {
                     "it joins the encoding of `{slot}`, which holds no `Color`"
                 ));
             };
-            let pairs: HashSet<_> = (input.accepts.listed(&ValueType::Color))
+            let pairs: HashSet<_> = (input.encodings.listed(&ValueType::Color))
                 .unwrap_or_default()
                 .iter()
-                .map(|encoding| (encoding.color_space(), encoding.alpha()))
+                .map(|encoding| (encoding.transfer(), encoding.alpha()))
                 .collect();
             let count = pairs.len();
             let (1, Some(pair)) = (count, pairs.into_iter().next()) else {
@@ -509,12 +499,12 @@ fn verify_any_colour(input: &LeafInput) -> Result<()> {
         )
         .fix("declare it `Radiance`, single or an image, or make it a Bundle"));
     }
-    let Accepts::Color(colors) = &input.accepts else {
+    let AcceptedEncodings::Color(colors) = &input.encodings else {
         return Err(user_error!(
             "a generic colour input accepts colours part by part, to be bound to either kind"
         ));
     };
-    match Accepts::Color(colors.clone()).listed(&ValueType::Radiance) {
+    match AcceptedEncodings::Color(colors.clone()).listed(&ValueType::Radiance) {
         Some(listed) if listed.is_empty() => Err(user_error!(
             "a generic colour input accepts no `Radiance`, which it may be bound to"
         )
@@ -584,13 +574,6 @@ fn verify_alpha(
     }
 }
 
-fn produced_slot<T>(produced: &Produced<T>) -> Option<&SlotId> {
-    match produced {
-        Produced::SameAs(slot) | Produced::NamedBy(slot) => Some(slot),
-        Produced::Fixed(_) | Produced::AtRuntime => None,
-    }
-}
-
 fn verify_options(slot_type: &SlotType, options: &[OptionId]) -> Result<()> {
     let is_enum = slot_type
         .as_leaf()
@@ -608,16 +591,16 @@ fn verify_options(slot_type: &SlotType, options: &[OptionId]) -> Result<()> {
     }
 }
 
-/// An unsigned width holds only a slot that never receives a negative value.
-fn verify_unsigned(declared: &[Encoding], domain: Option<&Domain>) -> Result<()> {
-    if !declared.iter().any(Encoding::is_unsigned) {
+/// An unsigned integer format holds only a slot that never receives a negative value.
+fn verify_unsigned(declared: &[Format], domain: Option<&Domain>) -> Result<()> {
+    if !declared.iter().any(|format| format.is_integer() && format.scalar == Scalar::Uint) {
         return Ok(());
     }
     match domain {
         Some(domain) if Domain::NON_NEGATIVE.contains(domain) => Ok(()),
         _ => Err(
-            user_error!("an unsigned encoding needs a domain at or above 0")
-                .fix("declare its domain, or a signed width"),
+            user_error!("an unsigned format needs a domain at or above 0")
+                .fix("declare its domain, or a signed format"),
         ),
     }
 }
@@ -645,16 +628,15 @@ mod tests {
     use super::*;
     use crate::signature::tests::{id, image_output, number, signature};
     use crate::{
-        AcceptedRange, ArchetypePart, BoolWidth, ChannelWidth, ClockRole, ColorAccepts, ColorParts,
-        ColorSpace, ColorStorage, ElementRole, FloatWidth, IntWidth, Part, RadianceToColor,
-        RadianceUnit,
+        AcceptedRange, ArchetypePart, ClockRole, ColorAccepts, ColorParts, ColorRange, ElementRole,
+        Part, RadianceToColor, RadianceUnit, Transfer,
     };
 
     fn toggle(name: &str) -> InputSlotContract {
         InputSlotContract::new(
             id(name),
             LeafType::single(ValueType::Bool),
-            Accepts::List(vec![Encoding::Bool(BoolWidth::Native)]),
+            AcceptedEncodings::List(vec![Encoding::Bool]),
         )
     }
 
@@ -662,7 +644,7 @@ mod tests {
         let mut mode = InputSlotContract::new(
             id(name),
             LeafType::single(ValueType::Enum),
-            Accepts::List(vec![Encoding::Enum]),
+            AcceptedEncodings::List(vec![Encoding::Enum]),
         );
         if let Some(leaf) = mode.leaf_mut() {
             leaf.options = options;
@@ -696,7 +678,7 @@ mod tests {
             InputSlotContract::new(
                 id(name),
                 LeafType::COLOR_IMAGE,
-                Accepts::only(Encoding::SRGB_U8_STRAIGHT),
+                AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
             )
         };
         let joining = |slot_type: LeafType, joined: &[&str], inputs| Signature {
@@ -704,7 +686,7 @@ mod tests {
             outputs: vec![OutputSlotContract::new(
                 id("output"),
                 slot_type,
-                Produces::Join(joined.iter().map(|name| id(name)).collect()),
+                ProducedEncoding::Join(joined.iter().map(|name| id(name)).collect()),
             )],
         };
         let images = || vec![image("image"), image("mask"), number("amount")];
@@ -718,11 +700,10 @@ mod tests {
         let radiance = InputSlotContract::new(
             id("radiance"),
             LeafType::RADIANCE_IMAGE,
-            Accepts::only(Encoding::radiance(
-                FloatWidth::F16,
-                RadianceUnit::Relative,
-                AlphaEncoding::Premultiplied,
-            )),
+            AcceptedEncodings::only(Encoding::Radiance {
+                unit: RadianceUnit::Relative,
+                alpha: AlphaEncoding::Premultiplied,
+            }),
         );
         let with_radiance = vec![image("image"), radiance];
         assert!(
@@ -734,7 +715,7 @@ mod tests {
         let premultiplied = InputSlotContract::new(
             id("mask"),
             LeafType::COLOR_IMAGE,
-            Accepts::only(Encoding::SRGB_U8_PREMULTIPLIED),
+            AcceptedEncodings::only(srgb_premultiplied()),
         );
         let disagreeing = vec![image("image"), premultiplied];
         assert!(
@@ -746,10 +727,7 @@ mod tests {
         let either_alpha = InputSlotContract::new(
             id("mask"),
             LeafType::COLOR_IMAGE,
-            Accepts::List(vec![
-                Encoding::SRGB_U8_STRAIGHT,
-                Encoding::SRGB_U8_PREMULTIPLIED,
-            ]),
+            AcceptedEncodings::List(vec![Encoding::SRGB_STRAIGHT_IN_RANGE, srgb_premultiplied()]),
         );
         assert!(
             joining(LeafType::COLOR_IMAGE, &["mask"], vec![either_alpha])
@@ -757,6 +735,14 @@ mod tests {
                 .is_err(),
             "an input accepting two alphas"
         );
+    }
+
+    fn srgb_premultiplied() -> Encoding {
+        Encoding::Color {
+            transfer: Transfer::Srgb,
+            alpha: AlphaEncoding::Premultiplied,
+            range: ColorRange::InRange,
+        }
     }
 
     #[test]
@@ -778,7 +764,7 @@ mod tests {
     #[test]
     fn an_encoding_must_store_its_slots_kind() {
         let wrong = with_leaf(number("radius"), |leaf| {
-            leaf.accepts = Accepts::List(vec![Encoding::Bool(BoolWidth::Native)]);
+            leaf.encodings = AcceptedEncodings::List(vec![Encoding::Bool]);
         });
         assert!(signature(vec![wrong]).verify().is_err());
     }
@@ -786,7 +772,7 @@ mod tests {
     #[test]
     fn an_input_accepts_at_least_one_encoding() {
         let wrong = with_leaf(number("radius"), |leaf| {
-            leaf.accepts = Accepts::List(vec![])
+            leaf.encodings = AcceptedEncodings::List(vec![])
         });
         assert!(signature(vec![wrong]).verify().is_err());
     }
@@ -795,10 +781,10 @@ mod tests {
         InputSlotContract::new(
             id("tint"),
             slot_type,
-            Accepts::only(Encoding::Color {
-                storage: ColorStorage::U8,
-                space: ColorSpace::Srgb,
+            AcceptedEncodings::only(Encoding::Color {
+                transfer: Transfer::Srgb,
                 alpha,
+                range: ColorRange::InRange,
             }),
         )
     }
@@ -831,11 +817,10 @@ mod tests {
             InputSlotContract::new(
                 id("tint"),
                 slot_type,
-                Accepts::Color(ColorAccepts {
+                AcceptedEncodings::Color(ColorAccepts {
                     color: Some(ColorParts {
-                        spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+                        transfers: Part::List(vec![Transfer::Linear]),
                         alphas: Part::List(vec![alpha]),
-                        widths: Part::List(vec![ChannelWidth::F16]),
                         range: AcceptedRange::Overshoot,
                     }),
                     radiance: None,
@@ -991,14 +976,17 @@ mod tests {
 
     /// Being unsigned is a domain: a `u32` holds only a non-negative slot.
     #[test]
-    fn an_unsigned_encoding_needs_a_non_negative_domain() {
+    fn an_unsigned_format_needs_a_non_negative_domain() {
         let count = |domain| {
             let count = InputSlotContract::new(
                 id("count"),
                 LeafType::single(ValueType::Integer),
-                Accepts::List(vec![Encoding::Integer(IntWidth::U32)]),
+                AcceptedEncodings::List(vec![Encoding::Integer]),
             );
-            with_leaf(count, |leaf| leaf.domain = domain)
+            with_leaf(count, |leaf| {
+                leaf.domain = domain;
+                leaf.format = Some(RequiredFormat::One(Format::U32));
+            })
         };
         let natural = Domain::NON_NEGATIVE;
         assert!(signature(vec![count(Some(natural))]).verify().is_ok());
@@ -1016,7 +1004,7 @@ mod tests {
         let finished = InputSlotContract::new(
             id("done"),
             LeafType::single(ValueType::Event),
-            Accepts::List(vec![Encoding::Event(BoolWidth::Native)]),
+            AcceptedEncodings::List(vec![Encoding::Event]),
         );
         assert!(
             signature(vec![finished.with_role(Role::Finished)])
@@ -1033,7 +1021,7 @@ mod tests {
         let index = InputSlotContract::new(
             id("row"),
             LeafType::single(ValueType::Index),
-            Accepts::List(vec![Encoding::Integer(IntWidth::I32)]),
+            AcceptedEncodings::List(vec![Encoding::Integer]),
         );
         let negative = with_leaf(index, |leaf| {
             leaf.domain = Some(Domain::inclusive(-1.0, 2.0).unwrap());
@@ -1042,7 +1030,7 @@ mod tests {
         let percentage = InputSlotContract::new(
             id("amount"),
             LeafType::single(ValueType::Percentage),
-            Accepts::List(vec![Encoding::Percentage(ChannelWidth::F32)]),
+            AcceptedEncodings::List(vec![Encoding::Percentage]),
         );
         let past_its_range = with_leaf(percentage, |leaf| {
             leaf.domain = Some(Domain::inclusive(0.0, 2.0).unwrap());
@@ -1076,7 +1064,7 @@ mod tests {
             InputSlotContract::new(
                 id("size"),
                 LeafType::single(ValueType::ImageSize),
-                Accepts::List(vec![Encoding::ImageSize(IntWidth::I32)]),
+                AcceptedEncodings::List(vec![Encoding::ImageSize]),
             )
             .with_role(Role::Inherited(InheritedRole::RenderSize {
                 for_outputs: outputs,
@@ -1112,7 +1100,7 @@ mod tests {
         );
         assert!(signature(vec![point]).verify().is_ok());
 
-        let wrong_member = with_leaf(number("x"), |leaf| leaf.accepts = Accepts::List(vec![]));
+        let wrong_member = with_leaf(number("x"), |leaf| leaf.encodings = AcceptedEncodings::List(vec![]));
         let wrong = BundleContract::new(vec![wrong_member], false).unwrap();
         assert!(
             signature(vec![InputSlotContract::bundle(id("point"), wrong)])

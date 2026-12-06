@@ -3,7 +3,7 @@
 //! `316-Simulation Roles.md`, and `docs/Writing nodes/Bricks.md` for how a file declares them.
 
 use crate::{
-    AlphaEncoding, AngleUnit, ClockRole, DeclaredEncoding, DeclaredSpace, ElementRole,
+    ClockRole, DeclaredEncoding, ElementRole,
     NameOrObject, SlotId, names_of, parse_one_of,
 };
 use serde::{Deserialize, Serialize};
@@ -440,12 +440,8 @@ pub struct RoleValueShape {
     pub of: Option<Whose>,
     #[serde(default)]
     pub compose: Option<Compose>,
-    #[serde(default)]
-    pub space: Option<DeclaredSpace>,
-    #[serde(default)]
-    pub alpha: Option<AlphaEncoding>,
-    #[serde(default)]
-    pub unit: Option<AngleUnit>,
+    #[serde(flatten)]
+    pub encoding: DeclaredEncoding,
     /// What a `returns` writes when it returns several members: then it declares nothing else.
     #[serde(default)]
     pub members: Option<Vec<RoleValueShape>>,
@@ -494,9 +490,6 @@ impl RoleValueShape {
         Ok((id, role))
     }
 
-    fn encoding(&self) -> DeclaredEncoding {
-        DeclaredEncoding::new(self.space, self.alpha, self.unit)
-    }
 }
 
 impl TryFrom<RoleValueShape> for RoleParameter {
@@ -511,7 +504,7 @@ impl TryFrom<RoleValueShape> for RoleParameter {
             id,
             role,
             of: shape.of.unwrap_or_default(),
-            encoding: shape.encoding(),
+            encoding: shape.encoding,
         })
     }
 }
@@ -530,7 +523,7 @@ impl TryFrom<RoleValueShape> for RoleMember {
             id,
             role,
             compose: shape.compose.unwrap_or_default(),
-            encoding: shape.encoding(),
+            encoding: shape.encoding,
         })
     }
 }
@@ -555,15 +548,17 @@ impl TryFrom<NameOrObject<RoleValueShape>> for Returns {
             attribute: None,
             of: None,
             compose: None,
-            space: None,
-            alpha: None,
-            unit: None,
+            encoding,
             members: _,
         } = shape
         else {
             return Err(user_error!("its `members` sit beside other keys")
                 .fix("declare each member's keys inside it"));
         };
+        if encoding != DeclaredEncoding::default() {
+            return Err(user_error!("its `members` sit beside an encoding's keys")
+                .fix("declare each member's encoding inside it"));
+        }
         Ok(Returns::Members(
             (members.into_iter())
                 .map(RoleMember::try_from)

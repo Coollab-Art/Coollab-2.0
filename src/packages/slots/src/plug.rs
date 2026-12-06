@@ -165,8 +165,8 @@ impl<'a> PlugTo<'a> {
                 options: &leaf.options,
                 carrier: leaf.carrier,
             },
-            alpha_removal: leaf.accepts.alpha_removal(),
-            radiance_to_color: leaf.accepts.radiance_to_color(),
+            alpha_removal: leaf.encodings.alpha_removal(),
+            radiance_to_color: leaf.encodings.radiance_to_color(),
             feeding,
             input_kind: contract.map_or(InputKind::Ordinary, InputSlotContract::input_kind),
         }
@@ -456,7 +456,7 @@ mod tests {
         let contract = InputSlotContract::new(
             crate::SlotId::new("value").unwrap(),
             LeafType::single(ValueType::Number),
-            crate::Accepts::only(crate::Encoding::Number(crate::FloatWidth::F64)),
+            crate::AcceptedEncodings::only(crate::Encoding::Number),
         )
         .value_only();
         let plugged = plug(
@@ -473,7 +473,7 @@ mod tests {
         let mut contract = InputSlotContract::new(
             crate::SlotId::new("value").unwrap(),
             LeafType::single(ValueType::Number),
-            crate::Accepts::only(crate::Encoding::Number(crate::FloatWidth::F64)),
+            crate::AcceptedEncodings::only(crate::Encoding::Number),
         );
         contract.compile_time = true;
         let plugged = plug(

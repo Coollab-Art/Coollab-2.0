@@ -1,22 +1,22 @@
 use crate::{
-    AlphaEncoding, AlphaRemoval, ChannelWidth, ColorRange, ColorSpace, ColorStorage, Encoding,
-    FloatWidth, RadianceToColor, RadianceUnit, SlotId, ValueType,
+    AlphaEncoding, AlphaRemoval, ColorRange, Encoding, Format, Held, RadianceToColor, SlotId,
+    Transfer, ValueType,
 };
 use serde::{Deserialize, Serialize};
 
-/// What an input accepts, best first: the compiler converts what arrives in
-/// another encoding to the first one. A new encoding is accepted only where
-/// a slot lists it, or by a reader declaring it takes any (`Accepts::any`).
+/// The encodings an input reads, best first: the compiler converts what arrives in another
+/// encoding to the first one. A new encoding is accepted only where a slot lists it, or by a
+/// reader declaring it takes any (`AcceptedEncodings::Any`). How what it reads sits in memory is
+/// its `RequiredFormat`'s, beside it.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum Accepts {
+pub enum AcceptedEncodings {
     /// Whatever arrives, as it is: a reader whose work holds in every
     /// encoding (a mipmap, a conversion, a join, an attachment).
     Any,
     /// One of these: a short list of whole encodings, a colour's included.
     List(Vec<Encoding>),
-    /// A colour, part by part: of each ValueType it reads, every combination of
-    /// its parts making a valid encoding (`Encoding::color`), the first
-    /// space, then the first alpha, then the first width preferred.
+    /// A colour, part by part: of each ValueType it reads, every combination of its parts, the
+    /// first transfer, then the first alpha preferred.
     Color(ColorAccepts),
 }
 
@@ -40,10 +40,9 @@ pub struct ColorAccepts {
 /// The `Color` encodings an input reads.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct ColorParts {
-    pub spaces: Part<ColorSpace>,
+    pub transfers: Part<Transfer>,
     pub alphas: Part<AlphaEncoding>,
-    pub widths: Part<ChannelWidth>,
-    /// Which `Color`s its float widths hold.
+    /// Which `Color`s it reads.
     pub range: AcceptedRange,
 }
 
@@ -52,13 +51,36 @@ pub struct ColorParts {
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct RadianceParts {
     pub alphas: Part<AlphaEncoding>,
-    pub widths: Part<FloatWidth>,
+}
+
+/// The formats an input reads stored data in, where it needs one (a texture it writes, a vertex
+/// buffer, a storage buffer): what arrives in another is baked into the first, its encoding
+/// aside. A reader of single values, or of a texture it samples, requires none.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum RequiredFormat {
+    One(Format),
+    /// Any of these, best first.
+    AnyOf(Vec<Format>),
+}
+
+impl RequiredFormat {
+    /// Its formats, best first.
+    pub fn formats(&self) -> &[Format] {
+        match self {
+            RequiredFormat::One(format) => std::slice::from_ref(format),
+            RequiredFormat::AnyOf(formats) => formats,
+        }
+    }
+
+    pub fn allows(&self, format: &Format) -> bool {
+        self.formats().contains(format)
+    }
 }
 
 impl ColorAccepts {
     /// Reads every `Color` encoding of a type whose working alpha is `alpha`
     /// (`LeafType::working_alpha`: any alpha unless opaque), the working
-    /// one first (`Encoding::working_color`), which a conversion targets;
+    /// one first (`Stored::working_color`), which a conversion targets;
     /// `Radiance` shown as a `Color` by default.
     pub fn every_color(alpha: AlphaEncoding) -> ColorAccepts {
         let alphas = match alpha {
@@ -70,14 +92,8 @@ impl ColorAccepts {
         };
         ColorAccepts {
             color: Some(ColorParts {
-                spaces: Part::List(vec![Encoding::WORKING_COLOR_SPACE, ColorSpace::Srgb]),
+                transfers: Part::List(vec![Encoding::WORKING_COLOR_TRANSFER, Transfer::Srgb]),
                 alphas: Part::List(alphas),
-                widths: Part::List(vec![
-                    Encoding::WORKING_COLOR_STORAGE.width(),
-                    ChannelWidth::F32,
-                    ChannelWidth::U16,
-                    ChannelWidth::U8,
-                ]),
                 range: AcceptedRange::Overshoot,
             }),
             radiance: None,
@@ -89,27 +105,12 @@ impl ColorAccepts {
     /// The same, for colours of `value_type`: what a generic colour input accepts
     /// once bound (`InputSlotContract::bound_leaf_accepts`). Bound to a
     /// `Color`, it reads no `Radiance`; bound to `Radiance`, a `Color` only
-    /// in what holds as `Radiance` (linear light, a float width).
+    /// in what holds as `Radiance` (linear light).
     pub fn of_value_type(&self, value_type: &ValueType) -> ColorAccepts {
         match value_type {
             ValueType::Radiance => ColorAccepts {
                 color: self.color.as_ref().map(|color| ColorParts {
-                    spaces: Part::List(vec![ColorSpace::LinearSrgb]),
-                    widths: match &color.widths {
-                        Part::List(widths) => Part::List(
-                            widths
-                                .iter()
-                                .copied()
-                                .filter(|&width| {
-                                    matches!(
-                                        ColorStorage::new(width, ColorRange::Overshoot),
-                                        ColorStorage::Float { .. }
-                                    )
-                                })
-                                .collect(),
-                        ),
-                        Part::NamedBy(slot) => Part::NamedBy(slot.clone()),
-                    },
+                    transfers: Part::List(vec![Transfer::Linear]),
                     ..color.clone()
                 }),
                 ..self.clone()
@@ -134,17 +135,14 @@ impl ColorAccepts {
 
     /// The inputs its parts name, whose values are known only at runtime.
     pub fn slots_named(&self) -> impl Iterator<Item = &SlotId> {
-        let color = self.color.iter().flat_map(|color| {
-            [
-                part_slot(&color.spaces),
-                part_slot(&color.alphas),
-                part_slot(&color.widths),
-            ]
-        });
+        let color = self
+            .color
+            .iter()
+            .flat_map(|color| [part_slot(&color.transfers), part_slot(&color.alphas)]);
         let radiance = self
             .radiance
             .iter()
-            .flat_map(|radiance| [part_slot(&radiance.alphas), part_slot(&radiance.widths)]);
+            .map(|radiance| part_slot(&radiance.alphas));
         color.chain(radiance).flatten()
     }
 
@@ -164,47 +162,40 @@ impl ColorAccepts {
 }
 
 impl ColorParts {
-    /// Its encodings, best first, skipping what can't hold a `Color`
-    /// faithfully; `None` when a part is another input's.
+    /// Its encodings, best first; `None` when a part is another input's.
     fn listed(&self) -> Option<Vec<Encoding>> {
-        let (Part::List(spaces), Part::List(alphas), Part::List(widths)) =
-            (&self.spaces, &self.alphas, &self.widths)
-        else {
+        let (Part::List(transfers), Part::List(alphas)) = (&self.transfers, &self.alphas) else {
             return None;
         };
         let range = match self.range {
             AcceptedRange::Overshoot => ColorRange::Overshoot,
             AcceptedRange::InRange(_) => ColorRange::InRange,
         };
-        let mut listed = Vec::new();
-        for &space in spaces {
-            for &alpha in alphas {
-                for &width in widths {
-                    let storage = ColorStorage::new(width, range);
-                    if let Ok(encoding) = Encoding::color(space, alpha, storage) {
-                        listed.push(encoding);
-                    }
-                }
-            }
-        }
-        Some(listed)
+        Some(
+            transfers
+                .iter()
+                .flat_map(|&transfer| {
+                    alphas.iter().map(move |&alpha| Encoding::Color {
+                        transfer,
+                        alpha,
+                        range,
+                    })
+                })
+                .collect(),
+        )
     }
 }
 
 impl RadianceParts {
     /// Its encodings, best first; `None` when a part is another input's.
     fn listed(&self) -> Option<Vec<Encoding>> {
-        let (Part::List(alphas), Part::List(widths)) = (&self.alphas, &self.widths) else {
+        let Part::List(alphas) = &self.alphas else {
             return None;
         };
         Some(
             alphas
                 .iter()
-                .flat_map(|&alpha| {
-                    widths
-                        .iter()
-                        .map(move |&width| Encoding::radiance(width, RadianceUnit::Relative, alpha))
-                })
+                .map(|&alpha| Encoding::relative_radiance(alpha))
                 .collect(),
         )
     }
@@ -218,8 +209,7 @@ fn part_slot<T>(part: &Part<T>) -> Option<&SlotId> {
     }
 }
 
-/// Which `Color`s an input reads: an overshoot kept in a float width, or
-/// [0, 1] only, saying why.
+/// Which `Color`s an input reads: an overshoot kept, or [0, 1] only, saying why.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum AcceptedRange {
     Overshoot,
@@ -240,89 +230,77 @@ pub enum ClampReason {
 }
 
 /// One part of what an input accepts: a list, best first, or what another
-/// input of the same interface holds, known only at runtime (a blend's working space).
+/// input of the same interface holds, known only at runtime (a blend's working transfer).
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Part<T> {
     List(Vec<T>),
     NamedBy(SlotId),
 }
 
-/// What an output produces.
+/// The encoding an output produces. Its format, where it stores data, is fixed beside it (the
+/// output's `format`), or follows what it is the same as, or the join's.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum Produces {
+pub enum ProducedEncoding {
     Fixed(Encoding),
     /// What the input named received, after the conversion the compiler
-    /// inserted in front of it.
+    /// inserted in front of it, its format included.
     SameAs(SlotId),
-    /// What the input named holds: a whole encoding.
+    /// What the input named holds as its value: a whole stored description.
     NamedBy(SlotId),
     /// Known only from the data, which carries it (a file loaded).
     AtRuntime,
-    /// A colour, part by part.
-    Color(ColorProduces),
     /// The join of what the `Color` inputs named received, after their
-    /// conversions (`Encoding::join`): an image rendered from all of them,
-    /// in the widest of their storages, the space and alpha they agree on.
+    /// conversions (`Stored::join`): an image rendered from all of them,
+    /// in the widest of their formats, the transfer and alpha they agree on.
     /// Resolved at compile time when each is known, at runtime otherwise
     /// (`294-Declared Image Kinds and the Encoding Join.md`).
     Join(Vec<SlotId>),
 }
 
-impl Produces {
+impl ProducedEncoding {
     /// What a CPU value of `value_type` is produced in (`Encoding::of_cpu_value`):
     /// known only at runtime for a ValueType whose values have no such encoding
     /// yet.
     pub fn of_cpu_value(value_type: ValueType) -> Self {
-        Encoding::of_cpu_value(value_type).map_or(Produces::AtRuntime, Produces::Fixed)
+        Encoding::of_cpu_value(value_type).map_or(ProducedEncoding::AtRuntime, ProducedEncoding::Fixed)
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub struct ColorProduces {
-    pub space: Produced<ColorSpace>,
-    pub alpha: Produced<AlphaEncoding>,
-    pub storage: Produced<ColorStorage>,
-}
-
-/// One part of what an output produces.
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum Produced<T> {
-    Fixed(T),
-    SameAs(SlotId),
-    NamedBy(SlotId),
-    AtRuntime,
-}
-
-/// What a value arriving at an input needs.
+/// What a value arriving at an input needs, its encoding and its format told apart: a
+/// conversion for an encoding the input doesn't read, a bake for data in a format it doesn't.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum EncodingConversion {
+pub enum ContractConversion {
     /// It is accepted as it is.
     Accepted,
-    /// It is converted to this encoding, the best accepted.
-    To(Encoding),
+    /// It is converted to this, the best accepted encoding, stored where what arrives is in the
+    /// format the input requires, else in what arrives's where the encoding admits it.
+    To(Held),
+    /// It is in an accepted encoding, but stored in a format the input doesn't read: it is baked
+    /// into this one, its first required.
+    Bake(Format),
     /// What arrives, or what is accepted, is known only at runtime: a
     /// conversion checks it then, and passes it through on a match.
     AtRuntime,
 }
 
-impl Accepts {
+impl AcceptedEncodings {
     pub fn only(encoding: Encoding) -> Self {
-        Accepts::List(vec![encoding])
+        AcceptedEncodings::List(vec![encoding])
     }
 
     /// The encoding a CPU value of `value_type` is held in (`Encoding::of_cpu_value`):
     /// what a CPU op reading a value accepts, as nothing else can arrive.
     /// Any for a ValueType whose values have no such encoding yet.
     pub fn of_cpu_value(value_type: ValueType) -> Self {
-        Encoding::of_cpu_value(value_type).map_or(Accepts::Any, Accepts::only)
+        Encoding::of_cpu_value(value_type).map_or(AcceptedEncodings::Any, AcceptedEncodings::only)
     }
 
     /// How a colour with alpha loses it when converted to an accepted one
     /// without: a list's always composites over black.
     pub fn alpha_removal(&self) -> AlphaRemoval {
         match self {
-            Accepts::Any | Accepts::List(_) => AlphaRemoval::default(),
-            Accepts::Color(colors) => colors.alpha_removal,
+            AcceptedEncodings::Any | AcceptedEncodings::List(_) => AlphaRemoval::default(),
+            AcceptedEncodings::Color(colors) => colors.alpha_removal,
         }
     }
 
@@ -330,8 +308,8 @@ impl Accepts {
     /// tonemapped.
     pub fn radiance_to_color(&self) -> RadianceToColor {
         match self {
-            Accepts::Any | Accepts::List(_) => RadianceToColor::default(),
-            Accepts::Color(colors) => colors.radiance_to_color,
+            AcceptedEncodings::Any | AcceptedEncodings::List(_) => RadianceToColor::default(),
+            AcceptedEncodings::Color(colors) => colors.radiance_to_color,
         }
     }
 
@@ -340,9 +318,9 @@ impl Accepts {
     /// runtime, or when it takes any.
     pub fn listed(&self, value_type: &ValueType) -> Option<Vec<Encoding>> {
         let colors = match self {
-            Accepts::Any => return None,
-            Accepts::List(list) => return Some(list.clone()),
-            Accepts::Color(colors) => colors,
+            AcceptedEncodings::Any => return None,
+            AcceptedEncodings::List(list) => return Some(list.clone()),
+            AcceptedEncodings::Color(colors) => colors,
         };
         match (value_type, &colors.color, &colors.radiance) {
             (ValueType::Color, Some(color), _) => color.listed(),
@@ -352,7 +330,7 @@ impl Accepts {
     }
 
     /// `Some` when every encoding it accepts for `value_type` holds [0, 1] only:
-    /// the reason it declares, else `ClampReason::Storage` (an 8-bit width).
+    /// the reason it declares, else `ClampReason::Storage`.
     /// `None` when it keeps an overshoot, or decides at runtime.
     pub fn clamp_reason(&self, value_type: &ValueType) -> Option<ClampReason> {
         let listed = self.listed(value_type)?;
@@ -360,7 +338,7 @@ impl Accepts {
             return None;
         }
         Some(match self {
-            Accepts::Color(ColorAccepts {
+            AcceptedEncodings::Color(ColorAccepts {
                 color:
                     Some(ColorParts {
                         range: AcceptedRange::InRange(why),
@@ -368,31 +346,67 @@ impl Accepts {
                     }),
                 ..
             }) => *why,
-            Accepts::Any | Accepts::Color(_) | Accepts::List(_) => ClampReason::Storage,
+            AcceptedEncodings::Any | AcceptedEncodings::Color(_) | AcceptedEncodings::List(_) => {
+                ClampReason::Storage
+            }
         })
     }
 
-    /// What a value of `value_type` arriving `incoming` - `None` when known only at
-    /// runtime - needs.
+    /// What a value of `value_type` arriving `incoming` - `None` when known only at runtime -
+    /// needs at an input accepting these encodings and requiring `format`. A conversion's target
+    /// in range where what arrives is, so data in range keeps a unorm format.
     pub fn conversion(
         &self,
         value_type: &ValueType,
-        incoming: Option<&Encoding>,
-    ) -> EncodingConversion {
-        if *self == Accepts::Any {
-            return EncodingConversion::Accepted;
+        incoming: Option<&Held>,
+        format: Option<&RequiredFormat>,
+    ) -> ContractConversion {
+        let format_allows = |held: &Held| match (format, held.format()) {
+            (Some(required), Some(format)) => required.allows(&format),
+            (Some(_) | None, None) | (None, Some(_)) => true,
+        };
+        if *self == AcceptedEncodings::Any {
+            return match (incoming, format) {
+                (_, None) => ContractConversion::Accepted,
+                (Some(incoming), Some(_)) if format_allows(incoming) => {
+                    ContractConversion::Accepted
+                }
+                (Some(_), Some(required)) => bake(required),
+                (None, Some(_)) => ContractConversion::AtRuntime,
+            };
         }
         let (Some(listed), Some(incoming)) = (self.listed(value_type), incoming) else {
-            return EncodingConversion::AtRuntime;
+            return ContractConversion::AtRuntime;
         };
-        if listed.iter().any(|accepted| incoming.holds_as(accepted)) {
-            return EncodingConversion::Accepted;
+        let encoding = incoming.encoding();
+        if listed.iter().any(|accepted| encoding.holds_as(accepted)) {
+            return match (format_allows(incoming), format) {
+                (true, _) | (false, None) => ContractConversion::Accepted,
+                (false, Some(required)) => bake(required),
+            };
         }
-        match Accepts::best_target(&listed, Some(incoming)) {
-            Some(best) => EncodingConversion::To(best),
-            // A contract accepting nothing fails its verification, so this is
-            // never reached by a verified one.
-            None => EncodingConversion::AtRuntime,
+        let Some(mut target) = AcceptedEncodings::best_target(&listed, Some(&encoding)) else {
+            // A contract accepting nothing fails its verification, so this is never reached by a
+            // verified one.
+            return ContractConversion::AtRuntime;
+        };
+        if encoding.is_in_range() {
+            target = target.narrowed_into_range();
+        }
+        let converted = match (incoming, format) {
+            (Held::Value(_), _) => Some(Held::Value(target)),
+            (Held::Stored(_), Some(required)) => required
+                .formats()
+                .iter()
+                .find_map(|format| crate::Stored::new(target, *format).ok())
+                .map(Held::Stored),
+            (Held::Stored(stored), None) => stored.converted_to(target).ok().map(Held::Stored),
+        };
+        match converted {
+            Some(converted) => ContractConversion::To(converted),
+            // No format the input requires admits the encoding it reads: a contract its
+            // verification refuses.
+            None => ContractConversion::AtRuntime,
         }
     }
 
@@ -412,22 +426,27 @@ impl Accepts {
     }
 }
 
+fn bake(required: &RequiredFormat) -> ContractConversion {
+    match required.formats().first() {
+        Some(format) => ContractConversion::Bake(*format),
+        None => ContractConversion::AtRuntime,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FloatWidth;
+    use crate::Stored;
 
     fn color_accepts(
-        spaces: Vec<ColorSpace>,
+        transfers: Vec<Transfer>,
         alphas: Vec<AlphaEncoding>,
-        widths: Vec<ChannelWidth>,
         range: AcceptedRange,
-    ) -> Accepts {
-        Accepts::Color(ColorAccepts {
+    ) -> AcceptedEncodings {
+        AcceptedEncodings::Color(ColorAccepts {
             color: Some(ColorParts {
-                spaces: Part::List(spaces),
+                transfers: Part::List(transfers),
                 alphas: Part::List(alphas),
-                widths: Part::List(widths),
                 range,
             }),
             radiance: None,
@@ -436,126 +455,206 @@ mod tests {
         })
     }
 
-    fn color(space: ColorSpace, alpha: AlphaEncoding, storage: ColorStorage) -> Encoding {
+    fn color(transfer: Transfer, alpha: AlphaEncoding, range: ColorRange) -> Encoding {
         Encoding::Color {
-            storage,
-            space,
+            transfer,
             alpha,
+            range,
         }
     }
 
-    /// What arrives accepted passes; anything else is converted to the first
-    /// combination, which skips what can't hold a colour faithfully.
+    fn stored(encoding: Encoding, format: Format) -> Held {
+        Held::Stored(Stored::new(encoding, format).unwrap())
+    }
+
+    /// What arrives accepted passes; anything else is converted to the first combination, kept in
+    /// its format where it holds the target, else in floats.
     #[test]
-    fn an_input_converts_to_its_first_valid_combination() {
+    fn an_input_converts_to_its_first_combination() {
         let accepts = color_accepts(
-            vec![ColorSpace::LinearSrgb, ColorSpace::Srgb],
+            vec![Transfer::Linear, Transfer::Srgb],
             vec![AlphaEncoding::Premultiplied],
-            vec![ChannelWidth::U8, ChannelWidth::F16],
             AcceptedRange::Overshoot,
         );
-        let linear_f16 = color(
-            ColorSpace::LinearSrgb,
-            AlphaEncoding::Premultiplied,
-            ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
+        let linear_f16 = stored(
+            color(
+                Transfer::Linear,
+                AlphaEncoding::Premultiplied,
+                ColorRange::Overshoot,
+            ),
+            Format::F16,
         );
-        let srgb_u8_straight = color(ColorSpace::Srgb, AlphaEncoding::Straight, ColorStorage::U8);
         assert_eq!(
-            accepts.conversion(&ValueType::Color, Some(&linear_f16)),
-            EncodingConversion::Accepted
+            accepts.conversion(&ValueType::Color, Some(&linear_f16), None),
+            ContractConversion::Accepted
         );
-        // Linear in 8 bits is skipped: it would band.
+        // Linear in 8 bits would band: the conversion goes to floats.
+        let linear_in_range_f16 = stored(
+            color(
+                Transfer::Linear,
+                AlphaEncoding::Premultiplied,
+                ColorRange::InRange,
+            ),
+            Format::F16,
+        );
         assert_eq!(
-            accepts.conversion(&ValueType::Color, Some(&srgb_u8_straight)),
-            EncodingConversion::To(linear_f16)
+            accepts.conversion(
+                &ValueType::Color,
+                Some(&Held::Stored(Stored::SRGB_U8_STRAIGHT)),
+                None
+            ),
+            ContractConversion::To(linear_in_range_f16)
         );
     }
 
-    /// An overshoot arriving in an encoding not accepted is converted to the
-    /// first accepted that keeps it, though a narrower one is listed first.
+    /// The target encodings of today's contracts: every colour read as it arrives, in either
+    /// transfer and alpha; an image read by a foreign shader in sRGB straight, an overshoot kept.
     #[test]
-    fn an_overshoot_is_converted_to_an_encoding_keeping_it() {
-        let isf_image = color_accepts(
-            vec![ColorSpace::Srgb],
+    fn the_targets_of_the_usual_contracts() {
+        let working = AcceptedEncodings::Color(ColorAccepts::every_color(
+            AlphaEncoding::Premultiplied,
+        ));
+        let conversion = |accepts: &AcceptedEncodings, incoming: Held| {
+            accepts.conversion(&ValueType::Color, Some(&incoming), None)
+        };
+        let target = |accepts: &AcceptedEncodings, incoming: Held| match conversion(
+            accepts, incoming,
+        ) {
+            ContractConversion::To(target) => target.encoding(),
+            other => panic!("{other:?}"),
+        };
+        let srgb_overshoot = stored(
+            color(
+                Transfer::Srgb,
+                AlphaEncoding::Straight,
+                ColorRange::Overshoot,
+            ),
+            Format::F16,
+        );
+        assert_eq!(
+            conversion(&working, srgb_overshoot),
+            ContractConversion::Accepted
+        );
+        assert_eq!(
+            conversion(&working, Held::Stored(Stored::SRGB_U8_STRAIGHT)),
+            ContractConversion::Accepted
+        );
+        let foreign = color_accepts(
+            vec![Transfer::Srgb],
             vec![AlphaEncoding::Straight],
-            vec![ChannelWidth::U8, ChannelWidth::F16],
             AcceptedRange::Overshoot,
         );
-        let srgb = |storage| color(ColorSpace::Srgb, AlphaEncoding::Straight, storage);
-        let linear_overshoot = color(
-            ColorSpace::LinearSrgb,
-            AlphaEncoding::Premultiplied,
-            ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
+        let linear_overshoot = stored(
+            Encoding::linear_color(AlphaEncoding::Premultiplied),
+            Format::F16,
         );
         assert_eq!(
-            isf_image.conversion(&ValueType::Color, Some(&linear_overshoot)),
-            EncodingConversion::To(srgb(ColorStorage::float(
-                FloatWidth::F16,
+            target(&foreign, linear_overshoot),
+            color(
+                Transfer::Srgb,
+                AlphaEncoding::Straight,
                 ColorRange::Overshoot
-            )))
-        );
-        let linear_in_range = color(
-            ColorSpace::LinearSrgb,
-            AlphaEncoding::Premultiplied,
-            ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
-        );
-        assert_eq!(
-            isf_image.conversion(&ValueType::Color, Some(&linear_in_range)),
-            EncodingConversion::To(srgb(ColorStorage::U8))
+            )
         );
     }
 
-    /// A `Color` in range in a float width is its overshooting twin, and in
-    /// linear light it is `Radiance`, bit for bit: it needs no conversion
-    /// where either is accepted.
+    /// An input reading linear colours stored in 16-bit floats tells a conversion - another
+    /// encoding arrives - from a bake - an accepted encoding in another format.
+    #[test]
+    fn a_conversion_and_a_bake_are_told_apart() {
+        let linear = Encoding::linear_color(AlphaEncoding::Premultiplied);
+        let accepts = AcceptedEncodings::only(linear);
+        let required = RequiredFormat::One(Format::F16);
+        assert_eq!(
+            accepts.conversion(
+                &ValueType::Color,
+                Some(&stored(linear, Format::F32)),
+                Some(&required)
+            ),
+            ContractConversion::Bake(Format::F16)
+        );
+        assert_eq!(
+            accepts.conversion(
+                &ValueType::Color,
+                Some(&stored(linear, Format::F16)),
+                Some(&required)
+            ),
+            ContractConversion::Accepted
+        );
+        let srgb = color(
+            Transfer::Srgb,
+            AlphaEncoding::Straight,
+            ColorRange::Overshoot,
+        );
+        assert_eq!(
+            accepts.conversion(
+                &ValueType::Color,
+                Some(&stored(srgb, Format::F16)),
+                Some(&required)
+            ),
+            ContractConversion::To(stored(linear, Format::F16))
+        );
+        assert_eq!(
+            accepts.conversion(&ValueType::Color, Some(&Held::Value(linear)), None),
+            ContractConversion::Accepted,
+            "a single value has no format to bake"
+        );
+    }
+
+    /// A `Color` in range is its overshooting twin, and in linear light it is `Radiance`: it
+    /// needs no conversion where either is accepted.
     #[test]
     fn a_colour_in_range_is_accepted_as_its_wider_twins() {
-        let linear_f16 = |range| {
-            let Accepts::Color(colors) = color_accepts(
-                vec![ColorSpace::LinearSrgb],
+        let linear = |range| {
+            let AcceptedEncodings::Color(colors) = color_accepts(
+                vec![Transfer::Linear],
                 vec![AlphaEncoding::Premultiplied],
-                vec![ChannelWidth::F16],
                 range,
             ) else {
                 unreachable!()
             };
-            Accepts::Color(ColorAccepts {
+            AcceptedEncodings::Color(ColorAccepts {
                 radiance: Some(RadianceParts {
                     alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
-                    widths: Part::List(vec![FloatWidth::F16]),
                 }),
                 ..colors
             })
         };
-        let arriving = color(
-            ColorSpace::LinearSrgb,
+        let in_range = color(
+            Transfer::Linear,
             AlphaEncoding::Premultiplied,
-            ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
+            ColorRange::InRange,
         );
+        let arriving = stored(in_range, Format::F16);
         for value_type in [ValueType::Color, ValueType::Radiance] {
             assert_eq!(
-                linear_f16(AcceptedRange::Overshoot).conversion(&value_type, Some(&arriving)),
-                EncodingConversion::Accepted
+                linear(AcceptedRange::Overshoot).conversion(&value_type, Some(&arriving), None),
+                ContractConversion::Accepted
             );
         }
-        let unorm = color(
-            ColorSpace::Srgb,
-            AlphaEncoding::Premultiplied,
-            ColorStorage::U8,
+        let srgb = stored(
+            color(
+                Transfer::Srgb,
+                AlphaEncoding::Premultiplied,
+                ColorRange::InRange,
+            ),
+            Format::UNORM8,
         );
         assert_ne!(
-            linear_f16(AcceptedRange::Overshoot).conversion(&ValueType::Radiance, Some(&unorm)),
-            EncodingConversion::Accepted
+            linear(AcceptedRange::Overshoot).conversion(&ValueType::Radiance, Some(&srgb), None),
+            ContractConversion::Accepted
         );
-        let overshooting = color(
-            ColorSpace::LinearSrgb,
-            AlphaEncoding::Premultiplied,
-            ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
+        let overshooting = stored(
+            Encoding::linear_color(AlphaEncoding::Premultiplied),
+            Format::F16,
         );
         assert_eq!(
-            linear_f16(AcceptedRange::InRange(ClampReason::Display))
-                .conversion(&ValueType::Color, Some(&overshooting)),
-            EncodingConversion::To(arriving),
+            linear(AcceptedRange::InRange(ClampReason::Display)).conversion(
+                &ValueType::Color,
+                Some(&overshooting),
+                None
+            ),
+            ContractConversion::To(arriving),
             "clamped into range"
         );
     }
@@ -564,16 +663,15 @@ mod tests {
     /// reader of `Radiance` alone reads a `Color` as `Radiance`.
     #[test]
     fn a_kind_read_by_no_part_is_read_as_the_other() {
-        let Accepts::Color(srgb) = color_accepts(
-            vec![ColorSpace::Srgb],
+        let AcceptedEncodings::Color(srgb) = color_accepts(
+            vec![Transfer::Srgb],
             vec![AlphaEncoding::Straight],
-            vec![ChannelWidth::U8, ChannelWidth::F16],
             AcceptedRange::Overshoot,
         ) else {
             unreachable!()
         };
         assert_eq!(
-            Accepts::Color(srgb.clone()).listed(&ValueType::Radiance),
+            AcceptedEncodings::Color(srgb.clone()).listed(&ValueType::Radiance),
             Some(Vec::new())
         );
         assert_eq!(srgb.reads_as(ValueType::Radiance), ValueType::Color);
@@ -582,7 +680,6 @@ mod tests {
             color: None,
             radiance: Some(RadianceParts {
                 alphas: Part::List(vec![AlphaEncoding::Straight]),
-                widths: Part::List(vec![FloatWidth::F16]),
             }),
             ..srgb
         };
@@ -592,38 +689,22 @@ mod tests {
         );
     }
 
-    /// An input reading [0, 1] only says why; one listing 8-bit encodings
-    /// only is in range by its storage; one keeping an overshoot is not.
+    /// An input reading [0, 1] only says why; one listing encodings in range only is in range by
+    /// its storage; one keeping an overshoot is not.
     #[test]
     fn an_input_in_range_says_why() {
-        let srgb = |widths, range| {
-            color_accepts(
-                vec![ColorSpace::Srgb],
-                vec![AlphaEncoding::Straight],
-                widths,
-                range,
-            )
-        };
-        let sink = srgb(
-            vec![ChannelWidth::F16],
-            AcceptedRange::InRange(ClampReason::Display),
-        );
+        let srgb = |range| color_accepts(vec![Transfer::Srgb], vec![AlphaEncoding::Straight], range);
         assert_eq!(
-            sink.clamp_reason(&ValueType::Color),
+            srgb(AcceptedRange::InRange(ClampReason::Display)).clamp_reason(&ValueType::Color),
             Some(ClampReason::Display)
         );
-        let eight_bits = srgb(vec![ChannelWidth::U8], AcceptedRange::Overshoot);
         assert_eq!(
-            eight_bits.clamp_reason(&ValueType::Color),
-            Some(ClampReason::Storage)
+            srgb(AcceptedRange::Overshoot).clamp_reason(&ValueType::Color),
+            None
         );
-        let floats = srgb(
-            vec![ChannelWidth::U8, ChannelWidth::F16],
-            AcceptedRange::Overshoot,
-        );
-        assert_eq!(floats.clamp_reason(&ValueType::Color), None);
         assert_eq!(
-            Accepts::only(Encoding::SRGB_U8_STRAIGHT).clamp_reason(&ValueType::Color),
+            AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE)
+                .clamp_reason(&ValueType::Color),
             Some(ClampReason::Storage)
         );
     }
@@ -631,11 +712,11 @@ mod tests {
     /// A reader taking any encoding converts nothing, known or not.
     #[test]
     fn a_reader_of_any_encoding_converts_nothing() {
-        let srgb_u8 = color(ColorSpace::Srgb, AlphaEncoding::Straight, ColorStorage::U8);
+        let srgb_u8 = Held::Stored(Stored::SRGB_U8_STRAIGHT);
         for incoming in [Some(&srgb_u8), None] {
             assert_eq!(
-                Accepts::Any.conversion(&ValueType::Color, incoming),
-                EncodingConversion::Accepted
+                AcceptedEncodings::Any.conversion(&ValueType::Color, incoming, None),
+                ContractConversion::Accepted
             );
         }
     }
@@ -643,30 +724,32 @@ mod tests {
     /// What is known only at runtime, arriving or accepted, is checked then.
     #[test]
     fn a_runtime_encoding_is_checked_at_runtime() {
-        let accepts = Accepts::only(Encoding::Number(FloatWidth::F32));
+        let accepts = AcceptedEncodings::only(Encoding::Number);
         assert_eq!(
-            accepts.conversion(&ValueType::Number, None),
-            EncodingConversion::AtRuntime
+            accepts.conversion(&ValueType::Number, None, None),
+            ContractConversion::AtRuntime
         );
-        let from_slot = Accepts::Color(ColorAccepts {
+        let from_slot = AcceptedEncodings::Color(ColorAccepts {
             color: Some(ColorParts {
-                spaces: Part::NamedBy(SlotId::new("space").unwrap()),
+                transfers: Part::NamedBy(SlotId::new("transfer").unwrap()),
                 alphas: Part::List(vec![AlphaEncoding::Straight]),
-                widths: Part::List(vec![ChannelWidth::F32]),
                 range: AcceptedRange::Overshoot,
             }),
             radiance: None,
             alpha_removal: AlphaRemoval::default(),
             radiance_to_color: RadianceToColor::default(),
         });
-        let incoming = color(
-            ColorSpace::Srgb,
-            AlphaEncoding::Straight,
-            ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
+        let incoming = stored(
+            color(
+                Transfer::Srgb,
+                AlphaEncoding::Straight,
+                ColorRange::Overshoot,
+            ),
+            Format::F32,
         );
         assert_eq!(
-            from_slot.conversion(&ValueType::Color, Some(&incoming)),
-            EncodingConversion::AtRuntime
+            from_slot.conversion(&ValueType::Color, Some(&incoming), None),
+            ContractConversion::AtRuntime
         );
     }
 }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    Accepts, ArchetypePart, Encoding, FloatWidth, InputSlot, OutputSlot, OutputSlotContract,
-    PlugInto, Produces, SlotPath, UnplugSourceInput, ValueType, refusal_error,
+    AcceptedEncodings, ArchetypePart, Encoding, InputSlot, OutputSlot, OutputSlotContract,
+    PlugInto, ProducedEncoding, SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
 
 fn id(text: &str) -> SlotId {
@@ -32,7 +32,7 @@ fn code_input(name: &str, slot_type: LeafType, part: Option<ArchetypePart>) -> I
     let mut contract = InputSlotContract::new(
         id(name),
         slot_type,
-        Accepts::only(Encoding::Number(FloatWidth::F32)),
+        AcceptedEncodings::only(Encoding::Number),
     );
     for leaf in contract.leaves_mut() {
         leaf.carrier = Carrier::Code;
@@ -48,7 +48,7 @@ fn brick(inputs: Vec<InputSlot>, output: LeafType) -> Interface {
     let mut contract = OutputSlotContract::new(
         id("main"),
         output,
-        Produces::Fixed(Encoding::Number(FloatWidth::F32)),
+        ProducedEncoding::Fixed(Encoding::Number),
     );
     for leaf in contract.leaves_mut() {
         leaf.carrier = Carrier::Code;

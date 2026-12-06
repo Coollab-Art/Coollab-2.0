@@ -2,7 +2,7 @@
 //! object of a [`LeafType`] for a wrapped one (`{value_type: "Color", with_alpha: true}`), or a
 //! function, `{parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}`, what it
 //! returns declared with the encoding its code computes it in when it has a choice
-//! (`returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`). A ValueType may be
+//! (`returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}`). A ValueType may be
 //! named without its dimension (`"Direction"`, a [`crate::ValueTypeFamily`]) - a single value's,
 //! a parameter's, what a function returns - which each dimension reads as its own. A named Table
 //! is written by its name and its parameter: `"KeyframeTable<Color>"` ([`NamedTable`]). A scene
@@ -10,7 +10,7 @@
 //! (`"KeyframeTable<T>"`), each read once a placement binds it ([`DeclaredType::bound`]).
 
 use crate::{
-    AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredSpace, DeclaredValueType, Dimension, Form,
+    AlphaEncoding, DeclaredEncoding, DeclaredValueType, Dimension, Form,
     GenericName, LeafType, NamedTable, Parameter, Parameters, ValueType, ValueTypeFamily, Wrappers,
 };
 use serde::Deserialize;
@@ -137,7 +137,7 @@ impl DeclaredType {
             DeclaredType::Generic(name) => {
                 if beside != DeclaredEncoding::default() {
                     return Err(user_error!(
-                        "it declares a `space`, an `alpha` or a `unit` beside `{name}`"
+                        "it declares a `transfer`, an `alpha`, a `unit` or a `frame` beside `{name}`"
                     )
                     .fix(format!(
                         "remove them: its code reads `{name}` as a shader works on what it is bound to"
@@ -174,9 +174,9 @@ impl DeclaredType {
             DeclaredType::Function(function) => {
                 if beside != DeclaredEncoding::default() {
                     return Err(user_error!(
-                        "it declares a `space`, an `alpha` or a `unit` beside a function's type"
+                        "it declares a `transfer`, an `alpha`, a `unit` or a `frame` beside a function's type"
                     )
-                    .fix(r#"declare them with what the function returns: `returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`"#));
+                    .fix(r#"declare them with what the function returns: `returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}`"#));
                 }
                 let returns = &function.returns;
                 Ok(returns
@@ -322,7 +322,7 @@ impl DeclaredLeaf {
         match (self.value_type, dimension) {
             (DeclaredValueType::Family(ValueTypeFamily::Direction), Dimension::Two) => {
                 DeclaredEncoding {
-                    space: None,
+                    frame: None,
                     ..declared
                 }
             }
@@ -395,7 +395,7 @@ impl TryFrom<serde_json::Value> for DeclaredValue {
         }
         Ok(Self {
             declared_leaf,
-            encoding: DeclaredEncoding::new(parts.space, parts.alpha, parts.unit),
+            encoding: parts.encoding,
         })
     }
 }
@@ -479,18 +479,14 @@ struct DeclaredLeafObject {
 struct DeclaredValueObject {
     #[serde(rename = "type")]
     value_type: serde_json::Value,
-    #[serde(default)]
-    space: Option<DeclaredSpace>,
-    #[serde(default)]
-    alpha: Option<AlphaEncoding>,
-    #[serde(default)]
-    unit: Option<AngleUnit>,
+    #[serde(flatten)]
+    encoding: DeclaredEncoding,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ColorSpace;
+    use crate::Transfer;
 
     fn read(json: &str) -> Result<LeafType> {
         let declared: DeclaredType = serde_json::from_str(json)?;
@@ -519,15 +515,12 @@ mod tests {
     #[test]
     fn a_function_returning_a_colour_declares_its_encoding_inside() {
         let declared: DeclaredType = serde_json::from_str(
-            r#"{"parameters": [{"id": "p", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Premultiplied"}}"#,
+            r#"{"parameters": [{"id": "p", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear", "alpha": "Premultiplied"}}"#,
         )
         .unwrap();
         let two = Dimension::Two;
         let encoding = declared.encoding(DeclaredEncoding::default(), two).unwrap();
-        assert_eq!(
-            encoding.space,
-            Some(DeclaredSpace::Color(ColorSpace::LinearSrgb))
-        );
+        assert_eq!(encoding.transfer, Some(Transfer::Linear));
         assert!(
             declared
                 .leaf_type(&encoding, two)
@@ -556,13 +549,13 @@ mod tests {
     fn a_family_follows_the_dimension() {
         let declared: DeclaredType = serde_json::from_str(r#""Direction""#).unwrap();
         let framed = DeclaredEncoding {
-            space: Some(DeclaredSpace::Coordinate(crate::CoordinateSpace::World)),
+            frame: Some(crate::CoordinateFrame::World),
             ..DeclaredEncoding::default()
         };
         let in_dimension = |dimension| {
             let encoding = declared.encoding(framed, dimension).unwrap();
             let leaf = declared.leaf_type(&encoding, dimension).unwrap();
-            (*leaf.value_type(), encoding.space.is_some())
+            (*leaf.value_type(), encoding.frame.is_some())
         };
         assert_eq!(
             in_dimension(Dimension::Two),
