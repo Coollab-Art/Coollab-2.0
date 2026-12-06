@@ -412,6 +412,10 @@ impl DeclaredValueType {
 
     /// The ValueType a declaration writes `name`: a user error listing the families when it is
     /// none of them and no ValueType's name.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "serde's error lists every ValueType, where ours lists the families a declaration names"
+    )]
     pub fn from_name(name: &str) -> Result<Self> {
         if let Ok(family) = name.parse() {
             return Ok(DeclaredValueType::Family(family));

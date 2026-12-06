@@ -57,6 +57,8 @@ allow_attributes = "warn"
 undocumented_unsafe_blocks = "warn"
 # A bool is branched on with `if`/`else`; a `match` that reads better says why in an `#[expect]`.
 match_bool = "warn"
+# `guidelines/GENERAL.md`, Error handling: an error is grown, never dropped for one of ours. A foreign error that says nothing ours does not is dropped with an `#[expect]` saying so.
+map_err_ignore = "warn"
 
 [workspace.dependencies]
 ab_glyph = "0.2.32"

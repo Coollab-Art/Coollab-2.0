@@ -92,6 +92,10 @@ impl CountData {
 
     /// A count of `count` elements, a user error past what a `u32` holds:
     /// what a pass dispatches or draws.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "a TryFromIntError says only that the number did not fit, which ours says with it"
+    )]
     pub fn of_len(count: usize) -> Result<Self> {
         u32::try_from(count).map(CountData::Known).map_err(|_| {
             user_error!(

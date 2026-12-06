@@ -371,6 +371,10 @@ fn apply_json_to_value(
         }
         Value::ImageSize(value) => {
             let [width, height] = ints(json_value, "ImageSize")?;
+            #[expect(
+                clippy::map_err_ignore,
+                reason = "a TryFromIntError says only that the number did not fit, which ours says with it"
+            )]
             let dimension = |value: i64| {
                 u32::try_from(value)
                     .map_err(|_| user_error!("{value} is not a valid image dimension"))
@@ -418,6 +422,10 @@ fn read_components<T: Copy>(
 }
 
 /// Parse a JSON array of exactly `N` numbers, erroring with `type_name` in the message.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a failed conversion gives back the Vec, no error"
+)]
 fn numeric_components<const N: usize, T>(
     json_value: &serde_json::Value,
     type_name: &str,

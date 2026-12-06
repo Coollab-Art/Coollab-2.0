@@ -84,6 +84,10 @@ impl GpuContext<'_> {
     /// user error, and names the pin, since a pin is otherwise
     /// indistinguishable from its siblings in the message.
     #[track_caller]
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "a TryFromIntError says only that the number did not fit, which ours says with it"
+    )]
     pub fn resolve_u32(&self, pin: &InputPin<DtyInteger>, pin_name: &str) -> Result<u32> {
         let value = self.resolve(pin)?;
         u32::try_from(value.0).map_err(|_| {

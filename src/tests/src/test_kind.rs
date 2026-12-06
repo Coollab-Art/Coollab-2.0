@@ -32,6 +32,10 @@ impl Kind {
     }
 
     /// Parse a `--kind` CLI argument
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "the parse error says only that no kind matched, which ours says with the kinds"
+    )]
     pub fn from_arg(arg: &str) -> Result<Self> {
         arg.parse().map_err(|_| {
             user_error!(

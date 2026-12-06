@@ -12,6 +12,10 @@ pub struct OpImageSizeFromComponents {
 
 impl Execute for OpImageSizeFromComponents {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        #[expect(
+            clippy::map_err_ignore,
+            reason = "a TryFromIntError says only that the number did not fit, which ours says with it"
+        )]
         let resolve = |pin: &InputPin<DtyInteger>, name: &str| -> Result<u32> {
             let component = ctx.resolve(pin)?;
             // The pin is a signed 64-bit `Int`, so it can hold values no image

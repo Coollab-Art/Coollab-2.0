@@ -40,13 +40,10 @@ pub fn read_versioned<T: DeserializeOwned>(
     let Some(bytes) = read(path)? else {
         return Ok(None);
     };
-    let corrupt = || {
-        user_error!("'{}' is not a file this version can read", path.display())
-            .fix("fix it, or delete it to start from the defaults")
-    };
-    let text = std::str::from_utf8(&bytes).map_err(|_| corrupt())?;
-    let envelope: Envelope =
-        json5::from_str(text).map_err(|error| corrupt().context(error.to_string()))?;
+    let corrupt = || format!("'{}' is not a file this version can read", path.display());
+    let fix = "fix it, or delete it to start from the defaults";
+    let text = std::str::from_utf8(&bytes).with_context(corrupt).fix(fix)?;
+    let envelope: Envelope = json5::from_str(text).with_context(corrupt).fix(fix)?;
     verify_not_newer(
         &envelope,
         migrations,
@@ -62,8 +59,9 @@ pub fn read_versioned<T: DeserializeOwned>(
         data = migrate(data, version, migrations)
             .with_context(|| format!("could not migrate '{}'", path.display()))?;
     }
-    let read =
-        serde_json::from_value(data).map_err(|error| corrupt().context(error.to_string()))?;
+    let read = serde_json::from_value(data)
+        .with_context(corrupt)
+        .fix(fix)?;
     Ok(Some(read))
 }
 
@@ -75,11 +73,9 @@ pub fn decode_versioned<T: DeserializeOwned>(
     migrations: &[Migration],
     name: &str,
 ) -> Result<T> {
-    let unreadable = || {
-        user_error!("{name} is not something this version can read").fix("check it is not damaged")
-    };
-    let envelope: Envelope =
-        json5::from_str(text).map_err(|error| unreadable().context(error.to_string()))?;
+    let unreadable = || format!("{name} is not something this version can read");
+    let fix = "check it is not damaged";
+    let envelope: Envelope = json5::from_str(text).with_context(unreadable).fix(fix)?;
     verify_not_newer(
         &envelope,
         migrations,
@@ -87,7 +83,9 @@ pub fn decode_versioned<T: DeserializeOwned>(
         "open it with that newer version",
     )?;
     let data = migrate(envelope.data, envelope.version, migrations)?;
-    serde_json::from_value(data).map_err(|error| unreadable().context(error.to_string()))
+    serde_json::from_value(data)
+        .with_context(unreadable)
+        .fix(fix)
 }
 
 /// Like [`encode_versioned`], for data with no file name to say what it is -
@@ -124,11 +122,9 @@ pub fn decode_marked<T: DeserializeOwned>(
         "paste it into that newer version",
     )?;
     let data = migrate(envelope.data, envelope.version, migrations)?;
-    let read = serde_json::from_value(data).map_err(|error| {
-        user_error!("{name} is damaged")
-            .context(error.to_string())
-            .fix("copy it again")
-    })?;
+    let read = serde_json::from_value(data)
+        .with_context(|| format!("{name} is damaged"))
+        .fix("copy it again")?;
     Ok(Some(read))
 }
 

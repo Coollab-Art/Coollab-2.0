@@ -12,7 +12,7 @@ use super::{
 use coollab_formats::PlacedAs;
 #[cfg(test)]
 use egui_noodle::InPin;
-use egui_noodle::Wire;
+use egui_noodle::{IdInUse, UnknownNode, Wire};
 #[cfg(test)]
 use scene_format::EntryMetadata;
 use slots::{Interface, Placement, SlotId, SlotPath};
@@ -650,7 +650,7 @@ impl GraphSource {
                 let payload = UiNode::new(entries, authored, id, placed_in);
                 self.graph
                     .add_node(id, payload, node.pos)
-                    .map_err(|_| internal_error!("node {id} was projected twice"))?;
+                    .map_err(|IdInUse(id)| internal_error!("node {id} was projected twice"))?;
                 (NodeChange::Pins, changed_tables)
             }
         })
@@ -757,9 +757,9 @@ impl GraphSource {
             self.graph.disconnect(*wire);
         }
         for wire in shown.difference(&current) {
-            self.graph
-                .connect(*wire)
-                .map_err(|_| internal_error!("a wire was projected onto a missing node"))?;
+            self.graph.connect(*wire).map_err(|UnknownNode(node)| {
+                internal_error!("a wire was projected onto the missing node {node}")
+            })?;
         }
         Ok(())
     }

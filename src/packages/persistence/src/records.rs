@@ -53,6 +53,10 @@ pub fn parse_records(bytes: &[u8]) -> Result<Records> {
 }
 
 /// `bytes` framed as a record.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a TryFromIntError says only that the number did not fit, which ours says with it"
+)]
 pub fn encode_record(bytes: &[u8]) -> Result<Vec<u8>> {
     let length = u32::try_from(bytes.len())
         .map_err(|_| utils::internal_error!("a record of {} bytes is too long", bytes.len()))?;

@@ -57,7 +57,11 @@ pub fn parse_code_file<'text, const N: usize>(
 
 /// Returns the block of each of `required`, then the block of each of `optional` if there is one,
 /// each in the order asked, whatever their order in the file. A required block missing, a block
-/// repeated or of a language asked for by neither is an error, as is text outside the blocks.
+//// repeated or of a language asked for by neither is an error, as is text outside the blocks.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a failed conversion gives back the Vec, no error"
+)]
 pub fn parse_code_blocks_by_language<'text, const N: usize, const M: usize>(
     text: &'text str,
     required: [&str; N],

@@ -17,6 +17,10 @@ impl DurationValue {
     }
 
     /// A user error when negative, which no `Duration` holds.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "a TryFromIntError says only that the number did not fit, which ours says with it"
+    )]
     pub fn try_to_duration(&self) -> Result<std::time::Duration> {
         u64::try_from(self.0)
             .map(std::time::Duration::from_nanos)

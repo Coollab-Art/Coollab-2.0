@@ -6,7 +6,7 @@ use crate::document::{SCENE_FILE_MIGRATIONS, SceneFile};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
-use utils::{Result, ResultExt, user_error};
+use utils::{Result, ResultExt};
 use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
 
@@ -63,17 +63,17 @@ fn write_zip(path: &Path, scene: &SceneFile) -> Result<()> {
 /// The scene the file at `path` holds, its files unpacked into the project at
 /// `project_folder` - those it already has left as they are.
 pub fn read_scene_package(path: &Path, project_folder: &Path) -> Result<SceneFile> {
-    let not_ours = || {
-        user_error!("'{}' is not a scene file", path.display())
-            .fix("choose a file exported from Coollab")
-    };
+    let not_ours = || format!("'{}' is not a scene file", path.display());
+    let fix = "choose a file exported from Coollab";
     let file = File::open(path).with_context(|| format!("could not open '{}'", path.display()))?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|_| not_ours())?;
+    let mut zip = zip::ZipArchive::new(file).with_context(not_ours).fix(fix)?;
     let mut text = String::new();
     zip.by_name(SCENE_ENTRY)
-        .map_err(|_| not_ours())?
+        .with_context(not_ours)
+        .fix(fix)?
         .read_to_string(&mut text)
-        .map_err(|_| not_ours())?;
+        .with_context(not_ours)
+        .fix(fix)?;
     let mut scene: SceneFile = persistence::decode_versioned(
         &text,
         SCENE_FILE_MIGRATIONS,

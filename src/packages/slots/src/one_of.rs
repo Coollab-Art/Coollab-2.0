@@ -20,6 +20,10 @@ pub fn names_of<T: IntoEnumIterator + Display>() -> String {
 
 /// The `T` written `name`: a user error saying it is no `what` (`"simulation role"`) and listing
 /// every name otherwise.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the parse error says only that no variant matched, which ours says with the names"
+)]
 pub fn parse_one_of<T: IntoEnumIterator + Display + FromStr>(name: &str, what: &str) -> Result<T> {
     name.parse().map_err(|_| {
         user_error!("`{name}` is no {what}").fix(format!("write one of {}", names_of::<T>()))

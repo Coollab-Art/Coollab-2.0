@@ -42,6 +42,10 @@ impl Package {
     }
 
     /// The package named `name`; a user error for none.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "strum's error says only that no variant matched, which ours says with the names"
+    )]
     pub fn named(name: &str) -> Result<Self> {
         name.parse().map_err(|_| {
             user_error!("no package is named `{name}`")

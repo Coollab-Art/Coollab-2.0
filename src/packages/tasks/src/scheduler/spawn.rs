@@ -83,6 +83,10 @@ impl Inner {
         {
             match key_policy {
                 KeyPolicy::Dedup => {
+                    #[expect(
+                        clippy::map_err_ignore,
+                        reason = "a failed downcast gives back the Arc, no error"
+                    )]
                     let shared = live
                         .shared
                         .clone()

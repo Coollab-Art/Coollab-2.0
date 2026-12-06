@@ -47,6 +47,10 @@ fn default_last_entries() -> usize {
 impl Command for Read {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let log = log_session(ctx)?;
+        #[expect(
+            clippy::map_err_ignore,
+            reason = "tracing's error says only that the text is no level, which ours says with the levels"
+        )]
         let min_level = self
             .min_level
             .as_deref()
