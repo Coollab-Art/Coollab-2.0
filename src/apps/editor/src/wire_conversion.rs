@@ -4,9 +4,9 @@
 
 use crate::number_widget::Shown;
 use slots::{
-    AlphaRemoval, Backdrop, ColorToNumber, Conversion, Fit, FitTarget, FrequencyUnit, Offer,
-    PercentageToNumber, PercentageToPercentage, RadianceToColor, Rounding, TimeUnit,
-    TruthThreshold, ValueRange, ValueType, WireReading,
+    AlphaRemoval, Backdrop, ColorToNumber, Conversion, Dimension, Fit, FitTarget, FrequencyUnit,
+    Offer, PercentageToNumber, PercentageToPercentage, RadianceToColor, Rounding, TimeUnit,
+    TruthThreshold, ValueRange, ValueType, ValueTypeStep, WireReading,
 };
 
 /// A choice of a conversion's part, named for a user.
@@ -14,18 +14,32 @@ pub trait ChoiceLabel {
     fn label(&self) -> &'static str;
 }
 
-/// The badge text of a wire plugging as `offer` offers, `stored` chosen on it: "function" where
-/// it `reads_function`, a Brick passed as a function, then the conversion's [`short_label`];
-/// `None` when empty.
+/// The badge text of a wire plugging as `offer` offers, `stored` chosen on it, into a UiNode
+/// placed in `dimension`: "function" where it `reads_function`, a Brick passed as a function, what
+/// a number read as a length measures, then the conversion's [`short_label`]; `None` when empty.
 pub fn wire_badge(
     offer: &Offer,
     reads_function: bool,
     stored: Option<&Conversion>,
+    dimension: Dimension,
 ) -> Option<String> {
     let function_part = reads_function.then(|| "function".to_owned());
+    let length_part = (offer.value_type_step() == Some(ValueTypeStep::NumberAsLength))
+        .then(|| length_unit_label(dimension).to_owned());
     let conversion = short_label(offer.applied(stored).conversion(), offer);
-    let parts: Vec<String> = function_part.into_iter().chain(conversion).collect();
+    let parts: Vec<String> = (function_part.into_iter())
+        .chain(length_part)
+        .chain(conversion)
+        .collect();
     (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+/// What 1 is, of a length in `dimension`.
+fn length_unit_label(dimension: Dimension) -> &'static str {
+    match dimension {
+        Dimension::Two => "1 = half the image's height",
+        Dimension::Three => "in meters",
+    }
 }
 
 /// What the wire's badge reads: each part chosen, in the order they apply, of a wire plugging as
@@ -249,6 +263,17 @@ mod tests {
             "a negative bound reads apart: {label}"
         );
         assert_eq!(short_label(&Conversion::default(), &into_integer), None);
+    }
+
+    /// A number read as a length says what 1 is in the dimension it is read in.
+    #[test]
+    fn a_number_read_as_a_length_names_its_unit() {
+        let into_length = offer(ValueType::Number, ValueType::Length);
+        let badge = |dimension| wire_badge(&into_length, false, None, dimension).unwrap();
+        assert!(badge(Dimension::Two).contains("image"));
+        assert!(badge(Dimension::Three).contains("meter"));
+        let into_number = offer(ValueType::Number, ValueType::Number);
+        assert_eq!(wire_badge(&into_number, false, None, Dimension::Three), None);
     }
 
     /// A remap between percentages reads in percent, 0.9 as 90%, on both sides.

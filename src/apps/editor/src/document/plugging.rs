@@ -356,7 +356,10 @@ impl GraphSource {
                 let (plug, reads_function) = self.plug_and_reading(wire.from, wire.to);
                 let badge = match &plug {
                     WirePlug::Allowed(offer) => {
-                        wire_badge(offer, reads_function, self.conversion(wire.to))
+                        let dimension = (self.graph.node(wire.to.node))
+                            .map(|node| node.payload.bound_types().dimension())
+                            .unwrap_or_default();
+                        wire_badge(offer, reads_function, self.conversion(wire.to), dimension)
                     }
                     WirePlug::RowsRead | WirePlug::Refused { .. } | WirePlug::Unknown => None,
                 };
