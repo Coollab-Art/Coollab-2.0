@@ -62,17 +62,15 @@ impl Bindings {
     }
 }
 
-/// Declares each storage array of `elements` whose numbers mean more than its WGSL type says (a
-/// colour's space, a duration's unit) as holding that encoding, so what is bound into it is
-/// converted into it (`UniformFields::declare_storage_element`).
+/// Declares each storage array of `elements` as holding its encoding, which its WGSL type alone
+/// does not say (a colour's space, a duration's unit, an `f32` an opacity rather than a number),
+/// so what is bound into it is converted into it (`UniformFields::declare_storage_element`).
 pub(super) fn declare_elements<'a>(
     pass: &mut HirAllInOneComputePass,
     elements: impl IntoIterator<Item = (&'a str, Encoding)>,
 ) -> Result<()> {
     for (name, element) in elements {
-        if Encoding::of_shader_value(element.value_type()) != Some(element) {
-            pass.declare_storage_element(name, element)?;
-        }
+        pass.declare_storage_element(name, element)?;
     }
     Ok(())
 }
