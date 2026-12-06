@@ -1,0 +1,37 @@
+```md
+A shape made into a mask: opaque inside it, fading to transparent across its edge.
+
+- **Shape**: the shape to soften, a disk while nothing is wired into it.
+- **Hardness**: how sharp its edge is: at 0% the fade is 1 wide (half the image's height), at 100% about a pixel.
+- **Align**: where the fade sits: centred on the edge, inside the shape, or outside it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+        {id: "hardness", type: "Percentage", default: 0.9},
+        {id: "align", type: "Enum", options: ["centered", "inside", "outside"]},
+    ],
+    outputs: [{id: "main", type: "Opacity", role: "modifier.output"}],
+    categories: ["Shapes"],
+    keywords: ["feather", "soften", "mask"],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    // The fade's width: `1 - hardness`, about a pixel at a hardness of 1. Particles drawn as their
+    // shape compute the same at `inside` (`particle_shape_drawing` in the compiler).
+    let band = 1.0 - hardness() * max(1.0 - footprint(), 0.0);
+    let align = align();
+    var start = -0.5 * band;
+    if align == align_INSIDE {
+        start = -band;
+    }
+    if align == align_OUTSIDE {
+        start = 0.0;
+    }
+    return 1.0 - smoothstep(start, start + band, shape());
+}
+```
