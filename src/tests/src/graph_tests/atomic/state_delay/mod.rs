@@ -9,7 +9,6 @@ use compiler::hir_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use runtime::operations::prelude::{DtyColorImage, StateId};
-use shadertoy::HirShadertoy;
 use slots::prelude::*;
 use std::num::NonZeroUsize;
 
@@ -18,10 +17,12 @@ use std::num::NonZeroUsize;
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
 
-    // Each frame is a distinct colour (red channel steps with iFrame).
-    let image = graph.add_node(HirShadertoy::new(
-        "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.05, 0.3, 0.6, 1.0);}",
-    )?);
+    // Each frame is a distinct colour (red channel steps with the frame index).
+    let image = super::isf_generator_image(
+        &mut graph,
+        r#"/*{ "INPUTS": [] }*/
+void main() { gl_FragColor = vec4(float(FRAMEINDEX) * 0.05, 0.3, 0.6, 1.0); }"#,
+    )?;
 
     // Every produced frame, STEPS_AGO deep: exactly the lookback we read.
     // Magenta until written that far back.

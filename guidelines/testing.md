@@ -13,7 +13,7 @@ So the rule is: make the feature work and look right in `tests` first, then wire
 
 Most of the time you'll write a graph test - a Rust `fn test() -> Result<Box<dyn ErasedHirNode>>` in `src/graph_tests/` that builds a `HirGraph` and returns it as the test's root HirNode (the README's [Adding a Graph Test](../src/tests/README.md#adding-a-graph-test)). That's the go-to for exercising a HirNode or a few HirNodes together (`LoadImage`, `ResizeImage`, video / audio / NDI, ...).
 
-Some features aren't one graph, though - they're a whole pile of input files you want to throw at the same code: ISF shaders, 3D models, etc. For those, add a dedicated test *kind*. The file-based kinds today are ISF (`.fs` in `src/isf_tests/`), Shadertoy (`.frag` in `src/shadertoy_tests/`) and models (`model.gltf` & co in `src/model_tests/`).
+Some features aren't one graph, though - they're a whole pile of input files you want to throw at the same code: ISF shaders, 3D models, etc. For those, add a dedicated test *kind*. The file-based kinds today are ISF (`.fs` in `src/isf_tests/`) and models (`model.gltf` & co in `src/model_tests/`).
 
 **A feature of Coollab's own formats - the node graph, a built-in scene, the table format - gets a Coollab-format test** (`src/coollab_tests/`, the README's [Adding a Coollab-format Test](../src/tests/README.md#adding-a-coollab-format-test)): a project's graph scene, the scenes it runs and what the editor writes into its simulation, built as the editor's preview builds it. A graph test of the same feature would skip the lowering of the `UiGraph`, which is where the format lives. Its scenes come from files beside the test read through their format (an ISF, a CSV), as a project's copies do, not from HirNodes built in the test.
 

@@ -1,7 +1,7 @@
 //! The app-agnostic compiler: it turns a graph of HirNodes into the `Executable`
 //! the `runtime` crate runs. A pure backend: it
-//! takes a `HirGraph` and knows no scene format - the ISF and Shadertoy
-//! importers are the `isf` and `shadertoy` crates, built on the HirNode
+//! takes a `HirGraph` and knows no scene format - the ISF importer is
+//! the `isf` crate, built on the HirNode
 //! vocabulary this crate exports. Nothing in this crate knows about Coollab;
 //! the app-specific side (the scene library, the graph the user authors) is
 //! `coollab-scenes` and `coollab-formats`.
@@ -55,8 +55,7 @@
 //! scenes picked for its function slots - and a `HirCall`
 //! placing it links that executable in, each call keeping its own state; a
 //! `HirForEachRow` calls it once per row of a Table, each row keeping its
-//! own. A HirNode generating code it must compile (`HirShadertoy`'s GLSL,
-//! `HirSideBySide`'s ISF) is a call too, of a [`Callee`] of its own, so that
+//! own. A HirNode generating code it must compile (`HirSideBySide`'s ISF) is a call too, of a [`Callee`] of its own, so that
 //! build runs in a task rather than within `expand`.
 //!
 //! **Functions crossing calls**: a ValueFunction never reaches codegen, so a function wired into

@@ -134,18 +134,3 @@ steady_frame_gpu_in_milliseconds = { value = 0.0, tolerance = 0.5 }
 warm_first_frame_cpu_in_milliseconds = { value = 1068.49085, tolerance = 0.5 }
 warm_first_frame_gpu_in_milliseconds = { value = 440.61836800000003, tolerance = 0.5 }
 
-["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized"."shadertoy/atomic"]
-cold_first_frame_cpu_in_milliseconds = { value = 3.0807, tolerance = 0.5 }
-cold_first_frame_gpu_in_milliseconds = { value = 0.017599999999999998, tolerance = 0.5 }
-steady_frame_cpu_in_milliseconds = { value = 0.16535, tolerance = 0.5 }
-steady_frame_gpu_in_milliseconds = { value = 0.0027679999999999996, tolerance = 0.5202312138728324 }
-warm_first_frame_cpu_in_milliseconds = { value = 0.79695, tolerance = 0.5 }
-warm_first_frame_gpu_in_milliseconds = { value = 0.013888000000000001, tolerance = 0.5 }
-
-["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized"."shadertoy/complex"]
-cold_first_frame_cpu_in_milliseconds = { value = 3.1399999999999997, tolerance = 0.5 }
-cold_first_frame_gpu_in_milliseconds = { value = 0.36128, tolerance = 0.5 }
-steady_frame_cpu_in_milliseconds = { value = 0.38780000000000003, tolerance = 0.5 }
-steady_frame_gpu_in_milliseconds = { value = 0.415872, tolerance = 0.5 }
-warm_first_frame_cpu_in_milliseconds = { value = 0.5022, tolerance = 0.5 }
-warm_first_frame_gpu_in_milliseconds = { value = 0.423424, tolerance = 0.5 }

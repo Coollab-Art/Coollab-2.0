@@ -6783,19 +6783,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "shadertoy"
-version = "0.0.0"
-dependencies = [
- "compiler",
- "naga 30.0.1",
- "runtime",
- "shader-utils",
- "slots",
- "tasks",
- "utils",
-]
-
-[[package]]
 name = "sharded-slab"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7355,7 +7342,6 @@ dependencies = [
  "serde",
  "serde_json",
  "shader-utils",
- "shadertoy",
  "slots",
  "strum",
  "table",

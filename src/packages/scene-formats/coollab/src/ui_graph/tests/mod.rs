@@ -87,7 +87,7 @@ const POST_PROCESS: &str = r#"/*
 void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 "#;
 
-/// [`POST_PROCESS`] passing its image to a function, which the read functions cannot express:
+/// [`POST_PROCESS`] reading its image by `textureGather`, which the read functions cannot express:
 /// it reads a stored image.
 const POST_PROCESS_BY_TEXTURE: &str = r#"/*
 {
@@ -98,7 +98,7 @@ const POST_PROCESS_BY_TEXTURE: &str = r#"/*
   ]
 }
 */
-vec4 read(sampler2D image) { return IMG_THIS_PIXEL(image); }
+vec4 read(sampler2D image) { return textureGather(image, isf_FragNormCoord); }
 void main() { gl_FragColor = read(inputImage); }
 "#;
 

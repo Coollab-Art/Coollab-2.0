@@ -24,7 +24,6 @@ members = [
   "packages/scene-formats/coollab",
   "packages/scene-formats/image-file",
   "packages/scene-formats/isf",
-  "packages/scene-formats/shadertoy",
   "packages/scene-formats/table",
   "packages/tasks",
   "packages/utils",

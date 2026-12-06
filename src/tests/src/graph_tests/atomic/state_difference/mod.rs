@@ -1,5 +1,5 @@
 //! End-to-end exercise of an image state's read/write split: a producer (a disk
-//! moving left->right with `iFrame`) is written by `HirStateWrite`, and an ISF
+//! moving left->right with the frame index) is written by `HirStateWrite`, and an ISF
 //! shader with two image inputs outputs the difference between the current frame
 //! (the producer directly) and `HirStateRead(steps_ago = 1)` (last frame). The
 //! result is the disk's moving edges (two crescents) - which only renders right
@@ -15,7 +15,6 @@ use compiler::ir::*;
 use isf::IsfSource;
 use runtime::operations::prelude::{DtyColorImage, StateId};
 use scene_format::{Scene, SceneHashes, SceneId};
-use shadertoy::HirShadertoy;
 use slots::prelude::*;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -23,16 +22,17 @@ use std::num::NonZeroUsize;
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
 
-    // Producer: a white disk on black background, its centre moving left->right with iFrame.
-    let moving_disk = graph.add_node(HirShadertoy::new(
-        r"
-    void mainImage(out vec4 color, in vec2 fragCoord) {
-    vec2 uv = fragCoord / iResolution.y;
-    float center_x = fract(float(iFrame) * 0.1);
+    // Producer: a white disk on black background, its centre moving left->right with the frame.
+    let moving_disk = super::isf_generator_image(
+        &mut graph,
+        r#"/*{ "INPUTS": [] }*/
+void main() {
+    vec2 uv = gl_FragCoord.xy / RENDERSIZE.y;
+    float center_x = fract(float(FRAMEINDEX) * 0.1);
     float dist = distance(uv, vec2(center_x, 0.5));
-    color = vec4(vec3(step(dist, 0.15)), 1.0);
-    }",
-    )?);
+    gl_FragColor = vec4(vec3(step(dist, 0.15)), 1.0);
+}"#,
+    )?;
 
     // Each frame; we only ever read 1 step ago. Transparent before anything
     // was written (frame 0).

@@ -1,5 +1,5 @@
 //! Snapshot-test runner for the compiler+runtime stack, and its benchmark.
-//! Discovers tests per kind (data files for ISF / Shadertoy / models, sharing
+//! Discovers tests per kind (data files for ISF / models, sharing
 //! the layout `test_discovery` enforces; Rust builders for `graph_tests`, and
 //! for `coollab_tests`, a project of Coollab's own formats built as the
 //! editor's preview builds it), renders them headlessly and compares the
@@ -33,7 +33,6 @@ mod model_tests;
 mod parse_cli_args;
 mod reference_files;
 mod run_tests;
-mod shadertoy_tests;
 mod test_definition;
 mod test_discovery;
 mod test_inputs;

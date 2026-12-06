@@ -10,7 +10,6 @@ use compiler::hir_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use runtime::operations::prelude::{DtyColorImage, StateId};
-use shadertoy::HirShadertoy;
 use slots::prelude::*;
 use slots::{
     BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, OutputSlotContract,
@@ -59,12 +58,12 @@ fn scene() -> HirGraph {
         NonZeroUsize::MIN,
         flat_color_initial(ColorValue::new(1., 0., 1., 1.)),
     );
-    let image = scene.add_node(
-        HirShadertoy::new(
-            "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.25, 0.3, 0.6, 1.0);}",
-        )
-        .expect("the shader compiles"),
-    );
+    let image = super::isf_generator_image(
+        &mut scene,
+        r#"/*{ "INPUTS": [] }*/
+void main() { gl_FragColor = vec4(float(FRAMEINDEX) * 0.25, 0.3, 0.6, 1.0); }"#,
+    )
+    .expect("the shader compiles");
     let mut write = HirStateWrite::new(&state);
     write.next.connect(image);
     scene.add_node(write);

@@ -1,4 +1,4 @@
-//! Finds the file-based kinds' tests on disk (ISF, Shadertoy, models) and
+//! Finds the file-based kinds' tests on disk (ISF, models) and
 //! enforces the layout every kind shares:
 //!
 //! ```text
@@ -54,7 +54,7 @@ pub struct KindLayout {
 
 /// One test found on disk.
 pub struct DiscoveredTest {
-    /// The files to compile: the `.fs` / `.frag` / model files. Several of them
+    /// The files to compile: the `.fs` / model files. Several of them
     /// are several *sources* of the one test - see `sources_from_entries`.
     pub entries: Vec<PathBuf>,
     /// The test's name: its folder's name, or the file's stem when single-file.

@@ -37,7 +37,6 @@ shader-utils = {path = "../packages/shader-utils"}
 isf = {path = "../packages/scene-formats/isf"}
 runtime = {path = "../packages/runtime"}
 scene-format = {path = "../packages/scene-format"}
-shadertoy = {path = "../packages/scene-formats/shadertoy"}
 table = {path = "../packages/scene-formats/table"}
 tasks = {path = "../packages/tasks"}
 utils = {path = "../packages/utils"}

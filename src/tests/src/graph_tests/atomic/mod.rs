@@ -4,7 +4,16 @@
 //! named for a subject area (`../text/`) holds both tiers instead, which is the
 //! shape to prefer for a new one.
 
+use crate::Result;
 use crate::graph_tests;
+use compiler::BoundSlots;
+use compiler::hir_graph::*;
+use compiler::ir::{HirAsImage, UpdateRate};
+use compiler::pin::OutputPin;
+use isf::IsfSource;
+use runtime::operations::prelude::{DataType, DtyColorImage};
+use scene_format::{Scene, SceneHashes, SceneId};
+use std::collections::BTreeMap;
 
 graph_tests!(
     added_images,
@@ -32,3 +41,26 @@ graph_tests!(
     state_delay,
     state_difference,
 );
+
+/// The image an ISF generator of fragment code `fragment` renders, placed in `graph`: what a test
+/// of a state writes, a shader the test is not about. Its function baked at the render size.
+pub(super) fn isf_generator_image(
+    graph: &mut HirGraph,
+    fragment: &str,
+) -> Result<OutputPin<DtyColorImage>> {
+    let scene = Scene::from_source(
+        SceneId::from_raw(1),
+        "generator.fs",
+        SceneHashes::of_whole_source(1),
+        IsfSource {
+            fragment: fragment.to_owned(),
+            vertex: None,
+            files: BTreeMap::new(),
+        },
+    );
+    let (generator, _) = scene.place("generator", &BoundSlots::default(), UpdateRate::EveryFrame)?;
+    let generator = graph.add_node(generator).output_pin()?;
+    let mut image = HirAsImage::at_render_size(DataType::COLOR_IMAGE)?;
+    image.image.connect(generator)?;
+    Ok(graph.add_node(image).try_typed::<DtyColorImage>()?)
+}

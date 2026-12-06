@@ -314,13 +314,13 @@ mod tests {
         output(inputs, passes).encoding
     }
 
-    /// [`produced`], by code passing `inputImage` and `mask` to a function of its own, which
+    /// [`produced`], by code reading `inputImage` and `mask` by `textureGather`, which
     /// keeps them textures.
     fn produced_reading_textures(inputs: &str, passes: &str) -> ProducedEncoding {
         output_of_code(
             inputs,
             passes,
-            r"vec4 read(sampler2D image) { return texture(image, vec2(0.)); }
+            r"vec4 read(sampler2D image) { return textureGather(image, vec2(0.)); }
               void main() { gl_FragColor = read(inputImage) + read(mask); }",
         )
         .encoding

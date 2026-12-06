@@ -1,6 +1,6 @@
 # Snapshot Tests
 
-Renders ISF shaders, Shadertoy shaders, 3D models, Rust-defined data graphs and projects of Coollab's own formats, then compares the output against committed references to catch regressions. Usually that output is an image compared by SSIM; a graph that produces a string instead is snapshotted as text, and one producing a Table as a CSV, both compared exactly, which is how nodes that draw nothing get covered (see *What a Test Produces*).
+Renders ISF shaders, 3D models, Rust-defined data graphs and projects of Coollab's own formats, then compares the output against committed references to catch regressions. Usually that output is an image compared by SSIM; a graph that produces a string instead is snapshotted as text, and one producing a Table as a CSV, both compared exactly, which is how nodes that draw nothing get covered (see *What a Test Produces*).
 
 For the development workflow this enables (build a feature here first, then integrate it into the editor) and the rules a test should follow, see [guidelines/testing.md](../../guidelines/testing.md).
 
@@ -92,7 +92,6 @@ A folder may hold **several entry files**, differing only by extension. Those ar
 | kind      | entry file inside a test folder                        |
 | --------- | ------------------------------------------------------ |
 | isf       | `shader.fs` (+ `shader.vs` for a custom vertex shader) |
-| shadertoy | `shader.frag`                                          |
 | graph     | `mod.rs`                                               |
 | coollab   | `mod.rs`, beside the ISFs and CSVs its scenes read     |
 | model     | `model.gltf` / `model.glb` / `model.<ext>`             |

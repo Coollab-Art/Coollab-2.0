@@ -10,8 +10,6 @@ use utils::user_error;
 pub enum Kind {
     #[strum(serialize = "isf")]
     Isf,
-    #[strum(serialize = "shadertoy")]
-    Shadertoy,
     #[strum(serialize = "model")]
     Model,
     #[strum(serialize = "graph")]
@@ -24,7 +22,6 @@ impl Kind {
     pub fn tests(self) -> Result<Vec<TestDef>> {
         match self {
             Kind::Isf => crate::isf_tests::tests(),
-            Kind::Shadertoy => crate::shadertoy_tests::tests(),
             Kind::Model => crate::model_tests::tests(),
             Kind::Graph => crate::graph_tests::tests(),
             Kind::Coollab => crate::coollab_tests::tests(),
@@ -45,7 +42,7 @@ impl Kind {
         })
     }
 
-    /// The `--kind` values, comma-joined and quoted ('isf', 'shadertoy', ...`)
+    /// The `--kind` values, comma-joined and quoted ('isf', 'model', ...`)
     pub fn accepted_args() -> String {
         Kind::iter()
             .map(|kind| format!("'{kind}'"))
