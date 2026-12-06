@@ -137,7 +137,8 @@ impl DeclaredType {
             DeclaredType::Generic(name) => {
                 if beside != DeclaredEncoding::default() {
                     return Err(user_error!(
-                        "it declares a `transfer`, an `alpha`, a `unit` or a `frame` beside `{name}`"
+                        "it declares {} beside `{name}`",
+                        DeclaredEncoding::keys_listed()
                     )
                     .fix(format!(
                         "remove them: its code reads `{name}` as a shader works on what it is bound to"
@@ -174,7 +175,8 @@ impl DeclaredType {
             DeclaredType::Function(function) => {
                 if beside != DeclaredEncoding::default() {
                     return Err(user_error!(
-                        "it declares a `transfer`, an `alpha`, a `unit` or a `frame` beside a function's type"
+                        "it declares {} beside a function's type",
+                        DeclaredEncoding::keys_listed()
                     )
                     .fix(r#"declare them with what the function returns: `returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}`"#));
                 }

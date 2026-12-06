@@ -11,6 +11,8 @@ use crate::{DefaultEntry, DefaultFunction, NamedTable, TableRows};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
+use std::fmt;
+use strum::IntoEnumIterator;
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -74,12 +76,13 @@ struct WrittenDefaultFunction {
     inputs: BTreeMap<SlotId, serde_json::Value>,
 }
 
-/// The parts of an encoding a file declares its code reads a value in: what a WGSL type cannot
-/// say, each a key of its own beside the value's type - a colour's `transfer` and `alpha`, an
-/// angle's `unit`, a 3D direction's `frame`. Required for a ValueType whose encoding has that
-/// choice (`ValueType::has_encoding_choice`), refused for any other. Shared by every declaration
-/// of a value - an input, an output, a function's parameter or returned value, a simulation's
-/// attribute - which flattens it among its own keys.
+//// The parts of an encoding a file declares its code reads a value in: what a WGSL type cannot
+/// say, each a key of its own beside the value's type ([`DeclaredEncoding::KEYS`]) - a colour's
+/// `transfer` and `alpha`, the `unit` of a ValueType measured in one, a 3D direction's `frame`.
+/// Required for a ValueType whose encoding has that choice (`ValueType::has_encoding_choice`),
+/// refused for any other. Shared by every declaration of a value - an input, an output, a
+/// function's parameter or returned value, a simulation's attribute - which flattens it among its
+/// own keys.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredEncoding {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,12 +90,41 @@ pub struct DeclaredEncoding {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<AlphaEncoding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unit: Option<AngleUnit>,
+    pub unit: Option<DeclaredUnit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<CoordinateFrame>,
 }
 
+/// A `unit` as a file writes it, of whichever ValueType's unit axis: read against the declared
+/// ValueType's own when its encoding is chosen ([`DeclaredEncoding::chosen_shader_encoding`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum DeclaredUnit {
+    Angle(AngleUnit),
+    Radiance(RadianceUnit),
+    Time(TimeEncodingUnit),
+}
+
+impl fmt::Display for DeclaredUnit {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DeclaredUnit::Angle(unit) => write!(formatter, "{unit:?}"),
+            DeclaredUnit::Radiance(unit) => write!(formatter, "{unit:?}"),
+            DeclaredUnit::Time(unit) => write!(formatter, "{unit:?}"),
+        }
+    }
+}
+
 impl DeclaredEncoding {
+    /// The keys it reads, as a file writes them.
+    pub const KEYS: [&str; 4] = ["transfer", "alpha", "unit", "frame"];
+
+    /// The keys it reads, joined for a message: "`transfer`, `alpha`, `unit` or `frame`".
+    pub fn keys_listed() -> String {
+        let named: Vec<String> = Self::KEYS.iter().map(|key| format!("`{key}`")).collect();
+        listed_with_or(&named)
+    }
+
     /// What a slot declares to read a `value_type` as a shader works on it, which
     /// [`working_shader_encoding`] reads it in: a colour in linear light,
     /// its alpha premultiplied; an angle and a 2D rotation in radians; a 3D direction in the
@@ -110,7 +142,7 @@ impl DeclaredEncoding {
                 ..none
             },
             ValueType::Angle | ValueType::Rotation2D => Self {
-                unit: Some(AngleUnit::Radians),
+                unit: Some(DeclaredUnit::Angle(AngleUnit::Radians)),
                 ..none
             },
             ValueType::Direction3D => Self {
@@ -124,9 +156,10 @@ impl DeclaredEncoding {
 
     /// The encoding a shader reads a value of `slot_type` in, as declared: a colour with its
     /// `transfer` (overshooting), with its `alpha` when it has one; an angle or a 2D rotation in
-    /// its `unit`; a 3D direction in its `frame`; a time or a duration in seconds, its one
-    /// encoding in a shader. `None` for a ValueType with no choice, which its WGSL type says. A user error
-    /// naming the key missing, or one its ValueType has no use for.
+    /// its `unit`; `Radiance` in its `unit`, relative to the reference white unless it says; a
+    /// 3D direction in its `frame`; a time or a duration in seconds, its one encoding in a
+    /// shader. `None` for a ValueType with no choice, which its WGSL type says. A user error
+    /// naming the key missing, one its ValueType has no use for, or a unit not of its ValueType.
     pub fn chosen_shader_encoding(&self, slot_type: &LeafType) -> Result<Option<Encoding>> {
         let value_type = *slot_type.value_type();
         let DeclaredEncoding {
@@ -135,50 +168,49 @@ impl DeclaredEncoding {
             unit,
             frame,
         } = *self;
-        let refuse = |key: &str, present: bool| -> Result<()> {
-            if present {
-                return Err(user_error!(
-                    "it declares a `{key}`, which a {} has not",
-                    value_type.label()
-                )
-                .fix(format!("remove `{key}`")));
+        let unit_of = |valid: &[DeclaredUnit]| -> Result<Option<DeclaredUnit>> {
+            match unit {
+                Some(declared) if !valid.contains(&declared) => {
+                    Err(user_error!(
+                        "it declares the `unit` {declared}, which is no unit of a {}",
+                        value_type.label()
+                    )
+                    .fix(format!("declare one of {}", units_listed(valid))))
+                }
+                declared => Ok(declared),
             }
-            Ok(())
         };
         Ok(Some(match value_type {
             ValueType::Color => {
-                refuse("unit", unit.is_some())?;
-                refuse("frame", frame.is_some())?;
+                self.verify_reads_only(value_type, &["transfer", "alpha"])?;
                 let Some(transfer) = transfer else {
                     return Err(user_error!(
                         "it declares no colour `transfer`, the one its code reads the colour with"
                     )
                     .fix(r#"add `transfer: "Linear"` to read it in linear light, where colours blend and add up, or `transfer: "Srgb"` to read it as a picker shows it"#));
                 };
-                Encoding::Color {
+                Encoding::color(
                     transfer,
-                    alpha: declared_alpha(slot_type, alpha)?,
-                    range: ColorRange::Overshoot,
-                }
+                    declared_alpha(slot_type, alpha)?,
+                    ColorRange::Overshoot,
+                )
             }
             ValueType::Angle | ValueType::Rotation2D => {
-                refuse("transfer", transfer.is_some())?;
-                refuse("alpha", alpha.is_some())?;
-                refuse("frame", frame.is_some())?;
-                let unit = unit.ok_or_else(|| {
-                    user_error!("it declares no `unit`, the one its code reads the angle in").fix(
-                        r#"add `unit: "Radians"`, what WGSL's `sin` and `cos` take, or `unit: "Degrees"`, or `unit: "Turns"`"#,
+                self.verify_reads_only(value_type, &["unit"])?;
+                let valid = AngleUnit::iter().map(DeclaredUnit::Angle).collect::<Vec<_>>();
+                let Some(DeclaredUnit::Angle(unit)) = unit_of(&valid)? else {
+                    return Err(user_error!(
+                        "it declares no `unit`, the one its code reads the angle in"
                     )
-                })?;
+                    .fix(r#"add `unit: "Radians"`, what WGSL's `sin` and `cos` take, or `unit: "Degrees"`, or `unit: "Turns"`"#));
+                };
                 match value_type {
                     ValueType::Angle => Encoding::Angle { unit },
                     _ => Encoding::Rotation2D { unit },
                 }
             }
             ValueType::Direction3D => {
-                refuse("transfer", transfer.is_some())?;
-                refuse("alpha", alpha.is_some())?;
-                refuse("unit", unit.is_some())?;
+                self.verify_reads_only(value_type, &["frame"])?;
                 let Some(frame) = frame else {
                     return Err(user_error!(
                         "it declares no `frame`, the one its code reads the direction in"
@@ -192,10 +224,8 @@ impl DeclaredEncoding {
             }
             // Seconds in a float: a shader holds a time no other way.
             ValueType::TimePoint | ValueType::Duration => {
-                refuse("transfer", transfer.is_some())?;
-                refuse("alpha", alpha.is_some())?;
-                refuse("unit", unit.is_some())?;
-                refuse("frame", frame.is_some())?;
+                self.verify_reads_only(value_type, &["unit"])?;
+                unit_of(&[DeclaredUnit::Time(TimeEncodingUnit::Seconds)])?;
                 let unit = TimeEncodingUnit::Seconds;
                 match value_type {
                     ValueType::TimePoint => Encoding::TimePoint { unit },
@@ -203,22 +233,51 @@ impl DeclaredEncoding {
                 }
             }
             ValueType::Radiance => {
-                refuse("transfer", transfer.is_some())?;
-                refuse("unit", unit.is_some())?;
-                refuse("frame", frame.is_some())?;
+                self.verify_reads_only(value_type, &["alpha", "unit"])?;
+                let valid = RadianceUnit::iter()
+                    .map(DeclaredUnit::Radiance)
+                    .collect::<Vec<_>>();
+                let unit = match unit_of(&valid)? {
+                    Some(DeclaredUnit::Radiance(unit)) => unit,
+                    Some(DeclaredUnit::Angle(_) | DeclaredUnit::Time(_)) | None => {
+                        RadianceUnit::Relative
+                    }
+                };
                 Encoding::Radiance {
-                    unit: RadianceUnit::Relative,
+                    unit,
                     alpha: declared_alpha(slot_type, alpha)?,
                 }
             }
             _ => {
-                refuse("transfer", transfer.is_some())?;
-                refuse("alpha", alpha.is_some())?;
-                refuse("unit", unit.is_some())?;
-                refuse("frame", frame.is_some())?;
+                self.verify_reads_only(value_type, &[])?;
                 return Ok(None);
             }
         }))
+    }
+
+    /// Refuses each key it declares but `read`, the keys a `value_type` reads: a user error
+    /// naming the first.
+    fn verify_reads_only(&self, value_type: ValueType, read: &[&str]) -> Result<()> {
+        let declared = [
+            self.transfer.is_some(),
+            self.alpha.is_some(),
+            self.unit.is_some(),
+            self.frame.is_some(),
+        ];
+        let unread = (Self::KEYS.iter().zip(declared))
+            .find(|(key, declared)| *declared && !read.contains(key));
+        let Some((key, _)) = unread else {
+            return Ok(());
+        };
+        let fix = match *key {
+            "unit" => format!("remove `unit`: a {} has none", value_type.label()),
+            key => format!("remove `{key}`"),
+        };
+        Err(user_error!(
+            "it declares a `{key}`, which a {} has not",
+            value_type.label()
+        )
+        .fix(fix))
     }
 
     /// The encoding a shader reads a value of `slot_type` in: as declared where its
@@ -246,6 +305,21 @@ pub fn working_shader_encoding(leaf: &LeafType) -> Result<Encoding> {
         declared.alpha = None;
     }
     declared.shader_encoding(leaf)
+}
+
+/// `units` written as a file declares them, for a message: "`Radians`, `Degrees` or `Turns`".
+fn units_listed(units: &[DeclaredUnit]) -> String {
+    let named: Vec<String> = units.iter().map(|unit| format!("`{unit}`")).collect();
+    listed_with_or(&named)
+}
+
+/// `items` joined by commas, the last by "or".
+fn listed_with_or(items: &[String]) -> String {
+    match items.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        Some((last, _)) => last.clone(),
+        None => String::new(),
+    }
 }
 
 /// The alpha a colour of `slot_type` is read with, `declared` beside it: required, straight or
@@ -776,7 +850,7 @@ mod tests {
                 .unwrap()
                 .encodings
                 .listed(&ValueType::Color);
-            match accepted.unwrap().as_slice() {
+            match accepted.unwrap().as_ref() {
                 [Encoding::Color { alpha, .. }] => *alpha,
                 other => panic!("an image accepting {other:?}"),
             }
@@ -1060,6 +1134,38 @@ mod tests {
         );
         let with_transfer = &read(r#"[{"id": "a", "type": "T", "transfer": "Srgb"}]"#)[0];
         assert!(with_transfer.bound(|_| Ok(ValueType::Color)).is_err());
+    }
+
+    /// A `unit` is read on the declared ValueType's own axis: `Radiance` in nits, an angle in
+    /// turns; one of another axis, or on a ValueType measured in none, is refused.
+    #[test]
+    fn a_unit_is_read_on_its_value_types_own_axis() {
+        let chosen = |json: &str| {
+            let input = &read(json)[0];
+            let leaf = input.declared_type.leaf_type(&input.encoding, Dimension::Two)?;
+            input.encoding.chosen_shader_encoding(&leaf)
+        };
+        assert_eq!(
+            chosen(r#"[{"id": "light", "type": "Radiance", "unit": "Nits"}]"#).unwrap(),
+            Some(Encoding::Radiance {
+                unit: RadianceUnit::Nits,
+                alpha: AlphaEncoding::Opaque
+            })
+        );
+        assert_eq!(
+            chosen(r#"[{"id": "turn", "type": "Angle", "unit": "Turns"}]"#).unwrap(),
+            Some(Encoding::Angle {
+                unit: AngleUnit::Turns
+            })
+        );
+        for refused in [
+            r#"[{"id": "light", "type": "Radiance", "unit": "Degrees"}]"#,
+            r#"[{"id": "turn", "type": "Angle", "unit": "Nits"}]"#,
+            r#"[{"id": "size", "type": "Number", "unit": "Radians"}]"#,
+            r#"[{"id": "since", "type": "Duration", "unit": "Nanoseconds"}]"#,
+        ] {
+            assert!(chosen(refused).is_err(), "{refused}");
+        }
     }
 
     /// A misspelt key is refused, among the encoding's keys as among the input's own.

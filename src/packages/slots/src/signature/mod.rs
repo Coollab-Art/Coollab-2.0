@@ -1,9 +1,9 @@
 use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
-    AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, Format,
-    Generic, Genericity, Held, LeafType, Member, MemberPath, NamedTable, OptionId,
-    ProducedEncoding, RequiredFormat, Role, Scalar, SlotId, SlotType, Stored,
+    AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, Generic,
+    Genericity, Held, LeafType, Member, MemberPath, NamedTable, OptionId, ProducedEncoding,
+    RequiredFormat, Role, SlotId, SlotType, Stored,
 };
 use serde::{Deserialize, Serialize};
 use utils::Result;
@@ -138,8 +138,8 @@ pub struct ColumnsAdded {
     pub declared: SlotType,
 }
 
-/// What a leaf part of an output produces, at its path: its encoding, and the format it fixes.
-pub type LeafProduction = (MemberPath, ProducedEncoding, Option<Format>);
+/// What a leaf part of an output produces, at its path.
+pub type LeafProduction = (MemberPath, ProducedEncoding);
 
 /// What a leaf part of an input accepts, at its path: its encodings, and the format it requires.
 pub type LeafAcceptance = (MemberPath, AcceptedEncodings, Option<RequiredFormat>);
@@ -151,8 +151,6 @@ pub struct LeafOutput {
     /// unknown colour space): the data carries it, and a conversion reads it
     /// at runtime.
     pub encoding: ProducedEncoding,
-    /// The format it stores its data in, where it fixes one: its encoding then `Fixed`.
-    pub format: Option<Format>,
     /// Values outside it are never produced.
     pub domain: Option<Domain>,
     /// An Enum's options; empty for any other ValueType.
@@ -167,7 +165,6 @@ impl LeafOutput {
         Self {
             slot_type,
             encoding,
-            format: None,
             domain: None,
             options: Vec::new(),
             carrier: Carrier::Data,
@@ -485,12 +482,9 @@ impl OutputSlotContract {
         Self::holding(id, slot_type, Held::Stored(stored))
     }
 
-    /// An output of `slot_type` holding what `held` says: its encoding, and its format where
-    /// it is stored.
+    /// An output of `slot_type` holding what `held` says.
     pub fn holding(id: SlotId, slot_type: LeafType, held: Held) -> Self {
-        let mut leaf = LeafOutput::new(slot_type, ProducedEncoding::Fixed(held.encoding()));
-        leaf.format = held.format();
-        Self::of_leaves(id, ByDimension::Same(leaf))
+        Self::new(id, slot_type, ProducedEncoding::Fixed(held))
     }
 
     /// An output of `leaves`: one, or one per dimension.
@@ -503,14 +497,16 @@ impl OutputSlotContract {
         }
     }
 
-    /// A column of a Table, of `slot_type`, stored as `stored` says: never negative when it is
-    /// stored unsigned (an `element_id`), which an unsigned format declares.
-    pub fn column(id: SlotId, slot_type: LeafType, stored: Stored) -> Self {
-        let mut leaf = LeafOutput::new(slot_type, ProducedEncoding::Fixed(stored.encoding()));
-        leaf.format = Some(stored.format());
-        if stored.format().scalar == Scalar::Uint {
-            leaf.domain = Some(Domain::NON_NEGATIVE);
-        }
+    /// A column of a Table, of `slot_type`, stored as `stored` says, its values in `domain`
+    /// where its maker knows one (an `element_id`, never negative).
+    pub fn column(
+        id: SlotId,
+        slot_type: LeafType,
+        stored: Stored,
+        domain: Option<Domain>,
+    ) -> Self {
+        let mut leaf = LeafOutput::new(slot_type, ProducedEncoding::stored(stored));
+        leaf.domain = domain;
         Self::of_leaves(id, ByDimension::Same(leaf))
     }
 
@@ -682,8 +678,7 @@ impl OutputSlotContract {
         }
     }
 
-    /// What each of its leaf parts produces, and the format it fixes, in the order and with the
-    /// paths of `SlotType::leaves`, where no placement binds it ([`Self::slot_type`]): itself
+    /// What each of its leaf parts produces, in the order and with the paths of `SlotType::leaves`, where no placement binds it ([`Self::slot_type`]): itself
     /// when a leaf, and each part of what generic inputs received as the input it comes from
     /// received it. A placement's is [`Self::bound_leaf_produces`].
     pub fn leaf_produces(&self) -> Vec<LeafProduction> {
@@ -703,11 +698,7 @@ impl OutputSlotContract {
         }
         let mut leaves = Vec::new();
         for_each_leaf(self, &mut |ids, leaf: &LeafOutput, _| {
-            leaves.push((
-                MemberPath::from_ids(ids),
-                leaf.encoding.clone(),
-                leaf.format,
-            ));
+            leaves.push((MemberPath::from_ids(ids), leaf.encoding.clone()));
         });
         leaves
     }
@@ -719,7 +710,7 @@ pub fn same_as_produces(slot_type: &SlotType, input: &SlotId) -> Vec<LeafProduct
     slot_type
         .leaves()
         .into_iter()
-        .map(|(path, _)| (path, ProducedEncoding::SameAs(input.clone()), None))
+        .map(|(path, _)| (path, ProducedEncoding::SameAs(input.clone())))
         .collect()
 }
 
@@ -747,7 +738,7 @@ pub fn columns_added_produces(
                 Some((id, _)) if added_ids.contains(&id) => columns_from,
                 Some(_) | None => base,
             };
-            (path, ProducedEncoding::SameAs(from.clone()), None)
+            (path, ProducedEncoding::SameAs(from.clone()))
         })
         .collect()
 }

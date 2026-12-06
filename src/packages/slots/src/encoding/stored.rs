@@ -1,5 +1,5 @@
 use super::{AlphaEncoding, Bits, ColorRange, Encoding, Format, Normalisation, Scalar, Transfer};
-use crate::ValueType;
+use crate::{LeafType, RequiredFormat, ValueType};
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
@@ -16,7 +16,7 @@ pub struct Stored {
 
 /// What a value is known to hold: an encoding alone for a single value, held in its holder's
 /// format (the CPU's, a shader's), or a stored description for data.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Held {
     Value(Encoding),
     Stored(Stored),
@@ -25,11 +25,11 @@ pub enum Held {
 impl Stored {
     /// An sRGB colour in [0, 1] in 8-bit unorm with premultiplied alpha: what egui blends.
     pub const SRGB_U8_PREMULTIPLIED: Stored = Stored::admitted(
-        Encoding::Color {
-            transfer: Transfer::Srgb,
-            alpha: AlphaEncoding::Premultiplied,
-            range: ColorRange::InRange,
-        },
+        Encoding::color(
+            Transfer::Srgb,
+            AlphaEncoding::Premultiplied,
+            ColorRange::InRange,
+        ),
         Format::UNORM8,
     );
     /// An sRGB colour in [0, 1] in 8-bit unorm with straight alpha: what a PNG holds.
@@ -37,11 +37,7 @@ impl Stored {
         Stored::admitted(Encoding::SRGB_STRAIGHT_IN_RANGE, Format::UNORM8);
     /// sRGB in [0, 1] as `f64`s, without alpha: a Table's colour column.
     pub const SRGB_F64_OPAQUE: Stored = Stored::admitted(
-        Encoding::Color {
-            transfer: Transfer::Srgb,
-            alpha: AlphaEncoding::Opaque,
-            range: ColorRange::InRange,
-        },
+        Encoding::color(Transfer::Srgb, AlphaEncoding::Opaque, ColorRange::InRange),
         Format::F64,
     );
     /// sRGB in [0, 1] as `f64`s, with straight alpha: a Table's colour column.
@@ -50,11 +46,11 @@ impl Stored {
     /// A colour as a `ColorValue` holds it, in its `f32`s: sRGB with straight alpha, past 1
     /// where it is.
     pub const COLOR_VALUE: Stored = Stored::admitted(
-        Encoding::Color {
-            transfer: Transfer::Srgb,
-            alpha: AlphaEncoding::Straight,
-            range: ColorRange::Overshoot,
-        },
+        Encoding::color(
+            Transfer::Srgb,
+            AlphaEncoding::Straight,
+            ColorRange::Overshoot,
+        ),
         Format::F32,
     );
     /// Plain numbers in each format a buffer's elements are laid out in: a Table's 64-bit
@@ -75,63 +71,88 @@ impl Stored {
     pub const INT_VECTOR4_U32: Stored = Stored::admitted(Encoding::IntVector4, Format::U32);
     /// A truth value in a byte, a Table's.
     pub const BOOL_U8: Stored = Stored::admitted(Encoding::Bool, Format::U8);
-    /// The format images of `Color` and `Radiance` are worked on in.
-    pub const WORKING_IMAGE_FORMAT: Format = Format::F16;
 
     /// `encoding` stored as `format`, a user error where `encoding` doesn't admit it.
     pub fn new(encoding: Encoding, format: Format) -> Result<Stored> {
-        encoding.admits(&format)?;
+        encoding.verify_admits(&format)?;
         Ok(Stored { encoding, format })
     }
 
-    /// A pair known to be admitted, for the constants of this module, which its tests verify.
-    const fn admitted(encoding: Encoding, format: Format) -> Stored {
+    /// A pair our code fixes, for a constant: in a `const` item or a `const { }` block, a pair
+    /// `encoding` doesn't admit fails the build.
+    #[expect(
+        clippy::panic,
+        reason = "for constants, evaluated by the build: a refused pair is a compile error"
+    )]
+    pub const fn admitted(encoding: Encoding, format: Format) -> Stored {
+        if !encoding.admits(&format) {
+            panic!("a constant pair its encoding doesn't admit");
+        }
         Stored { encoding, format }
     }
 
     /// The description images of `Color` are worked on in: linear, overshooting, in 16-bit
     /// floats.
     pub const fn working_color(alpha: AlphaEncoding) -> Stored {
-        Stored::admitted(Encoding::linear_color(alpha), Self::WORKING_IMAGE_FORMAT)
+        Stored {
+            encoding: Encoding::linear_color(alpha),
+            format: Format::WORKING_IMAGE,
+        }
     }
 
     /// A linear colour as a shader computes it, in 32-bit floats: what a buffer of colours a
     /// kernel writes holds.
     pub const fn shader_color(alpha: AlphaEncoding) -> Stored {
-        Stored::admitted(Encoding::linear_color(alpha), Format::F32)
+        Stored {
+            encoding: Encoding::linear_color(alpha),
+            format: Format::F32,
+        }
     }
 
     /// The description images of `Radiance` are worked on in: relative to the reference white,
     /// in 16-bit floats.
     pub const fn working_radiance(alpha: AlphaEncoding) -> Stored {
-        Stored::admitted(
-            Encoding::relative_radiance(alpha),
-            Self::WORKING_IMAGE_FORMAT,
-        )
+        Stored {
+            encoding: Encoding::relative_radiance(alpha),
+            format: Format::WORKING_IMAGE,
+        }
     }
 
-    /// A CPU `Value` of `value_type` stored (`Encoding::of_cpu_value`, `Format::of_cpu_value`):
-    /// `None` for a ValueType whose value is no numbers.
-    pub fn of_cpu_value(value_type: ValueType) -> Option<Stored> {
-        let encoding = Encoding::of_cpu_value(value_type)?;
-        let format = Format::of_cpu_value(value_type)?;
-        Some(Stored::admitted(encoding, format))
+    /// The description images of `leaf` are worked on in, in the working image format: a
+    /// colour's `working_color` or `working_radiance` in its working alpha, a number as it is.
+    pub fn working_image(leaf: &LeafType) -> Result<Stored> {
+        let encoding = match leaf.value_type() {
+            ValueType::Color => return Ok(Stored::working_color(leaf.working_alpha())),
+            ValueType::Radiance => return Ok(Stored::working_radiance(leaf.working_alpha())),
+            ValueType::Percentage => Encoding::Percentage,
+            ValueType::Opacity => Encoding::Opacity,
+            ValueType::Number => Encoding::Number,
+            value_type => {
+                return Err(unsupported_error!(
+                    "an image of {value_type:?} in a float format"
+                ));
+            }
+        };
+        Stored::new(encoding, Format::WORKING_IMAGE).internal_context("a working image")
     }
 
-    /// A shader's value of `value_type` stored, for a ValueType whose encoding has no choice
-    /// (`Encoding::of_shader_value`, `Format::of_shader_value`).
-    pub fn of_shader_value(value_type: ValueType) -> Option<Stored> {
-        let encoding = Encoding::of_shader_value(value_type)?;
-        let format = Format::of_shader_value(encoding.value_type())?;
-        Some(Stored::admitted(encoding, format))
-    }
-
-    /// A shader's value in `encoding`, in the format a shader holds its ValueType in
-    /// (`Format::of_shader_value`): an unsupported error for a ValueType no shader value holds.
+    /// A shader's value in `encoding`, in the 32-bit format a shader holds it in: a float, else
+    /// a signed integer, else an unsigned one (a truth value, as a uniform block forbids
+    /// `bool`). An unsupported error for an encoding no 32-bit format holds.
     pub fn of_shader_encoding(encoding: Encoding) -> Result<Stored> {
-        let format = Format::of_shader_value(encoding.value_type())
-            .ok_or_else(|| unsupported_error!("a shader value of {:?}", encoding.value_type()))?;
-        Stored::new(encoding, format)
+        let format = [Format::F32, Format::I32, Format::U32]
+            .into_iter()
+            .find(|format| encoding.admits(format))
+            .ok_or_else(|| unsupported_error!("a shader value of {encoding:?}"))?;
+        Ok(Stored { encoding, format })
+    }
+
+    /// The shader's value of `value_type`, for a ValueType whose encoding has no choice
+    /// (`Encoding::of_shader_value`).
+    pub fn of_shader_value(value_type: ValueType) -> Result<Stored> {
+        let encoding = Encoding::of_shader_value(value_type)
+            .with_internal_context(|| format!("a shader value of {value_type:?}"))?;
+        Stored::of_shader_encoding(encoding)
     }
 
     pub const fn encoding(&self) -> Encoding {
@@ -153,14 +174,58 @@ impl Stored {
     }
 
     /// `encoding` in the format of this data where `encoding` admits it, else in the float format
-    /// holding it (`Format::as_float`): what a conversion into `encoding` writes, which keeps a
-    /// 16-bit image's precision without widening an 8-bit one more than its new meaning needs.
+    /// holding it (`Format::float_to_convert_into`): what a conversion into `encoding` writes,
+    /// which keeps a 16-bit image's precision without widening an 8-bit one more than its new
+    /// meaning needs.
     pub fn converted_to(&self, encoding: Encoding) -> Result<Stored> {
-        if encoding.admits(&self.format).is_ok() {
-            return Ok(Stored::admitted(encoding, self.format));
+        if encoding.admits(&self.format) {
+            return Ok(Stored {
+                encoding,
+                format: self.format,
+            });
         }
-        Stored::new(encoding, self.format.as_float())
+        Stored::new(encoding, self.format.float_to_convert_into())
             .internal_context("storing a conversion's result")
+    }
+
+    /// What a conversion into `encoding` writes, data `arriving` (`None`: known only at runtime)
+    /// read by an input requiring `required`: in the arriving format where `required` allows it
+    /// and `encoding` admits it, else in the first format `required` lists admitting it, else
+    /// as `converted_to` writes it, else - nothing known of what arrives - in the working image
+    /// format or the first image format admitting it. An internal error where no format of
+    /// `required` admits `encoding`.
+    pub fn conversion_target(
+        encoding: Encoding,
+        arriving: Option<&Stored>,
+        required: Option<&RequiredFormat>,
+    ) -> Result<Stored> {
+        if let Some(arriving) = arriving
+            && required.is_none_or(|required| required.allows(&arriving.format))
+            && encoding.admits(&arriving.format)
+        {
+            return Ok(Stored {
+                encoding,
+                format: arriving.format,
+            });
+        }
+        if let Some(required) = required {
+            return (required.formats().iter())
+                .find(|format| encoding.admits(format))
+                .map(|format| Stored {
+                    encoding,
+                    format: *format,
+                })
+                .with_internal_context(|| {
+                    format!("no format of {required:?}, which an input requires, admits {encoding:?}")
+                });
+        }
+        if let Some(arriving) = arriving {
+            return arriving.converted_to(encoding);
+        }
+        (std::iter::once(Format::WORKING_IMAGE).chain(Format::IMAGE_FORMATS))
+            .find(|format| encoding.admits(format))
+            .map(|format| Stored { encoding, format })
+            .with_internal_context(|| format!("no image format admits {encoding:?}"))
     }
 
     /// Whether this data is data in `other`, bit for bit: an encoding holding as `other`'s
@@ -170,14 +235,16 @@ impl Stored {
     }
 
     /// The `Color` description a shader renders the images into: the widest format - a float one
-    /// beating a unorm one, 16 bits beating 8 -, a float one overshooting. Errs (internal) on
-    /// none, a non-`Color`, or descriptions disagreeing on their transfer or alpha. See
-    /// `294-Declared Image Kinds and the Encoding Join.md`.
+    /// beating a unorm one, 16 bits beating 8 -, overshooting where any of them does. Errs
+    /// (internal) on none, a non-`Color`, or descriptions disagreeing on their transfer or alpha.
+    /// See `294-Declared Image Kinds and the Encoding Join.md`.
     pub fn join(stored: impl IntoIterator<Item = Stored>) -> Result<Stored> {
-        let mut joined: Option<(Transfer, AlphaEncoding, Format)> = None;
+        let mut joined: Option<(Transfer, AlphaEncoding, ColorRange, Format)> = None;
         for each in stored {
             let Encoding::Color {
-                transfer, alpha, ..
+                transfer,
+                alpha,
+                range,
             } = each.encoding
             else {
                 return Err(internal_error!(
@@ -185,40 +252,38 @@ impl Stored {
                 ));
             };
             joined = Some(match joined {
-                None => (transfer, alpha, each.format),
-                Some((joined_transfer, joined_alpha, joined_format)) => {
+                None => (transfer, alpha, range, each.format),
+                Some((joined_transfer, joined_alpha, joined_range, joined_format)) => {
                     if (transfer, alpha) != (joined_transfer, joined_alpha) {
                         return Err(internal_error!(
                             "joining {each:?} with {joined_transfer:?} and {joined_alpha:?}: joined encodings agree on their transfer and alpha"
                         ));
                     }
-                    (transfer, alpha, wider_format(joined_format, each.format))
+                    let range = match (range, joined_range) {
+                        (ColorRange::InRange, ColorRange::InRange) => ColorRange::InRange,
+                        (ColorRange::Overshoot, _) | (_, ColorRange::Overshoot) => {
+                            ColorRange::Overshoot
+                        }
+                    };
+                    (
+                        transfer,
+                        alpha,
+                        range,
+                        wider_format(joined_format, each.format),
+                    )
                 }
             });
         }
-        let (transfer, alpha, format) = joined.internal_context("joining no encoding")?;
-        let range = if format.scalar == Scalar::Float {
-            ColorRange::Overshoot
-        } else {
-            ColorRange::InRange
-        };
-        Stored::new(
-            Encoding::Color {
-                transfer,
-                alpha,
-                range,
-            },
-            format,
-        )
-        .internal_context("joining colour encodings")
+        let (transfer, alpha, range, format) = joined.internal_context("joining no encoding")?;
+        Stored::new(Encoding::color(transfer, alpha, range), format)
+            .internal_context("joining colour encodings")
     }
 }
 
 /// The wider of two colour formats, for `Stored::join`: a float beats a unorm, more bits beat
 /// fewer.
 fn wider_format(first: Format, second: Format) -> Format {
-    let is_float = |format: &Format| format.scalar == Scalar::Float;
-    match (is_float(&first), is_float(&second)) {
+    match (first.is_float(), second.is_float()) {
         (true, false) => first,
         (false, true) => second,
         (true, true) => Format::plain(
@@ -259,15 +324,6 @@ impl From<Stored> for StoredParts {
 }
 
 impl Held {
-    /// How the CPU holds one value of `value_type`: stored in the CPU's format where it has one
-    /// (`Stored::of_cpu_value`), by its encoding alone where it sits in no format, a text.
-    pub fn of_cpu_value(value_type: ValueType) -> Option<Held> {
-        match Stored::of_cpu_value(value_type) {
-            Some(stored) => Some(Held::Stored(stored)),
-            None => Encoding::of_cpu_value(value_type).map(Held::Value),
-        }
-    }
-
     pub fn encoding(&self) -> Encoding {
         match self {
             Held::Value(encoding) => *encoding,
@@ -323,71 +379,17 @@ impl From<Stored> for Held {
 mod tests {
     use super::*;
 
-    /// The constants built without `Stored::new` are admitted.
-    #[test]
-    fn the_named_descriptions_are_admitted() {
-        for stored in [
-            Stored::SRGB_U8_PREMULTIPLIED,
-            Stored::SRGB_U8_STRAIGHT,
-            Stored::SRGB_F64_OPAQUE,
-            Stored::SRGB_F64_STRAIGHT,
-            Stored::COLOR_VALUE,
-            Stored::NUMBER_F32,
-            Stored::NUMBER_F64,
-            Stored::INTEGER_I32,
-            Stored::INTEGER_I64,
-            Stored::INTEGER_U32,
-            Stored::VECTOR2_F32,
-            Stored::VECTOR2_F64,
-            Stored::VECTOR3_F64,
-            Stored::VECTOR4_F32,
-            Stored::VECTOR4_F64,
-            Stored::INT_VECTOR2_I32,
-            Stored::INT_VECTOR2_U32,
-            Stored::INT_VECTOR4_I32,
-            Stored::INT_VECTOR4_U32,
-            Stored::BOOL_U8,
-            Stored::working_color(AlphaEncoding::Premultiplied),
-            Stored::working_radiance(AlphaEncoding::Straight),
-        ] {
-            assert!(
-                Stored::new(stored.encoding, stored.format).is_ok(),
-                "{stored:?}"
-            );
-        }
-        use strum::IntoEnumIterator;
-        for value_type in ValueType::iter() {
-            for stored in [
-                Stored::of_cpu_value(value_type),
-                Stored::of_shader_value(value_type),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                assert!(
-                    Stored::new(stored.encoding, stored.format).is_ok(),
-                    "{stored:?}"
-                );
-            }
-        }
-    }
-
     fn srgb(range: ColorRange, format: Format) -> Stored {
         Stored::new(
-            Encoding::Color {
-                transfer: Transfer::Srgb,
-                alpha: AlphaEncoding::Straight,
-                range,
-            },
+            Encoding::color(Transfer::Srgb, AlphaEncoding::Straight, range),
             format,
         )
         .unwrap()
     }
 
-    /// The join is the widest format, 16 bits beating 8, and a float one always overshoots,
-    /// though every input holds [0, 1]: a shader may write past 1.
+    /// The join is the widest format, 16 bits beating 8, overshooting where an input does.
     #[test]
-    fn a_join_is_the_widest_format_and_a_float_one_overshoots() {
+    fn a_join_is_the_widest_format_and_overshoots_where_an_input_does() {
         use ColorRange::{InRange, Overshoot};
         let joined = |stored: &[Stored]| Stored::join(stored.iter().copied()).unwrap();
         assert_eq!(
@@ -403,11 +405,7 @@ mod tests {
         );
         assert_eq!(
             joined(&[srgb(InRange, Format::UNORM16), srgb(InRange, Format::F16)]),
-            srgb(Overshoot, Format::F16)
-        );
-        assert_eq!(
-            joined(&[srgb(InRange, Format::F16)]),
-            srgb(Overshoot, Format::F16)
+            srgb(InRange, Format::F16)
         );
         assert_eq!(
             joined(&[srgb(InRange, Format::F32), srgb(Overshoot, Format::F16)]),
@@ -424,11 +422,11 @@ mod tests {
     #[test]
     fn a_join_refuses_disagreeing_encodings_and_other_kinds() {
         let linear_premultiplied = Stored::new(
-            Encoding::Color {
-                transfer: Transfer::Linear,
-                alpha: AlphaEncoding::Premultiplied,
-                range: ColorRange::InRange,
-            },
+            Encoding::color(
+                Transfer::Linear,
+                AlphaEncoding::Premultiplied,
+                ColorRange::InRange,
+            ),
             Format::UNORM16,
         )
         .unwrap();
@@ -462,16 +460,38 @@ mod tests {
                 .format(),
             Format::F32
         );
-        let premultiplied_srgb = Encoding::Color {
-            transfer: Transfer::Srgb,
-            alpha: AlphaEncoding::Premultiplied,
-            range: ColorRange::InRange,
-        };
+        let premultiplied_srgb = Encoding::color(
+            Transfer::Srgb,
+            AlphaEncoding::Premultiplied,
+            ColorRange::InRange,
+        );
         assert_eq!(
             Stored::SRGB_U8_STRAIGHT
                 .converted_to(premultiplied_srgb)
                 .unwrap(),
             Stored::SRGB_U8_PREMULTIPLIED
         );
+    }
+
+    /// A conversion's target keeps the arriving format where the reader allows it, else takes
+    /// the first format it requires admitting the encoding; nothing known, the working format.
+    #[test]
+    fn a_conversion_target_prefers_the_arriving_format() {
+        let linear = Encoding::linear_color(AlphaEncoding::Premultiplied);
+        let floats = RequiredFormat::any_of(Format::F16, [Format::F32]);
+        let arriving = srgb(ColorRange::Overshoot, Format::F32);
+        let target = |arriving, required| {
+            Stored::conversion_target(linear, arriving, required)
+                .unwrap()
+                .format()
+        };
+        assert_eq!(target(Some(&arriving), Some(&floats)), Format::F32);
+        assert_eq!(
+            target(Some(&Stored::SRGB_U8_STRAIGHT), Some(&floats)),
+            Format::F16
+        );
+        assert_eq!(target(None, None), Format::WORKING_IMAGE);
+        let bytes = RequiredFormat::one(Format::UNORM8);
+        assert!(Stored::conversion_target(linear, None, Some(&bytes)).is_err());
     }
 }

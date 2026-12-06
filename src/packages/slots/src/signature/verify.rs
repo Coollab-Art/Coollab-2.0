@@ -1,11 +1,11 @@
 use super::{
-    BundleContract, Condition, InputContent, InputSlotContract, LeafInput, LeafOutput,
+    BundleContract, Carrier, Condition, InputContent, InputSlotContract, LeafInput, LeafOutput,
     OutputContent, OutputSlotContract, SameAsInput, Signature,
 };
 use crate::{
     AcceptedEncodings, AlphaEncoding, AlphaRemoval, ByDimension, ConvertedInto, Domain, Encoding,
-    Format, Generic, GenericBound, Genericity, InheritedRole, LeafType, OptionId, ProducedEncoding,
-    RequiredFormat, Role, Scalar, Side, SlotId, SlotType, ValueType,
+    Form, Format, Generic, GenericBound, Genericity, Held, InheritedRole, LeafType, OptionId,
+    ProducedEncoding, RequiredFormat, Role, Side, SlotId, SlotType, ValueType,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -179,8 +179,10 @@ impl Signature {
     /// "any colour" may be bound to), accepts something, reads only inputs
     /// that exist, and stores an alpha exactly for a type with one.
     fn verify_accepts(&self, input: &LeafInput, value_type: &ValueType) -> Result<()> {
-        let required = input.format.as_ref().map(RequiredFormat::formats);
-        verify_unsigned(required.unwrap_or_default(), input.domain.as_ref())?;
+        if let Some(required) = &input.format {
+            verify_unsigned(required.formats(), input.domain.as_ref())?;
+            verify_required_format_admits(required, &input.encodings, value_type)?;
+        }
         let colors = match &input.encodings {
             AcceptedEncodings::Any => return Ok(()),
             AcceptedEncodings::List(list) => {
@@ -278,24 +280,35 @@ impl Signature {
         }
     }
 
-    /// What `output` produces holds its ValueType, in a format it admits, reads only inputs that
-    /// exist, and stores an alpha exactly for a type with one. Only a fixed encoding fixes a
-    /// format: any other's follows what it is resolved to.
+    /// What `output` produces holds its ValueType, reads only inputs that exist, and stores an
+    /// alpha exactly for a type with one. A fixed one is stored, its format with it, exactly
+    /// where the output is data sitting in a format (an image, a column).
     fn verify_produces(&self, output: &LeafOutput) -> Result<()> {
         let value_type = output.slot_type.value_type();
-        if let Some(format) = &output.format {
-            let ProducedEncoding::Fixed(encoding) = &output.encoding else {
-                return Err(user_error!(
-                    "it fixes its format, {format:?}, but not its encoding"
-                ));
-            };
-            encoding.admits(format)?;
-            verify_unsigned(std::slice::from_ref(format), output.domain.as_ref())?;
-        }
         match &output.encoding {
-            ProducedEncoding::Fixed(encoding) => {
-                verify_encodings(value_type, std::slice::from_ref(encoding))?;
-                verify_alpha(&output.slot_type, encoding.alpha())
+            ProducedEncoding::Fixed(held) => {
+                let encoding = held.encoding();
+                verify_encodings(value_type, std::slice::from_ref(&encoding))?;
+                verify_alpha(&output.slot_type, encoding.alpha())?;
+                let is_stored_data = output.carrier == Carrier::Data
+                    && !matches!(output.slot_type.form(), Form::Value)
+                    && encoding.sits_in_a_format();
+                match held {
+                    Held::Stored(stored) if is_stored_data => verify_unsigned(
+                        std::slice::from_ref(&stored.format()),
+                        output.domain.as_ref(),
+                    ),
+                    Held::Value(_) if !is_stored_data => Ok(()),
+                    Held::Value(_) => Err(user_error!(
+                        "it is stored data, but fixes only its encoding, {encoding:?}, without a format"
+                    )
+                    .fix("state the format it is stored in beside its encoding")),
+                    Held::Stored(stored) => Err(user_error!(
+                        "it is no stored data, but fixes a format, {}",
+                        stored.format()
+                    )
+                    .fix("state only its encoding")),
+                }
             }
             ProducedEncoding::SameAs(slot) | ProducedEncoding::NamedBy(slot) => {
                 self.verify_reads_inputs([slot])
@@ -316,8 +329,8 @@ impl Signature {
         }
     }
 
-    /// Each of `joined` is a `Color` input accepting one space and one alpha,
-    /// the same for all of them, as `Encoding::join` requires.
+    /// Each of `joined` is a `Color` input accepting one transfer and one alpha,
+    /// the same for all of them, as `Stored::join` requires.
     fn verify_joined_inputs(&self, joined: &[SlotId]) -> Result<()> {
         let mut agreed = None;
         for slot in joined {
@@ -591,12 +604,32 @@ fn verify_options(slot_type: &SlotType, options: &[OptionId]) -> Result<()> {
     }
 }
 
+/// A format `required` lists admits an encoding `accepts` lists for `value_type`: one none admits
+/// could never be read. Encodings known only at runtime, or any, are checked then.
+fn verify_required_format_admits(
+    required: &RequiredFormat,
+    accepts: &AcceptedEncodings,
+    value_type: &ValueType,
+) -> Result<()> {
+    let Some(listed) = accepts.listed(value_type) else {
+        return Ok(());
+    };
+    let admitted = (listed.iter())
+        .any(|encoding| (required.formats().iter()).any(|format| encoding.admits(format)));
+    if admitted || listed.is_empty() {
+        return Ok(());
+    }
+    let formats: Vec<String> = required.formats().iter().map(Format::to_string).collect();
+    Err(user_error!(
+        "none of the formats it requires, {}, holds an encoding it accepts",
+        formats.join(", ")
+    )
+    .fix("require a format holding what it reads"))
+}
+
 /// An unsigned integer format holds only a slot that never receives a negative value.
 fn verify_unsigned(declared: &[Format], domain: Option<&Domain>) -> Result<()> {
-    if !declared
-        .iter()
-        .any(|format| format.is_integer() && format.scalar == Scalar::Uint)
-    {
+    if !declared.iter().any(Format::is_unsigned_integer) {
         return Ok(());
     }
     match domain {
@@ -988,7 +1021,7 @@ mod tests {
             );
             with_leaf(count, |leaf| {
                 leaf.domain = domain;
-                leaf.format = Some(RequiredFormat::One(Format::U32));
+                leaf.format = Some(RequiredFormat::one(Format::U32));
             })
         };
         let natural = Domain::NON_NEGATIVE;

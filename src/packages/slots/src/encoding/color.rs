@@ -1,7 +1,7 @@
-use super::Encoding;
+use super::{Bits, Encoding, Format, Packing, Refusal};
 use crate::RadianceToColor;
 use serde::{Deserialize, Serialize};
-use utils::{FloatBits, Result, user_error};
+use utils::FloatBits;
 
 /// Which `Color`s an encoding holds. A unorm format holds [0, 1] only, so only an `InRange`
 /// colour sits in one (`Encoding::admits`). See `271-Color and Radiance.md`.
@@ -16,7 +16,7 @@ pub enum ColorRange {
 }
 
 /// What `Radiance` is measured in. See `271-Color and Radiance.md`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter)]
 pub enum RadianceUnit {
     /// 1 is the reference white: what renderers and EXR files produce, and a
     /// tonemap expects.
@@ -89,7 +89,7 @@ pub enum AlphaEncoding {
 
 impl AlphaEncoding {
     /// Whether it stores an alpha, as a type with alpha needs.
-    pub fn has_alpha(self) -> bool {
+    pub const fn has_alpha(self) -> bool {
         match self {
             AlphaEncoding::Straight | AlphaEncoding::Premultiplied => true,
             AlphaEncoding::Opaque => false,
@@ -202,59 +202,64 @@ impl AlphaRemoval {
     }
 }
 
-/// The admission of a colour of `transfer` and `range` into `format` (`Encoding::admits`): a
-/// float format holds any; a unorm one, packed or not, a colour in [0, 1] only, never a linear
-/// one in 8 bits, which band its dark tones; the packed unsigned floats an overshoot too.
-pub(super) fn color_admits(
+/// Why `format` doesn't hold a colour of `transfer`, `alpha` and `range` (`Encoding::admits`),
+/// if it doesn't: a float format holds any; a unorm one, packed or not, a colour in [0, 1] only,
+/// never a linear one in 8 bits, which band its dark tones; the packed unsigned floats an
+/// overshoot too, but no alpha.
+pub(super) const fn color_refusal(
     transfer: Transfer,
+    alpha: AlphaEncoding,
     range: ColorRange,
-    format: &super::Format,
-) -> Result<()> {
-    use super::{Bits, Normalisation, Packing, Scalar};
-    let is_unorm = match (format.scalar, format.normalised, format.packing) {
-        (
-            Scalar::Float,
-            Normalisation::None,
-            Packing::None | Packing::Rg11b10 | Packing::Rgb9e5,
-        ) => {
-            return Ok(());
-        }
-        (_, _, Packing::Rgb10a2) => true,
-        (Scalar::Uint, Normalisation::Unorm, Packing::None) => {
-            matches!(format.bits, Bits::Eight | Bits::Sixteen)
-        }
-        _ => false,
-    };
-    if !is_unorm {
-        return Err(
-            user_error!("a colour stored as {format:?}, which holds no colour")
-                .fix("store it in a float or a unorm format"),
-        );
+    format: &Format,
+) -> Option<Refusal> {
+    if format.is_float() {
+        return None;
     }
-    if range == ColorRange::Overshoot {
-        return Err(
-            user_error!("a colour past 1 stored as {format:?}, which holds [0, 1] only")
-                .fix("store it in a float format"),
-        );
+    if format.is_packed_unsigned_float() {
+        if alpha.has_alpha() {
+            return Some(Refusal {
+                why: "it holds no alpha",
+                fix: "store it in a format with an alpha channel",
+            });
+        }
+        return None;
     }
-    if transfer == Transfer::Linear && format.bits == Bits::Eight && format.packing == Packing::None
+    if !format.holds_unit_fractions() {
+        return Some(Refusal {
+            why: "it holds no colour",
+            fix: "store it in a float or a unorm format",
+        });
+    }
+    if matches!(range, ColorRange::Overshoot) {
+        return Some(Refusal {
+            why: "it holds [0, 1] only, and the colour goes past 1",
+            fix: "store it in a float format",
+        });
+    }
+    if matches!(transfer, Transfer::Linear)
+        && matches!(format.bits, Bits::Eight)
+        && matches!(format.packing, Packing::None)
     {
-        return Err(
-            user_error!("a linear colour in 8 bits bands its dark tones")
-                .fix("store it in 16 bits, or with the sRGB transfer"),
-        );
+        return Some(Refusal {
+            why: "a linear colour in 8 bits bands its dark tones",
+            fix: "store it in 16 bits, or with the sRGB transfer",
+        });
     }
-    Ok(())
+    None
 }
 
 impl Encoding {
     /// A colour in linear light overshooting 1, its alpha `alpha`: what blends and adds up
     /// right, and what images of `Color` are worked on in (`Stored::working_color`).
     pub const fn linear_color(alpha: AlphaEncoding) -> Encoding {
+        Encoding::color(Encoding::WORKING_COLOR_TRANSFER, alpha, ColorRange::Overshoot)
+    }
+
+    pub const fn color(transfer: Transfer, alpha: AlphaEncoding, range: ColorRange) -> Encoding {
         Encoding::Color {
-            transfer: Transfer::Linear,
+            transfer,
             alpha,
-            range: ColorRange::Overshoot,
+            range,
         }
     }
 
@@ -386,12 +391,6 @@ impl Encoding {
                 ) if alpha == to_alpha
             )
     }
-
-    /// Whether two colour encodings hold a colour with the same transfer and alpha, whatever
-    /// their ranges.
-    pub fn has_same_transfer_and_alpha(&self, other: &Encoding) -> bool {
-        self.transfer() == other.transfer() && self.alpha() == other.alpha()
-    }
 }
 
 #[cfg(test)]
@@ -436,11 +435,7 @@ mod tests {
     }
 
     fn linear(range: ColorRange) -> Encoding {
-        Encoding::Color {
-            transfer: Transfer::Linear,
-            alpha: AlphaEncoding::Straight,
-            range,
-        }
+        Encoding::color(Transfer::Linear, AlphaEncoding::Straight, range)
     }
 
     /// A `Color` in range is its overshooting twin, and in linear light it is `Radiance`; the
@@ -454,11 +449,11 @@ mod tests {
         assert!(overshoot.holds_as(&light));
         assert!(!overshoot.holds_as(&in_range));
         assert!(!light.holds_as(&overshoot));
-        let srgb = Encoding::Color {
-            transfer: Transfer::Srgb,
-            alpha: AlphaEncoding::Straight,
-            range: ColorRange::Overshoot,
-        };
+        let srgb = Encoding::color(
+            Transfer::Srgb,
+            AlphaEncoding::Straight,
+            ColorRange::Overshoot,
+        );
         assert!(!srgb.holds_as(&light));
         assert!(light.reads_unchanged_as(&overshoot));
         assert!(!overshoot.reads_unchanged_as(&in_range), "a clamp");

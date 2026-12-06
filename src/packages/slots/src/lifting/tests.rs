@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    Held,
     AcceptedEncodings, ArchetypePart, Encoding, InputSlot, OutputSlot, OutputSlotContract,
     PlugInto, ProducedEncoding, SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
@@ -48,7 +49,7 @@ fn brick(inputs: Vec<InputSlot>, output: LeafType) -> Interface {
     let mut contract = OutputSlotContract::new(
         id("main"),
         output,
-        ProducedEncoding::Fixed(Encoding::Number),
+        ProducedEncoding::Fixed(Held::Value(Encoding::Number)),
     );
     for leaf in contract.leaves_mut() {
         leaf.carrier = Carrier::Code;

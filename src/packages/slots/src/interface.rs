@@ -2,7 +2,7 @@ use crate::TableRows;
 use crate::prelude::Value;
 use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, ByDimension, Dimension, Domain, EditingSpec,
-    Format, FunctionSlot, InheritedRole, InputContent, InputSlotContract, LeafOutput, LeafType,
+    FunctionSlot, InheritedRole, InputContent, InputSlotContract, LeafOutput, LeafType,
     LibraryEntryId, OptionId, OutputContent, OutputSlotContract, ProducedEncoding, Role, Signature,
     SlotId, SlotPath, SoftRange,
 };
@@ -262,15 +262,9 @@ pub(crate) fn shown_label<'a>(label: Option<&'a str>, id: &SlotId) -> Cow<'a, st
 }
 
 impl Interface {
-    /// No input, an image of `image_type` out, produced as `produces` says, in `format` where
-    /// it is fixed.
-    pub fn image_generator(
-        image_type: LeafType,
-        produces: ProducedEncoding,
-        format: Option<Format>,
-    ) -> Result<Self> {
-        let mut leaf = LeafOutput::new(image_type, produces);
-        leaf.format = format;
+    /// No input, an image of `image_type` out, produced as `produces` says.
+    pub fn image_generator(image_type: LeafType, produces: ProducedEncoding) -> Result<Self> {
+        let leaf = LeafOutput::new(image_type, produces);
         let output = OutputSlotContract::of_leaves(SlotId::new("image")?, ByDimension::Same(leaf))
             .with_role(Role::Archetype(ArchetypePart::GeneratorOutput));
         Ok(Self {
