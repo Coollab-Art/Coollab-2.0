@@ -337,9 +337,10 @@ pub const PARTICLE_SHAPE_HARDNESS: PercentageValue = PercentageValue(0.9);
 /// footprint (`footprint_per_axis()`), a stretched sprite's pixels included.
 pub fn particle_shape_drawing() -> Result<HirValueFunction> {
     // The shipped Bricks compute the same - `Soft Shape` at `align: Inside` of a `Disk` or a
-    // `Square` of radius 1 - kept in step by hand: a format's scene graph has no library to place
-    // them from. But it measures its edge along each axis of a pixel, where Soft Shape's
-    // `footprint()`, the widest side, blurs the narrow ends of a stretched sprite.
+    // `Square` of radius 1 - kept in step by hand (`soft_squares_by_default`): a default function
+    // sets no function nested in the one it places. But it measures its edge along each axis of a
+    // pixel, where Soft Shape's `footprint()`, the widest side, blurs the narrow ends of a
+    // stretched sprite. See `324-Sprites Draw Any Image.md`.
     let shape_constants = enum_position_constants_wgsl::<ParticleShape>("SHAPE");
     let square = option_constant("SHAPE", ParticleShape::Square.label());
     let mut drawing = HirValueFunction::new(

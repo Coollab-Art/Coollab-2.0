@@ -19,3 +19,5 @@ Store screenshots and ensure shaders still compile and render the same as on the
 	- Decode the references on Cpu tasks while the GPU renders, instead of inline?
 	- An exact byte comparison before SSIM, which a passing test almost always satisfies?
 	- Is device creation a fixed cost we can't avoid, or does something in `new_headless` (adapter enumeration, the memory budget query) take longer than it should?
+
+- Open (4e review, raised with the user): `guidelines/testing.md` says test helpers are never shared between test files, yet the `bricks`, `particles` and `plots` groups of `coollab_tests` share helpers in their group's `mod.rs` (`shipped_brick` in `coollab_tests/mod.rs`, `three_aligned`, `TableParticles`). An exception for group-level helpers written into the guideline, or the helpers inlined?

@@ -45,7 +45,7 @@ pub enum DefaultFunction {
     Entry(DefaultEntry),
     /// The drawing of the shape the particles a renderer draws carry, fed from the Table wired
     /// into the renderer, so the particles choose it (a Sprites' sprite): nothing while no Table
-    /// is wired.
+    /// is wired. See `324-Sprites Draw Any Image.md`.
     ParticlesShape,
 }
 

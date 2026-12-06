@@ -44,7 +44,7 @@ pub enum ValueTypeStep {
     Drawn,
     /// An `Opacity` shown as a `Color` - or as any colour ValueType one is a subtype of, a
     /// `Radiance`: white at that alpha, never a number's opaque grey. Never asked about, as a
-    /// subtype.
+    /// subtype. See `324-Sprites Draw Any Image.md`.
     WhiteAtAlpha,
 }
 
