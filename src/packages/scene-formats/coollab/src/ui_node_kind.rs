@@ -13,10 +13,10 @@ use scene_format::{InterfaceState, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    Accepts, ArchetypePart, BundleContract, ChannelWidth, ClockRole, ColorAccepts, EditingSpec,
-    Encoding, FloatWidth, Form, Generic, InheritedRole, InputSlot, InputSlotContract, Interface,
-    LeafType, OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, SlotId,
-    SlotPath, SlotType, ValueType,
+    AcceptedEncodings, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec,
+    Encoding, Form, Generic, InheritedRole, InputSlot, InputSlotContract, Interface,
+    LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, RadianceParts, Role, SlotId,
+    SlotPath, SlotType, Stored, ValueType,
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -686,7 +686,7 @@ impl InheritedInputDeclaration {
         let mut pin = OutputSlot::new(OutputSlotContract::new(
             graph_ui_node_pin_id(),
             self.role.leaf_type(),
-            Produces::Fixed(self.role.driver_encoding()),
+            ProducedEncoding::Fixed(self.role.driver_encoding()),
         ));
         pin.label = Some(self.role.label().to_owned());
         pin
@@ -861,14 +861,13 @@ fn is_image_of_any_colour(leaf: &LeafType) -> bool {
 /// encoding of the ValueType it is bound to, so an image enters the graph as it
 /// arrives, converted only to remove an alpha its type has not. The first of
 /// each list is what a conversion targets: the working encoding
-/// (`image_working_encoding`).
-fn any_colour_accepts(leaf: &LeafType) -> Accepts {
+/// (`image_working_storage`).
+fn any_colour_accepts(leaf: &LeafType) -> AcceptedEncodings {
     let mut accepts = ColorAccepts::every_color(leaf.working_alpha());
     accepts.radiance = accepts.color.as_ref().map(|color| RadianceParts {
         alphas: color.alphas.clone(),
-        widths: Part::List(vec![Encoding::WORKING_RADIANCE_WIDTH, FloatWidth::F32]),
     });
-    Accepts::Color(accepts)
+    AcceptedEncodings::Color(accepts)
 }
 
 /// An output `id` of type `slot_type`, labelled `label`: an output of a
@@ -1001,7 +1000,7 @@ fn type_id_and_label(value_type: Option<ValueType>) -> (&'static str, &'static s
 }
 
 /// Each ValueType a graph's input, output or value may be: one with a
-/// `LeafType::value_encoding` and a default value. A colour is offered
+/// `LeafType::value_storage` and a default value. A colour is offered
 /// with its alpha.
 fn value_types() -> Vec<(ValueType, SlotType)> {
     ValueType::iter()
@@ -1010,7 +1009,7 @@ fn value_types() -> Vec<(ValueType, SlotType)> {
             [leaf.clone(), leaf.with_alpha()]
                 .into_iter()
                 .find_map(|leaf| {
-                    leaf.value_encoding().ok()?;
+                    leaf.value_storage().ok()?;
                     let slot_type = SlotType::Leaf(leaf);
                     DataType::Slot(slot_type.clone()).default_value()?;
                     Some((value_type, slot_type))
@@ -1038,27 +1037,27 @@ fn leaf_type(slot_type: &SlotType) -> Result<&LeafType> {
 
 /// What a graph's input of type `leaf` accepts: a value in the 64-bit
 /// form the CPU holds values in, an image in a float encoding in linear
-/// light (`image_working_encoding`). What arrives in another is converted
+/// light (`image_working_storage`). What arrives in another is converted
 /// at the call.
-fn accepts(leaf: &LeafType) -> Result<Accepts> {
-    Ok(Accepts::only(encoding(leaf)?))
+fn accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
+    Ok(AcceptedEncodings::only(encoding(leaf)?))
 }
 
 /// What a graph's output of type `leaf` produces: a value as [`accepts`]
 /// takes it, an image in whatever encoding reaches its Output UiNode, which
 /// the data carries.
-fn produces(leaf: &LeafType) -> Result<Produces> {
+fn produces(leaf: &LeafType) -> Result<ProducedEncoding> {
     Ok(if leaf.is_image() {
-        Produces::AtRuntime
+        ProducedEncoding::AtRuntime
     } else {
-        Produces::Fixed(encoding(leaf)?)
+        ProducedEncoding::Fixed(encoding(leaf)?)
     })
 }
 
 fn encoding(leaf: &LeafType) -> Result<Encoding> {
     match leaf.form() {
-        Form::Value => leaf.value_encoding(),
-        form if form.is_image() => image_working_encoding(leaf),
+        Form::Value => Ok(leaf.value_storage()?.encoding()),
+        form if form.is_image() => Ok(image_working_storage(leaf)?.encoding()),
         Form::Function { .. } | Form::List => Err(unsupported_error!(
             "an input or output of a graph of type {}",
             SlotType::Leaf(leaf.clone())
@@ -1066,17 +1065,17 @@ fn encoding(leaf: &LeafType) -> Result<Encoding> {
     }
 }
 
-/// A float encoding of an image of `leaf`, in linear light: what a
-/// conversion writes where its reader lists nothing.
-pub(crate) fn image_working_encoding(leaf: &LeafType) -> Result<Encoding> {
+/// How an image of `leaf` is stored where its reader lists nothing, which a
+/// conversion writes: in a float format, a colour in linear light.
+pub(crate) fn image_working_storage(leaf: &LeafType) -> Result<Stored> {
     match leaf.value_type() {
-        ValueType::Color => Ok(Encoding::working_color(leaf.working_alpha())),
-        ValueType::Radiance => Ok(Encoding::working_radiance(leaf.working_alpha())),
-        ValueType::Percentage => Ok(Encoding::Percentage(ChannelWidth::F16)),
-        ValueType::Opacity => Ok(Encoding::Opacity(ChannelWidth::F16)),
-        ValueType::Number => Ok(Encoding::Number(FloatWidth::F16)),
+        ValueType::Color => Ok(Stored::working_color(leaf.working_alpha())),
+        ValueType::Radiance => Ok(Stored::working_radiance(leaf.working_alpha())),
+        ValueType::Percentage => Stored::new(Encoding::Percentage, Stored::WORKING_IMAGE_FORMAT),
+        ValueType::Opacity => Stored::new(Encoding::Opacity, Stored::WORKING_IMAGE_FORMAT),
+        ValueType::Number => Stored::new(Encoding::Number, Stored::WORKING_IMAGE_FORMAT),
         value_type => Err(unsupported_error!(
-            "an image of {value_type:?} in a float encoding"
+            "an image of {value_type:?} in a float format"
         )),
     }
 }

@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
     ArchetypePart, BundleContract, Interface, LeafType, Member, OutputSlot, OutputSlotContract,
-    Produces, Role, SlotId, ValueType,
+    Role, SlotId, ValueType,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -90,7 +90,7 @@ pub struct ColumnDeclaration {
 }
 
 /// The ValueTypes a column can be declared as, each of which a CSV holds
-/// (`LeafType::column_encoding`).
+/// (`LeafType::column_storage`).
 pub const COLUMN_VALUE_TYPES: [ValueType; 8] = [
     ValueType::Number,
     ValueType::Integer,
@@ -129,7 +129,7 @@ impl ColumnAlpha {
 
 /// A column's type: a List of `value_type`, its alpha beside it when straight. A
 /// colour declaring none is opaque; an alpha on another ValueType is no type a
-/// column holds (`LeafType::column_encoding` errs).
+/// column holds (`LeafType::column_storage` errs).
 pub fn column_type(value_type: ValueType, alpha: Option<ColumnAlpha>) -> LeafType {
     let column = LeafType::list(value_type);
     match alpha {
@@ -213,9 +213,8 @@ impl ColumnDeclaration {
     /// Errs on a ValueType a table column can't hold yet.
     fn contract(&self) -> Result<OutputSlotContract> {
         let column_type = self.column_type();
-        let encoding = column_type.column_encoding()?;
-        let contract =
-            OutputSlotContract::new(self.id.clone(), column_type, Produces::Fixed(encoding));
+        let held = column_type.column_storage()?;
+        let contract = OutputSlotContract::holding(self.id.clone(), column_type, held);
         Ok(match &self.role {
             Some(role) => contract.with_role(role.clone()),
             None => contract,
@@ -401,8 +400,9 @@ mod tests {
         let stored_alpha = |alpha| {
             let declared = ColumnAlpha::for_value_type(ValueType::Color, alpha);
             let encoding = column_type(ValueType::Color, declared)
-                .column_encoding()
-                .unwrap();
+                .column_storage()
+                .unwrap()
+                .encoding();
             let Encoding::Color { alpha, .. } = encoding else {
                 panic!("a colour column stores colours");
             };
@@ -428,7 +428,7 @@ mod tests {
             None
         );
         let typed = column_type(ValueType::Number, Some(ColumnAlpha::Straight));
-        assert!(typed.column_encoding().is_err());
+        assert!(typed.column_storage().is_err());
     }
 
     #[test]

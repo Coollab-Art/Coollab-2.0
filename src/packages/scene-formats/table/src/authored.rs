@@ -90,7 +90,7 @@ impl Column {
     /// What a cell nobody wrote holds: 0 for each number, a colour's alpha
     /// 1, no text otherwise. Errs on a ValueType no column holds.
     pub fn initial_cell_text(&self) -> Result<&'static str> {
-        let encoding = self.column_type().column_encoding()?;
+        let encoding = self.column_type().column_storage()?.encoding();
         Ok(initial_cell_text(&encoding))
     }
 
@@ -104,14 +104,14 @@ impl Column {
     /// `None` when nothing of it reads as the new type: text holding no
     /// number. Errs on a ValueType no column holds.
     pub fn retyped_cell(&self, text: &str, retyped: &Column) -> Result<Option<String>> {
-        let from = self.column_type().column_encoding()?;
-        let to = retyped.column_type().column_encoding()?;
+        let from = self.column_type().column_storage()?.encoding();
+        let to = retyped.column_type().column_storage()?.encoding();
         if from == to {
             return Ok(Some(text.to_owned()));
         }
         let numbers = || -> Option<Vec<f64>> {
             match from {
-                Encoding::Bool(_) => {
+                Encoding::Bool => {
                     (parse_bool_cell(text).ok()).map(|value| vec![bool_as_number(value)])
                 }
                 _ => (text.split_whitespace())
@@ -121,14 +121,14 @@ impl Column {
         };
         Ok(match to {
             Encoding::Text => Some(text.to_owned()),
-            Encoding::Bool(_) => match parse_bool_cell(text) {
+            Encoding::Bool => match parse_bool_cell(text) {
                 Ok(value) => Some(value),
                 Err(_) => numbers().and_then(|numbers| {
                     Some(number_as_bool(*numbers.first()?, TruthThreshold::DEFAULT))
                 }),
             }
             .map(|value| bool_cell_text(value).to_owned()),
-            Encoding::Integer(_) => {
+            Encoding::Integer => {
                 numbers().and_then(|numbers| Some(format!("{}", numbers.first()?.round() as i64)))
             }
             to => {
@@ -262,7 +262,7 @@ impl AuthoredTable {
                         .map(|row| Ok(Self::cell(row, column)?.to_owned()))
                         .collect::<Result<_>>()?;
                     let cells = ColumnCells {
-                        encoding: column.column_type().column_encoding()?,
+                        held: column.column_type().column_storage()?,
                         texts,
                     };
                     Ok((column.id, cells))
@@ -330,7 +330,7 @@ impl AuthoredTable {
         let components: Vec<Option<&[&str]>> = self
             .columns
             .iter()
-            .map(|column| Ok(csv_components(&column.column_type().column_encoding()?)))
+            .map(|column| Ok(csv_components(&column.column_type().column_storage()?.encoding())))
             .collect::<Result<_>>()?;
         let header = self
             .columns

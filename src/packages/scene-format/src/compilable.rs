@@ -468,8 +468,8 @@ mod tests {
     use runtime::operations::prelude::DtyInteger;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
-        Accepts, BoundTypes, BundleContract, Encoding, InputSlot, InputSlotContract, IntWidth,
-        LeafType, Member, OutputSlot, OutputSlotContract, Produces, SlotId, SlotType, Table,
+        AcceptedEncodings, BoundTypes, BundleContract, Encoding, InputSlot, InputSlotContract,
+        LeafType, Member, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotType, Table,
         ValueType,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -493,7 +493,7 @@ mod tests {
                 outputs: vec![OutputSlot::new(OutputSlotContract::new(
                     SlotId::new("value").unwrap(),
                     LeafType::single(ValueType::Number),
-                    Produces::AtRuntime,
+                    ProducedEncoding::AtRuntime,
                 ))],
                 functions: Vec::new(),
             };
@@ -546,7 +546,7 @@ mod tests {
         let count = InputSlotContract::new(
             SlotId::new("count").unwrap(),
             LeafType::single(ValueType::Integer),
-            Accepts::only(Encoding::Integer(IntWidth::I64)),
+            AcceptedEncodings::only(Encoding::Integer),
         );
         Interface {
             inputs: vec![InputSlot::new(any_table), InputSlot::new(count)],

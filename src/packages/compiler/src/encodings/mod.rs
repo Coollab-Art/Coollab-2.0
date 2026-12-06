@@ -31,6 +31,7 @@ mod conversions;
 mod produced;
 mod rebundle;
 
+pub use conversions::image_storage;
 pub(crate) use conversions::{
     ImageConversion, OvershootLoss, clamp_warning, clamped_reading, image_conversion,
     produced_image,

@@ -8,7 +8,7 @@ use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_ou
 use runtime::operations::prelude::{DataType, DtyColorAttachment, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::IntegerValue;
-use slots::{SlotType, Stored};
+use slots::SlotType;
 use std::sync::LazyLock;
 use utils::{Error, Result, internal_error};
 
@@ -269,7 +269,7 @@ mod tests {
     use slots::{
         AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts,
         ColorParts, ColorRange, CoordinateFrame, DirectionRemap, Encoding, Format, Part,
-        RadianceToColor, Transfer,
+        RadianceToColor, Stored, Transfer,
     };
     use utils::Result;
 

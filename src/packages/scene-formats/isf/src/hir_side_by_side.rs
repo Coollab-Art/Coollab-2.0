@@ -6,7 +6,7 @@ use compiler::pin::{ConnectInto, InputPin, InputPinGroup, OutputPin, OutputPinSp
 use compiler::{BoundSlots, Callee, RoleProducers, connect_role_inputs};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize};
 use scene_format::SceneFormat;
-use slots::{Accepts, BoundTypes, InheritedRole};
+use slots::{AcceptedEncodings, BoundTypes, InheritedRole};
 use std::collections::BTreeMap;
 use utils::{Error, Result};
 
@@ -31,7 +31,7 @@ impl HirSideBySide {
     /// producer, `Result<()>` for a runtime-typed one.
     pub fn add_image<P: ConnectInto<DtyColorImage>>(&mut self, producer: P) -> P::Output {
         // The ISF it calls declares what it reads.
-        let mut pin = InputPin::new_accepting(format!("image_{}", self.images.len()), Accepts::Any);
+        let mut pin = InputPin::new_accepting(format!("image_{}", self.images.len()), AcceptedEncodings::Any);
         let result = producer.connect_into(&mut pin);
         self.images.push(pin);
         result

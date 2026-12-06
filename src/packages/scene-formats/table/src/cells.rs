@@ -66,8 +66,8 @@ impl CsvCells {
         id: &SlotId,
         column_type: &LeafType,
     ) -> Result<Option<Vec<usize>>> {
-        let ids = match column_type.column_encoding() {
-            Ok(encoding) => csv_column_ids(id, &encoding)?,
+        let ids = match column_type.column_storage() {
+            Ok(held) => csv_column_ids(id, &held.encoding())?,
             // No table holds it: it is left out of the Table anyway.
             Err(_) => vec![id.clone()],
         };

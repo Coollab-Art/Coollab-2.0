@@ -28,10 +28,9 @@ use scene_format::{EntryDeclaration, EntryMetadata, InlinedGraph, Linkage, Loade
 use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
-    Accepts, ArchetypePart, BoolWidth, BundleContract, Carrier, DefaultFunction, Encoding,
-    EnumValueBridge, FloatWidth, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract,
-    IntWidth, Interface, LeafType, OutputSlot, OutputSlotContract, Produces, QuickFix, Role,
-    SlotId, Table, ValueType,
+    AcceptedEncodings, ArchetypePart, BundleContract, Carrier, DefaultFunction, Encoding,
+    EnumValueBridge, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract, Interface,
+    LeafType, OutputSlot, OutputSlotContract, QuickFix, Role, SlotId, Table, ValueType,
 };
 use slots::{EditingSpec, EntryId, LibraryEntryId};
 use tasks::TaskContext;
@@ -381,7 +380,7 @@ fn keep_first_rows_interface() -> Result<Interface> {
     let count = InputSlot::new(InputSlotContract::new(
         SlotId::new("count")?,
         LeafType::single(ValueType::Integer),
-        Accepts::only(Encoding::Integer(IntWidth::I64)),
+        AcceptedEncodings::only(Encoding::Integer),
     ))
     .with_default(
         Value::Integer(HirKeepFirstRows::DEFAULT_COUNT),
@@ -405,7 +404,7 @@ fn sort_interface() -> Result<Interface> {
     let key = InputSlot::new(InputSlotContract::new(
         SlotId::new("key")?,
         LeafType::single(ValueType::Text),
-        Accepts::only(Encoding::Text),
+        AcceptedEncodings::only(Encoding::Text),
     ))
     .with_default(
         Value::Text(TextValue(String::new())),
@@ -414,7 +413,7 @@ fn sort_interface() -> Result<Interface> {
     let descending = InputSlot::new(InputSlotContract::new(
         SlotId::new("descending")?,
         LeafType::single(ValueType::Bool),
-        Accepts::only(Encoding::Bool(BoolWidth::Native)),
+        AcceptedEncodings::only(Encoding::Bool),
     ))
     .with_default(Value::Bool(BoolValue(false)), EditingSpec::default());
     Ok(Interface {
@@ -467,7 +466,7 @@ fn image_pixels_interface() -> Result<Interface> {
     let keep_by = InputSlot::new(InputSlotContract::new(
         SlotId::new("keep_by")?,
         LeafType::single(ValueType::Enum),
-        Accepts::only(Encoding::Enum),
+        AcceptedEncodings::only(Encoding::Enum),
     ))
     .with_default(
         KeepPixelsBy::default_value()
@@ -477,7 +476,7 @@ fn image_pixels_interface() -> Result<Interface> {
     let threshold = InputSlot::new(InputSlotContract::new(
         SlotId::new("threshold")?,
         LeafType::single(ValueType::Number),
-        Accepts::only(Encoding::Number(FloatWidth::F64)),
+        AcceptedEncodings::only(Encoding::Number),
     ))
     .with_default(
         Value::Number(HirImagePixels::DEFAULT_THRESHOLD),
@@ -486,7 +485,7 @@ fn image_pixels_interface() -> Result<Interface> {
     let stride = InputSlot::new(InputSlotContract::new(
         SlotId::new("stride")?,
         LeafType::single(ValueType::Integer),
-        Accepts::only(Encoding::Integer(IntWidth::I64)),
+        AcceptedEncodings::only(Encoding::Integer),
     ))
     .with_default(
         Value::Integer(HirImagePixels::DEFAULT_STRIDE),
@@ -514,7 +513,7 @@ fn particle_sprites_interface() -> Result<Interface> {
         let mut contract = InputSlotContract::new(
             SlotId::new(SPRITE_INPUT)?,
             LeafType::holding(&sprite_type.encoding, sprite_type.form),
-            Accepts::only(sprite_type.encoding),
+            AcceptedEncodings::only(sprite_type.encoding),
         );
         (contract.leaf_mut())
             .internal_context("the sprite Sprites draws is a leaf")?
@@ -524,10 +523,10 @@ fn particle_sprites_interface() -> Result<Interface> {
             ..InputSlot::new(contract)
         }
     };
-    let image = OutputSlotContract::new(
+    let image = OutputSlotContract::stored(
         SlotId::new("image")?,
-        LeafType::holding(&HirParticleSprites::IMAGE_ENCODING, Form::IMAGE),
-        Produces::Fixed(HirParticleSprites::IMAGE_ENCODING),
+        LeafType::holding(&HirParticleSprites::IMAGE.encoding(), Form::IMAGE),
+        HirParticleSprites::IMAGE,
     )
     .with_role(Role::Archetype(ArchetypePart::RendererOutput));
     Ok(Interface {
@@ -555,9 +554,9 @@ mod test_scenes {
     use compiler::table::HirCallOnEachRow;
     use runtime::operations::Comparison;
     use slots::{
-        Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
+        AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, Transfer,
         FunctionConstraint, FunctionSlot, InputSlot, InputSlotContract, Interface, LeafType,
-        OutputSlot, OutputSlotContract, Produces, QuickFix, SlotId, ValueType,
+        OutputSlot, OutputSlotContract, ProducedEncoding, QuickFix, SlotId, ValueType,
     };
     use utils::{Result, unsupported_error};
 
@@ -568,16 +567,16 @@ mod test_scenes {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("image")?,
                 LeafType::image(ValueType::Color),
-                Accepts::only(Encoding::color(
-                    ColorSpace::LinearSrgb,
-                    AlphaEncoding::Opaque,
-                    ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
-                )?),
+                AcceptedEncodings::only(Encoding::Color {
+                    transfer: Transfer::Linear,
+                    alpha: AlphaEncoding::Opaque,
+                    range: ColorRange::Overshoot,
+                }),
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("color")?,
                 color,
-                Produces::AtRuntime,
+                ProducedEncoding::AtRuntime,
             ))],
             functions: Vec::new(),
         })
@@ -652,7 +651,7 @@ mod test_scenes {
         let values = OutputSlotContract::new(
             SlotId::new("values")?,
             LeafType::list(ValueType::Number),
-            Produces::Fixed(Encoding::Number(FloatWidth::F64)),
+            ProducedEncoding::Fixed(Encoding::Number),
         );
         let function = FunctionSlot::new(
             SlotId::new("function")?,
@@ -682,7 +681,7 @@ mod test_scenes {
             Ok(InputSlot::new(InputSlotContract::new(
                 SlotId::new(id)?,
                 number(),
-                Accepts::only(Encoding::Number(FloatWidth::F64)),
+                AcceptedEncodings::only(Encoding::Number),
             )))
         };
         Ok(Interface {
@@ -690,7 +689,7 @@ mod test_scenes {
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("passes")?,
                 LeafType::single(ValueType::Bool),
-                Produces::AtRuntime,
+                ProducedEncoding::AtRuntime,
             ))],
             functions: Vec::new(),
         })
@@ -702,12 +701,12 @@ mod test_scenes {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new(input)?,
                 number(),
-                Accepts::only(Encoding::Number(FloatWidth::F64)),
+                AcceptedEncodings::only(Encoding::Number),
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("twice")?,
                 number(),
-                Produces::AtRuntime,
+                ProducedEncoding::AtRuntime,
             ))],
             functions: Vec::new(),
         })

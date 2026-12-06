@@ -537,7 +537,7 @@ void main() { gl_FragColor = vec4(1.0); }"#;
     #[test]
     fn a_rule_is_listed_by_what_it_does() {
         let spawner = rule_of(
-            r#"[{role: "emit_count"}, {role: "spawn", type: {returns: {members: [{role: "position"}, {role: "color", space: "LinearSrgb", alpha: "Straight"}]}}}]"#,
+            r#"[{role: "emit_count"}, {role: "spawn", type: {returns: {members: [{role: "position"}, {role: "color", transfer: "Linear", alpha: "Straight"}]}}}]"#,
             "fn emit_count() -> u32 { return 1u; }\n\
              struct Spawned { position: Vector, color: vec4<f32> }\n\
              fn spawn() -> Spawned { return Spawned(Vector(0.0), vec4(1.0)); }",
@@ -566,7 +566,7 @@ void main() { gl_FragColor = vec4(1.0); }"#;
 ```json5
 {
     attributes: [{id: "heat", type: "Number"}],
-    outputs: [{role: "init", type: {returns: {members: [{role: "color", space: "LinearSrgb", alpha: "Straight"}, {role: "base_size"}, {attribute: "heat"}]}}}],
+    outputs: [{role: "init", type: {returns: {members: [{role: "color", transfer: "Linear", alpha: "Straight"}, {role: "base_size"}, {attribute: "heat"}]}}}],
 }
 ```
 

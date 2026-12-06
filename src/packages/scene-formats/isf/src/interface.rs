@@ -6,12 +6,11 @@ use super::compile::{PassTarget, determine_passes, output_target};
 use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
-use runtime::encoding_of_format;
-use shader_utils::foreign_image_accepts;
+use shader_utils::{foreign_color_convention, foreign_image_input};
 use slots::prelude::ColorValue;
 use slots::{
-    Accepts, Archetype, ArchetypePart, BoolWidth, Encoding, FloatWidth, Form, InheritedRole,
-    InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Produces,
+    AcceptedEncodings, Archetype, ArchetypePart, Encoding, Form, InheritedRole,
+    InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding,
     Role, SlotId,
 };
 use std::collections::HashSet;
@@ -60,14 +59,21 @@ pub(crate) fn interface_of(
         // ISF shaders output `Color`s, stored as they come: past 1 in a FLOAT
         // or PERSISTENT pass, in [0, 1] in a generator's 8 bits, else in the
         // join of what its image inputs received.
-        let produces = match target {
-            PassTarget::Format(format) => Produces::Fixed(encoding_of_format(format)?),
-            PassTarget::JoinOfImageInputs => Produces::Join(image_inputs),
+        let output = match target {
+            PassTarget::Format(format) => OutputSlotContract::stored(
+                output_id,
+                LeafType::COLOR_IMAGE,
+                foreign_color_convention(format)?,
+            ),
+            PassTarget::JoinOfImageInputs => OutputSlotContract::new(
+                output_id,
+                LeafType::COLOR_IMAGE,
+                ProducedEncoding::Join(image_inputs),
+            ),
         };
         let part = (archetype.output_part())
             .internal_context("each archetype an ISF is of has an output")?;
-        OutputSlotContract::new(output_id, LeafType::COLOR_IMAGE, produces)
-            .with_role(Role::Archetype(part))
+        output.with_role(Role::Archetype(part))
     };
     let interface = Interface {
         inputs: input_slots,
@@ -129,18 +135,14 @@ fn input_slot(
         // A `Color` only, in any of its encodings (ISF shaders were written
         // for display-referred values): `Radiance` wired in is shown as a
         // `Color` first, tonemapped by default.
-        isf::InputType::Image {} => InputSlot::new(InputSlotContract::new(
-            id,
-            LeafType::COLOR_IMAGE,
-            foreign_image_accepts(),
-        )),
+        isf::InputType::Image {} => InputSlot::new(foreign_image_input(id)),
         input_type => {
             let encoding = value_encoding(input_type)?;
             let (default, identity, editing_spec) = value_input_of_type(input_type)?;
             let contract = InputSlotContract::new(
                 id,
                 LeafType::holding(&encoding, Form::Value),
-                Accepts::only(encoding),
+                AcceptedEncodings::only(encoding),
             );
             InputSlot {
                 identity,
@@ -159,11 +161,11 @@ fn input_slot(
 /// (`add_value_input`).
 pub(super) fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
     Ok(match input_type {
-        isf::InputType::Float { .. } => Encoding::Number(FloatWidth::F32),
-        isf::InputType::Bool { .. } => Encoding::Bool(BoolWidth::U32),
-        isf::InputType::Event {} => Encoding::Event(BoolWidth::U32),
+        isf::InputType::Float { .. } => Encoding::Number,
+        isf::InputType::Bool { .. } => Encoding::Bool,
+        isf::InputType::Event {} => Encoding::Event,
         isf::InputType::Long { .. } => Encoding::Enum,
-        isf::InputType::Point2D { .. } => Encoding::Vector2(FloatWidth::F32),
+        isf::InputType::Point2D { .. } => Encoding::Vector2,
         // The `Color` values a host's picker gives, as VVISF-GL passes them.
         isf::InputType::Color { .. } => ColorValue::ENCODING,
         isf::InputType::Image {}
@@ -182,7 +184,7 @@ mod tests {
     use crate::compile::ParsedStages;
     use crate::parse_isf;
     use slots::{Archetype, ClockRole};
-    use slots::{ColorStorage, OptionId};
+    use slots::{Format, LeafOutput, OptionId};
 
     fn interface(inputs: &str) -> (Interface, Vec<String>) {
         interface_with_code(inputs, "gl_FragColor = vec4(0.0);")
@@ -281,25 +283,32 @@ mod tests {
     }
 
     /// What the ISF of `inputs` and `passes` outputs: always a `Color`.
-    fn produced(inputs: &str, passes: &str) -> Produces {
+    fn output(inputs: &str, passes: &str) -> LeafOutput {
         let source = format!(
             r#"/*{{ "INPUTS": [{inputs}], "PASSES": [{passes}] }}*/ void main() {{ gl_FragColor = vec4(0.0); }}"#
         );
         let (interface, _) = interface_of_source(&source);
         let output = interface.outputs[0].contract.leaf().unwrap().clone();
         assert_eq!(output.slot_type, LeafType::COLOR_IMAGE);
-        output.produces
+        output
+    }
+
+    /// The encoding the ISF of `inputs` and `passes` outputs ([`output`]).
+    fn produced(inputs: &str, passes: &str) -> ProducedEncoding {
+        output(inputs, passes).encoding
     }
 
     /// A generator renders in 8 bits unless its last pass asks for floats,
     /// which keep an overshoot.
     #[test]
     fn a_generator_overshoots_only_when_its_last_pass_renders_floats() {
-        let Produces::Fixed(eight_bits) = produced("", "{}") else {
+        let eight_bits = output("", "{}");
+        let ProducedEncoding::Fixed(encoding) = eight_bits.encoding else {
             panic!("a generator's output encoding is fixed");
         };
-        assert_eq!(eight_bits.color_storage(), Some(ColorStorage::U8));
-        let Produces::Fixed(floats) = produced("", r#"{ "TARGET": "a" }, { "FLOAT": true }"#)
+        assert!(encoding.is_in_range());
+        assert_eq!(eight_bits.format, Some(Format::UNORM8));
+        let ProducedEncoding::Fixed(floats) = produced("", r#"{ "TARGET": "a" }, { "FLOAT": true }"#)
         else {
             panic!("a FLOAT pass's output encoding is fixed");
         };
@@ -315,14 +324,14 @@ mod tests {
                         { "NAME": "mask", "TYPE": "image" }"#;
         assert_eq!(
             produced(inputs, "{}"),
-            Produces::Join(vec![
+            ProducedEncoding::Join(vec![
                 SlotId::new("input_image").unwrap(),
                 SlotId::new("mask").unwrap()
             ])
         );
         assert!(matches!(
             produced(inputs, r#"{ "PERSISTENT": true }"#),
-            Produces::Fixed(_)
+            ProducedEncoding::Fixed(_)
         ));
     }
 
@@ -331,7 +340,7 @@ mod tests {
     #[test]
     fn a_last_pass_into_a_buffer_outputs_its_buffer_s_encoding() {
         let inputs = r#"{ "NAME": "inputImage", "TYPE": "image" }"#;
-        let Produces::Fixed(floats) = produced(
+        let ProducedEncoding::Fixed(floats) = produced(
             inputs,
             r#"{ "TARGET": "a", "FLOAT": true }, { "TARGET": "a" }"#,
         ) else {
@@ -343,7 +352,7 @@ mod tests {
                 inputs,
                 r#"{ "TARGET": "a" }, { "TARGET": "a", "FLOAT": true }"#
             ),
-            Produces::Join(_)
+            ProducedEncoding::Join(_)
         ));
     }
 

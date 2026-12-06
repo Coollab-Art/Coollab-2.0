@@ -289,7 +289,7 @@ void main() { gl_FragColor = vec4(1.0); }
     const TINTED: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}}}],
 }
 ```
 
@@ -303,7 +303,7 @@ fn main(p: vec2f) -> vec4f { return base() * p.x; }
     const SHADED: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}}}],
 }
 ```
 
@@ -317,7 +317,7 @@ fn main(p: vec2f) -> vec4f { return shade(p.x); }
     const PLAIN: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}}}],
 }
 ```
 

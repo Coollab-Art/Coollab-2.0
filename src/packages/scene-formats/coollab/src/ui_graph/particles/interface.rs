@@ -6,7 +6,7 @@ use crate::TableUse;
 use crate::built_in::default_particle_renderer;
 use crate::graph_scene::{inherited_roles, input_slots};
 use crate::ui_graph::{UiGraph, UiNodeIndex, at_node, node_at};
-use compiler::image::ADDED_LIGHT_ENCODING;
+use compiler::image::ADDED_LIGHT;
 use compiler::particles::{
     AttributeKey, Conflict, HirParticleSystem, MinRateFrom, ParticleSources, compile_time_toggle,
     drive_toggle, drive_toggle_id,
@@ -16,8 +16,8 @@ use runtime::NodeId;
 use runtime::operations::MAX_RATE_IN_HERTZ;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{
-    Accepts, ArchetypePart, Bound, Domain, EditingSpec, ElementRole, Encoding, FloatWidth, Form,
-    InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, Produces, Role,
+    AcceptedEncodings, ArchetypePart, Bound, Domain, EditingSpec, ElementRole, Encoding, Form,
+    InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, ProducedEncoding, Role,
     SlotId, SlotType, Table, ValueType,
 };
 use strum::IntoEnumIterator;
@@ -219,8 +219,9 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
         if several {
             let leaf = (image.contract.leaf_mut())
                 .internal_context("a renderer's image is no leaf output")?;
-            leaf.slot_type = LeafType::holding(&ADDED_LIGHT_ENCODING, Form::IMAGE);
-            leaf.produces = Produces::Fixed(ADDED_LIGHT_ENCODING);
+            leaf.slot_type = LeafType::holding(&ADDED_LIGHT.encoding(), Form::IMAGE);
+            leaf.encoding = ProducedEncoding::Fixed(ADDED_LIGHT.encoding());
+            leaf.format = Some(ADDED_LIGHT.format());
         }
         outputs.insert(0, image);
         Vec::new()
@@ -268,7 +269,7 @@ fn min_rate_slot() -> Result<InputSlot> {
     let mut contract = InputSlotContract::new(
         SlotId::new(MIN_RATE_INPUT)?,
         LeafType::single(ValueType::Frequency),
-        Accepts::List(vec![Encoding::Frequency(FloatWidth::F64)]),
+        AcceptedEncodings::only(Encoding::Frequency),
     );
     if let Some(leaf) = contract.leaf_mut() {
         leaf.domain = Some(Domain::new(

@@ -18,14 +18,13 @@ use compiler::ir::*;
 use compiler::pin::*;
 use compiler::{GlslUniformBlock, RoleProducers};
 use runtime::operations::prelude::*;
-use runtime::operations::wgpu;
 use scene_format::FileOnDisk;
 use shader_utils::{
-    FOREIGN_GENERATOR_FORMAT, ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast,
+    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast,
     has_varying_declarations, unshadowed_variables_read,
 };
 use slots::prelude::ColorValue;
-use slots::{Accepts, InheritedRole};
+use slots::{AcceptedEncodings, Format, InheritedRole};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use tasks::TaskContext;
@@ -189,7 +188,7 @@ impl NamedBuffer {
 pub(super) struct SharedImageEntry {
     pub name: String,
     pub producer: OutputPin<TypedAtConstruction>,
-    pub accepts: Accepts,
+    pub accepts: AcceptedEncodings,
 }
 
 /// The images every pass binds in the shared group, and the ISF's image
@@ -211,8 +210,9 @@ fn has_custom_size((width, height): &RenderSizeKey) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum PassTarget {
     /// A format the ISF fixes: a FLOAT pass's 32-bit floats, a PERSISTENT
-    /// one's 16-bit floats, a generator's 8 bits.
-    Format(wgpu::TextureFormat),
+    /// one's 16-bit floats, a generator's 8 bits, written in its host's
+    /// convention (`shader_utils::foreign_color_convention`).
+    Format(Format),
     /// The join of its image inputs' encodings (`slots::Encoding::join`),
     /// known at runtime: a filter renders in what it reads, so a 16-bit or
     /// an overshooting image keeps its precision or its overshoot.
@@ -223,15 +223,15 @@ pub(super) enum PassTarget {
 /// the ISF's image inputs, or 8 bits for a generator, which reads none.
 pub(super) fn pass_target(isf: &isf::ParsedIsf, pass: &isf::Pass) -> PassTarget {
     if pass.FLOAT == Some(true) {
-        PassTarget::Format(wgpu::TextureFormat::Rgba32Float)
+        PassTarget::Format(Format::F32)
     } else if pass.PERSISTENT == Some(true) {
         // Persistent buffers accumulate values across frames, so they need higher
         // precision to avoid rounding errors (e.g. trails that never fully fade).
-        PassTarget::Format(wgpu::TextureFormat::Rgba16Float)
+        PassTarget::Format(Format::F16)
     } else if has_image_input(isf) {
         PassTarget::JoinOfImageInputs
     } else {
-        PassTarget::Format(FOREIGN_GENERATOR_FORMAT)
+        PassTarget::Format(Format::UNORM8)
     }
 }
 

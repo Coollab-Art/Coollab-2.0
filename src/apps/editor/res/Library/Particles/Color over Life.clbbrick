@@ -13,7 +13,7 @@ Tip: Init Lifetime says how long that life is; a particle living forever (Never 
         {
             id: "color",
             label: "Color",
-            type: {parameters: [{id: "age", type: "Percentage"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Straight"}},
+            type: {parameters: [{id: "age", type: "Percentage"}], returns: {type: "Color", transfer: "Linear", alpha: "Straight"}},
             default: {
                 function: "coollab::Color Gradient",
                 inputs: {keys: [{position: 0, value: {r: 1, g: 1, b: 1, a: 1}, interpolation: "Linear"}, {position: 1, value: {r: 1, g: 1, b: 1, a: 0}, interpolation: "Linear"}]},
@@ -21,7 +21,7 @@ Tip: Init Lifetime says how long that life is; a particle living forever (Never 
         },
     ],
     // The colour read and written in linear light, where colours blend as light does.
-    outputs: [{role: "evolve", type: {parameters: [{role: "normalized_age"}], returns: {role: "color", space: "LinearSrgb", alpha: "Straight"}}}],
+    outputs: [{role: "evolve", type: {parameters: [{role: "normalized_age"}], returns: {role: "color", transfer: "Linear", alpha: "Straight"}}}],
 }
 ```
 

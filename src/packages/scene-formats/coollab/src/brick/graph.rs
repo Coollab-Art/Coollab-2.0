@@ -14,7 +14,7 @@ use slots::{
     BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
     DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType,
     DefaultFunction, ElementRole, InputKind, InputSlot, LeafOutput, OutputSlot, OutputSlotContract,
-    Produces, Role, SimulationRole, SlotId, SlotType, ValueRole, ValueType, ValueTypeFamily, Whose,
+    ProducedEncoding, Role, SimulationRole, SlotId, SlotType, ValueRole, ValueType, ValueTypeFamily, Whose,
     declared_input_slots,
 };
 use std::sync::Arc;
@@ -256,7 +256,7 @@ fn output_slot(
             carrier: Carrier::Code,
             ..LeafOutput::new(
                 computed_type.leaf_type(),
-                Produces::Fixed(computed_type.encoding),
+                ProducedEncoding::Fixed(computed_type.encoding),
             )
         })
     })?;

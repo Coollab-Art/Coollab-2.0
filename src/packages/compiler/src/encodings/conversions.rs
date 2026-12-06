@@ -383,7 +383,7 @@ pub(crate) fn image_conversion(
             .first()
             .with_internal_context(|| format!("the input `{name}` accepts no {value_type:?}"))?;
         let shown = target_showing(*shown, radiance_to_color);
-        (stored_target(shown, produced, format)?, Vec::new())
+        (image_storage(shown, produced, format)?, Vec::new())
     } else {
         let incoming = produced.map(|produced| Held::Stored(*produced));
         match accepts.conversion(&value_type, incoming.as_ref(), format) {
@@ -417,11 +417,11 @@ pub(crate) fn image_conversion(
     }))
 }
 
-/// `encoding` stored as a conversion into it writes it: in the first format
-/// `format` requires that admits it, else in what arrives in where it admits
-/// it (`Stored::converted_to`), else in images' working format, or the first
-/// image format admitting it.
-fn stored_target(
+/// An image of `encoding` stored as a conversion into it writes it: in the
+/// first format `format` requires that admits it, else in what arrives in
+/// (`produced`) where it admits it (`Stored::converted_to`), else in images'
+/// working format, or the first image format admitting it.
+pub fn image_storage(
     encoding: Encoding,
     produced: Option<&Stored>,
     format: Option<&RequiredFormat>,
@@ -484,7 +484,7 @@ fn radiance_shown_as(
 
 /// What an image known only at runtime, arriving at an input named `name`
 /// reading `value_type` as `accepts` and `format` say, is converted to
-/// (`AcceptedEncodings::best_target`, in the format `stored_target` gives),
+/// (`AcceptedEncodings::best_target`, in the format `image_storage` gives),
 /// and the other descriptions it passes through as: each encoding accepted in
 /// each format required, every image format admitting it where none is.
 fn runtime_target(
@@ -501,7 +501,7 @@ fn runtime_target(
     let best = AcceptedEncodings::best_target(&accepted, None).with_internal_context(|| {
         format!("the input `{name}` accepts no {value_type:?} encoding")
     })?;
-    let best = stored_target(best, None, format)?;
+    let best = image_storage(best, None, format)?;
     let formats = format.map_or(&IMAGE_FORMATS[..], RequiredFormat::formats);
     let also_accepted = (accepted.iter())
         .flat_map(|encoding| {

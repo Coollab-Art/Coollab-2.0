@@ -1,6 +1,6 @@
 use super::place::SceneLowering;
 use super::{UiNode, UiNodeIndex, interface_of};
-use crate::ui_node_kind::image_working_encoding;
+use crate::ui_node_kind::image_working_storage;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
 use compiler::ir::{HirBundle, HirBundleMember, HirConstantDyn, ValueFunctionType};
@@ -8,7 +8,7 @@ use compiler::pin::{
     InputPinGroup, OutputPin, OutputPins, PinType, TypedAtConstruction, produced_slot_type,
 };
 use compiler::{
-    convert, plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_constants,
+    convert, image_storage, plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_constants,
     plug_unwired_value_inputs_with_stored_reads,
 };
 use runtime::operations::prelude::{DataType, DtyColorImage};
@@ -16,9 +16,9 @@ use runtime::{NodeId, TableCellsSource, TableId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::{ColorValue, Value};
 use slots::{
-    Accepts, Bundle, Carrier, Conversion, ConvertedInto, Encoding, InputSlotContract, Interface,
+    AcceptedEncodings, Bundle, Carrier, Conversion, ConvertedInto, InputSlotContract, Interface,
     LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd, PlugTo,
-    SlotId, SlotPath, SlotType, TableRows, plug, refusal_error,
+    SlotId, SlotPath, SlotType, Stored, TableRows, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -432,7 +432,7 @@ pub(super) struct Target<'a> {
     /// how it loses alpha.
     pub(super) contract: Option<&'a InputSlotContract>,
     /// What it accepts, for an image: the encoding a conversion makes.
-    pub(super) accepts: Option<Accepts>,
+    pub(super) accepts: Option<AcceptedEncodings>,
 }
 
 /// `wire`'s producer as `target`, at `path`, reads it: through the
@@ -480,7 +480,7 @@ pub(super) fn converted_producer(
         wire.producer.clone(),
         &target.pin_type,
         conversion,
-        |leaf| image_target_encoding(leaf, target),
+        |leaf| image_target_storage(leaf, target),
     )?;
     Ok((converted, warning))
 }
@@ -527,16 +527,19 @@ fn plugged_types(wire: &Wire, target: &Target) -> Option<PluggedTypes> {
         .then_some(PluggedTypes { from, into })
 }
 
-/// The encoding an image converted into `target`, of `leaf`, is stored in: the one `target`
-/// accepts first for its ValueType, or else a float one, so the encoding pass has nothing left to
-/// convert.
-fn image_target_encoding(leaf: &LeafType, target: &Target) -> Result<Encoding> {
+/// How an image converted into `target`, of `leaf`, is stored: in the encoding `target` accepts
+/// first for its ValueType, in a format it requires, or else as images are worked on, so the
+/// encoding pass has nothing left to convert.
+fn image_target_storage(leaf: &LeafType, target: &Target) -> Result<Stored> {
     let listed = (target.accepts.as_ref())
         .and_then(|accepts| accepts.listed(leaf.value_type()))
         .and_then(|listed| listed.first().copied());
+    let format = (target.contract)
+        .and_then(InputSlotContract::leaf)
+        .and_then(|leaf| leaf.format.as_ref());
     match listed {
-        Some(encoding) => Ok(encoding),
-        None => image_working_encoding(leaf),
+        Some(encoding) => image_storage(encoding, None, format),
+        None => image_working_storage(leaf),
     }
 }
 

@@ -6,7 +6,7 @@ use super::{
     InputsFrom, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at, renderer_table_input,
 };
 use crate::default_function::places_a_function;
-use crate::ui_node_kind::{graph_ui_node_pin_id, image_working_encoding};
+use crate::ui_node_kind::{graph_ui_node_pin_id, image_working_storage};
 use crate::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene,
     UiNodeKind, VALUE_INPUT, own_ui_node_value_key,
@@ -23,7 +23,7 @@ use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Linkage, Scene, SceneId, Scenes};
 use slots::{
-    Accepts, BoundTypes, DefaultFunction, InputKind, InputSlotContract, Interface,
+    AcceptedEncodings, BoundTypes, DefaultFunction, InputKind, InputSlotContract, Interface,
     OutputSlotContract, PassedAsFunction, Placement, SlotId, SlotPath,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -275,7 +275,9 @@ impl<'a> SceneLowering<'a> {
             );
         };
         let accepts = match output.slot_type.as_leaf() {
-            Some(leaf) if leaf.is_image() => Some(Accepts::only(image_working_encoding(leaf)?)),
+            Some(leaf) if leaf.is_image() => {
+                Some(AcceptedEncodings::only(image_working_storage(leaf)?.encoding()))
+            }
             _ => None,
         };
         let target = Target {

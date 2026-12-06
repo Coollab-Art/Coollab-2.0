@@ -9,8 +9,8 @@ use runtime::operations::prelude::{
     DtyColorImage, DtyImageSize, MipmapMode, SamplerAddressModes, SamplerFilter,
 };
 use slots::prelude::{ColorValue, Vector4Value};
-use slots::{BoundTypes, Encoding, FloatWidth, LeafType};
-use slots::{InheritedRole, InputSlot, InputSlotContract, Interface, SlotId};
+use slots::{BoundTypes, Encoding, LeafType};
+use slots::{InheritedRole, InputSlot, Interface, SlotId};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -20,9 +20,9 @@ use compiler::gpu_helpers::{
     ColorTarget, HirConstantSampler, HirFullscreenPass, NO_ANISOTROPY, TextureReads,
 };
 use shader_utils::{
-    FOREIGN_GENERATOR_FORMAT, ForeignGlslFixes, InitializerScope, VaryingRewrite,
-    alias_images_as_samplers, apply_foreign_glsl_fixes, ast, foreign_image_accepts,
-    foreign_output_produces, glsl_to_naga_module, naga_module_to_wgsl, sampler_binding_name,
+    ForeignGlslFixes, InitializerScope, VaryingRewrite, alias_images_as_samplers,
+    apply_foreign_glsl_fixes, ast, foreign_generator_target, foreign_image_accepts,
+    foreign_image_input, foreign_output_produces, glsl_to_naga_module, naga_module_to_wgsl, sampler_binding_name,
     texture_2d_declarations, texture_binding_name, unshadowed_variables_read,
 };
 
@@ -144,17 +144,13 @@ fn interface_of(variables_read: &HashSet<String>) -> Result<Interface> {
         .map(|(index, _)| channel_slot_id(*index))
         .collect::<Result<Vec<_>>>()?;
     // Shadertoy shaders output `Color`s, as an ISF does.
-    let mut interface =
-        Interface::image_generator(LeafType::COLOR_IMAGE, foreign_output_produces(ids.clone())?)?;
+    let (produces, format) = foreign_output_produces(ids.clone())?;
+    let mut interface = Interface::image_generator(LeafType::COLOR_IMAGE, produces, format)?;
     for ((_, channel), id) in channels.iter().zip(ids) {
         // A `Color` in sRGB with straight alpha, at any width (Shadertoy
         // shaders were written for display-referred values): `Radiance`
         // wired in is shown as a `Color` first, tonemapped by default.
-        let mut slot = InputSlot::new(InputSlotContract::new(
-            id,
-            LeafType::COLOR_IMAGE,
-            foreign_image_accepts(),
-        ));
+        let mut slot = InputSlot::new(foreign_image_input(id));
         slot.label = Some((*channel).to_owned());
         interface.inputs.push(slot);
     }
@@ -182,7 +178,7 @@ fn add_builtin_shadertoy_uniforms(
 
     if variables_read.contains("iMouse") {
         let producer = graph.add_node(HirConstant::new(Vector4Value::new(0., 0., 0., 0.)));
-        uniform_block.add_field(Encoding::Vector4(FloatWidth::F32), "iMouse", producer, None)?;
+        uniform_block.add_field(Encoding::Vector4, "iMouse", producer, None)?;
     }
 
     // if contains_keyword(shader_code, "iResolution")
@@ -190,7 +186,7 @@ fn add_builtin_shadertoy_uniforms(
         // Always add iResolution because we need it to flip Y // TODO(Shadertoy) Is this still true ?
         // Its `vec2` stores the `ImageSize`, which the compiler converts.
         uniform_block.add_field(
-            Encoding::Vector2(FloatWidth::F32), // TODO(Shadertoy) should be a vec3, with z as the pixel aspect ratio (usually 1)
+            Encoding::Vector2, // TODO(Shadertoy) should be a vec3, with z as the pixel aspect ratio (usually 1)
             "iResolution",
             roles.required::<DtyImageSize>(&InheritedRole::render_size())?,
             None,
@@ -322,7 +318,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<HirGraph> 
 
     // It renders in what its channels hold, so a 16-bit or an overshooting
     // image keeps its precision or its overshoot.
-    let target = ColorTarget::join_of_or(&mut graph, &channel_images, FOREIGN_GENERATOR_FORMAT)?;
+    let target = ColorTarget::join_of_or(&mut graph, &channel_images, foreign_generator_target()?)?;
     // A Shadertoy reads the raw values of its channels, as WebGL uploads them.
     // The composite reflects the same UBO block out of the fragment WGSL and
     // builds it, so each `uniform_block` producer connects to its field by name.
@@ -366,14 +362,14 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<HirGraph> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::Produces;
+    use slots::ProducedEncoding;
 
     fn interface_of_code(code: &str) -> Interface {
         interface_of(&variables_read(code).unwrap()).unwrap()
     }
 
-    fn output_produces(interface: &Interface) -> &Produces {
-        &interface.outputs[0].contract.leaf().unwrap().produces
+    fn output_produces(interface: &Interface) -> &ProducedEncoding {
+        &interface.outputs[0].contract.leaf().unwrap().encoding
     }
 
     /// Only the channels the code reads are inputs, and the image it renders
@@ -392,7 +388,7 @@ mod tests {
             .filter(|id| id.as_str().starts_with("channel"))
             .collect();
         assert_eq!(inputs, ids.iter().collect::<Vec<_>>());
-        assert_eq!(output_produces(&interface), &Produces::Join(ids));
+        assert_eq!(output_produces(&interface), &ProducedEncoding::Join(ids));
     }
 
     #[test]
@@ -400,7 +396,7 @@ mod tests {
         let interface = interface_of_code(
             "void mainImage(out vec4 color, in vec2 coord) { color = vec4(1.); }",
         );
-        assert!(matches!(output_produces(&interface), Produces::Fixed(_)));
+        assert!(matches!(output_produces(&interface), ProducedEncoding::Fixed(_)));
     }
 
     /// A local named like a channel is not the channel.
@@ -409,6 +405,6 @@ mod tests {
         let interface = interface_of_code(
             "void mainImage(out vec4 color, in vec2 coord) { vec4 iChannel0 = vec4(1.); color = iChannel0; }",
         );
-        assert!(matches!(output_produces(&interface), Produces::Fixed(_)));
+        assert!(matches!(output_produces(&interface), ProducedEncoding::Fixed(_)));
     }
 }

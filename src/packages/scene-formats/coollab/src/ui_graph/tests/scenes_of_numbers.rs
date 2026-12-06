@@ -10,9 +10,9 @@ use runtime::operations::{OpCall, OpConvert, OpForEachRow, RowArgument};
 use scene_format::{Loaded, SceneFormat};
 use slots::prelude::{IntegerValue, NumberValue, PathValue};
 use slots::{
-    Accepts, BundleContract, ChannelWidth, EditingSpec, Encoding, Fit, FloatWidth, InputSlot,
-    InputSlotContract, IntWidth, Interface, LeafType, OutputSlot, OutputSlotContract,
-    PercentageToNumber, Produces, ResolvedFit, SlotId, ValueRange, ValueType, ValueTypeStep,
+    AcceptedEncodings, BundleContract, EditingSpec, Encoding, Fit, InputSlot, InputSlotContract,
+    Interface, LeafType, OutputSlot, OutputSlotContract,
+    PercentageToNumber, ProducedEncoding, ResolvedFit, SlotId, ValueRange, ValueType, ValueTypeStep,
     WireReading,
 };
 use tasks::TaskContext;
@@ -96,12 +96,12 @@ impl SceneFormat for NumberScene {
                 inputs: vec![InputSlot::new(InputSlotContract::new(
                     id("level"),
                     LeafType::single(ValueType::Percentage),
-                    Accepts::List(vec![Encoding::Percentage(ChannelWidth::F64)]),
+                    AcceptedEncodings::only(Encoding::Percentage),
                 ))],
                 outputs: vec![OutputSlot::new(OutputSlotContract::new(
                     id("out"),
                     LeafType::single(ValueType::Percentage),
-                    Produces::AtRuntime,
+                    ProducedEncoding::AtRuntime,
                 ))],
                 functions: Vec::new(),
             },
@@ -219,7 +219,7 @@ fn number_input(slot: &str) -> InputSlotContract {
     InputSlotContract::new(
         id(slot),
         LeafType::single(ValueType::Number),
-        Accepts::List(vec![Encoding::Number(FloatWidth::F64)]),
+        AcceptedEncodings::only(Encoding::Number),
     )
 }
 
@@ -228,7 +228,7 @@ fn pair_input() -> InputSlotContract {
     let integer = InputSlotContract::new(
         id("b"),
         LeafType::single(ValueType::Integer),
-        Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
+        AcceptedEncodings::only(Encoding::Integer),
     );
     InputSlotContract::bundle(
         id("pair"),
@@ -240,19 +240,19 @@ fn number_output(slot: &str) -> OutputSlotContract {
     OutputSlotContract::new(
         id(slot),
         LeafType::single(ValueType::Number),
-        Produces::AtRuntime,
+        ProducedEncoding::AtRuntime,
     )
 }
 
 fn column_output(slot: &str, value_type: ValueType) -> OutputSlotContract {
-    OutputSlotContract::new(id(slot), LeafType::list(value_type), Produces::AtRuntime)
+    OutputSlotContract::new(id(slot), LeafType::list(value_type), ProducedEncoding::AtRuntime)
 }
 
 fn pair_output() -> OutputSlot {
     let integer = OutputSlotContract::new(
         id("b"),
         LeafType::single(ValueType::Integer),
-        Produces::AtRuntime,
+        ProducedEncoding::AtRuntime,
     );
     OutputSlot::new(OutputSlotContract::bundle(
         id("pair"),
@@ -1372,14 +1372,11 @@ mod graph_scenes {
             .contract
             .bound_leaf_accepts(&bound_types)
             .unwrap();
-        let png = slots::Encoding::color(
-            slots::ColorSpace::Srgb,
-            slots::AlphaEncoding::Straight,
-            slots::ColorStorage::U8,
-        )
-        .unwrap();
-        let listed = accepts[0].1.listed(&ValueType::Color).unwrap();
-        assert!(listed.contains(&png), "{listed:?}");
+        let png = slots::Held::Stored(slots::Stored::SRGB_U8_STRAIGHT);
+        assert_eq!(
+            accepts[0].1.conversion(&ValueType::Color, Some(&png), None),
+            slots::ContractConversion::Accepted
+        );
     }
 
     /// A wire from the image Input at `from` into the image input of

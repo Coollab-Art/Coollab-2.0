@@ -19,10 +19,10 @@ use compiler::{GlslUniformBlock, RoleProducers, connect_role_inputs, convert_imp
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use shader_utils::{
-    foreign_image_accepts, naga_module_to_wgsl, sampler_binding_name, texture_binding_name,
+    foreign_color_convention, foreign_image_accepts, naga_module_to_wgsl, sampler_binding_name, texture_binding_name,
 };
 use slots::prelude::*;
-use slots::{Encoding, FloatWidth, InheritedRole, LeafType};
+use slots::{Encoding, InheritedRole, LeafType};
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
@@ -199,7 +199,7 @@ impl IsfExpansion<'_> {
             image_size.label = Some(format!("Size of '{}' ({scene_name})", entry.name));
             let producer = self.graph.add_node(image_size);
             uniforms.add_field(
-                Encoding::Vector2(FloatWidth::F32),
+                Encoding::Vector2,
                 &size_field_name(&entry.name),
                 producer,
                 None,
@@ -207,7 +207,7 @@ impl IsfExpansion<'_> {
         }
         for buffer in named_buffers {
             uniforms.add_field(
-                Encoding::Vector2(FloatWidth::F32),
+                Encoding::Vector2,
                 &size_field_name(&buffer.name),
                 self.render_size_expressions[&buffer.size],
                 None,
@@ -217,7 +217,7 @@ impl IsfExpansion<'_> {
         // field (`determine_passes`).
         for (field, key) in output_render_size_fields {
             uniforms.add_field(
-                Encoding::Vector2(FloatWidth::F32),
+                Encoding::Vector2,
                 field,
                 self.render_size_expressions[key],
                 None,
@@ -288,7 +288,7 @@ impl IsfExpansion<'_> {
                 None => pass_target(isf, pass),
             };
             let target = match target {
-                PassTarget::Format(format) => ColorTarget::Format(format),
+                PassTarget::Format(format) => ColorTarget::Fixed(foreign_color_convention(format)?),
                 PassTarget::JoinOfImageInputs => match &joined_target {
                     Some(joined) => joined.clone(),
                     None => joined_target
@@ -586,7 +586,7 @@ fn add_pipeline(
     ));
     let mut pipeline = HirRenderPipeline::new();
     pipeline.label = Some(format!("{label} pipeline"));
-    target.add_to(&mut pipeline, None);
+    target.add_to(&mut pipeline, None)?;
     pipeline.vertex_shader.connect(vertex_shader);
     pipeline.fragment_shader.connect(fragment_shader);
     layouts.connect_to_render_pipeline(&mut pipeline);

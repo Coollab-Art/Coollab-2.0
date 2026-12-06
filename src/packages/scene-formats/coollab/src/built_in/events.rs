@@ -10,9 +10,9 @@ use compiler::pin::{InputPinGroup, OutputPin, PinKind};
 use runtime::operations::prelude::*;
 use slots::prelude::{BoolValue, DurationValue, EventValue, NumberValue, Value};
 use slots::{
-    Accepts, BoolWidth, ClockRole, EditingSpec, Encoding, InheritedRole, InputSlot,
-    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Produces, SlotId,
-    TimeEncoding, ValueType,
+    AcceptedEncodings, ClockRole, EditingSpec, Encoding, InheritedRole, InputSlot,
+    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId,
+    TimeEncodingUnit, ValueType,
 };
 use std::num::NonZeroUsize;
 use utils::Result;
@@ -48,7 +48,9 @@ fn every_interface() -> Result<Interface> {
     let period = InputSlot::new(InputSlotContract::new(
         SlotId::new("period")?,
         LeafType::single(ValueType::Duration),
-        Accepts::only(Encoding::Duration(TimeEncoding::NanosecondsI64)),
+        AcceptedEncodings::only(Encoding::Duration {
+            unit: TimeEncodingUnit::Nanoseconds,
+        }),
     ))
     .with_default(default, editing_spec);
     Ok(Interface {
@@ -107,7 +109,7 @@ fn flip_flop_interface() -> Result<Interface> {
     let event = InputSlot::new(InputSlotContract::new(
         SlotId::new("event")?,
         event_type(),
-        Accepts::only(Encoding::Event(BoolWidth::Native)),
+        AcceptedEncodings::only(Encoding::Event),
     ))
     .with_default(Value::Event(EventValue::default()), EditingSpec::default());
     Ok(Interface {
@@ -118,7 +120,7 @@ fn flip_flop_interface() -> Result<Interface> {
             OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("is_a")?,
                 LeafType::single(ValueType::Bool),
-                Produces::AtRuntime,
+                ProducedEncoding::AtRuntime,
             )),
         ],
         functions: Vec::new(),
@@ -176,7 +178,7 @@ fn event_output(id: &str) -> Result<OutputSlot> {
     Ok(OutputSlot::new(OutputSlotContract::new(
         SlotId::new(id)?,
         event_type(),
-        Produces::AtRuntime,
+        ProducedEncoding::AtRuntime,
     )))
 }
 

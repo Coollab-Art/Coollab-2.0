@@ -6,8 +6,8 @@ use crate::ast;
 use crate::{InitializerScope, rewrite_unshadowed_variables};
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
-    ColorRange, Encoding, Format, Part, ProducedEncoding, RadianceToColor, RequiredFormat, SlotId,
-    Stored, Transfer,
+    ColorRange, Encoding, Format, InputSlotContract, LeafType, Part, ProducedEncoding,
+    RadianceToColor, RequiredFormat, SlotId, Stored, Transfer,
 };
 use utils::Result;
 
@@ -40,6 +40,16 @@ pub fn foreign_image_format() -> RequiredFormat {
         Format::F16,
         Format::F32,
     ])
+}
+
+/// An input `id` of a foreign shader reading an image as its host uploads one
+/// ([`foreign_image_accepts`], in [`foreign_image_format`]).
+pub fn foreign_image_input(id: SlotId) -> InputSlotContract {
+    let mut contract = InputSlotContract::new(id, LeafType::COLOR_IMAGE, foreign_image_accepts());
+    if let Some(leaf) = contract.leaf_mut() {
+        leaf.format = Some(foreign_image_format());
+    }
+    contract
 }
 
 /// What a foreign shader writes into a target of `format`, by its host's

@@ -8,7 +8,7 @@ use crate::{ColumnAlpha, ColumnDeclaration};
 use runtime::operations::{
     CsvRows, csv_column_ids, csv_components, parse_bool_cell, parse_float_cell,
 };
-use slots::{Encoding, FloatWidth, LeafType, SlotId, ValueType};
+use slots::{Encoding, LeafType, SlotId, ValueType};
 use utils::Result;
 
 /// The columns a CSV's header proposes ([`CsvRows`] gives each its id).
@@ -23,7 +23,7 @@ pub(crate) fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
     let headers: Vec<String> = csv.header().iter().map(str::to_owned).collect();
     let ids = csv.ids().to_vec();
     let mut merges = merges_of(&headers, &ids)?;
-    let number = Encoding::Number(FloatWidth::F64);
+    let number = Encoding::Number;
     let mut is_numeric = vec![true; headers.len()];
     let mut is_bool = vec![true; headers.len()];
     let mut floats = Vec::new();
@@ -104,8 +104,8 @@ fn merged_types() -> [LeafType; 5] {
 fn merges_of(headers: &[String], ids: &[SlotId]) -> Result<Vec<Merge>> {
     let components: Vec<&str> = merged_types()
         .iter()
-        .filter_map(|merged_type| merged_type.column_encoding().ok())
-        .filter_map(|encoding| csv_components(&encoding))
+        .filter_map(|merged_type| merged_type.column_storage().ok())
+        .filter_map(|held| csv_components(&held.encoding()))
         .flatten()
         .copied()
         .collect();
@@ -127,7 +127,7 @@ fn merges_of(headers: &[String], ids: &[SlotId]) -> Result<Vec<Merge>> {
             continue;
         }
         for merged_type in merged_types() {
-            let encoding = merged_type.column_encoding()?;
+            let encoding = merged_type.column_storage()?.encoding();
             let positions: Option<Vec<usize>> = csv_column_ids(&stem, &encoding)?
                 .iter()
                 .map(|component| ids.iter().position(|id| id == component))

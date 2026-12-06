@@ -107,6 +107,7 @@ pub use compile::{
 pub use convert::{
     convert, convert_function_with, convert_image_with, convert_implicitly, convert_with,
 };
+pub use encodings::image_storage;
 pub use glsl_uniform_block::{
     BuiltinUniform, GlslUniformBlock, GlslUniformField, builtin_roles_read,
 };

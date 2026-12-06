@@ -15,7 +15,7 @@ use scene_format::FileOnDisk;
 use shader_utils::foreign_image_accepts;
 use shader_utils::logical_override;
 use slots::prelude::*;
-use slots::{Accepts, ChannelRole, EditingSpec, Encoding, FloatWidth, IntWidth, SoftRange};
+use slots::{AcceptedEncodings, ChannelRole, EditingSpec, Encoding, SoftRange};
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -243,7 +243,7 @@ fn add_audio_node(
         name: name.to_owned(),
         producer: graph.add_node(to_image).into_output_pin(),
         // An audio spectrum or waveform is numbers, not a colour.
-        accepts: Accepts::only(Encoding::Number(FloatWidth::F32)),
+        accepts: AcceptedEncodings::only(Encoding::Number),
     });
     let range = match kind {
         AudioNodeKind::Fft | AudioNodeKind::Volume => AudioRange::ZeroToOne,
@@ -278,7 +278,7 @@ fn add_value_input(
         .with_context(|| format!("input '{}'", input.NAME))?
     {
         // An `int` stores an enum, which the compiler converts to it.
-        Encoding::Enum => Encoding::Integer(IntWidth::I32),
+        Encoding::Enum => Encoding::Integer,
         encoding => encoding,
     };
     // See `40-Bool Input Global Variable.md`

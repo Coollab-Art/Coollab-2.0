@@ -11,7 +11,7 @@ use runtime::operations::prelude::FilePixels;
 use scene_format::{EntryDeclaration, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
-use slots::{Interface, Produces};
+use slots::{Interface, ProducedEncoding};
 use std::path::Path;
 use tasks::TaskContext;
 use utils::{Error, Result};
@@ -101,7 +101,7 @@ impl SceneFormat for ImageSource<FileOnDisk> {
 /// The interface of an image file's scene holding `pixels`: no input, an
 /// image of them out, of an encoding known only once the file is read.
 pub fn image_interface(pixels: FilePixels) -> Result<Interface> {
-    Interface::image_generator(pixels.image_type(), Produces::AtRuntime)
+    Interface::image_generator(pixels.image_type(), ProducedEncoding::AtRuntime, None)
 }
 
 /// What an image file of `path`'s format holds, without reading it:
@@ -118,8 +118,8 @@ fn pixels_of_format(path: &Path) -> FilePixels {
 mod tests {
     use super::*;
     use slots::{
-        AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ChannelWidth, ColorAccepts,
-        ColorParts, ColorSpace, FloatWidth, Generic, InputSlot, InputSlotContract, LeafType, OutputSlot,
+        AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
+        Generic, Transfer, InputSlot, InputSlotContract, LeafType, OutputSlot,
         OutputSlotContract, Part, RadianceParts, RadianceToColor, SlotId, ValueType,
     };
 
@@ -145,20 +145,14 @@ mod tests {
         let image = InputSlotContract::new(
             SlotId::new("image").unwrap(),
             LeafType::RADIANCE_IMAGE,
-            Accepts::Color(ColorAccepts {
+            AcceptedEncodings::Color(ColorAccepts {
                 color: Some(ColorParts {
-                    spaces: Part::List(vec![ColorSpace::Srgb]),
+                    transfers: Part::List(vec![Transfer::Srgb]),
                     alphas: Part::List(vec![AlphaEncoding::Straight]),
-                    widths: Part::List(vec![
-                        ChannelWidth::U8,
-                        ChannelWidth::F16,
-                        ChannelWidth::F32,
-                    ]),
                     range: AcceptedRange::Overshoot,
                 }),
                 radiance: Some(RadianceParts {
                     alphas: Part::List(vec![AlphaEncoding::Straight]),
-                    widths: Part::List(vec![FloatWidth::F16, FloatWidth::F32]),
                 }),
                 alpha_removal: AlphaRemoval::default(),
                 radiance_to_color: RadianceToColor::default(),

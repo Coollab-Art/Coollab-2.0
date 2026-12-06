@@ -43,7 +43,7 @@ impl AuthoredTable {
                             .with_internal_context(|| {
                                 format!("the {} has no member `{member}`", named.label())
                             })?;
-                        let encoding = column.column_type().column_encoding()?;
+                        let encoding = column.column_type().column_storage()?.encoding();
                         Ok((column.id, cell_text(value, &encoding)?))
                     })
                     .collect::<Result<BTreeMap<_, _>>>()?;

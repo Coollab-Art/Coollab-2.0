@@ -33,7 +33,7 @@ pub fn cell_text(value: &Value, encoding: &Encoding) -> Result<String> {
         // In seconds, as a person reads a reference CSV.
         Value::Duration(duration) => duration.in_seconds_f64().to_string(),
         Value::Color(color) => {
-            let is_srgb_straight = encoding.color_space() == ColorValue::ENCODING.color_space()
+            let is_srgb_straight = encoding.transfer() == ColorValue::ENCODING.transfer()
                 && (encoding.alpha() == ColorValue::ENCODING.alpha() || !encoding.has_alpha());
             let (count, range) = (float_cell_layout(encoding).filter(|_| is_srgb_straight))
                 .with_internal_context(|| {
@@ -62,12 +62,12 @@ pub fn cell_text(value: &Value, encoding: &Encoding) -> Result<String> {
 /// number: a colour as its value holds it (`ColorValue::ENCODING`), from the column's sRGB,
 /// straight, in [0, 1]. A user error on text that is no value of the column.
 pub fn cell_value(text: &str, leaf: &LeafType, options: &[EnumOption]) -> Result<Value> {
-    let encoding = leaf.column_encoding()?;
+    let encoding = leaf.column_storage()?.encoding();
     let value_type = *leaf.value_type();
     match encoding {
-        Encoding::Bool(_) => return Ok(Value::Bool(BoolValue(parse_bool_cell(text)?))),
+        Encoding::Bool => return Ok(Value::Bool(BoolValue(parse_bool_cell(text)?))),
         Encoding::Text => return Ok(Value::Text(TextValue(text.to_owned()))),
-        Encoding::Integer(_) => {
+        Encoding::Integer => {
             let integer = (text.trim().parse::<i64>())
                 .with_context(|| format!("`{text}` is not a whole number"))
                 .fix("write a whole number in that cell")?;
@@ -139,7 +139,7 @@ mod tests {
             ),
         ];
         for (leaf, value) in leaves_and_values {
-            let text = cell_text(&value, &leaf.column_encoding().unwrap()).unwrap();
+            let text = cell_text(&value, &leaf.column_storage().unwrap().encoding()).unwrap();
             assert_eq!(cell_value(&text, &leaf, &options).unwrap(), value, "{text}");
         }
     }
@@ -150,7 +150,7 @@ mod tests {
         let leaf = LeafType::single(ValueType::Color).with_alpha_if(true);
         let text = cell_text(
             &Value::Color(ColorValue::new(1.5, -0.5, 0.5, 1.0)),
-            &leaf.column_encoding().unwrap(),
+            &leaf.column_storage().unwrap().encoding(),
         )
         .unwrap();
         assert_eq!(
@@ -163,7 +163,7 @@ mod tests {
     /// as another colour.
     #[test]
     fn a_colour_is_not_written_into_a_cell_of_another_space() {
-        let linear = Encoding::linear_float_color(slots::AlphaEncoding::Straight);
+        let linear = Encoding::linear_color(slots::AlphaEncoding::Straight);
         assert!(cell_text(&Value::Color(ColorValue::BLACK), &linear).is_err());
     }
 

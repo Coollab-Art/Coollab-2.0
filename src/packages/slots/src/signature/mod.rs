@@ -1,8 +1,9 @@
 use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
-    AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, Generic, Genericity,
-    LeafType, Member, MemberPath, NamedTable, OptionId, ProducedEncoding, RequiredFormat, Role, Scalar, Stored, Format, SlotId, SlotType,
+    AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, Format,
+    Generic, Genericity, Held, LeafType, Member, MemberPath, NamedTable, OptionId, ProducedEncoding,
+    RequiredFormat, Role, Scalar, SlotId, SlotType, Stored,
 };
 use serde::{Deserialize, Serialize};
 use utils::Result;
@@ -481,8 +482,14 @@ impl OutputSlotContract {
 
     /// An output of `slot_type` storing its data as `stored` says.
     pub fn stored(id: SlotId, slot_type: LeafType, stored: Stored) -> Self {
-        let mut leaf = LeafOutput::new(slot_type, ProducedEncoding::Fixed(stored.encoding()));
-        leaf.format = Some(stored.format());
+        Self::holding(id, slot_type, Held::Stored(stored))
+    }
+
+    /// An output of `slot_type` holding what `held` says: its encoding, and its format where
+    /// it is stored.
+    pub fn holding(id: SlotId, slot_type: LeafType, held: Held) -> Self {
+        let mut leaf = LeafOutput::new(slot_type, ProducedEncoding::Fixed(held.encoding()));
+        leaf.format = held.format();
         Self::of_leaves(id, ByDimension::Same(leaf))
     }
 

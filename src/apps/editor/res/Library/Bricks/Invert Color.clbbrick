@@ -7,9 +7,9 @@ Turns a colour into its opposite, as a photographic negative: black becomes whit
 ```json5
 {
     inputs: [
-        {id: "color", type: "Color", space: "Srgb", alpha: "Straight", role: "modifier.input"},
+        {id: "color", type: "Color", transfer: "Srgb", alpha: "Straight", role: "modifier.input"},
     ],
-    outputs: [{id: "main", type: "Color", space: "Srgb", alpha: "Straight", role: "modifier.output"}],
+    outputs: [{id: "main", type: "Color", transfer: "Srgb", alpha: "Straight", role: "modifier.output"}],
     categories: ["Color Adjustment"],
     keywords: ["negative"],
 }
