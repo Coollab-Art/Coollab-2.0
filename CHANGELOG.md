@@ -292,3 +292,4 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Nodes written in WGSL, particle rules included, work in 2D and in 3D: a node follows the dimension of what is wired into it (of its particle system for a rule), and keeps the values you set when it switches back and forth
 - ✨ Node authors share random draws through the `coollab::random` module (random directions, points in a disk, box or cone, a count that averages to any rate), the same in 2D and 3D
 - 🟦 Image pixels takes a resolution: a shape or a pattern wired into it is drawn straight at that size, giving one row per pixel, instead of at the size of the preview
+- ✨ A wire carrying a shape or a pattern into an image input shows, in the Inspector, the size it is drawn at ("Baked at"): the render size, or the size another input of that node receives, where it has one
