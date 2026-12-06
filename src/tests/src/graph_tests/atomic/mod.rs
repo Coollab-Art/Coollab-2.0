@@ -24,6 +24,7 @@ graph_tests!(
     },
     load_hdr_image,
     load_image_no_file,
+    resize_a_function,
     resize_gpu_image,
     resize_image,
     resize_image_fixed,

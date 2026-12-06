@@ -37,11 +37,9 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             .threshold
             .connect(graph.add_node(HirConstant::new(NumberValue(0.5))));
         pixels
-            .stride
-            .connect(graph.add_node(HirConstant::new(HirImagePixels::DEFAULT_STRIDE)));
-        pixels
             .resolution
             .connect(graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new(16, 16)?))));
+        plug_unwired_value_inputs_with_constants(&mut graph, &mut pixels)?;
         graph.add_node(pixels)
     };
     let sprites = {
