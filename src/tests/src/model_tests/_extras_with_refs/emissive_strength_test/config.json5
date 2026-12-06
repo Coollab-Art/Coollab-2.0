@@ -4,7 +4,7 @@
     "ssim": 0.96, // 0.971 on lavapipe
     "inputs": {
       "distance": 12,
-      "azimuth": 0, // degrees, from +Z towards +X
+      "azimuth": 0, // degrees, from -Y towards +X
       "elevation": 15 // degrees, above the horizon
     }
   }

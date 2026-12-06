@@ -16,6 +16,64 @@ use std::sync::Arc;
 #[cfg(target_arch = "wasm32")]
 use utils::{Result, unsupported_in_browser};
 
+/// How a model file's coordinates are read into the scene's, meters, right-handed, `Z` up
+/// (`slots`'s `frame.rs`): converted once, at load, never carried on a wire. What the importer
+/// hands over is right-handed, in the file's axes and unit; a glTF is `Y` up in meters by its
+/// spec, an FBX is brought into meters and `Y` up by the importer from what it declares, and a
+/// file that declares neither (an OBJ, a PLY, an STL) is read as the user says, `Y` up in meters
+/// unless told otherwise.
+// TODO(3D) shown and set on the model's UiNode, once there is one: only the tests place a model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelImport {
+    /// The file's axis pointing up.
+    pub up: UpAxis,
+    /// How long one of the file's units is.
+    pub meters_per_unit: f32,
+}
+
+/// The axis a model file points up along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpAxis {
+    /// glTF's, assimp's, most tools' own: rotated into `Z` up at load.
+    Y,
+    /// Already the scene's.
+    Z,
+}
+
+#[expect(
+    clippy::derivable_impls,
+    reason = "`Y` up in meters is a choice: glTF's, and an OBJ's unless told"
+)]
+impl Default for ModelImport {
+    fn default() -> Self {
+        Self {
+            up: UpAxis::Y,
+            meters_per_unit: 1.0,
+        }
+    }
+}
+
+impl ModelImport {
+    /// The file's directions in the scene's axes.
+    pub fn rotation(&self) -> glam::Mat3 {
+        match self.up {
+            // Y up to Z up, right-handed both: `(x, y, z)` becomes `(x, -z, y)`.
+            UpAxis::Y => glam::Mat3::from_cols(glam::Vec3::X, glam::Vec3::Z, -glam::Vec3::Y),
+            UpAxis::Z => glam::Mat3::IDENTITY,
+        }
+    }
+
+    /// A point of the file in the scene's axes and meters.
+    pub fn point(&self, point: glam::Vec3) -> glam::Vec3 {
+        self.rotation() * point * self.meters_per_unit
+    }
+
+    /// A direction of the file in the scene's axes.
+    pub fn direction(&self, direction: glam::Vec3) -> glam::Vec3 {
+        self.rotation() * direction
+    }
+}
+
 /// Represents where a texture's data lives
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TextureSource {
@@ -153,6 +211,6 @@ impl ModelData {
 
 // TODO(Web) a pure-Rust importer (glTF at least) for browser builds.
 #[cfg(target_arch = "wasm32")]
-pub fn parse_model(_path: &Path) -> Result<ModelData> {
+pub fn parse_model(_path: &Path, _import: ModelImport) -> Result<ModelData> {
     Err(unsupported_in_browser!("Importing 3D models"))
 }

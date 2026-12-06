@@ -3,9 +3,9 @@
   {
     "ssim": 0.95, // 0.965 on lavapipe, 0.977 on Metal
     "inputs": {
-      "target": [0, 1.1, 0], // [x, y, z]
+      "target": [0, 0, 1.1], // [x, y, z]
       "distance": 6,
-      "azimuth": 0, // degrees, from +Z towards +X
+      "azimuth": 0, // degrees, from -Y towards +X
       "elevation": 0 // degrees, above the horizon
     }
   }

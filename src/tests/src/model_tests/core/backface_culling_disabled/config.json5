@@ -5,7 +5,7 @@
   {
     "inputs": {
       "distance": 0.1,
-      "azimuth": 30, // degrees, from +Z towards +X
+      "azimuth": 30, // degrees, from -Y towards +X
       "elevation": 30 // degrees, above the horizon
     }
   }

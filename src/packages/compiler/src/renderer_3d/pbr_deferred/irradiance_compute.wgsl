@@ -19,24 +19,11 @@ fn hammersley(i: u32, n: u32) -> vec2<f32> {
     return vec2<f32>(f32(i) / f32(n), radical_inverse_vdc(i));
 }
 
+// `equirectangular_uv_from_direction` and `direction_from_equirectangular_uv` are the frame's
+// (`compiler::FRAME_WGSL`), declared before this shader.
 fn sample_equirectangular(v: vec3<f32>) -> vec3<f32> {
-    let normalized_v = normalize(v);
-    var uv = vec2<f32>(
-        atan2(normalized_v.z, normalized_v.x) / (2.0 * PI) + 0.5,
-        asin(normalized_v.y) / PI + 0.5
-    );
-    uv.y = 1.0 - uv.y;
+    let uv = equirectangular_uv_from_direction(v);
     return textureSampleLevel(t_environment, s_environment, uv, 0.0).rgb;
-}
-
-fn dir_from_uv(uv: vec2<f32>) -> vec3<f32> {
-    let phi = (uv.x - 0.5) * 2.0 * PI;
-    let elevation = (0.5 - uv.y) * PI;
-    return vec3<f32>(
-        cos(elevation) * cos(phi),
-        sin(elevation),
-        cos(elevation) * sin(phi)
-    );
 }
 
 @compute @workgroup_size(8, 8)
@@ -51,9 +38,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         (f32(id.y) + 0.5) / f32(dims.y)
     );
 
-    let N = normalize(dir_from_uv(uv));
+    let N = direction_from_equirectangular_uv(uv);
 
-    let up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(N.y) > 0.999);
+    // The scene's up, `Z`, unless the normal is along it. The sample pattern turns with this
+    // frame: a 3D scene sees the same pattern as it did Y up (`-Y` is the old `Z`).
+    let up = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, -1.0, 0.0), abs(N.z) > 0.999);
     let right = normalize(cross(up, N));
     let forward = cross(N, right);
 

@@ -14,15 +14,10 @@ struct SkyboxParams {
 };
 @group(0) @binding(4) var<uniform> params: SkyboxParams;
 
-const PI: f32 = 3.14159265359;
-
+// `equirectangular_uv_from_direction` is the frame's (`compiler::FRAME_WGSL`), declared before
+// this shader.
 fn sample_equirectangular(v: vec3<f32>) -> vec3<f32> {
-    let normalized_v = normalize(v);
-    var uv = vec2<f32>(
-        atan2(normalized_v.z, normalized_v.x) / (2.0 * PI) + 0.5,
-        asin(normalized_v.y) / PI + 0.5
-    );
-    uv.y = 1.0 - uv.y;
+    let uv = equirectangular_uv_from_direction(v);
     return textureSampleLevel(t_environment, s_environment, uv, 0.0).rgb;
 }
 

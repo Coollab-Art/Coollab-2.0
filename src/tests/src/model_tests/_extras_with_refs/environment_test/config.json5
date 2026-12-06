@@ -2,18 +2,18 @@
 [
   {
     "inputs": {
-      "target": [0, 3.8, 0], // [x, y, z]
+      "target": [0, 0, 3.8], // [x, y, z]
       "distance": 20,
-      "azimuth": 0, // degrees, from +Z towards +X
+      "azimuth": 0, // degrees, from -Y towards +X
       "elevation": 0 // degrees, above the horizon
     }
   },
   {
     "name": "directional_light_test",
     "inputs": {
-      "target": [0, 3.8, 0], // [x, y, z]
+      "target": [0, 0, 3.8], // [x, y, z]
       "distance": 20,
-      "azimuth": 0, // degrees, from +Z towards +X
+      "azimuth": 0, // degrees, from -Y towards +X
       "elevation": 0, // degrees, above the horizon
       "render_skybox": true,
       "lighting": "src/model_tests/spot1Lux.hdr"

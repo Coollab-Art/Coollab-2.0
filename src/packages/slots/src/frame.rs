@@ -54,7 +54,8 @@ pub fn clip_from_scene(position: DVec2, size: DVec2) -> DVec2 {
 /// The texture uv of an equirectangular image `direction` looks at: its longitude across - `-x`
 /// at the left and right edges, `+y` a quarter of the way, `+x` in the middle, `-y` three
 /// quarters -, its latitude down, `+z` (up) the top row. `direction` need not be normalized.
-/// Chosen so a Y-up environment map shows what it showed before `Z` became up.
+/// Chosen so a scene a Y-up file was rotated into at load (`(x, y, z)` to `(x, -z, y)`) sees its
+/// environment where the file meant it.
 pub fn equirectangular_uv_from_direction(direction: DVec3) -> DVec2 {
     let direction = direction.normalize();
     DVec2::new(

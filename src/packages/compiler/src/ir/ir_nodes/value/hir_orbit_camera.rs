@@ -6,7 +6,7 @@ use slots::InheritedRole;
 
 /// A view-projection matrix and world-space eye position, from spherical orbit
 /// parameters around a look-at target: `distance` away, turned `azimuth`
-/// around the up axis from +Z towards +X, raised `elevation` above the horizon.
+/// around the up axis, `Z`, from -Y towards +X, raised `elevation` above the horizon.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(op = OpOrbitCamera)]
 pub struct HirOrbitCamera {

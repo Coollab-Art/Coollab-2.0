@@ -3,7 +3,7 @@
   {
     "inputs": {
       "distance": 3.5,
-      "azimuth": 0, // degrees, from +Z towards +X
+      "azimuth": 0, // degrees, from -Y towards +X
       "elevation": 30 // degrees, above the horizon
     }
   }

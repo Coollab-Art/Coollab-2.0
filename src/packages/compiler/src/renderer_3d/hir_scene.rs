@@ -1,7 +1,7 @@
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirOrbitCamera, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
-use crate::renderer_3d::model_parsing::parse_model;
+use crate::renderer_3d::model_parsing::{ModelImport, parse_model};
 use crate::renderer_3d::pbr_deferred::HirPbrDeferredRenderer;
 use runtime::operations::prelude::{
     DataType, DtyAngle, DtyBool, DtyImageSize, DtyLength, DtyNumber, DtyPath, DtyPosition3D,
@@ -22,7 +22,7 @@ pub struct HirScene {
     pub render_size: InputPin<DtyImageSize>,
     /// How far the camera sits from `target` (`HirOrbitCamera`).
     pub distance: InputPin<DtyLength>,
-    /// The camera turned around the up axis, from +Z towards +X.
+    /// The camera turned around the up axis, `Z`, from -Y (south of the target) towards +X.
     #[hir_node(cpu_value_encodings)]
     pub azimuth: InputPin<DtyAngle>,
     /// The camera raised above the horizon.
@@ -38,6 +38,7 @@ pub struct HirScene {
     pub ao_intensity: InputPin<DtyNumber>,
     pub ao_bias: InputPin<DtyNumber>,
     path: PathBuf,
+    import: ModelImport,
 }
 
 impl Default for HirScene {
@@ -45,6 +46,7 @@ impl Default for HirScene {
         let mut scene = hir_scene_with_pins!({
             label: None,
             path: PathBuf::new(),
+            import: ModelImport::default(),
         });
         // Looking at the model from the side, one unit away. Load-bearing: this
         // is what a read of the value store plugged into the pin starts at, and
@@ -64,9 +66,11 @@ impl Default for HirScene {
 }
 
 impl HirScene {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
+    /// The model at `path`, its coordinates read as `import` says.
+    pub fn new(path: impl Into<PathBuf>, import: ModelImport) -> Self {
         Self {
             path: path.into(),
+            import,
             ..Self::default()
         }
     }
@@ -110,7 +114,7 @@ impl TypedHirNode for HirScene {
             graph.add_node(camera)
         };
 
-        let mut renderer = HirPbrDeferredRenderer::new(parse_model(&self.path)?);
+        let mut renderer = HirPbrDeferredRenderer::new(parse_model(&self.path, self.import)?);
         renderer.render_size.connect(render_size);
         renderer.view_proj.connect(camera.view_proj);
         renderer.eye_pos.connect(camera.eye_pos);

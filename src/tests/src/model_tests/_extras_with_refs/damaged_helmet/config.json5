@@ -3,7 +3,7 @@
   {
     "inputs": {
       "distance": 3,
-      "azimuth": 0, // degrees, from +Z towards +X
+      "azimuth": 0, // degrees, from -Y towards +X
       "elevation": 0, // degrees, above the horizon
       "lighting": "src/model_tests/aircraft_workshop_01_1k.hdr"
     }

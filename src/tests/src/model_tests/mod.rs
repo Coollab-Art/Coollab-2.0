@@ -29,7 +29,7 @@ use crate::test_kind::Kind;
 use compiler::forward_unwired_value_inputs;
 use compiler::hir_graph::{ErasedHirNode, HirGraph};
 use compiler::renderer_3d::HirScene;
-use compiler::renderer_3d::model_parsing::importable_model_extensions;
+use compiler::renderer_3d::model_parsing::{ModelImport, importable_model_extensions};
 use slots::prelude::{LengthValue, Position3DValue, Value};
 use std::path::Path;
 
@@ -63,7 +63,9 @@ fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
     let mut parent = HirGraph::new();
     let render_size = parent.render_size();
 
-    let mut scene = HirScene::new(path);
+    // Every model test is `Y` up in meters, glTF's by spec: an OBJ among them too.
+    let import = ModelImport::default();
+    let mut scene = HirScene::new(path, import);
     let has_camera_config = load_variants(&path.with_file_name("config.json5"))?
         .iter()
         .any(|variant| {
@@ -73,7 +75,7 @@ fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
         });
 
     if !has_camera_config
-        && let Ok(model) = compiler::renderer_3d::model_parsing::parse_model(path)
+        && let Ok(model) = compiler::renderer_3d::model_parsing::parse_model(path, import)
         && let Some((min, max)) = model.bounding_box()
     {
         let center = (min + max) * 0.5;

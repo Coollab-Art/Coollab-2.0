@@ -3,7 +3,8 @@ use glam::dcamera::rh;
 use slots::prelude::*;
 
 /// A camera orbiting `target`: `distance` away, turned `azimuth` around the
-/// up axis from +Z towards +X, and raised `elevation` above the horizon.
+/// up axis, `Z`, from -Y (south of it, looking north) towards +X, and raised
+/// `elevation` above the horizon.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpOrbitCamera {
     pub distance: InputPin<DtyLength>,
@@ -25,7 +26,7 @@ impl Execute for OpOrbitCamera {
 
         let aspect = render_size.0.width() as f64 / render_size.0.height() as f64;
         let fov_y = 45.0_f64.to_radians();
-        let view = rh::view::look_at_mat4(eye, target, glam::DVec3::Y);
+        let view = rh::view::look_at_mat4(eye, target, glam::DVec3::Z);
         // wgpu's NDC convention is DirectX's: Z in [0, 1], Y up.
         let proj = rh::proj::directx::perspective(fov_y, aspect, 0.001, 10000.0);
         let view_proj = proj * view;
@@ -51,8 +52,8 @@ fn orbit_eye(distance: f64, azimuth: f64, elevation: f64, target: glam::DVec3) -
     target
         + glam::DVec3::new(
             horizontal * azimuth.sin(),
+            -horizontal * azimuth.cos(),
             radius * elevation.sin(),
-            horizontal * azimuth.cos(),
         )
 }
 
@@ -74,16 +75,16 @@ impl OpTraits for OpOrbitCamera {
 mod tests {
     use super::*;
 
-    /// An azimuth of 90 degrees turns the camera from +Z to +X; an elevation
-    /// of 90 degrees puts it straight above its target.
+    /// An azimuth of 0 puts the camera south of its target (-Y), 90 degrees turns it to +X; an
+    /// elevation of 90 degrees puts it straight above its target, `Z` up.
     #[test]
     fn the_angles_turn_the_camera_as_degrees_do() {
         let target = glam::DVec3::new(1., 2., 3.);
         let front = orbit_eye(2., 0., 0., target);
-        assert!(front.abs_diff_eq(target + glam::DVec3::new(0., 0., 2.), 1e-9));
+        assert!(front.abs_diff_eq(target + glam::DVec3::new(0., -2., 0.), 1e-9));
         let side = orbit_eye(2., 90f64.to_radians(), 0., target);
         assert!(side.abs_diff_eq(target + glam::DVec3::new(2., 0., 0.), 1e-9));
         let above = orbit_eye(2., 30f64.to_radians(), 90f64.to_radians(), target);
-        assert!(above.abs_diff_eq(target + glam::DVec3::new(0., 2., 0.), 1e-9));
+        assert!(above.abs_diff_eq(target + glam::DVec3::new(0., 0., 2.), 1e-9));
     }
 }

@@ -2,9 +2,9 @@
 [
   {
     "inputs": {
-      "target": [0, 0.001, 0], // [x, y, z]
+      "target": [0, 0, 0.001], // [x, y, z]
       "distance": 0.037,
-      "azimuth": -35, // degrees, from +Z towards +X
+      "azimuth": -35, // degrees, from -Y towards +X
       "elevation": 15 // degrees, above the horizon
     }
   }

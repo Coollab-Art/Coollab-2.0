@@ -15,6 +15,7 @@ use crate::pin::{
 use crate::renderer_3d::model_parsing::{
     LightData, MeshData, ModelData, TextureInfo, TextureSource,
 };
+use crate::FRAME_WGSL;
 use crate::renderer_3d::{WORLD_POSITION_ENCODING, connect_eye_pos};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::operations::prelude::{
@@ -153,7 +154,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
 
         let irradiance_image = {
             let mut pass = HirAllInOneComputePass::new(
-                include_str!("./irradiance_compute.wgsl"),
+                &with_frame(include_str!("./irradiance_compute.wgsl")),
                 TextureReads::All(linear_light()),
                 &[("output_irradiance", IBL.encoding())],
             )?;
@@ -187,7 +188,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
         ));
 
         let mut prefiltered_images = Vec::new();
-        let prefilter_wgsl = include_str!("./prefilter_compute.wgsl");
+        let prefilter_wgsl = with_frame(include_str!("./prefilter_compute.wgsl"));
         let prefilter_size = graph.add_node(HirConstant::new(ImageSizeValue(
             utils::ImageSize::new(256, 128)?,
         )));
@@ -197,7 +198,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
         for i in 0..5 {
             let roughness = (i as f64) / 4.0;
             let mut pass = HirAllInOneComputePass::new(
-                prefilter_wgsl,
+                &prefilter_wgsl,
                 TextureReads::All(linear_light()),
                 &[("output_prefiltered", IBL.encoding())],
             )?;
@@ -574,7 +575,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             let forward_frag = forward_frag_template
                 .replace("// {LIGHT_BINDINGS}", &light_bindings)
                 .replace("// {LIGHT_EVALUATION}", &light_evaluations);
-            let combined_frag = format!("{}\n{}", pbr_funcs, forward_frag);
+            let combined_frag = with_frame(&format!("{}\n{}", pbr_funcs, forward_frag));
 
             let mut forward_template = HirMeshPass::new(
                 include_str!("./gbuffer_vertex.wgsl"),
@@ -817,7 +818,7 @@ fn skybox_pass(
     render_skybox: OutputPin<DtyBool>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let mut pass = HirFullscreenPass::new(
-        include_str!("./skybox_fragment.wgsl"),
+        &with_frame(include_str!("./skybox_fragment.wgsl")),
         COMPOSITE,
         TextureReads::All(linear_light()),
     )?;
@@ -859,7 +860,7 @@ fn lighting_pass(
 
     let pbr_funcs = include_str!("./pbr_functions.wgsl");
     let template = include_str!("./light_fragment.wgsl");
-    let shader_source = format!("{}\n{}", pbr_funcs, template)
+    let shader_source = with_frame(&format!("{}\n{}", pbr_funcs, template))
         .replace("// {LIGHT_BINDINGS}", &light_bindings)
         .replace("// {LIGHT_EVALUATION}", &light_evaluations);
 
@@ -1291,6 +1292,12 @@ fn color_value_of_linear(channels: [f32; 4]) -> Result<ColorValue> {
     let [red, green, blue, alpha] = EncodingConversion::between(&linear, &ColorValue::ENCODING)?
         .applied_to_channels(channels)?;
     Ok(ColorValue::new(red, green, blue, alpha))
+}
+
+/// `wgsl` after the frame's functions (`FRAME_WGSL`), which it calls to map a direction onto an
+/// equirectangular environment.
+fn with_frame(wgsl: &str) -> String {
+    format!("{FRAME_WGSL}\n{wgsl}")
 }
 
 /// Declares what `gbuffer_vertex.wgsl` reads of a mesh: its positions, normals, tangents

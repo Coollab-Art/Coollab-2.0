@@ -12,7 +12,7 @@
     "inputs": {
       "render_size": [1920, 1080],
       "distance": 12,
-      "azimuth": 0, // degrees, from +Z towards +X
+      "azimuth": 0, // degrees, from -Y towards +X
       "elevation": 0, // degrees, above the horizon
       "render_skybox": true
     }
@@ -22,7 +22,7 @@
     "inputs": {
       "render_size": [1920, 1080],
       "distance": 12,
-      "azimuth": 0, // degrees, from +Z towards +X
+      "azimuth": 0, // degrees, from -Y towards +X
       "elevation": 0, // degrees, above the horizon
       "render_skybox": true,
       "lighting": "src/model_tests/spruit_sunrise_1k_HDR.hdr"
@@ -34,7 +34,7 @@
     "inputs": {
       "render_size": [1920, 1080],
       "distance": 12,
-      "azimuth": 0, // degrees, from +Z towards +X
+      "azimuth": 0, // degrees, from -Y towards +X
       "elevation": 0, // degrees, above the horizon
       "render_skybox": true,
       "lighting": "src/model_tests/spruit_sunrise_1k_LDR.jpg"

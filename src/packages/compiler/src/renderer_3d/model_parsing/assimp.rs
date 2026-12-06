@@ -1,4 +1,4 @@
-use super::{LightData, MeshData, ModelData, PbrMaterial, TextureInfo, TextureSource};
+use super::{LightData, MeshData, ModelData, ModelImport, PbrMaterial, TextureInfo, TextureSource};
 use runtime::operations::prelude::{IndexData, MipmapMode, SamplerAddressMode, SamplerFilter};
 use std::collections::HashMap;
 use std::path::Path;
@@ -130,18 +130,30 @@ pub fn importable_model_extensions() -> Vec<String> {
         .collect()
 }
 
-pub fn parse_model(path: &Path) -> Result<ModelData> {
-    let scene = asset_importer::Scene::from_file_with_flags(
-        path,
-        asset_importer::postprocess::PostProcessSteps::CALC_TANGENT_SPACE
-            | asset_importer::postprocess::PostProcessSteps::TRIANGULATE
-            | asset_importer::postprocess::PostProcessSteps::PRE_TRANSFORM_VERTICES
-            | asset_importer::postprocess::PostProcessSteps::GEN_NORMALS
-            | asset_importer::postprocess::PostProcessSteps::FIX_INFACING_NORMALS
-            | asset_importer::postprocess::PostProcessSteps::FLIP_UVS
-            | asset_importer::postprocess::PostProcessSteps::TRANSFORM_UV_COORDS,
-    )
-    .context("Failed to import model")?;
+/// The model at `path`, its points and directions in the scene's frame (meters, `Z` up) as
+/// `import` reads the file's.
+pub fn parse_model(path: &Path, import: ModelImport) -> Result<ModelData> {
+    let scene = asset_importer::Importer::new()
+        .read_file(path)
+        .with_post_process(
+            asset_importer::postprocess::PostProcessSteps::CALC_TANGENT_SPACE
+                | asset_importer::postprocess::PostProcessSteps::TRIANGULATE
+                | asset_importer::postprocess::PostProcessSteps::PRE_TRANSFORM_VERTICES
+                | asset_importer::postprocess::PostProcessSteps::GEN_NORMALS
+                | asset_importer::postprocess::PostProcessSteps::FIX_INFACING_NORMALS
+                | asset_importer::postprocess::PostProcessSteps::FLIP_UVS
+                | asset_importer::postprocess::PostProcessSteps::TRANSFORM_UV_COORDS,
+        )
+        // An FBX declares its unit (Unreal's centimeters): into meters, as every file is read.
+        .with_property_bool("AI_CONFIG_FBX_CONVERT_TO_M", true)
+        .import()
+        .context("Failed to import model")?;
+    let point = |v: asset_importer::types::Vector3D| -> [f32; 3] {
+        import.point(glam::Vec3::new(v.x, v.y, v.z)).to_array()
+    };
+    let direction = |v: asset_importer::types::Vector3D| -> [f32; 3] {
+        import.direction(glam::Vec3::new(v.x, v.y, v.z)).to_array()
+    };
 
     let mut parsed_meshes = Vec::new();
 
@@ -155,7 +167,7 @@ pub fn parse_model(path: &Path) -> Result<ModelData> {
         let vertices = mesh
             .vertices()
             .into_iter()
-            .flat_map(|v| vec![v.x, v.y, v.z])
+            .flat_map(point)
             .collect::<Vec<f32>>();
         let vertex_count = (vertices.len() / 3) as u32;
 
@@ -169,7 +181,7 @@ pub fn parse_model(path: &Path) -> Result<ModelData> {
             .normals()
             .unwrap_or_default()
             .into_iter()
-            .flat_map(|v| vec![v.x, v.y, v.z])
+            .flat_map(direction)
             .collect::<Vec<f32>>();
 
         let uvs = if let Some(coords) = mesh.texture_coords(0) {
@@ -189,7 +201,7 @@ pub fn parse_model(path: &Path) -> Result<ModelData> {
         let tangents = if let Some(t_vec) = mesh.tangents() {
             let data = t_vec
                 .into_iter()
-                .flat_map(|v| vec![v.x, v.y, v.z])
+                .flat_map(direction)
                 .collect::<Vec<f32>>();
             if data.is_empty() { None } else { Some(data) }
         } else {
@@ -199,7 +211,7 @@ pub fn parse_model(path: &Path) -> Result<ModelData> {
         let bitangents = if let Some(b_vec) = mesh.bitangents() {
             let data = b_vec
                 .into_iter()
-                .flat_map(|v| vec![v.x, v.y, v.z])
+                .flat_map(direction)
                 .collect::<Vec<f32>>();
             if data.is_empty() { None } else { Some(data) }
         } else {
@@ -351,18 +363,15 @@ pub fn parse_model(path: &Path) -> Result<ModelData> {
             _ => 0,
         };
 
-        let pos = light.position();
-        light_data.position = [pos.x, pos.y, pos.z];
-
-        let dir = light.direction();
-        light_data.direction = [dir.x, dir.y, dir.z];
+        light_data.position = point(light.position());
+        light_data.direction = direction(light.direction());
 
         let color = light.color_diffuse();
         light_data.color = [color.x, color.y, color.z];
 
         let attenuation = light.attenuation_quadratic();
         light_data.range = if attenuation > 0.0 {
-            (1.0_f32 / attenuation).sqrt()
+            (1.0_f32 / attenuation).sqrt() * import.meters_per_unit
         } else {
             0.0
         };

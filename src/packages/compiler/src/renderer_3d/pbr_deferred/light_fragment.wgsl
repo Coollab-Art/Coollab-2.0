@@ -91,7 +91,7 @@ fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
     // {LIGHT_EVALUATION}
     
     // Image-Based Lighting (IBL)
-    let uv_n = directionToEquirectangularUV(n);
+    let uv_n = equirectangular_uv_from_direction(n);
     let irradiance = textureSampleLevel(t_irradiance, s_irradiance, uv_n, 0.0).rgb;
     
     let F_ibl = fresnelSchlickRoughness(NdotV, F0, roughness);
@@ -99,7 +99,7 @@ fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
     let diffuse_ibl = kD_ibl * irradiance * albedo;
     
     let R = reflect(-V, n);
-    let uv_r = directionToEquirectangularUV(R);
+    let uv_r = equirectangular_uv_from_direction(R);
     let prefiltered_color = sample_prefiltered(uv_r, roughness);
     let env_brdf = textureSampleLevel(t_brdf_lut, s_brdf_lut, vec2<f32>(NdotV, roughness), 0.0).rg;
     let specular_ibl = prefiltered_color * (F0 * env_brdf.x + env_brdf.y);

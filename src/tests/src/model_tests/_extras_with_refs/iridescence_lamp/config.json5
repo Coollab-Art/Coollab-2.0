@@ -2,9 +2,9 @@
 [
   {
     "inputs": {
-      "target": [0, 0.25, 0], // [x, y, z]
+      "target": [0, 0, 0.25], // [x, y, z]
       "distance": 0.85,
-      "azimuth": 0, // degrees, from +Z towards +X
+      "azimuth": 0, // degrees, from -Y towards +X
       "elevation": -10, // degrees, above the horizon
       "render_skybox": true
     }
