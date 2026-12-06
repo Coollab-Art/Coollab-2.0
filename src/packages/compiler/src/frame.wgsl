@@ -28,7 +28,8 @@ fn scene_from_uv(uv: vec2f, size: vec2f) -> vec2f {
     return scene_from_pixel(uv * size, size);
 }
 
-// The clip-space `xy` of `position`, what a vertex stage outputs: `y` up, `-1` and `1` at the edges.
+// The clip-space `xy` of `position`, what a vertex stage outputs: `y` up, `-1` and `1` at the
+// edges.
 fn clip_from_scene(position: vec2f, size: vec2f) -> vec2f {
     return vec2f(position.x * size.y / size.x, position.y);
 }

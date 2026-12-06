@@ -62,11 +62,9 @@ pub fn uv_from_clip(clip: DVec2) -> DVec2 {
     DVec2::new(0.5 * clip.x + 0.5, 0.5 - 0.5 * clip.y)
 }
 
-/// The texture uv of an equirectangular image `direction` looks at: its longitude across - `-x`
-/// at the left and right edges, `+y` a quarter of the way, `+x` in the middle, `-y` three
-/// quarters -, its latitude down, `+z` (up) the top row. `direction` need not be normalized.
-/// Chosen so a scene a Y-up file was rotated into at load (`(x, y, z)` to `(x, -z, y)`) sees its
-/// environment where the file meant it.
+/// The texture uv of an equirectangular image `direction` looks at, `direction` not necessarily
+/// normalized: `+z` the top row, `+x` the middle of the image, `+y` a quarter of the way across.
+/// A `Y`-up environment map is seen where it was meant once its scene is turned `Z` up.
 pub fn equirectangular_uv_from_direction(direction: DVec3) -> DVec2 {
     let direction = direction.normalize();
     DVec2::new(
@@ -114,7 +112,8 @@ mod tests {
         );
     }
 
-    /// A wide image keeps 1 as half its height: its `x` reaches `-width / height` and `width / height`.
+    /// A wide image keeps 1 as half its height: its `x` reaches `-width / height` and
+    /// `width / height`.
     #[test]
     fn a_wide_image_keeps_its_height_as_the_unit() {
         let size = DVec2::new(200., 100.);

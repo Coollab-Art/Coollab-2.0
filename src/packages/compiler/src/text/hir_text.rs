@@ -46,6 +46,8 @@ pub struct HirText {
     /// 0 means unbounded - the text never wraps.
     pub max_width: InputPin<DtyNumber>,
     /// The unit `font_size`, `letter_spacing` and `max_width` are all measured in.
+    // TODO(Text) a text's lengths are in a font unit of its own, and in pixels, not in the scene
+    // frame (`slots`'s `frame.rs`) every other length is in: to decide with the text plan.
     pub unit: InputPin<DtyFontUnit>,
     #[hir_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,

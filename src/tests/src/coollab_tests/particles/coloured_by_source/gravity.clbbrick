@@ -1,7 +1,7 @@
 ```md
 Pulls every particle in one direction, by the same force whatever its size: down, unless told otherwise.
 
-- **Strength**: how hard, in units per second per second (the image is 2 units tall).
+- **Strength**: how hard, in units per second per second: in 2D the image is 2 units tall, in 3D a unit is a meter.
 - **Direction**: where it pulls.
 ```
 
