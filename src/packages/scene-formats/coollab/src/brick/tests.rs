@@ -1062,3 +1062,53 @@ fn main() -> {returned} {{ return pull(){swizzle}; }}
     brick("Vector2", "vec2f", r#""Flat""#).unwrap();
     assert!(brick("Vector2", "vec2f", per_dimension).is_err());
 }
+
+/// A Brick blurring its image input across `{width}`, its `image` input declaring `bounds` and
+/// its other input `other`.
+fn blurring(bounds: &str, other: &str) -> Result<Brick> {
+    read(&format!(
+        r#"
+```json5
+{{
+    inputs: [
+        {{id: "image", type: {{parameters: [{{id: "position", type: "Position2D"}}], returns: {{type: "Color", transfer: "Linear", alpha: "Premultiplied"}}}}{bounds}}},
+        {other},
+    ],
+    outputs: [{{id: "main", type: {{parameters: [{{id: "p", type: "Position2D"}}], returns: {{type: "Color", transfer: "Linear", alpha: "Premultiplied"}}}}}}],
+}}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {{
+    return (image(p - vec2f(0.1, 0.0)) + image(p + vec2f(0.1, 0.0))) * 0.5;
+}}
+```
+"#
+    ))
+}
+
+const WIDTH: &str = r#"{id: "width", type: "Number", default: 0.1}"#;
+
+/// Its image read away from the point, a Brick declares how far, in a math expression of its
+/// Number inputs and the footprint, or that it reads anywhere.
+#[test]
+fn an_image_read_away_from_the_point_declares_its_bounds() {
+    assert!(blurring("", WIDTH).is_err());
+    blurring(r#", bounds: {dilate: "{width} + {footprint}"}"#, WIDTH).unwrap();
+    blurring(r#", bounds: "unbounded""#, WIDTH).unwrap();
+}
+
+/// What a `dilate` reads is a Number input: a value its placement gives each frame.
+#[test]
+fn bounds_reading_no_number_input_are_refused() {
+    assert!(blurring(r#", bounds: {dilate: "{missing}"}"#, WIDTH).is_err());
+    let flag = r#"{id: "flag", type: "Bool", default: true}"#;
+    assert!(blurring(r#", bounds: {dilate: "{flag}"}"#, flag).is_err());
+}
+
+/// Only a function input is called away from a point.
+#[test]
+fn bounds_on_a_single_value_are_refused() {
+    let bounded_width = r#"{id: "width", type: "Number", default: 0.1, bounds: "unbounded"}"#;
+    assert!(blurring(r#", bounds: "unbounded""#, bounded_width).is_err());
+}

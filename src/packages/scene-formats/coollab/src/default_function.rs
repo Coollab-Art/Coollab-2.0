@@ -314,7 +314,7 @@ mod tests {
     fn ring() -> Interface {
         brick(
             r#"{
-                inputs: [{id: "shape", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+                inputs: [{id: "shape", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, bounds: {dilate: "0.5"}}],
                 outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
             }"#,
             "fn main(p: vec2f) -> f32 { return shape(p - vec2f(0.5, 0.0)); }",

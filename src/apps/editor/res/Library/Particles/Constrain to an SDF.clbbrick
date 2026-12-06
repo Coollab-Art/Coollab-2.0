@@ -10,7 +10,7 @@ Tip: with Gravity, particles pile up at the bottom of the shape.
 ```json5
 {
     inputs: [
-        {id: "shape", label: "Shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}},
+        {id: "shape", label: "Shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, bounds: {dilate: "{footprint}"}},
         {id: "keep_inside", label: "Keep Inside", type: {value_type: "Bool"}, default: true},
     ],
     outputs: [{role: "constraint", type: {parameters: [{role: "position"}, {role: "velocity"}], returns: {members: [{role: "position"}, {role: "velocity"}]}}, constraint: {hard: true}}],

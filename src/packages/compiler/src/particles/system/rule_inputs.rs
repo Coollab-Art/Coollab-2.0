@@ -5,14 +5,15 @@ use crate::particles::RuleInputKind;
 use crate::particles::generated::{called_type, declared_form};
 use crate::particles::kernels::rule_input_name;
 use crate::particles::rule_functions::{
-    FunctionRead, RuleFunction, RuleInputRead, leaf_slot, resolve_function, rule_leaf_names,
+    BakeReach, FunctionRead, RuleFunction, RuleInputRead, leaf_slot, resolve_function,
+    rule_leaf_names,
 };
 use crate::particles::step::{RuleArgument, RuleArgumentOwner};
 use crate::particles::system_sources::ParticleRuleInstance;
 use crate::pin::{InputPin, PinType, TypedAtConstruction};
 use runtime::UiNodePath;
-use slots::{AcceptedEncodings, BoundTypes, Dimension, InputSlot, SlotId};
-use utils::{Result, internal_error};
+use slots::{AcceptedEncodings, BoundTypes, Bounds, Dimension, InputSlot, SlotId};
+use utils::{OptionExt, Result, internal_error};
 
 /// A run-time input of one of a system's rules.
 #[derive(Debug, Clone)]
@@ -27,6 +28,8 @@ pub(super) struct RuleInput {
     /// As its rule declares it, in its system's dimension.
     pub(super) declared: InputSlot,
     pub(super) dimension: Dimension,
+    /// How far from a particle's position its rule's code calls it, a function input.
+    bounds: Option<Bounds>,
 }
 
 impl RuleInput {
@@ -65,6 +68,7 @@ impl RuleInput {
             rule_index,
             declared: declared.clone(),
             dimension,
+            bounds: (rule.rule.declaration.bounds(&declared.contract.id)).cloned(),
         })
     }
 
@@ -153,12 +157,27 @@ impl HirParticleSystem {
                     input.pin.name
                 ));
             };
+            let reach = BakeReach {
+                bounds: input.bounds.as_ref(),
+                // Each of its rule's single values a `dilate` names is the input of that id.
+                value_of: &|id: &str| {
+                    let value = (self.rule_inputs.iter())
+                        .find(|other| {
+                            other.rule == input.rule && other.declared.contract.id.as_str() == id
+                        })
+                        .with_internal_context(|| {
+                            format!("the bounds read `{{{id}}}`, no input of the rule")
+                        })?;
+                    value.pin.require_producer()
+                },
+            };
             let shader = resolve_function(
                 graph,
                 &input.pin,
                 &read,
                 self.image_filter,
                 &input.declared.label(input.dimension),
+                &reach,
             )
             .map_err(|error| error.attach(input.rule.clone()))?;
             let names = rule_leaf_names(input.rule_index, &input.declared.contract.id);

@@ -1,0 +1,6 @@
+[
+  {
+    // The even grid, then every particle moved right alike, the edge columns too.
+    clock: { frames: [0, 30] },
+  },
+]

@@ -66,14 +66,15 @@ use generics::{Bindings, binding_of, bindings_of, generic_named};
 #[cfg(doc)]
 use graph::wired_as;
 use graph::{brick_outputs, graph_inputs, wired_outputs};
+use runtime::operations::prelude::names_used_in_template;
 use scene_format::{
     EntryDeclaration, FileFormat, InlinedGraph, InlinedOutput, Linkage, Loaded, ReadBy,
     SceneFormat, SceneId,
 };
 use serde::{Deserialize, Serialize};
 use slots::{
-    ByDimension, DeclaredInput, InputSlot, Interface, LibraryEntryId, OutputSlot, Role,
-    error_in_both_dimensions,
+    Bounds, ByDimension, DeclaredInput, FOOTPRINT_PLACEHOLDER, Form, InputSlot, Interface,
+    LibraryEntryId, OutputSlot, Role, ValueType, error_in_both_dimensions,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -535,6 +536,7 @@ fn parse_brick(text: &str) -> Result<Arc<ParsedBrick>> {
         outputs,
         attributes,
     };
+    verify_bounds(&parsed.code.declaration.inputs).context("in the json5 block")?;
     if !parsed.attributes.is_empty() && !parsed.is_rule() {
         return Err(user_error!(
             "the Brick declares `attributes`, but no output of it plays a simulation role"
@@ -543,4 +545,35 @@ fn parse_brick(text: &str) -> Result<Arc<ParsedBrick>> {
         .context("in the json5 block");
     }
     Ok(Arc::new(parsed))
+}
+
+/// Verifies what each of `inputs` declaring `dilate` bounds reads is a Number input among them -
+/// a value its placement gives each frame - or the footprint (`FOOTPRINT_PLACEHOLDER`).
+fn verify_bounds(inputs: &[DeclaredInput]) -> Result<()> {
+    for input in inputs {
+        let Some(Bounds::Dilate(expression)) = &input.bounds else {
+            continue;
+        };
+        for name in names_used_in_template(expression) {
+            if name == FOOTPRINT_PLACEHOLDER {
+                continue;
+            }
+            let is_a_number = (inputs.iter())
+                .find(|other| other.id.as_str() == name)
+                .and_then(|other| other.slot_type(Dimension::Two).ok())
+                .is_some_and(|slot_type| {
+                    *slot_type.form() == Form::Value && *slot_type.value_type() == ValueType::Number
+                });
+            if !is_a_number {
+                return Err(user_error!(
+                    "the bounds of the input `{}` read `{{{name}}}`, which is no Number input",
+                    input.id
+                )
+                .fix(format!(
+                    "read a Number input of the Brick, or `{{{FOOTPRINT_PLACEHOLDER}}}`"
+                )));
+            }
+        }
+    }
+    Ok(())
 }

@@ -1,6 +1,6 @@
 use crate::hir_graph::{DataOutputNode, HirNode};
 use crate::ir::impl_ir_node;
-use crate::pin::{InputPin, TypedAtConstruction, same_as_pin};
+use crate::pin::{InputPin, OutputPin, TypedAtConstruction, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
     AcceptedEncodings, ProducedEncoding, ResolutionSource, SampleType, SlotId, StorageFormats,
@@ -26,6 +26,13 @@ pub struct HirAsImage {
     /// (`ResolutionSource::FromInput`); an image keeps its own.
     #[hir_node(no_setter)]
     pub resolution: Option<InputPin<DtyImageSize>>,
+    /// How far from the points it is evaluated at what reads it calls a function wired into
+    /// `image`, each in the scene's units: a bake of it covers the frame grown by each
+    /// (`HirBakeRegion`), the frame alone where there is none.
+    pub growths: Vec<InputPin<DtyNumber>>,
+    /// Each reader calling a function wired into `image` anywhere, as a warning names it: a bake
+    /// of it covers the frame only.
+    pub reads_anywhere: Vec<String>,
     image_type: DataType,
 }
 
@@ -58,8 +65,17 @@ impl HirAsImage {
             label: None,
             image,
             resolution,
+            growths: Vec::new(),
+            reads_anywhere: Vec::new(),
             image_type,
         })
+    }
+
+    /// What reads it calls a function wired into `image` as far as `growth` from its points too.
+    pub fn add_growth(&mut self, growth: OutputPin<DtyNumber>) {
+        let mut pin = InputPin::new(format!("growth_{}", self.growths.len()));
+        pin.connect(growth);
+        self.growths.push(pin);
     }
 
     /// An image output's: a function baked at the render size into a texture any shader samples.

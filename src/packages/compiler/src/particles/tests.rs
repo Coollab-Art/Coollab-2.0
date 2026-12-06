@@ -570,7 +570,8 @@ fn init() -> Out { return Out(gain(), 1.0); }
     assert_eq!(used_when(OPACITY_INIT, &[GAIN]), None);
 }
 
-const IMAGE: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear", "alpha": "Straight"}}}"#;
+/// Read anywhere: a test calls it at a point of no particle's position.
+const IMAGE: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear", "alpha": "Straight"}}, "bounds": "unbounded"}"#;
 
 /// A function input is called by its id, a stage calling it reading it.
 #[test]

@@ -92,6 +92,10 @@ graph_tests!(
         test_first_run,
         test_second_run
     },
+    colored_past_an_image {
+        test_filtered_by_hand,
+        test_filtered_by_hardware
+    },
     constrained_to_disk,
     deaths_in_substeps,
     empty_table {
@@ -147,6 +151,7 @@ graph_tests!(
         test_second_run
     },
     push_by_image,
+    push_by_image_near_the_edge,
     random_distributions,
     random_streams {
         test_first_run,

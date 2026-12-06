@@ -1,0 +1,8 @@
+[
+  // Half a second of spawning: the pattern stippled, nothing on its sides.
+  { name: "transparent", inputs: { render_size: [320, 180] }, clock: { frames: [30] } },
+  // The pattern flipped at its edges on its sides.
+  { name: "mirror", inputs: { render_size: [320, 180], outside: "Mirror" }, clock: { frames: [30] } },
+  // The pattern copied edge to edge on its sides.
+  { name: "repeat", inputs: { render_size: [320, 180], outside: "Repeat" }, clock: { frames: [30] } },
+]

@@ -1,16 +1,18 @@
 use super::output_reader::OutputReader;
 use super::reflected::{
-    CustomAttribute, NeighborReach, NeighborSum, Neighbors, Stage, StageParameter,
+    CustomAttribute, Field, NeighborReach, NeighborSum, Neighbors, Stage, StageParameter,
 };
 use super::rule::drive_toggle_id;
 use crate::particles::generated::{rule_prelude_wgsl, slot_functions_wgsl};
 use crate::particles::taint::{StageReach, slots_reaching_result};
 use crate::particles::{Dimension, ParticleRuleSource, RoleOptions, RuleOutput};
-use crate::shader_interface::called_functions;
+use crate::shader_interface::{
+    CallElsewhere, called_functions, calls_elsewhere, calls_elsewhere_error,
+};
 use crate::wgsl_composer::{CodeEnvironment, PartNames, WgslComposer};
 use naga::common::wgsl::TypeContext;
 use naga::{Function, Handle, Module, Scalar, ScalarKind, Type, TypeInner};
-use slots::{Condition, ElementRole, InputSlot, SimulationRole, SlotId, ValueType};
+use slots::{Condition, ElementRole, InputSlot, SimulationRole, SlotId, ValueType, Whose};
 use std::collections::{HashMap, HashSet};
 use strum::IntoEnumIterator;
 use utils::{OptionExt, Result, ResultExt, user_error};
@@ -84,6 +86,15 @@ pub(super) fn reflect_code(
             .stage(output, function, line, sum_type.map(|(ty, _)| ty))
             .with_context(|| format!("in the output `{}`", output.id))?;
         stage.reads = stage_reads(module, function, inputs, &slot_functions);
+        verify_bounds_declared(
+            module,
+            &part,
+            handle,
+            &stage,
+            inputs,
+            &slot_functions,
+            source,
+        )?;
         let mut reach = slots_reaching_result(module, &module.functions[handle], &slot_functions);
         if let (SimulationRole::Interact, Some(radius)) = (kind, radius) {
             stage.reads.insert(inputs[radius].contract.id.clone());
@@ -118,6 +129,48 @@ pub(super) fn reflect_code(
         attributes,
         neighbors,
     })
+}
+
+/// Errs where the output function `handle`, its stage `stage`, calls an image input - a function
+/// of a 2D position, which a bake of what is wired there covers part of the frame of - away from
+/// the position of the particle it runs on, but the input declares no `bounds`. Its position's
+/// leading components (`position.xy`) are that position.
+fn verify_bounds_declared(
+    module: &Module,
+    part: &PartNames,
+    handle: Handle<Function>,
+    stage: &Stage,
+    inputs: &[InputSlot],
+    slot_functions: &HashMap<Handle<Function>, usize>,
+    source: &ParticleRuleSource,
+) -> Result<()> {
+    let point_parts = (stage.parameters.iter())
+        .map(|parameter| {
+            matches!(
+                parameter,
+                StageParameter::Field {
+                    field: Field::Role(ElementRole::Position),
+                    of: Whose::Own,
+                    ..
+                }
+            )
+            .then_some(0)
+        })
+        .collect::<Vec<_>>();
+    let named = (slot_functions.iter())
+        .filter(|(_, slot)| inputs[**slot].contract.slot_type().is_image())
+        .map(|(function, slot)| (*function, inputs[*slot].contract.id.as_str().to_owned()))
+        .collect();
+    for CallElsewhere { input, function } in calls_elsewhere(module, handle, &point_parts, &named) {
+        let declares = (source.declared_inputs.iter())
+            .find(|declared| declared.id.as_str() == input)
+            .is_some_and(|declared| declared.bounds.is_some());
+        if !declares {
+            let written_in = part.written_name_of(&function).unwrap_or(&function);
+            return Err(calls_elsewhere_error(&input, written_in));
+        }
+    }
+    Ok(())
 }
 
 /// The struct the `interact` output `interact` returns, and its line.

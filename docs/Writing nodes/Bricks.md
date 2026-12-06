@@ -77,6 +77,7 @@ Each input is an object:
 | `description` | A tooltip.                                                                                                                                             |
 | `default`     | For a value: its value while nothing is wired and the user set none (`0.5`, `[0, 0]`, `{r: 1, g: 1, b: 1, a: 1}`). For a function input or a role input: the function it places while nothing is wired, named with its package, `"coollab::Disk"` (see *Default functions*). |
 | `domain`      | The range of values it takes.                                                                                                                          |
+| `bounds`      | For an image input (a function of a `Position2D`): how far from the point it is computed at the code reads it, `{dilate: "{reach}"}` or `"unbounded"` (see *Reading an image elsewhere: bounds*). |
 | `editing`     | How its slider edits it.                                                                                                                               |
 | `transfer`    | For a colour: the transfer function the code reads it in, `"Linear"` or `"Srgb"`. Required for a colour.                                             |
 | `alpha`       | For a colour with alpha: `"Straight"` or `"Premultiplied"`. Absent, the colour is opaque.                                                              |
@@ -97,6 +98,18 @@ There is no global to declare: the call is all it takes.
 ### Function inputs
 
 An input whose type is a function (`{parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}}`, an image) takes whatever computes it, spliced into this Brick's code: another Brick's output, a single value (a colour plugged into an image input reads as that colour everywhere), or an image, read at each point between its pixels. Left unplugged, it takes the default function of its type (a Checkerboard for an image, a Disk for a shape). Declare one when the code reads it at points of its own choosing - several copies of a shape, a blur. When it only ever reads it at the point it is computed at, declare a single value with a role instead (see *Roles*): the Brick is simpler, and works on single values too.
+
+### Reading an image elsewhere: bounds
+
+What is wired into an image input is sometimes stored as an image first (see *Function inputs in a rule*), which covers only part of the scene. So a Brick reading an image input anywhere but at the point it is computed at says how far, with `bounds`, and the stored image covers that much more around the visible frame:
+
+- `bounds: {dilate: "{reach}"}`: at most that far, in the unit of every 2D length (1 = half the image's height). It is a math expression, as a node's expression is written, of the Brick's Number inputs by their ids in braces, and of `{footprint}` (see *The footprint*): `"{radius} * 2 + {footprint}"`. An animated input regrows what is covered each frame, without a recompile.
+- `bounds: "unbounded"`: anywhere - a copy turned around the middle, a point drawn at random. What is stored then covers the visible frame only, and a warning says so whenever a stored image is read this way.
+- `bounds: "same"`: only at the point, which the code already shows when it reads `image(p)` with the point it is given, or a helper given it unchanged.
+
+Reading an image input elsewhere without declaring its `bounds` is an error when the Brick loads, naming the input and the function calling it. Anything computed from the point counts as elsewhere: `image(p + offset)`, `image(rotate(p, a))`, `image(p * 2.0)`, even when the offset is zero.
+
+Past the part of the scene it covers, an image is what its producer says: an image file's `outside` input picks transparent (the default), mirrored, repeated, or its edge stretched.
 
 ## Outputs
 
@@ -220,7 +233,7 @@ fn force() -> Vector {
 A rule reads a function input as any Brick does, at points of its own choosing: Push by Image compares `image(q)` on both sides of the particle, Attractor to an SDF follows `shape(q)` down to its edge. What is wired into it decides how it is provided, the same code either way:
 
 - **A function computed in a shader** (a shape, a noise, a chain of Bricks) is pasted into the rule's code, exact at every point.
-- **Stored data** (an image file, an ISF's output) is read from its pixels, filtered between them, placed as Image pixels places them: its height spanning the scene from bottom to top. A function only a fragment shader can compute (one calling `fwidth` or `dpdx`, or sampling a texture at its implicit level) is first baked into such an image, at the render size; one that nothing can bake is refused, the error naming what it calls.
+- **Stored data** (an image file, an ISF's output) is read from its pixels, filtered between them, placed as Image pixels places them: its height spanning the scene from bottom to top, and past its edge what its producer says (transparent by default). A function only a fragment shader can compute (one calling `fwidth` or `dpdx`, or sampling a texture at its implicit level) is first baked into such an image, one texel per footprint, over the visible frame grown by the input's `bounds` (see *Reading an image elsewhere: bounds*): Push by Image declares `bounds: {dilate: "{reach}"}`, so particles near the edge still compare the image on both sides. One that nothing can bake is refused, the error naming what it calls.
 - **Nothing wired**: a transparent colour, or the type's zero value.
 
 A function wired into a value input of a rule is lifted, read at each particle's position: a noise into Gravity's `strength` makes it vary over the scene. Only functions of the position lift into a rule for now.
@@ -389,13 +402,13 @@ fn main() -> vec2f {
 
 ### Ring of Copies: a function input
 
-A shape read at points of its own choosing needs a function input:
+A shape read at points of its own choosing needs a function input, declaring how far from the point it reads it - here anywhere, a copy turned around the middle:
 
 ````
 ```json5
 {
     inputs: [
-        {id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, default: "coollab::Disk"},
+        {id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, default: "coollab::Disk", bounds: "unbounded"},
         {id: "count", type: "Integer", default: 6},
     ],
     outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],

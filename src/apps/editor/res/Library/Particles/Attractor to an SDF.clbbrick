@@ -10,7 +10,7 @@ Tip: with Drag, particles settle on the outline instead of oscillating across it
 ```json5
 {
     inputs: [
-        {id: "shape", label: "Shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}},
+        {id: "shape", label: "Shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, bounds: {dilate: "{footprint}"}},
         {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 1},
     ],
     // `min_rate_hz`: the pull grows with the distance, as a spring's; longer steps would overshoot the edge.

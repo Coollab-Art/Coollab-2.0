@@ -2,11 +2,11 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    AcceptedEncodings, AlphaEncoding, AngleUnit, Bounds, ByDimension, Carrier, ColorRange, Condition,
-    CoordinateFrame, DeclaredType, Dimension, DirectionRemap, Domain, EditingSpec, Encoding, Form,
-    GenericName, InputFields, InputPart, InputSlot, InputSlotContract, Interface, LeafInput,
-    LeafType, OptionId, RadianceUnit, Role, SlotId, SlotType, TimeEncodingUnit, Transfer,
-    ValueType, ValueTypeFamily, read_by_dimension, read_optional_by_dimension,
+    AcceptedEncodings, AlphaEncoding, AngleUnit, Bounds, ByDimension, Carrier, ColorRange,
+    Condition, CoordinateFrame, DeclaredType, Dimension, DirectionRemap, Domain, EditingSpec,
+    Encoding, Form, GenericName, InputFields, InputPart, InputSlot, InputSlotContract, Interface,
+    LeafInput, LeafType, OptionId, RadianceUnit, Role, SlotId, SlotType, TimeEncodingUnit,
+    Transfer, ValueType, ValueTypeFamily, read_by_dimension, read_optional_by_dimension,
 };
 use crate::{DefaultEntry, DefaultFunction, NamedTable, TableRows};
 use serde::{Deserialize, Serialize};
@@ -480,6 +480,12 @@ impl DeclaredInput {
                 "it writes a field per dimension, `2d` and `3d`, but its type is the same in both"
             )
             .fix("write that field once, or name its type without its dimension (`Direction`)"));
+        }
+        if self.bounds.is_some() && !matches!(self.declared_type, DeclaredType::Function(_)) {
+            return Err(user_error!(
+                "it declares `bounds`, but only a function input is called away from a point"
+            )
+            .fix("remove them"));
         }
         let mut slot = match &self.declared_type {
             DeclaredType::Table(table) => self.table_slot(&table.named()?)?,

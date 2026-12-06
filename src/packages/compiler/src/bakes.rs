@@ -4,38 +4,39 @@
 
 use crate::gpu_helpers::HirBake;
 use crate::image::HirReferenceFrameSize;
-use crate::ir::{IrGraph, IrNode, ValueFunctionType, output_spec};
+use crate::ir::{HirBakeRegion, IrGraph, IrNode, ValueFunctionType, output_spec};
 use crate::pin::{
-    InputPinGroup, NodeIndex, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
+    InputPin, InputPinGroup, NodeIndex, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
 };
-use runtime::operations::prelude::{DataType, DtyImageSize};
+use runtime::operations::prelude::{DataType, DtyImageSize, DtyNumber};
 use slots::{Format, InheritedRole, ResolutionSource, Role, StorageRequirement};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, ResultExt};
 
 /// Bakes each ValueFunction an input of data of `graph` reads - an input requiring storage, an
 /// image a pass binds - at the resolution and in a format its storage requirement says, one bake
-/// shared by every input reading it alike. Runs once per unit, after expansion and before
-/// `insert_conversions`, which converts each bake's image like any other.
+/// shared by every input reading it alike. A bake read away from the points it is evaluated at
+/// (`HirAsImage::growths`) covers the frame grown by the union of how far each of its readers
+/// reads, at the density its resolution gives the frame (`HirBakeRegion`), evaluated each frame.
+/// Runs once per unit, after expansion and before `insert_conversions`, which converts each
+/// bake's image like any other.
 pub(crate) fn insert_bakes(graph: &mut IrGraph) -> Result<()> {
     let mut bakes = Bakes::default();
-    for reading in readings_of_functions(graph)? {
-        let baked = bakes.baked(graph, &reading).with_context(|| {
-            let node = graph.nodes.get(reading.node.0);
-            let pin = node.and_then(|node| {
-                node.input_pins()
-                    .get(reading.pin)
-                    .map(|pin| pin.name().to_owned())
-            });
-            format!(
-                "baking what the input `{}` of {} reads",
-                pin.unwrap_or_default(),
-                node.map_or_else(
-                    || format!("the IrNode {}", reading.node.0),
-                    IrNode::display_name
-                )
-            )
-        })?;
+    let readings = readings_of_functions(graph)?;
+    // Every reading of a bake, so its region is the union of theirs.
+    let mut keyed = Vec::new();
+    for reading in readings {
+        let key = bakes
+            .key(graph, &reading)
+            .with_context(|| reading.context(graph))?;
+        keyed.push((key, reading));
+    }
+    for (key, reading) in &keyed {
+        let sharing = (keyed.iter())
+            .filter(|(other, _)| other == key)
+            .map(|(_, reading)| reading);
+        let baked =
+            (bakes.baked(graph, key, reading, sharing)).with_context(|| reading.context(graph))?;
         (graph.nodes.get_mut(reading.node.0))
             .with_internal_context(|| format!("no IrNode {}", reading.node.0))?
             .input_pins_mut()
@@ -61,6 +62,38 @@ struct Reading {
     /// `None` for an input of data declaring none, which takes any format at the native
     /// resolution - for a function, the render size.
     storage: Option<StorageRequirement>,
+    /// How far from its points what reads it reads the function, each in the scene's units
+    /// (`HirAsImage::growths`); none for a reading at its points only.
+    growths: Vec<OutputPin<DtyNumber>>,
+    /// Each reader reading it anywhere, as a warning names it (`HirAsImage::reads_anywhere`).
+    reads_anywhere: Vec<String>,
+    /// What the bake is of, as its warnings name it.
+    label: Option<String>,
+}
+
+impl Reading {
+    /// What baking for it was doing, as an error's context says.
+    fn context(&self, graph: &IrGraph) -> String {
+        let node = graph.nodes.get(self.node.0);
+        let pin = node.and_then(|node| {
+            node.input_pins()
+                .get(self.pin)
+                .map(|pin| pin.name().to_owned())
+        });
+        format!(
+            "baking what the input `{}` of {} reads",
+            pin.unwrap_or_default(),
+            node.map_or_else(
+                || format!("the IrNode {}", self.node.0),
+                IrNode::display_name
+            )
+        )
+    }
+
+    /// Whether it reads the function away from its points: a bake of it covers a region.
+    fn reads_beyond_its_points(&self) -> bool {
+        !self.growths.is_empty() || !self.reads_anywhere.is_empty()
+    }
 }
 
 /// Every input of data of `graph` reading a ValueFunction. Only a ValueFunction's own inputs
@@ -79,6 +112,16 @@ fn readings_of_functions(graph: &IrGraph) -> Result<Vec<Reading>> {
             else {
                 continue;
             };
+            let (growths, reads_anywhere, label) = match node {
+                IrNode::AsImage(as_image) => (
+                    (as_image.growths.iter())
+                        .map(InputPin::<DtyNumber>::require_producer)
+                        .collect::<Result<_>>()?,
+                    as_image.reads_anywhere.clone(),
+                    as_image.label.clone(),
+                ),
+                _ => (Vec::new(), Vec::new(), None),
+            };
             readings.push(Reading {
                 node: NodeIndex(index),
                 pin: pin_index,
@@ -86,6 +129,9 @@ fn readings_of_functions(graph: &IrGraph) -> Result<Vec<Reading>> {
                 function_type,
                 read_as,
                 storage: pin.root_storage().cloned(),
+                growths,
+                reads_anywhere,
+                label,
             });
         }
     }
@@ -103,42 +149,76 @@ struct Bakes {
     host_footprint_size: Option<OutputPin<DtyImageSize>>,
 }
 
-#[derive(PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct BakeKey {
     function: OutputPinAddress,
     baked_type: ValueFunctionType,
     format: Format,
+    /// The size of the frame it covers.
     resolution: OutputPinAddress,
 }
 
 impl Bakes {
-    /// The image of the function `reading` reads, baked for it.
-    fn baked(
-        &mut self,
-        graph: &mut IrGraph,
-        reading: &Reading,
-    ) -> Result<OutputPin<TypedAtConstruction>> {
+    /// What the bake of the function `reading` reads is shared by.
+    fn key(&mut self, graph: &mut IrGraph, reading: &Reading) -> Result<BakeKey> {
         let source = (reading.storage.as_ref())
             .map_or(&ResolutionSource::Native, |storage| &storage.resolution);
         let resolution = self.resolution(graph, reading, source)?;
-        let formats = StorageRequirement::formats_of(reading.storage.as_ref());
-        let mut bake = HirBake::read_by(&reading.function_type, &reading.read_as, formats)?;
-        let key = BakeKey {
+        let bake = self.bake_for(reading)?;
+        Ok(BakeKey {
             function: reading.function,
             baked_type: bake.function_type().clone(),
             format: bake.stored().format(),
             resolution: resolution.address,
-        };
-        if let Some(baked) = self.inserted.get(&key) {
+        })
+    }
+
+    /// The bake `reading` reads, unconnected.
+    fn bake_for(&self, reading: &Reading) -> Result<HirBake> {
+        let formats = StorageRequirement::formats_of(reading.storage.as_ref());
+        HirBake::read_by(&reading.function_type, &reading.read_as, formats)
+    }
+
+    /// The image of the function `reading` reads, baked for it as `key` says, over the union of
+    /// the regions `sharing` - every reading of that bake - read.
+    fn baked<'a>(
+        &mut self,
+        graph: &mut IrGraph,
+        key: &BakeKey,
+        reading: &Reading,
+        sharing: impl Iterator<Item = &'a Reading> + Clone,
+    ) -> Result<OutputPin<TypedAtConstruction>> {
+        if let Some(baked) = self.inserted.get(key) {
             return Ok(baked.clone());
         }
+        let mut bake = self.bake_for(reading)?;
         bake.function.connect(OutputPin::new_typed(
             reading.function,
             reading.function_type.pin_type(),
         ))?;
-        bake.resolution.connect(resolution);
+        let frame_size = OutputPin::<DtyImageSize>::new(key.resolution);
+        if sharing.clone().any(Reading::reads_beyond_its_points) {
+            let label = (sharing.clone())
+                .find_map(|reading| reading.label.clone())
+                .unwrap_or_else(|| "a function".to_owned());
+            let mut region = HirBakeRegion::new(label);
+            region.frame_size.connect(frame_size);
+            for reading in sharing {
+                for growth in &reading.growths {
+                    region.add_growth(*growth);
+                }
+                region
+                    .reads_anywhere
+                    .extend(reading.reads_anywhere.iter().cloned());
+            }
+            let region = graph.add_node(region);
+            bake.resolution.connect(region.size);
+            bake.set_region(region.min, region.max);
+        } else {
+            bake.resolution.connect(frame_size);
+        }
         let baked = graph.add_node(bake)?;
-        self.inserted.insert(key, baked.clone());
+        self.inserted.insert(key.clone(), baked.clone());
         Ok(baked)
     }
 
@@ -212,7 +292,7 @@ mod tests {
     };
     use crate::test_utils::{function_of_one, image_function, image_function_type};
     use crate::wgsl_composer::CodeEnvironment;
-    use slots::prelude::{ColorValue, ImageSizeValue};
+    use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{
         AcceptedEncodings, AlphaEncoding, Encoding, InputKind, SampleType, SlotId, StorageFormats,
         Stored, ValueType,
@@ -401,5 +481,87 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
             .flat_map(|node| node.input_pins())
             .any(|pin| pin.from() == Some(size.address));
         assert!(read_by_the_bake);
+    }
+
+    /// An image of `function` at the size `size` gives, read as far as each of `growths` from its
+    /// points and anywhere by each of `anywhere`, the graph's output.
+    fn read_beyond_its_points(
+        graph: &mut IrGraph,
+        function: OutputPin<TypedAtConstruction>,
+        size: OutputPin<DtyImageSize>,
+        growths: &[f64],
+        anywhere: &[&str],
+    ) -> OutputPin<TypedAtConstruction> {
+        let storage = StorageRequirement {
+            formats: StorageFormats::Sampled(SampleType::Float { filterable: true }),
+            resolution: ResolutionSource::FromInput(SlotId::new("resolution").unwrap()),
+        };
+        let mut image =
+            HirAsImage::new(DataType::COLOR_IMAGE, AcceptedEncodings::Any, storage).unwrap();
+        image.image.connect(function).unwrap();
+        image.resolution.as_mut().unwrap().connect(size);
+        for growth in growths {
+            image.add_growth(graph.add_node(HirConstant::new(NumberValue(*growth))));
+        }
+        image.reads_anywhere = anywhere.iter().map(|reader| (*reader).to_owned()).collect();
+        graph.add_node(image)
+    }
+
+    /// The regions of the bakes of `graph`: how many growths and readers anywhere each has.
+    fn regions(graph: &IrGraph) -> Vec<(usize, usize)> {
+        (graph.nodes.iter())
+            .filter_map(|node| match node {
+                IrNode::BakeRegion(region) => {
+                    Some((region.growths.len(), region.reads_anywhere.len()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn eight_by_four(graph: &mut IrGraph) -> OutputPin<DtyImageSize> {
+        graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new_clamped(
+            8, 4,
+        ))))
+    }
+
+    /// Read at its points only, a bake covers the frame its resolution gives, sized by it: no
+    /// region evaluated.
+    #[test]
+    fn a_bake_read_at_its_points_covers_the_frame() {
+        let mut graph = IrGraph::new();
+        let red = graph.add_node(red());
+        let size = eight_by_four(&mut graph);
+        let image = read_beyond_its_points(&mut graph, red, size, &[], &[]);
+        graph.set_output(image);
+        insert_bakes(&mut graph).unwrap();
+        assert!(regions(&graph).is_empty());
+    }
+
+    /// Read away from its points by two readers, one bake covers the union of how far each reads,
+    /// and one reading it anywhere is warned of.
+    #[test]
+    fn a_bake_read_away_from_its_points_covers_the_union_of_its_readings() {
+        let mut graph = IrGraph::new();
+        let red = graph.add_node(red());
+        let size = eight_by_four(&mut graph);
+        let near = read_beyond_its_points(&mut graph, red.clone(), size, &[0.1], &[]);
+        let far = read_beyond_its_points(&mut graph, red, size, &[0.5], &["a reader"]);
+        graph.add_output("near", near);
+        graph.add_output("far", far);
+        insert_bakes(&mut graph).unwrap();
+        assert_eq!(regions(&graph), vec![(2, 1)]);
+    }
+
+    /// Read anywhere and nowhere else, a bake covers the frame, its reader warned of.
+    #[test]
+    fn a_bake_read_anywhere_covers_the_frame_and_warns() {
+        let mut graph = IrGraph::new();
+        let red = graph.add_node(red());
+        let size = eight_by_four(&mut graph);
+        let image = read_beyond_its_points(&mut graph, red, size, &[], &["a reader"]);
+        graph.set_output(image);
+        insert_bakes(&mut graph).unwrap();
+        assert_eq!(regions(&graph), vec![(0, 1)]);
     }
 }

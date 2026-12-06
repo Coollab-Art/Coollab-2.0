@@ -192,6 +192,7 @@ pub(super) fn brick_outputs(
             .collect::<Result<Vec<_>>>()
     })
     .context("in the json5 block")?;
+    let inputs = declared;
     (outputs.into_iter())
         .map(|(declared, slot)| {
             // A Brick following no dimension computes as in 2D, wherever it is placed.
@@ -204,6 +205,7 @@ pub(super) fn brick_outputs(
                     reads.get(dimension),
                     &tables,
                     &options,
+                    inputs,
                     dimension,
                     environment,
                 )
@@ -215,6 +217,7 @@ pub(super) fn brick_outputs(
 
 /// The function computing the output `declared` of the code `wgsl` in `dimension`, reading
 /// `reads` and the Tables `tables`, comparing each Enum input of `options` with its options,
+/// calling each function input of `inputs` as far from its point as its `bounds` say,
 /// composed in `environment`.
 fn output_function(
     declared: &DeclaredOutput,
@@ -222,6 +225,7 @@ fn output_function(
     reads: &[(SlotId, ValueFunctionType, InputKind)],
     tables: &[(SlotId, RowLayout)],
     options: &[(SlotId, Vec<EnumOption>)],
+    inputs: &[DeclaredInput],
     dimension: Dimension,
     environment: CodeEnvironment,
 ) -> Result<HirValueFunction> {
@@ -241,6 +245,11 @@ fn output_function(
     }
     for (id, options) in options {
         function.set_options(id.as_str(), options.clone())?;
+    }
+    for input in inputs {
+        if let Some(bounds) = &input.bounds {
+            function.set_bounds(input.id.as_str(), bounds.clone())?;
+        }
     }
     Ok(function)
 }
