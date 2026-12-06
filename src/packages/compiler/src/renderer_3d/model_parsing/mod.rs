@@ -21,7 +21,7 @@ use utils::{Result, unsupported_in_browser};
 /// hands over is right-handed, in the file's axes and unit; a glTF is `Y` up in meters by its
 /// spec, an FBX is brought into meters and `Y` up by the importer from what it declares, and a
 /// file that declares neither (an OBJ, a PLY, an STL) is read as the user says, `Y` up in meters
-/// unless told otherwise.
+/// unless told otherwise. See `326-Units and Axes.md`.
 // TODO(3D) shown and set on the model's UiNode, once there is one: only the tests place a model.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelImport {

@@ -43,6 +43,9 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- 💥 3D is Z up, so a 2D scene placed in 3D lies on the ground as a map seen from above; models are turned and scaled into meters when they load
+- ✨ A Brick can give a field two values, one for 2D and one for 3D (`{"2d": .., "3d": ..}`): a default, a label, a range...; the shipped particle rules point "up" along each dimension's up
+- 🤏 A number wired into a length says what 1 means: half the image's height in 2D, a meter in 3D
 - 💥 Bricks declare a colour's encoding with `transfer` (`"Srgb"` or `"Linear"`) and a direction's coordinate frame with `frame` (`"World"`, `"Tangent"`), replacing the `space` key
 - 🟦 Keyframes: a curve you shape by hand, from keys you add, drag and delete, each segment constant, linear or a Bezier with free handles; before the first key and after the last it holds, repeats or goes back and forth
 - 🟦 Color Gradient: colours placed along a line, blended smoothly (in Oklab, so there's no dark band between two colours nor toward transparent), each segment constant or linear

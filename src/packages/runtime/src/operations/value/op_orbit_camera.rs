@@ -4,7 +4,7 @@ use slots::prelude::*;
 
 /// A camera orbiting `target`: `distance` away, turned `azimuth` around the
 /// up axis, `Z`, from -Y (south of it, looking north) towards +X, and raised
-/// `elevation` above the horizon.
+/// `elevation` above the horizon (`326-Units and Axes.md`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpOrbitCamera {
     pub distance: InputPin<DtyLength>,

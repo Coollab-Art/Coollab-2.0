@@ -12,7 +12,7 @@
 //!
 //! A pixel is addressed from the image's top-left corner, `y` down, its centre at half-integers
 //! (`(i + 0.5, j + 0.5)` for the pixel of column `i`, row `j`), as a fragment's position is; a
-//! texture's uv is a pixel's divided by the image's size. See `Length Unit.md`.
+//! texture's uv is a pixel's divided by the image's size. See `326-Units and Axes.md`.
 
 use glam::{DVec2, DVec3};
 use std::f64::consts::{PI, TAU};
