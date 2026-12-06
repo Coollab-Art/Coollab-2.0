@@ -222,7 +222,7 @@ fn interface_of(shadertoy: &ParsedShadertoy) -> Result<Interface> {
         // for display-referred values): `Radiance` wired in is shown as a `Color` first,
         // tonemapped by default.
         let contract = match channel.function_read {
-            Some(_) => foreign_function_input(id),
+            Some(_) => foreign_function_input(id)?,
             None => foreign_image_input(id),
         };
         let label = Some(channel.name.to_owned());

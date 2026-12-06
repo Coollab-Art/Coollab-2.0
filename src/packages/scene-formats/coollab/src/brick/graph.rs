@@ -5,16 +5,15 @@ use crate::default_function::{role_default_function, type_default_function};
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, RowLayout, ValueFunctionType};
 use compiler::particles::{Dimension, RuleOutput};
-use compiler::pin::{InputPin, InputPinGroup};
+use compiler::pin::InputPinGroup;
 use compiler::{CodeEnvironment, OutputsAs, SharedModuleResolver};
-use runtime::operations::prelude::DataType;
 use slots::prelude::EnumOption;
 use slots::{
-    BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
+    BoundTypes, ByDimension, DeclaredEncoding, DeclaredFunction, DeclaredInput,
     DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType,
-    DefaultFunction, ElementRole, Held, InputKind, InputSlot, LeafOutput, OutputFields, OutputSlot,
-    OutputSlotContract, ProducedEncoding, Role, SimulationRole, SlotId, SlotType, ValueRole,
-    ValueType, ValueTypeFamily, Whose, declared_input_slots,
+    DefaultFunction, ElementRole, InputKind, InputSlot, LeafOutput, OutputFields, OutputSlot,
+    OutputSlotContract, Role, SimulationRole, SlotId, SlotType, ValueRole,
+    ValueTypeFamily, Whose, declared_input_slots,
 };
 use std::sync::Arc;
 use utils::{Result, ResultExt, unsupported_error, user_error};
@@ -67,39 +66,18 @@ impl Brick {
             }
             functions.push((function_output.slot.contract.id.as_str(), function));
         }
-        let Some((_, first)) = functions.first_mut() else {
+        if functions.is_empty() {
             return Ok(graph);
-        };
-        // Every function takes the Brick's inputs: the first one's pins type the graph's, but an
-        // Enum's, which holds its option, and which each function's pin reads by number
-        // (`Encoding::of_shader_value`), converted where it becomes a uniform field.
-        let mut declared_parameters = Vec::new();
-        for slot in parameters {
-            let id = slot.contract.id.as_str();
-            let slot_type = slot.contract.slot_type();
-            let is_enum =
-                (slot_type.as_leaf()).is_some_and(|leaf| *leaf.value_type() == ValueType::Enum);
-            let pin_type = if is_enum {
-                DataType::Slot(slot_type).into()
-            } else {
-                first.input_pin(id)?.pin_type()
-            };
-            let mut declared = InputPin::new_typed(id, pin_type);
-            let fields = slot.fields(bound.dimension());
-            declared.label = fields.label.clone();
-            declared.description = fields.description.clone();
-            if let Some(default) = &fields.default {
-                let in_dimension = slot.contract.value_in_bound_dimension(default, bound)?;
-                declared.default = Some(in_dimension.unwrap_or_else(|| default.clone()));
-                declared.editing_spec = fields.editing_spec.clone();
-            }
-            declared_parameters.push((id, declared));
         }
-        for (id, mut declared) in declared_parameters {
-            graph.forward_input(&mut declared)?;
-            let producer = declared.require_producer()?;
+        // Every function takes the Brick's inputs, each a parameter of the graph typed as a call
+        // passes it, which a function's pin reads as it is: an Enum's option as data, which its
+        // pin reads by number (`Encoding::of_shader_value`), converted where it becomes a uniform
+        // field.
+        let parameters: Vec<InputSlot> = parameters.into_iter().cloned().collect();
+        let (producers, _) = graph.declare_parameters(&parameters, bound)?;
+        for (slot, producer) in parameters.iter().zip(producers) {
             for (_, function) in &mut functions {
-                function.input_pin(id)?.connect(producer.clone())?;
+                (function.input_pin(slot.contract.id.as_str())?).connect(producer.clone())?;
             }
         }
         for (id, function) in functions {
@@ -268,13 +246,10 @@ fn output_slot(
 ) -> Result<OutputSlot> {
     let leaves = ByDimension::try_build(declared.declared_type.follows_dimension(), |dimension| {
         let computed_type = declared.computed_type(dimension)?;
-        Ok(LeafOutput {
-            carrier: Carrier::Code,
-            ..LeafOutput::new(
-                computed_type.leaf_type(),
-                ProducedEncoding::Fixed(Held::Value(computed_type.encoding)),
-            )
-        })
+        Ok(LeafOutput::computed_by_code(
+            computed_type.leaf_type(),
+            computed_type.encoding,
+        ))
     })?;
     let mut contract = OutputSlotContract::of_leaves(declared.id.clone(), leaves);
     if let Some(part) = declared.role {
@@ -383,9 +358,7 @@ pub(super) fn graph_inputs(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>>
     let slots = declared_input_slots(declared).context("in the json5 block")?;
     (slots.into_iter())
         .map(|mut slot| {
-            for leaf in slot.contract.leaves_mut() {
-                leaf.carrier = Carrier::Code;
-            }
+            slot.contract = slot.contract.carried_as_code()?;
             if slot.default_function.is_none()
                 && let Some(leaf) = slot.contract.leaf_in(Dimension::Two)
             {

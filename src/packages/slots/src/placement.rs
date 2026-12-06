@@ -4,7 +4,7 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    Application, AppliedInput, BoundTypes, Carrier, Dimension, Interface, Offer,
+    AppliedInput, BoundTypes, Carrier, Dimension, Interface, Offer,
     OutputSlotContract, Plug, PlugEnd, PlugTo, QuickFix, RowSource, SlotId, SlotPath, SlotType,
     placed_output, plug, refusal_error,
 };
@@ -150,15 +150,8 @@ impl Interface {
                     &input.label(bound_types.dimension()),
                 ));
             }
-            let application = contract.application_of(&wired, bound_types.dimension());
-            if let (Application::Lifted | Application::ByDomainRule, SlotType::Leaf(leaf)) =
-                (application, &wired)
-            {
-                applied.push(AppliedInput {
-                    id: contract.id.clone(),
-                    application,
-                    wired: leaf.clone(),
-                });
+            if let Some(input) = contract.applied(&wired, bound_types.dimension()) {
+                applied.push(input);
                 bound_types.insert(contract.id.clone(), wired);
                 continue;
             }
@@ -174,7 +167,7 @@ impl Interface {
             .outputs
             .iter()
             .map(|output| {
-                let bound = placed_output_type(&output.contract, &bound_types, &applied)?;
+                let bound = output_type_where_applied(&output.contract, &bound_types, &applied)?;
                 Ok(if rows_read.is_empty() {
                     Some(bound)
                 } else {
@@ -199,24 +192,7 @@ impl Interface {
         output: &OutputSlotContract,
         bound_types: &BoundTypes,
     ) -> Result<SlotType> {
-        let applied: Vec<AppliedInput> = (self.positional_inputs())
-            .filter_map(|input| {
-                let contract = &input.contract;
-                let wired = bound_types.type_of(&contract.id)?;
-                let application = contract.application_of(wired, bound_types.dimension());
-                match (application, wired) {
-                    (Application::Lifted | Application::ByDomainRule, SlotType::Leaf(leaf)) => {
-                        Some(AppliedInput {
-                            id: contract.id.clone(),
-                            application,
-                            wired: leaf.clone(),
-                        })
-                    }
-                    _ => None,
-                }
-            })
-            .collect();
-        placed_output_type(output, bound_types, &applied)
+        output_type_where_applied(output, bound_types, &self.applied_inputs(bound_types))
     }
 
     /// Its placement while nothing binds it: each slot of the type it
@@ -242,7 +218,7 @@ pub fn refused_wire_into_value_only(label: &str) -> Error {
 /// The type of `output` at a placement binding `bound_types` where `applied` apply a function
 /// wired into them by type: its bound one, or for an output computed by code, what it computes
 /// once they apply it ([`placed_output`]).
-fn placed_output_type(
+fn output_type_where_applied(
     output: &OutputSlotContract,
     bound_types: &BoundTypes,
     applied: &[AppliedInput],

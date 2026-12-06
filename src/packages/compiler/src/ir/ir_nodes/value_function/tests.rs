@@ -9,10 +9,13 @@ use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstr
 use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
 use slots::prelude::NumberValue;
+use crate::ir::callee_output_spec;
 use slots::{
-    Affine, AlphaEncoding, ColorToNumber, Domain, Encoding, Fit, Form, InputKind, LeafType,
-    Parameter, Parameters, ResolvedConversion, ResolvedFit, ResolvedValueConversion, Rounding,
-    SlotId, TruthThreshold, ValueType, ValueTypeStep, WireReading,
+    AcceptedEncodings, Affine, AlphaEncoding, ArchetypePart, BoundTypes,
+    ColorToNumber, Domain, Encoding, Fit, Form, InputKind, InputSlot, InputSlotContract,
+    Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters,
+    ResolvedConversion, ResolvedFit, ResolvedValueConversion, Role, Rounding, SlotId, SlotType,
+    TruthThreshold, ValueType, ValueTypeStep, WireReading,
 };
 
 fn typed(value_type: ValueType, form: Form) -> ValueFunctionType {
@@ -481,4 +484,47 @@ fn an_input_read_elsewhere_declares_its_bounds() {
         assert!(reading_an_image(body, false).verify().is_err(), "{body}");
         reading_an_image(body, true).verify().unwrap();
     }
+}
+
+/// A call's output and the ValueFunction it places compute one function: where the function wired
+/// into a role input is called by the domain rule, at what the code computes, both compute that
+/// function's value in its working encoding, not the encoding the code declares.
+#[test]
+fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
+    let point = typed(ValueType::Position2D, Form::Value);
+    let mut rotate = rotate();
+    let heading = LeafType::of(ValueType::Angle, Form::IMAGE);
+    rotate.apply_wired("point", &heading).unwrap();
+
+    let code_input = |id: &str, reads: &ValueFunctionType| {
+        InputSlotContract::new(
+            SlotId::new(id).unwrap(),
+            reads.leaf_type(),
+            AcceptedEncodings::only(reads.encoding),
+        )
+        .carried_as_code()
+        .unwrap()
+    };
+    let interface = Interface {
+        inputs: vec![
+            InputSlot::new(
+                code_input("point", &point)
+                    .with_role(Role::Archetype(ArchetypePart::ModifierInput)),
+            ),
+            InputSlot::new(code_input("angle", &typed(ValueType::Number, Form::Value))),
+        ],
+        outputs: vec![OutputSlot::new(OutputSlotContract::computed_by_code(
+            SlotId::new("main").unwrap(),
+            point.leaf_type(),
+            point.encoding,
+        ))],
+        functions: Vec::new(),
+    };
+    let bound = BoundTypes::binding(SlotId::new("point").unwrap(), SlotType::Leaf(heading));
+    let output = callee_output_spec(&interface, &interface.outputs[0], &bound).unwrap();
+    assert_eq!(
+        rotate.computed_type().encoding,
+        (ValueFunctionType::in_working_encoding(&LeafType::single(ValueType::Angle)).unwrap()).encoding
+    );
+    assert_eq!(output.pin_type, rotate.computed_type().pin_type());
 }

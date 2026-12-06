@@ -133,6 +133,26 @@ pub(crate) struct RoleArgument {
     pub(crate) reads: ValueFunctionType,
 }
 
+/// What code declared to compute `declared` computes once `applied` apply what is wired into them
+/// ([`ValueFunctionType::applied`]): the function a domain input is called as, in its working
+/// encoding; else `declared` over the parameters merged with the lifted ones'
+/// (`slots::placed_output`). What a call's output and the ValueFunction it places both compute.
+pub fn placed_function_type(
+    declared: &ValueFunctionType,
+    applied: &[AppliedInput],
+) -> Result<ValueFunctionType> {
+    let placed = placed_output(&declared.leaf_type(), applied)?;
+    let encoding = match (applied.iter()).find(|input| input.application == Application::ByDomainRule)
+    {
+        Some(domain) => ValueFunctionType::in_working_encoding(&domain.wired)?.encoding,
+        None => declared.encoding,
+    };
+    Ok(ValueFunctionType {
+        encoding,
+        form: placed.form().clone(),
+    })
+}
+
 /// What a ValueFunction computes, or what one of its inputs gives it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ValueFunctionType {
@@ -159,6 +179,34 @@ impl ValueFunctionType {
             encoding: working_shader_encoding(leaf)?,
             form: leaf.form().clone(),
         })
+    }
+
+    /// The function of `leaf` code declared in `encoding` holds - a contract's
+    /// (`slots::LeafInput::code_encoding`, `slots::LeafOutput::code_encoding`): in it while it is
+    /// of `leaf`'s ValueType, else in the working encoding - a generic slot bound to another
+    /// ValueType is read in that one's.
+    pub fn of_code(leaf: &LeafType, encoding: Option<Encoding>) -> Result<Self> {
+        match encoding {
+            Some(encoding) if encoding.value_type() == *leaf.value_type() => Ok(Self {
+                encoding,
+                form: leaf.form().clone(),
+            }),
+            Some(_) | None => Self::in_working_encoding(leaf),
+        }
+    }
+
+    /// The function an input whose code reads `declared` reads what is wired into it, of `wired`,
+    /// as, applied as `application`: `declared` read as it is, over `wired`'s parameters where
+    /// lifted, or `wired` in its working encoding by the domain rule.
+    pub fn applied(declared: &Self, application: Application, wired: &LeafType) -> Result<Self> {
+        match application {
+            Application::Direct => Ok(declared.clone()),
+            Application::Lifted => Ok(Self {
+                encoding: declared.encoding,
+                form: wired.form().clone(),
+            }),
+            Application::ByDomainRule => Self::in_working_encoding(wired),
+        }
     }
 
     /// A WGSL function `name` of this type, which ignores its arguments and returns `value`.
@@ -358,14 +406,10 @@ impl HirValueFunction {
     pub fn apply_wired(&mut self, input: &str, wired: &LeafType) -> Result<()> {
         let slot = self.input_mut(input)?;
         let application = application_of_types(&slot.reads.leaf_type(), slot.kind, wired);
-        let pin_type = match application {
-            Application::Direct => return Ok(()),
-            Application::Lifted => ValueFunctionType {
-                encoding: slot.reads.encoding,
-                form: wired.form().clone(),
-            },
-            Application::ByDomainRule => ValueFunctionType::in_working_encoding(wired)?,
-        };
+        if application == Application::Direct {
+            return Ok(());
+        }
+        let pin_type = ValueFunctionType::applied(&slot.reads, application, wired)?;
         slot.pin = InputPin::new_typed(input, pin_type.pin_type());
         slot.application = application;
         self.computed_type = self.placed_type()?;
@@ -384,15 +428,7 @@ impl HirValueFunction {
                 })
             })
             .collect::<Result<_>>()?;
-        let placed = placed_output(&self.declared_type.leaf_type(), &applied)?;
-        let encoding = match self.domain_input() {
-            Some(input) => input.wired_type()?.encoding,
-            None => self.declared_type.encoding,
-        };
-        Ok(ValueFunctionType {
-            encoding,
-            form: placed.form().clone(),
-        })
+        placed_function_type(&self.declared_type, &applied)
     }
 
     /// It passed as the function of its role inputs it computes: their types, in order, to what

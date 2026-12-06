@@ -1,5 +1,5 @@
 use crate::hir_graph::{AddressedOutputs, ErasedHirNode, ErasedOutputs, HirNode, TypedHirNode};
-use crate::ir::{HirConstantDyn, HirParameterDyn, HirStoredReadDyn, IrGraph, input_pin_type};
+use crate::ir::{HirConstantDyn, HirParameterDyn, HirStoredReadDyn, IrGraph, argument_pin};
 use crate::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
     OutputPinSpec, OutputPins, PinType, StaticPinKind, TypedAtConstruction,
@@ -213,8 +213,8 @@ impl HirGraph {
         producer
     }
 
-    /// One parameter per input of `inputs`, in order, each playing the
-    /// input's role and of its type at a placement binding it `bound_types`: the
+    /// One parameter per input of `inputs`, in order, each declared as the pin a call passes it
+    /// through (`argument_pin`) at a placement binding it `bound_types`: the
     /// graph of a scene of that interface, compiled for those types, which a
     /// call passes one argument per input. Returns the producers of the inputs
     /// playing no inherited role, in order, and what plays each inherited
@@ -236,12 +236,7 @@ impl HirGraph {
                     after_a_role = true;
                 }
                 None if !after_a_role => {
-                    let mut pin = InputPin::new_typed(
-                        contract.id.as_str(),
-                        input_pin_type(contract, bound_types)?,
-                    );
-                    pin.role = contract.role.clone();
-                    positional.push(self.declare_parameter(pin));
+                    positional.push(self.declare_parameter(argument_pin(slot, bound_types)?));
                 }
                 None => {
                     return Err(internal_error!(

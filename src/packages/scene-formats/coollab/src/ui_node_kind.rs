@@ -14,7 +14,7 @@ use scene_format::{InterfaceState, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    AcceptedEncodings, ArchetypePart, BundleContract, Carrier, ClockRole, ColorAccepts,
+    AcceptedEncodings, ArchetypePart, BundleContract, ClockRole, ColorAccepts,
     EditingSpec, Encoding, Form, Format, Generic, Held, InheritedRole, InputSlot,
     InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding,
     RadianceParts, Role, SlotId, SlotPath, SlotType, Stored, ValueType,
@@ -769,14 +769,8 @@ impl OutputDeclaration {
     /// where it reads it.
     pub fn returned_function_slot(&self, function: &LeafType) -> Result<OutputSlot> {
         let encoding = ValueFunctionType::in_working_encoding(function)?.encoding;
-        let mut contract = OutputSlotContract::new(
-            self.id.clone(),
-            function.clone(),
-            ProducedEncoding::Fixed(Held::Value(encoding)),
-        );
-        for leaf in contract.leaves_mut() {
-            leaf.carrier = Carrier::Code;
-        }
+        let mut contract =
+            OutputSlotContract::computed_by_code(self.id.clone(), function.clone(), encoding);
         if let Some(part) = self.archetype_part {
             contract.role = Some(Role::Archetype(part));
         }

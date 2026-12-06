@@ -14,8 +14,8 @@ use runtime::operations::prelude::{DtyColorImage, StateId};
 use shadertoy::HirShadertoy;
 use slots::prelude::*;
 use slots::{
-    AlphaEncoding, Carrier, Encoding, Form, Held, InputKind, InputSlot, Interface, LeafType,
-    OutputSlot, OutputSlotContract, ProducedEncoding, SlotId,
+    AlphaEncoding, Encoding, Form, InputKind, InputSlot, Interface, LeafType,
+    OutputSlot, OutputSlotContract, SlotId,
 };
 use std::num::NonZeroUsize;
 
@@ -81,14 +81,8 @@ fn stateful_scene() -> Result<(HirGraph, Interface)> {
         scene.add_node(disk)
     };
     scene.add_output("main", disk);
-    let mut returned = OutputSlotContract::new(
-        SlotId::new("main")?,
-        LeafType::COLOR_IMAGE,
-        ProducedEncoding::Fixed(Held::Value(colours().encoding)),
-    );
-    for leaf in returned.leaves_mut() {
-        leaf.carrier = Carrier::Code;
-    }
+    let returned =
+        OutputSlotContract::computed_by_code(SlotId::new("main")?, LeafType::COLOR_IMAGE, colours().encoding);
     let interface = Interface {
         inputs: (scene.role_parameters().into_iter())
             .map(|role| InputSlot::of_inherited_role(role.clone()))

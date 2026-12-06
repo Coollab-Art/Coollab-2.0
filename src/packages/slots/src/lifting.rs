@@ -8,8 +8,9 @@
 //! `315-Lifting and the Domain Rule.md`.
 
 use crate::{
-    Carrier, Dimension, Form, InputSlot, InputSlotContract, Interface, LeafType, Parameter,
-    Parameters, Plug, PlugEnd, PlugTo, Refusal, Role, Side, SlotId, SlotType, plug,
+    BoundTypes, Carrier, Dimension, Form, InputSlot, InputSlotContract, Interface, LeafOutput,
+    LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters, Plug, PlugEnd, PlugTo,
+    Refusal, Role, Side, SlotId, SlotType, plug,
 };
 use utils::{Result, user_error};
 
@@ -63,6 +64,21 @@ impl InputSlotContract {
                 application_of_types(&leaf.slot_type, self.input_kind(), wired)
             }
             _ => Application::Direct,
+        }
+    }
+
+    /// What its code applies of `wired`, wired whole into it, its scene bound to `dimension`:
+    /// `None` where it reads it as it is ([`Self::application_of`]).
+    pub fn applied(&self, wired: &SlotType, dimension: Dimension) -> Option<AppliedInput> {
+        match (self.application_of(wired, dimension), wired) {
+            (application @ (Application::Lifted | Application::ByDomainRule), SlotType::Leaf(leaf)) => {
+                Some(AppliedInput {
+                    id: self.id.clone(),
+                    application,
+                    wired: leaf.clone(),
+                })
+            }
+            _ => None,
         }
     }
 }
@@ -284,6 +300,53 @@ impl PassedAsFunction {
 }
 
 impl Interface {
+    /// It as the function of its role inputs its one output computes, of `function_type` in
+    /// `dimension` ([`Self::passed_as_function`]): its other inputs, its functions, and that output
+    /// returning the function. An internal error on one of several outputs, or one no code
+    /// computes.
+    pub fn as_function_of_role_inputs(
+        &self,
+        function_type: &SlotType,
+        dimension: Dimension,
+    ) -> Result<Interface> {
+        let [output] = self.outputs.as_slice() else {
+            return Err(utils::internal_error!(
+                "a scene of {} outputs passed as the function of its role inputs",
+                self.outputs.len()
+            ));
+        };
+        let (Some(encoding), Some(function)) = (
+            (output.contract.leaf_in(dimension)).and_then(LeafOutput::code_encoding),
+            function_type.as_leaf(),
+        ) else {
+            return Err(utils::internal_error!(
+                "a scene passed as a {function_type}, which is no function its code computes"
+            ));
+        };
+        Ok(Interface {
+            inputs: (self.inputs.iter())
+                .filter(|input| input.contract.input_kind() != InputKind::Role)
+                .cloned()
+                .collect(),
+            outputs: vec![OutputSlot::new(OutputSlotContract::computed_by_code(
+                output.contract.id.clone(),
+                function.clone(),
+                encoding,
+            ))],
+            functions: self.functions.clone(),
+        })
+    }
+
+    /// The inputs whose code applies what `bound_types` binds them to ([`InputSlotContract::applied`]).
+    pub fn applied_inputs(&self, bound_types: &BoundTypes) -> Vec<AppliedInput> {
+        (self.positional_inputs())
+            .filter_map(|input| {
+                let wired = bound_types.type_of(&input.contract.id)?;
+                input.contract.applied(wired, bound_types.dimension())
+            })
+            .collect()
+    }
+
     /// Its inputs playing an archetype's input part, in order.
     pub fn role_inputs(&self) -> impl Iterator<Item = &InputSlot> {
         (self.inputs.iter()).filter(|input| input.contract.input_kind() == InputKind::Role)

@@ -4,11 +4,11 @@ use compiler::ir::HirCall;
 use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee, OutputsAs, WeakCallees};
 use derivative::Derivative;
-use slots::{Carrier, InputKind, Interface, OutputSlot, OutputSlotContract, SlotId, SlotType};
+use slots::{Interface, SlotId, SlotType};
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::sync::Arc;
-use utils::{Error, OptionExt, Result, session_hash};
+use utils::{Error, OptionExt, Result, ResultExt, session_hash};
 
 /// A scene ready to be placed in a graph: its interface, and its [`Callee`]s, one per
 /// [`BoundSlots`] (the types its generic inputs are bound to, the scenes picked for its function
@@ -308,39 +308,9 @@ impl Scene {
         bound: &BoundSlots,
         function_type: &SlotType,
     ) -> Result<HirCall> {
-        let interface = self.interface.ready_or_error()?;
-        let [output] = interface.outputs.as_slice() else {
-            return Err(utils::internal_error!(
-                "'{}', of {} outputs, passed as the function of its role inputs",
-                self.name,
-                interface.outputs.len()
-            ));
-        };
-        let dimension = bound.types.dimension();
-        let (Some(computed), Some(function)) =
-            (output.contract.leaf_in(dimension), function_type.as_leaf())
-        else {
-            return Err(utils::internal_error!(
-                "'{}' is passed as a {function_type}, which is no function of a value",
-                self.name
-            ));
-        };
-        let mut contract = OutputSlotContract::new(
-            output.contract.id.clone(),
-            function.clone(),
-            computed.encoding.clone(),
-        );
-        for leaf in contract.leaves_mut() {
-            leaf.carrier = Carrier::Code;
-        }
-        let as_function = Interface {
-            inputs: (interface.inputs.iter())
-                .filter(|input| input.contract.input_kind() != InputKind::Role)
-                .cloned()
-                .collect(),
-            outputs: vec![OutputSlot::new(contract)],
-            functions: interface.functions.clone(),
-        };
+        let as_function = (self.interface.ready_or_error()?)
+            .as_function_of_role_inputs(function_type, bound.types.dimension())
+            .with_context(|| format!("placing '{}'", self.name))?;
         let bound = BoundSlots {
             outputs: OutputsAs::FunctionOfRoleInputs,
             ..bound.clone()

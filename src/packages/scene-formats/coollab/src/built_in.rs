@@ -27,7 +27,7 @@ use scene_format::{EntryDeclaration, EntryMetadata, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
-    AcceptedEncodings, ArchetypePart, BundleContract, Carrier, DefaultFunction, Encoding, Form,
+    AcceptedEncodings, ArchetypePart, BundleContract, DefaultFunction, Encoding, Form,
     FunctionSlot, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
     OutputSlotContract, QuickFix, Role, SlotId, Table, ValueType,
 };
@@ -472,14 +472,12 @@ fn particle_sprites_interface() -> Result<Interface> {
         any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::RendererInput));
     let sprite = {
         let sprite_type = HirParticleSprites::SPRITE_TYPE;
-        let mut contract = InputSlotContract::new(
+        let contract = InputSlotContract::new(
             SlotId::new(SPRITE_INPUT)?,
             LeafType::holding(&sprite_type.encoding, sprite_type.form),
             AcceptedEncodings::only(sprite_type.encoding),
-        );
-        (contract.leaf_mut())
-            .internal_context("the sprite Sprites draws is a leaf")?
-            .carrier = Carrier::Code;
+        )
+        .carried_as_code()?;
         InputSlot {
             default_function: Some(DefaultFunction::ParticlesShape),
             ..InputSlot::new(contract)

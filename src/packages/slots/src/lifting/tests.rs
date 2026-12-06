@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    AcceptedEncodings, ArchetypePart, Encoding, Held, InputSlot, OutputSlot, OutputSlotContract,
-    PlugInto, ProducedEncoding, SlotPath, UnplugSourceInput, ValueType, refusal_error,
+    AcceptedEncodings, ArchetypePart, Encoding, InputSlot, OutputSlot, OutputSlotContract,
+    PlugInto, SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
 
 fn id(text: &str) -> SlotId {
@@ -33,10 +33,9 @@ fn code_input(name: &str, slot_type: LeafType, part: Option<ArchetypePart>) -> I
         id(name),
         slot_type,
         AcceptedEncodings::only(Encoding::Number),
-    );
-    for leaf in contract.leaves_mut() {
-        leaf.carrier = Carrier::Code;
-    }
+    )
+    .carried_as_code()
+    .unwrap();
     if let Some(part) = part {
         contract = contract.with_role(Role::Archetype(part));
     }
@@ -45,17 +44,13 @@ fn code_input(name: &str, slot_type: LeafType, part: Option<ArchetypePart>) -> I
 
 /// A Brick of `inputs` computing `output`.
 fn brick(inputs: Vec<InputSlot>, output: LeafType) -> Interface {
-    let mut contract = OutputSlotContract::new(
-        id("main"),
-        output,
-        ProducedEncoding::Fixed(Held::Value(Encoding::Number)),
-    );
-    for leaf in contract.leaves_mut() {
-        leaf.carrier = Carrier::Code;
-    }
     Interface {
         inputs,
-        outputs: vec![OutputSlot::new(contract)],
+        outputs: vec![OutputSlot::new(OutputSlotContract::computed_by_code(
+            id("main"),
+            output,
+            Encoding::Number,
+        ))],
         functions: Vec::new(),
     }
 }

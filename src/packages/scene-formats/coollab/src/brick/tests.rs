@@ -937,8 +937,9 @@ fn a_brick_with_generics_and_a_table_input_reads() {
     let brick = read(FIRST_KEY).unwrap();
     let keys = brick.interface().input("keys").unwrap().clone();
     assert_eq!(keys.default_rows.map(|rows| rows.rows.len()), Some(1));
+    let unwired = brick.interface().bind(None, |_| None).unwrap();
     let mut graph = brick
-        .graph("first key", &BoundTypes::default(), OutputsAs::Computed)
+        .graph("first key", &unwired, OutputsAs::Computed)
         .unwrap();
     let pin = graph.input_pin("keys").unwrap();
     assert!(matches!(

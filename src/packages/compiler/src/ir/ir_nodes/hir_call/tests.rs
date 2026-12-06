@@ -6,6 +6,7 @@ use crate::test_utils::{compile_root_blocking, image_function, image_function_ty
 use runtime::operations::Executable;
 use slots::prelude::NumberValue;
 use slots::{
+    Encoding, LeafType, ProducedEncoding,
     AlphaEncoding, InputSlotContract, OutputSlotContract, ResolutionSource, SampleType, SlotId,
     StorageFormats, StorageRequirement,
 };
@@ -28,14 +29,13 @@ fn drawing_scene() -> (Callee, Interface) {
     image.image.connect(shape).unwrap();
     let image = graph.add_node(image);
     graph.add_output("image", image);
-    let mut shape = InputSlotContract::new(
+    let shape = InputSlotContract::new(
         SlotId::new("shape").unwrap(),
         LeafType::COLOR_IMAGE,
         AcceptedEncodings::only(shape_encoding()),
-    );
-    for leaf in shape.leaves_mut() {
-        leaf.carrier = Carrier::Code;
-    }
+    )
+    .carried_as_code()
+    .unwrap();
     let interface = Interface {
         inputs: vec![
             InputSlot::new(shape),
@@ -191,15 +191,11 @@ fn a_function_a_callee_returns_is_composed_by_its_caller() {
         graph.add_output("passed", passed);
         graph.add_output("computed", computed);
         let returned = |id: &str| {
-            let mut contract = OutputSlotContract::new(
+            OutputSlot::new(OutputSlotContract::computed_by_code(
                 SlotId::new(id).unwrap(),
                 LeafType::COLOR_IMAGE,
-                ProducedEncoding::Fixed(Held::Value(shape_encoding())),
-            );
-            for leaf in contract.leaves_mut() {
-                leaf.carrier = Carrier::Code;
-            }
-            OutputSlot::new(contract)
+                shape_encoding(),
+            ))
         };
         let interface = Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(

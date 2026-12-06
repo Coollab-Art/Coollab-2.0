@@ -10,7 +10,7 @@ use compiler::builtin_roles_read;
 use shader_utils::{foreign_color_convention, foreign_function_input, foreign_image_input};
 use slots::prelude::ColorValue;
 use slots::{
-    AcceptedEncodings, Archetype, ArchetypePart, Carrier, Encoding, Form, Held, InheritedRole,
+    AcceptedEncodings, Archetype, ArchetypePart, Encoding, Form, InheritedRole,
     InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
     ProducedEncoding, Role, SlotId,
 };
@@ -66,15 +66,11 @@ pub(crate) fn interface_of(
             // A function of a position returns its code, which its reader composes.
             _ if is_a_function(isf, stages) => {
                 let function = function_type();
-                let mut output = OutputSlotContract::new(
+                OutputSlotContract::computed_by_code(
                     output_id,
                     function.leaf_type(),
-                    ProducedEncoding::Fixed(Held::Value(function.encoding)),
-                );
-                for leaf in output.leaves_mut() {
-                    leaf.carrier = Carrier::Code;
-                }
-                output
+                    function.encoding,
+                )
             }
             PassTarget::Format(format) => OutputSlotContract::stored(
                 output_id,
@@ -150,7 +146,7 @@ fn input_slot(
 ) -> Result<Option<InputSlot>> {
     let mut slot = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
-        isf::InputType::Image {} if read_as_function => InputSlot::new(foreign_function_input(id)),
+        isf::InputType::Image {} if read_as_function => InputSlot::new(foreign_function_input(id)?),
         // A `Color` only, in any of its encodings (ISF shaders were written
         // for display-referred values): `Radiance` wired in is shown as a
         // `Color` first, tonemapped by default.
@@ -202,7 +198,7 @@ mod tests {
     use crate::compile::ParsedStages;
     use crate::{IsfLevels, parse_isf};
     use slots::{Archetype, ClockRole};
-    use slots::{Format, LeafOutput, OptionId};
+    use slots::{Format, Held, LeafOutput, OptionId};
 
     fn interface(inputs: &str) -> (Interface, Vec<String>) {
         interface_with_code(inputs, "gl_FragColor = vec4(0.0);")

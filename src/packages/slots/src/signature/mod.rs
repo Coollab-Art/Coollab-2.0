@@ -1,7 +1,8 @@
 use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
-    AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, Generic,
+    AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, Encoding,
+    Generic,
     Genericity, Held, LeafType, Member, MemberPath, NamedTable, OptionId, ProducedEncoding, Role,
     SlotId, SlotType, StorageRequirement, Stored,
 };
@@ -171,6 +172,38 @@ impl LeafOutput {
             carrier: Carrier::Data,
         }
     }
+
+    /// A function of `slot_type` its reader composes into its own code (a Brick's), its code
+    /// computing it in `encoding`.
+    pub fn computed_by_code(slot_type: LeafType, encoding: Encoding) -> Self {
+        Self {
+            carrier: Carrier::Code,
+            ..Self::new(slot_type, ProducedEncoding::Fixed(Held::Value(encoding)))
+        }
+    }
+
+    /// The encoding its code computes in, for one computed by code
+    /// ([`Self::computed_by_code`]); `None` for data.
+    pub fn code_encoding(&self) -> Option<Encoding> {
+        match (self.carrier, &self.encoding) {
+            (Carrier::Code, ProducedEncoding::Fixed(Held::Value(encoding))) => Some(*encoding),
+            (Carrier::Code | Carrier::Data, _) => None,
+        }
+    }
+}
+
+impl LeafInput {
+    /// The encoding its code reads values in, for one whose code calls what it reads
+    /// ([`InputSlotContract::carried_as_code`]); `None` for data.
+    pub fn code_encoding(&self) -> Option<Encoding> {
+        match (self.carrier, &self.encodings) {
+            (Carrier::Code, AcceptedEncodings::List(encodings)) => match encodings.as_slice() {
+                [encoding] => Some(*encoding),
+                _ => None,
+            },
+            (Carrier::Code | Carrier::Data, _) => None,
+        }
+    }
 }
 
 /// How the values of a leaf slot travel on a wire. Declared on the slot, beside the compiler's
@@ -253,6 +286,22 @@ impl InputSlotContract {
     /// An input of `leaves`: one, or one per dimension.
     pub fn of_leaves(id: SlotId, leaves: ByDimension<LeafInput>) -> Self {
         Self::with_content(id, InputContent::Leaf(Box::new(leaves)))
+    }
+
+    /// It read by code calling what it reads (a Brick's input): it takes a function, and data as
+    /// a constant function of it, read in the one encoding each leaf accepts
+    /// ([`LeafInput::code_encoding`]). An internal error on a leaf accepting several.
+    pub fn carried_as_code(mut self) -> Result<Self> {
+        for leaf in self.leaves_mut() {
+            leaf.carrier = Carrier::Code;
+            if leaf.code_encoding().is_none() {
+                return Err(utils::internal_error!(
+                    "an input read by code accepts {:?}, not the one encoding its code reads",
+                    leaf.encodings
+                ));
+            }
+        }
+        Ok(self)
     }
 
     /// A Bundle input of `members`.
@@ -498,6 +547,16 @@ impl OutputSlotContract {
     pub fn holding(id: SlotId, slot_type: LeafType, held: Held) -> Self {
         Self::new(id, slot_type, ProducedEncoding::Fixed(held))
     }
+
+    /// A function of `slot_type` its reader composes into its own code, computed in `encoding`
+    /// ([`LeafOutput::computed_by_code`]).
+    pub fn computed_by_code(id: SlotId, slot_type: LeafType, encoding: Encoding) -> Self {
+        Self::of_leaves(
+            id,
+            ByDimension::Same(LeafOutput::computed_by_code(slot_type, encoding)),
+        )
+    }
+
 
     /// An output of `leaves`: one, or one per dimension.
     pub fn of_leaves(id: SlotId, leaves: ByDimension<LeafOutput>) -> Self {

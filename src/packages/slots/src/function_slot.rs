@@ -214,7 +214,7 @@ mod tests {
     use super::*;
     use crate::{
         AcceptedEncodings, ArchetypePart, BundleContract, Encoding, InputSlot, InputSlotContract,
-        OutputSlot, OutputSlotContract, ProducedEncoding, Role, Table, ValueType,
+        Dimension, OutputSlot, OutputSlotContract, ProducedEncoding, Role, Table, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -337,9 +337,9 @@ mod tests {
     #[test]
     fn a_function_computed_by_code_does_not_fit() {
         let mut brick = predicate(&["size"]);
-        for leaf in brick.outputs[0].contract.leaves_mut() {
-            leaf.carrier = Carrier::Code;
-        }
+        let output = &mut brick.outputs[0].contract;
+        let leaf = output.leaf_in(Dimension::Two).unwrap().slot_type.clone();
+        *output = OutputSlotContract::computed_by_code(output.id.clone(), leaf, Encoding::Bool);
         let fit = on_row().fit(&brick, &bound_to_sizes_and_weights());
         assert_eq!(fit.unwrap_err().kind(), utils::ErrorKind::Unsupported);
     }

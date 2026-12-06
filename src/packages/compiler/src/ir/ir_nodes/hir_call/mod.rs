@@ -1,6 +1,6 @@
 use crate::Callee;
 use crate::hir_graph::{HirNode, TypedHirNode};
-use crate::ir::ValueFunctionType;
+use crate::ir::{ValueFunctionType, placed_function_type};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins, PinType, StaticPinKind,
@@ -11,9 +11,8 @@ use runtime::operations::prelude::{
     DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint, StaticValueType,
 };
 use slots::{
-    AcceptedEncodings, Application, BoundTypes, Carrier, ClockRole, Encoding, Genericity, Held,
-    InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, ProducedEncoding,
-    Role, SlotType, ValueType,
+    AcceptedEncodings, BoundTypes, Carrier, ClockRole, Genericity, InheritedRole, InputSlot,
+    InputSlotContract, Interface, OutputSlot, Role, ValueType,
 };
 use std::num::NonZeroU32;
 
@@ -355,42 +354,37 @@ impl IntoIrNode for HirCall {
 }
 
 /// The output a call gives for `slot`, an output of `interface`, and what each of its parts
-/// produces, at a placement binding its generic slots `bound_types`.
+/// produces, at a placement binding its generic slots `bound_types`: for one its code computes,
+/// the function it computes there ([`placed_function_type`]), as the ValueFunction it places does.
 pub fn callee_output_spec(
     interface: &Interface,
     slot: &OutputSlot,
     bound_types: &BoundTypes,
 ) -> Result<OutputPinSpec> {
-    let bound_type = interface.placed_output_type(&slot.contract, bound_types)?;
-    let produced = slot.contract.leaf_in(bound_types.dimension());
-    if let (Some(leaf), Some(produced)) = (bound_type.as_leaf(), produced)
-        && produced.carrier == Carrier::Code
-    {
-        // Its own encoding only while it computes its own type: an output applying what is wired
-        // into it computes what that computes.
-        let encoding = match &produced.encoding {
-            ProducedEncoding::Fixed(Held::Value(encoding))
-                if leaf.value_type() == produced.slot_type.value_type() =>
-            {
-                Some(*encoding)
-            }
-            _ => None,
+    let id = slot.contract.id.as_str();
+    let code = (slot.contract.leaf_in(bound_types.dimension()))
+        .and_then(|leaf| Some((leaf, leaf.code_encoding()?)));
+    if let Some((leaf, encoding)) = code {
+        let applied = interface.applied_inputs(bound_types);
+        let function = if applied.is_empty() {
+            let bound = slot.contract.bound_type(bound_types)?;
+            let bound = bound.as_leaf().unwrap_or(&leaf.slot_type);
+            ValueFunctionType::of_code(bound, Some(encoding))?
+        } else {
+            let declared = ValueFunctionType::of_code(&leaf.slot_type, Some(encoding))?;
+            placed_function_type(&declared, &applied)?
         };
-        return Ok(OutputPinSpec::new(
-            slot.contract.id.as_str(),
-            code_function_type(leaf, encoding)?.pin_type(),
-        ));
+        return Ok(OutputPinSpec::new(id, function.pin_type()));
     }
-    Ok(
-        OutputPinSpec::new(slot.contract.id.as_str(), DataType::Slot(bound_type))
-            .with_produces(slot.contract.bound_leaf_produces(bound_types)?),
-    )
+    let bound_type = interface.placed_output_type(&slot.contract, bound_types)?;
+    Ok(OutputPinSpec::new(id, DataType::Slot(bound_type))
+        .with_produces(slot.contract.bound_leaf_produces(bound_types)?))
 }
 
 /// The type of what takes the input `contract` at a placement binding `bound_types`: data, or for
 /// an input whose code calls what it reads ([`Carrier::Code`], a Brick's) the function its code
 /// calls - of its own type, of the parameters of a function lifted into it, or the function read
-/// by the domain rule (`HirValueFunction::apply_wired`).
+/// by the domain rule ([`ValueFunctionType::applied`]), as the ValueFunction it places reads it.
 pub fn input_pin_type(contract: &InputSlotContract, bound_types: &BoundTypes) -> Result<PinType> {
     let dimension = bound_types.dimension();
     let bound_type = contract.bound_type(bound_types)?;
@@ -403,51 +397,27 @@ pub fn input_pin_type(contract: &InputSlotContract, bound_types: &BoundTypes) ->
         }
         Some(_) | None => return Ok(DataType::Slot(bound_type).into()),
     };
-    let wired = (bound_types.type_of(&contract.id)).and_then(SlotType::as_leaf);
-    let application = wired.map_or(Application::Direct, |wired| {
-        contract.application_of(&SlotType::Leaf(wired.clone()), dimension)
-    });
-    let own = || -> Result<ValueFunctionType> {
-        let declared = match application {
-            Application::Direct => bound_type.as_leaf().unwrap_or(&read.slot_type),
-            Application::Lifted | Application::ByDomainRule => &read.slot_type,
-        };
-        let encoding = match &read.encodings {
-            AcceptedEncodings::List(encodings) => match encodings.as_slice() {
-                [encoding] if encoding.value_type() == *declared.value_type() => Some(*encoding),
-                _ => None,
-            },
-            AcceptedEncodings::Any | AcceptedEncodings::Color(_) => None,
-        };
-        code_function_type(declared, encoding)
-    };
-    let function = match (application, wired) {
-        (Application::Lifted, Some(wired)) => ValueFunctionType {
-            form: wired.form().clone(),
-            ..own()?
-        },
-        (Application::ByDomainRule, Some(wired)) => ValueFunctionType::in_working_encoding(wired)?,
-        (Application::Direct, _) | (Application::Lifted | Application::ByDomainRule, None) => {
-            own()?
-        }
+    let applied =
+        (bound_types.type_of(&contract.id)).and_then(|wired| contract.applied(wired, dimension));
+    let function = match applied {
+        Some(applied) => ValueFunctionType::applied(
+            &ValueFunctionType::of_code(&read.slot_type, read.code_encoding())?,
+            applied.application,
+            &applied.wired,
+        )?,
+        // A generic input reads the type it is bound to.
+        None => ValueFunctionType::of_code(
+            bound_type.as_leaf().unwrap_or(&read.slot_type),
+            read.code_encoding(),
+        )?,
     };
     Ok(function.pin_type())
 }
 
-/// The function a leaf of `leaf` crossing a call as code is ([`Carrier::Code`]): in `encoding`
-/// where its slot fixes one, else in the encoding a shader works on its ValueType in.
-fn code_function_type(leaf: &LeafType, encoding: Option<Encoding>) -> Result<ValueFunctionType> {
-    match encoding {
-        Some(encoding) => Ok(ValueFunctionType {
-            encoding,
-            form: leaf.form().clone(),
-        }),
-        None => ValueFunctionType::in_working_encoding(leaf),
-    }
-}
-
 /// The pin a call takes the input `slot` of its callee through, at a placement binding its generic
-/// slots `bound_types`: its type, label, role, encodings and default.
+/// slots `bound_types` - and the parameter its callee declares for it
+/// (`HirGraph::declare_parameters`): its type, label, role, encodings and default, read in the
+/// dimension bound.
 pub fn argument_pin(
     slot: &InputSlot,
     bound_types: &BoundTypes,
@@ -466,7 +436,8 @@ pub fn argument_pin(
         pin = pin.with_part_accepts(AcceptedEncodings::Any);
     }
     if let Some(default) = &fields.default {
-        pin.default = Some(default.clone());
+        let in_dimension = slot.contract.value_in_bound_dimension(default, bound_types)?;
+        pin.default = Some(in_dimension.unwrap_or_else(|| default.clone()));
         pin.editing_spec = fields.editing_spec.clone();
     }
     Ok(pin)
