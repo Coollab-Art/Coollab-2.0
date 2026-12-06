@@ -1,5 +1,6 @@
 use super::place::SceneLowering;
 use super::{UiNode, UiNodeIndex, interface_of};
+use crate::ui_node_kind::image_working_storage;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
 use compiler::ir::{HirBundle, HirBundleMember, HirConstantDyn, ValueFunctionType};
@@ -539,7 +540,7 @@ fn image_target_storage(leaf: &LeafType, target: &Target) -> Result<Stored> {
         .and_then(|leaf| leaf.format.as_ref());
     match best {
         Some(encoding) => Stored::conversion_target(encoding, None, format),
-        None => Stored::working_image(leaf),
+        None => image_working_storage(leaf),
     }
 }
 

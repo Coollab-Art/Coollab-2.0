@@ -1,5 +1,5 @@
 use super::{AlphaEncoding, Bits, ColorRange, Encoding, Format, Normalisation, Scalar, Transfer};
-use crate::{LeafType, RequiredFormat, ValueType};
+use crate::{RequiredFormat, ValueType};
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
@@ -116,24 +116,6 @@ impl Stored {
             encoding: Encoding::relative_radiance(alpha),
             format: Format::WORKING_IMAGE,
         }
-    }
-
-    /// The description images of `leaf` are worked on in, in the working image format: a
-    /// colour's `working_color` or `working_radiance` in its working alpha, a number as it is.
-    pub fn working_image(leaf: &LeafType) -> Result<Stored> {
-        let encoding = match leaf.value_type() {
-            ValueType::Color => return Ok(Stored::working_color(leaf.working_alpha())),
-            ValueType::Radiance => return Ok(Stored::working_radiance(leaf.working_alpha())),
-            ValueType::Percentage => Encoding::Percentage,
-            ValueType::Opacity => Encoding::Opacity,
-            ValueType::Number => Encoding::Number,
-            value_type => {
-                return Err(unsupported_error!(
-                    "an image of {value_type:?} in a float format"
-                ));
-            }
-        };
-        Stored::new(encoding, Format::WORKING_IMAGE).internal_context("a working image")
     }
 
     /// A shader's value in `encoding`, in the 32-bit format a shader holds it in: a float, else

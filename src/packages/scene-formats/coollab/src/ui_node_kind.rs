@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
     AcceptedEncodings, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec,
-    Encoding, Form, Generic, Held, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
+    Encoding, Form, Format, Generic, Held, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
     OutputSlot, OutputSlotContract, ProducedEncoding, RadianceParts, Role, SlotId, SlotPath,
     SlotType, Stored, ValueType,
 };
@@ -1057,10 +1057,25 @@ fn produces(leaf: &LeafType) -> Result<ProducedEncoding> {
 fn encoding(leaf: &LeafType) -> Result<Encoding> {
     match leaf.form() {
         Form::Value => Ok(leaf.value_storage()?.encoding()),
-        form if form.is_image() => Ok(Stored::working_image(leaf)?.encoding()),
+        form if form.is_image() => Ok(image_working_storage(leaf)?.encoding()),
         Form::Function { .. } | Form::List => Err(unsupported_error!(
             "an input or output of a graph of type {}",
             SlotType::Leaf(leaf.clone())
+        )),
+    }
+}
+
+/// How an image of `leaf` is stored where its reader lists nothing, which a
+/// conversion writes: in a float format, a colour in linear light.
+pub(crate) fn image_working_storage(leaf: &LeafType) -> Result<Stored> {
+    match leaf.value_type() {
+        ValueType::Color => Ok(Stored::working_color(leaf.working_alpha())),
+        ValueType::Radiance => Ok(Stored::working_radiance(leaf.working_alpha())),
+        ValueType::Percentage => Stored::new(Encoding::Percentage, Format::WORKING_IMAGE),
+        ValueType::Opacity => Stored::new(Encoding::Opacity, Format::WORKING_IMAGE),
+        ValueType::Number => Stored::new(Encoding::Number, Format::WORKING_IMAGE),
+        value_type => Err(unsupported_error!(
+            "an image of {value_type:?} in a float format"
         )),
     }
 }
