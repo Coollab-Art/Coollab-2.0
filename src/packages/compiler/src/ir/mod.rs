@@ -36,11 +36,13 @@ pub use ubo_layout::*;
 use crate::Callee;
 use crate::hir_graph::{AddressedOutputs, HirNode, TypedHirNode};
 use crate::pin::{
-    InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec, OutputPins, PinType,
+    InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
+    PinType,
 };
 use runtime::operations::prelude::*;
 use runtime::{NodeId, UiNodePath};
-use slots::AcceptedEncodings;
+use crate::role_input;
+use slots::{AcceptedEncodings, InheritedRole, Role};
 use utils::{OptionExt, Result};
 
 /// Every atomic in the editable IR - operations and sources alike, with no
@@ -522,6 +524,29 @@ impl IrGraph {
     /// (Prefer `new()` over `default()` at call sites; see guidelines.)
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The unit's render size: its parameter playing that role, declared after every other one
+    /// the first time an expansion or a bake needs it - so a unit takes it only where something
+    /// reads it.
+    pub fn render_size(&mut self) -> OutputPin<DtyImageSize> {
+        let role = InheritedRole::render_size();
+        let mut next_index = 0;
+        for (index, node) in self.nodes.iter().enumerate() {
+            let IrNode::Parameter(parameter) = node else {
+                continue;
+            };
+            if parameter.role.as_ref().and_then(Role::inherited) == Some(&role) {
+                return OutputPin::new(OutputPinAddress {
+                    node: NodeIndex(index),
+                    output: 0,
+                });
+            }
+            next_index = next_index.max(parameter.index + 1);
+        }
+        let parameter = HirParameterDyn::new(next_index, role_input(&role).pin_type())
+            .with_role(Role::Inherited(role));
+        OutputPin::new(self.add_node(parameter).address)
     }
 
     /// Expand `node` into this graph - **one syntax for every HirNode**, atomic or

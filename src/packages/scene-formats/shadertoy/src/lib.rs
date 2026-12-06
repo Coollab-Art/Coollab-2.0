@@ -429,7 +429,6 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<HirGraph> 
     )?;
     pass.label = Some(format!("'{scene_name}'"));
     pass.size.connect(render_size);
-    pass.render_size.connect(render_size);
     pass.vertex_end
         .connect(graph.add_node(HirConstant::new(IntegerValue(
             FULLSCREEN_VERTEX_COUNT.into(),

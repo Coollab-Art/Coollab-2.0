@@ -20,6 +20,8 @@ fn shape_encoding() -> Encoding {
 fn drawing_scene() -> (Callee, Interface) {
     let mut graph = HirGraph::new();
     let shape = graph.add_parameter_dyn("shape", image_function_type(shape_encoding()).pin_type());
+    // Its interface takes the render size, which it bakes at.
+    graph.render_size();
     let storage = StorageRequirement::new(
         StorageFormats::Sampled(SampleType::Float { filterable: true }),
         ResolutionSource::RenderSize,

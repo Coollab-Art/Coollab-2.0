@@ -6,7 +6,7 @@
 use super::function_shader::{
     FOOTPRINT_VARIABLE, FunctionShader, ImageFilter, UNIFORM_STRUCT, UNIFORM_VARIABLE,
 };
-use super::{HirBake, HirInitialColorAttachment, HirMeshPass, TextureReads, UniformFields};
+use super::{HirInitialColorAttachment, HirMeshPass, TextureReads, UniformFields};
 use crate::glsl_uniform_block::GlslUniformBlock;
 use crate::hir_graph::*;
 use crate::ir::*;
@@ -20,7 +20,10 @@ use shader_utils::{
     image_read_function_name, image_size_function_name, naga_module_to_wgsl,
 };
 use slots::prelude::ColorValue;
-use slots::{AcceptedEncodings, AlphaEncoding, Encoding, Form, Role, ValueType};
+use slots::{
+    AcceptedEncodings, AlphaEncoding, Encoding, Form, ResolutionSource, Role, SampleType,
+    StorageFormats, StorageRequirement, ValueType,
+};
 use utils::{Result, ResultExt};
 
 /// The uniform field of a read's shader holding the resolution of what it reads, in pixels.
@@ -58,15 +61,15 @@ struct DeclaredField {
 /// uniform fields, reflected, then one per image it reads as a function ([`Self::add_read`]),
 /// named after the image. An image read at the level it picks (`ReadLevels::Explicit`) is read at
 /// the level its footprint gives; a function wired there that does not filter itself
-/// (`FunctionShader::filters_itself`) is baked at `render_size` first, so it has levels.
+/// (`FunctionShader::filters_itself`) is read as an image (`HirAsImage`), which `insert_bakes`
+/// bakes at the render size, so it has levels. Code read with no resolution of its own reads the
+/// unit's render size, which the unit then takes (`IrGraph::render_size`).
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirForeignPass {
     pub label: Option<String>,
     /// The size of the image it renders, in pixels.
     pub size: InputPin<DtyImageSize>,
-    /// The resolution of a function read with no resolution of its own: the render size.
-    pub render_size: InputPin<DtyImageSize>,
     pub vertex_end: InputPin<DtyCount>,
     vertex_wgsl: String,
     fragment: naga::Module,
@@ -187,7 +190,6 @@ impl UniformFields for HirForeignPass {
 impl TypedHirNode for HirForeignPass {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let render_size = self.render_size.require_producer()?;
         let pass_size = self.size.require_producer()?;
         let read_type = foreign_read_type();
         // Each read's function, and what gives its resolution.
@@ -197,16 +199,16 @@ impl TypedHirNode for HirForeignPass {
                 FunctionShader::of(graph, &read.function, &read_type, ImageFilter::Hardware)?;
             if read.levels == ReadLevels::Explicit {
                 if !function.filters_itself()? {
-                    let baked = bake_with_levels(graph, &read.function, render_size)?;
+                    let image = read_as_image_with_levels(graph, &read.function)?;
                     let mut pin = InputPin::new_typed(read.image.clone(), read_type.pin_type());
-                    pin.connect(baked)?;
+                    pin.connect(image)?;
                     function = FunctionShader::of(graph, &pin, &read_type, ImageFilter::Hardware)?;
                 }
                 function = function.sampling_levels_by_footprint();
             }
             let size = match function.sampled_image() {
                 Some(image) => graph.add_node(HirImageSize::new(image)),
-                None => render_size,
+                None => graph.render_size(),
             };
             functions.push((function, size));
         }
@@ -304,21 +306,24 @@ impl TypedHirNode for HirForeignPass {
     }
 }
 
-/// The image `function` computes, baked at `resolution` in linear light, premultiplied, so it has
-/// levels to read.
-fn bake_with_levels(
+/// What is wired into `function`, read as an image in linear light, premultiplied - which
+/// `insert_bakes` bakes at the render size - so it has levels to read.
+fn read_as_image_with_levels(
     graph: &mut IrGraph,
     function: &InputPin<TypedAtConstruction>,
-    resolution: OutputPin<DtyImageSize>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut bake = HirBake::new(ValueFunctionType {
-        encoding: Encoding::linear_color(AlphaEncoding::Premultiplied),
-        form: Form::IMAGE,
-    })?;
-    bake.label = Some(format!("'{}' baked to read its levels", function.name));
-    bake.resolution.connect(resolution);
-    bake.function.connect(function.require_producer()?)?;
-    graph.add_node(bake)
+    let storage = StorageRequirement::new(
+        StorageFormats::Sampled(SampleType::Float { filterable: true }),
+        ResolutionSource::RenderSize,
+    );
+    let mut image = HirAsImage::new(
+        DataType::COLOR_IMAGE,
+        AcceptedEncodings::only(Encoding::linear_color(AlphaEncoding::Premultiplied)),
+        storage,
+    )?;
+    image.label = Some(format!("'{}' read at its levels", function.name));
+    image.image.connect(function.require_producer()?)?;
+    Ok(graph.add_node(image))
 }
 
 /// The four functions implementing an image's read functions (`shader_utils::image_read_stubs_glsl`)
@@ -426,7 +431,6 @@ void main() {{
         .unwrap();
         pass.add_read("img", levels);
         pass.size.connect(render_size);
-        pass.render_size.connect(render_size);
         pass.vertex_end
             .connect(graph.add_node(HirConstant::new(IntegerValue(3))));
         let wired = wired(&mut graph);
@@ -518,7 +522,6 @@ void main() {{
         pass.add_read("a", ReadLevels::Implicit);
         pass.add_read("b", ReadLevels::Implicit);
         pass.size.connect(render_size);
-        pass.render_size.connect(render_size);
         pass.vertex_end
             .connect(graph.add_node(HirConstant::new(IntegerValue(3))));
         let a = disk(&mut graph, SHARP_DISK);

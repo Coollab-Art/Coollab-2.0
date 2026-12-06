@@ -428,7 +428,7 @@ fn image_pixels_interface() -> Result<Interface> {
         )
         .with_storage(HirImagePixels::image_storage()?),
     );
-    // No default: unwired, a graph reads the render size into it (`HirImagePixels::image_storage`).
+    // No default: unwired, its pin plays the render size (`HirImagePixels::resolution`).
     let resolution = InputSlot::new(InputSlotContract::new(
         SlotId::new("resolution")?,
         LeafType::single(ValueType::ImageSize),

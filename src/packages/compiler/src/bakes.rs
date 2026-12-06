@@ -10,7 +10,7 @@ use crate::pin::{
     InputPinGroup, NodeIndex, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyNumber};
-use slots::{Dilation, Format, InheritedRole, ResolutionSource, Role, SlotId, StorageRequirement};
+use slots::{Dilation, Format, ResolutionSource, SlotId, StorageRequirement};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -215,8 +215,6 @@ fn add_bake(
 /// beyond them.
 #[derive(Default)]
 struct Bakes {
-    /// The unit's render size, found once.
-    render_size: Option<OutputPin<DtyImageSize>>,
     /// The size of the grid a host footprint gives, added once.
     host_footprint_size: Option<OutputPin<DtyImageSize>>,
 }
@@ -268,7 +266,7 @@ impl Bakes {
     ) -> Result<OutputPin<DtyImageSize>> {
         match source {
             // A function has no size of its own.
-            ResolutionSource::Native | ResolutionSource::RenderSize => self.render_size(graph),
+            ResolutionSource::Native | ResolutionSource::RenderSize => Ok(graph.render_size()),
             ResolutionSource::FromInput(slot) => {
                 let node = (graph.nodes.get(reading.node.0))
                     .with_internal_context(|| format!("no IrNode {}", reading.node.0))?;
@@ -279,38 +277,12 @@ impl Bakes {
                     return Ok(*size);
                 }
                 let mut size = HirReferenceFrameSize::new();
-                size.render_size.connect(self.render_size(graph)?);
+                size.render_size.connect(graph.render_size());
                 let size = graph.add_node(size)?;
                 self.host_footprint_size = Some(size);
                 Ok(size)
             }
         }
-    }
-
-    /// The unit's render size: the parameter playing it, which a graph reading a function as data
-    /// declares (`HirGraph::add_node`).
-    fn render_size(&mut self, graph: &IrGraph) -> Result<OutputPin<DtyImageSize>> {
-        if let Some(size) = &self.render_size {
-            return Ok(*size);
-        }
-        let role = InheritedRole::render_size();
-        let size = (graph.nodes.iter().enumerate())
-            .find_map(|(index, node)| match node {
-                IrNode::Parameter(parameter)
-                    if parameter.role.as_ref().and_then(Role::inherited) == Some(&role) =>
-                {
-                    Some(OutputPin::new(OutputPinAddress {
-                        node: NodeIndex(index),
-                        output: 0,
-                    }))
-                }
-                _ => None,
-            })
-            .internal_context(
-                "a function is baked at the render size, which the unit does not take",
-            )?;
-        self.render_size = Some(size);
-        Ok(size)
     }
 }
 

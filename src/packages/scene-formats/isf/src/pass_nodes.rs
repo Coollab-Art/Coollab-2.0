@@ -84,7 +84,6 @@ pub(super) struct IsfExpansion<'a> {
     reads_functions: bool,
     passes: &'a [isf::Pass],
     shared_images: &'a SharedImages,
-    render_size: OutputPin<DtyImageSize>,
     render_size_expressions: RenderSizeExpressions,
     graph: &'a mut HirGraph,
 }
@@ -117,7 +116,6 @@ impl<'a> IsfExpansion<'a> {
             reads_functions,
             passes,
             shared_images,
-            render_size,
             render_size_expressions,
             graph,
         })
@@ -249,7 +247,6 @@ impl IsfExpansion<'_> {
             reads_functions,
             passes,
             shared_images,
-            render_size,
             render_size_expressions,
             graph,
         } = self;
@@ -304,7 +301,6 @@ impl IsfExpansion<'_> {
             foreign_pass
                 .size
                 .connect(render_size_expressions[&render_size_key(pass)]);
-            foreign_pass.render_size.connect(render_size);
             foreign_pass.vertex_end.connect(vertex_end);
             // The shader binds only what it reads: a field, a texture or a buffer no pass reads
             // is no pin of it.

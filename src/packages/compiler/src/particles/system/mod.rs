@@ -391,13 +391,10 @@ impl HirParticleSystem {
                 .collect(),
             outputs,
         };
-        // Its call never reads the render size: its pin only has the unit placing it take one,
-        // which the bake `insert_bakes` adds for a rule's function needing the fragment stage
-        // reads (`ResolutionSource::HostFootprint`).
-        let role_pins = (inherited_roles.into_iter())
-            .chain([InheritedRole::render_size()])
-            .map(role_pin)
-            .collect();
+        // Its call never reads the render size: the bake `insert_bakes` adds for a rule's function
+        // needing the fragment stage reads (`ResolutionSource::HostFootprint`) declares it on the
+        // unit placing it, only then.
+        let role_pins = inherited_roles.into_iter().map(role_pin).collect();
         let min_rate_input = match min_rate_from {
             MinRateFrom::Input => Some(InputPin::new(MIN_RATE)),
             MinRateFrom::Rules => None,

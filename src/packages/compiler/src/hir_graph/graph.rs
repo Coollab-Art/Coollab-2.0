@@ -84,15 +84,13 @@ impl HirGraph {
     /// Its pins playing an inherited role, left unplugged, are forwarded: the
     /// graph's caller fills them. Plug one before adding the HirNode to override
     /// it. A ValueFunction wired into one of its pins of data is baked once expanded
-    /// (`insert_bakes`), at the render size the graph then takes
-    /// ([`Self::declare_render_size_where_baked`]).
+    /// (`insert_bakes`), which declares the render size it bakes at on the unit.
     pub fn add_node<N>(&mut self, mut node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
     where
         N: TypedHirNode + Clone + 'static,
         N::Outputs: ErasedOutputs + AddressedOutputs<N>,
     {
         self.forward_roles(&mut node);
-        self.declare_render_size_where_baked(&node);
         let index = NodeIndex(self.nodes.len());
         let outputs = N::Outputs::at_address(index, &node);
         self.nodes.push(Box::new(node));
@@ -106,7 +104,6 @@ impl HirGraph {
     /// of what.
     pub fn add_erased_node(&mut self, mut node: Box<dyn ErasedHirNode>) -> OutputPins {
         self.forward_roles(node.as_mut());
-        self.declare_render_size_where_baked(node.as_ref());
         let index = NodeIndex(self.nodes.len());
         let outputs = OutputPins::of_node(index, &node);
         self.nodes.push(node);
@@ -333,32 +330,6 @@ impl HirGraph {
                 error.context("forwarding a node's role pin to the graph's parameter"),
             );
         }
-    }
-
-    /// Declares the render size where a pin of data of `node` is wired to a ValueFunction: stored
-    /// data is required there - an ISF's image input fed a shape - so the function is baked once
-    /// expanded (`insert_bakes`), at the render size unless the pin says otherwise. Declared
-    /// here, as a HirNode's pins are final once it is in the graph, which keeps them: a unit's
-    /// parameters are fixed before it expands, so `insert_bakes` cannot. A composite connecting a
-    /// function into data in its own expansion plays the render size on a pin of its own
-    /// (`HirParticleSystem`).
-    fn declare_render_size_where_baked(&mut self, node: &dyn InputPinGroup) {
-        let reads_a_function_as_data = node.input_pins().iter().any(|pin| {
-            let (Some(from), PinType::Data(_)) = (pin.from(), pin.pin_type()) else {
-                return false;
-            };
-            self.produces_a_function(from)
-        });
-        if reads_a_function_as_data {
-            self.role_parameter(&InheritedRole::render_size());
-        }
-    }
-
-    /// Whether the output at `from` is a ValueFunction.
-    fn produces_a_function(&self, from: OutputPinAddress) -> bool {
-        (self.nodes.get(from.node.0))
-            .and_then(|producer| producer.output_pin_specs().into_iter().nth(from.output))
-            .is_some_and(|spec| matches!(spec.pin_type, PinType::ValueFunction(_)))
     }
 
     /// The first error adding a HirNode met, which the expansion reports.
