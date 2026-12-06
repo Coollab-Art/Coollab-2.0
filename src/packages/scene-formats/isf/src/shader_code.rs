@@ -157,54 +157,6 @@ vec4 {pixel}(vec2 coord, float bias) {{
         );
     }
 
-    /// Letterboxes the image into RENDERSIZE (image fits, transparent bars elsewhere),
-    /// instead of the default 1:1 UV mapping of `add_texture_2d`.
-    ///
-    /// Currently unused: IMPORTED images use `add_texture_2d` to match VVISFKit's
-    /// `IMG_NORM_PIXEL` semantics, kept available for a future aspect-ratio-fit opt-in.
-    /// See `73-IMPORTED Image Sampling.md`.
-    #[expect(
-        dead_code,
-        reason = "kept for a future aspect-ratio-fit opt-in, see the doc comment"
-    )]
-    pub(super) fn add_texture_2d_letterboxed(&mut self, name: &str, group_index: u32) {
-        self.add_texture_2d_declarations(name, group_index);
-        let size_name = size_field_name(name);
-        let [sample, norm_pixel, pixel] = per_image_function_names(name);
-        self.image_functions += &format!(
-            r"
-vec2 _coollab_letterbox_uv_{name}(vec2 norm_coord) {{
-    float img_aspect = {size_name}.x / {size_name}.y;
-    float rdr_aspect = RENDERSIZE.x / RENDERSIZE.y;
-    vec2 scale;
-    vec2 offset;
-    if (img_aspect > rdr_aspect) {{
-        scale = vec2(1.0, rdr_aspect / img_aspect);
-        offset = vec2(0.0, (1.0 - scale.y) * 0.5);
-    }} else {{
-        scale = vec2(img_aspect / rdr_aspect, 1.0);
-        offset = vec2((1.0 - scale.x) * 0.5, 0.0);
-    }}
-    return (norm_coord - offset) / scale;
-}}
-vec4 {norm_pixel}(vec2 coord) {{
-    vec2 uv = _coollab_letterbox_uv_{name}(coord);
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
-    return {sample}(vec2(uv.x, 1.0 - uv.y));
-}}
-vec4 {norm_pixel}(vec2 coord, float bias) {{
-    return {norm_pixel}(coord);
-}}
-vec4 {pixel}(vec2 coord) {{
-    return {norm_pixel}(coord / RENDERSIZE);
-}}
-vec4 {pixel}(vec2 coord, float bias) {{
-    return {norm_pixel}(coord / RENDERSIZE);
-}}
-"
-        );
-    }
-
     /// Audio: reads the R channel, brought into 0..1 as `range` says, replicated
     /// to RGB. See `56-ISF Audio.md`.
     pub(super) fn add_texture_2d_audio(&mut self, name: &str, group_index: u32, range: AudioRange) {
