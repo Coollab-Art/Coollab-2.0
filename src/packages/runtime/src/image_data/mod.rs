@@ -301,7 +301,7 @@ impl ImageData {
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let source_size = self.size()?;
-        let format = texture_format_of(&target)?;
+        let format = texture_format_of(target)?;
         let destination_rect = settings
             .placement
             .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
@@ -439,7 +439,7 @@ impl ImageData {
         losses: ColorLosses,
         ctx: &mut FrameContext<'_>,
     ) -> Result<Converted> {
-        let format = texture_format_of(&target)?;
+        let format = texture_format_of(target)?;
         if !renders_as_float(format, ctx.gpu.device.features()) {
             let converted = self.converted_to(target, losses, key, ctx)?;
             return Ok(Converted {
@@ -527,7 +527,7 @@ impl ImageData {
         let source = self.to_gpu_texture(ctx)?;
         let destination = ctx.acquire_texture(&TextureSpec {
             size: source.spec().size,
-            format: texture_format_of(&target)?,
+            format: texture_format_of(target)?,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,

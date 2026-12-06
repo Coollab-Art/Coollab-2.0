@@ -76,7 +76,7 @@ struct WrittenDefaultFunction {
     inputs: BTreeMap<SlotId, serde_json::Value>,
 }
 
-//// The parts of an encoding a file declares its code reads a value in: what a WGSL type cannot
+/// The parts of an encoding a file declares its code reads a value in: what a WGSL type cannot
 /// say, each a key of its own beside the value's type ([`DeclaredEncoding::KEYS`]) - a colour's
 /// `transfer` and `alpha`, the `unit` of a ValueType measured in one, a 3D direction's `frame`.
 /// Required for a ValueType whose encoding has that choice (`ValueType::has_encoding_choice`),
