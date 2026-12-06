@@ -79,7 +79,7 @@ pub struct HirParticleSystem {
     table_inputs: Vec<InputPin<TypedAtConstruction>>,
     /// The parts of its caller's clock its call reads, and the placement its kernels seed their
     /// random streams with, each playing its role - and the render size, whose aspect a function
-    /// a rule reads that needs the fragment stage is baked at (`resolve_function`).
+    /// a rule reads that needs the fragment stage is baked at (`ResolutionSource::HostFootprint`).
     role_pins: Vec<InputPin<TypedAtConstruction>>,
     /// How often its step half runs at least, with `MinRateFrom::Input` (`min_rate_input`), its
     /// rules' `min_rate` a floor under it.

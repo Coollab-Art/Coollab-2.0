@@ -1,4 +1,4 @@
-//! The fullscreen pass every HirNode drawing a ValueFunction into an image of the render size
+//! The fullscreen pass every HirNode drawing a ValueFunction into an image
 //! expands into - `HirBake`, `HirPlot`, `HirRamp` - each writing only its entry point.
 
 use super::function_shader::{
@@ -14,7 +14,7 @@ use slots::Stored;
 use slots::prelude::ColorValue;
 use utils::Result;
 
-/// A fullscreen pass writing, at each pixel of an image of the render size, what the entry point
+/// A fullscreen pass writing, at each pixel of an image of `size`, what the entry point
 /// [`Self::add_to`] is given computes of the ValueFunction wired into `function`, its leaves bound
 /// as [`FunctionShader::own_bindings`] says.
 pub(super) struct FunctionPass<'a> {
@@ -23,7 +23,8 @@ pub(super) struct FunctionPass<'a> {
     /// What the image holds, the entry point's output, and how: in the
     /// shader's format, which it writes in (`Stored::of_shader_encoding`).
     pub(super) stored: Stored,
-    pub(super) render_size: &'a InputPin<DtyImageSize>,
+    /// The image's size, in pixels.
+    pub(super) size: OutputPin<DtyImageSize>,
     /// The `vec2f` uniform fields the entry point reads besides the image's size, each by the name
     /// [`EntryNames::field`] takes, and the pin feeding it.
     pub(super) vector_fields: Vec<(&'static str, &'a InputPin<DtyVector2>)>,
@@ -67,11 +68,10 @@ impl FunctionPass<'_> {
             function,
             function_type,
             stored,
-            render_size,
+            size: image_size,
             vector_fields,
             label,
         } = self;
-        let render_size = render_size.require_producer()?;
         let function = FunctionShader::of(graph, function, function_type, ImageFilter::default())?;
         let composed = {
             let mut fields = vec![(WIDTH_FIELD, "f32"), (HEIGHT_FIELD, "f32")];
@@ -89,12 +89,12 @@ impl FunctionPass<'_> {
         };
         let size = {
             let mut size = HirSplitImageSize::new();
-            size.size.connect(render_size);
+            size.size.connect(image_size.clone());
             graph.add_node(size)
         };
         let color_attachment = {
             let mut attachment = HirInitialColorAttachment::new(stored);
-            attachment.size.connect(render_size);
+            attachment.size.connect(image_size);
             attachment
                 .clear_color
                 .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));

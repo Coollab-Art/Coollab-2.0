@@ -18,7 +18,7 @@
 //! `116-Ir Prefix and Pin Type Naming.md`, `117-Typed Producers.md`, and
 //! `119-Unified Pin Connect.md`.
 
-use crate::gpu_helpers::reads_images_of;
+use crate::ir::reads_images_of;
 use crate::hir_graph::HirNode;
 use crate::ir::ValueFunctionType;
 use derivative::Derivative;
@@ -66,7 +66,7 @@ impl PinType {
     /// of its ValueType, which its consumer calls as a constant function. A ValueFunction into
     /// one of a supertype as it is, into one it reaches drawn (`is_drawn`: a shape as a colour)
     /// converted in the shader composing them; and into an image, which the graph holding the
-    /// reader bakes it into (`HirGraph::add_node`, [`baked_value_type`]), never into other data.
+    /// reader bakes it into (`insert_bakes`, [`baked_value_type`]), never into other data.
     /// A number into a length is no connection: it takes a conversion its wire chooses
     /// (`convert_with`, `convert_function_with`).
     pub fn connection_into(&self, expected: &PinType) -> Option<Connection> {
@@ -189,7 +189,7 @@ fn is_value_held_as(produced: &DataType, expected: &ValueFunctionType) -> bool {
 }
 
 /// Whether `produced` is an image a function of `expected` reads at a position, through a texture
-/// its consumer binds (`gpu_helpers::function_shader`'s `LeafKind::Image`): an image of its
+/// its consumer binds (`HirSampleImage`): an image of its
 /// ValueType - or of any colour, for one of a colour - read by a function of one 2D position,
 /// of what a texture of floats gives.
 fn is_image_read_as_function(produced: &DataType, expected: &ValueFunctionType) -> bool {

@@ -92,7 +92,7 @@ impl TypedHirNode for HirPlot {
             function: &self.function,
             function_type: &self.function_type,
             stored: Stored::of_shader_encoding(PLOT_ENCODING)?,
-            render_size: &self.render_size,
+            size: self.render_size.require_producer()?,
             vector_fields: vec![
                 (ARGUMENTS_FIELD, &self.viewed_arguments),
                 (VALUES_FIELD, &self.viewed_values),

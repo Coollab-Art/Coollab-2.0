@@ -2,20 +2,21 @@
 //! (`image(q)`), and one lifted into a value input, which its code reads at the particle's
 //! position. Each is composed into the kernels calling a stage that reads it, its single values
 //! and its images arguments of the system's call, which the kernels bind - or, when it needs the
-//! fragment stage no kernel has, baked first and read from its image.
+//! fragment stage no kernel has, sampled from the image it is baked into by the caller.
 
 use super::kernels::rule_input_name;
 use crate::gpu_helpers::{
-    FunctionLeaf, FunctionShader, HirBake, ImageFilter, LeafKind, LeafNames,
-    needs_the_fragment_stage_error,
+    FunctionLeaf, FunctionShader, ImageFilter, LeafKind, LeafNames, needs_the_fragment_stage_error,
 };
-use crate::image::HirReferenceFrameSize;
 use crate::ir::*;
-use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, PinType, TypedAtConstruction};
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
-use slots::{AcceptedEncodings, Encoding, InputSlot, InputSlotContract, SlotId, SlotType};
-use utils::{OptionExt, Result, ResultExt, internal_error};
+use slots::{
+    AcceptedEncodings, Encoding, InputSlot, InputSlotContract, ResolutionSource, SampleType,
+    SlotId, SlotType, StorageFormats, StorageRequirement,
+};
+use utils::{OptionExt, Result, internal_error};
 
 /// How a rule reads one of its run-time inputs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -63,35 +64,44 @@ pub(super) fn rule_leaf_names(rule_index: usize, slot: &SlotId) -> LeafNames {
 
 /// The call's input slot of `leaf`, `id`, taking what its producer gives: a value as a value holds
 /// it, which the kernel's uniform write narrows to its field; an image converted on its way into
-/// what the function reads it as.
+/// what the function reads it as, a function baked into one at one texel per footprint of the
+/// kernels (`ResolutionSource::HostFootprint`), so a simulation reading it behaves the same at
+/// every output resolution.
 pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf) -> Result<InputSlot> {
     let SlotType::Leaf(produced) = (leaf.producer.pin_type().slot_type())
         .with_internal_context(|| format!("the leaf `{}` is no data", leaf.name))?
     else {
         return Err(internal_error!("the leaf `{}` is a Bundle", leaf.name));
     };
-    let accepts = match &leaf.kind {
-        LeafKind::Value { .. } => AcceptedEncodings::of_cpu_value(*produced.value_type()),
-        LeafKind::Image { accepts, .. } => accepts.clone(),
-        LeafKind::Rows(_) => AcceptedEncodings::only(Encoding::Integer),
+    let contract = match &leaf.kind {
+        LeafKind::Value { .. } => {
+            let accepts = AcceptedEncodings::of_cpu_value(*produced.value_type());
+            InputSlotContract::new(id, produced, accepts)
+        }
+        LeafKind::Image { accepts, filter } => {
+            let filterable = *filter == ImageFilter::Hardware;
+            let storage = StorageRequirement {
+                formats: StorageFormats::Sampled(SampleType::Float { filterable }),
+                resolution: ResolutionSource::HostFootprint,
+            };
+            InputSlotContract::new(id, produced, accepts.clone()).with_storage(storage)
+        }
+        LeafKind::Rows(_) => {
+            InputSlotContract::new(id, produced, AcceptedEncodings::only(Encoding::Integer))
+        }
     };
-    Ok(InputSlot::new(InputSlotContract::new(
-        id, produced, accepts,
-    )))
+    Ok(InputSlot::new(contract))
 }
 
 /// What is wired into `pin`, called as `read`: composed as it is when it runs in any stage, else
-/// baked - a function of a 2D position - and read from its image, `filter` filtering both. The
-/// bake covers the frame `render_size` frames, at the reference frame's size
-/// ([`HirReferenceFrameSize`]), so a simulation reading it behaves the same at every output
-/// resolution. A user error naming why it needs the fragment stage where nothing bakes it;
-/// `input` names the input in it.
+/// - a function of a 2D position - sampled from the image it is baked into, its leaf requiring
+/// that storage ([`leaf_slot`]), `filter` filtering the images it reads. A user error naming why
+/// it needs the fragment stage where nothing bakes it; `input` names the input in it.
 pub(super) fn resolve_function(
     graph: &mut IrGraph,
     pin: &InputPin<TypedAtConstruction>,
     read: &ValueFunctionType,
     filter: ImageFilter,
-    render_size: OutputPin<TypedAtConstruction>,
     input: &str,
 ) -> Result<FunctionShader> {
     let shader = FunctionShader::of(graph, pin, read, filter)?;
@@ -99,23 +109,15 @@ pub(super) fn resolve_function(
     if uses.is_empty() {
         return Ok(shader);
     }
-    let consumer = format!("the particle rule's input `{input}`");
     if !read.leaf_type().is_image() {
-        return Err(needs_the_fragment_stage_error(&uses, &consumer));
+        return Err(needs_the_fragment_stage_error(
+            &uses,
+            &format!("the particle rule's input `{input}`"),
+        ));
     }
-    let mut bake = HirBake::new(read.clone())
-        .with_internal_context(|| format!("baking {consumer}, which takes the render size"))?;
-    bake.label = Some(format!("bake of {consumer}"));
-    bake.function.connect(pin.require_producer()?)?;
-    let reference_frame = {
-        let mut size = HirReferenceFrameSize::new();
-        size.render_size
-            .connect(render_size.try_typed::<DtyImageSize>()?);
-        graph.add_node(size)?
-    };
-    bake.render_size.connect(reference_frame);
-    let baked = graph.add_node(bake)?;
-    let mut reading = InputPin::new_typed("baked", read.pin_type());
-    reading.connect(baked)?;
-    FunctionShader::of(graph, &reading, read, filter)
+    let baked = OutputPin::new_typed(
+        pin.require_producer()?.address,
+        PinType::Data(DataType::Slot(SlotType::Leaf(read.leaf_type()))),
+    );
+    FunctionShader::sampling(graph, baked, read, filter)
 }

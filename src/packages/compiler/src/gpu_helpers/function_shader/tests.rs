@@ -236,12 +236,12 @@ fn an_image_wired_is_read_through_a_texture() {
     let image = {
         let mut bake = HirBake::new(of_a_position_computing(COLOR)).unwrap();
         let size = ImageSizeValue(ImageSize::new(4, 4).unwrap());
-        bake.render_size
+        bake.resolution
             .connect(graph.add_node(HirConstant::new(size)));
         (bake.function)
             .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)))
             .unwrap();
-        graph.add_node(bake).unwrap()
+        graph.add_node(bake).unwrap().image
     };
     let read = of_a_position_computing(Encoding::linear_color(AlphaEncoding::Straight));
     let mut pin = InputPin::new_typed("function", read.pin_type());

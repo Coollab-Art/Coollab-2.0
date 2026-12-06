@@ -279,7 +279,7 @@ pub(crate) fn inherited_roles(
         .map(|wire| (wire.to, &wire.to_input))
         .collect();
     let upstream = upstream_of(ui_graph, wanted)?;
-    // A function wired into data is baked into an image of the render size (`HirBake`).
+    // A function wired into data is baked into an image of the render size (`insert_bakes`).
     let is_baked = |wire: &UiConnection| {
         let (Some(from), Some(to)) = (
             ui_graph.nodes.get(wire.from.0),

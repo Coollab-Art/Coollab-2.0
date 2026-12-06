@@ -3,14 +3,11 @@
 //! which the caller declares in its prelude where it binds the rest of its shader's resources
 //! (`FunctionLeaf`).
 
-mod image_read;
 mod placed;
 #[cfg(test)]
 mod tests;
 mod value_read;
 
-pub(crate) use image_read::reads_images_of;
-use image_read::{image_read_body_wgsl, premultiplied};
 use placed::add_placed_function;
 use value_read::read_as;
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
@@ -19,8 +16,8 @@ use super::hir_constant_sampler::NO_ANISOTROPY;
 use super::{TextureReads, UniformFields};
 use crate::FRAME_WGSL;
 use crate::ir::{
-    HirValueFunction, IrGraph, IrNode, RowLayout, ValueFunctionTable, ValueFunctionType,
-    output_spec,
+    HirSampleImage, HirValueFunction, IrGraph, IrNode, RowLayout, ValueFunctionTable,
+    ValueFunctionType, output_spec, premultiplied, sample_body_wgsl,
 };
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
@@ -34,7 +31,7 @@ use glam::DVec2;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
 use runtime::operations::prelude::DataType;
 use slots::pixels_per_scene_unit;
-use slots::{AcceptedEncodings, Application, Encoding, ValueType};
+use slots::{AcceptedEncodings, Application, Encoding, GridShape, ValueType};
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::LazyLock;
@@ -98,7 +95,7 @@ pub(crate) fn conversions_wgsl() -> &'static str {
     &WGSL
 }
 
-/// How a function reading an image (`LeafKind::Image`) filters it between its texels: by hand by
+/// How a function sampling an image (`HirSampleImage`) filters it between its texels: by hand by
 /// default, measured as fast (`321-Function Inputs in Particle Kernels.md`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ImageFilter {
@@ -130,8 +127,6 @@ pub(crate) struct FunctionShader {
     /// The root's index in `calls`.
     root: usize,
     leaves: Vec<FunctionLeaf>,
-    /// How each image it reads is filtered.
-    filter: ImageFilter,
 }
 
 /// What a [`FunctionShader`] reads from its caller's resources, each named apart from the others
@@ -165,9 +160,12 @@ pub(crate) enum LeafKind {
         takes: ValueType,
         encoding: Encoding,
     },
-    /// An image read as a function of a position: a `texture_2d<f32>` accepting this, and for a
-    /// hardware filter a `sampler` ([`LeafBindingKind::Sampler`]).
-    Image { accepts: AcceptedEncodings },
+    /// An image sampled as a function (`HirSampleImage`): a `texture_2d<f32>` accepting this, and
+    /// for a hardware filter a `sampler` ([`LeafBindingKind::Sampler`]).
+    Image {
+        accepts: AcceptedEncodings,
+        filter: ImageFilter,
+    },
     /// A Table's rows packed into one buffer of 32-bit words as this lays them out (`HirPackTable`),
     /// read through accessors: a read-only storage `array<u32>`. Its producer is the Table until
     /// [`FunctionShader::of`] packs it.
@@ -199,7 +197,7 @@ pub(crate) enum LeafBindingKind<'a> {
 }
 
 /// The name of the sampler an image leaf `texture`, filtered by the hardware, is sampled with.
-fn sampler_name(texture: &str) -> String {
+pub(crate) fn sampler_name(texture: &str) -> String {
     format!("{texture}_sampler")
 }
 
@@ -242,19 +240,26 @@ enum Called {
         /// Each Table input, and the index of the leaf of its rows.
         tables: Vec<(ValueFunctionTable, usize)>,
     },
-    /// The leaf at this index: a single value called as a constant function of what its caller
-    /// passes, or an image read at the position it passes.
-    Leaf {
+    /// The single value of the leaf at this index, called as a constant function of what its
+    /// caller passes.
+    Constant {
         leaf: usize,
         read: ValueFunctionType,
+    },
+    /// The image of the leaf at this index, sampled on `grid` at the point its caller passes
+    /// (`HirSampleImage`).
+    Sample {
+        leaf: usize,
+        read: ValueFunctionType,
+        grid: GridShape,
     },
 }
 
 impl FunctionShader {
     /// What is wired into `pin`, called as `read`: a ValueFunction, converted to its ValueType
     /// and its encoding where it computes others (`encoding_read_as`: a shape drawn), a single
-    /// value, called as a constant function of it, or an image, read at a position through a
-    /// function filtering it as `filter` says. Each Table a ValueFunction reads is packed into
+    /// value, called as a constant function of it, or an image, sampled (`HirSampleImage`) - one
+    /// wired straight in filtered as `filter` says. Each Table a ValueFunction reads is packed into
     /// `graph` (`HirPackTable`), once per Table and layout.
     pub(crate) fn of(
         graph: &mut IrGraph,
@@ -284,7 +289,32 @@ impl FunctionShader {
             calls,
             root,
             leaves,
+        })
+    }
+
+    /// The image `image` outputs sampled as `read`, a function of a 2D position, filtered as
+    /// `filter` says: one leaf, its texture. What reads a function its consumer cannot compose,
+    /// `image` the function itself typed as the image it is baked into once expanded
+    /// (`insert_bakes`).
+    pub(crate) fn sampling(
+        graph: &IrGraph,
+        image: OutputPin<TypedAtConstruction>,
+        read: &ValueFunctionType,
+        filter: ImageFilter,
+    ) -> Result<Self> {
+        let mut calls = Calls {
+            graph,
             filter,
+            calls: Vec::new(),
+            resolved: HashMap::new(),
+            leaves: Vec::new(),
+        };
+        let called = calls.sample(image, read, GridShape::Texture2D, filter)?;
+        let Calls { leaves, .. } = calls;
+        Ok(Self {
+            calls: vec![called],
+            root: 0,
+            leaves,
         })
     }
 
@@ -349,8 +379,8 @@ impl FunctionShader {
                     leaf,
                     kind: LeafBindingKind::Rows,
                 }),
-                LeafKind::Image { accepts } => {
-                    if self.filter == ImageFilter::Hardware {
+                LeafKind::Image { accepts, filter } => {
+                    if *filter == ImageFilter::Hardware {
                         bindings.push(LeafBinding {
                             name: sampler_name(&name),
                             leaf,
@@ -546,7 +576,9 @@ enum Wired<'a> {
     Code(&'a HirValueFunction),
     /// A single value, typed as it produces, not as the pin reads it.
     Value(OutputPin<TypedAtConstruction>),
-    /// An image, read as the function of a position.
+    /// An image sampled as a function.
+    Sample(&'a HirSampleImage),
+    /// An image wired straight in, sampled as a function of a position.
     Image(OutputPin<TypedAtConstruction>),
 }
 
@@ -554,8 +586,10 @@ fn wired_into<'a>(graph: &'a IrGraph, pin: &InputPin<TypedAtConstruction>) -> Re
     let address = pin.require_producer()?.address;
     let node = (graph.nodes.get(address.node.0))
         .with_internal_context(|| format!("the pin `{}` reads no IrNode", pin.name))?;
-    if let IrNode::ValueFunction(function) = node {
-        return Ok(Wired::Code(function));
+    match node {
+        IrNode::ValueFunction(function) => return Ok(Wired::Code(function)),
+        IrNode::SampleImage(sample) => return Ok(Wired::Sample(sample)),
+        _ => {}
     }
     let pin_type = output_spec(&graph.nodes, address)?.pin_type;
     let is_image = pin_type.as_data().is_some_and(DataType::is_image);
@@ -572,6 +606,7 @@ fn wired_into<'a>(graph: &'a IrGraph, pin: &InputPin<TypedAtConstruction>) -> Re
 /// The ValueFunctions, single values and images called, resolved as the wiring is walked.
 struct Calls<'a> {
     graph: &'a IrGraph,
+    /// How an image wired straight in is filtered.
     filter: ImageFilter,
     calls: Vec<Called>,
     /// The index in `calls` of each producer, by the type it is read as: a ValueFunction read
@@ -627,10 +662,14 @@ impl Calls<'_> {
                         format!("the value wired into `{}` is of no ValueType", pin.name)
                     })?;
                 let encoding = read.encoding;
-                Called::Leaf {
+                Called::Constant {
                     leaf: self.leaf(producer, LeafKind::Value { takes, encoding }, "value"),
                     read: read.clone(),
                 }
+            }
+            Wired::Sample(sample) => {
+                let producer = sample.image.require_producer()?;
+                self.sample(producer, read, sample.grid, sample.filter)?
             }
             Wired::Image(producer) => {
                 if !read.leaf_type().is_image() {
@@ -640,24 +679,36 @@ impl Calls<'_> {
                         PinType::ValueFunction(read.clone())
                     ));
                 }
-                // The hand filter premultiplies each texel itself; a hardware sampler filters
-                // what it is given.
-                // TODO(Color) a hardware sampler blends an sRGB-encoded image's colours in sRGB,
-                // not in linear light: to settle with the conversions in files (the plan's step 8).
-                let accepts = match self.filter {
-                    ImageFilter::Hardware => AcceptedEncodings::only(premultiplied(read.encoding)),
-                    ImageFilter::ByHand => AcceptedEncodings::only(read.encoding),
-                };
-                Called::Leaf {
-                    leaf: self.leaf(producer, LeafKind::Image { accepts }, "image"),
-                    read: read.clone(),
-                }
+                self.sample(producer, read, GridShape::Texture2D, self.filter)?
             }
         };
         self.calls.push(called);
         let index = self.calls.len() - 1;
         self.resolved.insert(key, index);
         Ok(index)
+    }
+
+    /// The image `producer` outputs, sampled on `grid` as `read`, filtered as `filter` says.
+    fn sample(
+        &mut self,
+        producer: OutputPin<TypedAtConstruction>,
+        read: &ValueFunctionType,
+        grid: GridShape,
+        filter: ImageFilter,
+    ) -> Result<Called> {
+        // The hand filter premultiplies each texel itself; a hardware sampler filters what it is
+        // given.
+        // TODO(Color) a hardware sampler blends an sRGB-encoded image's colours in sRGB, not in
+        // linear light: to settle with the conversions in files (the plan's step 8).
+        let accepts = match filter {
+            ImageFilter::Hardware => AcceptedEncodings::only(premultiplied(read.encoding)),
+            ImageFilter::ByHand => AcceptedEncodings::only(read.encoding),
+        };
+        Ok(Called::Sample {
+            leaf: self.leaf(producer, LeafKind::Image { accepts, filter }, "image"),
+            read: read.clone(),
+            grid,
+        })
     }
 
     /// The index of the leaf `producer` read as `kind`: one producer wired into several inputs,
@@ -715,28 +766,35 @@ fn add_part(
             let main = add_placed_function(composer, function, &bound, &accessors)?;
             read_as(composer, function, main, read)
         }
-        Called::Leaf { leaf, read } => {
+        Called::Constant { leaf, read } => {
             let leaf =
                 (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
-            let binding = names.binding(&leaf.name);
-            let (name, body) = match &leaf.kind {
-                LeafKind::Value { .. } => (
-                    "constant",
-                    format!("return {}.{binding};", names.uniform_variable),
-                ),
-                LeafKind::Image { .. } => (
-                    "image_read",
-                    image_read_body_wgsl(&binding, shader.filter, &read.encoding)?,
-                ),
-                LeafKind::Rows(_) => {
-                    return Err(internal_error!("the rows of a Table called as a function"));
-                }
+            let body = format!("return {}.{};", names.uniform_variable, names.binding(&leaf.name));
+            add_leaf_function(composer, read, "constant", &body)
+        }
+        Called::Sample { leaf, read, grid } => {
+            let leaf =
+                (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
+            let LeafKind::Image { filter, .. } = &leaf.kind else {
+                return Err(internal_error!("sampling the leaf `{}`, no image", leaf.name));
             };
-            let function = read.wgsl_function(name, &body)?;
-            let part = composer.add_part(&function, &[], &CodeEnvironment::none())?;
-            part.function(name)
+            let body =
+                sample_body_wgsl(&names.binding(&leaf.name), *filter, *grid, &read.encoding)?;
+            add_leaf_function(composer, read, "sample", &body)
         }
     }
+}
+
+/// A function `name` of `read`, of body `body`, added to `composer` as a part of its own.
+fn add_leaf_function(
+    composer: &mut WgslComposer,
+    read: &ValueFunctionType,
+    name: &str,
+    body: &str,
+) -> Result<PartFunction> {
+    let function = read.wgsl_function(name, body)?;
+    let part = composer.add_part(&function, &[], &CodeEnvironment::none())?;
+    part.function(name)
 }
 
 fn part_of(parts: &[PartFunction], index: usize) -> Result<PartFunction> {

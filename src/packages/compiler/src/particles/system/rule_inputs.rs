@@ -11,8 +11,8 @@ use crate::particles::step::{RuleArgument, RuleArgumentOwner};
 use crate::particles::system_sources::ParticleRuleInstance;
 use crate::pin::{InputPin, PinType, TypedAtConstruction};
 use runtime::UiNodePath;
-use slots::{AcceptedEncodings, BoundTypes, Dimension, InheritedRole, InputSlot, SlotId};
-use utils::{OptionExt, Result, internal_error};
+use slots::{AcceptedEncodings, BoundTypes, Dimension, InputSlot, SlotId};
+use utils::{Result, internal_error};
 
 /// A run-time input of one of a system's rules.
 #[derive(Debug, Clone)]
@@ -132,10 +132,6 @@ impl HirParticleSystem {
         &self,
         graph: &mut IrGraph,
     ) -> Result<(Vec<RuleFunction>, Vec<RuleArgument>)> {
-        let render_size = (self.role_pins.iter())
-            .find(|pin| pin.plays(&InheritedRole::render_size()))
-            .internal_context("a particle system without the render size")?
-            .require_producer()?;
         let mut functions = Vec::new();
         let mut arguments = Vec::new();
         for input in &self.rule_inputs {
@@ -162,7 +158,6 @@ impl HirParticleSystem {
                 &input.pin,
                 &read,
                 self.image_filter,
-                render_size.clone(),
                 &input.declared.label(input.dimension),
             )
             .map_err(|error| error.attach(input.rule.clone()))?;

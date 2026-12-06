@@ -11,7 +11,6 @@ use crate::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene,
     UiNodeKind, VALUE_INPUT, own_ui_node_value_key,
 };
-use compiler::gpu_helpers::HirBake;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::UpdateRate;
 use compiler::ir::{HirConstant, HirForEachRow};
@@ -285,14 +284,12 @@ impl<'a> SceneLowering<'a> {
         };
         let (mut producer, warning) = converted_producer(graph, wire, &target, &path)?;
         // A graph's output crosses into its caller, which no ValueFunction does: one wired into
-        // an image Output is baked into it, as an input requiring stored data bakes it (a shape
-        // drawn, as a colour).
-        if let PinType::ValueFunction(function) = producer.pin_type()
+        // an image Output is given as the image it is baked into (`insert_bakes`), as an input
+        // requiring stored data bakes it (a shape drawn, as a colour).
+        if let PinType::ValueFunction(_) = producer.pin_type()
             && output.slot_type.is_image()
         {
-            let mut bake = HirBake::read_by(&function, &DataType::Slot(output.slot_type.clone()))?;
-            bake.function.connect(producer)?;
-            producer = graph.add_node(bake);
+            producer = graph.stored(producer, DataType::Slot(output.slot_type.clone()));
         }
         // A value of a subtype plugs as it is, the compiler converting it where
         // an input reads it: none reads a graph's output, so it is converted

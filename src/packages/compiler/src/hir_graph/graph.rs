@@ -1,4 +1,3 @@
-use crate::gpu_helpers::HirBake;
 use crate::hir_graph::{AddressedOutputs, ErasedHirNode, ErasedOutputs, HirNode, TypedHirNode};
 use crate::ir::{HirConstantDyn, HirParameterDyn, HirStoredReadDyn, IrGraph};
 use crate::pin::{
@@ -83,16 +82,17 @@ impl HirGraph {
     ///
     /// Its pins playing an inherited role, left unplugged, are forwarded: the
     /// graph's caller fills them. Plug one before adding the HirNode to override
-    /// it. A ValueFunction wired into one of its pins of data is baked into the image the pin
-    /// reads ([`Self::bake_functions_read_as_data`]) - so connect its pins before adding it, as
-    /// authoring always does: a pin connected after is never baked.
+    /// it. A ValueFunction wired into one of its pins of data is baked once expanded
+    /// (`insert_bakes`), at the render size it declares
+    /// ([`Self::declare_render_size_for_bakes`]) - so connect its pins before adding it, as
+    /// authoring always does.
     pub fn add_node<N>(&mut self, mut node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
     where
         N: TypedHirNode + Clone + 'static,
         N::Outputs: ErasedOutputs + AddressedOutputs<N>,
     {
         self.forward_roles(&mut node);
-        self.bake_functions_read_as_data(&mut node);
+        self.declare_render_size_for_bakes(&node);
         let index = NodeIndex(self.nodes.len());
         let outputs = N::Outputs::at_address(index, &node);
         self.nodes.push(Box::new(node));
@@ -106,7 +106,7 @@ impl HirGraph {
     /// of what.
     pub fn add_erased_node(&mut self, mut node: Box<dyn ErasedHirNode>) -> OutputPins {
         self.forward_roles(node.as_mut());
-        self.bake_functions_read_as_data(node.as_mut());
+        self.declare_render_size_for_bakes(node.as_ref());
         let index = NodeIndex(self.nodes.len());
         let outputs = OutputPins::of_node(index, &node);
         self.nodes.push(node);
@@ -340,38 +340,29 @@ impl HirGraph {
         }
     }
 
-    /// Plugs each pin of data of `node` wired to a ValueFunction with a bake of it: stored data
-    /// is required there - an ISF's image input fed a shape - so the function is evaluated at
-    /// each pixel of an image of the render size, read as the pin reads images
-    /// (`HirBake::read_by`: a shape drawn). `PinType::connection_into` lets a ValueFunction into an
-    /// image for that. See `308-Called and Inlined Scenes.md`.
-    fn bake_functions_read_as_data(&mut self, node: &mut dyn InputPinGroup) {
-        for pin in node.input_pins_mut() {
-            // Only an image is baked from a ValueFunction (`PinType::connection_into`).
-            let (Some(from), PinType::Data(read)) = (pin.from(), pin.pin_type()) else {
-                continue;
+    /// Declares the render size where a pin of data of `node` is wired to a ValueFunction: stored
+    /// data is required there - an ISF's image input fed a shape - so the function is baked once
+    /// expanded (`insert_bakes`), at the render size unless the pin says otherwise. Only the
+    /// declaration is made here, since a unit's parameters are known before it expands.
+    // TODO(Compiler) a pin connected after its HirNode is added declares nothing: its bake errs
+    // when nothing else declared the render size.
+    fn declare_render_size_for_bakes(&mut self, node: &dyn InputPinGroup) {
+        let reads_a_function_as_data = node.input_pins().iter().any(|pin| {
+            let (Some(from), PinType::Data(_)) = (pin.from(), pin.pin_type()) else {
+                return false;
             };
-            if !read.is_image() {
-                continue;
-            }
-            let Some(PinType::ValueFunction(function)) = (self.nodes.get(from.node.0))
-                .and_then(|producer| producer.output_pin_specs().into_iter().nth(from.output))
-                .map(|spec| spec.pin_type)
-            else {
-                continue;
-            };
-            let baked = HirBake::read_by(&function, &read).and_then(|mut bake| {
-                bake.function
-                    .connect(OutputPin::new_typed(from, function.pin_type()))?;
-                let baked = self.add_node(bake);
-                pin.connect(baked)
-            });
-            if let Err(error) = baked {
-                self.keep_adding_error(
-                    error.context(format!("baking what '{}' reads", pin.name())),
-                );
-            }
+            self.produces_a_function(from)
+        });
+        if reads_a_function_as_data {
+            self.role_parameter(&InheritedRole::render_size());
         }
+    }
+
+    /// Whether the output at `from` is a ValueFunction.
+    fn produces_a_function(&self, from: OutputPinAddress) -> bool {
+        (self.nodes.get(from.node.0))
+            .and_then(|producer| producer.output_pin_specs().into_iter().nth(from.output))
+            .is_some_and(|spec| matches!(spec.pin_type, PinType::ValueFunction(_)))
     }
 
     /// The first error adding a HirNode met, which the expansion reports.
@@ -389,6 +380,18 @@ impl HirGraph {
 
     pub fn add_output(&mut self, name: impl Into<String>, output: impl IntoOutputPin) {
         self.outputs.push((name.into(), output.into_output_pin()));
+    }
+
+    /// `function`, a ValueFunction, given where data of `data_type` is read - an image output:
+    /// typed as that data, which it is once baked (`insert_bakes`), at the render size it
+    /// declares.
+    pub fn stored(
+        &mut self,
+        function: OutputPin<TypedAtConstruction>,
+        data_type: DataType,
+    ) -> OutputPin<TypedAtConstruction> {
+        self.role_parameter(&InheritedRole::render_size());
+        OutputPin::new_typed(function.address, PinType::Data(data_type))
     }
 
     /// Expand every child into `graph`, in order, rewriting each child's input
@@ -453,6 +456,13 @@ impl HirGraph {
             .map(|(name, output)| {
                 let producer =
                     translate(expanded, output.address, &format!("the '{name}' output"))?;
+                // A function given as data keeps the type it is read as (`Self::stored`).
+                let producer = match (output.pin_type(), producer.pin_type()) {
+                    (read @ PinType::Data(_), PinType::ValueFunction(_)) => {
+                        OutputPin::new_typed(producer.address, read)
+                    }
+                    _ => producer,
+                };
                 Ok((name, producer))
             })
             .collect::<Result<Vec<_>>>()

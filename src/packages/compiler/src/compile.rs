@@ -2,6 +2,7 @@
 //! body goes through. A scene format hands out a graph and never compiles it
 //! (`258-Scenes Hand Out a Graph.md`).
 
+use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
     HirBake, HirPlot, HirRamp, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
@@ -28,7 +29,7 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_err
 /// (`InheritedRole::OutputStorage`), in one op (`HirConvertImage::fitted`).
 /// A ValueFunction it outputs is drawn first, at the render size: a function of one number
 /// plotted (`HirPlot`), or shown as a ramp where it computes a colour (`HirRamp`), any other
-/// baked (`HirBake`). Only the root is sized: a scene placed in it keeps its own size
+/// fitted as an image, which bakes it (`insert_bakes`). Only the root is sized: a scene placed in it keeps its own size
 /// (`253-Root Fitted to the Render Size.md`). Errors on a Bundle output holding an image, which
 /// is not fitted yet, and on a ValueFunction output no image shows ([`NotShownAsAnImage`]).
 pub async fn compile_root(
@@ -116,6 +117,7 @@ pub(crate) async fn compile_expanded(
     mut graph: IrGraph,
     task: &TaskContext,
 ) -> Result<(Executable, Vec<Error>)> {
+    insert_bakes(&mut graph)?;
     verify_value_functions_stay_in_their_unit(&graph)?;
     let mut warnings = insert_conversions(&mut graph)?;
     let (executable, codegen_warnings) = codegen(graph, task).await?;
@@ -146,9 +148,11 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
         let rendered = match rendered {
             Rendered::Drawn(drawing) => {
                 let drawn = (drawing.draw)(&mut graph, output.clone())?;
-                fitted_and_encoded(&mut graph, drawn, name)?
+                fitted_and_encoded(&mut graph, drawn, &drawing.data_type, name)?
             }
-            Rendered::Fitted => fitted_and_encoded(&mut graph, output.clone(), name)?,
+            Rendered::Fitted(data_type) => {
+                fitted_and_encoded(&mut graph, output.clone(), &data_type, name)?
+            }
             Rendered::AsIs => output.clone(),
         };
         graph.add_output(name, rendered);
@@ -157,12 +161,13 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
 }
 
 /// The data type the root's output `spec` has once rendered, before it is fitted to the render
-/// size: a ValueFunction drawn, plotted, as a ramp or baked. Errors as [`compile_root`] does on
+/// size: a ValueFunction plotted, as a ramp or baked. Errors as [`compile_root`] does on
 /// what the root cannot render.
 pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
     match Rendered::of(&spec.name, &spec.pin_type)? {
         Rendered::Drawn(drawing) => Ok(drawing.data_type),
-        Rendered::Fitted | Rendered::AsIs => spec.pin_type.data().cloned(),
+        Rendered::Fitted(data_type) => Ok(data_type),
+        Rendered::AsIs => spec.pin_type.data().cloned(),
     }
 }
 
@@ -174,10 +179,10 @@ pub struct NotShownAsAnImage;
 /// How the root renders one of its outputs.
 enum Rendered {
     /// A ValueFunction drawn into an image, then fitted: plotted or shown as a ramp at the render
-    /// size, or baked.
+    /// size.
     Drawn(Drawing),
-    /// An image, fitted.
-    Fitted,
+    /// An image, or a ValueFunction baked into one of this type (`insert_bakes`), fitted.
+    Fitted(DataType),
     AsIs,
 }
 
@@ -241,20 +246,20 @@ impl Rendered {
             }
             // A shape is shown drawn, as a colour; a constant function fills the image.
             PinType::ValueFunction(function_type) => {
-                let bake = HirBake::read_by(function_type, &DataType::ANY_IMAGE)
+                let bake = HirBake::read_by(function_type, &DataType::ANY_IMAGE, None)
                     .with_context(|| format!("rendering the output `{name}`"))?;
-                Ok(Rendered::Drawn(Drawing::of(bake, |bake| &mut bake.function)))
+                Ok(Rendered::Fitted(bake.image_type()))
             }
             // TODO(Slots) split a Bundle output by member and fit each image.
             PinType::Data(data_type) if holds_an_image_in_a_bundle(data_type) => Err(
                 unsupported_error!("rendering the Bundle output `{name}`, which holds an image"),
             ),
-            PinType::Data(_)
+            PinType::Data(data_type)
                 if pin_type
                     .connection_into(&DataType::ANY_IMAGE.into())
                     .is_some() =>
             {
-                Ok(Rendered::Fitted)
+                Ok(Rendered::Fitted(data_type.clone()))
             }
             PinType::Data(_) => Ok(Rendered::AsIs),
         }
@@ -284,7 +289,8 @@ fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
     }
 }
 
-/// `image`, the output `name`, fitted to the render size, in the encoding
+/// `image`, the output `name`, an image of `image_type` - a ValueFunction baked into one -
+/// fitted to the render size, in the encoding
 /// its driver asks: a conversion alone when it already has that size,
 /// nothing when it is in that encoding too. What that encoding can't hold
 /// is lost as a sink reading it would (`display_sink`, through
@@ -293,14 +299,13 @@ fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
 fn fitted_and_encoded(
     graph: &mut HirGraph,
     image: OutputPin<TypedAtConstruction>,
+    image_type: &DataType,
     name: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let pin_type = image.pin_type();
-    let declared_kind = pin_type
-        .as_data_slot()
+    let declared_kind = (image_type.as_slot())
         .and_then(SlotType::as_leaf)
         .map(LeafType::value_type)
-        .with_internal_context(|| format!("the output `{name}` is a {pin_type}"))?;
+        .with_internal_context(|| format!("the output `{name}` is a {image_type}"))?;
     // Its encoding is known only once expanded: the driver's is asked at
     // each render.
     let losses = image_conversion(declared_kind, &display_sink(), None, name, None)?

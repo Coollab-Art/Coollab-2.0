@@ -73,7 +73,7 @@ impl TypedHirNode for HirRamp {
             function: &self.function,
             function_type: &self.function_type,
             stored: Stored::of_shader_encoding(encoding)?,
-            render_size: &self.render_size,
+            size: self.render_size.require_producer()?,
             vector_fields: vec![(ARGUMENTS_FIELD, &self.viewed_arguments)],
             label: self.label.clone().unwrap_or_else(|| "Ramp".to_owned()),
         };
