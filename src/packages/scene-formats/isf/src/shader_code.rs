@@ -71,13 +71,13 @@ pub(super) struct ValueGlobal {
     /// The INPUT's name, which the shader reads.
     pub name: String,
     /// The expression reading it from its uniform field.
-    pub read: String,
+    pub read_expression: String,
 }
 
 impl ValueGlobal {
     /// Its declaration, initialized from its uniform field.
     pub fn initialized_declaration(&self) -> String {
-        format!("{} {} = {};\n", self.glsl_type, self.name, self.read)
+        format!("{} {} = {};\n", self.glsl_type, self.name, self.read_expression)
     }
 
     /// Its declaration alone, which [`Self::assignment`] then sets.
@@ -86,7 +86,7 @@ impl ValueGlobal {
     }
 
     pub fn assignment(&self) -> String {
-        format!("{} = {};\n", self.name, self.read)
+        format!("{} = {};\n", self.name, self.read_expression)
     }
 }
 
@@ -272,7 +272,7 @@ layout (set = {SHARED_BIND_GROUP}, binding = {binding}) uniform {SHARED_UBO_NAME
         };
         let texture_declarations = &self.texture_declarations;
         let image_functions = &self.image_functions;
-        let ubo_type_conversions: String = (self.value_globals.iter())
+        let value_global_declarations: String = (self.value_globals.iter())
             .map(ValueGlobal::initialized_declaration)
             .collect();
         let shared_preamble = format!(
@@ -280,7 +280,7 @@ layout (set = {SHARED_BIND_GROUP}, binding = {binding}) uniform {SHARED_UBO_NAME
 {shared_ubo_declaration}
 {texture_declarations}
 {image_functions}
-{ubo_type_conversions}
+{value_global_declarations}
 "
         );
 

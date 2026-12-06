@@ -84,7 +84,7 @@ pub(crate) struct ParsedStages {
     /// (`shader_utils::rewrite_image_reads`), by ISF name, in INPUTS order, at the levels
     /// their reads pick: each takes a function of a position. An input the vertex stage reads,
     /// or whose reads the read functions cannot express, stays a texture.
-    pub function_reads: Vec<(String, ReadLevels)>,
+    pub function_read_levels: Vec<(String, ReadLevels)>,
     /// The image INPUTS of the fragment stage kept as textures, by ISF name, and why
     /// (`shader_utils::ImageReads::KeptAsTexture`).
     kept_as_textures: Vec<(String, String)>,
@@ -122,11 +122,11 @@ impl ParsedStages {
             &rewritable,
             InitializerScope::ExcludesDeclaredNames,
         )?;
-        let mut function_reads = Vec::new();
+        let mut function_read_levels = Vec::new();
         let mut kept_as_textures = Vec::new();
         for (name, reads) in rewritable.into_iter().zip(reads) {
             match reads {
-                ImageReads::Rewritten { levels: picked } => function_reads.push((
+                ImageReads::Rewritten { levels: picked } => function_read_levels.push((
                     name,
                     match levels {
                         IsfLevels::Picked => picked,
@@ -146,7 +146,7 @@ impl ParsedStages {
             fragment,
             vertex,
             variables_read,
-            function_reads,
+            function_read_levels,
             kept_as_textures,
         })
     }
@@ -168,14 +168,14 @@ impl ParsedStages {
     /// The levels the fragment stage reads the image input `name` at through its read
     /// functions; `None` for one it reads as a texture.
     pub fn function_read_levels(&self, name: &str) -> Option<ReadLevels> {
-        (self.function_reads.iter())
+        (self.function_read_levels.iter())
             .find(|(read, _)| read == name)
             .map(|(_, levels)| *levels)
     }
 
     /// Whether some image input is read through its read functions.
     pub fn reads_functions(&self) -> bool {
-        !self.function_reads.is_empty()
+        !self.function_read_levels.is_empty()
     }
 }
 
@@ -284,7 +284,7 @@ pub(super) struct SharedImageEntry {
 /// joins; then the image inputs every pass reads as functions.
 pub(super) struct SharedImages {
     pub entries: Vec<SharedImageEntry>,
-    pub image_inputs: Vec<OutputPin<TypedAtConstruction>>,
+    pub texture_inputs: Vec<OutputPin<TypedAtConstruction>>,
     pub function_reads: Vec<FunctionRead>,
 }
 
@@ -331,7 +331,8 @@ pub(super) fn pass_target(
         PassTarget::Format(Format::F32)
     } else if pass.PERSISTENT == Some(true) || reads_functions {
         // Persistent buffers accumulate values across frames, so they need higher
-        // precision to avoid rounding errors (e.g. trails that never fully fade).
+        // precision to avoid rounding errors (e.g. trails that never fully fade); what is wired
+        // into an input read as a function has no storage to join, and may overshoot.
         PassTarget::Format(Format::F16)
     } else if has_image_input(isf) {
         PassTarget::JoinOfImageInputs
@@ -432,7 +433,7 @@ fn build_shader_code(
         &mut uniform_block,
     )?;
 
-    let (image_inputs, function_reads) = add_isf_image_inputs(
+    let (texture_inputs, function_reads) = add_isf_image_inputs(
         isf,
         stages,
         &parameters.inputs,
@@ -454,7 +455,7 @@ fn build_shader_code(
 
     let shared_images = SharedImages {
         entries: shared_image_entries,
-        image_inputs,
+        texture_inputs,
         function_reads,
     };
     Ok((code_builder, uniform_block, shared_images))

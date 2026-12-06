@@ -266,6 +266,11 @@ impl IsfExpansion<'_> {
         let mut buffers = NamedBufferReads::new(graph, named_buffers, &render_size_expressions)?;
         let mut warnings = Vec::new();
 
+        let shared = SharedPassBindings {
+            uniforms,
+            shared_images: &shared_images,
+            sampler: shared_sampler,
+        };
         // Bufferless fullscreen passes: every pass draws the same vertex count
         // (a triangle, or the custom-vertex quad), shared as one `HirConstant`.
         let vertex_end = graph.add_node(HirConstant::new(IntegerValue(vertex_count.into())));
@@ -288,57 +293,27 @@ impl IsfExpansion<'_> {
                 PassTarget::JoinOfImageInputs => match &joined_target {
                     Some(joined) => joined.clone(),
                     None => joined_target
-                        .insert(ColorTarget::join_of(graph, &shared_images.image_inputs)?)
+                        .insert(ColorTarget::join_of(graph, &shared_images.texture_inputs)?)
                         .clone(),
                 },
             };
             let mut reads = textures_reached(&fragment_module);
             reads.extend(vertex_reads);
-
-            let mut foreign_pass =
-                HirForeignPass::new(
-                    &vertex_wgsl,
-                    fragment_module,
-                    TextureReads::ByName(texture_reads.clone()),
-                    target,
-                )?;
+            // A buffer's producer depends on which passes ran before this one.
+            let buffer_bindings =
+                buffers.binding_entries(graph, passes, pass_index, &reads, &mut warnings);
+            let mut foreign_pass = HirForeignPass::new(
+                &vertex_wgsl,
+                fragment_module,
+                TextureReads::ByName(texture_reads.clone()),
+                target,
+            )?;
             foreign_pass.label = Some(pass_label(scene_name, passes, pass_index));
             foreign_pass
                 .size
                 .connect(render_size_expressions[&render_size_key(pass)]);
             foreign_pass.vertex_end.connect(vertex_end);
-            // The shader binds only what it reads: a field, a texture or a buffer no pass reads
-            // is no pin of it.
-            let mut uniforms = uniforms.clone();
-            uniforms
-                .fields
-                .retain(|field| foreign_pass.has_input_pin(&field.name));
-            foreign_pass.connect_uniform_block(uniforms)?;
-            let mut bindings = Vec::new();
-            for entry in &shared_images.entries {
-                bindings.push((texture_binding_name(&entry.name), entry.producer.clone()));
-                bindings.push((
-                    sampler_binding_name(&entry.name),
-                    shared_sampler.into_output_pin(),
-                ));
-            }
-            // A buffer's producer depends on which passes ran before this one.
-            bindings.extend(buffers.binding_entries(
-                graph,
-                passes,
-                pass_index,
-                &reads,
-                &mut warnings,
-            ));
-            for (name, producer) in bindings {
-                if foreign_pass.has_input_pin(&name) {
-                    foreign_pass.input_pin(&name)?.connect(producer)?;
-                }
-            }
-            for read in &shared_images.function_reads {
-                foreign_pass.add_read(&read.name, read.levels, read.producer.clone())?;
-            }
-            let node = graph.add_node(foreign_pass).try_typed::<DtyColorImage>()?;
+            let node = add_pass(graph, foreign_pass, &shared, buffer_bindings)?;
             buffers.written(graph, passes, pass_index, node)?;
             output = Some(node);
         }
@@ -349,6 +324,49 @@ impl IsfExpansion<'_> {
         // last pass into a named buffer keeps that buffer's size.
         Ok((output, warnings))
     }
+}
+
+/// What every pass of an ISF binds alike, each pass only what its shaders read of it.
+struct SharedPassBindings<'a> {
+    uniforms: GlslUniformBlock,
+    shared_images: &'a SharedImages,
+    /// The one every shared image samples through.
+    sampler: OutputPin<DtySampler>,
+}
+
+/// Adds `pass` to `graph`, binding what it reads of `shared` and of `buffer_bindings`, and reading
+/// the image inputs read as functions.
+fn add_pass(
+    graph: &mut HirGraph,
+    mut pass: HirForeignPass,
+    shared: &SharedPassBindings,
+    buffer_bindings: Vec<(String, OutputPin<TypedAtConstruction>)>,
+) -> Result<OutputPin<DtyColorImage>> {
+    // The shader binds only what it reads: a field, a texture or a buffer no pass reads is no pin
+    // of it.
+    let mut uniforms = shared.uniforms.clone();
+    uniforms
+        .fields
+        .retain(|field| pass.has_input_pin(&field.name));
+    pass.connect_uniform_block(uniforms)?;
+    let mut bindings = Vec::new();
+    for entry in &shared.shared_images.entries {
+        bindings.push((texture_binding_name(&entry.name), entry.producer.clone()));
+        bindings.push((
+            sampler_binding_name(&entry.name),
+            shared.sampler.into_output_pin(),
+        ));
+    }
+    bindings.extend(buffer_bindings);
+    for (name, producer) in bindings {
+        if pass.has_input_pin(&name) {
+            pass.input_pin(&name)?.connect(producer)?;
+        }
+    }
+    for read in &shared.shared_images.function_reads {
+        pass.add_read(&read.name, read.levels, read.producer.clone())?;
+    }
+    graph.add_node(pass).try_typed::<DtyColorImage>()
 }
 
 fn pass_label(scene_name: &str, passes: &[isf::Pass], pass_index: usize) -> String {

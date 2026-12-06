@@ -128,7 +128,7 @@ struct Channel {
     /// The levels its reads pick, when they are all rewritten into calls of its read functions
     /// (`shader_utils::rewrite_image_reads`): it takes a function of a position. `None` for a
     /// channel bound as a texture, one of its uses being none the read functions express.
-    function_read: Option<ReadLevels>,
+    function_read_levels: Option<ReadLevels>,
 }
 
 impl ParsedShadertoy {
@@ -163,7 +163,7 @@ impl ParsedShadertoy {
                 Some(Channel {
                     index,
                     name,
-                    function_read: match reads {
+                    function_read_levels: match reads {
                         ImageReads::Rewritten { levels } => Some(*levels),
                         ImageReads::KeptAsTexture { .. } => None,
                     },
@@ -179,7 +179,7 @@ impl ParsedShadertoy {
 
     /// Whether some channel is read through its read functions.
     fn reads_functions(&self) -> bool {
-        (self.channels.iter()).any(|channel| channel.function_read.is_some())
+        (self.channels.iter()).any(|channel| channel.function_read_levels.is_some())
     }
 }
 
@@ -221,7 +221,7 @@ fn interface_of(shadertoy: &ParsedShadertoy) -> Result<Interface> {
         // A `Color` in sRGB with straight alpha, at any width (Shadertoy shaders were written
         // for display-referred values): `Radiance` wired in is shown as a `Color` first,
         // tonemapped by default.
-        let contract = match channel.function_read {
+        let contract = match channel.function_read_levels {
             Some(_) => foreign_function_input(id)?,
             None => foreign_image_input(id),
         };
@@ -362,7 +362,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<HirGraph> 
     let mut textures = Vec::new();
     let mut functions = Vec::new();
     for (channel, producer) in channels.iter().zip(channel_producers) {
-        match channel.function_read {
+        match channel.function_read_levels {
             Some(levels) => functions.push((channel.name, levels, producer)),
             None => textures.push((channel.name, producer)),
         }

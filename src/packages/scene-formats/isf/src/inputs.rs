@@ -47,7 +47,7 @@ pub(super) fn add_isf_variable_inputs(
 }
 
 /// Every ISF image input is one of the scene's interface inputs: one the shader reads through
-/// its read functions (`ParsedStages::function_reads`) is a function every pass composes, the
+/// its read functions (`ParsedStages::function_read_levels`) is a function every pass composes, the
 /// others a texture every pass binds directly, in the shared group. Returns the producers of
 /// the textures, then the function reads, each in INPUTS order.
 pub(super) fn add_isf_image_inputs(
@@ -306,7 +306,7 @@ fn add_value_input(
     code_builder.value_globals.push(ValueGlobal {
         glsl_type: glsl_type.to_owned(),
         name: input.NAME.clone(),
-        read,
+        read_expression: read,
     });
     uniform_block.add_field(encoding, &ubo_field_name, producer, None)
 }

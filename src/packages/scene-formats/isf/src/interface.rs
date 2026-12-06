@@ -63,16 +63,12 @@ pub(crate) fn interface_of(
         // ISF shaders output `Color`s, stored as they come: past 1 in a FLOAT
         // or PERSISTENT pass, in [0, 1] in a generator's 8 bits, else in the
         // join of what its image inputs received.
-        let output = match target {
+        let output = if is_a_function(isf, stages) {
             // A function of a position returns its code, which its reader composes.
-            _ if is_a_function(isf, stages) => {
-                let function = foreign_read_type();
-                OutputSlotContract::computed_by_code(
-                    output_id,
-                    function.leaf_type(),
-                    function.encoding,
-                )
-            }
+            let function = foreign_read_type();
+            OutputSlotContract::computed_by_code(output_id, function.leaf_type(), function.encoding)
+        } else {
+            match target {
             PassTarget::Format(format) => OutputSlotContract::stored(
                 output_id,
                 LeafType::COLOR_IMAGE,
@@ -83,6 +79,7 @@ pub(crate) fn interface_of(
                 LeafType::COLOR_IMAGE,
                 ProducedEncoding::Join(image_inputs),
             ),
+            }
         };
         let part = (archetype.output_part())
             .internal_context("each archetype an ISF is of has an output")?;

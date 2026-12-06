@@ -122,16 +122,16 @@ pub fn rewrite_image_reads(
         usages: vec![Usage::default(); image_names.len()],
     };
     translation_unit.visit(&mut classify);
-    let reads: Vec<ImageReads> = classify.usages.into_iter().map(Usage::reads).collect();
+    let reads: Vec<ImageReads> = classify.usages.into_iter().map(Usage::into_image_reads).collect();
 
     let mut rewrite = Rewrite {
         image_names,
         markers: &markers,
         reads: &reads,
-        projected_any: false,
+        needs_projected_uv_helper: false,
     };
     translation_unit.visit_mut(&mut rewrite);
-    if rewrite.projected_any {
+    if rewrite.needs_projected_uv_helper {
         let helper = ast::parse(PROJECTED_UV_GLSL)
             .internal_context("parsing the built-in projective coordinate helper")?;
         translation_unit.0.splice(0..0, helper.0);
@@ -162,9 +162,10 @@ fn marker_of(markers: &HashMap<String, usize>, expr: &glsl_ast::Expr) -> Option<
 #[derive(Clone)]
 struct Usage {
     levels: ReadLevels,
-    /// Every use, and those that are an argument of a call, which the call accounted for: a use
-    /// it did not is in some other expression.
+    /// Every use.
     uses: usize,
+    /// The uses that are an argument of a call, which the call accounted for: a use it did not is
+    /// in some other expression.
     call_arguments: usize,
     /// The first use the read functions cannot express.
     refusal: Option<String>,
@@ -186,7 +187,7 @@ impl Usage {
         self.refusal.get_or_insert(reason);
     }
 
-    fn reads(self) -> ImageReads {
+    fn into_image_reads(self) -> ImageReads {
         match self.refusal {
             Some(reason) => ImageReads::KeptAsTexture { reason },
             None if self.uses > self.call_arguments => ImageReads::KeptAsTexture {
@@ -254,7 +255,7 @@ struct Rewrite<'a> {
     image_names: &'a [String],
     markers: &'a HashMap<String, usize>,
     reads: &'a [ImageReads],
-    projected_any: bool,
+    needs_projected_uv_helper: bool,
 }
 
 impl VisitorMut for Rewrite<'_> {
@@ -268,7 +269,7 @@ impl VisitorMut for Rewrite<'_> {
                 .and_then(|(image, function)| {
                     let (read, _) =
                         rewritten_read(function, &self.image_names[image], &arguments[1..])?;
-                    self.projected_any |= is_projective(function);
+                    self.needs_projected_uv_helper |= is_projective(function);
                     Some(read)
                 }),
             // A use of an input kept as a texture, given its name back.
