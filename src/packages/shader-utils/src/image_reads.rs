@@ -422,12 +422,27 @@ mod tests {
             .collect()
     }
 
+    /// `template` with the names of `img`'s read functions in place of `{read}`, `{read_at}`,
+    /// `{size}` and `{levels}`, and of `other`'s first in place of `{read_other}`.
+    fn named(template: &str) -> String {
+        let mut named = template.replace("{read_other}", &ImageReadFunction::Read.name("other"));
+        for (placeholder, function) in [
+            ("{read_at}", ImageReadFunction::ReadAt),
+            ("{read}", ImageReadFunction::Read),
+            ("{size}", ImageReadFunction::Size),
+            ("{levels}", ImageReadFunction::Levels),
+        ] {
+            named = named.replace(placeholder, &function.name("img"));
+        }
+        named
+    }
+
     /// Asserts `body`'s reads of `img` were rewritten, at `levels`, into code holding `expected`
-    /// (whitespace ignored), and that no read of `img` is left.
+    /// ([`named`], whitespace ignored), and that no read of `img` is left.
     fn assert_rewritten(body: &str, expected: &str, levels: ReadLevels) {
         let (code, reads) = rewrite_body(body);
         assert_eq!(reads, ImageReads::Rewritten { levels }, "{code}");
-        assert!(compact(&code).contains(&compact(expected)), "{code}");
+        assert!(compact(&code).contains(&compact(&named(expected))), "{code}");
         assert!(!code.contains("(img"), "{code}");
         assert!(ast::parse(&code).is_ok(), "{code}");
     }
@@ -446,12 +461,12 @@ mod tests {
     fn texture_reads_at_the_fragments_footprint() {
         assert_rewritten(
             "vec4 c = texture(img, uv);",
-            "_coollab_read_img(uv, 1.",
+            "{read}(uv, 1.",
             ReadLevels::Implicit,
         );
         assert_rewritten(
             "vec4 c = texture2D(img, uv);",
-            "_coollab_read_img(uv, 1.",
+            "{read}(uv, 1.",
             ReadLevels::Implicit,
         );
     }
@@ -460,7 +475,7 @@ mod tests {
     fn a_bias_scales_the_footprint() {
         assert_rewritten(
             "vec4 c = texture(img, uv, 2.0);",
-            "_coollab_read_img(uv, exp2(2.",
+            "{read}(uv, exp2(2.",
             ReadLevels::Explicit,
         );
     }
@@ -469,12 +484,12 @@ mod tests {
     fn texture_lod_reads_at_an_absolute_footprint() {
         assert_rewritten(
             "vec4 c = textureLod(img, uv, 2.0);",
-            "_coollab_read_at_img(uv, exp2(2.) / vec2(_coollab_size_img(0)))",
+            "{read_at}(uv, exp2(2.) / vec2({size}(0)))",
             ReadLevels::Explicit,
         );
         assert_rewritten(
             "vec4 c = texture2DLodEXT(img, uv, 2.0);",
-            "_coollab_read_at_img(uv,",
+            "{read_at}(uv,",
             ReadLevels::Explicit,
         );
     }
@@ -483,7 +498,7 @@ mod tests {
     fn texture_grad_reads_at_the_longest_gradient() {
         assert_rewritten(
             "vec4 c = textureGrad(img, uv, dx, dy);",
-            "_coollab_read_at_img(uv, vec2(max(length(dx), length(dy))))",
+            "{read_at}(uv, vec2(max(length(dx), length(dy))))",
             ReadLevels::Explicit,
         );
     }
@@ -492,7 +507,7 @@ mod tests {
     fn texel_fetch_reads_the_texel_center_at_its_level() {
         assert_rewritten(
             "vec4 c = texelFetch(img, p, 1);",
-            "_coollab_read_at_img((vec2(p) + 0.5) / vec2(_coollab_size_img(1)), exp2(float(1)) / vec2(_coollab_size_img(0)))",
+            "{read_at}((vec2(p) + 0.5) / vec2({size}(1)), exp2(float(1)) / vec2({size}(0)))",
             ReadLevels::Explicit,
         );
     }
@@ -510,7 +525,7 @@ mod tests {
     fn texture_offset_shifts_by_base_texels() {
         assert_rewritten(
             "vec4 c = textureOffset(img, uv, ivec2(1, 0));",
-            "_coollab_read_img(uv + vec2(ivec2(1, 0)) / vec2(_coollab_size_img(0)), 1.",
+            "{read}(uv + vec2(ivec2(1, 0)) / vec2({size}(0)), 1.",
             ReadLevels::Implicit,
         );
         assert_rewritten(
@@ -524,7 +539,7 @@ mod tests {
     fn texture_proj_divides_by_the_last_component() {
         let (code, _) = rewrite_body("vec4 c = textureProj(img, v);");
         assert!(
-            compact(&code).contains("_coollab_read_img(_coollab_projected_uv(v),1."),
+            compact(&code).contains(&named("{read}(_coollab_projected_uv(v),1.")),
             "{code}"
         );
         assert!(code.contains("vec2 _coollab_projected_uv(vec3"), "{code}");
@@ -534,7 +549,7 @@ mod tests {
     fn texture_2d_rect_reads_pixel_coordinates() {
         assert_rewritten(
             "vec4 c = texture2DRect(img, p);",
-            "_coollab_read_img(p / vec2(_coollab_size_img(0)), 1.",
+            "{read}(p / vec2({size}(0)), 1.",
             ReadLevels::Implicit,
         );
     }
@@ -543,12 +558,12 @@ mod tests {
     fn queries_become_their_functions() {
         assert_rewritten(
             "ivec2 s = textureSize(img, 0);",
-            "_coollab_size_img(0)",
+            "{size}(0)",
             ReadLevels::Implicit,
         );
         assert_rewritten(
             "int n = textureQueryLevels(img);",
-            "_coollab_levels_img()",
+            "{levels}()",
             ReadLevels::Explicit,
         );
     }
@@ -566,7 +581,7 @@ mod tests {
             "{reads:?}"
         );
         assert!(
-            compact(&code).contains("_coollab_read_img(_coollab_read_other(uv,1.)"),
+            compact(&code).contains(&named("{read}({read_other}(uv,1.)")),
             "{code}"
         );
     }
