@@ -580,12 +580,12 @@ impl GraphSource {
     ) -> Result<(NodeChange, BTreeSet<SlotPath>)> {
         let split_pins = node.split_pins()?;
         let tables = node.take_tables()?;
-        let slots_whose_table_differs = |held: &BTreeMap<SlotPath, AuthoredTable>| {
-            (tables.keys().chain(held.keys()))
-                .filter(|slot| tables.get(*slot) != held.get(*slot))
-                .cloned()
-                .collect::<BTreeSet<_>>()
-        };
+        let none_held = BTreeMap::new();
+        let held = (self.graph.node(id)).map_or(&none_held, |existing| &existing.payload.tables);
+        let changed_tables = (tables.keys().chain(held.keys()))
+            .filter(|slot| tables.get(*slot) != held.get(*slot))
+            .cloned()
+            .collect::<BTreeSet<_>>();
         Ok(match self.graph.node_mut(id) {
             Some(existing) => {
                 let pins_changed = pins_of(&existing.payload.kind) != pins_of(&node.kind);
@@ -616,13 +616,12 @@ impl GraphSource {
                     (false, false)
                         if existing.payload.kind != node.kind
                             || existing.payload.pin_values != node.pin_values
-                            || existing.payload.tables != tables =>
+                            || !changed_tables.is_empty() =>
                     {
                         NodeChange::Values
                     }
                     (false, false) => NodeChange::Layout,
                 };
-                let changed_tables = slots_whose_table_differs(&existing.payload.tables);
                 existing.payload.kind = node.kind;
                 existing.payload.split_pins = split_pins;
                 existing.payload.pin_values = node.pin_values;
@@ -640,7 +639,6 @@ impl GraphSource {
                 (change, changed_tables)
             }
             None => {
-                let changed_tables = slots_whose_table_differs(&BTreeMap::new());
                 let authored = AuthoredUiNode {
                     kind: node.kind,
                     pin_values: node.pin_values,
