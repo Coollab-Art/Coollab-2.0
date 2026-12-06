@@ -27,6 +27,7 @@ pub mod server;
 pub use history::History;
 pub use palette::{Palette, PaletteRow};
 
+use crate::command::commands::table::RowAt;
 use crate::document::{Changes, Document, Edit, NodeId, NodeIdMinter, ParticleChanges, TableAt};
 use crate::errors::Errors;
 use crate::feedback::Feedback;
@@ -449,7 +450,7 @@ pub enum CoalesceKey {
     /// entry.
     TableRow {
         table: TableAt,
-        row: usize,
+        row: RowAt,
     },
 }
 

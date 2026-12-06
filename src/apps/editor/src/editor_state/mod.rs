@@ -35,6 +35,7 @@ mod widget_renders;
 
 pub(crate) use graph::{PreviewClock, first_image, role_values};
 pub use painting::PaintTarget;
+pub use graph::PlotView;
 pub use widget_renders::{WidgetImage, WidgetRenders, WidgetRequest};
 
 use coollab_formats::GraphTemplate;
@@ -56,7 +57,8 @@ use crate::command::server::{Server, task_event};
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::debug_options::{self, DebugMenu};
 use crate::directories::Directories;
-use crate::document::{AssetId, Document, NodeId, NodeIdMinter, SceneId, TableAt};
+use crate::document::{AssetId, Document, NodeId, NodeIdMinter, SceneId};
+use graph::TablesFilledAt;
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -475,7 +477,7 @@ impl EditorState {
                 simulation: None,
                 authored_values_of: None,
                 tables_of: None,
-                tables_held: BTreeMap::new(),
+                tables_filled_at: BTreeMap::new(),
                 clock: PreviewClock::default(),
             },
             preview_texture: None,
@@ -599,7 +601,7 @@ pub struct GpuLane {
     /// change of each it holds (`Document::table_changed_at`): `None`, and
     /// none, until they are filled in, after a simulation with none lands.
     pub tables_of: Option<u64>,
-    pub tables_held: BTreeMap<TableAt, Option<u64>>,
+    pub tables_filled_at: TablesFilledAt,
     /// A recompile keeps it; a restart starts it over.
     pub clock: PreviewClock,
 }

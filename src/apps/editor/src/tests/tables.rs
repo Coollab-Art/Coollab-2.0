@@ -160,7 +160,8 @@ fn rows_are_added_and_removed() {
     editor
         .run_command(table::AddRow {
             table: Some(TableAt::Scene(scene)),
-            at: Some(0),
+            index: Some(0),
+            ..Default::default()
         })
         .unwrap();
     assert_eq!(authored(&editor, scene).rows.len(), count + 1);
@@ -169,7 +170,7 @@ fn rows_are_added_and_removed() {
     editor
         .run_command(table::RemoveRow {
             table: TableAt::Scene(scene),
-            row: 0,
+            row: table::RowAt::Index(0),
         })
         .unwrap();
     assert_eq!(authored(&editor, scene).rows.len(), count);
@@ -177,7 +178,7 @@ fn rows_are_added_and_removed() {
         editor
             .try_run_command(table::RemoveRow {
                 table: TableAt::Scene(scene),
-                row: count
+                row: table::RowAt::Index(count)
             })
             .unwrap(),
         CommandCompletion::Unavailable { .. }
@@ -301,7 +302,7 @@ fn an_imported_csv_is_made_editable() {
         editor
             .try_run_command(table::SetCell {
                 table: TableAt::Scene(scene),
-                row: 0,
+                row: table::RowAt::Index(0),
                 column: id("weight"),
                 text: "5".to_owned(),
             })
@@ -316,7 +317,7 @@ fn an_imported_csv_is_made_editable() {
     editor
         .run_command(table::SetCell {
             table: TableAt::Scene(scene),
-            row: 0,
+            row: table::RowAt::Index(0),
             column: id("weight"),
             text: "5".to_owned(),
         })
@@ -383,7 +384,7 @@ fn a_table_is_exported_as_a_csv() {
     editor
         .run_command(table::SetCell {
             table: TableAt::Scene(scene),
-            row: 0,
+            row: table::RowAt::Index(0),
             column: id("weight"),
             text: "4".to_owned(),
         })
@@ -515,7 +516,7 @@ fn a_table_is_there_again_after_a_restart() {
     editor
         .run_command(table::SetCell {
             table: TableAt::Scene(scene),
-            row: 2,
+            row: table::RowAt::Index(2),
             column: id("x"),
             text: "7".to_owned(),
         })
@@ -901,13 +902,13 @@ fn a_ui_node_holds_its_keys_once_one_is_edited() {
     let mut editor = TestEditor::new();
     let node = super::place(&mut editor, "Bricks/Keyed.clbbrick", Pos2::ZERO);
     editor.settle();
-    let keys = keys_of(&editor, node);
+    let keys = keys_of(node);
     assert!(editor.document().authored_table(&keys).is_none());
 
     editor
         .run_command(table::SetCell {
             table: keys.clone(),
-            row: 1,
+            row: table::RowAt::Index(1),
             column: SlotId::new("value").unwrap(),
             text: "0.5 0.5 0.5 1".to_owned(),
         })
@@ -927,9 +928,8 @@ fn a_ui_node_holds_its_keys_once_one_is_edited() {
 }
 
 /// Where the keys of the Keyframes UiNode `node` are.
-pub(super) fn keys_of(editor: &TestEditor, node: NodeId) -> TableAt {
+pub(super) fn keys_of(node: NodeId) -> TableAt {
     TableAt::NodeInput {
-        scene: editor.document().scene_of(node).unwrap(),
         node,
         slot: slots::SlotPath::of_slot(SlotId::new("keys").unwrap()),
     }

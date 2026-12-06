@@ -179,7 +179,7 @@ impl Document {
             change if previous == Some(scene) => change,
             _ => NodeChange::Pins,
         };
-        self.note_node_tables(scene, id, tables_changed);
+        self.note_node_tables(id, tables_changed);
         // Its interface is read again only with its pins.
         if change == NodeChange::Pins {
             self.interfaces_read.insert(id);
@@ -208,10 +208,10 @@ impl Document {
         }
     }
 
-    /// Notes that the tables the UiNode `node` of `scene` holds for the inputs `slots` changed.
-    fn note_node_tables(&mut self, scene: SceneId, node: NodeId, slots: Vec<SlotPath>) {
+    /// Notes that the tables the UiNode `node` holds for the inputs `slots` changed.
+    fn note_node_tables(&mut self, node: NodeId, slots: BTreeSet<SlotPath>) {
         for slot in slots {
-            let table = TableAt::NodeInput { scene, node, slot };
+            let table = TableAt::NodeInput { node, slot };
             self.table_changed_at.insert(table, self.revision);
         }
     }
@@ -252,9 +252,12 @@ impl Document {
             changes.scenes.insert(id);
         }
         // A UiNode's are forgotten with it (`Self::forget_node`).
+        let scene_of = &self.scene_of;
         self.table_changed_at.retain(|table, _| match table {
             TableAt::Scene(id) => stored.get(id).is_some_and(|scene| scene.table().is_some()),
-            TableAt::NodeInput { scene, .. } => stored.contains_key(scene),
+            TableAt::NodeInput { node, .. } => {
+                (scene_of.get(node)).is_some_and(|scene| stored.contains_key(scene))
+            }
         });
         // A UiNode now in another scene leaves the one it was in first.
         for (scene_id, scene) in &stored {
@@ -372,14 +375,7 @@ impl Document {
             self.projected.insert(node_id, raw);
             self.scene_of.insert(node_id, id);
             let (_, tables_changed) = scene.set_node(node_id, node, (&self.entries, spec))?;
-            for slot in tables_changed {
-                let table = TableAt::NodeInput {
-                    scene: id,
-                    node: node_id,
-                    slot,
-                };
-                self.table_changed_at.insert(table, self.revision);
-            }
+            self.note_node_tables(node_id, tables_changed);
             self.interfaces_read.insert(node_id);
         }
         // Pins read from the project's scenes: a UiNode the document brought or
@@ -529,7 +525,7 @@ impl Document {
         let tables = |document: &Document| -> Vec<(TableAt, AuthoredTable)> {
             document
                 .tables()
-                .map(|(id, table)| (id, table.clone()))
+                .map(|(at, _, table)| (at, table.clone()))
                 .collect()
         };
         assert_eq!(tables(self), tables(&fresh), "tables differ");
@@ -581,16 +577,14 @@ impl GraphSource {
         id: NodeId,
         mut node: StoredNode,
         (entries, placed_in): (&DerivedEntries, AuthoredSceneSpec),
-    ) -> Result<(NodeChange, Vec<SlotPath>)> {
+    ) -> Result<(NodeChange, BTreeSet<SlotPath>)> {
         let split_pins = node.split_pins()?;
         let tables = node.take_tables()?;
-        let tables_changed = |held: &BTreeMap<SlotPath, AuthoredTable>| -> Vec<SlotPath> {
+        let slots_whose_table_differs = |held: &BTreeMap<SlotPath, AuthoredTable>| {
             (tables.keys().chain(held.keys()))
                 .filter(|slot| tables.get(*slot) != held.get(*slot))
                 .cloned()
                 .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect()
         };
         Ok(match self.graph.node_mut(id) {
             Some(existing) => {
@@ -628,7 +622,7 @@ impl GraphSource {
                     }
                     (false, false) => NodeChange::Layout,
                 };
-                let changed_tables = tables_changed(&existing.payload.tables);
+                let changed_tables = slots_whose_table_differs(&existing.payload.tables);
                 existing.payload.kind = node.kind;
                 existing.payload.split_pins = split_pins;
                 existing.payload.pin_values = node.pin_values;
@@ -646,7 +640,7 @@ impl GraphSource {
                 (change, changed_tables)
             }
             None => {
-                let changed_tables = tables_changed(&BTreeMap::new());
+                let changed_tables = slots_whose_table_differs(&BTreeMap::new());
                 let authored = AuthoredUiNode {
                     kind: node.kind,
                     pin_values: node.pin_values,

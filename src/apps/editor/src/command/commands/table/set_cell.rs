@@ -1,4 +1,4 @@
-use super::{column_of, hold_table, require_column, require_row, row_id};
+use super::{RowAt, column_of, hold_table, require_column, require_row, row_id};
 use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
@@ -9,17 +9,12 @@ use serde::Deserialize;
 use slots::SlotId;
 use utils::Result;
 
-/// Set one cell of a table, as text: a number column's cells are numbers
-/// (`1.5`). Recompiles nothing: the table is read again. Consecutive values
-/// in the same row merge into one undo entry - a key dragged moves its
-/// position and its value - which `EndEntry` with the same key closes. A UiNode's input holding no table yet holds the rows it
-/// declares first.
+/// Set one cell of a table, as text: a number column's cells are numbers (`1.5`). Recompiles nothing: the table is read again. Consecutive values in the same row merge into one undo entry - a key dragged moves its position and its value - which `EndEntry` with the same key closes. A UiNode's input holding no table yet holds the rows it declares first.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetCell {
     pub table: TableAt,
-    /// From 0.
-    pub row: usize,
+    pub row: RowAt,
     /// The column's pin id.
     #[schemars(with = "String")]
     pub column: SlotId,
@@ -55,7 +50,7 @@ impl Command for SetCell {
     }
 
     fn display_name(&self) -> String {
-        format!("Set {} of row {}", self.column, self.row)
+        format!("Set {} of {}", self.column, self.row)
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

@@ -11,15 +11,15 @@ use slots::{AlphaEncoding, Encoding, Form, InheritedRole, LeafType, Role, SlotTy
 use utils::{Result, internal_error};
 
 /// The uniform fields holding the arguments and the values shown, each a `(start, end)`.
-pub(super) const ARGUMENTS_FIELD: &str = "plotted_arguments";
-const VALUES_FIELD: &str = "plotted_values";
+pub(super) const ARGUMENTS_FIELD: &str = "viewed_arguments";
+const VALUES_FIELD: &str = "viewed_values";
 
 /// What a plot is drawn in: a white curve over grey axes, on a transparent background.
 const PLOT_ENCODING: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
 
 /// The graph of a function of one number computing one, drawn into an image of the render size:
-/// the arguments `plotted_arguments` gives from its left edge to its right, the values
-/// `plotted_values` gives from its bottom to its top - inputs, so panning recompiles nothing. Per
+/// the arguments `viewed_arguments` gives from its left edge to its right, the values
+/// `viewed_values` gives from its bottom to its top - inputs, so panning recompiles nothing. Per
 /// column of pixels, the function at the column's two edges, the span between them filled,
 /// antialiased: a jump (a constant key, a folded Bezier segment) is drawn whole, however steep.
 /// Over the axes, where they are in view. See `307-ValueFunctions in the Compiler.md`.
@@ -30,8 +30,8 @@ pub struct HirPlot {
     pub function: InputPin<TypedAtConstruction>,
     /// The size of the image, playing the render size.
     pub render_size: InputPin<DtyImageSize>,
-    pub plotted_arguments: InputPin<DtyVector2>,
-    pub plotted_values: InputPin<DtyVector2>,
+    pub viewed_arguments: InputPin<DtyVector2>,
+    pub viewed_values: InputPin<DtyVector2>,
     function_type: ValueFunctionType,
 }
 
@@ -49,10 +49,10 @@ impl HirPlot {
             function: InputPin::new_typed("function", function_type.pin_type()),
             render_size: InputPin::new("render_size")
                 .with_role(Role::Inherited(InheritedRole::render_size())),
-            plotted_arguments: InputPin::new(ARGUMENTS_FIELD)
-                .with_role(Role::Inherited(InheritedRole::PlottedArguments)),
-            plotted_values: InputPin::new(VALUES_FIELD)
-                .with_role(Role::Inherited(InheritedRole::PlottedValues)),
+            viewed_arguments: InputPin::new(ARGUMENTS_FIELD)
+                .with_role(Role::Inherited(InheritedRole::ViewedArguments)),
+            viewed_values: InputPin::new(VALUES_FIELD)
+                .with_role(Role::Inherited(InheritedRole::ViewedValues)),
             function_type,
         })
     }
@@ -127,11 +127,11 @@ impl TypedHirNode for HirPlot {
             fields: vec![
                 (
                     ARGUMENTS_FIELD,
-                    self.plotted_arguments.require_producer()?.into_output_pin(),
+                    self.viewed_arguments.require_producer()?.into_output_pin(),
                 ),
                 (
                     VALUES_FIELD,
-                    self.plotted_values.require_producer()?.into_output_pin(),
+                    self.viewed_values.require_producer()?.into_output_pin(),
                 ),
             ],
             label: self.label.unwrap_or_else(|| "Plot".to_owned()),
@@ -269,7 +269,7 @@ mod tests {
         };
         graph.set_output(plot);
         let executable = compile_blocking(Box::new(graph)).unwrap();
-        assert!(plays(&executable, InheritedRole::PlottedArguments));
-        assert!(plays(&executable, InheritedRole::PlottedValues));
+        assert!(plays(&executable, InheritedRole::ViewedArguments));
+        assert!(plays(&executable, InheritedRole::ViewedValues));
     }
 }

@@ -106,10 +106,10 @@ pub enum InheritedRole {
     /// The arguments its caller shows a root computing a function of one number over, from the
     /// left edge of its image to the right, as `(start, end)`: a plot's, a ramp's. Given at each
     /// render, so panning one recompiles nothing.
-    PlottedArguments,
+    ViewedArguments,
     /// The values its caller shows a root plotting a function of one number over, from the bottom
     /// edge of its image to the top, as `(bottom, top)`.
-    PlottedValues,
+    ViewedValues,
 }
 
 /// The parts of a clock, which every driver answers alike from the clock it
@@ -311,8 +311,8 @@ impl InheritedRole {
             InheritedRole::TickProgress => SlotId::normalized_from("tick_progress"),
             InheritedRole::OutputEncoding => SlotId::normalized_from("output_encoding"),
             InheritedRole::Placement => SlotId::normalized_from("placement"),
-            InheritedRole::PlottedArguments => SlotId::normalized_from("plotted_arguments"),
-            InheritedRole::PlottedValues => SlotId::normalized_from("plotted_values"),
+            InheritedRole::ViewedArguments => SlotId::normalized_from("viewed_arguments"),
+            InheritedRole::ViewedValues => SlotId::normalized_from("viewed_values"),
         }
     }
 
@@ -325,8 +325,8 @@ impl InheritedRole {
             InheritedRole::TickProgress => "Tick Progress",
             InheritedRole::OutputEncoding => "Output Encoding",
             InheritedRole::Placement => "Placement",
-            InheritedRole::PlottedArguments => "Plotted Arguments",
-            InheritedRole::PlottedValues => "Plotted Values",
+            InheritedRole::ViewedArguments => "Viewed Arguments",
+            InheritedRole::ViewedValues => "Viewed Values",
         }
     }
 
@@ -343,7 +343,7 @@ impl InheritedRole {
             InheritedRole::TickProgress => ValueType::Percentage,
             InheritedRole::OutputEncoding => ValueType::ImageEncoding,
             InheritedRole::Placement => ValueType::Integer,
-            InheritedRole::PlottedArguments | InheritedRole::PlottedValues => ValueType::Vector2,
+            InheritedRole::ViewedArguments | InheritedRole::ViewedValues => ValueType::Vector2,
         })
     }
 
@@ -356,7 +356,7 @@ impl InheritedRole {
             InheritedRole::TickProgress => Encoding::Percentage(ChannelWidth::F64),
             InheritedRole::OutputEncoding => Encoding::ImageEncoding,
             InheritedRole::Placement => Encoding::Integer(IntWidth::I64),
-            InheritedRole::PlottedArguments | InheritedRole::PlottedValues => {
+            InheritedRole::ViewedArguments | InheritedRole::ViewedValues => {
                 Encoding::Vector2(FloatWidth::F64)
             }
         }

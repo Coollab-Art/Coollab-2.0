@@ -7,7 +7,7 @@
 use crate::test_definition::TestClock;
 use compiler::hir_graph::ErasedHirNode;
 use runtime::operations::prelude::{DataType, Executable};
-use runtime::{Clock, EntryParameter, PlotView};
+use runtime::{Clock, EntryParameter};
 use slots::prelude::*;
 use slots::{AngleUnit, EditingSpec, Encoding, InheritedRole, Role, SlotType};
 use std::collections::BTreeMap;
@@ -205,9 +205,14 @@ impl TestArguments {
                 Ok(Value::Percentage(Clock::FULLY_ADVANCED_TICK_PROGRESS))
             }
             InheritedRole::Placement => Ok(Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT))),
-            InheritedRole::PlottedArguments | InheritedRole::PlottedValues => PlotView::default()
-                .value_of(role)
-                .internal_context("a plotting role a plot view gives no value"),
+            // The arguments from 0 to 1, and room for the values a wave of amplitude 1 and an
+            // easing from 0 to 1 take.
+            InheritedRole::ViewedArguments => {
+                Ok(Value::Vector2(Vector2Value(glam::DVec2::new(0.0, 1.0))))
+            }
+            InheritedRole::ViewedValues => {
+                Ok(Value::Vector2(Vector2Value(glam::DVec2::new(-1.2, 1.2))))
+            }
             // What a reference PNG holds.
             InheritedRole::OutputEncoding => Ok(Value::ImageEncoding(ImageEncodingValue(
                 Encoding::SRGB_U8_STRAIGHT,

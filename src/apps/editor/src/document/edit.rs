@@ -109,7 +109,7 @@ pub enum Edit {
     AddRow {
         table: TableAt,
         row: Row,
-        at: usize,
+        index: usize,
     },
     RemoveRow {
         table: TableAt,
@@ -241,6 +241,10 @@ impl Edit {
             document
                 .scene_of(id)
                 .with_internal_context(|| format!("{doing} node {id}, which is in no scene"))
+        };
+        let scene_holding = |table: &TableAt| {
+            (document.scene_holding(table))
+                .with_internal_context(|| format!("editing {table}, which is in no scene"))
         };
         let verify_scene = |id: SceneId, doing: &str| {
             document
@@ -389,7 +393,6 @@ impl Edit {
             Edit::AddNodeTable { node, slot, table } => {
                 let scene = scene_of(node, "adding a table to")?;
                 let held = TableAt::NodeInput {
-                    scene,
                     node,
                     slot: slot.clone(),
                 };
@@ -401,16 +404,16 @@ impl Edit {
             Edit::AddRow {
                 table: at_table,
                 row,
-                at,
+                index,
             } => {
                 let table = verify_authored_table(&at_table, "adding a row to")?;
-                if at > table.rows.len() || has_row(table, row.id) {
+                if index > table.rows.len() || has_row(table, row.id) {
                     return Err(internal_error!(
-                        "adding row {} at {at} to {at_table}, which has it or fewer rows",
+                        "adding row {} at {index} to {at_table}, which has it or fewer rows",
                         row.id
                     ));
                 }
-                store::insert_row(loro, &at_table, &row, at)?;
+                store::insert_row(loro, scene_holding(&at_table)?, &at_table, &row, index)?;
             }
             Edit::RemoveRow {
                 table: at_table,
@@ -419,7 +422,7 @@ impl Edit {
                 if !has_row(verify_authored_table(&at_table, "removing a row of")?, row) {
                     return Err(missing_row(&at_table, row));
                 }
-                store::remove_row(loro, &at_table, row)?;
+                store::remove_row(loro, scene_holding(&at_table)?, &at_table, row)?;
             }
             Edit::SetCell {
                 table: at_table,
@@ -434,7 +437,14 @@ impl Edit {
                 if !has_column(table, column) {
                     return Err(missing_column(&at_table, column));
                 }
-                store::set_cell(loro, &at_table, row, column, text.as_deref())?;
+                store::set_cell(
+                    loro,
+                    scene_holding(&at_table)?,
+                    &at_table,
+                    row,
+                    column,
+                    text.as_deref(),
+                )?;
             }
             Edit::RecordSession { session, person } => {
                 store::insert_session(loro, &session, &person)?;
@@ -963,7 +973,7 @@ mod tests {
                     id: second_row,
                     cells: BTreeMap::new(),
                 },
-                at: 1,
+                index: 1,
             },
             Edit::SetCell {
                 table: TableAt::Scene(scene),

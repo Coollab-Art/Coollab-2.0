@@ -1,4 +1,4 @@
-use super::{hold_table, require_row, row_id};
+use super::{RowAt, hold_table, require_row, row_id};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -8,13 +8,12 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Remove a row of a table, from 0. Recompiles nothing: the table is read
-/// again.
+/// Remove a row of a table. Recompiles nothing: the table is read again.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RemoveRow {
     pub table: TableAt,
-    pub row: usize,
+    pub row: RowAt,
 }
 
 impl Command for RemoveRow {
@@ -33,7 +32,7 @@ impl Command for RemoveRow {
     }
 
     fn display_name(&self) -> String {
-        format!("Remove row {}", self.row)
+        format!("Remove {}", self.row)
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

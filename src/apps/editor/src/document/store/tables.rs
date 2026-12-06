@@ -175,7 +175,7 @@ pub(in crate::document) fn add_column(
     column: &Column,
     at: usize,
 ) -> Result<()> {
-    let (columns, order) = table_part(doc, &TableAt::Scene(scene), COLUMNS, COLUMN_ORDER)?;
+    let (columns, order) = table_part(doc, scene, &TableAt::Scene(scene), COLUMNS, COLUMN_ORDER)?;
     insert_column(&columns, &order, column, at)
 }
 
@@ -186,7 +186,7 @@ pub(in crate::document) fn set_column(
     scene: SceneId,
     column: &Column,
 ) -> Result<()> {
-    let (columns, _) = table_part(doc, &TableAt::Scene(scene), COLUMNS, COLUMN_ORDER)?;
+    let (columns, _) = table_part(doc, scene, &TableAt::Scene(scene), COLUMNS, COLUMN_ORDER)?;
     let map = child_map(&columns, &column.id.to_string())
         .with_internal_context(|| format!("column {} is not in table {scene}", column.id))?;
     let values: [LoroValue; 4] = [
@@ -209,7 +209,7 @@ pub(in crate::document) fn remove_column(
     scene: SceneId,
     column: ColumnId,
 ) -> Result<()> {
-    let (columns, order) = table_part(doc, &TableAt::Scene(scene), COLUMNS, COLUMN_ORDER)?;
+    let (columns, order) = table_part(doc, scene, &TableAt::Scene(scene), COLUMNS, COLUMN_ORDER)?;
     let key = column.to_string();
     columns
         .delete(&key)
@@ -217,18 +217,25 @@ pub(in crate::document) fn remove_column(
     remove_from_order(&order, &key)
 }
 
+/// `row` inserted at `index` in the table `table`, in the scene `scene`.
 pub(in crate::document) fn insert_row(
     doc: &LoroDoc,
+    scene: SceneId,
     table: &TableAt,
     row: &Row,
-    at: usize,
+    index: usize,
 ) -> Result<()> {
-    let (rows, order) = table_part(doc, table, ROWS, ROW_ORDER)?;
-    insert_row_in(&rows, &order, row, at)
+    let (rows, order) = table_part(doc, scene, table, ROWS, ROW_ORDER)?;
+    insert_row_in(&rows, &order, row, index)
 }
 
-pub(in crate::document) fn remove_row(doc: &LoroDoc, table: &TableAt, row: RowId) -> Result<()> {
-    let (rows, order) = table_part(doc, table, ROWS, ROW_ORDER)?;
+pub(in crate::document) fn remove_row(
+    doc: &LoroDoc,
+    scene: SceneId,
+    table: &TableAt,
+    row: RowId,
+) -> Result<()> {
+    let (rows, order) = table_part(doc, scene, table, ROWS, ROW_ORDER)?;
     let key = row.to_string();
     rows.delete(&key)
         .internal_context("could not remove a row")?;
@@ -238,12 +245,13 @@ pub(in crate::document) fn remove_row(doc: &LoroDoc, table: &TableAt, row: RowId
 /// One cell, as text; `None` puts it back to its column's start.
 pub(in crate::document) fn set_cell(
     doc: &LoroDoc,
+    scene: SceneId,
     table: &TableAt,
     row: RowId,
     column: ColumnId,
     text: Option<&str>,
 ) -> Result<()> {
-    let (rows, _) = table_part(doc, table, ROWS, ROW_ORDER)?;
+    let (rows, _) = table_part(doc, scene, table, ROWS, ROW_ORDER)?;
     let cells = child_map(&rows, &row.to_string())
         .with_internal_context(|| format!("row {row} is not in {table}"))?;
     let key = column.to_string();
@@ -254,17 +262,18 @@ pub(in crate::document) fn set_cell(
     .internal_context("could not write a cell")
 }
 
-/// A map of the table `table` and the list ordering it.
+/// A map of the table `table`, in the scene `scene`, and the list ordering it.
 fn table_part(
     doc: &LoroDoc,
+    scene: SceneId,
     table: &TableAt,
     map: &str,
     order: &str,
 ) -> Result<(LoroMap, LoroMovableList)> {
     let table_map = match table {
-        TableAt::Scene(scene) => self::scene(doc, *scene)?,
-        TableAt::NodeInput { scene, node, slot } => {
-            let tables = child_map(&node_map(doc, *scene, *node)?, TABLES)
+        TableAt::Scene(_) => self::scene(doc, scene)?,
+        TableAt::NodeInput { node, slot } => {
+            let tables = child_map(&node_map(doc, scene, *node)?, TABLES)
                 .with_internal_context(|| format!("node {node} in the document holds no tables"))?;
             child_map(&tables, &slot.to_string())
                 .with_internal_context(|| format!("node {node} holds no table for '{slot}'"))?

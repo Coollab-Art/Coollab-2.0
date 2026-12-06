@@ -25,12 +25,13 @@ use coollab_scenes::{ImportIndex, LibraryFileChange, LibraryModules};
 use runtime::DeviceLost;
 use runtime::debug_options::FAULT_CALL;
 use runtime::{
-    Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation, PlotView, Runtime,
-    RuntimeHandle, SetOutcome, Simulation, ValueKey, ValueStore, WriteOrigin, roles_only,
+    Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation, Runtime, RuntimeHandle,
+    SetOutcome, Simulation, TableId, ValueKey, ValueStore, WriteOrigin, roles_only,
 };
 use scene_format::Scenes;
 use slots::prelude::{
-    DateValue, EventValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value,
+    DateValue, EventValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value, Vector2Value,
+    glam::DVec2,
 };
 use slots::{ColorLosses, Encoding, InheritedRole};
 use std::collections::BTreeMap;
@@ -473,7 +474,7 @@ impl EditorState {
             }
             None => {
                 self.gpu_lane.tables_of = None;
-                self.gpu_lane.tables_held.clear();
+                self.gpu_lane.tables_filled_at.clear();
             }
         }
         self.gpu_lane.simulation = Some(simulation);
@@ -543,7 +544,7 @@ impl EditorState {
         let GpuLane {
             simulation: Some(simulation),
             tables_of,
-            tables_held,
+            tables_filled_at,
             ..
         } = &mut self.gpu_lane
         else {
@@ -554,7 +555,7 @@ impl EditorState {
             return;
         }
         *tables_of = Some(revision);
-        for error in fill_authored_tables(&self.document, simulation, tables_held) {
+        for error in fill_authored_tables(&self.document, simulation, tables_filled_at) {
             self.errors.report(error, None);
         }
     }
@@ -1001,10 +1002,29 @@ pub(crate) fn role_values(
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
         InheritedRole::TickProgress => Ok(Value::Percentage(Clock::FULLY_ADVANCED_TICK_PROGRESS)),
         InheritedRole::Placement => Ok(Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT))),
-        InheritedRole::PlottedArguments | InheritedRole::PlottedValues => view
-            .value_of(role)
-            .internal_context("a plotting role a plot view gives no value"),
+        InheritedRole::ViewedArguments => Ok(Value::Vector2(Vector2Value(view.arguments))),
+        InheritedRole::ViewedValues => Ok(Value::Vector2(Vector2Value(view.values))),
     })
+}
+
+/// What the editor shows a root computing a function of one number over: the arguments from its
+/// image's left edge to its right (`InheritedRole::ViewedArguments`), and the values from its
+/// bottom to its top (`InheritedRole::ViewedValues`), each `(start, end)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlotView {
+    pub arguments: DVec2,
+    pub values: DVec2,
+}
+
+impl Default for PlotView {
+    /// The arguments from 0 to 1, and room for the values a wave of amplitude 1 and an easing
+    /// from 0 to 1 take.
+    fn default() -> Self {
+        Self {
+            arguments: DVec2::new(0.0, 1.0),
+            values: DVec2::new(-1.2, 1.2),
+        }
+    }
 }
 
 /// Writes into `simulation`, for each value its graph reads, what `document` says it holds: the
@@ -1049,34 +1069,39 @@ pub(super) fn write_authored_values(
     misfits
 }
 
+/// The authored tables a simulation's store holds: each one's id there, and the revision its cells
+/// or columns last changed at when it was filled in (`Document::table_changed_at`). The id is kept
+/// for a UiNode's table, which its UiNode gone no longer gives.
+pub(super) type TablesFilledAt = BTreeMap<TableAt, (TableId, Option<u64>)>;
+
 /// Fills the tables store of `simulation` from `document`: each authored table whose cells or
-/// columns changed since `tables_held` says it was filled in, and none the document no longer
+/// columns changed since `tables_filled_at` says it was filled in, and none the document no longer
 /// holds. Returns the tables whose cells could not be read.
 pub(super) fn fill_authored_tables(
     document: &Document,
     simulation: &mut Simulation,
-    tables_held: &mut BTreeMap<TableAt, Option<u64>>,
+    tables_filled_at: &mut TablesFilledAt,
 ) -> Vec<Error> {
     let store = simulation.tables_mut();
     let mut failures = Vec::new();
     // TODO(Tables) a table's cells are copied whole at each change, a
     // drag in a number cell included: fine for hand-sized tables, a
     // per-cell update of the store beyond.
-    for (at, table) in document.tables() {
+    for (at, id, table) in document.tables() {
         let changed_at = document.table_changed_at(&at);
-        if tables_held.get(&at) != Some(&changed_at) {
+        if tables_filled_at.get(&at) != Some(&(id, changed_at)) {
             match table.cells() {
-                Ok(cells) => store.set(at.id(), cells),
+                Ok(cells) => store.set(id, cells),
                 Err(error) => failures.push(error.context("filling in the table's cells")),
             }
-            tables_held.insert(at, changed_at);
+            tables_filled_at.insert(at, (id, changed_at));
         }
     }
     // A UiNode's input whose table is gone reads its declared rows again.
-    tables_held.retain(|at, _| {
+    tables_filled_at.retain(|at, (id, _)| {
         let is_held = document.authored_table(at).is_some();
         if !is_held {
-            store.remove(at.id());
+            store.remove(*id);
         }
         is_held
     });

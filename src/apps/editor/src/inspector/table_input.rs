@@ -6,7 +6,8 @@
 use super::color_ramp::color_ramp;
 use super::keyframe_editor::keyframe_editor;
 use crate::command::CommandQueue;
-use crate::command::commands::table::{AddRow, RemoveRow, table_at};
+use super::hint;
+use crate::command::commands::table::{AddRow, RemoveRow, RowAt, table_at_or_declared};
 use crate::document::{Document, NodeId, TableAt, UiNode, input_id};
 use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
@@ -28,9 +29,6 @@ pub(super) fn table_inputs(
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> usize {
-    let Some(scene) = document.scene_of(id) else {
-        return 0;
-    };
     let mut shown = 0;
     for slot in node.scene_inputs() {
         let Some(named) = slot.contract.slot_type().named_table() else {
@@ -43,11 +41,10 @@ pub(super) fn table_inputs(
         ui.separator();
         ui.label(RichText::new(slot.label()).strong());
         let at = TableAt::NodeInput {
-            scene,
             node: id,
             slot: SlotPath::of_slot(slot.contract.id.clone()),
         };
-        let shown_table = table_at(document, &at)
+        let shown_table = table_at_or_declared(document, &at)
             .and_then(|table| table_widget(ui, &at, named, &table, widget_renders, commands));
         if let Err(error) = shown_table {
             ui.vertical(|ui| show_error_body(ui, &error));
@@ -81,13 +78,13 @@ fn table_widget(
         );
         return Ok(());
     }
-    rows(ui, at, table, commands);
+    row_editor(ui, at, table, commands);
     Ok(())
 }
 
 /// The rows of `table`, each cell edited as the Table tab edits it, with a button removing the
 /// row, and one adding a row last.
-fn rows(ui: &mut Ui, at: &TableAt, table: &AuthoredTable, commands: &mut CommandQueue) {
+fn row_editor(ui: &mut Ui, at: &TableAt, table: &AuthoredTable, commands: &mut CommandQueue) {
     let columns = table.columns_by_slot_id();
     egui::Grid::new(("inspector_table_rows", at))
         .num_columns(columns.len() + 1)
@@ -112,7 +109,7 @@ fn rows(ui: &mut Ui, at: &TableAt, table: &AuthoredTable, commands: &mut Command
                 {
                     commands.push(RemoveRow {
                         table: at.clone(),
-                        row: index,
+                        row: RowAt::Index(index),
                     });
                 }
                 ui.end_row();
@@ -121,11 +118,7 @@ fn rows(ui: &mut Ui, at: &TableAt, table: &AuthoredTable, commands: &mut Command
     if ui.button("Add a row").clicked() {
         commands.push(AddRow {
             table: Some(at.clone()),
-            at: None,
+            ..AddRow::default()
         });
     }
-}
-
-fn hint(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).weak().small());
 }

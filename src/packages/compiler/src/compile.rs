@@ -605,8 +605,8 @@ mod tests {
             Encoding::Number(FloatWidth::F32),
         )
         .unwrap();
-        assert!(reads_role(&executable, InheritedRole::PlottedArguments));
-        assert!(reads_role(&executable, InheritedRole::PlottedValues));
+        assert!(reads_role(&executable, InheritedRole::ViewedArguments));
+        assert!(reads_role(&executable, InheritedRole::ViewedValues));
     }
 
     /// A function of a number computing a colour is a ramp along the arguments its driver gives:
@@ -618,8 +618,8 @@ mod tests {
             Encoding::linear_float_color(AlphaEncoding::Premultiplied),
         )
         .unwrap();
-        assert!(reads_role(&executable, InheritedRole::PlottedArguments));
-        assert!(!reads_role(&executable, InheritedRole::PlottedValues));
+        assert!(reads_role(&executable, InheritedRole::ViewedArguments));
+        assert!(!reads_role(&executable, InheritedRole::ViewedValues));
     }
 
     /// A container's declared signature is what separates a legitimate

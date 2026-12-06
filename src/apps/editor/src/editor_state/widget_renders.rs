@@ -8,14 +8,15 @@
 
 use super::EditorState;
 use super::graph::{
-    CompiledFor, PreviewCompile, PreviewedPart, bind_texture, fill_authored_tables, first_image,
-    role_values, write_authored_values,
+    CompiledFor, PreviewCompile, PreviewedPart, TablesFilledAt, bind_texture, fill_authored_tables,
+    first_image, role_values, write_authored_values,
 };
 use crate::document::{NodeId, SceneId, TableAt};
 use crate::preview::PreviewTexture;
 use crate::preview_png::PNG_ENCODING;
 use coollab_formats::ui_graph::UiNodeIndex;
-use runtime::{Live, LiveEvaluation, PlotView, Simulation};
+use super::PlotView;
+use runtime::{Live, LiveEvaluation, Simulation};
 use std::collections::BTreeMap;
 use tasks::{TaskEnd, TaskHandle};
 use utils::{Error, ImageSize, OptionExt, Result};
@@ -36,6 +37,21 @@ pub enum WidgetImage<'a> {
     Failed(&'a Error),
 }
 
+impl WidgetImage<'_> {
+    /// Paints it over `rect`; why there is none, if it failed.
+    pub fn paint(self, painter: &egui::Painter, rect: egui::Rect) -> Option<Error> {
+        match self {
+            WidgetImage::Shown(texture) => {
+                let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                painter.image(texture, rect, uv, egui::Color32::WHITE);
+                None
+            }
+            WidgetImage::Waiting => None,
+            WidgetImage::Failed(error) => Some(error.clone()),
+        }
+    }
+}
+
 /// The Inspector's widget renders, by the table each widget edits. The widgets ask for theirs
 /// while the UI is drawn; the next frame renders those asked for, and drops the others.
 #[derive(Default)]
@@ -54,7 +70,7 @@ struct WidgetRender {
     /// The document revision whose values and tables `simulation` holds, as the preview's.
     values_of: Option<u64>,
     tables_of: Option<u64>,
-    tables_held: BTreeMap<TableAt, Option<u64>>,
+    tables_filled_at: TablesFilledAt,
     texture: Option<PreviewTexture>,
     failure: Option<Error>,
 }
@@ -110,15 +126,18 @@ impl EditorState {
             }
         }
         for (at, request) in requested {
-            let TableAt::NodeInput { scene, node, .. } = &at else {
+            let TableAt::NodeInput { node, .. } = &at else {
                 continue; // A scene's table: no widget renders one.
             };
-            let compiled_from = self.document.compiled_scene_key(*scene).ok();
+            let Some(scene) = self.document.scene_of(*node) else {
+                continue; // Gone: its widget is no longer shown.
+            };
+            let compiled_from = self.document.compiled_scene_key(scene).ok();
             let wants_compile = compiled_from.is_some()
                 && (self.widget_renders.renders.get(&at))
                     .is_none_or(|render| render.compiled_from != compiled_from);
             if wants_compile {
-                let started = self.start_widget_compile(&at, *scene, *node);
+                let started = self.start_widget_compile(&at, scene, *node);
                 let render = self.widget_renders.renders.entry(at.clone()).or_default();
                 render.compiled_from = compiled_from;
                 match started {
@@ -141,7 +160,7 @@ impl EditorState {
             }
             if render.tables_of != Some(revision) {
                 let failures =
-                    fill_authored_tables(&self.document, simulation, &mut render.tables_held);
+                    fill_authored_tables(&self.document, simulation, &mut render.tables_filled_at);
                 render.tables_of = Some(revision);
                 if let Some(failure) = failures.into_iter().next() {
                     render.failure = Some(failure);

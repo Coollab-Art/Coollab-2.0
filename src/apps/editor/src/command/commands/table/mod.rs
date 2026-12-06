@@ -39,8 +39,11 @@ use crate::node_graph::NodeGraphState;
 use crate::preview_png::WriteMode;
 use crate::random::random_u64;
 use coollab_scenes::{CopySource, SceneCopySource};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use slots::{SlotId, SlotPath, ValueType};
 use std::borrow::Cow;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use table::{
     AuthoredTable, COLUMN_VALUE_TYPES, Column, ColumnAlpha, RowId, RowsLocation, TableSource,
@@ -101,30 +104,42 @@ pub fn csv_table_of(document: &Document, scene: SceneId) -> Result<&TableSource<
     }
 }
 
-/// The table at `at` as a command edits it: a UiNode's input holding none yet reads the rows its
-/// input declares, which [`hold_table`] makes it hold - here each under an id `new_row_id` draws.
-fn edited_table<'a>(
+/// A row of a table: by its index (from 0), as a person or an agent names it, or by its id, which
+/// a widget knows a row by across the edits moving it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum RowAt {
+    Index(usize),
+    Id(#[schemars(with = "String")] RowId),
+}
+
+impl fmt::Display for RowAt {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RowAt::Index(index) => write!(formatter, "row {index}"),
+            RowAt::Id(id) => write!(formatter, "row {id}"),
+        }
+    }
+}
+
+/// The table at `at` as an edit of it finds it: a UiNode's input holding none yet reads the rows
+/// its input declares, under the ids [`hold_table`] keeps.
+pub fn table_at_or_declared<'a>(
     document: &'a Document,
     at: &TableAt,
-    new_row_id: impl FnMut() -> Result<RowId>,
 ) -> Result<Cow<'a, AuthoredTable>> {
     match at {
         TableAt::Scene(scene) => table_of(document, *scene).map(Cow::Borrowed),
-        TableAt::NodeInput { node, slot, .. } => match document.authored_table(at) {
+        TableAt::NodeInput { node, slot } => match document.authored_table(at) {
             Some(table) => Ok(Cow::Borrowed(table)),
-            None => declared_table(document, *node, slot, new_row_id).map(Cow::Owned),
+            None => declared_table(document, *node, slot).map(Cow::Owned),
         },
     }
 }
 
 /// The table the input `slot` of the UiNode `node` reads while it holds none: the rows its input
-/// declares, each under an id `new_row_id` draws.
-fn declared_table(
-    document: &Document,
-    node: NodeId,
-    slot: &SlotPath,
-    new_row_id: impl FnMut() -> Result<RowId>,
-) -> Result<AuthoredTable> {
+/// declares ([`AuthoredTable::of_declared`]).
+fn declared_table(document: &Document, node: NodeId, slot: &SlotPath) -> Result<AuthoredTable> {
     let ui_node = document.node(node).ok_or_else(|| {
         user_error!("node {node} is no longer in the project")
             .fix("pick another node: someone may have removed this one")
@@ -139,25 +154,21 @@ fn declared_table(
         user_error!("the input '{slot}' of node {node} takes no table of its own")
             .fix("pick an input taking keys, as a Keyframes' `keys`")
     })?;
-    AuthoredTable::of_named(
-        &named,
-        &input.default_rows.clone().unwrap_or_default(),
-        new_row_id,
-    )
+    AuthoredTable::of_declared(&named, &input.default_rows.clone().unwrap_or_default())
 }
 
 /// Makes the UiNode's input `at` hold the table it reads, its declared rows, where it holds none
 /// yet: what a first edit of it does, in its undo entry. Nothing for any other table. Its rows
-/// keep the ids they are read under before ([`table_at`]): a widget knows a key by its id, the
-/// same across the edit making its UiNode hold it.
+/// keep the ids they are read under before ([`table_at_or_declared`]): a widget knows a key by
+/// its id, the same across the edit making its UiNode hold it.
 fn hold_table(ctx: &mut CommandContext, at: &TableAt) -> Result<()> {
-    let TableAt::NodeInput { node, slot, .. } = at else {
+    let TableAt::NodeInput { node, slot } = at else {
         return Ok(());
     };
     if ctx.document.authored_table(at).is_some() {
         return Ok(());
     }
-    let table = declared_table(ctx.document, *node, slot, counted_row_ids())?;
+    let table = declared_table(ctx.document, *node, slot)?;
     ctx.apply(Edit::AddNodeTable {
         node: *node,
         slot: slot.clone(),
@@ -165,26 +176,9 @@ fn hold_table(ctx: &mut CommandContext, at: &TableAt) -> Result<()> {
     })
 }
 
-/// The table at `at` as an edit of it finds it: a UiNode's input holding none yet reads the rows
-/// its input declares, under the ids [`hold_table`] keeps.
-pub fn table_at<'a>(document: &'a Document, at: &TableAt) -> Result<Cow<'a, AuthoredTable>> {
-    edited_table(document, at, counted_row_ids())
-}
-
-/// The ids the rows a UiNode's input declares are read under, and held under by its first edit:
-/// the same whatever reads them, so a row keeps its id once held. Two people holding one at once
-/// hold the same rows, under the same ids.
-fn counted_row_ids() -> impl FnMut() -> Result<RowId> {
-    let mut next = 0;
-    move || {
-        next += 1;
-        Ok(RowId::from_raw(next))
-    }
-}
-
 /// The column of the table at `at` whose member is `column`.
 fn column_of(document: &Document, at: &TableAt, column: &SlotId) -> Result<Column> {
-    let found = edited_table(document, at, counted_row_ids())?
+    let found = table_at_or_declared(document, at)?
         .columns_by_slot_id()
         .remove(column)
         .cloned();
@@ -194,13 +188,16 @@ fn column_of(document: &Document, at: &TableAt, column: &SlotId) -> Result<Colum
     })
 }
 
-/// The id of row `row` (from 0) of the table at `at`: once a UiNode's input holds its table
+/// The id of the row `row` of the table at `at`: once a UiNode's input holds its table
 /// ([`hold_table`]), the one it holds.
-fn row_id(document: &Document, at: &TableAt, row: usize) -> Result<RowId> {
-    let table = edited_table(document, at, counted_row_ids())?;
-    let found = table.rows.get(row).map(|row| row.id);
-    found.ok_or_else(|| {
-        user_error!("{at} has {} rows, no row {row}", table.rows.len())
+fn row_id(document: &Document, at: &TableAt, row: RowAt) -> Result<RowId> {
+    let table = table_at_or_declared(document, at)?;
+    let found = match row {
+        RowAt::Index(index) => table.rows.get(index),
+        RowAt::Id(id) => table.rows.iter().find(|row| row.id == id),
+    };
+    found.map(|row| row.id).ok_or_else(|| {
+        user_error!("{at} has {} rows, none {row}", table.rows.len())
             .fix("pick one of its rows: someone may have removed this one")
     })
 }
@@ -237,7 +234,7 @@ fn require_column(ctx: &CommandContext, at: &TableAt, column: &SlotId) -> Availa
 }
 
 /// Available while `at` is an authored table with a row `row`.
-fn require_row(ctx: &CommandContext, at: &TableAt, row: usize) -> Availability {
+fn require_row(ctx: &CommandContext, at: &TableAt, row: RowAt) -> Availability {
     Availability::from(&row_id(ctx.document, at, row))
 }
 

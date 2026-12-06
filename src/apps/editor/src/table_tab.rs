@@ -90,7 +90,7 @@ fn show_table(ui: &mut Ui, scene: SceneId, table: &AuthoredTable, commands: &mut
                             {
                                 commands.push(table_commands::RemoveRow {
                                     table: TableAt::Scene(scene),
-                                    row: index,
+                                    row: table_commands::RowAt::Index(index),
                                 });
                             }
                         });
@@ -243,7 +243,7 @@ pub(crate) fn show_cell(
 ) {
     let set_cell = |text: String| table_commands::SetCell {
         table: table.clone(),
-        row,
+        row: table_commands::RowAt::Index(row),
         column: slot_id.clone(),
         text,
     };

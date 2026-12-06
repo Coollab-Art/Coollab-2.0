@@ -12,7 +12,7 @@ use slots::{Form, InheritedRole, LeafType, Role, SlotType};
 use utils::{Result, internal_error};
 
 /// A function of one number computing a colour, shown as a ramp of the render size: each column
-/// of pixels the colour at the argument its centre stands for, the arguments `plotted_arguments`
+/// of pixels the colour at the argument its centre stands for, the arguments `viewed_arguments`
 /// gives from its left edge to its right - an input, so panning recompiles nothing. In the
 /// function's own encoding, its transparency kept, for whatever shows it to draw over a
 /// checkerboard.
@@ -23,7 +23,7 @@ pub struct HirRamp {
     pub function: InputPin<TypedAtConstruction>,
     /// The size of the image, playing the render size.
     pub render_size: InputPin<DtyImageSize>,
-    pub plotted_arguments: InputPin<DtyVector2>,
+    pub viewed_arguments: InputPin<DtyVector2>,
     function_type: ValueFunctionType,
 }
 
@@ -42,8 +42,8 @@ impl HirRamp {
             function: InputPin::new_typed("function", function_type.pin_type()),
             render_size: InputPin::new("render_size")
                 .with_role(Role::Inherited(InheritedRole::render_size())),
-            plotted_arguments: InputPin::new(ARGUMENTS_FIELD)
-                .with_role(Role::Inherited(InheritedRole::PlottedArguments)),
+            viewed_arguments: InputPin::new(ARGUMENTS_FIELD)
+                .with_role(Role::Inherited(InheritedRole::ViewedArguments)),
             function_type,
         })
     }
@@ -111,7 +111,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) {output} {{
             render_size,
             fields: vec![(
                 ARGUMENTS_FIELD,
-                self.plotted_arguments.require_producer()?.into_output_pin(),
+                self.viewed_arguments.require_producer()?.into_output_pin(),
             )],
             label: self.label.unwrap_or_else(|| "Ramp".to_owned()),
         };

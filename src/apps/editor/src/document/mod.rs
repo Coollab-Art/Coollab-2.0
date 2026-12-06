@@ -65,7 +65,7 @@ use coollab_scenes::{CopySource, SceneCopySource};
 use egui_noodle::{Graph, InputId, Node};
 use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
-use runtime::ValueKey;
+use runtime::{TableId, ValueKey};
 use scene_format::{InterfaceState, Scenes};
 use slots::prelude::Value;
 use slots::{InputSlot, Interface, SlotId, SlotPath};
@@ -291,19 +291,19 @@ impl Document {
 
     /// The authored tables: the scenes', and those the UiNodes hold for their unwired Table
     /// inputs.
-    pub fn tables(&self) -> impl Iterator<Item = (TableAt, &AuthoredTable)> {
+    pub fn tables(&self) -> impl Iterator<Item = (TableAt, TableId, &AuthoredTable)> {
         let of_scenes = (self.scenes.iter())
-            .filter_map(|(id, scene)| Some((TableAt::Scene(*id), scene.table()?)));
+            .filter_map(|(id, scene)| Some((TableAt::Scene(*id), table_id(*id), scene.table()?)));
         let of_nodes = self.scenes.iter().flat_map(|(scene, in_project)| {
             (in_project.graph_source().into_iter()).flat_map(move |source| {
                 source.graph.nodes().flat_map(move |(node, ui_node)| {
                     (ui_node.payload.tables().iter()).map(move |(slot, table)| {
+                        let id = TableId::of_unwired_input(*scene, node, slot);
                         let at = TableAt::NodeInput {
-                            scene: *scene,
                             node,
                             slot: slot.clone(),
                         };
-                        (at, table)
+                        (at, id, table)
                     })
                 })
             })
@@ -316,13 +316,28 @@ impl Document {
     pub fn authored_table(&self, table: &TableAt) -> Option<&AuthoredTable> {
         match table {
             TableAt::Scene(scene) => self.scene(*scene)?.table(),
-            TableAt::NodeInput { scene, node, slot } => {
-                if self.scene_of(*node) != Some(*scene) {
-                    return None;
-                }
-                self.node(*node)?.payload.tables().get(slot)
-            }
+            TableAt::NodeInput { node, slot } => self.node(*node)?.payload.tables().get(slot),
         }
+    }
+
+    /// The scene `table` is in: a table scene, or the scene of the UiNode holding it. `None` once
+    /// it is not there.
+    pub fn scene_holding(&self, table: &TableAt) -> Option<SceneId> {
+        match table {
+            TableAt::Scene(scene) => self.scene(*scene).map(|_| *scene),
+            TableAt::NodeInput { node, .. } => self.scene_of(*node),
+        }
+    }
+
+    /// The id the tables store knows `table` by, which an executable reads it by. `None` once it
+    /// is not there.
+    pub fn table_id(&self, table: &TableAt) -> Option<TableId> {
+        Some(match table {
+            TableAt::Scene(scene) => table_id(*scene),
+            TableAt::NodeInput { node, slot } => {
+                TableId::of_unwired_input(self.scene_of(*node)?, *node, slot)
+            }
+        })
     }
 
     /// The [`Self::revision`] the authored table `table` last changed at - its

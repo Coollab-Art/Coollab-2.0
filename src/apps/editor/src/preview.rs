@@ -116,7 +116,7 @@ pub fn show_preview(
 
 /// Two greys in squares over `rect`, below the preview image, so a transparent image reads as
 /// transparent. The squares keep their size in screen pixels, whatever the image's.
-fn paint_checkerboard(ui: &egui::Ui, rect: egui::Rect) {
+pub(crate) fn paint_checkerboard(ui: &egui::Ui, rect: egui::Rect) {
     const SQUARE_IN_PIXELS: f32 = 8.0;
     let texture = checkerboard_texture(ui.ctx());
     // The texture holds two squares a side, repeated.

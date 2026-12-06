@@ -1,6 +1,6 @@
 [
   {
     // Three times the keys' span, the keys in the middle third.
-    inputs: { plotted_arguments: [-1, 2] },
+    inputs: { viewed_arguments: [-1, 2] },
   },
 ]

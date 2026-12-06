@@ -1,5 +1,4 @@
-use super::{NodeId, SceneId, table_id};
-use runtime::TableId;
+use super::{NodeId, SceneId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use slots::SlotPath;
@@ -13,23 +12,10 @@ use std::fmt;
 pub enum TableAt {
     Scene(SceneId),
     NodeInput {
-        scene: SceneId,
         node: NodeId,
         #[schemars(with = "String")]
         slot: SlotPath,
     },
-}
-
-impl TableAt {
-    /// The id the tables store knows it by, which the executable reads it by.
-    pub fn id(&self) -> TableId {
-        match self {
-            TableAt::Scene(scene) => table_id(*scene),
-            TableAt::NodeInput { scene, node, slot } => {
-                TableId::of_unwired_input(*scene, *node, slot)
-            }
-        }
-    }
 }
 
 impl fmt::Display for TableAt {

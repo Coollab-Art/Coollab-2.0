@@ -103,13 +103,13 @@ fn editing_a_key_in_the_keyframe_editor_recompiles_nothing() {
     editor.settle();
     assert_eq!(editor.widget_renders_shown(), 1);
     let compiles = editor.compiles_ended();
-    let keys = keys_of(&editor, node);
+    let keys = keys_of(node);
     for step in 1..=5 {
         for (column, text) in [("position", "0.1"), ("value", &format!("{}", step * 2))] {
             editor
                 .run_command(table::SetCell {
                     table: keys.clone(),
-                    row: 0,
+                    row: table::RowAt::Index(0),
                     column: SlotId::new(column).unwrap(),
                     text: text.to_owned(),
                 })
@@ -130,12 +130,12 @@ fn editing_a_keyframes_key_recompiles_nothing() {
     let node = place(&mut editor, "Bricks/Keyed.clbbrick", Pos2::ZERO);
     editor.settle();
     let compiles = editor.compiles_ended();
-    let keys = keys_of(&editor, node);
+    let keys = keys_of(node);
     for step in 0..10 {
         editor
             .run_command(table::SetCell {
                 table: keys.clone(),
-                row: 0,
+                row: table::RowAt::Index(0),
                 column: SlotId::new("position").unwrap(),
                 text: format!("{}", f64::from(step) / 20.0),
             })
@@ -144,7 +144,8 @@ fn editing_a_keyframes_key_recompiles_nothing() {
     editor
         .run_command(table::AddRow {
             table: Some(keys),
-            at: None,
+            index: None,
+            ..Default::default()
         })
         .unwrap();
     editor.settle();

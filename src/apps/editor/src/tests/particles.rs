@@ -1164,7 +1164,8 @@ fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId
     editor
         .run_command(table::AddRow {
             table: Some(TableAt::Scene(table)),
-            at: None,
+            index: None,
+            ..Default::default()
         })
         .unwrap();
     (editor.document().nodes())
