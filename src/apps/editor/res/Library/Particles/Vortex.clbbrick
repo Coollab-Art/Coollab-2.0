@@ -1,5 +1,5 @@
 ```md
-Swirls every particle around a point, the closer the faster, counterclockwise - clockwise with a negative strength. In 3D, around the axis through the point facing the viewer (z).
+Swirls every particle around a point, the closer the faster, counterclockwise - clockwise with a negative strength. In 3D, around the vertical axis through the point (z, up).
 
 - **Center**: the point.
 - **Strength**: how hard; negative, it swirls the other way.

@@ -142,6 +142,8 @@ its `point` a `"Position"` and its `offset` a `"Displacement"`. The Brick then w
 
 A default is written in 2D or in 3D: a 2D one gets a z of 0 in 3D, a 3D one loses its z in 2D. A value set on such an input is kept whole, so switching its node from 3D to 2D and back loses none of it. A `"Direction"` declares the frame a 3D one is read in (`frame: "World"`), which a 2D one ignores.
 
+Where the two dimensions want different values - "up" is y in 2D but z in 3D, which is right-handed with Z up - write it once per dimension, an object of the keys `2d` and `3d`: Gravity pulls `default: {"2d": [0, -1], "3d": [0, 0, -1]}`. A `label`, a `description`, an `identity` and an `editing` may be written per dimension too, on an input whose type follows the dimension; an object naming only one of the two is an error, and so is a default function written per dimension. In 2D a unit is half the image's height, in 3D a meter.
+
 What the code does differently in each dimension comes from `coollab::dimension` (see [Modules](Modules.md)): `DIMENSION` (2 or 3), `from_xyz(v)` (a `vec3f` in the dimension: its x and y in 2D), `perpendicular(v)` (turned a quarter turn about z), `largest_side(v)` and `smallest_side(v)`.
 
 ## Roles

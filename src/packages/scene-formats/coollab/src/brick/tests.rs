@@ -965,6 +965,29 @@ macro_rules! shipped {
     };
 }
 
+/// The shipped rules pulling down or throwing up do so along each dimension's up: y in 2D, z in 3D.
+#[test]
+fn the_shipped_rules_point_up_in_each_dimension() {
+    for (text, input, up) in [
+        (shipped!("Particles/Gravity"), "direction", -1.0),
+        (shipped!("Particles/Spray"), "direction", 1.0),
+        (shipped!("Particles/Init Velocity in Cone"), "direction", 1.0),
+    ] {
+        let source = (parse_brick(text).unwrap())
+            .rule_source(&shipped_modules())
+            .unwrap()
+            .unwrap();
+        let default_in = |dimension| {
+            let inputs = rule_inputs(&source.declared_inputs, dimension).unwrap();
+            let slot = inputs.into_iter().find(|slot| slot.contract.id.as_str() == input);
+            let default = slot.unwrap().default.unwrap();
+            default.float_components().unwrap().to_vec()
+        };
+        assert_eq!(default_in(Dimension::Two), [0.0, up]);
+        assert_eq!(default_in(Dimension::Three), [0.0, 0.0, up]);
+    }
+}
+
 /// The shipped Keyframes, Color Gradient and Mix read - Mix bound to each family of mix - and so
 /// do the rules over a particle's life, which take one as their functions' defaults.
 #[test]

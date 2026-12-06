@@ -1,7 +1,7 @@
 ```md
 Gives every newborn particle its size: the sides of the box it fits in, a disk's diameter.
 
-- **Size**: their size (the image is 2 units tall), and **Variation** how much smaller some are, from 0 (all alike) to 1 (some not drawn at all).
+- **Size**: their size (in 2D the image is 2 units tall, in 3D a unit is a meter), and **Variation** how much smaller some are, from 0 (all alike) to 1 (some not drawn at all).
 
 Tip: Size over Life grows or shrinks them from that size over their life.
 ```
