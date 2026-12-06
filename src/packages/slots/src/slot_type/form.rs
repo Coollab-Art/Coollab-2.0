@@ -117,6 +117,8 @@ impl Form {
 
 /// Whether a parameter of `own` reads an argument of `passed` as it is: a percentage its Number
 /// reads as is, 50% its 0.5, though a `Percentage` is no subtype of a `Number`.
+// TODO(Slots) a parameter mismatch as a conversion with a chosen reading, like a wire's, once
+// something converts a function's parameters on a wire, instead of this one exception.
 fn reads_as_is(own: ValueType, passed: ValueType) -> bool {
     own == ValueType::Number && passed.percentage_range().is_some()
 }

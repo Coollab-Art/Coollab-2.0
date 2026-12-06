@@ -516,6 +516,8 @@ fn plugged_types(wire: &Wire, target: &Target) -> Option<PluggedTypes> {
         // A generic input declares its parameter's unbound ValueType, its pin the bound one (a
         // Mix's `T` a colour).
         let declared = match &contract.generic {
+            // TODO(Bricks) lower against the interface read for the placement's binding, which
+            // declares the bound type itself, instead of borrowing the pin's.
             Some(_) => pin_leaf.clone(),
             None => leaf.slot_type.clone(),
         };

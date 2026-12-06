@@ -43,6 +43,9 @@ pub(super) struct SceneLowering<'a> {
     /// The UiNode previewed, which the root shows as the function of its role inputs where that
     /// function is plotted or shown as a ramp (`compiler::is_shown_as_a_plot_or_ramp`): a Sine
     /// previewed plots its wave.
+    // TODO(Functions) the preview root as a reader with an input contract - a function of one
+    // number, shown as a plot or a ramp - read through `function_read_by` like any other reader,
+    // instead of a field of its own; needs an `Accepts` kind for it.
     pub(super) previewed: Option<UiNodeIndex>,
 }
 
