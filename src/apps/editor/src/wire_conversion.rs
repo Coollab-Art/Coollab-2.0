@@ -34,11 +34,12 @@ pub fn wire_badge(
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
-/// What 1 is, of a length in `dimension`.
+/// What a number wired into a length in `dimension` is a multiple of, for its wire's badge: the
+/// one unit of lengths in that dimension (`slots`'s `frame.rs`).
 fn length_unit_label(dimension: Dimension) -> &'static str {
     match dimension {
         Dimension::Two => "1 = half the image's height",
-        Dimension::Three => "in meters",
+        Dimension::Three => "1 = 1 meter",
     }
 }
 
