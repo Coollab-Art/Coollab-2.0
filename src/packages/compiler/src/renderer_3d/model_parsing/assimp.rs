@@ -163,8 +163,9 @@ pub fn parse_model(path: &Path, undeclared: ModelCoordinates) -> Result<ModelDat
         // TODO(3D) `PRE_TRANSFORM_VERTICES` skips a node whose transform it finds the identity to
         // within 0.01 (`AI_CONFIG_CHECK_IDENTITY_MATRIX_EPSILON_DEFAULT`), dropping any translation
         // under that: in a model a few millimeters wide (`metal_rough_spheres_no_textures`), a
-        // label turned back upright by this transform loses its offset. Compare against
-        // `ai_epsilon` in our assimp fork's `PretransformVertices.cpp`.
+        // label turned back upright by this transform loses its offset. Loosening the epsilon
+        // would only hide it: the fix is to drop `PRE_TRANSFORM_VERTICES` and flatten the node
+        // hierarchy ourselves, which animation needs anyway (`3D Renderer.md`).
         .with_property_bool("PP_PTV_ADD_ROOT_TRANSFORMATION", true)
         .with_property_matrix(
             "PP_PTV_ROOT_TRANSFORMATION",
