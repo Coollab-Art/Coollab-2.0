@@ -24,7 +24,11 @@ pub(super) fn read_as(
         }
         .wgsl_function_returning("constant", "computed()")?;
         composer
-            .add_part(&wrapper, &[("computed", main)], &CodeEnvironment::none())?
+            .add_part(
+                &wrapper,
+                &[("computed", main.into())],
+                &CodeEnvironment::none(),
+            )?
             .function("constant")?
     };
     let (called, encoding) = read_as_value_type(composer, called, computed.encoding, read)?;
@@ -39,7 +43,7 @@ pub(super) fn read_as(
     composer
         .add_part(
             &read.wgsl_function_returning("converted", &converted)?,
-            &[("computed", called)],
+            &[("computed", called.into())],
             &CodeEnvironment::none(),
         )?
         .function("converted")
@@ -121,7 +125,7 @@ fn read_as_value_type(
     let drawn = composer
         .add_part(
             &format!("{coverage}\n{drawn}"),
-            &[("computed", called)],
+            &[("computed", called.into())],
             &CodeEnvironment::none(),
         )?
         .function("drawn")?;

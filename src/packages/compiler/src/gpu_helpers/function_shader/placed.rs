@@ -2,13 +2,13 @@ use crate::ir::{
     HirValueFunction, ValueFunctionInput, ValueFunctionType, argument_name, parameter_wgsl_type,
 };
 use crate::uniform_field::wgsl_type_of;
-use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartNames, WgslComposer};
+use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, PartNames, WgslComposer};
 use slots::{Application, Form, ValueType};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, unsupported_error};
 
 /// The part computing `function` where it is placed, each of its inputs bound to the function
-/// `bound` names: its own code alone, or - where a function is lifted into an input or called by
+/// `bound` names, and its Tables' `accessors` to their names: its own code alone, or - where a function is lifted into an input or called by
 /// the domain rule, or it is passed as a function of its role inputs - wrapped by an entry taking
 /// the parameters it computes over. The entry keeps them in private variables of this instance,
 /// which each input reads at the point its own UiNode is evaluated at wherever its code calls it -
@@ -17,11 +17,16 @@ pub(super) fn add_placed_function(
     composer: &mut WgslComposer,
     function: &HirValueFunction,
     bound: &[(&str, PartFunction)],
+    accessors: &[(&str, PartItem)],
 ) -> Result<PartFunction> {
     let is_applied = (function.inputs.iter()).any(|input| input.application != Application::Direct);
     if !is_applied && function.role_arguments.is_empty() {
+        let all_bound: Vec<(&str, PartItem)> = (bound.iter())
+            .map(|(name, function)| (*name, PartItem::from(*function)))
+            .chain(accessors.iter().copied())
+            .collect();
         // Verified here, off the UI thread, by the composition that parses it anyway.
-        let part = composer.add_part(function.wgsl(), bound, function.environment())?;
+        let part = composer.add_part(function.wgsl(), &all_bound, function.environment())?;
         return function.verify_signature(composer, &part);
     }
     let bound_to = |name: &str| {
@@ -50,7 +55,8 @@ pub(super) fn add_placed_function(
         Ok(getters[index])
     };
 
-    let mut author_bound = Vec::with_capacity(bound.len() + function.role_arguments.len());
+    let mut author_bound: Vec<(&str, PartItem)> =
+        Vec::with_capacity(bound.len() + function.role_arguments.len() + accessors.len());
     for input in &function.inputs {
         let name = input.id.as_str();
         let read_by_author = match input.application {
@@ -62,19 +68,15 @@ pub(super) fn add_placed_function(
             // its code computes from it.
             Application::ByDomainRule => getter(0, &input.reads, name)?,
         };
-        author_bound.push((name, read_by_author));
+        author_bound.push((name, read_by_author.into()));
     }
     for (index, argument) in function.role_arguments.iter().enumerate() {
         author_bound.push((
             argument.id.as_str(),
-            getter(index, &argument.reads, argument.id.as_str())?,
+            getter(index, &argument.reads, argument.id.as_str())?.into(),
         ));
     }
-    // What reads no input: its Tables' accessors.
-    author_bound.extend(
-        (bound.iter())
-            .filter(|(name, _)| !(function.inputs.iter()).any(|input| input.id.as_str() == *name)),
-    );
+    author_bound.extend(accessors.iter().copied());
     let part = composer.add_part(function.wgsl(), &author_bound, function.environment())?;
     let main = function.verify_signature(composer, &part)?;
     add_entry(composer, function, main, &point, &parameters, bound_to)
@@ -107,12 +109,12 @@ fn add_lifted_part(
                 .join(", ")
         ),
     )?;
-    let mut lifted_bound = vec![("wired", wired)];
+    let mut lifted_bound: Vec<(&str, PartItem)> = vec![("wired", wired.into())];
     for (name, index) in names.iter().zip(indices) {
         let getter = *getters
             .get(index)
             .with_internal_context(|| format!("no getter of the parameter {index}"))?;
-        lifted_bound.push((name.as_str(), getter));
+        lifted_bound.push((name.as_str(), getter.into()));
     }
     composer
         .add_part(&lifted, &lifted_bound, &CodeEnvironment::none())?
@@ -136,10 +138,13 @@ fn add_entry(
         .map(argument_name)
         .collect::<Vec<_>>()
         .join(", ");
-    let mut entry_bound = vec![("set_point", point.function("set_point")?), ("main", main)];
+    let mut entry_bound: Vec<(&str, PartItem)> = vec![
+        ("set_point", point.function("set_point")?.into()),
+        ("main", main.into()),
+    ];
     let mut result = format!("main({own_arguments})");
     if let Some(input) = function.domain_input() {
-        entry_bound.push(("wired", bound_to(input.id.as_str())?));
+        entry_bound.push(("wired", bound_to(input.id.as_str())?.into()));
         result = format!("wired({result})");
     }
     let entry = computed.wgsl_function(

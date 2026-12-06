@@ -44,7 +44,8 @@ impl TypedHirNode for HirPackRows {
         let table_type = &self.layout.table;
         let mut columns = Vec::with_capacity(self.layout.members.len());
         let mut types = Vec::with_capacity(self.layout.members.len());
-        for (id, _) in &self.layout.members {
+        for packed in &self.layout.members {
+            let id = &packed.id;
             let member = (table_type.members().iter())
                 .find(|member| member.id == *id)
                 .with_internal_context(|| format!("the Table packed has no member `{id}`"))?;

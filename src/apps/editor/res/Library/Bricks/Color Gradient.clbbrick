@@ -27,7 +27,7 @@ A colour for each number: colours placed along `t`, and between two of them a bl
 ```
 
 ```wgsl
-import coollab::keyframe_table::{CLAMP, LINEAR, keyframe_extrapolated, keyframe_fraction};
+import coollab::keyframe_table::{CLAMP, keyframe_extrapolated, keyframe_fraction};
 import coollab::oklab::oklab_mix;
 
 fn main() -> vec4<f32> {
@@ -39,22 +39,10 @@ fn main() -> vec4<f32> {
     let first = keys_position(0u);
     let last = keys_position(count - 1u);
     let x = keyframe_extrapolated(t(), first, last, CLAMP);
-    // The first key after `x`, and the last at or before it: keys at one position jump there.
-    var after = 0u;
-    var end = count;
-    while after < end {
-        let middle = (after + end) / 2u;
-        if keys_position(middle) <= x {
-            after = middle + 1u;
-        } else {
-            end = middle;
-        }
-    }
-    if after == 0u {
-        return keys_value(0u);
-    }
-    let before = after - 1u;
-    if after == count || keys_interpolation(before) != LINEAR {
+    // The last key at or before `x`: keys at one position jump there.
+    let before = keys_segment(x);
+    let after = before + 1u;
+    if after == count || x < first || keys_interpolation(before) != keys_LINEAR {
         return keys_value(before);
     }
     let fraction = keyframe_fraction(x, keys_position(before), keys_position(after));

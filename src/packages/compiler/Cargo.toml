@@ -37,6 +37,7 @@ asset-importer-sys = {workspace = true}
 ignored = ["asset-importer-sys"]
 
 [dev-dependencies]
+pollster = {workspace = true}
 tempfile = {workspace = true}
 
 [lints]

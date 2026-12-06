@@ -87,8 +87,8 @@ impl WgslComposer {
         })
     }
 
-    /// A part may use the prelude's items, call each function of `bound_functions` under its name
-    /// there, which it does not declare, and import items of the modules `environment` resolves,
+    /// A part may use the prelude's items, name each item of `bound_items` - a function, a
+    /// constant - under its name there, which it does not declare, and import items of the modules `environment` resolves,
     /// at its top. It declares no binding, override or entry point: the shader's interface is the
     /// prelude's and the entry point's. Its errors name its own lines: its imports are blanked and
     /// the prelude is parsed after it. In `environment`'s dimension, it may name the ValueType
@@ -101,11 +101,11 @@ impl WgslComposer {
     pub fn add_part(
         &mut self,
         part_wgsl: &str,
-        bound_functions: &[(&str, PartFunction)],
+        bound_items: &[(&str, PartItem)],
         environment: &CodeEnvironment,
     ) -> Result<PartNames> {
         let (modules, bindings) = (&environment.modules, &environment.bindings);
-        if let Some(name) = first_duplicate(bound_functions.iter().map(|(name, _)| name)) {
+        if let Some(name) = first_duplicate(bound_items.iter().map(|(name, _)| name)) {
             return Err(internal_error!(
                 "two functions bound to `{name}` in one part"
             ));
@@ -113,7 +113,7 @@ impl WgslComposer {
         let (body, imports) = read_imports(part_wgsl)?;
         let taken = |name: &str| {
             self.prelude_items.item(name).is_some()
-                || bound_functions.iter().any(|(bound, _)| *bound == name)
+                || bound_items.iter().any(|(bound, _)| *bound == name)
         };
         if let Some(import) = imports.iter().find(|import| taken(&import.name)) {
             return Err(user_error!(
@@ -126,8 +126,8 @@ impl WgslComposer {
                 import.item
             )));
         }
-        let mut bound: Vec<(String, Item)> = (bound_functions.iter())
-            .map(|(name, PartFunction(function))| ((*name).to_owned(), Item::Function(*function)))
+        let mut bound: Vec<(String, Item)> = (bound_items.iter())
+            .map(|(name, PartItem(item))| ((*name).to_owned(), *item))
             .collect();
         bound.extend(self.resolve_imports(&imports, modules, bindings, &mut Vec::new())?);
         let key = PartKey {
@@ -380,6 +380,17 @@ impl PartFunction {
     }
 }
 
+/// An item of a part already added which a later part may name ([`WgslComposer::add_part`]): a
+/// function, or a constant.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct PartItem(Item);
+
+impl From<PartFunction> for PartItem {
+    fn from(PartFunction(function): PartFunction) -> Self {
+        Self(Item::Function(function))
+    }
+}
+
 /// The 1-based line `span` starts on in `part_wgsl`, the code a part was given as; `None` for a
 /// span naga does not know.
 pub(crate) fn line_of(span: naga::Span, part_wgsl: &str) -> Option<usize> {
@@ -413,6 +424,16 @@ impl PartNames {
             Item::Type(_) | Item::Constant(_) | Item::Override(_) | Item::Global(_) => {
                 Err(internal_error!("the part's `{name}` is not a function"))
             }
+        }
+    }
+
+    /// Its function or constant `name`, which a later part may name ([`PartItem`]).
+    pub fn bindable_item(&self, name: &str) -> Result<PartItem> {
+        match self.item(name)? {
+            item @ (Item::Function(_) | Item::Constant(_)) => Ok(PartItem(item)),
+            Item::Type(_) | Item::Override(_) | Item::Global(_) => Err(internal_error!(
+                "the part's `{name}` is neither a function nor a constant"
+            )),
         }
     }
 

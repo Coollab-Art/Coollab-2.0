@@ -6,7 +6,8 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstructio
 use crate::shader_interface::{FragmentStageUse, fragment_stage_uses};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
-    CodeEnvironment, FunctionSignature, PartFunction, PartNames, SignatureArgument, WgslComposer,
+    CodeEnvironment, FunctionSignature, PartFunction, PartItem, PartNames, SignatureArgument,
+    WgslComposer,
 };
 use runtime::operations::prelude::DataType;
 use slots::{
@@ -365,31 +366,30 @@ impl HirValueFunction {
                 (self.role_arguments.iter())
                     .map(|argument| (argument.id.as_str(), &argument.reads)),
             );
-        let stubs = reads
+        let mut named_stubs = reads
             .map(|(id, reads)| {
                 let zero = format!("{}()", wgsl_type_of(&reads.encoding)?);
                 let stub = reads.wgsl_function_returning("stub", &zero)?;
                 let stub = composer
                     .add_part(&stub, &[], &CodeEnvironment::none())?
                     .function("stub")?;
-                Ok((id.to_owned(), stub))
+                Ok((id.to_owned(), PartItem::from(stub)))
             })
             .collect::<Result<Vec<_>>>()?;
-        let mut stubs = stubs;
         for table in &self.tables {
             let rows = format!(
                 "var<private> stub_rows: array<f32, 1>;\n{}",
                 table.layout.accessors_wgsl("stub_rows")?
             );
             let part = composer.add_part(&rows, &[], &CodeEnvironment::none())?;
-            for accessor in table.layout.accessor_names() {
-                stubs.push((
-                    accessor_name(table.id.as_str(), accessor),
-                    part.function(accessor)?,
+            for accessor in table.layout.accessor_names()? {
+                named_stubs.push((
+                    accessor_name(table.id.as_str(), &accessor),
+                    part.bindable_item(&accessor)?,
                 ));
             }
         }
-        let stubs: Vec<(&str, PartFunction)> = (stubs.iter())
+        let stubs: Vec<(&str, PartItem)> = (named_stubs.iter())
             .map(|(name, stub)| (name.as_str(), *stub))
             .collect();
         let part = composer

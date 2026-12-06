@@ -21,7 +21,7 @@ use crate::hir_graph::HirGraph;
 use crate::ir::parameter_wgsl_type;
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
-use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartNames, WgslComposer};
+use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, PartNames, WgslComposer};
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::operations::prelude::DtyCount;
@@ -554,7 +554,7 @@ fn compose_kernel(
                     lifted
                 }
             };
-            composed.push((function.slot.as_str(), bound));
+            composed.push((function.slot.as_str(), PartItem::from(bound)));
         }
         if !lifted_parts.is_empty() {
             lifts.insert(rule.id.clone(), lifted_parts);
@@ -726,7 +726,7 @@ fn lifted() -> {value} {{ return lifted_value; }}
         position = parameter_wgsl_type(position)?,
         value = wgsl_type_of(&function.read.encoding)?,
     );
-    let part = composer.add_part(&wgsl, &[("wired", root)], &CodeEnvironment::none())?;
+    let part = composer.add_part(&wgsl, &[("wired", root.into())], &CodeEnvironment::none())?;
     let lifted = part.function("lifted")?;
     Ok((part, lifted))
 }

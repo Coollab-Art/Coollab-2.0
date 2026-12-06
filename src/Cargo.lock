@@ -1244,6 +1244,7 @@ dependencies = [
  "ir_derive",
  "naga 30.0.1",
  "pastey 0.2.3",
+ "pollster",
  "runtime",
  "serde",
  "serde_json",

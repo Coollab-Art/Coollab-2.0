@@ -1,17 +1,14 @@
 // Evaluating a `KeyframeTable`: what the Bricks reading one (Keyframes, Color Gradient) share. A
 // module cannot call the accessors its importer reads its table through (`keys_position(i)`), so
-// each Brick finds the keys around a position itself, then calls these on them.
+// each Brick finds the keys around a position (`keys_segment(x)`), then calls these on them; it
+// compares a key's `interpolation` with the constants generated beside its accessors
+// (`keys_LINEAR`).
 
-/// How a table extends before its first key and after its last, as its `extrapolation` option
-/// says, by the option's number.
+/// How a table extends before its first key and after its last, as a Keyframes' `extrapolation`
+/// option says, by the option's number (a test keeps them in step with its options).
 const CLAMP: i32 = 0;
 const REPEAT: i32 = 1;
 const PING_PONG: i32 = 2;
-
-/// How the segment a key starts goes to the next key, as its `interpolation` cell says.
-const CONSTANT: f32 = 0.0;
-const LINEAR: f32 = 1.0;
-const BEZIER: f32 = 2.0;
 
 /// The position `x` brought between `first` and `last`, a table's first and last keys, as
 /// `extrapolation` extends the table beyond them: held at the nearest key, repeated, or repeated

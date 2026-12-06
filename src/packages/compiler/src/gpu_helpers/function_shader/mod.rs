@@ -16,11 +16,14 @@ pub(crate) use value_read::encoding_read_as;
 use value_read::read_as;
 
 use super::hir_constant_sampler::NO_ANISOTROPY;
-use crate::ir::{HirValueFunction, IrGraph, IrNode, ValueFunctionType, accessor_name, output_spec};
+use crate::ir::{
+    HirValueFunction, IrGraph, IrNode, ValueFunctionTable, ValueFunctionType, accessor_name,
+    output_spec,
+};
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
-    CodeEnvironment, ComposedShader, PartFunction, WgslComposer, WrittenNames,
+    CodeEnvironment, ComposedShader, PartFunction, PartItem, WgslComposer, WrittenNames,
 };
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
 use runtime::operations::prelude::DataType;
@@ -208,8 +211,8 @@ enum Called {
         /// The type its caller reads it as, which differs from what it computes only when a
         /// single value is called as a function, whose arguments it then ignores.
         read: ValueFunctionType,
-        /// Each Table input's id, and the index of the leaf of its rows.
-        tables: Vec<(String, usize)>,
+        /// The index of the leaf of each Table input's rows, in the order of its function's.
+        tables: Vec<usize>,
     },
     /// The leaf at this index: a single value called as a constant function of what its caller
     /// passes, or an image read at the position it passes.
@@ -486,10 +489,7 @@ impl Calls<'_> {
                 let tables = (function.tables.iter())
                     .map(|table| {
                         let producer = table.pin.require_producer()?;
-                        Ok((
-                            table.id.to_string(),
-                            self.leaf(producer, LeafKind::Rows, "rows"),
-                        ))
+                        Ok(self.leaf(producer, LeafKind::Rows, "rows"))
                     })
                     .collect::<Result<_>>()?;
                 Called::Code {
@@ -571,16 +571,26 @@ fn add_part(
             read,
             tables,
         } => {
-            let mut bound = (bound_functions.iter())
-                .map(|(id, index)| Ok((id.clone(), part_of(parts, *index)?)))
+            let bound = (bound_functions.iter())
+                .map(|(id, index)| Ok((id.as_str(), part_of(parts, *index)?)))
                 .collect::<Result<Vec<_>>>()?;
-            for (id, leaf) in tables {
-                bound.extend(add_accessors(composer, function, id, *leaf, shader, names)?);
+            if tables.len() != function.tables.len() {
+                return Err(internal_error!(
+                    "{} Tables read, of a ValueFunction of {}",
+                    tables.len(),
+                    function.tables.len()
+                ));
             }
-            let bound: Vec<(&str, PartFunction)> = (bound.iter())
-                .map(|(name, function)| (name.as_str(), *function))
+            let mut accessors = Vec::new();
+            for (table, leaf) in function.tables.iter().zip(tables) {
+                let leaf = (shader.leaves.get(*leaf))
+                    .with_internal_context(|| format!("no leaf {leaf}"))?;
+                accessors.extend(add_accessors(composer, table, leaf, names)?);
+            }
+            let accessors: Vec<(&str, PartItem)> = (accessors.iter())
+                .map(|(name, item)| (name.as_str(), *item))
                 .collect();
-            let main = add_placed_function(composer, function, &bound)?;
+            let main = add_placed_function(composer, function, &bound, &accessors)?;
             read_as(composer, function, main, read)
         }
         Called::Leaf { leaf, read } => {
@@ -607,24 +617,23 @@ fn add_part(
     }
 }
 
-/// The accessors of the Table input `id` of `function`, read from the leaf at `leaf` as `names`
-/// says, each under the name its code calls it by (`keys_count`, `keys_position`).
+/// The accessors of the Table input `table`, read from `leaf` as `names` says, each under the name
+/// its code calls it by (`keys_count`, `keys_position`, `keys_LINEAR`).
 fn add_accessors(
     composer: &mut WgslComposer,
-    function: &HirValueFunction,
-    id: &str,
-    leaf: usize,
-    shader: &FunctionShader,
+    table: &ValueFunctionTable,
+    leaf: &FunctionLeaf,
     names: &LeafNames,
-) -> Result<Vec<(String, PartFunction)>> {
-    let table = (function.tables.iter())
-        .find(|table| table.id.as_str() == id)
-        .with_internal_context(|| format!("the ValueFunction has no Table input `{id}`"))?;
-    let leaf = (shader.leaves.get(leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
+) -> Result<Vec<(String, PartItem)>> {
     let wgsl = table.layout.accessors_wgsl(&names.binding(&leaf.name))?;
     let part = composer.add_part(&wgsl, &[], &CodeEnvironment::none())?;
-    (table.layout.accessor_names())
-        .map(|accessor| Ok((accessor_name(id, accessor), part.function(accessor)?)))
+    (table.layout.accessor_names()?.iter())
+        .map(|accessor| {
+            Ok((
+                accessor_name(table.id.as_str(), accessor),
+                part.bindable_item(accessor)?,
+            ))
+        })
         .collect()
 }
 

@@ -257,7 +257,7 @@ fn a_part_calls_the_function_bound_to_a_name() {
     let outline = composer
         .add_part(
             OUTLINE,
-            &[("shape", disk.function("distance").unwrap())],
+            &[("shape", disk.function("distance").unwrap().into())],
             &CodeEnvironment::none(),
         )
         .unwrap();
@@ -286,7 +286,7 @@ fn a_part_with_the_same_bindings_is_shared_and_with_others_copied() {
         composer
             .add_part(
                 OUTLINE,
-                &[("shape", shape.function("distance").unwrap())],
+                &[("shape", shape.function("distance").unwrap().into())],
                 &CodeEnvironment::none(),
             )
             .unwrap()
@@ -312,7 +312,7 @@ fn a_call_of_the_wrong_type_is_refused() {
         composer
             .add_part(
                 part,
-                &[("shape", disk.function("distance").unwrap())],
+                &[("shape", disk.function("distance").unwrap().into())],
                 &CodeEnvironment::none()
             )
             .is_err()
@@ -335,7 +335,7 @@ fn force(p: In) -> Out { return Out(vec2f(shape(p.position).distance, 0.)); }
     let outline = composer
         .add_part(
             part,
-            &[("shape", hit.function("hit").unwrap())],
+            &[("shape", hit.function("hit").unwrap().into())],
             &CodeEnvironment::none(),
         )
         .unwrap();
@@ -564,7 +564,7 @@ fn an_import_the_shader_already_declares_is_refused() {
     let disk = composer
         .add_part(DISK, &[], &CodeEnvironment::none())
         .unwrap();
-    let bound = [("shape", disk.function("distance").unwrap())];
+    let bound = [("shape", disk.function("distance").unwrap().into())];
     for part in [
         "import user::m::scaled;\nfn f() -> f32 { return scaled(); }",
         "import user::m::shape;\nfn f() -> f32 { return shape(vec2f(1.)); }",

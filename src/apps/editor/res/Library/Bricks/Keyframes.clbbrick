@@ -27,7 +27,7 @@ A number shaped by keys: as `t` goes along, the value of each key it reaches, an
 ```
 
 ```wgsl
-import coollab::keyframe_table::{BEZIER, LINEAR, keyframe_bezier, keyframe_extrapolated, keyframe_fraction};
+import coollab::keyframe_table::{keyframe_bezier, keyframe_extrapolated, keyframe_fraction};
 
 fn main() -> f32 {
     let count = keys_count();
@@ -38,30 +38,18 @@ fn main() -> f32 {
     let first = keys_position(0u);
     let last = keys_position(count - 1u);
     let x = keyframe_extrapolated(t(), first, last, extrapolation());
-    // The first key after `x`, and the last at or before it: keys at one position jump there.
-    var after = 0u;
-    var end = count;
-    while after < end {
-        let middle = (after + end) / 2u;
-        if keys_position(middle) <= x {
-            after = middle + 1u;
-        } else {
-            end = middle;
-        }
-    }
-    if after == 0u {
-        return keys_value(0u);
-    }
-    let before = after - 1u;
-    if after == count {
+    // The last key at or before `x`: keys at one position jump there.
+    let before = keys_segment(x);
+    let after = before + 1u;
+    if after == count || x < first {
         return keys_value(before);
     }
     let interpolation = keys_interpolation(before);
-    if interpolation == LINEAR {
+    if interpolation == keys_LINEAR {
         let fraction = keyframe_fraction(x, keys_position(before), keys_position(after));
         return mix(keys_value(before), keys_value(after), fraction);
     }
-    if interpolation == BEZIER {
+    if interpolation == keys_BEZIER {
         return keyframe_bezier(
             x,
             vec2<f32>(keys_position(before), keys_value(before)),

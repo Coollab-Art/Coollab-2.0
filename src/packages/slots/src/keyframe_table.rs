@@ -74,6 +74,12 @@ impl Interpolation {
         }
     }
 
+    /// The one a cell holds as the option of number `as_int`; `None` for no option's.
+    pub fn from_int(as_int: i64) -> Option<Self> {
+        use strum::IntoEnumIterator;
+        Interpolation::iter().find(|interpolation| interpolation.option().as_int == as_int)
+    }
+
     /// Those a key of `value_type` may use.
     pub fn options_of(value_type: ValueType) -> Vec<EnumOption> {
         use strum::IntoEnumIterator;
@@ -271,9 +277,9 @@ impl SlotType {
     }
 }
 
-/// The encoding a shader reads a member of a `KeyframeTable` in: as it works on its ValueType
-/// ([`working_shader_encoding`]), an option as its number.
-pub fn keyframe_member_shader_encoding(leaf: &LeafType) -> Result<Encoding> {
+/// The encoding a shader reads a member of a named Table in, packed into floats: as it works on its
+/// ValueType ([`working_shader_encoding`]), an option as its number.
+pub fn table_member_shader_encoding(leaf: &LeafType) -> Result<Encoding> {
     match leaf.value_type() {
         ValueType::Enum => Ok(Encoding::Number(crate::FloatWidth::F32)),
         _ => working_shader_encoding(leaf),
