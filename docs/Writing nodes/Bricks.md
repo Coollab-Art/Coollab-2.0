@@ -77,7 +77,7 @@ Each input is an object:
 | `description` | A tooltip.                                                                                                                                             |
 | `default`     | For a value: its value while nothing is wired and the user set none (`0.5`, `[0, 0]`, `{r: 1, g: 1, b: 1, a: 1}`). For a function input or a role input: the function it places while nothing is wired, named with its package, `"coollab::Disk"` (see *Default functions*). |
 | `domain`      | The range of values it takes.                                                                                                                          |
-| `bounds`      | For an image input (a function of a `Position2D`): how far from the point it is computed at the code reads it, `{dilate: "{reach}"}` or `"unbounded"` (see *Reading an image elsewhere: bounds*). |
+| `bounds`      | For an image input (a function of a `Position2D`): how far from the point it is computed at the code reads it, `{dilate: "{your_input} + {footprint}"}`, `"same"` or `"unbounded"` (see *Reading an image elsewhere: bounds*). |
 | `editing`     | How its slider edits it.                                                                                                                               |
 | `transfer`    | For a colour: the transfer function the code reads it in, `"Linear"` or `"Srgb"`. Required for a colour.                                             |
 | `alpha`       | For a colour with alpha: `"Straight"` or `"Premultiplied"`. Absent, the colour is opaque.                                                              |
@@ -103,9 +103,9 @@ An input whose type is a function (`{parameters: [{id: "position", type: "Positi
 
 What is wired into an image input is sometimes stored as an image first (see *Function inputs in a rule*), which covers only part of the scene. So a Brick reading an image input anywhere but at the point it is computed at says how far, with `bounds`, and the stored image covers that much more around the visible frame:
 
-- `bounds: {dilate: "{reach}"}`: at most that far, in the unit of every 2D length (1 = half the image's height). It is a math expression, as a node's expression is written, of the Brick's Number inputs by their ids in braces, and of `{footprint}` (see *The footprint*): `"{radius} * 2 + {footprint}"`. An animated input regrows what is covered each frame, without a recompile.
-- `bounds: "unbounded"`: anywhere - a copy turned around the middle, a point drawn at random. What is stored then covers the visible frame only, and a warning says so whenever a stored image is read this way.
-- `bounds: "same"`: only at the point, which the code already shows when it reads `image(p)` with the point it is given, or a helper given it unchanged.
+- `bounds: {dilate: "{your_input} + {footprint}"}`: at most that far, in the unit of every 2D length (1 = half the image's height). It is a math expression, as a node's expression is written, of the Brick's inputs holding one number - a Number, an Integer - by their ids in braces, and of `{footprint}` (see *The footprint*): `"{radius} * 2 + {footprint}"`. An animated input regrows what is covered each frame, without a recompile. An expression that does not parse, or names anything else, is an error when the Brick loads.
+- `bounds: "unbounded"`: anywhere - a copy turned around the middle, a point drawn at random. What is stored then may not cover what the code reads, and a warning says so whenever a stored image is read this way.
+- `bounds: "same"`: only at the point, as you vouch: what your code computes from the point is the point after all, which Coollab takes your word for. A plain read, `image(p)` with the point it is given or a helper given it unchanged, needs no `bounds` at all.
 
 Reading an image input elsewhere without declaring its `bounds` is an error when the Brick loads, naming the input and the function calling it. Anything computed from the point counts as elsewhere: `image(p + offset)`, `image(rotate(p, a))`, `image(p * 2.0)`, even when the offset is zero.
 
