@@ -135,7 +135,7 @@ fn input_slot(
         // A `Color` only, in any of its encodings (ISF shaders were written
         // for display-referred values): `Radiance` wired in is shown as a
         // `Color` first, tonemapped by default.
-        isf::InputType::Image {} => InputSlot::new(foreign_image_input(id)?),
+        isf::InputType::Image {} => InputSlot::new(foreign_image_input(id)),
         input_type => {
             let encoding = value_encoding(input_type)?;
             let (default, identity, editing_spec) = value_input_of_type(input_type)?;

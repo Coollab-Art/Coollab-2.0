@@ -534,7 +534,7 @@ mod tests {
         let leaf = |domain| LeafInput {
             slot_type: LeafType::single(ValueType::Number),
             encodings: AcceptedEncodings::only(Encoding::of_cpu_value(ValueType::Number).unwrap()),
-            format: None,
+            storage: None,
             same_encoding_as: None,
             domain: Some(domain),
             options: Vec::new(),

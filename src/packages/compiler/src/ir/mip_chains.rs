@@ -119,7 +119,7 @@ fn texture_read(
         .with_internal_context(|| format!("the texture `{}` is bound a {pin_type}", slot.name))?
         .value_type();
     let produced = produced_image(graph, known, image, &slot.name)?;
-    let format = slot.resource.root_format();
+    let format = slot.resource.root_storage().map(|storage| &storage.formats);
     let read_as = match image_conversion(
         produced_value_type,
         accepts,

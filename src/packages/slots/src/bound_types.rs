@@ -366,7 +366,7 @@ impl InputSlotContract {
                 Some(leaf) => vec![(
                     MemberPath::root(),
                     leaf.encodings.clone(),
-                    leaf.format.clone(),
+                    leaf.storage.clone(),
                 )],
                 None => self.leaf_accepts(),
             });
@@ -398,7 +398,7 @@ impl InputSlotContract {
             return Ok(vec![(
                 MemberPath::root(),
                 AcceptedEncodings::Color(colors.of_value_type(bound.value_type())),
-                leaf.format.clone(),
+                leaf.storage.clone(),
             )]);
         }
         let matched = bound

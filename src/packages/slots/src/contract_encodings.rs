@@ -1,15 +1,15 @@
 use crate::{
     AlphaEncoding, AlphaRemoval, ColorRange, Encoding, Format, Held, RadianceToColor, SlotId,
-    Stored, Transfer, ValueType,
+    StorageFormats, Stored, Transfer, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use utils::{OptionExt, Result, user_error};
+use utils::{OptionExt, Result};
 
 /// The encodings an input reads, best first: the compiler converts what arrives in another
 /// encoding to the first one. A new encoding is accepted only where a slot lists it, or by a
 /// reader declaring it takes any (`AcceptedEncodings::Any`). How what it reads sits in memory is
-/// its `RequiredFormat`'s, beside it.
+/// its storage requirement's (`StorageRequirement`), beside it.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum AcceptedEncodings {
     /// Whatever arrives, as it is: a reader whose work holds in every
@@ -55,67 +55,13 @@ pub struct RadianceParts {
     pub alphas: Part<AlphaEncoding>,
 }
 
-/// The formats an input reads stored data in, where it needs one (a texture it writes, a vertex
-/// buffer, a storage buffer), best first and at least one: what arrives in another is baked into
-/// the first, its encoding aside. A reader of single values, or of a texture it samples,
-/// requires none.
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-#[serde(try_from = "Vec<Format>", into = "Vec<Format>")]
-pub struct RequiredFormat(Vec<Format>);
-
-impl RequiredFormat {
-    pub fn one(format: Format) -> Self {
-        RequiredFormat(vec![format])
-    }
-
-    /// `first`, else any of `others`, best first.
-    pub fn any_of(first: Format, others: impl IntoIterator<Item = Format>) -> Self {
-        RequiredFormat(std::iter::once(first).chain(others).collect())
-    }
-
-    /// Its formats, best first.
-    pub fn formats(&self) -> &[Format] {
-        &self.0
-    }
-
-    /// The format what arrives in another is baked into.
-    pub fn best(&self) -> Result<Format> {
-        self.0
-            .first()
-            .copied()
-            .internal_context("a required format listing no format")
-    }
-
-    pub fn allows(&self, format: &Format) -> bool {
-        self.0.contains(format)
-    }
-}
-
-impl TryFrom<Vec<Format>> for RequiredFormat {
-    type Error = utils::Error;
-
-    fn try_from(formats: Vec<Format>) -> Result<Self> {
-        if formats.is_empty() {
-            return Err(user_error!("an input requires a format, but lists none")
-                .fix("list the formats it reads, or require none"));
-        }
-        Ok(RequiredFormat(formats))
-    }
-}
-
-impl From<RequiredFormat> for Vec<Format> {
-    fn from(required: RequiredFormat) -> Self {
-        required.0
-    }
-}
-
 /// What an input reading data known only at runtime takes as it arrives: data in an encoding
 /// holding as one it lists (`Stored::holds_as`'s question of the compiler, asked at runtime), in a
-/// format it requires, any where it requires none.
+/// format it allows, any where it requires no storage.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct AcceptedAsItIs {
     pub encodings: Vec<Encoding>,
-    pub required: Option<RequiredFormat>,
+    pub formats: Option<StorageFormats>,
 }
 
 impl AcceptedAsItIs {
@@ -123,7 +69,7 @@ impl AcceptedAsItIs {
     pub fn accepts(&self, stored: &Stored) -> bool {
         let encoding = stored.encoding();
         (self.encodings.iter()).any(|accepted| encoding.holds_as(accepted))
-            && (self.required.as_ref()).is_none_or(|required| required.allows(&stored.format()))
+            && (self.formats.as_ref()).is_none_or(|formats| formats.allows(&stored.format()))
     }
 }
 
@@ -332,7 +278,7 @@ pub enum InputAdaptation {
     /// says.
     Convert(Held),
     /// It is in an accepted encoding, but stored in a format the input doesn't read: it is baked
-    /// into this one, its first required.
+    /// into this one, the first it allows admitting its encoding.
     Bake(Format),
     /// What arrives, or what is accepted, is known only at runtime: a conversion checks it then,
     /// and passes it through on a match.
@@ -409,21 +355,26 @@ impl AcceptedEncodings {
     }
 
     /// What a value of `value_type` arriving `incoming` - `None` when known only at runtime -
-    /// needs at an input accepting these encodings and requiring `format`. A conversion's target
-    /// in range where what arrives is, so data in range keeps a unorm format. An internal error
-    /// for a contract its verification refuses: one accepting nothing, or requiring formats none
-    /// of which admits what it accepts.
+    /// needs at an input accepting these encodings and storing them in `formats`. A conversion's
+    /// target in range where what arrives is, so data in range keeps a unorm format. An internal
+    /// error for a contract its verification refuses: one accepting nothing, or requiring formats
+    /// none of which admits what it accepts.
     pub fn adaptation(
         &self,
         value_type: &ValueType,
         incoming: Option<&Held>,
-        format: Option<&RequiredFormat>,
+        format: Option<&StorageFormats>,
     ) -> Result<InputAdaptation> {
         let format_allows = |held: &Held| match (format, held.format()) {
             (Some(required), Some(format)) => required.allows(&format),
             (Some(_) | None, None) | (None, Some(_)) => true,
         };
-        let bake = |required: &RequiredFormat| Ok(InputAdaptation::Bake(required.best()?));
+        let bake = |required: &StorageFormats| {
+            let encoding = incoming
+                .map(Held::encoding)
+                .internal_context("baking data known only at runtime")?;
+            Ok(InputAdaptation::Bake(required.first_admitting(&encoding)?))
+        };
         if *self == AcceptedEncodings::Any {
             return match (incoming, format) {
                 (_, None) => Ok(InputAdaptation::None),
@@ -595,7 +546,7 @@ mod tests {
     fn a_conversion_and_a_bake_are_told_apart() {
         let linear = Encoding::linear_color(AlphaEncoding::Premultiplied);
         let accepts = AcceptedEncodings::only(linear);
-        let required = RequiredFormat::one(Format::F16);
+        let required = StorageFormats::One(Format::F16);
         assert_eq!(
             accepts
                 .adaptation(

@@ -537,7 +537,7 @@ fn image_target_storage(leaf: &LeafType, target: &Target) -> Result<Stored> {
         .and_then(|listed| AcceptedEncodings::best_target(&listed, None));
     let format = (target.contract)
         .and_then(InputSlotContract::leaf)
-        .and_then(|leaf| leaf.format.as_ref());
+        .and_then(|leaf| leaf.storage.as_ref().map(|storage| &storage.formats));
     match best {
         Some(encoding) => Stored::conversion_target(encoding, None, format),
         None => image_working_storage(leaf),

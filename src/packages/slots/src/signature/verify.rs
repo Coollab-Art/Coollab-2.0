@@ -5,7 +5,7 @@ use super::{
 use crate::{
     AcceptedEncodings, AlphaEncoding, AlphaRemoval, ByDimension, ConvertedInto, Domain, Encoding,
     Form, Format, Generic, GenericBound, Genericity, Held, InheritedRole, LeafType, OptionId,
-    ProducedEncoding, RequiredFormat, Role, Side, SlotId, SlotType, ValueType,
+    ProducedEncoding, ResolutionSource, Role, Side, SlotId, SlotType, StorageRequirement, ValueType,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -179,9 +179,8 @@ impl Signature {
     /// "any colour" may be bound to), accepts something, reads only inputs
     /// that exist, and stores an alpha exactly for a type with one.
     fn verify_accepts(&self, input: &LeafInput, value_type: &ValueType) -> Result<()> {
-        if let Some(required) = &input.format {
-            verify_unsigned(required.formats(), input.domain.as_ref())?;
-            verify_required_format_admits(required, &input.encodings, value_type)?;
+        if let Some(storage) = &input.storage {
+            self.verify_storage(storage, input, value_type)?;
         }
         let colors = match &input.encodings {
             AcceptedEncodings::Any => return Ok(()),
@@ -364,6 +363,33 @@ impl Signature {
     }
 
     /// Every slot an encoding is read from is an input.
+    /// The storage `input` requires lists a format, holds what it accepts, and takes a
+    /// resolution only from an input of an image's size.
+    fn verify_storage(
+        &self,
+        storage: &StorageRequirement,
+        input: &LeafInput,
+        value_type: &ValueType,
+    ) -> Result<()> {
+        let formats = storage.formats.candidates();
+        if formats.is_empty() {
+            return Err(user_error!("it requires stored data, but in no format")
+                .fix("list the formats it reads, or require no storage"));
+        }
+        verify_unsigned(&formats, input.domain.as_ref())?;
+        verify_required_format_admits(&formats, &input.encodings, value_type)?;
+        let ResolutionSource::FromInput(slot) = &storage.resolution else {
+            return Ok(());
+        };
+        let image_size = SlotType::Leaf(LeafType::single(ValueType::ImageSize));
+        match self.input(slot) {
+            Some(source) if source.slot_type() == image_size => Ok(()),
+            Some(_) | None => Err(user_error!(
+                "its resolution comes from `{slot}`, which is no input of an image's size"
+            )),
+        }
+    }
+
     fn verify_reads_inputs<'a>(&self, slots: impl IntoIterator<Item = &'a SlotId>) -> Result<()> {
         match slots.into_iter().find(|slot| self.input(slot).is_none()) {
             Some(slot) => Err(user_error!(
@@ -607,7 +633,7 @@ fn verify_options(slot_type: &SlotType, options: &[OptionId]) -> Result<()> {
 /// A format `required` lists admits an encoding `accepts` lists for `value_type`: one none admits
 /// could never be read. Encodings known only at runtime, or any, are checked then.
 fn verify_required_format_admits(
-    required: &RequiredFormat,
+    formats: &[Format],
     accepts: &AcceptedEncodings,
     value_type: &ValueType,
 ) -> Result<()> {
@@ -615,11 +641,11 @@ fn verify_required_format_admits(
         return Ok(());
     };
     let admitted = (listed.iter())
-        .any(|encoding| (required.formats().iter()).any(|format| encoding.admits(format)));
+        .any(|encoding| formats.iter().any(|format| encoding.admits(format)));
     if admitted || listed.is_empty() {
         return Ok(());
     }
-    let formats: Vec<String> = required.formats().iter().map(Format::to_string).collect();
+    let formats: Vec<String> = formats.iter().map(Format::to_string).collect();
     Err(user_error!(
         "none of the formats it requires, {}, holds an encoding it accepts",
         formats.join(", ")
@@ -665,7 +691,7 @@ mod tests {
     use crate::signature::tests::{id, image_output, number, signature};
     use crate::{
         AcceptedRange, ArchetypePart, ClockRole, ColorAccepts, ColorParts, ColorRange, ElementRole,
-        Part, RadianceToColor, RadianceUnit, Transfer,
+        Part, RadianceToColor, RadianceUnit, StorageFormats, Transfer,
     };
 
     fn toggle(name: &str) -> InputSlotContract {
@@ -1010,6 +1036,30 @@ mod tests {
         assert!(signature(vec![number_with_options]).verify().is_err());
     }
 
+    /// A function baked for an input takes its resolution only from an input of an image's size.
+    #[test]
+    fn a_resolution_comes_from_an_input_of_an_image_size() {
+        let image = |resolution: &str| {
+            InputSlotContract::new(
+                id("picture"),
+                LeafType::COLOR_IMAGE,
+                AcceptedEncodings::Any,
+            )
+            .with_storage(StorageRequirement {
+                formats: StorageFormats::Sampled(crate::SampleType::Float { filterable: true }),
+                resolution: ResolutionSource::FromInput(id(resolution)),
+            })
+        };
+        let size = InputSlotContract::new(
+            id("resolution"),
+            LeafType::single(ValueType::ImageSize),
+            AcceptedEncodings::Any,
+        );
+        assert!(signature(vec![image("resolution"), size.clone()]).verify().is_ok());
+        assert!(signature(vec![image("amount"), number("amount")]).verify().is_err());
+        assert!(signature(vec![image("missing"), size]).verify().is_err());
+    }
+
     /// Being unsigned is a domain: a `u32` holds only a non-negative slot.
     #[test]
     fn an_unsigned_format_needs_a_non_negative_domain() {
@@ -1021,7 +1071,7 @@ mod tests {
             );
             with_leaf(count, |leaf| {
                 leaf.domain = domain;
-                leaf.format = Some(RequiredFormat::one(Format::U32));
+                leaf.storage = Some(StorageRequirement::native(StorageFormats::One(Format::U32)));
             })
         };
         let natural = Domain::NON_NEGATIVE;

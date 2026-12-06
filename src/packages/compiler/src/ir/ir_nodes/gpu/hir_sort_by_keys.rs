@@ -2,7 +2,7 @@ use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
 use runtime::operations::prelude::*;
-use slots::{AcceptedEncodings, Encoding, Format, RequiredFormat, Stored};
+use slots::{AcceptedEncodings, Encoding, Format, StorageFormats, StorageRequirement, Stored};
 
 /// What every buffer a sort reads and outputs holds: `OpSortByKeys` sorts
 /// `u32`s alone, and the compiler refuses a buffer it knows holds others.
@@ -11,7 +11,7 @@ const U32: Stored = Stored::INTEGER_U32;
 /// `pin` reading the words a sort reads: integers stored as `u32`s.
 fn reading_u32s(pin: InputPin<DtyBuffer<DtyInteger>>) -> InputPin<DtyBuffer<DtyInteger>> {
     pin.with_accepts(AcceptedEncodings::only(Encoding::Integer))
-        .with_required_format(RequiredFormat::one(Format::U32))
+        .with_storage(StorageRequirement::native(StorageFormats::One(Format::U32)))
 }
 
 /// `values` sorted by its key words on the GPU (`OpSortByKeys`, whose doc

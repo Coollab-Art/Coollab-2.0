@@ -43,6 +43,7 @@ mod signature;
 mod simulation;
 mod slot_id;
 mod slot_type;
+mod storage;
 mod table;
 mod val_angle;
 mod val_bool;
@@ -115,6 +116,7 @@ pub use signature::*;
 pub use simulation::*;
 pub use slot_id::{OptionId, SlotId};
 pub use slot_type::*;
+pub use storage::*;
 pub use table::*;
 pub use written_by_dimension::*;
 // The `EnumValueBridge` trait and its derive macro, re-exported under the same

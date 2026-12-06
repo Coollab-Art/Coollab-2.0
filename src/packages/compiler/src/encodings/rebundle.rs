@@ -97,7 +97,7 @@ fn a_leaf_needs_a_conversion(
         let conversion = leaf_conversion(
             &leaf.matched.wanted,
             accepts,
-            format.as_ref(),
+            format.as_ref().map(|storage| &storage.formats),
             pin.name(),
             Some(*leaf.matched.produced.value_type()),
             || produced_encoding_read_as(graph, known, from, &produced_type, &leaf.produced),

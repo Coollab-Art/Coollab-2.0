@@ -1,5 +1,5 @@
 use super::{AlphaEncoding, Bits, ColorRange, Encoding, Format, Normalisation, Scalar, Transfer};
-use crate::{RequiredFormat, ValueType};
+use crate::{StorageFormats, ValueType};
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
@@ -129,6 +129,26 @@ impl Stored {
         Ok(Stored { encoding, format })
     }
 
+    /// What a function computing `encoding` is baked into, for a reader storing it in `formats`
+    /// (`None`: any): a colour in 16-bit floats, as images of colours are worked on; anything else
+    /// as a shader computes it (`of_shader_encoding`: a number, a signed distance in 32-bit
+    /// floats) - else the first format `formats` allows admitting it. Never a format of another
+    /// meaning: a signed distance is no colour.
+    pub fn baked(encoding: Encoding, formats: Option<&StorageFormats>) -> Result<Stored> {
+        let own = if encoding.value_type().is_color() {
+            Stored::new(encoding, Format::WORKING_IMAGE)?
+        } else {
+            Stored::of_shader_encoding(encoding)?
+        };
+        match formats {
+            Some(formats) if !formats.allows(&own.format) => Ok(Stored {
+                encoding,
+                format: formats.first_admitting(&encoding)?,
+            }),
+            Some(_) | None => Ok(own),
+        }
+    }
+
     /// The shader's value of `value_type`, for a ValueType whose encoding has no choice
     /// (`Encoding::of_shader_value`).
     pub fn of_shader_value(value_type: ValueType) -> Result<Stored> {
@@ -171,18 +191,18 @@ impl Stored {
     }
 
     /// What a conversion into `encoding` writes, data `arriving` (`None`: known only at runtime)
-    /// read by an input requiring `required`: in the arriving format where `required` allows it
-    /// and `encoding` admits it, else in the first format `required` lists admitting it, else
+    /// read by an input storing it in `formats`: in the arriving format where `formats` allows it
+    /// and `encoding` admits it, else in the first format `formats` allows admitting it, else
     /// as `converted_to` writes it, else - nothing known of what arrives - in the working image
     /// format or the first image format admitting it. An internal error where no format of
-    /// `required` admits `encoding`.
+    /// `formats` admits `encoding`.
     pub fn conversion_target(
         encoding: Encoding,
         arriving: Option<&Stored>,
-        required: Option<&RequiredFormat>,
+        formats: Option<&StorageFormats>,
     ) -> Result<Stored> {
         if let Some(arriving) = arriving
-            && required.is_none_or(|required| required.allows(&arriving.format))
+            && formats.is_none_or(|formats| formats.allows(&arriving.format))
             && encoding.admits(&arriving.format)
         {
             return Ok(Stored {
@@ -190,18 +210,11 @@ impl Stored {
                 format: arriving.format,
             });
         }
-        if let Some(required) = required {
-            return (required.formats().iter())
-                .find(|format| encoding.admits(format))
-                .map(|format| Stored {
-                    encoding,
-                    format: *format,
-                })
-                .with_internal_context(|| {
-                    format!(
-                        "no format of {required:?}, which an input requires, admits {encoding:?}"
-                    )
-                });
+        if let Some(formats) = formats {
+            return Ok(Stored {
+                encoding,
+                format: formats.first_admitting(&encoding)?,
+            });
         }
         if let Some(arriving) = arriving {
             return arriving.converted_to(encoding);
@@ -462,7 +475,7 @@ mod tests {
     #[test]
     fn a_conversion_target_prefers_the_arriving_format() {
         let linear = Encoding::linear_color(AlphaEncoding::Premultiplied);
-        let floats = RequiredFormat::any_of(Format::F16, [Format::F32]);
+        let floats = StorageFormats::any_of(Format::F16, [Format::F32]);
         let arriving = srgb(ColorRange::Overshoot, Format::F32);
         let target = |arriving, required| {
             Stored::conversion_target(linear, arriving, required)
@@ -475,7 +488,27 @@ mod tests {
             Format::F16
         );
         assert_eq!(target(None, None), Format::WORKING_IMAGE);
-        let bytes = RequiredFormat::one(Format::UNORM8);
+        let bytes = StorageFormats::One(Format::UNORM8);
         assert!(Stored::conversion_target(linear, None, Some(&bytes)).is_err());
+    }
+
+    /// A colour is baked into 16-bit floats, a number and a signed distance into 32-bit ones -
+    /// never a colour's format; a sampled integer binding takes an integer.
+    #[test]
+    fn a_bake_format_per_value_type_and_encoding() {
+        use crate::SampleType;
+        let linear = Encoding::linear_color(AlphaEncoding::Premultiplied);
+        assert_eq!(Stored::baked(linear, None).unwrap().format(), Format::F16);
+        for encoding in [Encoding::Number, Encoding::SignedDistance] {
+            assert_eq!(Stored::baked(encoding, None).unwrap().format(), Format::F32);
+        }
+        let floats = StorageFormats::Sampled(SampleType::Float { filterable: true });
+        assert!(
+            (Stored::baked(Encoding::SignedDistance, Some(&floats)).unwrap())
+                .format()
+                .is_float()
+        );
+        let unsigned = StorageFormats::Sampled(SampleType::Uint);
+        assert!(Stored::baked(Encoding::SignedDistance, Some(&unsigned)).is_err());
     }
 }

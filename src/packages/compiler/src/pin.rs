@@ -30,8 +30,8 @@ use runtime::operations::prelude::{
 use slots::prelude::Value;
 use slots::{
     AcceptedEncodings, EditingSpec, Encoding, Form, Held, InheritedRole, LeafAcceptance,
-    LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding, RequiredFormat,
-    Role, SlotId, SlotType, Stored, SubtypeReading, ValueType, ValueTypeStep, plug,
+    LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding,
+    Role, SlotId, SlotType, StorageRequirement, Stored, SubtypeReading, ValueType, ValueTypeStep, plug,
 };
 use std::fmt;
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
@@ -627,10 +627,10 @@ pub struct InputPin<K: PinKind> {
     /// parameter of that role (`HirGraph::add_node`).
     pub role: Option<Role>,
     /// The encodings each of its leaf parts accepts, best first, and the
-    /// format it requires where it reads stored data, by its path
+    /// storage it requires where it reads stored data, by its path
     /// (`SlotType::leaves`): the pin itself, at the root, unless it is a
     /// Bundle. The compiler converts what arrives in another encoding, and
-    /// bakes what arrives in another format. Every part of a ValueType with
+    /// bakes what arrives in another format, or a function. Every part of a ValueType with
     /// an encoding choice (`ValueType::has_encoding_choice`) is listed,
     /// `AcceptedEncodings::Any` where it takes whatever arrives: a static pin
     /// cannot be built without it (`new_accepting`), a runtime-typed one is
@@ -689,12 +689,12 @@ impl<K: PinKind> InputPin<K> {
         self
     }
 
-    /// For a leaf pin: the format it reads stored data in, beside the
-    /// encodings it accepts - any, where it declares none yet.
-    pub fn with_required_format(mut self, format: RequiredFormat) -> Self {
+    /// For a leaf pin: how it reads stored data, beside the encodings it accepts - any, where it
+    /// declares none yet.
+    pub fn with_storage(mut self, storage: StorageRequirement) -> Self {
         match self.accepts.iter_mut().find(|(path, ..)| path.is_root()) {
-            Some((_, _, required)) => *required = Some(format),
-            None => (self.accepts).push((MemberPath::root(), AcceptedEncodings::Any, Some(format))),
+            Some((_, _, required)) => *required = Some(storage),
+            None => (self.accepts).push((MemberPath::root(), AcceptedEncodings::Any, Some(storage))),
         }
         self
     }
@@ -971,12 +971,11 @@ pub trait InputPinView {
             .iter()
             .find_map(|(path, accepts, _)| path.is_root().then_some(accepts))
     }
-    /// The format it requires at its root, where a leaf pin reads stored
-    /// data in one.
-    fn root_format(&self) -> Option<&RequiredFormat> {
+    /// The storage it requires at its root, where a leaf pin reads stored data.
+    fn root_storage(&self) -> Option<&StorageRequirement> {
         self.accepts()
             .iter()
-            .find_map(|(path, _, format)| path.is_root().then_some(format.as_ref())?)
+            .find_map(|(path, _, storage)| path.is_root().then_some(storage.as_ref())?)
     }
     /// Whether it plays an inherited role: its caller fills it.
     fn is_inherited(&self) -> bool {

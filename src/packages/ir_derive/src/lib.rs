@@ -51,9 +51,9 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   op's pin takes `#[hir_node(cpu_value_encodings)]`, what a value of its
 ///   ValueType holds (`InputPin::new_accepting_cpu_value`); a pin generic over
 ///   its ValueType `#[hir_node(part_encodings = ..)]`
-///   (`InputPin::new_accepting_parts`). A pin reading stored data in a format
-///   adds `#[hir_node(format = <RequiredFormat expression>)]`
-///   (`InputPin::with_required_format`);
+///   (`InputPin::new_accepting_parts`). A pin reading stored data, not a value
+///   nor a function it composes, adds `#[hir_node(storage = <StorageRequirement expression>)]`
+///   (`InputPin::with_storage`);
 /// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
 ///   a struct literal, plus `None` for every optional pin, for exactly those
 ///   hand-written constructors: `hir_fft_with_pins!({ label: None, output_bin_count })`.
@@ -272,7 +272,7 @@ fn plain_pin_initializer(field: &syn::Field) -> proc_macro2::TokenStream {
 
 /// A fresh pin of `field`, named from its identifier, accepting what its
 /// `encodings`, `part_encodings` or `cpu_value_encodings` attribute says, if
-/// any, and requiring the format its `format` attribute says, if any.
+/// any, and requiring the storage its `storage` attribute says, if any.
 fn fresh_pin(field: &syn::Field) -> syn::Result<proc_macro2::TokenStream> {
     let ident = &field.ident;
     let encodings = hir_node_value(&field.attrs, "encodings")?;
@@ -296,8 +296,8 @@ fn fresh_pin(field: &syn::Field) -> syn::Result<proc_macro2::TokenStream> {
             ));
         }
     };
-    Ok(match hir_node_value(&field.attrs, "format")? {
-        Some(format) => quote! { #pin.with_required_format(#format) },
+    Ok(match hir_node_value(&field.attrs, "storage")? {
+        Some(storage) => quote! { #pin.with_storage(#storage) },
         None => pin,
     })
 }

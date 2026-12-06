@@ -169,7 +169,7 @@ impl NamedTable {
                     ByDimension::Same(LeafInput {
                         slot_type: leaf.in_form(crate::Form::List),
                         encodings: AcceptedEncodings::Any,
-                        format: None,
+                        storage: None,
                         same_encoding_as: None,
                         domain: None,
                         options: OptionId::normalized_distinct(

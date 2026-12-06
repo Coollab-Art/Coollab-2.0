@@ -152,7 +152,7 @@ fn interface_of(variables_read: &HashSet<String>) -> Result<Interface> {
         // shaders were written for display-referred values): `Radiance`
         // wired in is shown as a `Color` first, tonemapped by default.
         let label = Some((*channel).to_owned());
-        let slot = InputSlot::new(foreign_image_input(id)?).with_label(label, None);
+        let slot = InputSlot::new(foreign_image_input(id)).with_label(label, None);
         interface.inputs.push(slot);
     }
     for role in roles_read(variables_read) {

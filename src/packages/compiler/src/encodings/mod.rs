@@ -360,12 +360,12 @@ mod tests {
         AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract,
         ClampReason, ColorAccepts, ColorParts, ColorRange, Encoding, Format, InputSlot,
         InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Part,
-        ProducedEncoding, RadianceToColor, RequiredFormat, ResolvedConversion,
+        ProducedEncoding, RadianceToColor, ResolvedConversion, StorageFormats, StorageRequirement,
         ResolvedValueConversion, SlotId, SlotType, Stored, Transfer, ValueType, WireReading,
     };
 
-    /// What an input reads: the encodings it accepts, and the formats it requires.
-    type Reads = (AcceptedEncodings, Option<RequiredFormat>);
+    /// What an input reads: the encodings it accepts, and the storage it requires.
+    type Reads = (AcceptedEncodings, Option<StorageRequirement>);
 
     /// An image arriving in an encoding its reader accepts goes straight in;
     /// another gets a conversion, and the graph still codegens.
@@ -551,7 +551,7 @@ mod tests {
             accepts,
         );
         if let Some(leaf) = input.leaf_mut() {
-            leaf.format = format;
+            leaf.storage = format;
         }
         let interface = Interface {
             inputs: vec![InputSlot::new(input)],
@@ -602,7 +602,7 @@ mod tests {
             alpha_removal: AlphaRemoval::default(),
             radiance_to_color: RadianceToColor::default(),
         });
-        (accepts, Some(RequiredFormat::one(format)))
+        (accepts, Some(StorageRequirement::native(StorageFormats::One(format))))
     }
 
     /// An overshoot clamped into a reader in [0, 1] only by its storage
@@ -627,7 +627,7 @@ mod tests {
                 overshoot,
                 (
                     AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
-                    Some(RequiredFormat::one(Format::UNORM8))
+                    Some(StorageRequirement::native(StorageFormats::One(Format::UNORM8)))
                 )
             )
             .len(),

@@ -11,7 +11,7 @@ use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::ImageStorageValue;
 use slots::{
     AcceptedAsItIs, AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, Encoding, Form,
-    Held, InputAdaptation, LeafType, RadianceToColor, RequiredFormat, SlotType, Stored, ValueType,
+    Held, InputAdaptation, LeafType, RadianceToColor, StorageFormats, SlotType, Stored, ValueType,
 };
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
@@ -88,7 +88,7 @@ pub(super) fn pending_conversion_of(
     let (Some(accepts), Some(from)) = (pin.root_accepts(), pin.from()) else {
         return Ok(None);
     };
-    let format = pin.root_format();
+    let format = pin.root_storage().map(|storage| &storage.formats);
     if *accepts == AcceptedEncodings::Any && format.is_none() {
         return Ok(None);
     }
@@ -137,7 +137,7 @@ fn pending_image_conversion(
     known: &mut ProducedEncodings,
     from: OutputPinAddress,
     accepts: &AcceptedEncodings,
-    format: Option<&RequiredFormat>,
+    format: Option<&StorageFormats>,
     name: &str,
 ) -> Result<Option<PendingConversion>> {
     let produced_value_type = declared_value_type(&output_spec(&graph.nodes, from)?.pin_type)
@@ -215,7 +215,7 @@ pub(super) fn pending_conversion_to_leader(
     let conversion = accepts.adaptation(
         &agreed.value_type(),
         Some(&Held::Stored(agreed)),
-        pin.root_format(),
+        pin.root_storage().map(|storage| &storage.formats),
     )?;
     if conversion != InputAdaptation::None {
         return Err(internal_error!(
@@ -256,7 +256,7 @@ pub(super) fn pending_conversion_to_leader(
 pub(super) fn leaf_conversion(
     leaf: &LeafType,
     accepts: &AcceptedEncodings,
-    format: Option<&RequiredFormat>,
+    format: Option<&StorageFormats>,
     name: &str,
     produced_value_type: Option<ValueType>,
     produced: impl FnOnce() -> Result<Option<Held>>,
@@ -342,7 +342,7 @@ pub(super) fn leaf_conversion(
 pub(crate) fn image_conversion(
     produced_value_type: &ValueType,
     accepts: &AcceptedEncodings,
-    format: Option<&RequiredFormat>,
+    format: Option<&StorageFormats>,
     name: &str,
     produced: Option<&Stored>,
 ) -> Result<Option<ImageConversion>> {
@@ -462,7 +462,7 @@ fn radiance_shown_as(
 /// gives), and what it passes through as.
 fn runtime_target(
     accepts: &AcceptedEncodings,
-    format: Option<&RequiredFormat>,
+    format: Option<&StorageFormats>,
     value_type: ValueType,
     name: &str,
 ) -> Result<(Stored, Option<AcceptedAsItIs>)> {
@@ -477,7 +477,7 @@ fn runtime_target(
     let best = Stored::conversion_target(best, None, format)?;
     let as_it_is = AcceptedAsItIs {
         encodings: accepted.into_owned(),
-        required: format.cloned(),
+        formats: format.cloned(),
     };
     Ok((best, Some(as_it_is)))
 }

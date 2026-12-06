@@ -7,13 +7,13 @@ use crate::{InitializerScope, rewrite_unshadowed_variables};
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
     ColorRange, Encoding, Format, Held, InputSlotContract, LeafType, Part, ProducedEncoding,
-    RadianceToColor, RequiredFormat, SlotId, Stored, Transfer,
+    RadianceToColor, SampleType, SlotId, StorageFormats, StorageRequirement, Stored, Transfer,
 };
-use utils::{OptionExt, Result, ResultExt, internal_error};
+use utils::{Result, ResultExt, internal_error};
 
 /// What a foreign shader reads raw from a texture, as its host (VVISF-GL,
 /// WebGL) uploads an image: a `Color` in sRGB with straight alpha, an
-/// overshoot kept in a float format ([`foreign_image_format`]). Each is
+/// overshoot kept in a float format. Each is
 /// sampled as it arrives, none converted to another's format, so a pass
 /// reading them renders in their join
 /// (`compiler::gpu_helpers::ColorTarget::join_of`). A `Radiance` image is
@@ -31,20 +31,13 @@ pub fn foreign_image_accepts() -> AcceptedEncodings {
     })
 }
 
-/// The formats a foreign shader samples an image in, as its host uploads one:
-/// those of an image ([`Format::IMAGE_FORMATS`]).
-pub fn foreign_image_format() -> RequiredFormat {
-    let [first, others @ ..] = Format::IMAGE_FORMATS;
-    RequiredFormat::any_of(first, others)
-}
-
 /// An input `id` of a foreign shader reading an image as its host uploads one
-/// ([`foreign_image_accepts`], in [`foreign_image_format`]).
-pub fn foreign_image_input(id: SlotId) -> Result<InputSlotContract> {
-    let mut contract = InputSlotContract::new(id, LeafType::COLOR_IMAGE, foreign_image_accepts());
-    let leaf = (contract.leaf_mut()).internal_context("an image input is no leaf")?;
-    leaf.format = Some(foreign_image_format());
-    Ok(contract)
+/// ([`foreign_image_accepts`]), sampled as the `sampler2D` its code declares: a function wired
+/// into it is baked, at the render size.
+pub fn foreign_image_input(id: SlotId) -> InputSlotContract {
+    InputSlotContract::new(id, LeafType::COLOR_IMAGE, foreign_image_accepts()).with_storage(
+        StorageRequirement::native(StorageFormats::Sampled(SampleType::Float { filterable: true })),
+    )
 }
 
 /// What a foreign shader writes into a target of `format`, by its host's

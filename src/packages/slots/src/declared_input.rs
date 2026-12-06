@@ -660,7 +660,7 @@ impl DeclaredInput {
         Ok(LeafInput {
             slot_type,
             encodings: AcceptedEncodings::only(accepted),
-            format: None,
+            storage: None,
             same_encoding_as: None,
             domain: (self.domain.as_ref()).map(|domain| *domain.get(dimension)),
             options,
@@ -685,7 +685,7 @@ impl DeclaredInput {
             Ok(LeafInput {
                 slot_type,
                 encodings: AcceptedEncodings::only(accepted),
-                format: None,
+                storage: None,
                 same_encoding_as: None,
                 domain: None,
                 options: Vec::new(),

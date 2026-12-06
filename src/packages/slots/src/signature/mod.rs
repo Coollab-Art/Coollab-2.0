@@ -3,7 +3,7 @@ use crate::value::Value;
 use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, Generic,
     Genericity, Held, LeafType, Member, MemberPath, NamedTable, OptionId, ProducedEncoding,
-    RequiredFormat, Role, SlotId, SlotType, Stored,
+    Role, SlotId, SlotType, StorageRequirement, Stored,
 };
 use serde::{Deserialize, Serialize};
 use utils::Result;
@@ -73,8 +73,9 @@ pub struct LeafInput {
     pub slot_type: LeafType,
     /// Best first.
     pub encodings: AcceptedEncodings,
-    /// The formats it reads stored data in, where it needs one (`RequiredFormat`).
-    pub format: Option<RequiredFormat>,
+    /// What it needs where it reads stored data, not a value nor a function it composes: the
+    /// formats it reads it in, and where a function baked for it takes its resolution.
+    pub storage: Option<StorageRequirement>,
     /// The input whose encoding this one shares, the earliest in their
     /// lists (a blend's two layers): the compiler converts an image arriving
     /// here to what that one receives, which must be known when compiling.
@@ -141,8 +142,8 @@ pub struct ColumnsAdded {
 /// What a leaf part of an output produces, at its path.
 pub type LeafProduction = (MemberPath, ProducedEncoding);
 
-/// What a leaf part of an input accepts, at its path: its encodings, and the format it requires.
-pub type LeafAcceptance = (MemberPath, AcceptedEncodings, Option<RequiredFormat>);
+/// What a leaf part of an input accepts, at its path: its encodings, and the storage it requires.
+pub type LeafAcceptance = (MemberPath, AcceptedEncodings, Option<StorageRequirement>);
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct LeafOutput {
@@ -240,7 +241,7 @@ impl InputSlotContract {
             ByDimension::Same(LeafInput {
                 slot_type,
                 encodings,
-                format: None,
+                storage: None,
                 same_encoding_as: None,
                 domain: None,
                 options: Vec::new(),
@@ -291,6 +292,17 @@ impl InputSlotContract {
             role: Some(role),
             ..self
         }
+    }
+
+    /// Each of its leaves reading stored data as `storage` says. Nothing for a Bundle, whose
+    /// members say it for themselves.
+    pub fn with_storage(mut self, storage: StorageRequirement) -> Self {
+        if let InputContent::Leaf(leaves) = &mut self.content {
+            for leaf in leaves.iter_mut() {
+                leaf.storage = Some(storage.clone());
+            }
+        }
+        self
     }
 
     /// A Bundle made [`generic`](Self::generic) by subtype: bound to any subtype of its declared
@@ -435,7 +447,7 @@ impl InputSlotContract {
             leaves.push((
                 MemberPath::from_ids(ids),
                 leaf.encodings.clone(),
-                leaf.format.clone(),
+                leaf.storage.clone(),
             ));
         });
         leaves
