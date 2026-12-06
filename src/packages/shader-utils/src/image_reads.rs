@@ -8,7 +8,7 @@ use crate::ast::{
     function_name, int,
 };
 use crate::{InitializerScope, rewrite_unshadowed_variables};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use utils::{Result, ResultExt as _};
 
 /// How [`rewrite_image_reads`] left the reads of one image input.
@@ -89,10 +89,12 @@ pub fn image_read_stubs_glsl(image: &str) -> String {
 
 /// Rewrites every read of each of `image_names` into calls to its read functions, as an
 /// unshadowed name used as the sampler of a builtin read (`texture`, `textureLod`, `texelFetch`,
-/// ...), in GL or Vulkan spelling. An input with a use those functions cannot express (passed to
-/// a function of the shader, `textureGather`, assigned, ...) keeps all its reads untouched. Runs
-/// before the Y-flip of the reads left as textures: the coordinates it passes on are as the
-/// shader wrote them.
+/// ...), in GL or Vulkan spelling. A function of the shader an input is passed to as a sampler is
+/// specialised to it - `blur(img, uv)` becomes `_coollab_blur_of_img(uv)`, a copy of `blur` whose
+/// sampler parameter is `img` - so its reads are the input's too. An input with a use those
+/// functions cannot express (`textureGather`, passed to an overloaded or a builtin function,
+/// assigned, ...) keeps all its reads untouched. Runs before the Y-flip of the reads left as
+/// textures: the coordinates it passes on are as the shader wrote them.
 ///
 /// `texelFetch`'s level is pasted twice into its rewrite, so an expression with a side effect
 /// there runs twice.
@@ -120,10 +122,17 @@ pub fn rewrite_image_reads(
             .then(|| ast::variable(&marker_name(name)))
     });
 
+    let refusals = specialise_sampler_parameters(translation_unit, image_names, &markers);
+
     let mut classify = Classify {
         image_names,
         markers: &markers,
-        usages: vec![Usage::default(); image_names.len()],
+        usages: (refusals.into_iter())
+            .map(|refusal| Usage {
+                refusal,
+                ..Usage::default()
+            })
+            .collect(),
     };
     translation_unit.visit(&mut classify);
     let reads: Vec<ImageReads> = classify
@@ -165,6 +174,236 @@ fn marker_of(markers: &HashMap<String, usize>, expr: &glsl_ast::Expr) -> Option<
         return None;
     };
     markers.get(identifier.content.0.as_str()).copied()
+}
+
+/// Replaces each call of a function of the shader passing an image (its marker) as a sampler with
+/// a call of a copy of the function taking no such parameter, each use of it the image's marker:
+/// `blur(img, uv)` becomes `_coollab_blur_of_img(uv)`, `blend(a, b, uv)` `_coollab_blend_of_a_b(uv)`
+/// (suffixed `_2`, ... when the shader already has that name). One copy per function and images
+/// passed to it, placed after the function it copies; a copy passing its image on to another
+/// function specialises that one too. The original is kept, called by what is left.
+///
+/// Returns, for each image, why a call passing it could not be specialised: its function is
+/// overloaded, and which overload it calls depends on types the AST does not know.
+fn specialise_sampler_parameters(
+    translation_unit: &mut ast::TranslationUnit,
+    image_names: &[String],
+    markers: &HashMap<String, usize>,
+) -> Vec<Option<String>> {
+    let definitions = (translation_unit.0.iter().enumerate())
+        .filter_map(|(index, declaration)| match &declaration.content {
+            glsl_ast::ExternalDeclarationData::FunctionDefinition(function) => {
+                Some((index, function.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    let mut names = CollectNames::default();
+    translation_unit.visit(&mut names);
+    let mut specialise = Specialise {
+        image_names,
+        markers,
+        definitions,
+        copy_names: HashMap::new(),
+        to_copy: VecDeque::new(),
+        taken_names: names.names,
+        refusals: vec![None; image_names.len()],
+    };
+    translation_unit.visit_mut(&mut specialise);
+
+    let mut copies = Vec::new();
+    while let Some(specialisation) = specialise.to_copy.pop_front() {
+        copies.push(specialise.copy(&specialisation));
+    }
+    copies.sort_by_key(|(copied, _)| *copied);
+    let mut copies = copies.into_iter().peekable();
+    for (index, declaration) in std::mem::take(&mut translation_unit.0)
+        .into_iter()
+        .enumerate()
+    {
+        translation_unit.0.push(declaration);
+        while let Some((_, copy)) = copies.next_if(|(copied, _)| *copied == index) {
+            translation_unit.0.extend(copy);
+        }
+    }
+    specialise.refusals
+}
+
+/// A function of the shader with an image passed for some of its sampler parameters.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Specialisation {
+    /// Into `Specialise::definitions`.
+    definition: usize,
+    /// The image passed for each sampler parameter passed one, by position, in order.
+    images: Vec<(usize, usize)>,
+}
+
+/// What a call of a function, by its name and its number of arguments, calls.
+enum Callee {
+    /// A builtin, or a function the shader only declares.
+    NotDefined,
+    /// The function of the shader at this index of `Specialise::definitions`.
+    Defined(usize),
+    /// One of several functions of the shader, picked by types the AST does not know.
+    Overloaded,
+}
+
+struct Specialise<'a> {
+    image_names: &'a [String],
+    markers: &'a HashMap<String, usize>,
+    /// The function definitions of the shader as it wrote them, each with its index in the
+    /// translation unit.
+    definitions: Vec<(usize, glsl_ast::FunctionDefinition)>,
+    copy_names: HashMap<Specialisation, String>,
+    /// The copies named whose definition is not made yet.
+    to_copy: VecDeque<Specialisation>,
+    /// Every identifier of the shader and every copy's name, which a new copy's name must not be.
+    taken_names: HashSet<String>,
+    refusals: Vec<Option<String>>,
+}
+
+impl Specialise<'_> {
+    /// What a call of `function` with `arity` arguments calls.
+    fn callee(&self, function: &str, arity: usize) -> Callee {
+        let mut candidates =
+            (self.definitions.iter().enumerate()).filter(|(_, (_, definition))| {
+                let prototype = &definition.content.prototype.content;
+                prototype.name.content.0 == function && prototype.parameters.len() == arity
+            });
+        match (candidates.next(), candidates.next()) {
+            (None, _) => Callee::NotDefined,
+            (Some((definition, _)), None) => Callee::Defined(definition),
+            (Some(_), Some(_)) => Callee::Overloaded,
+        }
+    }
+
+    fn copy_name(&mut self, specialisation: Specialisation) -> String {
+        if let Some(name) = self.copy_names.get(&specialisation) {
+            return name.clone();
+        }
+        let function = &self.definitions[specialisation.definition]
+            .1
+            .content
+            .prototype
+            .content
+            .name
+            .content
+            .0;
+        let images: Vec<&str> = (specialisation.images.iter())
+            .map(|(_, image)| self.image_names[*image].as_str())
+            .collect();
+        let base = format!("_coollab_{function}_of_{}", images.join("_"));
+        let mut name = base.clone();
+        let mut suffix = 2;
+        while self.taken_names.contains(&name) {
+            name = format!("{base}_{suffix}");
+            suffix += 1;
+        }
+        self.taken_names.insert(name.clone());
+        self.copy_names.insert(specialisation.clone(), name.clone());
+        self.to_copy.push_back(specialisation);
+        name
+    }
+
+    /// The copy `specialisation` names, with the index of the function it copies, its own calls
+    /// passing an image specialised in turn.
+    fn copy(
+        &mut self,
+        specialisation: &Specialisation,
+    ) -> (usize, Vec<glsl_ast::ExternalDeclaration>) {
+        let (copied, mut function) = self.definitions[specialisation.definition].clone();
+        let prototype = &mut function.content.prototype.content;
+        if let Some(name) = self.copy_names.get(specialisation) {
+            prototype.name.content.0 = name.as_str().into();
+        }
+        let mut image_of_parameter = HashMap::new();
+        for (position, parameter) in std::mem::take(&mut prototype.parameters)
+            .into_iter()
+            .enumerate()
+        {
+            match specialisation
+                .images
+                .iter()
+                .find(|(passed, _)| *passed == position)
+            {
+                Some((_, image)) => {
+                    // An unnamed parameter is never used: there is nothing to replace.
+                    if let glsl_ast::FunctionParameterDeclarationData::Named(_, declarator) =
+                        &parameter.content
+                    {
+                        image_of_parameter.insert(
+                            declarator.content.ident.content.ident.content.0.to_string(),
+                            *image,
+                        );
+                    }
+                }
+                None => prototype.parameters.push(parameter),
+            }
+        }
+        let mut copy = ast::TranslationUnit(vec![
+            glsl_ast::ExternalDeclarationData::FunctionDefinition(function).into(),
+        ]);
+        let image_names = self.image_names;
+        // Strict GLSL scoping: the parameter is a name of the shader's own.
+        rewrite_unshadowed_variables(&mut copy, InitializerScope::IncludesDeclaredNames, |name| {
+            (image_of_parameter.get(name))
+                .map(|image| ast::variable(&marker_name(&image_names[*image])))
+        });
+        copy.visit_mut(self);
+        (copied, copy.0)
+    }
+}
+
+impl VisitorMut for Specialise<'_> {
+    fn visit_expr(&mut self, expr: &mut glsl_ast::Expr) -> Visit {
+        let glsl_ast::ExprData::FunCall(fun_identifier, arguments) = &expr.content else {
+            return Visit::Children;
+        };
+        let Some(function) = function_name(fun_identifier) else {
+            return Visit::Children;
+        };
+        let images: Vec<(usize, usize)> = (arguments.iter().enumerate())
+            .filter_map(|(position, argument)| {
+                marker_of(self.markers, argument).map(|image| (position, image))
+            })
+            .collect();
+        if images.is_empty() {
+            return Visit::Children;
+        }
+        let definition = match self.callee(function, arguments.len()) {
+            Callee::Defined(definition) => definition,
+            // A builtin read, or a use `Classify` refuses.
+            Callee::NotDefined => return Visit::Children,
+            Callee::Overloaded => {
+                for (_, image) in &images {
+                    self.refusals[*image].get_or_insert_with(|| {
+                        format!("passed to the function `{function}`, which is overloaded")
+                    });
+                }
+                return Visit::Children;
+            }
+        };
+        let arguments_left = (arguments.iter().enumerate())
+            .filter(|(position, _)| !images.iter().any(|(passed, _)| passed == position))
+            .map(|(_, argument)| argument.clone())
+            .collect();
+        let name = self.copy_name(Specialisation { definition, images });
+        *expr = ast::function_call(&name, arguments_left);
+        // Into the arguments left, which may hold calls to specialise too.
+        Visit::Children
+    }
+}
+
+#[derive(Default)]
+struct CollectNames {
+    names: HashSet<String>,
+}
+
+impl Visitor for CollectNames {
+    fn visit_identifier(&mut self, identifier: &glsl_ast::Identifier) -> Visit {
+        self.names.insert(identifier.content.0.to_string());
+        Visit::Children
+    }
 }
 
 #[derive(Clone)]
@@ -622,11 +861,198 @@ mod tests {
         assert!(!code.contains("_coollab"), "{code}");
     }
 
+    /// The functions `code` defines, by name, each as its GLSL without whitespace.
+    fn functions(code: &str) -> Vec<(String, String)> {
+        let translation_unit = ast::parse(code).unwrap();
+        (translation_unit.0.iter())
+            .filter_map(|declaration| match &declaration.content {
+                glsl_ast::ExternalDeclarationData::FunctionDefinition(function) => Some((
+                    function
+                        .content
+                        .prototype
+                        .content
+                        .name
+                        .content
+                        .0
+                        .to_string(),
+                    compact(&ast::emit(&ast::TranslationUnit(vec![declaration.clone()]))),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The names of the functions of `code` holding `expected` ([`named`], whitespace ignored).
+    fn functions_holding(code: &str, expected: &str) -> Vec<String> {
+        (functions(code).into_iter())
+            .filter(|(_, function)| function.contains(&compact(&named(expected))))
+            .map(|(name, _)| name)
+            .collect()
+    }
+
+    /// How many times `function` is called in `code`'s `main`.
+    fn calls_in_main(code: &str, function: &str) -> usize {
+        let (_, main) = (functions(code).into_iter())
+            .find(|(name, _)| name == "main")
+            .unwrap();
+        main.matches(&format!("{function}(")).count()
+    }
+
+    fn assert_all_rewritten(reads: &[ImageReads], code: &str) {
+        assert!(
+            reads
+                .iter()
+                .all(|reads| matches!(reads, ImageReads::Rewritten { .. })),
+            "{reads:?} {code}"
+        );
+    }
+
     #[test]
-    fn a_sampler_passed_to_a_function_keeps_every_read_a_texture() {
+    fn a_sampler_passed_to_a_function_is_specialised_to_the_image_its_reads_rewritten() {
+        let (code, reads) = rewrite(
+            r"vec4 blur(sampler2D s, vec2 p) { return texture(s, p) + textureLod(s, p, 1.); }
+              void main() { vec4 c = texture(img, uv) + blur(img, uv); }",
+            &["img"],
+        );
+        assert_eq!(
+            reads,
+            vec![ImageReads::Rewritten {
+                levels: ReadLevels::Explicit
+            }],
+            "{code}"
+        );
+        let [copy] = functions_holding(&code, "{read}(p, 1.").try_into().unwrap();
+        assert!(
+            functions_holding(&code, "{read_at}(p,").contains(&copy),
+            "{code}"
+        );
+        assert_eq!(calls_in_main(&code, &copy), 1, "{code}");
+        assert!(compact(&code).contains(&format!("{copy}(uv)")), "{code}");
+        assert!(!code.contains("(img"), "{code}");
+    }
+
+    #[test]
+    fn a_function_called_twice_with_one_image_is_specialised_once() {
+        let (code, reads) = rewrite(
+            r"vec4 blur(sampler2D s, vec2 p) { return texture(s, p); }
+              void main() { vec4 c = blur(img, uv) + blur(img, uv * 2.); }",
+            &["img"],
+        );
+        assert_all_rewritten(&reads, &code);
+        let [copy] = functions_holding(&code, "{read}(p, 1.").try_into().unwrap();
+        assert_eq!(calls_in_main(&code, &copy), 2, "{code}");
+    }
+
+    #[test]
+    fn a_function_called_with_two_images_is_specialised_once_for_each() {
+        let (code, reads) = rewrite(
+            r"vec4 blur(sampler2D s, vec2 p) { return texture(s, p); }
+              void main() { vec4 c = blur(img, uv) + blur(other, uv); }",
+            &["img", "other"],
+        );
+        assert_all_rewritten(&reads, &code);
+        let [img_copy] = functions_holding(&code, "{read}(p, 1.").try_into().unwrap();
+        let [other_copy] = functions_holding(&code, "{read_other}(p, 1.")
+            .try_into()
+            .unwrap();
+        assert_ne!(img_copy, other_copy);
+        assert_eq!(calls_in_main(&code, &img_copy), 1, "{code}");
+        assert_eq!(calls_in_main(&code, &other_copy), 1, "{code}");
+    }
+
+    #[test]
+    fn a_function_taking_two_samplers_is_specialised_per_pair_of_images() {
+        let (code, reads) = rewrite(
+            r"vec4 blend(sampler2D a, sampler2D b, vec2 p) { return texture(a, p) - texture(b, p); }
+              void main() { vec4 c = blend(img, other, uv) + blend(other, img, uv); }",
+            &["img", "other"],
+        );
+        assert_all_rewritten(&reads, &code);
+        let img_first = functions_holding(&code, "{read}(p, 1.) - {read_other}(p, 1.)");
+        let other_first = functions_holding(&code, "{read_other}(p, 1.) - {read}(p, 1.)");
+        let ([img_first], [other_first]) = (img_first.as_slice(), other_first.as_slice()) else {
+            panic!("{code}")
+        };
+        assert_eq!(calls_in_main(&code, img_first), 1, "{code}");
+        assert_eq!(calls_in_main(&code, other_first), 1, "{code}");
+    }
+
+    #[test]
+    fn a_sampler_passed_on_to_another_function_specialises_it_too() {
+        let (code, reads) = rewrite(
+            r"vec4 tap(sampler2D t, vec2 p) { return texture(t, p); }
+              vec4 blur(sampler2D s, vec2 p) { return tap(s, p) + tap(s, p + 0.1); }
+              void main() { vec4 c = blur(img, uv); }",
+            &["img"],
+        );
+        assert_all_rewritten(&reads, &code);
+        let [tap_copy] = functions_holding(&code, "{read}(p, 1.").try_into().unwrap();
+        let [blur_copy] = functions_holding(&code, &format!("{tap_copy}(p + 0.1)"))
+            .try_into()
+            .unwrap();
+        assert_eq!(calls_in_main(&code, &blur_copy), 1, "{code}");
+        assert!(!code.contains("(img"), "{code}");
+    }
+
+    #[test]
+    fn a_parameter_named_as_another_input_reads_the_image_passed() {
+        let (code, reads) = rewrite(
+            r"vec4 blur(sampler2D img, vec2 p) { return texture(img, p); }
+              void main() { vec4 c = blur(other, uv); }",
+            &["img", "other"],
+        );
+        assert_all_rewritten(&reads, &code);
+        assert_eq!(
+            functions_holding(&code, "{read_other}(p, 1.").len(),
+            1,
+            "{code}"
+        );
+        assert!(
+            functions_holding(&code, "{read}(p, 1.").is_empty(),
+            "{code}"
+        );
+    }
+
+    #[test]
+    fn a_sampler_argument_that_is_no_input_stays_a_parameter() {
+        let (code, reads) = rewrite(
+            r"uniform sampler2D noise;
+              vec4 blend(sampler2D a, sampler2D b, vec2 p) { return texture(a, p) * texture(b, p); }
+              void main() { vec4 c = blend(img, noise, uv); }",
+            &["img"],
+        );
+        assert_all_rewritten(&reads, &code);
+        let [copy] = functions_holding(&code, "{read}(p, 1.) * texture(b, p)")
+            .try_into()
+            .unwrap();
+        assert!(
+            compact(&code).contains(&format!("{copy}(noise,uv)")),
+            "{code}"
+        );
+    }
+
+    #[test]
+    fn a_read_not_expressible_in_a_specialised_function_keeps_every_read_a_texture() {
         let (code, mut reads) = rewrite(
-            r"vec4 blur(sampler2D s) { return texture(s, vec2(0.)); }
-              void main() { vec4 c = texture(img, uv) + blur(img); }",
+            r"vec4 gather(sampler2D s, vec2 p) { return textureGather(s, p); }
+              void main() { vec4 c = texture(img, uv) + gather(img, uv); }",
+            &["img"],
+        );
+        let reads = reads.remove(0);
+        assert!(
+            matches!(reads, ImageReads::KeptAsTexture { .. }),
+            "{reads:?} {code}"
+        );
+        assert!(code.contains("texture(img, uv)"), "{code}");
+        assert!(code.contains("textureGather(img, p)"), "{code}");
+    }
+
+    #[test]
+    fn a_sampler_passed_to_an_overloaded_function_keeps_every_read_a_texture() {
+        let (code, mut reads) = rewrite(
+            r"vec4 blur(sampler2D s, vec2 p) { return texture(s, p); }
+              vec4 blur(sampler2D s, vec3 p) { return texture(s, p.xy); }
+              void main() { vec4 c = texture(img, uv) + blur(img, uv); }",
             &["img"],
         );
         let reads = reads.remove(0);
@@ -634,8 +1060,7 @@ mod tests {
             panic!("{reads:?}")
         };
         assert!(reason.contains("blur"), "{reason}");
-        assert!(code.contains("texture(img, uv)"), "{code}");
-        assert!(code.contains("blur(img)"), "{code}");
+        assert!(code.contains("blur(img, uv)"), "{code}");
         assert!(!code.contains("_coollab"), "{code}");
     }
 
@@ -667,13 +1092,16 @@ mod tests {
         let (code, _) = rewrite(
             r"layout(location = 0) in vec2 uv;
               layout(location = 0) out vec4 color;
+              vec4 tap(sampler2D t, vec2 p) { return texture(t, p); }
+              vec4 blur(sampler2D s, vec2 p) { return tap(s, p) + textureLod(s, p, 1.0); }
               void main() {
                   ivec2 p = ivec2(uv * 8.0);
                   color = texture(img, uv) + texture(img, uv, 1.0) + textureLod(img, uv, 2.0)
                       + textureGrad(img, uv, dFdx(uv), dFdy(uv)) + texelFetch(img, p, 0)
                       + texelFetchOffset(img, p, 1, ivec2(1, 0)) + textureOffset(img, uv, ivec2(1, 0))
                       + textureProj(img, vec3(uv, 1.0)) + textureProj(img, vec4(uv, 0.0, 1.0))
-                      + vec4(vec2(textureSize(img, 0)), float(textureQueryLevels(img)), 0.0);
+                      + vec4(vec2(textureSize(img, 0)), float(textureQueryLevels(img)), 0.0)
+                      + blur(img, uv);
               }",
             &["img"],
         );
