@@ -30,7 +30,8 @@ coollab_tests!(
     soft_shape_aligned,
     outlined_disk {
         test_wired,
-        test_unwired
+        test_unwired,
+        test_through_a_graph_scene
     }
 );
 
