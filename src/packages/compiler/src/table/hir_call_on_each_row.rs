@@ -22,6 +22,7 @@ pub struct HirCallOnEachRow {
     pub label: Option<String>,
     pub table: InputPin<TypedAtConstruction>,
     /// The call made per row, its arguments not connected yet.
+    #[hir_node(callees)]
     for_each_row: HirForEachRow,
     /// Its arguments reading the row: every input of the function but those
     /// playing an inherited role, which its caller fills.

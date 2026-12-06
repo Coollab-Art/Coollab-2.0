@@ -24,6 +24,7 @@ pub struct HirForEachRow {
     /// The call made per row: the UiNode placing it, its callee, and what
     /// its callee takes - one value where a row is read. Its own arguments
     /// stay unwired: `arguments` are wired instead.
+    #[hir_node(callees)]
     pub(crate) call: HirCall,
     /// One per argument of `call`, in order.
     #[hir_node(pin_in = "pin")]

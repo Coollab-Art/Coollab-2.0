@@ -2,11 +2,12 @@ use crate::{InterfaceState, SceneFormat, SceneId};
 use compiler::hir_graph::ErasedHirNode;
 use compiler::ir::HirCall;
 use compiler::ir::UpdateRate;
-use compiler::{BoundSlots, Callee, OutputsAs, WeakCallee};
+use compiler::{BoundSlots, Callee, OutputsAs, WeakCallees};
 use derivative::Derivative;
 use slots::{Carrier, InputKind, Interface, OutputSlot, OutputSlotContract, SlotId, SlotType};
-use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::sync::Arc;
 use utils::{Error, OptionExt, Result, session_hash};
 
 /// A scene ready to be placed in a graph: its interface, and its [`Callee`]s, one per
@@ -46,7 +47,7 @@ struct Callees {
     /// binding it, and held as long as a graph placing it or an executable linking it lives.
     /// Keyed by the scene's id, compile hash and bound slots, so two scenes of the same content
     /// share one compile in flight. See `230-Scene Compiles as Tasks.md`.
-    compiled: Arc<Mutex<HashMap<BoundSlots, WeakCallee>>>,
+    by_bound_slots: Arc<WeakCallees<BoundSlots>>,
     #[derivative(Debug = "ignore")]
     new_callee: Arc<NewCallee>,
 }
@@ -109,7 +110,7 @@ impl Scene {
         // A default or an identity outside its input's domain is refused
         // here, whatever the format: the scene does not load.
         let interface = (interface.verify_values().map(|()| Arc::new(interface))).into();
-        let callees = Self::callees(id, &name, hashes, source);
+        let callees = Self::new_callees(id, &name, hashes, source);
         Self {
             id,
             name,
@@ -121,8 +122,8 @@ impl Scene {
         }
     }
 
-    /// The compiles of the scene `id` of `source`, named `name`.
-    fn callees<S: SceneFormat + Send + Sync + 'static>(
+    /// The compiles of the scene `id` of `source`, named `name`, none made yet.
+    fn new_callees<S: SceneFormat + Send + Sync + 'static>(
         id: SceneId,
         name: &str,
         hashes: SceneHashes,
@@ -149,7 +150,7 @@ impl Scene {
             )
         };
         Callees {
-            compiled: Arc::default(),
+            by_bound_slots: Arc::default(),
             new_callee: Arc::new(new_callee),
         }
     }
@@ -210,7 +211,7 @@ impl Scene {
             interface_warnings: Vec::new(),
             hashes,
             callees: Callees {
-                compiled: Arc::default(),
+                by_bound_slots: Arc::default(),
                 new_callee: Arc::new(new_callee),
             },
             default_functions: BTreeMap::new(),
@@ -266,16 +267,11 @@ impl Scene {
     /// the last of them gets a new one, which compiles again (`260-Generic Interfaces.md`).
     pub fn callee_for(&self, bound: &BoundSlots) -> Callee {
         let Callees {
-            compiled: callees,
+            by_bound_slots,
             new_callee,
         } = &self.callees;
-        let mut callees = utils::lock(callees);
-        if let Some(callee) = callees.get(bound).and_then(WeakCallee::upgrade) {
-            return callee;
-        }
-        callees.retain(|_, callee| callee.upgrade().is_some());
-        let callee = new_callee(bound);
-        callees.insert(bound.clone(), callee.downgrade());
+        let Ok(callee) =
+            by_bound_slots.get_or_make(bound.clone(), || Ok::<_, Infallible>(new_callee(bound)));
         callee
     }
 
@@ -398,7 +394,7 @@ impl Scenes {
         if let Some(replaced) = self.scenes.get(&scene.id)
             && replaced.compile_hash() == scene.compile_hash()
         {
-            scene.callees.compiled = replaced.callees.compiled.clone();
+            scene.callees.by_bound_slots = replaced.callees.by_bound_slots.clone();
         }
         self.scenes.insert(scene.id, scene);
     }

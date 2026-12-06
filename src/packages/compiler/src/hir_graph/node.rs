@@ -1,8 +1,9 @@
 //! The `HirNode` trait family: the pin surface every HirNode exposes, the one
 //! `expand_into` each HirNode writes, and the erasure machinery behind them.
 
+use crate::Callee;
 use crate::hir_graph::HirGraph;
-use crate::ir::IrGraph;
+use crate::ir::{IrGraph, StateSpec, StateSpecDyn};
 use crate::pin::{
     InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
     OutputPinSpec, OutputPins, PinKind, PinType, StaticPinKind, TypedAtConstruction,
@@ -32,6 +33,58 @@ pub trait HirNode: InputPinGroup + std::fmt::Debug + Send + Sync {
     /// profile shows it as. No-op for a HirNode with no `label` field.
     fn set_label(&mut self, label: String);
     fn output_pin_specs(&self) -> Vec<OutputPinSpec>;
+    /// The callees it calls, or the HirNodes it expands into call, made when it was built:
+    /// `compile_unit` builds them all before expanding it, as a call a function crosses expands
+    /// its callee's graph (`HirCall`'s crossing). Derived from its fields marked
+    /// `#[hir_node(callees)]`.
+    fn callees(&self) -> Vec<Callee>;
+}
+
+/// What holds callees a HirNode answers for ([`HirNode::callees`]), as a field
+/// marked `#[hir_node(callees)]`.
+pub trait HoldsCallees {
+    fn add_callees(&self, callees: &mut Vec<Callee>);
+}
+
+impl HoldsCallees for Callee {
+    fn add_callees(&self, callees: &mut Vec<Callee>) {
+        callees.push(self.clone());
+    }
+}
+
+/// The callees of a HirNode held to expand into.
+impl<N: HirNode> HoldsCallees for N {
+    fn add_callees(&self, callees: &mut Vec<Callee>) {
+        callees.extend(self.callees());
+    }
+}
+
+impl<T: HoldsCallees> HoldsCallees for Option<T> {
+    fn add_callees(&self, callees: &mut Vec<Callee>) {
+        if let Some(held) = self {
+            held.add_callees(callees);
+        }
+    }
+}
+
+impl<T: HoldsCallees> HoldsCallees for Vec<T> {
+    fn add_callees(&self, callees: &mut Vec<Callee>) {
+        for held in self {
+            held.add_callees(callees);
+        }
+    }
+}
+
+impl<T: WithDataType> HoldsCallees for StateSpec<T> {
+    fn add_callees(&self, callees: &mut Vec<Callee>) {
+        callees.push(self.seed.clone());
+    }
+}
+
+impl HoldsCallees for StateSpecDyn {
+    fn add_callees(&self, callees: &mut Vec<Callee>) {
+        callees.push(self.seed.clone());
+    }
 }
 
 /// **The one insertion method every HirNode writes.** Expanding a HirNode means
@@ -107,6 +160,9 @@ impl HirNode for Box<dyn ErasedHirNode> {
     }
     fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
         (**self).output_pin_specs()
+    }
+    fn callees(&self) -> Vec<Callee> {
+        (**self).callees()
     }
 }
 

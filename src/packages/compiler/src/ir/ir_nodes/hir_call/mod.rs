@@ -20,7 +20,7 @@ use std::num::NonZeroU32;
 mod crossing;
 #[cfg(test)]
 mod tests;
-pub(crate) use crossing::{BuildFirst, ReturnedFunction};
+pub(crate) use crossing::ReturnedFunction;
 use utils::{Result, internal_error};
 
 /// How often a call steps its callee, at the rate `Rate` gives: the producer
@@ -221,6 +221,7 @@ pub struct HirCall {
     /// recompiles, its outermost UiNode the one its callee's errors, warnings
     /// and costs point at (`OpCall::call_site`).
     pub call_site: Option<UiNodePath>,
+    #[hir_node(callees)]
     callee: Callee,
     arguments: Vec<InputPin<TypedAtConstruction>>,
     /// One per output of its callee, in order.

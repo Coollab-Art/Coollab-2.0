@@ -16,7 +16,9 @@ pub struct HirMatchOption {
     pub label: Option<String>,
     pub option: InputPin<TypedAtConstruction>,
     /// Takes the value `option` holds.
+    #[hir_node(callees)]
     some: Callee,
+    #[hir_node(callees)]
     none: Callee,
     pub(crate) role_inputs: Vec<InputPin<TypedAtConstruction>>,
     output: DataType,

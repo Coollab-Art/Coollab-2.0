@@ -19,6 +19,7 @@ use slots::{
     Stored, ValueType, application_of_types, placed_output, working_shader_encoding,
 };
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use utils::{
     Error, OptionExt, Result, ResultExt, first_duplicate, internal_error, unsupported_error,
@@ -217,6 +218,33 @@ pub(crate) fn argument_name(index: usize) -> String {
 }
 
 impl HirValueFunction {
+    /// Feeds `hasher` what identifies its code: what it composes into, without composing it -
+    /// its WGSL and the modules it imports, what it computes and how each input reads what is
+    /// wired into it. What is wired into it is its caller's to hash.
+    pub(crate) fn hash_code(&self, hasher: &mut impl Hasher) -> Result<()> {
+        self.environment.hash_code(&self.wgsl, hasher)?;
+        (&self.function, &self.declared_type, &self.computed_type).hash(hasher);
+        for input in &self.inputs {
+            let ValueFunctionInput {
+                id,
+                pin: _,
+                reads,
+                kind,
+                application,
+                options,
+                declares_bounds,
+            } = input;
+            (id, reads, kind, application, options, declares_bounds).hash(hasher);
+        }
+        for table in &self.tables {
+            (&table.id, &table.layout).hash(hasher);
+        }
+        for argument in &self.role_arguments {
+            (&argument.id, &argument.reads).hash(hasher);
+        }
+        Ok(())
+    }
+
     /// `wgsl` defines `fn <function>`, computing `declared_type`, calls each of `inputs` - its id,
     /// the type it calls it as, and whether it is a role input - by its id, and is composed in
     /// `environment`. Errs on two inputs of one id; its code is verified only when it is composed

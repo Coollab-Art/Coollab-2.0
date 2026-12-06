@@ -32,7 +32,9 @@ pub struct HirSwitcher {
     transition_duration: Option<InputPin<DtyNumber>>,
     /// One scene per switchable branch - each a unit of its own, compiled on
     /// its own (`add_scene`).
+    #[hir_node(callees)]
     scenes: Vec<Callee>,
+    #[hir_node(callees)]
     transition: Option<Callee>,
     /// Its pins of the roles it reads: the render size its fallback fills
     /// while it has no scene, the current time a transition's progress is
@@ -90,7 +92,7 @@ impl HirSwitcher {
         if self.transition.is_some() {
             wanted.push(role_input(&InheritedRole::Clock(ClockRole::CurrentTime)));
         }
-        for input in forwarded_role_inputs(self.callees()) {
+        for input in forwarded_role_inputs(self.bodies()) {
             if !wanted.iter().any(|known| known.role == input.role) {
                 wanted.push(input);
             }
@@ -112,7 +114,7 @@ impl HirSwitcher {
     }
 
     /// Its scenes, then its transition.
-    pub(crate) fn callees(&self) -> Vec<&Callee> {
+    pub(crate) fn bodies(&self) -> Vec<&Callee> {
         self.scenes.iter().chain(&self.transition).collect()
     }
 

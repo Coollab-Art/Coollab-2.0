@@ -16,6 +16,7 @@ use slots::AcceptedEncodings;
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
 #[hir_node(no_default)]
 pub struct HirStateWrite<T: WithDataType + StaticPinKind> {
+    #[hir_node(callees)]
     pub state: StateSpec<T>,
     /// Held as it arrives, whatever its encoding.
     #[hir_node(part_encodings = AcceptedEncodings::Any)]
@@ -61,6 +62,7 @@ impl<T: WithDataType + StaticPinKind> TypedHirNode for HirStateWrite<T> {
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirStateWriteDyn {
+    #[hir_node(callees)]
     pub state: StateSpecDyn,
     pub next: InputPin<TypedAtConstruction>,
     pub seed_arguments: Vec<InputPin<TypedAtConstruction>>,

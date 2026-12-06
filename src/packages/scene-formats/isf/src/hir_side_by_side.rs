@@ -5,7 +5,7 @@ use compiler::ir::{HirCall, IrGraph};
 use compiler::pin::{ConnectInto, InputPin, InputPinGroup, OutputPin, OutputPinSpec};
 use compiler::{BoundSlots, Callee, RoleProducers, connect_role_inputs};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize};
-use scene_format::SceneFormat;
+use scene_format::{FileOnDisk, SceneFormat};
 use slots::{AcceptedEncodings, BoundTypes, InheritedRole};
 use std::collections::BTreeMap;
 use utils::{Error, Result};
@@ -13,12 +13,27 @@ use utils::{Error, Result};
 /// A debug/test helper that puts images side-by-side in the given order (left
 /// to right), one equal-width strip each.
 #[derive(Debug, Clone, HirNode)]
+#[hir_node(no_default)]
 pub struct HirSideBySide {
     pub label: Option<String>,
     images: Vec<InputPin<DtyColorImage>>,
+    /// The compositing pass it calls, for as many images as it has, made as each is added: a
+    /// function wired into an image crosses the call, whose callee is built before it expands.
+    #[hir_node(callees)]
+    callee: Callee,
     /// What its compositing pass renders at.
     #[hir_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
+}
+
+impl Default for HirSideBySide {
+    fn default() -> Self {
+        hir_side_by_side_with_pins!({
+            label: None,
+            images: Vec::new(),
+            callee: compositing_pass(0),
+        })
+    }
 }
 
 impl HirSideBySide {
@@ -37,47 +52,27 @@ impl HirSideBySide {
         );
         let result = producer.connect_into(&mut pin);
         self.images.push(pin);
+        self.callee = compositing_pass(self.images.len());
         result
     }
 }
 
-impl HirSideBySide {
-    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
-    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::COLOR_IMAGE)]
-    }
-}
-
-impl TypedHirNode for HirSideBySide {
-    type Outputs = Result<OutputPin<DtyColorImage>>;
-    /// Appends a call of the compositing pass, an ISF generated for this
-    /// many images and compiled with the graph, returning the combined image.
-    /// All image pins must be connected (`add_image` connects on the spot).
-    // TODO(Compiler) reimplement over `HirFullscreenPass` with N WGSL texture
-    // bindings, and move it back to `compiler`'s `gpu_helpers`: generating ISF
-    // is the only reason this debug helper lives in the `isf` crate
-    // (`214-Scene Formats.md`), and it makes every test using it depend on an
-    // ISF compile it is not testing.
-    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
-        let image_count = self.images.len();
-        debug_assert!(image_count >= 2, "HirSideBySide needs at least two images");
-
-        let inputs = (0..image_count)
-            .map(|i| format!(r#"    {{ "NAME": "image_{i}", "TYPE": "image" }}"#))
-            .collect::<Vec<_>>()
-            .join(",\n");
-
-        let branches = (0..image_count)
-            .map(|i| {
-                let keyword = if i == 0 { "if" } else { "else if" };
-                format!(
-                    "    {keyword} (strip == {i}) {{ gl_FragColor = IMG_NORM_PIXEL(image_{i}, sample_uv); }}\n"
-                )
-            })
-            .collect::<String>();
-
-        let fragment = format!(
-            r#"/*{{
+/// The ISF it calls to composite `image_count` images: generated, and compiled with the graph.
+fn compositing_isf(image_count: usize) -> IsfSource<FileOnDisk> {
+    let inputs = (0..image_count)
+        .map(|i| format!(r#"    {{ "NAME": "image_{i}", "TYPE": "image" }}"#))
+        .collect::<Vec<_>>()
+        .join(",\n");
+    let branches = (0..image_count)
+        .map(|i| {
+            let keyword = if i == 0 { "if" } else { "else if" };
+            format!(
+                "    {keyword} (strip == {i}) {{ gl_FragColor = IMG_NORM_PIXEL(image_{i}, sample_uv); }}\n"
+            )
+        })
+        .collect::<String>();
+    let fragment = format!(
+        r#"/*{{
 "INPUTS": [
 {inputs}
 ]
@@ -90,23 +85,23 @@ void main() {{
     gl_FragColor = vec4(0.0);
 {branches}}}
 "#
-        );
+    );
+    IsfSource {
+        fragment,
+        vertex: None,
+        files: BTreeMap::new(),
+        levels: IsfLevels::Picked,
+    }
+}
 
-        let isf = IsfSource {
-            fragment,
-            vertex: None,
-            files: BTreeMap::new(),
-            levels: IsfLevels::Picked,
-        };
-        let (interface, warnings) = isf.interface()?;
-        if !warnings.is_empty() {
-            return Err(Error::with_children(
-                "the side-by-side shader we generate loads with warnings",
-                warnings,
-            )
-            .internal_context("generating the side-by-side shader"));
-        }
-        let callee = Callee::new("the side-by-side shader", None, move |task| {
+/// The callee compositing `image_count` images, keyed by that count: every side-by-side of as
+/// many images shares one compile.
+fn compositing_pass(image_count: usize) -> Callee {
+    let isf = compositing_isf(image_count);
+    Callee::new(
+        "the side-by-side shader",
+        Some(format!("side_by_side/{image_count}")),
+        move |task| {
             let isf = isf.clone();
             Box::pin(async move {
                 let (graph, warnings) = isf
@@ -115,13 +110,43 @@ void main() {{
                 let graph: Box<dyn ErasedHirNode> = Box::new(graph);
                 Ok((graph, warnings))
             })
-        });
+        },
+    )
+}
+
+impl HirSideBySide {
+    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("image", DataType::COLOR_IMAGE)]
+    }
+}
+
+impl TypedHirNode for HirSideBySide {
+    type Outputs = Result<OutputPin<DtyColorImage>>;
+    /// Appends a call of the compositing pass, returning the combined image.
+    /// All image pins must be connected (`add_image` connects on the spot).
+    // TODO(Compiler) reimplement over `HirFullscreenPass` with N WGSL texture
+    // bindings, and move it back to `compiler`'s `gpu_helpers`: generating ISF
+    // is the only reason this debug helper lives in the `isf` crate
+    // (`214-Scene Formats.md`), and it makes every test using it depend on an
+    // ISF compile it is not testing.
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
+        let image_count = self.images.len();
+        debug_assert!(image_count >= 2, "HirSideBySide needs at least two images");
+        let (interface, warnings) = compositing_isf(image_count).interface()?;
+        if !warnings.is_empty() {
+            return Err(Error::with_children(
+                "the side-by-side shader we generate loads with warnings",
+                warnings,
+            )
+            .internal_context("generating the side-by-side shader"));
+        }
         let label = self.label.unwrap_or_else(|| "side_by_side".to_owned());
         let mut call = HirCall::new(
             label,
             &interface,
             &BoundTypes::default(),
-            callee,
+            self.callee,
             UpdateRate::EveryFrame,
         )?;
         for image in &self.images {

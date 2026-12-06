@@ -5,8 +5,8 @@
 //! every unit. See `231-Callees Compiled by the Compiler.md`.
 //!
 //! A callee lives as long as something holds it: a graph placing it, or an executable linking it
-//! (`Executable::keeps_alive`) - which is how a holder keeping its callees by weak reference
-//! ([`WeakCallee`]) compiles each once for as long as it is in use.
+//! (`Executable::keep_alive`) - which is how a holder keeping its callees by weak reference
+//! ([`WeakCallees`]) compiles each once for as long as it is in use.
 
 use crate::compile::{
     BodySignature, compile_body, compile_expanded, compile_unit, verify_signature,
@@ -16,8 +16,12 @@ use crate::ir::{IrGraph, ReturnedFunction};
 use derivative::Derivative;
 use runtime::operations::Executable;
 use slots::{InheritedRole, Role};
+use std::any::Any;
 use std::collections::HashMap;
+use std::fmt;
 use std::future::Future;
+use std::hash::Hash;
+use std::marker::PhantomData;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
@@ -25,18 +29,51 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
     WhenUnwanted, is_cancelled,
 };
-use utils::{Error, OptionExt, Result};
+use utils::{Error, OptionExt, Result, internal_error};
 
 /// A unit compiled on its own: how its HirNode is built, and the cells its
-/// first [`Self::start_build`] and [`Self::start`] fill with what it builds and compiles to, which
-/// every clone shares. The build's and the compile's errors are cached with them, and read by
-/// whoever links it.
+/// first [`Self::start_build`] and [`Self::start_compile`] fill with what it builds and compiles
+/// to, which every clone shares. The build's and the compile's errors are cached with them, and
+/// read by whoever links it.
 #[derive(Clone, Debug)]
 pub struct Callee(Arc<CalleeData>);
 
 /// A [`Callee`] held without keeping it alive.
 #[derive(Clone, Debug)]
-pub struct WeakCallee(Weak<CalleeData>);
+struct WeakCallee(Weak<CalleeData>);
+
+/// Callees by what they are made for, each held without keeping it alive: made on the first ask
+/// for its key, and found again while something holds it (a graph placing it, an executable
+/// linking it).
+#[derive(Derivative)]
+#[derivative(Debug(bound = ""), Default(bound = ""))]
+pub struct WeakCallees<K> {
+    #[derivative(Debug = "ignore")]
+    callees: Mutex<HashMap<K, WeakCallee>>,
+}
+
+impl<K: Eq + Hash> WeakCallees<K> {
+    /// The callee of `key` while something holds it, else the one `make` makes. `make` runs
+    /// unlocked, so it may be slow (a caller expanding a specialization); a callee another thread
+    /// made for `key` meanwhile is the one kept.
+    pub fn get_or_make<E>(
+        &self,
+        key: K,
+        make: impl FnOnce() -> std::result::Result<Callee, E>,
+    ) -> std::result::Result<Callee, E> {
+        if let Some(callee) = utils::lock(&self.callees).get(&key).and_then(WeakCallee::upgrade) {
+            return Ok(callee);
+        }
+        let made = make()?;
+        let mut callees = utils::lock(&self.callees);
+        if let Some(callee) = callees.get(&key).and_then(WeakCallee::upgrade) {
+            return Ok(callee);
+        }
+        callees.retain(|_, callee| callee.0.strong_count() > 0);
+        callees.insert(key, made.downgrade());
+        Ok(made)
+    }
+}
 
 #[derive(Derivative)]
 #[derivative(Debug)]
@@ -60,8 +97,7 @@ struct CalleeData {
     body: Option<Body>,
     /// It compiled with the code of the functions crossing into it, and returning functions as
     /// code: by the identity of that code (`HirCall`'s specialization).
-    #[derivative(Debug = "ignore")]
-    specialized: Mutex<HashMap<u64, WeakCallee>>,
+    specializations: WeakCallees<u64>,
     /// The callee it is a specialization of, kept alive by it, so a specialization found again
     /// is found where it was made.
     #[derivative(Debug = "ignore")]
@@ -69,26 +105,28 @@ struct CalleeData {
         dead_code,
         reason = "held only to keep the callee it specializes alive"
     )]
-    specializing: Option<Callee>,
+    specialized_from: Option<Callee>,
 }
 
 /// What a callee compiles.
 enum Unit {
     /// The HirNode its build gives.
-    Built(Arc<BuildFn>),
+    ToBuild(Arc<BuildFn>),
     /// A graph already expanded: a specialization its caller made, and what its caller composes
     /// of the functions it returns.
     Specialized {
-        graph: Mutex<IrGraph>,
+        /// Taken by its compile, which puts it back only when cancelled: a later build compiles
+        /// it again.
+        graph: Mutex<Option<IrGraph>>,
         returned: Vec<ReturnedFunction>,
     },
 }
 
 impl Unit {
-    fn built(
+    fn to_build(
         build: impl for<'a> Fn(&'a TaskContext) -> BuildFuture<'a> + Send + Sync + 'static,
     ) -> Self {
-        Self::Built(Arc::new(build))
+        Self::ToBuild(Arc::new(build))
     }
 }
 
@@ -145,7 +183,7 @@ impl Callee {
         key: Option<String>,
         build: impl for<'a> Fn(&'a TaskContext) -> BuildFuture<'a> + Send + Sync + 'static,
     ) -> Self {
-        Self::of_unit(name.into(), key, Unit::built(build), None, None)
+        Self::of_unit(name.into(), key, Unit::to_build(build), None, None)
     }
 
     /// `node` compiled as a scene of its own, unkeyed: a graph built in code
@@ -176,7 +214,7 @@ impl Callee {
         Self::of_unit(
             name.into(),
             None,
-            Unit::built(move |_| {
+            Unit::to_build(move |_| {
                 let node = node.clone_box();
                 Box::pin(async move { Ok((node, Vec::new())) })
             }),
@@ -185,34 +223,29 @@ impl Callee {
         )
     }
 
-    /// Its specialization of identity `identity`, the one already made while it is alive, else
-    /// the graph `expand` gives, compiled once expanded, named `name`, and the functions it
-    /// returns.
+    /// Its specialization for the code of identity `identity` crossing into it: the one already
+    /// made while something holds it, else one compiling the graph `expand` gives - the
+    /// specialization expanded - named `name`, returning the functions `expand` gives too.
     pub(crate) fn specialized(
         &self,
         identity: u64,
         name: impl Into<String>,
         expand: impl FnOnce() -> Result<(IrGraph, Vec<ReturnedFunction>)>,
     ) -> Result<Callee> {
-        let mut specialized = utils::lock(&self.0.specialized);
-        if let Some(callee) = specialized.get(&identity).and_then(WeakCallee::upgrade) {
-            return Ok(callee);
-        }
-        specialized.retain(|_, callee| callee.0.strong_count() > 0);
-        let key = (self.0.key.as_ref()).map(|key| format!("{key}/specialized/{identity:x}"));
-        let (graph, returned) = expand()?;
-        let callee = Self::of_unit(
-            name.into(),
-            key,
-            Unit::Specialized {
-                graph: Mutex::new(graph),
-                returned,
-            },
-            None,
-            Some(self.clone()),
-        );
-        specialized.insert(identity, callee.downgrade());
-        Ok(callee)
+        self.0.specializations.get_or_make(identity, || {
+            let key = (self.0.key.as_ref()).map(|key| format!("{key}/specialized/{identity:x}"));
+            let (graph, returned) = expand()?;
+            Ok(Self::of_unit(
+                name.into(),
+                key,
+                Unit::Specialized {
+                    graph: Mutex::new(Some(graph)),
+                    returned,
+                },
+                None,
+                Some(self.clone()),
+            ))
+        })
     }
 
     fn of_unit(
@@ -220,7 +253,7 @@ impl Callee {
         key: Option<String>,
         unit: Unit,
         body: Option<Body>,
-        specializing: Option<Callee>,
+        specialized_from: Option<Callee>,
     ) -> Self {
         Self(Arc::new(CalleeData {
             name,
@@ -229,18 +262,18 @@ impl Callee {
             built: OnceLock::new(),
             compiled: OnceLock::new(),
             body,
-            specialized: Mutex::new(HashMap::new()),
-            specializing,
+            specializations: WeakCallees::default(),
+            specialized_from,
         }))
     }
 
     /// It, held without keeping it alive.
-    pub fn downgrade(&self) -> WeakCallee {
+    fn downgrade(&self) -> WeakCallee {
         WeakCallee(Arc::downgrade(&self.0))
     }
 
-    /// It, to keep alive as long as an executable linking it lives.
-    pub(crate) fn kept_alive(&self) -> Arc<dyn std::any::Any + Send + Sync> {
+    /// What keeps it alive as long as an executable linking it lives.
+    pub(crate) fn keep_alive_handle(&self) -> Arc<dyn Any + Send + Sync> {
         self.0.clone()
     }
 
@@ -252,7 +285,7 @@ impl Callee {
     pub(crate) fn returned(&self) -> &[ReturnedFunction] {
         match &self.0.unit {
             Unit::Specialized { returned, .. } => returned,
-            Unit::Built(_) => &[],
+            Unit::ToBuild(_) => &[],
         }
     }
 
@@ -263,27 +296,14 @@ impl Callee {
 
     /// Starts building it, as a child of `task`, unless it already is or was: the future only
     /// awaits it. Its error is the callee's, cached with it and read by [`Self::built`]; this one
-    /// fails only when the build could not run to its end. A callee its caller specialized is
-    /// built already.
+    /// fails only when the build could not run to its end. A specialization has nothing to build:
+    /// its caller hands it its graph expanded.
     pub fn start_build(
         &self,
         task: &TaskContext,
     ) -> impl Future<Output = Result<()>> + Send + 'static {
-        let started =
-            (self.0.built.get().is_none() && matches!(self.0.unit, Unit::Built(_))).then(|| {
-                task.spawn(BuildCallee {
-                    callee: self.clone(),
-                })
-            });
-        let callee = self.clone();
-        async move {
-            if let Some(handle) = started {
-                let built = handle?.await?;
-                // A build joined by its key may have filled the cell of another callee of it.
-                callee.0.built.get_or_init(|| built);
-            }
-            Ok(())
-        }
+        let to_build = matches!(self.0.unit, Unit::ToBuild(_));
+        self.start::<Build>(to_build, task)
     }
 
     /// What it built to, once [`Self::start_build`] has built it, or why it does not build;
@@ -298,25 +318,38 @@ impl Callee {
     /// cached with it and read by [`Self::compiled`]; this one fails only
     /// when the compile could not run to its end - cancelled, or the task
     /// system gone.
-    pub fn start(&self, task: &TaskContext) -> impl Future<Output = Result<()>> + Send + 'static {
-        let started = self.0.compiled.get().is_none().then(|| {
-            task.spawn(CompileCallee {
+    pub fn start_compile(
+        &self,
+        task: &TaskContext,
+    ) -> impl Future<Output = Result<()>> + Send + 'static {
+        self.start::<Compile>(true, task)
+    }
+
+    /// Starts `S` on it, as a child of `task`, when `wanted` and its cell is empty; the future
+    /// awaits it and fills its cell - which a task joined by its key may have filled for another
+    /// callee of that key.
+    fn start<S: Stage>(
+        &self,
+        wanted: bool,
+        task: &TaskContext,
+    ) -> impl Future<Output = Result<()>> + Send + 'static {
+        let started = (wanted && S::cell(&self.0).get().is_none()).then(|| {
+            task.spawn(StageTask::<S> {
                 callee: self.clone(),
+                stage: PhantomData,
             })
         });
         let callee = self.clone();
         async move {
             if let Some(handle) = started {
-                let compiled = handle?.await?;
-                // A compile joined by its key may have filled the cell of
-                // another callee of the same key.
-                callee.0.compiled.get_or_init(|| compiled);
+                let done = handle?.await?;
+                S::cell(&callee.0).get_or_init(|| done);
             }
             Ok(())
         }
     }
 
-    /// What it compiled to, once [`Self::start`] has compiled it, or why it
+    /// What it compiled to, once [`Self::start_compile`] has compiled it, or why it
     /// does not compile.
     pub fn compiled(&self) -> Result<&Compiled> {
         self.0
@@ -339,8 +372,8 @@ impl Callee {
 
     /// Its HirNode built, and what built degraded: what its build cell caches.
     async fn build(&self, task: &TaskContext) -> Result<Built> {
-        let Unit::Built(build) = &self.0.unit else {
-            return Err(utils::internal_error!(
+        let Unit::ToBuild(build) = &self.0.unit else {
+            return Err(internal_error!(
                 "{} is built by the caller specializing it",
                 self.0.name
             ));
@@ -352,9 +385,19 @@ impl Callee {
     /// Its HirNode built - or the build its cell holds - then compiled like every unit, and what
     /// both degraded.
     async fn build_and_compile(&self, task: &TaskContext) -> Result<(Executable, Vec<Error>)> {
-        let graph = match &self.0.unit {
-            Unit::Specialized { graph, .. } => utils::lock(graph).clone(),
-            Unit::Built(_) => {
+        match &self.0.unit {
+            Unit::Specialized { graph, .. } => {
+                let taken = utils::lock(graph).take();
+                let expanded = taken.with_internal_context(|| {
+                    format!("{} is compiled twice at once", self.0.name)
+                })?;
+                let compiled = compile_expanded(expanded.clone(), task).await;
+                if compiled.as_ref().is_err_and(is_cancelled) {
+                    *utils::lock(graph) = Some(expanded);
+                }
+                compiled
+            }
+            Unit::ToBuild(_) => {
                 let Built { node, mut warnings } = match self.built() {
                     Some(built) => built?.clone(),
                     None => self.build(task).await?,
@@ -367,181 +410,157 @@ impl Callee {
                     None => compile_unit(node, task).await?,
                 };
                 warnings.extend(compile_warnings);
-                return Ok((executable, warnings));
+                Ok((executable, warnings))
             }
-        };
-        compile_expanded(graph, task).await
+        }
     }
 }
 
 impl WeakCallee {
     /// The callee, while something keeps it alive.
-    pub fn upgrade(&self) -> Option<Callee> {
+    fn upgrade(&self) -> Option<Callee> {
         self.0.upgrade().map(Callee)
     }
 }
 
-fn debug_whether_filled<T>(
-    cell: &OnceLock<T>,
-    formatter: &mut std::fmt::Formatter<'_>,
-) -> std::fmt::Result {
-    std::fmt::Debug::fmt(&cell.get().is_some(), formatter)
+fn debug_whether_filled<T>(cell: &OnceLock<T>, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fmt::Debug::fmt(&cell.get().is_some(), formatter)
 }
+
+/// What a [`StageTask`] does to a callee: build it, or compile it.
+trait Stage: Send + 'static {
+    /// What its cell caches, its error included.
+    type Done: Clone + Send + Sync + 'static;
+    /// What the task's name says it does: "Build", "Compile".
+    const VERB: &'static str;
+    /// What its key is prefixed with, so a build and a compile of one key never join.
+    const KEY_PREFIX: &'static str;
+    /// What its error says the callee does not do: "build", "compile".
+    const FAILED: &'static str;
+    fn cell(callee: &CalleeData) -> &OnceLock<Result<Self::Done>>;
+    fn run(callee: Callee, task: TaskContext) -> StageFuture<Self::Done>;
+}
+
+type StageFuture<T> = Pin<Box<dyn Future<Output = Result<T>> + Send>>;
 
 /// Builds a callee's HirNode, so a caller composing the functions it returns, or specializing it
-/// with the code of the functions crossing into it, expands it. Keyed as its compile is.
-struct BuildCallee {
-    callee: Callee,
-}
+/// with the code of the functions crossing into it, expands it.
+struct Build;
 
-impl std::fmt::Debug for BuildCallee {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("BuildCallee")
-            .field("name", &self.callee.0.name)
-            .finish()
+impl Stage for Build {
+    type Done = Built;
+    const VERB: &'static str = "Build";
+    const KEY_PREFIX: &'static str = "build/";
+    const FAILED: &'static str = "build";
+    fn cell(callee: &CalleeData) -> &OnceLock<Result<Built>> {
+        &callee.built
+    }
+    fn run(callee: Callee, task: TaskContext) -> StageFuture<Built> {
+        Box::pin(async move { callee.build(&task).await })
     }
 }
 
-impl Task for BuildCallee {
-    /// The build's own outcome, its error included, as the cell caches it.
-    type Output = Result<Built>;
-
-    fn name(&self) -> String {
-        format!("Build {}", self.callee.0.name)
-    }
-
-    /// The build that starts it waits for it.
-    fn family(&self) -> Family {
-        Family::Awaited
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Cpu
-    }
-
-    fn deadline(&self) -> Option<Duration> {
-        None
-    }
-
-    fn when_unwanted(&self) -> WhenUnwanted {
-        match self.callee.0.key {
-            Some(_) => WhenUnwanted::Continue,
-            None => WhenUnwanted::Cancel,
-        }
-    }
-
-    fn visibility(&self) -> Visibility {
-        Visibility::Invisible
-    }
-
-    fn in_perform(&self) -> InPerform {
-        InPerform::Continue
-    }
-
-    fn on_app_quit(&self) -> OnQuit {
-        OnQuit::Cancel
-    }
-
-    fn user_cancel(&self) -> UserCancel {
-        UserCancel::Allowed
-    }
-
-    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
-        let key = self.callee.0.key.clone()?;
-        Some((TaskKey(format!("build/{key}")), KeyPolicy::Dedup))
-    }
-
-    async fn run(self, task: TaskContext) -> Result<Result<Built>> {
-        let built = match self.callee.build(&task).await {
-            Ok(built) => Ok(built),
-            // Not the callee's: a later build builds it again.
-            Err(error) if is_cancelled(&error) => return Err(error),
-            Err(error) => Err(error.context(format!("{} does not build", self.callee.0.name))),
-        };
-        Ok(self.callee.0.built.get_or_init(|| built).clone())
-    }
-}
-
-/// Compiles a callee and fills its cell, so every build after it links the
-/// callee at once. With a key, two builds asking for it while it compiles
-/// share one compile, which goes on when the build that started it is
-/// superseded: the next build reads what it fills. See
+/// Compiles a callee, so every build after it links the callee at once. See
 /// `230-Scene Compiles as Tasks.md`.
-struct CompileCallee {
-    callee: Callee,
-}
+struct Compile;
 
-impl std::fmt::Debug for CompileCallee {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("CompileCallee")
-            .field("name", &self.callee.0.name)
-            .finish()
+impl Stage for Compile {
+    type Done = Compiled;
+    const VERB: &'static str = "Compile";
+    const KEY_PREFIX: &'static str = "";
+    const FAILED: &'static str = "compile";
+    fn cell(callee: &CalleeData) -> &OnceLock<Result<Compiled>> {
+        &callee.compiled
     }
-}
-
-impl Task for CompileCallee {
-    /// The compile's own outcome, its error included, as the cell caches it.
-    type Output = Result<Compiled>;
-
-    fn name(&self) -> String {
-        format!("Compile {}", self.callee.0.name)
-    }
-
-    /// The build that starts it waits for it.
-    fn family(&self) -> Family {
-        Family::Awaited
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Cpu
-    }
-
-    fn deadline(&self) -> Option<Duration> {
-        None
-    }
-
-    /// Only a keyed compile is wanted by a build other than the one that
-    /// started it.
-    fn when_unwanted(&self) -> WhenUnwanted {
-        match self.callee.0.key {
-            Some(_) => WhenUnwanted::Continue,
-            None => WhenUnwanted::Cancel,
-        }
-    }
-
-    fn visibility(&self) -> Visibility {
-        Visibility::Invisible
-    }
-
-    fn in_perform(&self) -> InPerform {
-        InPerform::Continue
-    }
-
-    fn on_app_quit(&self) -> OnQuit {
-        OnQuit::Cancel
-    }
-
-    fn user_cancel(&self) -> UserCancel {
-        UserCancel::Allowed
-    }
-
-    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
-        let key = self.callee.0.key.clone()?;
-        Some((TaskKey(key), KeyPolicy::Dedup))
-    }
-
-    async fn run(self, task: TaskContext) -> Result<Result<Compiled>> {
-        let compiled = match self.callee.build_and_compile(&task).await {
-            Ok((executable, warnings)) => Ok(Compiled {
+    fn run(callee: Callee, task: TaskContext) -> StageFuture<Compiled> {
+        Box::pin(async move {
+            let (executable, warnings) = callee.build_and_compile(&task).await?;
+            Ok(Compiled {
                 executable: Arc::new(executable),
                 warnings,
-            }),
-            // Not the callee's: a later build compiles it again.
+            })
+        })
+    }
+}
+
+/// Runs a [`Stage`] on a callee and fills its cell. With a key, two builds asking for it while it
+/// runs share one run, which goes on when the build that started it is superseded: the next
+/// build reads what it fills.
+struct StageTask<S> {
+    callee: Callee,
+    stage: PhantomData<S>,
+}
+
+impl<S: Stage> fmt::Debug for StageTask<S> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct(S::VERB)
+            .field("name", &self.callee.0.name)
+            .finish()
+    }
+}
+
+impl<S: Stage> Task for StageTask<S> {
+    /// Its own outcome, its error included, as the cell caches it.
+    type Output = Result<S::Done>;
+
+    fn name(&self) -> String {
+        format!("{} {}", S::VERB, self.callee.0.name)
+    }
+
+    /// The build that starts it waits for it.
+    fn family(&self) -> Family {
+        Family::Awaited
+    }
+
+    fn lane(&self) -> Lane {
+        Lane::Cpu
+    }
+
+    fn deadline(&self) -> Option<Duration> {
+        None
+    }
+
+    /// Only a keyed one is wanted by a build other than the one that started it.
+    fn when_unwanted(&self) -> WhenUnwanted {
+        match self.callee.0.key {
+            Some(_) => WhenUnwanted::Continue,
+            None => WhenUnwanted::Cancel,
+        }
+    }
+
+    fn visibility(&self) -> Visibility {
+        Visibility::Invisible
+    }
+
+    fn in_perform(&self) -> InPerform {
+        InPerform::Continue
+    }
+
+    fn on_app_quit(&self) -> OnQuit {
+        OnQuit::Cancel
+    }
+
+    fn user_cancel(&self) -> UserCancel {
+        UserCancel::Allowed
+    }
+
+    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+        let key = self.callee.0.key.as_ref()?;
+        Some((TaskKey(format!("{}{key}", S::KEY_PREFIX)), KeyPolicy::Dedup))
+    }
+
+    async fn run(self, task: TaskContext) -> Result<Result<S::Done>> {
+        let done = match S::run(self.callee.clone(), task).await {
+            Ok(done) => Ok(done),
+            // Not the callee's: a later build runs it again.
             Err(error) if is_cancelled(&error) => return Err(error),
-            Err(error) => Err(error.context(format!("{} does not compile", self.callee.0.name))),
+            Err(error) => Err(error.context(format!(
+                "{} does not {}",
+                self.callee.0.name,
+                S::FAILED
+            ))),
         };
-        Ok(self.callee.0.compiled.get_or_init(|| compiled).clone())
+        Ok(S::cell(&self.callee.0).get_or_init(|| done).clone())
     }
 }

@@ -272,97 +272,6 @@ impl IrNode {
     pub(crate) fn lower(&self, codegen: &mut Codegen<'_>) -> utils::Result<GeneratedNode> {
         with_node!(self, node => node.lower(codegen))
     }
-
-    /// The units the IrNode calls, each compiled on its own and linked when
-    /// the IrNode lowers.
-    fn callees(&self) -> Vec<&Callee> {
-        match self {
-            IrNode::Call(call) => vec![call.callee()],
-            IrNode::ForEachRow(for_each_row) => vec![for_each_row.call.callee()],
-            IrNode::Switcher(switcher) => switcher.callees(),
-            IrNode::MatchOption(match_option) => vec![match_option.some(), match_option.none()],
-            IrNode::StateRead(read) => vec![&read.state.seed],
-            IrNode::StateWrite(write) => vec![&write.state.seed],
-            IrNode::RenderPass(_)
-            | IrNode::ComputePass(_)
-            | IrNode::ShaderModule(_)
-            | IrNode::BindGroupLayout(_)
-            | IrNode::Sampler(_)
-            | IrNode::RenderPipeline(_)
-            | IrNode::ComputePipeline(_)
-            | IrNode::FlatColorImage(_)
-            | IrNode::FlatImage(_)
-            | IrNode::UninitializedDepth(_)
-            | IrNode::UninitializedImage(_)
-            | IrNode::ZeroedBuffer(_)
-            | IrNode::GrowBuffer(_)
-            | IrNode::UninitializedBuffer(_)
-            | IrNode::ColorAttachment(_)
-            | IrNode::DepthStencilAttachment(_)
-            | IrNode::LoadFile(_)
-            | IrNode::EmbeddedFile(_)
-            | IrNode::DecodeImage(_)
-            | IrNode::VertexBuffer(_)
-            | IrNode::IndexBuffer(_)
-            | IrNode::UniformBuffer(_)
-            | IrNode::MathExpression(_)
-            | IrNode::CompareNumbers(_)
-            | IrNode::EventWhen(_)
-            | IrNode::FloatToText(_)
-            | IrNode::TextTemplate(_)
-            | IrNode::ParseFont(_)
-            | IrNode::DefaultFont(_)
-            | IrNode::ParseString(_)
-            | IrNode::ParseCsv(_)
-            | IrNode::ReadTable(_)
-            | IrNode::KeepFirstElements(_)
-            | IrNode::PackRows(_)
-            | IrNode::ElementCount(_)
-            | IrNode::PoolSnapshot(_)
-            | IrNode::PresizePool(_)
-            | IrNode::ReadBack(_)
-            | IrNode::GatherElements(_)
-            | IrNode::SortByKeys(_)
-            | IrNode::SortOrder(_)
-            | IrNode::IndicesOfTrue(_)
-            | IrNode::PairRows(_)
-            | IrNode::PlainTextToRichText(_)
-            | IrNode::MarkdownToRichText(_)
-            | IrNode::AnimateTextFall(_)
-            | IrNode::AnimateTextRotate(_)
-            | IrNode::AnimateTextScale(_)
-            | IrNode::ShapeText(_)
-            | IrNode::GenerateGlyphAtlas(_)
-            | IrNode::TextMesher(_)
-            | IrNode::ResizeImage(_)
-            | IrNode::ConvertImage(_)
-            | IrNode::Mipmapped(_)
-            | IrNode::JoinImageStorage(_)
-            | IrNode::ImageSize(_)
-            | IrNode::AsImage(_)
-            | IrNode::SetImageSpan(_)
-            | IrNode::ReadImageSpan(_)
-            | IrNode::RegionCorners(_)
-            | IrNode::BakeRegion(_)
-            | IrNode::SplitImageSize(_)
-            | IrNode::ImageSizeFromComponents(_)
-            | IrNode::ColumnsToImage(_)
-            | IrNode::Convert(_)
-            | IrNode::CountFromInteger(_)
-            | IrNode::OrbitCamera(_)
-            | IrNode::AudioInput(_)
-            | IrNode::Fft(_)
-            | IrNode::AudioVolume(_)
-            | IrNode::VideoPlayer(_)
-            | IrNode::Bundle(_)
-            | IrNode::BundleMember(_)
-            | IrNode::ValueFunction(_)
-            | IrNode::CapturedFunction(_)
-            | IrNode::Constant(_)
-            | IrNode::StoredRead(_)
-            | IrNode::Parameter(_) => Vec::new(),
-        }
-    }
 }
 
 impl InputPinGroup for IrNode {
@@ -393,6 +302,9 @@ impl HirNode for IrNode {
     }
     fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
         with_node!(self, node => node.output_pin_specs())
+    }
+    fn callees(&self) -> Vec<Callee> {
+        with_node!(self, node => node.callees())
     }
 }
 
@@ -652,8 +564,8 @@ impl IrGraph {
 
     /// The units its IrNodes call, each compiled on its own: what `codegen`
     /// starts compiling before it lowers the graph.
-    pub fn callees(&self) -> impl Iterator<Item = &Callee> {
-        self.nodes.iter().flat_map(IrNode::callees)
+    pub fn callees(&self) -> impl Iterator<Item = Callee> {
+        self.nodes.iter().flat_map(HirNode::callees)
     }
 
     /// The graph's primary output producer address (first named output), if any.

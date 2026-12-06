@@ -715,6 +715,10 @@ impl TypedHirNode for HirParticleSystem {
                 (UpdateRate::EveryFrame, None)
             }
         };
+        // TODO(Particles) made while expanding, its graph composing the functions wired into its
+        // rules: its call crosses no function, so only codegen builds it. Made with the HirNode, it
+        // would take those functions as code across its call, specialized per code (`HirCall`'s
+        // crossing), like any callee.
         let mut call = HirCall::new(
             self.label.unwrap_or_else(|| "particle system".to_owned()),
             &interface,

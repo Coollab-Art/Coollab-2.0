@@ -41,20 +41,20 @@ use utils::{Error, OptionExt, Result, internal_error};
 #[tracing::instrument(skip_all)]
 pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Executable, Vec<Error>)> {
     let root = &root;
-    let mut callees: Vec<&Callee> = Vec::new();
+    let mut callees: Vec<Callee> = Vec::new();
     for callee in root.callees() {
         // The IrNodes reaching one state share its seed.
-        if !callees.iter().any(|started| started.is_same(callee)) {
+        if !callees.iter().any(|started| started.is_same(&callee)) {
             callees.push(callee);
         }
     }
-    let started: Vec<_> = callees.iter().map(|callee| callee.start(task)).collect();
+    let started: Vec<_> = callees.iter().map(|callee| callee.start_compile(task)).collect();
     for compile in started {
         compile.await?;
     }
     let mut builder = ExecutableBuilder::new();
     for callee in callees {
-        builder.keep_alive(callee.kept_alive());
+        builder.keep_alive(callee.keep_alive_handle());
     }
     let (entry, warnings) = codegen_function(root, &mut builder)?;
     Ok((builder.finish(entry)?, warnings))

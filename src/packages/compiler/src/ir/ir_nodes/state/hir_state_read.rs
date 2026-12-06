@@ -17,6 +17,7 @@ use slots::ProducedEncoding;
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
 #[hir_node(no_default)]
 pub struct HirStateRead<T: WithDataType> {
+    #[hir_node(callees)]
     pub state: StateSpec<T>,
     pub steps_ago: InputPin<DtyInteger>,
     /// Wired to the state's seed arguments (`StateSpec::with_seed_arguments`).
@@ -69,6 +70,7 @@ impl<T: WithDataType + StaticPinKind> TypedHirNode for HirStateRead<T> {
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirStateReadDyn {
+    #[hir_node(callees)]
     pub state: StateSpecDyn,
     pub steps_ago: InputPin<DtyInteger>,
     pub seed_arguments: Vec<InputPin<TypedAtConstruction>>,

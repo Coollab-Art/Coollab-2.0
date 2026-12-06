@@ -8,6 +8,7 @@ use crate::graph::Key;
 use crate::operations::prelude::*;
 use crate::tables::{TableCellsSource, TableId};
 use crate::value_store::{StoredRead, ValueKey};
+use std::any::Any;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use utils::{OptionExt, Result, internal_error};
@@ -28,9 +29,10 @@ pub struct Executable {
 }
 
 /// What a caller keeps alive as long as an executable lives: the units it links, which their
-/// holder keeps by weak reference, so it compiles each once for as long as one is in use.
+/// holder keeps by weak reference, so it compiles each once for as long as one is in use. Each
+/// once, by the address it is held at, however many call sites link it.
 #[derive(Clone, Default)]
-struct KeptAlive(Vec<Arc<dyn std::any::Any + Send + Sync>>);
+struct KeptAlive(HashMap<usize, Arc<dyn Any + Send + Sync>>);
 
 impl std::fmt::Debug for KeptAlive {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -158,14 +160,17 @@ impl ExecutableBuilder {
         for (id, function) in executable.functions() {
             self.functions.entry(id).or_insert_with(|| function.clone());
         }
-        (self.kept_alive.0).extend(executable.kept_alive.0.iter().cloned());
+        for holder in executable.kept_alive.0.values() {
+            self.keep_alive(holder.clone());
+        }
         executable.entry()
     }
 
     /// Keeps `holder` alive as long as the executable lives: what it links, held elsewhere by weak
     /// reference.
-    pub fn keep_alive(&mut self, holder: Arc<dyn std::any::Any + Send + Sync>) {
-        self.kept_alive.0.push(holder);
+    pub fn keep_alive(&mut self, holder: Arc<dyn Any + Send + Sync>) {
+        let address = Arc::as_ptr(&holder).cast::<()>().addr();
+        self.kept_alive.0.entry(address).or_insert(holder);
     }
 
     /// Adds `function`, by its code: adding the same code twice adds it

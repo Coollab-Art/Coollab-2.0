@@ -19,6 +19,7 @@ pub struct HirFilterRows {
     pub label: Option<String>,
     pub table: InputPin<TypedAtConstruction>,
     /// The predicate called per row, its Table not connected yet.
+    #[hir_node(callees)]
     predicate: HirCallOnEachRow,
     /// The Table it is built against.
     table_type: Table,

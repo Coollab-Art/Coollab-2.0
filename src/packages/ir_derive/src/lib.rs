@@ -69,6 +69,10 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   whose remaining pins are built from data and must not collide with them
 ///   (`HirFullscreenPass` and `HirMeshPass`, reflecting a shader's interface).
 ///
+/// Its `callees()` gathers those of each field marked `#[hir_node(callees)]`, of a type
+/// implementing `HoldsCallees`: a `Callee`, a state's spec, a HirNode it holds to expand into.
+/// A field holding one unmarked leaves it unbuilt when its caller expands.
+///
 /// With `#[hir_node(op = OpX)]` on an atomic whose fields map one for one onto
 /// `OpX`'s, but its label, which names the op (`OpOrigin`) - same names, a pin onto the generated pin of the same data type,
 /// any other field onto a field of its own type - it also derives the HirNode's
@@ -118,6 +122,20 @@ pub fn derive_hir_node(input: TokenStream) -> TokenStream {
     let resolution_sources = verify_resolution_sources(fields);
     let label = label_body(fields);
     let set_label = set_label_body(fields);
+    let callee_fields: Vec<&syn::Ident> = fields
+        .iter()
+        .filter(|field| has_hir_node_flag(&field.attrs, "callees"))
+        .filter_map(|field| field.ident.as_ref())
+        .collect();
+    let callees = if callee_fields.is_empty() {
+        quote! { ::std::vec::Vec::new() }
+    } else {
+        quote! {
+            let mut callees = ::std::vec::Vec::new();
+            #( ::compiler::hir_graph::HoldsCallees::add_callees(&self.#callee_fields, &mut callees); )*
+            callees
+        }
+    };
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
     // Without a plain pin to name, the `Default` would be a field-wise
@@ -184,6 +202,9 @@ pub fn derive_hir_node(input: TokenStream) -> TokenStream {
             }
             fn output_pin_specs(&self) -> ::std::vec::Vec<::compiler::pin::OutputPinSpec> {
                 self.output_pin_specs_impl()
+            }
+            fn callees(&self) -> ::std::vec::Vec<::compiler::Callee> {
+                #callees
             }
         }
     }

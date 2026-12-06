@@ -8,8 +8,9 @@ use crate::gpu_helpers::{
     HirPlot, HirRamp, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
+use crate::Callee;
 use crate::ir::{
-    BuildFirst, HirAsImage, HirConvertImage, IrGraph, ValueFunctionType, codegen,
+    HirAsImage, HirConvertImage, IrGraph, ValueFunctionType, codegen,
     verify_value_functions_stay_in_their_unit,
 };
 use crate::pin::{
@@ -43,13 +44,12 @@ pub async fn compile_root(
     compile_unit(fitted_to_render_size(root)?, task).await
 }
 
-/// **The whole compiler**, and the only way to an executable: expand `node`,
-/// insert the conversions its inputs need, then codegen it into the executable the
-/// runtime runs, `node` its entry function, and what compiled degraded. What
-/// the unit calls - a scene, a gated container's body - is a [`Callee`]
-/// compiled through here too, in a task of its own, a child of `task`, and
-/// linked in. What a driver renders compiles through [`compile_root`]. See
-/// `222-Flat Module.md`.
+/// **The whole compiler**, and the only way to an executable: build the callees `node` calls,
+/// expand it, insert the conversions its inputs need, then codegen it into the executable the
+/// runtime runs, `node` its entry function, and what compiled degraded. What the unit calls - a
+/// scene, a gated container's body - is a [`Callee`] compiled through here too, in a task of its
+/// own, a child of `task`, and linked in. What a driver renders compiles through
+/// [`compile_root`]. See `222-Flat Module.md`.
 ///
 /// [`Callee`]: crate::Callee
 #[tracing::instrument(skip_all)]
@@ -57,50 +57,36 @@ pub async fn compile_unit(
     node: Box<dyn ErasedHirNode>,
     task: &TaskContext,
 ) -> Result<(Executable, Vec<Error>)> {
-    compile_expanded(expand_building_callees(node, task).await?, task).await
+    build_callees(node.callees(), task).await?;
+    compile_expanded(expand(node)?, task).await
 }
 
-/// `node` expanded ([`expand`]), each callee a function crosses the call of built first: a call
-/// composing the functions crossing it expands its callee's graph, so an expansion meeting one not
-/// built yet stops, builds it, and expands again - once per callee met.
-// TODO(Compiler) build every callee one expansion meets before expanding again, in parallel, not
-// one per expansion.
-pub(crate) async fn expand_building_callees(
-    node: Box<dyn ErasedHirNode>,
-    task: &TaskContext,
-) -> Result<IrGraph> {
-    // A callee built here is met built at the next expansion, unless a HirNode makes it anew at
-    // each expansion: that would loop forever, so it is our bug. Caught where the callee has a
-    // key, which two distinct callees never share.
-    // TODO(Compiler) caught for a callee with no key too: only a callee made at construction
-    // being shared by every expansion rules it out.
-    let mut built: Vec<(String, String)> = Vec::new();
-    loop {
-        let error = match expand(node.clone_box()) {
-            Ok(graph) => return Ok(graph),
-            Err(error) => error,
-        };
-        let Some(BuildFirst(callee)) = error.find::<BuildFirst>().cloned() else {
-            return Err(error);
-        };
-        if let Some(key) = callee.key() {
-            let identity = (callee.name().to_owned(), key.to_owned());
-            if built.contains(&identity) {
-                return Err(internal_error!(
-                    "{} is unbuilt again once built: its HirNode makes its callee anew at each expansion, rather than once",
-                    callee.name()
-                ));
+/// Builds `callees`, all in parallel, then the callees of the HirNodes they built, one round per
+/// nesting level: a call a function crosses expands its callee's built graph, specialized for the
+/// code wired into it, so every callee an expansion may meet is built before it starts. A
+/// callee's own build error is cached with it, for the UiNode placing it; this fails only when a
+/// build could not run to its end.
+pub(crate) async fn build_callees(mut callees: Vec<Callee>, task: &TaskContext) -> Result<()> {
+    let mut met: Vec<Callee> = Vec::new();
+    while !callees.is_empty() {
+        let mut round: Vec<Callee> = Vec::new();
+        for callee in callees {
+            // Each state read and write holds its seed, and a scene placed twice is one callee.
+            if !(met.iter().chain(&round)).any(|seen| seen.is_same(&callee)) {
+                round.push(callee);
             }
-            built.push(identity);
         }
-        callee.start_build(task).await?;
-        if callee.built().is_none() {
-            return Err(internal_error!(
-                "{} is still not built once its build ended",
-                callee.name()
-            ));
+        let started: Vec<_> = (round.iter()).map(|callee| callee.start_build(task)).collect();
+        for build in started {
+            build.await?;
         }
+        callees = (round.iter())
+            .filter_map(|callee| callee.built()?.ok())
+            .flat_map(|built| built.node.callees())
+            .collect();
+        met.extend(round);
     }
+    Ok(())
 }
 
 /// What a gated container passes its body and reads back from it.
@@ -146,7 +132,8 @@ pub(crate) async fn compile_body(
     outputs: &[BodyOutput],
     task: &TaskContext,
 ) -> Result<(Executable, Vec<Error>)> {
-    let mut graph = expand_building_callees(node, task).await?;
+    build_callees(node.callees(), task).await?;
+    let mut graph = expand(node)?;
     for (output, read) in graph.outputs.iter_mut().zip(outputs) {
         if let Some(accepts) = &read.accepts {
             output.accepts = Some(accepts.clone());
@@ -403,10 +390,10 @@ fn display_sink() -> AcceptedEncodings {
     })
 }
 
-/// The expand phase alone: `node` into a fresh `IrGraph`, its outputs wired
-/// to the graph's, for inspecting the graph before codegen.
+/// The expand phase alone: `node` into a fresh `IrGraph`, its outputs wired to the graph's. Every
+/// callee a function crosses the call of is built already ([`build_callees`]).
 #[tracing::instrument(skip_all)]
-pub fn expand(node: Box<dyn ErasedHirNode>) -> Result<IrGraph> {
+pub(crate) fn expand(node: Box<dyn ErasedHirNode>) -> Result<IrGraph> {
     let mut graph = IrGraph::new();
     let outputs = node.expand_into_dyn(&mut graph)?;
     for (name, output) in outputs.iter() {

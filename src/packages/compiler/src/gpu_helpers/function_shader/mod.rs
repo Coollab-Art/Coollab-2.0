@@ -38,6 +38,7 @@ use slots::pixels_per_scene_unit;
 use slots::{AcceptedEncodings, Application, Encoding, GridShape, ValueType};
 use std::collections::HashMap;
 use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::sync::LazyLock;
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
@@ -211,7 +212,7 @@ impl fmt::Display for LeafName {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum LeafKind {
     /// A single value called as a constant function: a field of the caller's uniform block,
     /// taking a value of `takes`, the ValueType its producer gives, and storing it in `encoding`,
@@ -379,6 +380,28 @@ enum Called {
 }
 
 impl Called {
+    /// Feeds `hasher` what identifies it: its code, and what it calls and reads, by index.
+    fn hash_code(&self, hasher: &mut impl Hasher) -> Result<()> {
+        match self {
+            Called::Code {
+                function,
+                bound_functions,
+                read,
+                tables,
+            } => {
+                0_u8.hash(hasher);
+                function.hash_code(hasher)?;
+                (bound_functions, read).hash(hasher);
+                for (table, leaf) in tables {
+                    (&table.id, &table.layout, leaf).hash(hasher);
+                }
+            }
+            Called::Constant { leaf, read } => (1_u8, leaf, read).hash(hasher),
+            Called::Sample { leaf, read } => (2_u8, leaf, read).hash(hasher),
+        }
+        Ok(())
+    }
+
     /// The type its caller reads it as.
     fn read(&self) -> &ValueFunctionType {
         match self {
@@ -427,8 +450,8 @@ impl Called {
 }
 
 impl FunctionShader {
-    /// Its code, and what feeds each of its leaves, in order: what crosses a call. Composes it, to
-    /// know its identity.
+    /// Its code, and what feeds each of its leaves, in order: what crosses a call. Identified by
+    /// what it composes into, hashed from its parts, never composed.
     pub(crate) fn into_code(self) -> Result<(FunctionCode, Vec<OutputPin<TypedAtConstruction>>)> {
         if self.root + 1 != self.calls.len() {
             return Err(internal_error!(
@@ -438,25 +461,15 @@ impl FunctionShader {
             ));
         }
         let key = {
-            let read = self.calls[self.root].read().clone();
-            let composed = self.compose(&[], |_, root| {
-                let arguments = (read.parameter_wgsl_types()?.iter())
-                    .map(|ty| format!("{ty}()"))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                Ok(format!(
-                    "@fragment fn identified_code() {{ _ = {root}({arguments}); }}"
-                ))
-            })?;
-            let kinds: Vec<_> = (self.leaves.iter())
-                .map(|leaf| {
-                    (
-                        format!("{:?}", leaf.kind),
-                        format!("{}", leaf.producer.pin_type()),
-                    )
-                })
-                .collect();
-            utils::session_hash(&(composed.wgsl, kinds, format!("{read:?}")))
+            let mut written = Ok(());
+            let key = utils::session_hash_with(|hasher| {
+                written = (self.calls.iter()).try_for_each(|called| called.hash_code(hasher));
+                for leaf in &self.leaves {
+                    (&leaf.kind, leaf.producer.pin_type()).hash(hasher);
+                }
+            });
+            written?;
+            key
         };
         let producers = (self.leaves.iter())
             .map(|leaf| leaf.producer.clone())

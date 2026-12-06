@@ -24,6 +24,7 @@ use utils::{Error, OptionExt, Result, internal_error};
 /// target `IrGraph`'s real producers. See `135-Dtn Nodes and Compiler Phases.md`.
 #[derive(Debug, Clone, Default, HirNode)]
 pub struct HirGraph {
+    #[hir_node(callees)]
     nodes: Vec<Box<dyn ErasedHirNode>>,
     /// Named input pins the parent feeds. `HirParameterDyn` nodes inside the body
     /// read them by index; a pin's `from` (set by the parent) is the external

@@ -65,9 +65,10 @@
 //! callee is compiled once per code wired into it, a specialization its caller expands from the
 //! callee's built graph - each function parameter a `HirCapturedFunction` reading the captures
 //! passed as arguments - and the code of each function it returns is composed by its caller, its
-//! captures returned as outputs. An expansion meeting a callee not built yet stops, builds it, and
-//! expands again (`expand_building_callees`). A callee lives while a graph placing it or an
-//! executable linking it does: its holder keeps it by weak reference ([`WeakCallee`]).
+//! captures returned as outputs. So every callee is made when the HirNode calling it is
+//! (`HirNode::callees`), and `compile_unit` builds them all, in parallel, before one expansion
+//! (`build_callees`). A callee lives while a graph placing it or an executable linking it does:
+//! its holder keeps it by weak reference ([`WeakCallees`]).
 //!
 //! `shader_interface` is what connects the two halves: it reflects a
 //! `naga::Module`'s declared interface and turns it into the IrNodes a pass
@@ -112,9 +113,9 @@ pub mod table;
 pub mod text;
 
 pub use bound_slots::{BoundFunction, BoundSlots, OutputsAs};
-pub use callee::{BuildFuture, Built, Callee, Compiled, WeakCallee};
+pub use callee::{BuildFuture, Built, Callee, Compiled, WeakCallees};
 pub use compile::{
-    NotShownAsAnImage, compile_root, compile_unit, expand, is_shown_as_a_plot_or_ramp,
+    NotShownAsAnImage, compile_root, compile_unit, is_shown_as_a_plot_or_ramp,
     rendered_output_type,
 };
 pub use convert::{

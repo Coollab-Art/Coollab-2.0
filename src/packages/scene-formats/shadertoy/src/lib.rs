@@ -14,7 +14,7 @@ use slots::{InheritedRole, InputSlot, Interface, SlotId};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tasks::TaskContext;
-use utils::{OptionExt, Result};
+use utils::{OptionExt, Result, session_hash};
 
 use compiler::gpu_helpers::{
     FULLSCREEN_VERTEX_COUNT, HirConstantSampler, HirForeignPass, NO_ANISOTROPY,
@@ -57,8 +57,9 @@ const SHADERTOY_BUILTINS: &[(BuiltinUniform, &str)] = &[
 pub struct HirShadertoy {
     label: String,
     /// What it calls: its graph, compiled with the graph placing it. Made once, shared by every
-    /// clone: a function wired into a channel crosses the call, so its expansion is retried once
-    /// the callee is built, and must meet the same callee again.
+    /// clone: a function wired into a channel crosses the call, whose callee is built before the
+    /// graph placing it expands.
+    #[hir_node(callees)]
     callee: Callee,
     /// What it takes and gives, read from what its code reads.
     interface: Interface,
@@ -82,7 +83,10 @@ impl HirShadertoy {
             &BoundTypes::default(),
         )?;
         let shader_code: Arc<str> = shader_code.into();
-        let callee = Callee::new("the Shadertoy shader", None, move |task| {
+        // Keyed by its code, which is all its graph depends on: every Shadertoy of that code shares
+        // one build and one compile.
+        let key = format!("shadertoy/{:x}", session_hash(&shader_code));
+        let callee = Callee::new("the Shadertoy shader", Some(key), move |task| {
             let shader_code = shader_code.clone();
             Box::pin(async move {
                 let graph: Box<dyn ErasedHirNode> =

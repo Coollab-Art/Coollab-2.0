@@ -33,11 +33,6 @@ enum Capture {
     Output(Vec<LeafProduction>),
 }
 
-/// Attached to the error of an expansion meeting a call whose callee must be built first, which
-/// [`expand_building_callees`](crate::compile) builds before expanding again.
-#[derive(Debug, Clone)]
-pub(crate) struct BuildFirst(pub(crate) Callee);
-
 impl HirCall {
     /// Whether a function crosses it, in or out.
     pub(crate) fn crosses_functions(&self) -> bool {
@@ -47,20 +42,57 @@ impl HirCall {
     }
 
     /// It expanded into `graph`, a function crossing it: a call of its callee specialized for the
-    /// code of the functions wired into it, then the functions it returns composed here. Errs with
-    /// [`BuildFirst`] until its callee is built.
+    /// code of the functions wired into it, then the functions it returns composed here. Its
+    /// callee is built already (`build_callees`).
     pub(super) fn expand_crossing(self, graph: &mut IrGraph) -> Result<OutputPins> {
         let built = match self.callee.built() {
             Some(built) => built.map_err(|error| self.at_node(error))?,
             None => {
                 return Err(internal_error!(
-                    "'{}' is expanded before its callee is built",
+                    "'{}' is expanded before its callee is built: the HirNode placing it made it while expanding, rather than when it was built",
                     self.label
-                )
-                .attach(BuildFirst(self.callee.clone())));
+                ));
             }
         };
-        let parameters: Vec<PinType> = (built.node.input_pins().iter())
+        let crossings = self.crossings(graph, built.node.as_ref())?;
+        let codes: Vec<Option<FunctionCode>> = (crossings.iter())
+            .map(|argument| match argument {
+                Crossing::Code { code, .. } => Some(code.clone()),
+                Crossing::Data => None,
+            })
+            .collect();
+        let identity = session_hash(
+            &(codes.iter())
+                .map(|code| code.as_ref().map(FunctionCode::key))
+                .collect::<Vec<_>>(),
+        );
+        let specialized = self.callee.specialized(
+            identity,
+            format!("{} for the functions wired into it", self.callee.name()),
+            || specialize(built.node.clone_box(), &codes),
+        )?;
+        let outputs = self.outputs.clone();
+        let (call, argument_producers) = self.specialized_call(specialized, crossings)?;
+        let returned = call.callee.returned().to_vec();
+        let label = call.label.clone();
+        let called = graph.add_atomic(call);
+        let mut expanded = Vec::new();
+        for spec in &outputs {
+            let producer = match &spec.pin_type {
+                PinType::ValueFunction(_) => {
+                    compose_returned(graph, &label, spec, &returned, &called, &argument_producers)?
+                }
+                PinType::Data(_) => called.output_pin_named(&spec.name)?,
+            };
+            expanded.push((spec.name.clone(), producer));
+        }
+        Ok(OutputPins::new(expanded))
+    }
+
+    /// Each of its arguments as it crosses it into `callee`, its callee's built HirNode: as it is,
+    /// or the code of the function wired into it and what feeds that code's captures.
+    fn crossings(&self, graph: &IrGraph, callee: &dyn ErasedHirNode) -> Result<Vec<Crossing>> {
+        let parameters: Vec<PinType> = (callee.input_pins().iter())
             .map(|pin| pin.pin_type())
             .collect();
         if parameters.len() < self.arguments.len() {
@@ -71,11 +103,8 @@ impl HirCall {
                 parameters.len()
             ));
         }
-        // Each argument as it crosses: as it is, or the code of the function wired into it and
-        // what feeds that code's captures.
-        let mut crossing: Vec<Crossing> = Vec::with_capacity(self.arguments.len());
-        for (argument, parameter) in self.arguments.iter().zip(&parameters) {
-            crossing.push(match parameter {
+        (self.arguments.iter().zip(&parameters))
+            .map(|(argument, parameter)| match parameter {
                 PinType::ValueFunction(read) => {
                     let (code, captures) =
                         FunctionShader::of(graph, argument, read, ImageFilter::Hardware)
@@ -86,7 +115,7 @@ impl HirCall {
                                     argument.name, self.label
                                 ))
                             })?;
-                    Crossing::Code { code, captures }
+                    Ok(Crossing::Code { code, captures })
                 }
                 PinType::Data(_) => {
                     if let PinType::ValueFunction(_) = argument.pin_type() {
@@ -96,33 +125,22 @@ impl HirCall {
                             argument.name
                         ));
                     }
-                    Crossing::Data
+                    Ok(Crossing::Data)
                 }
-            });
-        }
-        let identity = session_hash(
-            &(crossing.iter())
-                .map(|argument| match argument {
-                    Crossing::Code { code, .. } => Some(code.key()),
-                    Crossing::Data => None,
-                })
-                .collect::<Vec<_>>(),
-        );
-        let codes: Vec<Option<FunctionCode>> = (crossing.iter())
-            .map(|argument| match argument {
-                Crossing::Code { code, .. } => Some(code.clone()),
-                Crossing::Data => None,
             })
-            .collect();
-        let specialized = self.callee.specialized(
-            identity,
-            format!("{} for the functions wired into it", self.callee.name()),
-            || specialize(built.node.clone_box(), &codes),
-        )?;
-        // The call of the specialization: its data arguments, then each code's captures in its
-        // place; its data outputs, then the captures of what it returns.
+            .collect()
+    }
+
+    /// Its call of `specialized`, its arguments `crossings`: its data arguments, then each code's
+    /// captures in its place; its data outputs, then the captures of what it returns. And what
+    /// feeds each of its arguments, by index.
+    fn specialized_call(
+        self,
+        specialized: Callee,
+        crossings: Vec<Crossing>,
+    ) -> Result<(HirCall, Vec<Option<OutputPin<TypedAtConstruction>>>)> {
         let mut arguments = Vec::new();
-        for (argument, crossing) in self.arguments.into_iter().zip(crossing) {
+        for (argument, crossing) in self.arguments.into_iter().zip(crossings) {
             match crossing {
                 Crossing::Data => arguments.push(argument),
                 Crossing::Code { code, captures } => {
@@ -141,10 +159,9 @@ impl HirCall {
                 }
             }
         }
-        let argument_producers: Vec<Option<OutputPin<TypedAtConstruction>>> = (arguments.iter())
+        let argument_producers = (arguments.iter())
             .map(|pin| pin.require_producer().ok())
             .collect();
-        let returned = specialized.returned().to_vec();
         let (mut outputs, mut output_roles) = (Vec::new(), Vec::new());
         for (spec, role) in self.outputs.iter().zip(&self.output_roles) {
             if !matches!(spec.pin_type, PinType::ValueFunction(_)) {
@@ -152,7 +169,7 @@ impl HirCall {
                 output_roles.push(role.clone());
             }
         }
-        for function in &returned {
+        for function in specialized.returned() {
             for (index, pin_type) in function.code.capture_types().iter().enumerate() {
                 if let Some(Capture::Output(produces)) = function.captures.get(index) {
                     outputs.push(
@@ -164,7 +181,7 @@ impl HirCall {
             }
         }
         let call = HirCall {
-            label: self.label.clone(),
+            label: self.label,
             call_site: self.call_site,
             callee: specialized,
             arguments,
@@ -173,40 +190,39 @@ impl HirCall {
             shared_encodings: self.shared_encodings,
             update_rate: self.update_rate,
         };
-        let called = graph.add_atomic(call);
-        let mut expanded = Vec::new();
-        for spec in &self.outputs {
-            let producer = match &spec.pin_type {
-                PinType::ValueFunction(_) => {
-                    let function = (returned.iter())
-                        .find(|function| function.output == spec.name)
-                        .with_internal_context(|| {
-                            format!("the callee of '{}' returns no `{}`", self.label, spec.name)
-                        })?;
-                    let mut captured = HirCapturedFunction::new(function.code.clone());
-                    captured.label = Some(format!("{}.{}", self.label, spec.name));
-                    let producers = (function.captures.iter().enumerate())
-                        .map(|(index, capture)| match capture {
-                            Capture::Argument(argument) => (argument_producers.get(*argument))
-                                .cloned()
-                                .flatten()
-                                .with_internal_context(|| {
-                                    format!("no argument {argument} feeds a returned capture")
-                                }),
-                            Capture::Output(_) => {
-                                called.output_pin_named(&capture_name(&function.output, index))
-                            }
-                        })
-                        .collect::<Result<Vec<_>>>()?;
-                    captured.connect_captures(producers)?;
-                    graph.add_atomic(captured)
-                }
-                PinType::Data(_) => called.output_pin_named(&spec.name)?,
-            };
-            expanded.push((spec.name.clone(), producer));
-        }
-        Ok(OutputPins::new(expanded))
+        Ok((call, argument_producers))
     }
+}
+
+/// The function the output `spec` of the call `label` returns, composed here from what its callee
+/// `returned`: its code, its captures fed by the arguments `argument_producers` or the outputs of
+/// `called`, the call.
+fn compose_returned(
+    graph: &mut IrGraph,
+    label: &str,
+    spec: &OutputPinSpec,
+    returned: &[ReturnedFunction],
+    called: &OutputPins,
+    argument_producers: &[Option<OutputPin<TypedAtConstruction>>],
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let function = (returned.iter())
+        .find(|function| function.output == spec.name)
+        .with_internal_context(|| format!("the callee of '{label}' returns no `{}`", spec.name))?;
+    let mut captured = HirCapturedFunction::new(function.code.clone());
+    captured.label = Some(format!("{label}.{}", spec.name));
+    let producers = (function.captures.iter().enumerate())
+        .map(|(index, capture)| match capture {
+            Capture::Argument(argument) => (argument_producers.get(*argument))
+                .cloned()
+                .flatten()
+                .with_internal_context(|| {
+                    format!("no argument {argument} feeds a returned capture")
+                }),
+            Capture::Output(_) => called.output_pin_named(&capture_name(&function.output, index)),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    captured.connect_captures(producers)?;
+    Ok(graph.add_atomic(captured))
 }
 
 /// An argument of a call, as it crosses it.
@@ -224,9 +240,11 @@ fn capture_name(slot: &str, index: usize) -> String {
     format!("{slot}.capture_{index}")
 }
 
-/// The unit `node` is, each of its function parameters given the code of `codes` at its index -
-/// its captures parameters of the unit in its place - expanded, and the functions it returns
-/// composed: each read from its outputs, its captures output in its place but those it was passed.
+/// The specialization of the callee whose built HirNode is `node` for the code `codes` gives each
+/// of its function parameters, by index: the unit it is, each such parameter fed that code - whose
+/// captures become parameters of the unit in its place - expanded; and each function it returns,
+/// its code composed from the expanded graph, its captures outputs of the unit in its place - but
+/// a capture it was passed, which its caller feeds from that argument.
 fn specialize(
     mut node: Box<dyn ErasedHirNode>,
     codes: &[Option<FunctionCode>],

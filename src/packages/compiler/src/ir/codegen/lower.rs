@@ -349,7 +349,7 @@ impl Lower for HirSwitcher {
             active_scene: codegen.lower_pin(&self.active_scene)?,
             scenes,
             transition,
-            roles: codegen.forwarded_roles(self.role_inputs(), &self.callees())?,
+            roles: codegen.forwarded_roles(self.role_inputs(), &self.bodies())?,
         };
         Ok(codegen.add_operation(
             Operation::Switcher(operation),

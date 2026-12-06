@@ -2,7 +2,7 @@
 //! [`ModuleResolver`] its caller hands it says what a module path names.
 
 use super::copy::{Item, MemberNames, copy_items};
-use super::imports::{Import, ModulePath, read_imports};
+use super::imports::{Import, ModulePath, imported_modules, read_imports};
 use super::stubs::stubs_of;
 use super::{WgslComposer, aliases_wgsl, verify_declares_no_interface};
 use crate::parse_wgsl::parse_validated_wgsl;
@@ -10,7 +10,8 @@ use naga::front::wgsl::parse_str;
 use serde::{Deserialize, Serialize};
 use slots::{Dimension, ParameterBindings};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use utils::{Error, Result, ResultExt, user_error};
 
@@ -259,6 +260,19 @@ impl CodeEnvironment {
         self.bindings.dimension
     }
 
+    /// Feeds `hasher` what `wgsl` composes into in it, without composing it: `wgsl`, what it is
+    /// bound to, and the text of each module it imports, transitively, as resolved through it.
+    pub(crate) fn hash_code(&self, wgsl: &str, hasher: &mut impl Hasher) -> Result<()> {
+        self.bindings.hash(hasher);
+        hash_with_imports(
+            &self.modules,
+            wgsl,
+            &self.bindings,
+            hasher,
+            &mut HashSet::new(),
+        )
+    }
+
     /// Code importing nothing, of no dimension.
     pub fn none() -> Self {
         Self::new(SharedModuleResolver::none(), None)
@@ -268,6 +282,30 @@ impl CodeEnvironment {
     pub fn of_dimension(dimension: Dimension) -> Self {
         Self::new(SharedModuleResolver::none(), Some(dimension))
     }
+}
+
+/// Feeds `hasher` `wgsl`, and the path and text of each module it imports through `resolver`,
+/// transitively: each (path, text) once, so an import cycle ends - the composer refuses it.
+fn hash_with_imports(
+    resolver: &dyn ModuleResolver,
+    wgsl: &str,
+    bindings: &GenericBindings,
+    hasher: &mut impl Hasher,
+    hashed: &mut HashSet<(String, u64)>,
+) -> Result<()> {
+    wgsl.hash(hasher);
+    for path in imported_modules(wgsl)? {
+        let path_text = path.to_string();
+        path_text.hash(hasher);
+        let Some(module) = resolver.resolve(&path, bindings)? else {
+            // Composing it errs on the module it names nothing.
+            continue;
+        };
+        if hashed.insert((path_text, utils::session_hash(&module.wgsl))) {
+            hash_with_imports(module.imports.as_ref(), &module.wgsl, bindings, hasher, hashed)?;
+        }
+    }
+    Ok(())
 }
 
 /// A resolver that code read through it keeps until it is composed: a `HirValueFunction` holds the
