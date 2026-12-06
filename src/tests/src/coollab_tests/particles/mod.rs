@@ -4,13 +4,12 @@
 
 use crate::Result;
 use crate::coollab_tests;
-use crate::coollab_tests::Project;
+use crate::coollab_tests::{Project, shipped_brick};
 use crate::test_definition::Authored;
-use compiler::SharedModuleResolver;
 use compiler::particles::{Dimension, ParticleShape};
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BrickText, BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene,
+    BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene,
     ParticleSceneSettings, ParticleScenes, PlacedScene, TableUse, UiNodeKind, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
@@ -168,7 +167,7 @@ impl TableParticles {
     }
 }
 
-/// The shipped Disk and Soft Shape, which [`SoftDisk`] places.
+// The shipped Disk and Soft Shape, which `SoftDisk` places.
 const DISK: SceneId = SceneId::from_raw(50);
 const SOFT_SHAPE: SceneId = SceneId::from_raw(51);
 
@@ -241,16 +240,3 @@ impl SoftDisk {
     }
 }
 
-/// The shipped Brick named `name`, as a project copies it, as the scene `id`.
-pub(super) fn shipped_brick(id: SceneId, name: &str) -> Result<Scene> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../apps/editor/res/Library/Bricks")
-        .join(format!("{name}.clbbrick"));
-    let source = BrickText::read(&path)?;
-    Ok(Scene::from_source(
-        id,
-        name,
-        SceneHashes::of_whole_source(utils::stable_hash(source.text())),
-        source.with_modules(SharedModuleResolver::none()),
-    ))
-}

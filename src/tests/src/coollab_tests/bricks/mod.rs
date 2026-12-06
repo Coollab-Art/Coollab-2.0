@@ -5,16 +5,15 @@
 use crate::Result;
 use crate::coollab_tests;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::shipped_brick;
 use crate::test_definition::Authored;
-use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
-use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
+use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, Position2DValue, Value};
 use slots::{LeafType, SlotId, SlotPath, SlotType};
-use std::path::Path;
 
 coollab_tests!(
     colors_mixed_toward_transparent,
@@ -48,8 +47,10 @@ fn three_aligned(aligned: &str, values: &[(&str, Value)]) -> Result<Project> {
     let mut connections = Vec::new();
     let mut authored = Vec::new();
     let aligns = [(0, "centered"), (1, "inside"), (2, "outside")];
+    let mut shaped_disks = Vec::new();
     for (index, (as_int, align)) in aligns.into_iter().enumerate() {
         let (disk, shaped) = (nodes.len(), nodes.len() + 1);
+        shaped_disks.push(shaped);
         nodes.push(placing(&format!("disk {align}"), DISK));
         nodes.push(placing(&format!("{aligned} {align}"), ALIGNED));
         connections.push(wire(disk, "main", shaped, "shape")?);
@@ -69,13 +70,16 @@ fn three_aligned(aligned: &str, values: &[(&str, Value)]) -> Result<Project> {
         }
     }
     // The first two screened, then the third over them.
+    let [first, second, third] = shaped_disks[..] else {
+        unreachable!("one shaped disk per align")
+    };
     let screens = nodes.len();
     nodes.push(placing("screen first two", SCREEN));
     nodes.push(placing("screen the third", SCREEN));
     connections.extend([
-        wire(1, "main", screens, "over")?,
-        wire(3, "main", screens, "under")?,
-        wire(5, "main", screens + 1, "over")?,
+        wire(first, "main", screens, "over")?,
+        wire(second, "main", screens, "under")?,
+        wire(third, "main", screens + 1, "over")?,
         wire(screens, "main", screens + 1, "under")?,
     ]);
     let image = nodes.len();
@@ -98,20 +102,6 @@ fn three_aligned(aligned: &str, values: &[(&str, Value)]) -> Result<Project> {
             tables: Default::default(),
         },
     })
-}
-
-/// The shipped Brick named `name`, as a project copies it, as the scene `id`.
-fn shipped_brick(id: SceneId, name: &str) -> Result<Scene> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../apps/editor/res/Library/Bricks")
-        .join(format!("{name}.clbbrick"));
-    let source = BrickText::read(&path)?;
-    Ok(Scene::from_source(
-        id,
-        name,
-        SceneHashes::of_whole_source(utils::stable_hash(source.text())),
-        source.with_modules(SharedModuleResolver::none()),
-    ))
 }
 
 /// What the value set on the input `input` of `node`, of the root, left unwired, is kept under.

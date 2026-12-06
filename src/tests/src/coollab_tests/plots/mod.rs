@@ -7,15 +7,14 @@
 
 use crate::Result;
 use crate::coollab_tests;
-use crate::coollab_tests::Project;
+use crate::coollab_tests::{Project, shipped_brick};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{BrickText, PlacedScene, UiNodeKind, shipped_modules};
+use coollab_formats::{PlacedScene, UiNodeKind};
 use runtime::{AuthoredTables, NodeId, TableId, ValueKey};
-use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
+use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, Value};
 use slots::{NamedTable, SlotId, SlotPath, TableRows, ValueType};
-use std::path::Path;
 use table::AuthoredTable;
 
 coollab_tests!(
@@ -107,6 +106,8 @@ fn shipped_alone(
             Ok((key, value))
         })
         .collect::<Result<_>>()?;
+    let mut scenes = Scenes::new();
+    scenes.insert_keeping_compiles(shipped_brick(SHOWN, name)?);
     Ok(Project {
         graph: UiGraph {
             scene: ROOT,
@@ -114,23 +115,7 @@ fn shipped_alone(
             connections: Vec::new(),
         },
         shown: UiNodeIndex(0),
-        scenes: shipped_brick(name)?,
+        scenes,
         authored: Authored { values, tables },
     })
-}
-
-/// The shipped Brick `name`, read as a project copies it.
-fn shipped_brick(name: &str) -> Result<Scenes> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../apps/editor/res/Library/Bricks")
-        .join(format!("{name}.clbbrick"));
-    let source = BrickText::read(&path)?;
-    let mut scenes = Scenes::new();
-    scenes.insert_keeping_compiles(Scene::from_source(
-        SHOWN,
-        name,
-        SceneHashes::of_whole_source(utils::stable_hash(source.text())),
-        source.with_modules(shipped_modules()),
-    ));
-    Ok(scenes)
 }

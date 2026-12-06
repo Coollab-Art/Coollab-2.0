@@ -12,7 +12,9 @@ use crate::Result;
 use crate::graph_tests::verify_all_files_registered;
 use crate::test_definition::{Authored, IntoRoot, Root, TestDef};
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
-use scene_format::Scenes;
+use coollab_formats::{BrickText, shipped_modules};
+use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
+use std::path::Path;
 use utils::ResultExt;
 
 pub fn tests() -> Result<Vec<TestDef>> {
@@ -64,4 +66,18 @@ impl IntoRoot for Project {
             authored: self.authored,
         })
     }
+}
+
+/// The shipped Brick named `name`, as a project copies it, as the scene `id`.
+fn shipped_brick(id: SceneId, name: &str) -> Result<Scene> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../apps/editor/res/Library/Bricks")
+        .join(format!("{name}.clbbrick"));
+    let source = BrickText::read(&path)?;
+    Ok(Scene::from_source(
+        id,
+        name,
+        SceneHashes::of_whole_source(utils::stable_hash(source.text())),
+        source.with_modules(shipped_modules()),
+    ))
 }

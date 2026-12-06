@@ -335,8 +335,6 @@ impl<'a> SceneLowering<'a> {
             implicit.as_ref(),
         )?;
         wired.extend(own_shapes);
-        // Placed first, each read as a wire into its input, so the placement types the input as
-        // what its function computes (a lone Outline outlining a Disk: a shape).
         // A renderer draws its particle scene's particles while nothing is wired into it - here,
         // in a graph, it draws nothing, nor has the defaults its particle scene gives it.
         let draws_nothing = self.kind == AuthoredSceneKind::Graph
@@ -351,6 +349,9 @@ impl<'a> SceneLowering<'a> {
                 error
             }
         };
+        // Placed first, each read as a wire into its input, so the placement types the input as
+        // what its function computes (a lone Outline outlining a Disk: a shape). After the
+        // particles' own shapes, so an input they feed takes no default of its own.
         let defaults = self
             .wired_default_functions(graph, scene, &placed_scene.picks, &wired, &mut Vec::new())
             .map_err(pointing_to_a_particle_scene)?;

@@ -4,7 +4,8 @@
 //! (the Checkerboard's squares a quarter of a unit), white and transparent, a cell's corner at its
 //! centre; stretched where its sides differ, smaller in the small one, each cell's edge sharp.
 
-use super::{SPRITES, TableParticles, shipped_brick};
+use super::{SPRITES, TableParticles};
+use crate::coollab_tests::shipped_brick;
 use crate::Result;
 use crate::coollab_tests::Project;
 use compiler::particles::ParticleShape;

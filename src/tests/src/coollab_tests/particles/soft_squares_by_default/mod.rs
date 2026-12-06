@@ -8,7 +8,8 @@
 //! per axis of a pixel where Soft Shape takes the widest: on a sprite of equal sides the two agree,
 //! which keeps the copy honest.
 
-use super::{SPRITES, TableParticles, shipped_brick};
+use super::{SPRITES, TableParticles};
+use crate::coollab_tests::shipped_brick;
 use crate::Result;
 use crate::coollab_tests::Project;
 use compiler::particles::ParticleShape;
