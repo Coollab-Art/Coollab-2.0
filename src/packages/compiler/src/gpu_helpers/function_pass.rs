@@ -103,7 +103,7 @@ impl FunctionPass<'_> {
         // The pass's pins are named after the fields and bindings as the shader writes them.
         let field = |prelude_name: &str| composed.member(UNIFORM_STRUCT, prelude_name);
         let mut pass =
-            HirFullscreenPass::new(&composed.wgsl, stored, function.texture_reads(&composed)?)?;
+            HirFullscreenPass::new(&composed.wgsl, stored, function.texture_reads(composed.names())?)?;
         pass.label = Some(label);
         pass.color_attachment.connect(color_attachment);
         pass.input_pin(field(WIDTH_FIELD)?)?
@@ -113,7 +113,7 @@ impl FunctionPass<'_> {
         for (name, pin) in vector_fields {
             (pass.input_pin(field(name)?)?).connect(pin.into_output_pin())?;
         }
-        function.plug_bindings(&mut pass, graph, &composed, &composed)?;
+        function.plug_bindings(&mut pass, graph, composed.names(), composed.names())?;
         graph.add_node(pass)
     }
 }

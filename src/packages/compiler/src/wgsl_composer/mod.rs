@@ -272,16 +272,21 @@ impl WgslComposer {
             .filter_map(|(declared, (struct_name, index))| {
                 let (handle, _) = (module.types.iter())
                     .find(|(_, ty)| ty.name.as_deref() == Some(struct_name.as_str()))?;
+                let struct_name = names.get(&NameKey::Type(handle))?.clone();
+                let name = names.get(&NameKey::StructMember(handle, index))?.clone();
                 Some((
                     declared,
-                    names.get(&NameKey::StructMember(handle, index))?.clone(),
+                    WrittenMember {
+                        struct_name,
+                        index,
+                        name,
+                    },
                 ))
             })
             .collect();
         Ok(ComposedShader {
             wgsl: naga_module_to_wgsl(&module).internal_context("writing the composed shader")?,
-            bindings,
-            members,
+            names: ShaderNames { bindings, members },
         })
     }
 }
@@ -320,13 +325,181 @@ pub fn family_aliases_wgsl(dimension: Dimension) -> Result<String> {
 /// builtin's name), so they are read from it, never predicted (`273-WGSL Composer.md`).
 pub struct ComposedShader {
     pub wgsl: String,
+    names: ShaderNames,
+}
+
+/// The names a shader gives the prelude's bindings and structs' members, which a pass dispatching
+/// it names its pins by.
+#[derive(Clone, Debug)]
+pub struct ShaderNames {
     /// By the name the prelude declares each with; those compacted away are left out.
     bindings: HashMap<String, String>,
     /// By the prelude's names of the struct and the member.
-    members: HashMap<(String, String), String>,
+    members: HashMap<(String, String), WrittenMember>,
+}
+
+#[derive(Clone, Debug)]
+struct WrittenMember {
+    struct_name: String,
+    index: u32,
+    name: String,
 }
 
 impl ComposedShader {
+    /// The name the shader gives the prelude's binding `name`: an error once compacted away.
+    pub fn binding(&self, name: &str) -> Result<&str> {
+        self.names.binding(name)
+    }
+
+    /// The name the shader gives the member `member` of the prelude's struct `struct_name`.
+    pub fn member(&self, struct_name: &str, member: &str) -> Result<&str> {
+        self.names.member(struct_name, member)
+    }
+
+    pub fn names(&self) -> &ShaderNames {
+        &self.names
+    }
+
+    /// Copies its items into `target`, a module of foreign code calling them, each named
+    /// `<prefix><name>`, its bindings moved to the group `group`, numbered from `first_binding`
+    /// on: a shader composed apart, linked into code that does not know it.
+    pub(crate) fn link_into(
+        &self,
+        target: &mut Module,
+        prefix: &str,
+        group: u32,
+        first_binding: u32,
+    ) -> Result<LinkedShader> {
+        let module = parse_str(&self.wgsl).map_err(|error| {
+            internal_error!(
+                "the composed shader does not parse again: {}",
+                error.emit_to_string(&self.wgsl)
+            )
+        })?;
+        let items = copy_items(&module, target, &HashMap::new(), prefix)?;
+        let mut copied: Vec<Handle<naga::GlobalVariable>> = (items.values())
+            .filter_map(|item| match item {
+                Item::Global(handle) => Some(*handle),
+                Item::Type(_) | Item::Constant(_) | Item::Override(_) | Item::Function(_) => {
+                    None
+                }
+            })
+            .collect();
+        // The order is arbitrary: only the numbers being apart matters.
+        copied.sort_by_key(|handle| handle.index());
+        let mut next_binding = first_binding;
+        for handle in copied {
+            if let Some(binding) = &mut target.global_variables[handle].binding {
+                *binding = naga::ResourceBinding {
+                    group,
+                    binding: next_binding,
+                };
+                next_binding += 1;
+            }
+        }
+        Ok(LinkedShader {
+            prefix: prefix.to_owned(),
+            items,
+            binding_count: next_binding - first_binding,
+            names: self.names.clone(),
+        })
+    }
+}
+
+/// `foreign`, a whole shader written apart - an ISF's, a Shadertoy's - with every call of a stub
+/// it declares made a call of a function of a shader composed apart: each of `composed` with the
+/// functions it implements, as (the stub's name, the function's name in it). Each composed shader
+/// is linked first ([`ComposedShader::link_into`]), its bindings moved to `group`, which
+/// `foreign` must leave free, so every function `foreign` calls is declared before it, as naga
+/// requires; `foreign`'s own items and entry points keep their names. A stub `foreign` does not
+/// declare is skipped: its code no longer calls it.
+pub(crate) fn link_foreign_shader(
+    foreign: &Module,
+    composed: &[(&ComposedShader, Vec<(String, String)>)],
+    group: u32,
+) -> Result<(Module, Vec<LinkedShader>)> {
+    let mut linked_module = Module::default();
+    let mut linked = Vec::with_capacity(composed.len());
+    let mut bound = HashMap::new();
+    let mut next_binding = 0;
+    for (index, (shader, implemented)) in composed.iter().enumerate() {
+        let shader = shader.link_into(
+            &mut linked_module,
+            &format!("composed{index}_"),
+            group,
+            next_binding,
+        )?;
+        next_binding += shader.binding_count();
+        for (stub, function) in implemented {
+            bound.insert(stub.clone(), Item::Function(shader.function(function)?));
+        }
+        linked.push(shader);
+    }
+    copy::copy_shader(foreign, &mut linked_module, &bound, "")?;
+    Ok((linked_module, linked))
+}
+
+/// A [`ComposedShader`] linked into foreign code ([`ComposedShader::link_into`]).
+pub(crate) struct LinkedShader {
+    prefix: String,
+    /// By the name the composed shader wrote each with.
+    items: HashMap<String, Item>,
+    binding_count: u32,
+    /// As the composed shader named them.
+    names: ShaderNames,
+}
+
+impl LinkedShader {
+    /// Its function the composed shader wrote `name`.
+    pub(crate) fn function(&self, name: &str) -> Result<Handle<Function>> {
+        match self.items.get(name) {
+            Some(Item::Function(function)) => Ok(*function),
+            _ => Err(internal_error!(
+                "the linked shader declares no function `{name}`"
+            )),
+        }
+    }
+
+    pub(crate) fn binding_count(&self) -> u32 {
+        self.binding_count
+    }
+
+    /// The names `module`, the module it was linked into, is written with give the prelude's
+    /// bindings and members.
+    pub(crate) fn names_in(&self, module: &Module) -> ShaderNames {
+        let names = names_written(module);
+        let prefixed = |name: &str| format!("{}{name}", self.prefix);
+        let bindings = (self.names.bindings.iter())
+            .filter_map(|(declared, composed)| {
+                let (handle, _) = (module.global_variables.iter()).find(|(_, global)| {
+                    global.name.as_deref() == Some(prefixed(composed).as_str())
+                })?;
+                Some((
+                    declared.clone(),
+                    names.get(&NameKey::GlobalVariable(handle))?.clone(),
+                ))
+            })
+            .collect();
+        let members = (self.names.members.iter())
+            .filter_map(|(declared, member)| {
+                let (handle, _) = (module.types.iter()).find(|(_, ty)| {
+                    ty.name.as_deref() == Some(prefixed(&member.struct_name).as_str())
+                })?;
+                Some((
+                    declared.clone(),
+                    WrittenMember {
+                        struct_name: names.get(&NameKey::Type(handle))?.clone(),
+                        index: member.index,
+                        name: names.get(&NameKey::StructMember(handle, member.index))?.clone(),
+                    },
+                ))
+            })
+            .collect();
+        ShaderNames { bindings, members }
+    }
+}
+
+impl ShaderNames {
     /// The name the shader gives the prelude's binding `name`: an error once compacted away.
     pub fn binding(&self, name: &str) -> Result<&str> {
         (self.bindings.get(name).map(String::as_str))
@@ -338,7 +511,7 @@ impl ComposedShader {
         (self
             .members
             .get(&(struct_name.to_owned(), member.to_owned())))
-        .map(String::as_str)
+        .map(|member| member.name.as_str())
         .with_internal_context(|| {
             format!("the composed shader has no member `{member}` of `{struct_name}`")
         })

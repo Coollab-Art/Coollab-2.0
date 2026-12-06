@@ -205,6 +205,18 @@ impl HirMeshPass {
         result.into_connect_result()
     }
 
+    /// The name of the fragment stage's only color output - what its output pin is named - or
+    /// `fallback` for one it does not name. Errs on a stage writing several.
+    pub(crate) fn sole_color_output(&self, fallback: &str) -> Result<String> {
+        if self.color_outputs.len() != 1 {
+            return Err(internal_error!(
+                "the fragment shader writes {} color outputs, where one was expected",
+                self.color_outputs.len()
+            ));
+        }
+        Ok(self.color_outputs.name(0).unwrap_or(fallback).to_owned())
+    }
+
     /// The color targets in `@location` order, as indices into `color_targets`.
     fn color_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.color_targets.len()).collect();

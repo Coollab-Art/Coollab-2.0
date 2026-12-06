@@ -10,7 +10,8 @@
 use naga::diagnostic_filter::DiagnosticFilterNode;
 use naga::proc::NameKey;
 use naga::{
-    Arena, ArraySize, Block, Constant, CooperativeData, Expression, Function, FunctionArgument,
+    Arena, ArraySize, Block, Constant, CooperativeData, EntryPoint, Expression, Function,
+    FunctionArgument,
     FunctionResult, GlobalVariable, Handle, ImageQuery, LocalVariable, Module, Override,
     PredeclaredType, SampleLevel, SpecialTypes, Statement, StructMember, Type, TypeInner,
 };
@@ -91,19 +92,28 @@ pub(super) fn copy_items(
     bound: &HashMap<String, Item>,
     prefix: &str,
 ) -> Result<HashMap<String, Item>> {
-    let mut copier = Copier {
-        source,
-        composed,
-        bound,
-        prefix,
-        types: HashMap::new(),
-        constants: HashMap::new(),
-        overrides: HashMap::new(),
-        globals: HashMap::new(),
-        functions: HashMap::new(),
-        global_expressions: HashMap::new(),
-        diagnostic_filters: HashMap::new(),
-    };
+    copy_named_items(&mut Copier::new(source, composed, bound, prefix))
+}
+
+/// [`copy_items`], and `source`'s entry points, under their own names: a whole shader copied
+/// into a module declaring what it calls.
+pub(super) fn copy_shader(
+    source: &Module,
+    composed: &mut Module,
+    bound: &HashMap<String, Item>,
+    prefix: &str,
+) -> Result<()> {
+    let mut copier = Copier::new(source, composed, bound, prefix);
+    copy_named_items(&mut copier)?;
+    for entry_point in &source.entry_points {
+        let copied = copier.copy_entry_point(entry_point)?;
+        copier.composed.entry_points.push(copied);
+    }
+    Ok(())
+}
+
+fn copy_named_items(copier: &mut Copier) -> Result<HashMap<String, Item>> {
+    let (source, bound) = (copier.source, copier.bound);
     // A predeclared type (`modf`'s result) is found by its key when an expression's type is
     // resolved, never through a handle the copy would follow.
     for &predeclared in source.special_types.predeclared_types.values() {
@@ -172,6 +182,27 @@ enum Scope {
 }
 
 impl<'a> Copier<'a> {
+    fn new(
+        source: &'a Module,
+        composed: &'a mut Module,
+        bound: &'a HashMap<String, Item>,
+        prefix: &'a str,
+    ) -> Self {
+        Self {
+            source,
+            composed,
+            bound,
+            prefix,
+            types: HashMap::new(),
+            constants: HashMap::new(),
+            overrides: HashMap::new(),
+            globals: HashMap::new(),
+            functions: HashMap::new(),
+            global_expressions: HashMap::new(),
+            diagnostic_filters: HashMap::new(),
+        }
+    }
+
     fn copy_type(&mut self, handle: Handle<Type>) -> Result<Handle<Type>> {
         if let Some(&copied) = self.types.get(&handle) {
             return Ok(copied);
@@ -400,6 +431,22 @@ impl<'a> Copier<'a> {
             return Ok(copied);
         }
         let source = self.source;
+        // A stub's calls are calls of the function bound to its name.
+        if let Some(Item::Function(bound)) = self.bound_item(&source.functions[handle].name) {
+            self.functions.insert(handle, bound);
+            return Ok(bound);
+        }
+        let function = self.copied_function(&source.functions[handle])?;
+        let copied = self
+            .composed
+            .functions
+            .append(function, source.functions.get_span(handle));
+        self.functions.insert(handle, copied);
+        Ok(copied)
+    }
+
+    /// `function`'s copy, every handle it holds remapped.
+    fn copied_function(&mut self, function: &Function) -> Result<Function> {
         let Function {
             name,
             arguments,
@@ -409,13 +456,7 @@ impl<'a> Copier<'a> {
             named_expressions,
             body,
             diagnostic_filter_leaf,
-        } = &source.functions[handle];
-        // A stub's calls are calls of the function bound to its name.
-        if let Some(Item::Function(bound)) = self.bound_item(name) {
-            self.functions.insert(handle, bound);
-            return Ok(bound);
-        }
-
+        } = function;
         let arguments = arguments
             .iter()
             .map(|FunctionArgument { name, ty, binding }| {
@@ -452,7 +493,7 @@ impl<'a> Copier<'a> {
         let mut body = body.clone();
         self.remap_block(&mut body)?;
 
-        let function = Function {
+        Ok(Function {
             name: self.renamed(name),
             arguments,
             result,
@@ -466,13 +507,41 @@ impl<'a> Copier<'a> {
             diagnostic_filter_leaf: diagnostic_filter_leaf
                 .map(|filter| self.copy_diagnostic_filter(filter))
                 .transpose()?,
-        };
-        let copied = self
-            .composed
-            .functions
-            .append(function, source.functions.get_span(handle));
-        self.functions.insert(handle, copied);
-        Ok(copied)
+        })
+    }
+
+    fn copy_entry_point(&mut self, entry_point: &EntryPoint) -> Result<EntryPoint> {
+        let EntryPoint {
+            name,
+            stage,
+            early_depth_test,
+            workgroup_size,
+            workgroup_size_overrides,
+            function,
+            mesh_info,
+            task_payload,
+            incoming_ray_payload,
+        } = entry_point;
+        if workgroup_size_overrides.is_some()
+            || mesh_info.is_some()
+            || task_payload.is_some()
+            || incoming_ray_payload.is_some()
+        {
+            return Err(unsupported_error!(
+                "copying the entry point `{name}`, of a workgroup size set by overrides, or a mesh, task or ray tracing one"
+            ));
+        }
+        Ok(EntryPoint {
+            name: name.clone(),
+            stage: *stage,
+            early_depth_test: *early_depth_test,
+            workgroup_size: *workgroup_size,
+            workgroup_size_overrides: None,
+            function: self.copied_function(function)?,
+            mesh_info: None,
+            task_payload: None,
+            incoming_ray_payload: None,
+        })
     }
 
     fn copy_diagnostic_filter(

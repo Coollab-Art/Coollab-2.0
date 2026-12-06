@@ -161,7 +161,7 @@ impl TypedHirNode for HirParticleSprites {
             let mut pass = HirMeshPass::new(
                 &vertex.wgsl,
                 &fragment.wgsl,
-                sprite.texture_reads(&fragment)?,
+                sprite.texture_reads(fragment.names())?,
             )?;
             pass.label = self.label.or(Some("particle sprites".to_owned()));
             pass.add_color_target("color", Self::IMAGE, Some(ADDITIVE), color_attachment)?;
@@ -177,7 +177,7 @@ impl TypedHirNode for HirParticleSprites {
                 pass.declare_storage_element(name, *read_as)?;
                 pass.input_pin(name)?.connect(member(graph, id)?)?;
             }
-            sprite.plug_bindings(&mut pass, graph, &vertex, &fragment)?;
+            sprite.plug_bindings(&mut pass, graph, vertex.names(), fragment.names())?;
             pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(6))));
             pass.set_instance_end(rows);
             graph.add_node(pass)?

@@ -28,7 +28,8 @@ use crate::pin::{
 use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
-    CodeEnvironment, ComposedShader, PartFunction, PartItem, WgslComposer, WrittenNames,
+    CodeEnvironment, ComposedShader, PartFunction, PartItem, ShaderNames, WgslComposer,
+    WrittenNames,
 };
 use glam::DVec2;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
@@ -569,6 +570,15 @@ impl FunctionShader {
         Ok(!has_code)
     }
 
+    /// The image it is, when it is one sampled - no code - read as it arrives: what gives it its
+    /// resolution.
+    pub(crate) fn sampled_image(&self) -> Option<OutputPin<TypedAtConstruction>> {
+        let Some(Called::Sample { leaf, .. }) = self.calls.get(self.root) else {
+            return None;
+        };
+        Some(self.leaves.get(*leaf)?.producer.clone())
+    }
+
     /// What a shader composing it declares for its leaves, named as `names` says: a field for a
     /// value, a texture for an image, with how it spans the frame.
     pub(crate) fn bindings(&self, names: &LeafNames) -> Vec<LeafBinding<'_>> {
@@ -609,7 +619,7 @@ impl FunctionShader {
 
     /// The textures among its own bindings, as `shader` names them, and what each accepts: what
     /// the pass running `shader` samples.
-    pub(crate) fn texture_reads(&self, shader: &ComposedShader) -> Result<TextureReads> {
+    pub(crate) fn texture_reads(&self, shader: &ShaderNames) -> Result<TextureReads> {
         let mut reads = Vec::new();
         for LeafBinding { name, kind, .. } in self.own_bindings() {
             match kind {
@@ -631,8 +641,8 @@ impl FunctionShader {
         &self,
         pass: &mut (impl UniformFields + InputPinGroup),
         graph: &mut IrGraph,
-        field_names: &ComposedShader,
-        binding_names: &ComposedShader,
+        field_names: &ShaderNames,
+        binding_names: &ShaderNames,
     ) -> Result<()> {
         for LeafBinding { name, leaf, kind } in self.own_bindings() {
             match kind {
