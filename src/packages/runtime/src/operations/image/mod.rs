@@ -6,6 +6,7 @@ mod op_image_size;
 mod op_join_image_storage;
 mod op_mipmapped;
 mod op_resize_image;
+mod op_span_image;
 pub(crate) mod resize;
 
 pub use op_convert_image::*;
@@ -16,4 +17,5 @@ pub use op_image_size::*;
 pub use op_join_image_storage::*;
 pub use op_mipmapped::*;
 pub use op_resize_image::*;
+pub use op_span_image::*;
 pub use resize::*;

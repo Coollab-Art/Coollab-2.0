@@ -96,6 +96,9 @@ pub enum Operation {
     Mipmapped(OpMipmapped),
     JoinImageStorage(OpJoinImageStorage),
     ImageSize(OpImageSize),
+    SpanImage(OpSpanImage),
+    ImageSpan(OpImageSpan),
+    BakeRegion(OpBakeRegion),
     SplitImageSize(OpSplitImageSize),
     ImageSizeFromComponents(OpImageSizeFromComponents),
     ColumnsToImage(OpColumnsToImage),
@@ -177,6 +180,9 @@ macro_rules! for_each_operation {
             Operation::Mipmapped($op) => $body,
             Operation::JoinImageStorage($op) => $body,
             Operation::ImageSize($op) => $body,
+            Operation::SpanImage($op) => $body,
+            Operation::ImageSpan($op) => $body,
+            Operation::BakeRegion($op) => $body,
             Operation::SplitImageSize($op) => $body,
             Operation::ImageSizeFromComponents($op) => $body,
             Operation::ColumnsToImage($op) => $body,
@@ -247,6 +253,9 @@ impl Operation {
             Operation::Mipmapped(op) => RunsAs::Inline(op),
             Operation::JoinImageStorage(op) => RunsAs::Inline(op),
             Operation::ImageSize(op) => RunsAs::Inline(op),
+            Operation::SpanImage(op) => RunsAs::Inline(op),
+            Operation::ImageSpan(op) => RunsAs::Inline(op),
+            Operation::BakeRegion(op) => RunsAs::Inline(op),
             Operation::SplitImageSize(op) => RunsAs::Inline(op),
             Operation::ImageSizeFromComponents(op) => RunsAs::Inline(op),
             Operation::ColumnsToImage(op) => RunsAs::Inline(op),
@@ -362,6 +371,9 @@ impl Operation {
             | Operation::AnimateTextScale(_)
             | Operation::ShapeText(_)
             | Operation::ImageSize(_)
+            | Operation::SpanImage(_)
+            | Operation::ImageSpan(_)
+            | Operation::BakeRegion(_)
             | Operation::JoinImageStorage(_)
             | Operation::SplitImageSize(_)
             | Operation::ImageSizeFromComponents(_)

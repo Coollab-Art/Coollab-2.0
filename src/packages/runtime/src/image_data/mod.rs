@@ -13,7 +13,9 @@ pub(crate) use upload::*;
 use crate::counters::Counter;
 use crate::prelude::*;
 use image::GenericImageView;
+use slots::prelude::glam::DVec2;
 use slots::prelude::{ColorValue, Value};
+use slots::{Outside, Region2D};
 
 /// An image: what identifies its pixels, how they are stored, and the one
 /// representation it was made as - pixels on the CPU, or a texture. Its
@@ -34,6 +36,28 @@ pub struct ImageData {
     // made: `format` and `upload_key` would no longer fail, nor
     // `existing_upload` turn that failure into `None`.
     stored: Stored,
+    /// The part of the scene frame its pixels span, and what it is outside it: what a function
+    /// reading it at a point of the frame reads. Kept by what converts or resizes it.
+    span: ImageSpan,
+}
+
+/// The part of the scene frame an image spans, and what it is outside it: what its producer says,
+/// which every function reading it reads at runtime, whatever the calls between them.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct ImageSpan {
+    /// `None` for the frame of its own size (`Region2D::frame_of`): its height spanning
+    /// `[-1, 1]`, its width as its aspect makes it, as the image being rendered spans the frame.
+    pub region: Option<Region2D>,
+    pub outside: Outside,
+}
+
+impl ImageSpan {
+    /// The region spanned by an image of `size`.
+    pub fn region_of(&self, size: ImageSize) -> Region2D {
+        self.region.unwrap_or_else(|| {
+            Region2D::frame_of(DVec2::new(size.width().into(), size.height().into()))
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -106,6 +130,7 @@ impl ImageData {
             key,
             content: ImageContent::Cpu(image),
             stored,
+            span: ImageSpan::default(),
         }
     }
 
@@ -178,6 +203,7 @@ impl ImageData {
             key,
             content: ImageContent::Gpu(texture),
             stored,
+            span: ImageSpan::default(),
         }
     }
 
@@ -187,6 +213,15 @@ impl ImageData {
 
     pub fn stored(&self) -> &Stored {
         &self.stored
+    }
+
+    pub fn span(&self) -> ImageSpan {
+        self.span
+    }
+
+    /// The same pixels, spanning the frame as `span` says.
+    pub fn with_span(self, span: ImageSpan) -> Self {
+        Self { span, ..self }
     }
 
     pub fn size(&self) -> Result<ImageSize> {
@@ -347,7 +382,7 @@ impl ImageData {
                 conversion,
             },
         )?;
-        Ok(ImageData::from_gpu(key, destination, *target))
+        Ok(ImageData::from_gpu(key, destination, *target).with_span(self.span))
     }
 
     /// The image an op writes, as `required`, under `key`, the op's output
@@ -501,7 +536,7 @@ impl ImageData {
             )?,
         )?;
         Ok(Converted {
-            image: ImageData::from_gpu(key, destination, *target),
+            image: ImageData::from_gpu(key, destination, *target).with_span(self.span),
             clamp,
         })
     }
@@ -542,7 +577,7 @@ impl ImageData {
             },
         )?;
         Ok(Converted {
-            image: ImageData::from_gpu(key, destination, *target),
+            image: ImageData::from_gpu(key, destination, *target).with_span(self.span),
             clamp: conversion.clamp(),
         })
     }
