@@ -223,13 +223,9 @@ impl EditorState {
         scene: SceneId,
         node: NodeId,
     ) -> Result<TaskHandle<(Simulation, Vec<Error>)>> {
-        let mut ui_graph = self.document.to_ui_graph(scene)?;
         // TODO(Editor) an input of the UiNode a wire feeds is read at its pin's value here, not as
         // the wire gives it: the render of a Keyframes whose extrapolation is wired shows its own.
-        ui_graph.connections.clear();
-        ui_graph.nodes.retain(|ui_node| ui_node.id == node);
-        (ui_graph.nodes.first())
-            .with_internal_context(|| format!("node {node} is not in the graph of its scene"))?;
+        let ui_graph = self.document.ui_graph_of_node_alone(scene, node)?;
         self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Widget(at.clone()),
             ui_graph,

@@ -1,7 +1,8 @@
 //! What compilation reads of the document: an authored scene, in the form
 //! `coollab-formats` compiles, and the key that tells whether it changed.
 
-use super::{Document, NodeId, SceneId, UiNodeKind};
+use super::{Document, NodeId, SceneId, UiNode, UiNodeKind};
+use egui_noodle::Node;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
 use slots::Side;
@@ -45,39 +46,7 @@ impl Document {
                 .internal_context("a wire refers to a node that is not in the graph")
         };
 
-        let ui_nodes = graph
-            .nodes()
-            .map(|(id, node)| ui_graph::UiNode {
-                instance_label: node.payload.instance_label().to_owned(),
-                id,
-                kind: node.payload.kind().clone(),
-                // TODO(Time) the UiNode's inspector sets it, saved in the
-                // document.
-                update_rate: UpdateRate::EveryFrame,
-                split_inputs: node
-                    .payload
-                    .split_pins()
-                    .iter()
-                    .filter(|pin| pin.side == Side::Input)
-                    .map(|pin| pin.path.clone())
-                    .collect(),
-                input_default: match node.payload.kind() {
-                    UiNodeKind::Input(_) => node
-                        .payload
-                        .own_value()
-                        .map(|(default, _)| default.into_owned()),
-                    UiNodeKind::Scene(_)
-                    | UiNodeKind::InheritedInput(_)
-                    | UiNodeKind::Output(_)
-                    | UiNodeKind::Value(_)
-                    | UiNodeKind::Rule(_)
-                    | UiNodeKind::TableOfParticles(_) => None,
-                },
-                enabled: node.payload.enabled(),
-                compile_time_values: node.payload.compile_time_values(),
-                filter: node.payload.filter().clone(),
-            })
-            .collect();
+        let ui_nodes = graph.nodes().map(|(id, node)| ui_node(id, node)).collect();
 
         let mut connections = Vec::new();
         for wire in graph.wires() {
@@ -107,5 +76,52 @@ impl Document {
             nodes: ui_nodes,
             connections,
         })
+    }
+
+    /// The UiNode `node` of the authored scene `scene` alone in its graph, unwired.
+    pub fn ui_graph_of_node_alone(&self, scene: SceneId, node: NodeId) -> Result<UiGraph> {
+        #[cfg(any(test, feature = "test-support"))]
+        (self.ui_graphs_built).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let placed = (self.scene_graph(scene).and_then(|graph| graph.node(node)))
+            .with_internal_context(|| format!("node {node} is not in the graph of its scene"))?;
+        Ok(UiGraph {
+            scene,
+            nodes: vec![ui_node(node, placed)],
+            connections: Vec::new(),
+        })
+    }
+}
+
+/// The UiNode `id` as `coollab-formats` compiles it.
+fn ui_node(id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
+    ui_graph::UiNode {
+        instance_label: node.payload.instance_label().to_owned(),
+        id,
+        kind: node.payload.kind().clone(),
+        // TODO(Time) the UiNode's inspector sets it, saved in the
+        // document.
+        update_rate: UpdateRate::EveryFrame,
+        split_inputs: node
+            .payload
+            .split_pins()
+            .iter()
+            .filter(|pin| pin.side == Side::Input)
+            .map(|pin| pin.path.clone())
+            .collect(),
+        input_default: match node.payload.kind() {
+            UiNodeKind::Input(_) => node
+                .payload
+                .own_value()
+                .map(|(default, _)| default.into_owned()),
+            UiNodeKind::Scene(_)
+            | UiNodeKind::InheritedInput(_)
+            | UiNodeKind::Output(_)
+            | UiNodeKind::Value(_)
+            | UiNodeKind::Rule(_)
+            | UiNodeKind::TableOfParticles(_) => None,
+        },
+        enabled: node.payload.enabled(),
+        compile_time_values: node.payload.compile_time_values(),
+        filter: node.payload.filter().clone(),
     }
 }
