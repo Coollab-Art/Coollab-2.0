@@ -539,6 +539,24 @@ impl FunctionShader {
         Ok(uses)
     }
 
+    /// Whether it filters itself at the footprint it is read over: the code of a ValueFunction it
+    /// calls reads `footprint()`, or it calls no code - an image, sampled at the level its
+    /// footprint gives where it has levels, or a value. A function never reading it shows every
+    /// detail at any footprint, so a reader asking for a coarser level bakes it with levels.
+    pub(crate) fn filters_itself(&self) -> Result<bool> {
+        let mut has_code = false;
+        for called in &self.calls {
+            let Called::Code { function, .. } = called else {
+                continue;
+            };
+            if function.reads_footprint()? {
+                return Ok(true);
+            }
+            has_code = true;
+        }
+        Ok(!has_code)
+    }
+
     /// What a shader composing it declares for its leaves, named as `names` says: a field for a
     /// value, a texture for an image, with how it spans the frame.
     pub(crate) fn bindings(&self, names: &LeafNames) -> Vec<LeafBinding<'_>> {

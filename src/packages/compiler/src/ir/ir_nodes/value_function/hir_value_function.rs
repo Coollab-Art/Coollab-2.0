@@ -1,10 +1,11 @@
 use super::RowLayout;
-use crate::gpu_helpers::{footprint_wgsl, option_constants_wgsl};
+use crate::gpu_helpers::{FOOTPRINT_VARIABLE, footprint_wgsl, option_constants_wgsl};
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::shader_interface::{
-    FragmentStageUse, calls_elsewhere, fragment_stage_uses, verify_calls_declared,
+    FragmentStageUse, calls_elsewhere, fragment_stage_uses, reads_footprint,
+    verify_calls_declared,
 };
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
@@ -465,6 +466,18 @@ impl HirValueFunction {
                 what: found.what,
             })
             .collect())
+    }
+
+    /// Whether its own code reads the footprint it is evaluated over (`footprint()`), so filters
+    /// itself at it. What is wired into its inputs is not its code: each is asked on its own.
+    pub(crate) fn reads_footprint(&self) -> Result<bool> {
+        let ComposedAlone { composer, part, .. } = self.composed_alone()?;
+        let function = self.verify_signature(&composer, &part)?;
+        Ok(reads_footprint(
+            composer.module(),
+            function.handle(),
+            FOOTPRINT_VARIABLE,
+        ))
     }
 
     /// Its code composed alone, each input bound to a stub of its type.
