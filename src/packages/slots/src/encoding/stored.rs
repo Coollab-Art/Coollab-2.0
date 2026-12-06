@@ -6,7 +6,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 /// Stored data's description - an image's texels, a buffer's elements, a vertex attribute: what
 /// its numbers mean and how they sit in memory, a pair its encoding admits (`Encoding::admits`),
 /// which every way of building one checks. Whoever makes storage says what it holds: no meaning
-/// is ever recovered from a format.
+/// is ever recovered from a format (`325-Encodings and Formats.md`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(try_from = "StoredParts", into = "StoredParts")]
 pub struct Stored {

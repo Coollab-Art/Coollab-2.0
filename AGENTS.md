@@ -95,7 +95,8 @@ An op is its own data (`Operation`, one variant per `Op*` struct in `runtime/src
 
 - `Data` (`runtime`) - the union of what flows between ops: a `Value`, or an image, a buffer...
 - `Value` (`slots`) - the CPU **authoring** vocabulary a user wires on a pin: 64-bit, with no unsigned integer.
-- `Encoding` (`slots`) - how a value is stored: its width, and later its unit and colour space. A uniform field declares the 32-bit one it holds (`Number(F32)`, `Integer(U32)`); `write_encoded_bytes` is the one place a `Value` narrows to it.
+- `Encoding` (`slots`) - what a value's numbers mean: a colour's transfer and alpha, an angle's unit. Never a width.
+- `Format` (`slots`) - how stored numbers sit in memory: width, normalisation, channel order, packing. Stored data is a `Stored`, an (`Encoding`, `Format`) pair `Encoding::admits`; no encoding is ever recovered from a format. A single value narrows to a shader's 32 bits only at the uniform write.
 
 See `162-Value Widths and Shader Types.md`.
 

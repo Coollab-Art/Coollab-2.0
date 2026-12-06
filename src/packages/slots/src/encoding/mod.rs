@@ -16,7 +16,7 @@ pub use stored::*;
 /// a colour's transfer and alpha), never how they sit in memory, which is its `Format`. One
 /// variant per ValueType, so an encoding of another ValueType's values cannot be written. A
 /// stored value is described by both (`Stored`), the pairs a format holds checked in one place
-/// (`Encoding::admits`). See `162-Value Widths and Shader Types.md`.
+/// (`Encoding::admits`). See `325-Encodings and Formats.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Encoding {
     Number,
@@ -172,6 +172,7 @@ impl Encoding {
     /// nothing but a unorm holds) -, a snorm one a signed percentage; a linear colour never in
     /// 8 bits, which band its dark tones; nanoseconds only a 64-bit integer. A user error saying
     /// why; a text, a path, a date and an image's encoding sit in no format.
+    /// See `325-Encodings and Formats.md`.
     pub fn admits(&self, format: &Format) -> Result<()> {
         let refused = |why: &str| {
             Err(user_error!(

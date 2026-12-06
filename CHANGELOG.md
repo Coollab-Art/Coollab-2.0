@@ -43,6 +43,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- 💥 Bricks declare a colour's encoding with `transfer` (`"Srgb"` or `"Linear"`) and a direction's coordinate frame with `frame` (`"World"`, `"Tangent"`), replacing the `space` key
 - 🟦 Keyframes: a curve you shape by hand, from keys you add, drag and delete, each segment constant, linear or a Bezier with free handles; before the first key and after the last it holds, repeats or goes back and forth
 - 🟦 Color Gradient: colours placed along a line, blended smoothly (in Oklab, so there's no dark band between two colours nor toward transparent), each segment constant or linear
 - 🟦 Mix: blends between two values of any kind - numbers, angles (the short way round), colours, positions, directions
