@@ -122,6 +122,9 @@ pub enum IrNode {
     ImageSize(HirImageSize),
     // Boxed: its pin's storage requirement.
     AsImage(Box<HirAsImage>),
+    SpanImage(Box<HirSpanImage>),
+    ImageSpan(HirImageSpan),
+    BakeRegion(HirBakeRegion),
     SplitImageSize(HirSplitImageSize),
     ImageSizeFromComponents(HirImageSizeFromComponents),
     ColumnsToImage(HirColumnsToImage),
@@ -221,6 +224,9 @@ macro_rules! with_node {
             IrNode::JoinImageStorage($node) => $body,
             IrNode::ImageSize($node) => $body,
             IrNode::AsImage($node) => $body,
+            IrNode::SpanImage($node) => $body,
+            IrNode::ImageSpan($node) => $body,
+            IrNode::BakeRegion($node) => $body,
             IrNode::SplitImageSize($node) => $body,
             IrNode::ImageSizeFromComponents($node) => $body,
             IrNode::ColumnsToImage($node) => $body,
@@ -329,6 +335,9 @@ impl IrNode {
             | IrNode::JoinImageStorage(_)
             | IrNode::ImageSize(_)
             | IrNode::AsImage(_)
+            | IrNode::SpanImage(_)
+            | IrNode::ImageSpan(_)
+            | IrNode::BakeRegion(_)
             | IrNode::SplitImageSize(_)
             | IrNode::ImageSizeFromComponents(_)
             | IrNode::ColumnsToImage(_)

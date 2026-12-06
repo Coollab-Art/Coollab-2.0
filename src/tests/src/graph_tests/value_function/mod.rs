@@ -3,4 +3,8 @@
 
 use crate::graph_tests;
 
-graph_tests!(gradient_through_a_color_map, soft_disk);
+graph_tests!(
+    gradient_through_a_color_map,
+    image_past_its_extent,
+    soft_disk
+);

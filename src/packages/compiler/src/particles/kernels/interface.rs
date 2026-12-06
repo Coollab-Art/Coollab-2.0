@@ -92,10 +92,13 @@ pub(super) fn kernel_interface(
                                 rows.push(name.clone());
                                 InputBinding::Rows(layout.clone())
                             }
-                            // No argument feeds it: `Kernel::connect_inputs` binds a linear one.
                             LeafBindingKind::Sampler => {
-                                hardware_samplers.push(name);
-                                continue;
+                                hardware_samplers.push(name.clone());
+                                InputBinding::Sampler
+                            }
+                            LeafBindingKind::Span(part) => {
+                                fields += &format!("    {name}: {},\n", part.wgsl_type());
+                                InputBinding::Span(part)
                             }
                         };
                         bound_inputs.push(BoundInput {
@@ -221,7 +224,6 @@ pub(super) fn kernel_interface(
         prelude: wgsl,
         frame_delta_wgsl,
         bound_inputs,
-        hardware_samplers,
         attribute_bindings,
         neighbor_bindings,
         next_neighbor_bindings,
@@ -273,8 +275,6 @@ pub(super) struct KernelInterface {
     /// The duration of the step, as a stage's parameter playing `frame_delta` is passed it.
     pub(super) frame_delta_wgsl: &'static str,
     pub(super) bound_inputs: Vec<BoundInput>,
-    /// The sampler of each texture a function filters by the hardware.
-    pub(super) hardware_samplers: Vec<String>,
     pub(super) attribute_bindings: Vec<(AttributeKey, String)>,
     pub(super) neighbor_bindings: Vec<(AttributeKey, String)>,
     pub(super) next_neighbor_bindings: Vec<(AttributeKey, String)>,

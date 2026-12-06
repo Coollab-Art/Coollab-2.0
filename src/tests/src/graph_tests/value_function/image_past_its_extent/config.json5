@@ -1,0 +1,10 @@
+[
+  // Nothing on the pattern's sides.
+  { name: "transparent", inputs: { render_size: [192, 96] } },
+  // The pattern flipped at its edges on its sides.
+  { name: "mirror", inputs: { render_size: [192, 96], outside: "Mirror" } },
+  // The pattern copied edge to edge on its sides.
+  { name: "repeat", inputs: { render_size: [192, 96], outside: "Repeat" } },
+  // The pattern's edge pixels stretched on its sides.
+  { name: "clamp", inputs: { render_size: [192, 96], outside: "Clamp" } },
+]

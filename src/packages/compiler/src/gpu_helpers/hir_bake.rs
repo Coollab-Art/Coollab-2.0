@@ -4,20 +4,21 @@ use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
 use crate::uniform_field::wgsl_type_of;
-use runtime::operations::prelude::{DataType, DtyImageSize};
+use runtime::operations::prelude::{DataType, DtyImageSize, DtyVector2};
 use slots::prelude::IntegerValue;
-use slots::{Form, GridShape, InheritedRole, LeafType, SlotType, StorageFormats, Stored};
-use utils::Result;
+use slots::{Form, GridShape, InheritedRole, LeafType, Outside, SlotType, StorageFormats, Stored};
+use utils::{Result, internal_error};
 
 /// A ValueFunction made data: evaluated at the centre of each texel of a grid, in the encoding
 /// of its type, which what it computes is converted to, stored in a format its reader allows
 /// (`Stored::baked`). A function of a `Position2D` fills an image of `resolution` spanning the
-/// scene frame (`slots`'s `frame.rs`); one of one float a row of texels as wide as
+/// scene frame (`slots`'s `frame.rs`), or the region from `region_min` to `region_max` where
+/// its readers read more or less of it (`insert_bakes`), which its image says it spans
+/// (`HirSpanImage`), clamped outside it; one of one float a row of texels as wide as
 /// `resolution`, spanning [0, 1]. A single value or a constant function wired in fills the
 /// image. A consumer composing a function reads an image of a `Position2D` back as one
 /// (`FunctionShader`'s `Called::Sample`); nothing reads a row back as a function yet. See
 /// `307-ValueFunctions in the Compiler.md` and `327-The Bake as One Mechanism.md`.
-// TODO(Compiler) the region from the consumer's bounds (step 6b).
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirBake {
@@ -26,6 +27,10 @@ pub struct HirBake {
     /// The size of the grid: a 2D one's, a 1D one's width. Plays the render size.
     #[hir_node(inherited_role = InheritedRole::render_size())]
     pub resolution: InputPin<DtyImageSize>,
+    /// The corners of the region a 2D grid covers, both or neither: the frame of `resolution`
+    /// without them.
+    pub(crate) region_min: Option<InputPin<DtyVector2>>,
+    pub(crate) region_max: Option<InputPin<DtyVector2>>,
     function_type: ValueFunctionType,
     stored: Stored,
     grid: GridShape,
@@ -71,6 +76,12 @@ impl HirBake {
         formats: Option<&StorageFormats>,
     ) -> Result<Self> {
         Self::new_stored_in(baked_function_type(function, reader)?, formats)
+    }
+
+    /// Covers the region from `min` to `max`, `resolution` its size (`HirBakeRegion`).
+    pub fn set_region(&mut self, min: OutputPin<DtyVector2>, max: OutputPin<DtyVector2>) {
+        self.set_region_min(min);
+        self.set_region_max(max);
     }
 
     /// The function it bakes, as its image gives it.
@@ -119,25 +130,47 @@ impl TypedHirNode for HirBake {
                 graph.add_node(row)
             }
         };
+        let region = match (&self.region_min, &self.region_max) {
+            (Some(min), Some(max)) => Some((min, max)),
+            (None, None) => None,
+            (Some(_), None) | (None, Some(_)) => {
+                return Err(internal_error!("a bake over a region of one corner"));
+            }
+        };
+        let label = (self.label.clone()).unwrap_or_else(|| "Bake".to_owned());
         let pass = FunctionPass {
             function: &self.function,
             function_type: &self.function_type,
             stored: self.stored,
             image_size: size,
-            vector_fields: Vec::new(),
-            label: self.label.unwrap_or_else(|| "Bake".to_owned()),
+            vector_fields: (region.iter())
+                .flat_map(|(min, max)| [(REGION_MIN, *min), (REGION_MAX, *max)])
+                .collect(),
+            label: label.clone(),
         };
-        pass.add_to(graph, |names| {
+        let baked = pass.add_to(graph, |names| {
             let output = wgsl_type_of(&encoding)?;
-            let (point, set_footprint) = match grid {
-                GridShape::Texture2D => (
+            let (point, set_footprint) = match (grid, region) {
+                (GridShape::Texture2D, None) => (
                     format!(
                         "{}(pixel.xy, size)",
                         names.written.prelude_item("scene_from_pixel")?
                     ),
                     fragment_footprint_wgsl(names.written, "point")?,
                 ),
-                GridShape::Texture1D => (
+                (GridShape::Texture2D, Some(_)) => (
+                    format!(
+                        "{}(pixel.xy / size, {}, {})",
+                        names.written.prelude_item("scene_from_uv_in_region")?,
+                        names.field(REGION_MIN)?,
+                        names.field(REGION_MAX)?
+                    ),
+                    fragment_footprint_wgsl(names.written, "point")?,
+                ),
+                (GridShape::Texture1D, Some(_)) => {
+                    return Err(internal_error!("a row of texels baked over a 2D region"));
+                }
+                (GridShape::Texture1D, None) => (
                     "pixel.x / size.x".to_owned(),
                     set_footprint_wgsl(names.written, "vec2f(1.0 / size.x)")?,
                 ),
@@ -154,9 +187,25 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) {output} {{
 ",
                 names.size, names.root
             ))
-        })
+        })?;
+        // Read outside its region, a bake gives its edge: the closest guess of the function.
+        let mut spanned = HirSpanImage::new(self.data_type());
+        spanned.label = Some(label);
+        spanned.image.connect(baked)?;
+        spanned
+            .outside
+            .connect(graph.add_node(HirConstant::new(Outside::Clamp)));
+        if let Some((min, max)) = region {
+            spanned.set_region_min(min.require_producer()?);
+            spanned.set_region_max(max.require_producer()?);
+        }
+        Ok(graph.add_node(spanned))
     }
 }
+
+/// The uniform fields a bake over a region reads its corners from.
+const REGION_MIN: &str = "region_min";
+const REGION_MAX: &str = "region_max";
 
 #[cfg(test)]
 mod tests {

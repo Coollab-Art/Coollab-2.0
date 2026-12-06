@@ -16,9 +16,11 @@ use super::{
     AttributeKey, Birth, Dimension, GridKind, GridPlan, Mode, ParticleSystemPlan, RuleInstance,
     SimulationRole, SpawnSource, Stage, SystemSource, role_encoding,
 };
-use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads, UniformFields, linear_sampler};
+use crate::gpu_helpers::{
+    HirAllInOneComputePass, HirLinearSampler, SpanPart, TextureReads, UniformFields,
+};
 use crate::hir_graph::HirGraph;
-use crate::ir::{RowLayout, parameter_wgsl_type};
+use crate::ir::{HirImageSpan, RowLayout, parameter_wgsl_type};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
@@ -91,11 +93,9 @@ pub struct Kernel {
     pub wgsl: String,
     /// What it binds of the rules' inputs the stages it calls read: a value's field of the
     /// `parameters` uniform, after the step's own (`dt`, [`STEP`], [`PLACEMENT`]); for a function
-    /// wired into one, each of its leaves - a field, or a texture.
+    /// wired into one, each of its leaves - a field, or a texture, with how its image spans the
+    /// frame and, filtered by the hardware, its sampler.
     pub bound_inputs: Vec<BoundInput>,
-    /// The sampler of each texture a function filters by the hardware (`ImageFilter::Hardware`),
-    /// which no argument feeds: [`Kernel::connect_inputs`] binds a linear one.
-    pub hardware_samplers: Vec<String>,
     /// The storage buffer of each stored attribute.
     pub attribute_bindings: Vec<(AttributeKey, String)>,
     /// The grid's copy, in its order, of each attribute a kernel traversing it reads of a
@@ -140,12 +140,18 @@ pub enum InputBinding {
     /// A read-only storage array of a Table's rows packed as this lays them out
     /// (`function_shader::LeafKind::Rows`): fed a Table, which it packs.
     Rows(RowLayout),
+    /// A field of the `parameters` uniform of how an image spans the frame: fed the image, whose
+    /// span it reads (`HirImageSpan`).
+    Span(SpanPart),
+    /// The sampler of an image the hardware filters (`ImageFilter::Hardware`): fed the image, it
+    /// binds a linear one wrapping as its span says (`HirLinearSampler`).
+    Sampler,
 }
 
 impl BoundInput {
     /// Declares what the field stores on the pass `pass` dispatching its kernel, when its WGSL
     /// type alone does not say it, then connects its pin to `value` - a Table's rows packed in
-    /// `graph`, for rows.
+    /// `graph`, for rows; an image's span, or a sampler wrapping as it says, for those.
     pub fn connect(
         &self,
         graph: &mut HirGraph,
@@ -164,6 +170,19 @@ impl BoundInput {
                 rows.table.connect(value)?;
                 return pass.input_pin(&self.name)?.connect(graph.add_node(rows));
             }
+            InputBinding::Span(part) => {
+                let mut span = HirImageSpan::new();
+                span.image.connect(value)?;
+                let span = graph.add_node(span);
+                return pass.input_pin(&self.name)?.connect(part.of(&span));
+            }
+            InputBinding::Sampler => {
+                let mut span = HirImageSpan::new();
+                span.image.connect(value)?;
+                let span = graph.add_node(span);
+                let sampler = graph.add_node(HirLinearSampler::of(&span));
+                return pass.input_pin(&self.name)?.connect(sampler);
+            }
             InputBinding::Uniform { stored_as: None } | InputBinding::Texture { .. } => {}
         }
         pass.input_pin(&self.name)?.connect(value)
@@ -172,7 +191,7 @@ impl BoundInput {
 
 impl Kernel {
     /// Connects what `pass`, dispatching it, binds of the rules' inputs: each to what `argument`
-    /// gives for it, each sampler to a linear one added to `graph`.
+    /// gives for it.
     pub fn connect_inputs(
         &self,
         graph: &mut HirGraph,
@@ -181,10 +200,6 @@ impl Kernel {
     ) -> Result<()> {
         for input in &self.bound_inputs {
             input.connect(graph, pass, argument(input)?)?;
-        }
-        for sampler in &self.hardware_samplers {
-            pass.input_pin(sampler)?
-                .connect(graph.add_node(linear_sampler()))?;
         }
         Ok(())
     }
@@ -195,7 +210,10 @@ impl Kernel {
         let reads = (self.bound_inputs.iter())
             .filter_map(|input| match &input.binding {
                 InputBinding::Texture { accepts } => Some((input.name.clone(), accepts.clone())),
-                InputBinding::Uniform { .. } | InputBinding::Rows(_) => None,
+                InputBinding::Uniform { .. }
+                | InputBinding::Rows(_)
+                | InputBinding::Span(_)
+                | InputBinding::Sampler => None,
             })
             .collect();
         let mut pass = HirAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads), &[])
@@ -683,8 +701,10 @@ fn compose_kernel(
     let bound_inputs = (interface.bound_inputs.into_iter())
         .map(|input| {
             let name = match input.binding {
-                InputBinding::Uniform { .. } => composed.member(PARAMETERS_STRUCT, &input.name)?,
-                InputBinding::Texture { .. } | InputBinding::Rows(_) => {
+                InputBinding::Uniform { .. } | InputBinding::Span(_) => {
+                    composed.member(PARAMETERS_STRUCT, &input.name)?
+                }
+                InputBinding::Texture { .. } | InputBinding::Rows(_) | InputBinding::Sampler => {
                     composed.binding(&input.name)?
                 }
             };
@@ -694,13 +714,9 @@ fn compose_kernel(
             })
         })
         .collect::<Result<_>>()?;
-    let hardware_samplers = (interface.hardware_samplers.iter())
-        .map(|name| Ok(composed.binding(name)?.to_owned()))
-        .collect::<Result<_>>()?;
     Ok(Kernel {
         wgsl: composed.wgsl,
         bound_inputs,
-        hardware_samplers,
         attribute_bindings,
         neighbor_bindings,
         next_neighbor_bindings,

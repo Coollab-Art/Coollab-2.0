@@ -28,6 +28,18 @@ fn scene_from_uv(uv: vec2f, size: vec2f) -> vec2f {
     return scene_from_pixel(uv * size, size);
 }
 
+// The texture uv of `position`, a point of the scene frame, over an image spanning the region
+// from `min` to `max` of it.
+fn uv_in_region(position: vec2f, min: vec2f, max: vec2f) -> vec2f {
+    return vec2f((position.x - min.x) / (max.x - min.x), (max.y - position.y) / (max.y - min.y));
+}
+
+// The point of the scene frame at the texture uv `uv` of an image spanning the region from `min`
+// to `max`.
+fn scene_from_uv_in_region(uv: vec2f, min: vec2f, max: vec2f) -> vec2f {
+    return vec2f(min.x + uv.x * (max.x - min.x), max.y - uv.y * (max.y - min.y));
+}
+
 // The clip-space `xy` of `position`, what a vertex stage outputs: `y` up, `-1` and `1` at the
 // edges.
 fn clip_from_scene(position: vec2f, size: vec2f) -> vec2f {

@@ -11,19 +11,21 @@ mod value_read;
 
 use placed::add_placed_function;
 pub(crate) use sample::reads_images_of;
-use sample::{premultiplied, sample_body_wgsl};
+use sample::{SampledSpan, premultiplied, sample_body_wgsl};
 use value_read::read_as;
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
 use super::hir_constant_sampler::NO_ANISOTROPY;
 use super::{TextureReads, UniformFields};
 use crate::FRAME_WGSL;
+use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::ir::{
-    HirValueFunction, IrGraph, IrNode, RowLayout, ValueFunctionTable, ValueFunctionType,
-    output_spec,
+    HirConstant, HirImageSpan, HirSampler, HirValueFunction, ImageSpanOutputs, IrGraph, IrNode,
+    RowLayout, ValueFunctionTable, ValueFunctionType, output_spec,
 };
 use crate::pin::{
-    InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
+    InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinAddress, OutputPinSpec, PinType,
+    TypedAtConstruction,
 };
 use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
@@ -32,7 +34,9 @@ use crate::wgsl_composer::{
 };
 use glam::DVec2;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
-use runtime::operations::prelude::DataType;
+use runtime::operations::prelude::{
+    DataType, DtySampler, DtySamplerAddressMode, MipmapMode, SamplerFilter,
+};
 use slots::pixels_per_scene_unit;
 use slots::{AcceptedEncodings, Application, Encoding, GridShape, ValueType};
 use std::collections::HashMap;
@@ -193,11 +197,56 @@ pub(crate) enum LeafBindingKind<'a> {
     /// A `texture_2d<f32>` accepting this, fed by the leaf's producer.
     Texture(&'a AcceptedEncodings),
     /// The sampler of an image the hardware filters, which no producer feeds: bound to a
-    /// [`linear_sampler`] the shader's pass adds itself, so it never crosses a call.
+    /// [`HirLinearSampler`] the shader's pass adds itself, reading the image's span for its address
+    /// modes, so it never crosses a call.
     Sampler,
+    /// A field of the uniform block of how an image spans the frame, read from the image the
+    /// leaf's producer gives (`HirImageSpan`) where the shader's pass binds it, so it never
+    /// crosses a call.
+    Span(SpanPart),
     /// A read-only storage `array<u32>` of a Table's rows packed as this lays them out, fed by the
     /// leaf's producer, a Table, packed (`HirPackTable`).
     Rows(&'a RowLayout),
+}
+
+/// A part of how an image read as a function spans the frame (`HirImageSpan`), each a field of
+/// the uniform block of the shader reading it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SpanPart {
+    /// The corners of the region it spans, `vec2f`s.
+    Min,
+    Max,
+    /// What it is outside it, an `i32` (`slots::Outside::shader_index`).
+    Outside,
+}
+
+impl SpanPart {
+    const ALL: [SpanPart; 3] = [SpanPart::Min, SpanPart::Max, SpanPart::Outside];
+
+    /// The name of its field for the image leaf `texture`.
+    pub(crate) fn field_name(self, texture: &str) -> String {
+        match self {
+            SpanPart::Min => format!("{texture}_min"),
+            SpanPart::Max => format!("{texture}_max"),
+            SpanPart::Outside => format!("{texture}_outside"),
+        }
+    }
+
+    pub(crate) fn wgsl_type(self) -> &'static str {
+        match self {
+            SpanPart::Min | SpanPart::Max => "vec2f",
+            SpanPart::Outside => "i32",
+        }
+    }
+
+    /// Its output of `span`.
+    pub(crate) fn of(self, span: &ImageSpanOutputs) -> OutputPin<TypedAtConstruction> {
+        match self {
+            SpanPart::Min => span.min.into_output_pin(),
+            SpanPart::Max => span.max.into_output_pin(),
+            SpanPart::Outside => span.outside.into_output_pin(),
+        }
+    }
 }
 
 /// The name of the sampler an image leaf `texture`, filtered by the hardware, is sampled with.
@@ -205,16 +254,43 @@ pub(crate) fn sampler_name(texture: &str) -> String {
     format!("{texture}_sampler")
 }
 
-/// The sampler an image leaf filtered by the hardware is bound with: linear, clamped to its
-/// edges, as the hand filter is.
-pub(crate) fn linear_sampler() -> super::HirConstantSampler {
-    use runtime::operations::prelude::{MipmapMode, SamplerAddressModes, SamplerFilter};
-    super::HirConstantSampler::new(
-        SamplerFilter::Linear,
-        MipmapMode::Nearest,
-        NO_ANISOTROPY,
-        SamplerAddressModes::default(),
-    )
+/// The sampler an image leaf filtered by the hardware is bound with: linear, wrapped as its
+/// image's span says (`address_mode`, `HirImageSpan`), as the hand filter is.
+#[derive(Debug, Clone, HirNode)]
+pub(crate) struct HirLinearSampler {
+    pub label: Option<String>,
+    pub address_mode: InputPin<DtySamplerAddressMode>,
+}
+
+impl HirLinearSampler {
+    /// Wrapping as `span`, its image's, says.
+    pub(crate) fn of(span: &ImageSpanOutputs) -> Self {
+        let mut sampler = Self::default();
+        sampler.address_mode.connect(span.address_mode);
+        sampler
+    }
+
+    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("sampler", DataType::SAMPLER)]
+    }
+}
+
+impl TypedHirNode for HirLinearSampler {
+    type Outputs = Result<OutputPin<DtySampler>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let mut sampler = HirSampler::new();
+        sampler.label = self.label;
+        let filter = graph.add_node(HirConstant::new(SamplerFilter::Linear));
+        sampler.magnification.connect(filter);
+        sampler.minification.connect(filter);
+        sampler
+            .mipmap_mode
+            .connect(graph.add_node(HirConstant::new(MipmapMode::Nearest)));
+        sampler.set_address_mode(self.address_mode.require_producer()?);
+        sampler.anisotropy = NO_ANISOTROPY;
+        Ok(graph.add_node(sampler))
+    }
 }
 
 /// How the parts of a [`FunctionShader`] read its leaves from its caller's prelude: a value as
@@ -362,6 +438,11 @@ impl FunctionShader {
                             kind: LeafBindingKind::Sampler,
                         });
                     }
+                    bindings.extend(SpanPart::ALL.map(|part| LeafBinding {
+                        name: part.field_name(&name),
+                        leaf,
+                        kind: LeafBindingKind::Span(part),
+                    }));
                     bindings.push(LeafBinding {
                         name,
                         leaf,
@@ -389,6 +470,7 @@ impl FunctionShader {
                 }
                 LeafBindingKind::Field { .. }
                 | LeafBindingKind::Sampler
+                | LeafBindingKind::Span(_)
                 | LeafBindingKind::Rows(_) => {}
             }
         }
@@ -397,8 +479,9 @@ impl FunctionShader {
 
     /// Plugs `pass`'s pins of its own bindings, each named after the field or binding as the
     /// shaders write it: a field as `field_names` names it in the uniform block, declared and fed
-    /// by its leaf; a texture as `binding_names` names it, fed by its leaf, and rows too, fed by
-    /// its Table packed in `graph`; a sampler fed by a [`linear_sampler`] added to `graph`.
+    /// by its leaf, or by its image's span (`HirImageSpan`); a texture as `binding_names` names
+    /// it, fed by its leaf, and rows too, fed by its Table packed in `graph`; a sampler fed by a
+    /// [`HirLinearSampler`] added to `graph`.
     pub(crate) fn plug_bindings(
         &self,
         pass: &mut (impl UniformFields + InputPinGroup),
@@ -406,6 +489,17 @@ impl FunctionShader {
         field_names: &ComposedShader,
         binding_names: &ComposedShader,
     ) -> Result<()> {
+        let mut spans: HashMap<LeafName, ImageSpanOutputs> = HashMap::new();
+        let mut span_of = |graph: &mut IrGraph, leaf: &FunctionLeaf| -> Result<ImageSpanOutputs> {
+            if let Some(span) = spans.get(&leaf.name) {
+                return Ok(*span);
+            }
+            let mut span = HirImageSpan::new();
+            span.image.connect(leaf.producer.clone())?;
+            let span = graph.add_node(span);
+            spans.insert(leaf.name.clone(), span);
+            Ok(span)
+        };
         for LeafBinding { name, leaf, kind } in self.own_bindings() {
             match kind {
                 LeafBindingKind::Field { takes, encoding } => {
@@ -428,8 +522,13 @@ impl FunctionShader {
                     pass.input_pin(binding)?.connect(packed)?;
                 }
                 LeafBindingKind::Sampler => {
+                    let sampler = HirLinearSampler::of(&span_of(graph, leaf)?);
                     (pass.input_pin(binding_names.binding(&name)?)?)
-                        .connect(graph.add_node(linear_sampler()))?;
+                        .connect(graph.add_node(sampler)?)?;
+                }
+                LeafBindingKind::Span(part) => {
+                    let field = field_names.member(UNIFORM_STRUCT, &name)?;
+                    (pass.input_pin(field)?).connect(part.of(&span_of(graph, leaf)?))?;
                 }
             }
         }
@@ -504,6 +603,9 @@ impl FunctionShader {
                     bindings.push(format!("var {name}: texture_2d<f32>;"));
                 }
                 LeafBindingKind::Sampler => bindings.push(format!("var {name}: sampler;")),
+                LeafBindingKind::Span(part) => {
+                    members.push(format!("{name}: {}", part.wgsl_type()))
+                }
                 LeafBindingKind::Rows(_) => {
                     bindings.push(format!("var<storage, read> {name}: array<u32>;"));
                 }
@@ -744,7 +846,20 @@ fn add_part(
         Called::Sample { leaf, read } => {
             let leaf =
                 (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
-            let body = sample_body_wgsl(&names.binding(&leaf.name), shader.filter, &read.encoding)?;
+            let texture = names.binding(&leaf.name);
+            let span = |part: SpanPart| {
+                format!("{}.{}", names.uniform_variable, part.field_name(&texture))
+            };
+            let body = sample_body_wgsl(
+                &texture,
+                SampledSpan {
+                    min: span(SpanPart::Min),
+                    max: span(SpanPart::Max),
+                    outside: span(SpanPart::Outside),
+                },
+                shader.filter,
+                &read.encoding,
+            )?;
             add_leaf_function(composer, read, "sample", &body)
         }
     }

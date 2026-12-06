@@ -104,6 +104,20 @@ mod tests {
                         &slots::clip_from_scene(point, size).to_array(),
                     ),
                 ]);
+                let (min, max) = (DVec2::new(-1.5, -0.8), DVec2::new(2., 1.25));
+                let in_region: &[&[f64]] = &[&point.to_array(), &min.to_array(), &max.to_array()];
+                calls.extend([
+                    call(
+                        "uv_in_region",
+                        in_region,
+                        &slots::uv_in_region(point, min, max).to_array(),
+                    ),
+                    call(
+                        "scene_from_uv_in_region",
+                        in_region,
+                        &slots::scene_from_uv_in_region(point, min, max).to_array(),
+                    ),
+                ]);
                 let point_only: &[&[f64]] = &[&point.to_array()];
                 calls.extend([
                     call(
