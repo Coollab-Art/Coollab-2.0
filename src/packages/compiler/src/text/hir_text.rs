@@ -59,7 +59,7 @@ impl HirText {
         });
         node.font_size.default = Some(Value::Number(NumberValue(5.0)));
         node.line_height_multiplier.default = Some(Value::Number(NumberValue(1.2)));
-        node.color.default = Some(Value::Color(ColorValue::new(1., 1., 1., 1.)));
+        node.color.default = Some(Value::Color(ColorValue::WHITE));
         node
     }
 
@@ -156,7 +156,7 @@ mod tests {
         text.font_size
             .connect(graph.add_node(HirConstant::new(NumberValue(5.0))));
         text.color
-            .connect(graph.add_node(HirConstant::new(ColorValue::new(1., 1., 1., 1.))));
+            .connect(graph.add_node(HirConstant::new(ColorValue::WHITE)));
         text.line_height_multiplier
             .connect(graph.add_node(HirConstant::new(NumberValue(1.2))));
         text.letter_spacing

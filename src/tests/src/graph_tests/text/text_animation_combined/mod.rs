@@ -32,7 +32,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         rich_text.font_unit.connect(unit);
         rich_text
             .color
-            .connect(graph.add_node(HirConstant::new(ColorValue::new(1., 1., 1., 1.))));
+            .connect(graph.add_node(HirConstant::new(ColorValue::WHITE)));
         graph.add_node(rich_text)
     };
 

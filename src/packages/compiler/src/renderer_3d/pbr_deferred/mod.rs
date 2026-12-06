@@ -504,7 +504,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             initial.size.connect(render_size);
             initial
                 .clear_color
-                .connect(graph.add_node(HirConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
+                .connect(graph.add_node(HirConstant::new(ColorValue::WHITE)));
             graph.add_node(initial)?
         };
         ssao_pass.color_attachment.connect(ssao_attachment);
@@ -560,7 +560,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             initial.size.connect(render_size);
             initial
                 .clear_color
-                .connect(graph.add_node(HirConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
+                .connect(graph.add_node(HirConstant::new(ColorValue::WHITE)));
             graph.add_node(initial)?
         };
         blur_pass.color_attachment.connect(blur_attachment);
@@ -1261,7 +1261,7 @@ fn flat_fallback_image(
         FilePixels::Color => {
             let mut flat = HirFlatColorImage::new();
             flat.color
-                .connect(graph.add_node(HirConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
+                .connect(graph.add_node(HirConstant::new(ColorValue::WHITE)));
             flat.size.connect(render_size);
             return Ok(graph.add_node(flat).into_output_pin());
         }

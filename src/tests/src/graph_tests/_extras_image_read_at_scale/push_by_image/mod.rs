@@ -99,7 +99,7 @@ fn pushed(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
             (
                 2,
                 "color",
-                Value::Color(ColorValue::new(1.0, 1.0, 1.0, 1.0)),
+                Value::Color(ColorValue::WHITE),
             ),
             (3, "size", Value::Number(NumberValue(0.001))),
             (3, "variation", Value::Percentage(PercentageValue(0.0))),

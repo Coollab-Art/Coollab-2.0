@@ -20,7 +20,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         text.font_size
             .connect(graph.add_node(HirConstant::new(NumberValue(5.0))));
         text.color
-            .connect(graph.add_node(HirConstant::new(ColorValue::new(1., 1., 1., 1.))));
+            .connect(graph.add_node(HirConstant::new(ColorValue::WHITE)));
         text.line_height_multiplier
             .connect(graph.add_node(HirConstant::new(NumberValue(0.8))));
         text.letter_spacing
