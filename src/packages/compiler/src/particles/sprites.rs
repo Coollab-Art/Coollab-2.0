@@ -4,10 +4,9 @@ use super::roles::column_playing;
 use super::shape::shape_member_of;
 use super::{Dimension, ParticleShape, attribute_wgsl_type, role_default_wgsl};
 use crate::gpu_helpers::{
-    FunctionShader, HirInitialColorAttachment, HirMeshPass, ImageFilter, LeafBinding,
-    LeafBindingKind, TextureReads, UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformFields,
-    enum_position_constants_wgsl, enum_position_pin, linear_sampler, option_constant,
-    set_footprint_wgsl,
+    FunctionShader, HEIGHT_FIELD, HirInitialColorAttachment, HirMeshPass, ImageFilter,
+    UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformFields, WIDTH_FIELD, enum_position_constants_wgsl,
+    enum_position_pin, option_constant, set_footprint_wgsl,
 };
 use crate::hir_graph::{HirGraph, HirNode, TypedHirNode};
 use crate::image::ADDED_LIGHT_ENCODING;
@@ -33,10 +32,6 @@ const READ_ROLES: [ElementRole; 4] = [
     ElementRole::Opacity,
     ElementRole::Size,
 ];
-
-/// The uniform fields holding the image's size, in pixels.
-const WIDTH_FIELD: &str = "width_in_pixels";
-const HEIGHT_FIELD: &str = "height_in_pixels";
 
 /// Draws each row of a Table as its `sprite`, an image evaluated at each pixel of an axis-aligned
 /// quad centred at the row's `position`, of sides its `size`, tinted by its `color` times its
@@ -164,21 +159,11 @@ impl TypedHirNode for HirParticleSprites {
                 .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
-        let bindings = sprite.own_bindings();
-        let texture_reads = (bindings.iter())
-            .filter_map(|binding| match binding.kind {
-                LeafBindingKind::Texture(accepts) => Some((binding.name.as_str(), accepts)),
-                LeafBindingKind::Field { .. }
-                | LeafBindingKind::Sampler
-                | LeafBindingKind::Rows => None,
-            })
-            .map(|(name, accepts)| Ok((fragment.binding(name)?.to_owned(), accepts.clone())))
-            .collect::<Result<Vec<_>>>()?;
         let mesh_pass = {
             let mut pass = HirMeshPass::new(
                 &vertex.wgsl,
                 &fragment.wgsl,
-                TextureReads::ByName(texture_reads),
+                sprite.texture_reads(&fragment)?,
             )?;
             pass.label = self.label.or(Some("particle sprites".to_owned()));
             pass.add_color_target(
@@ -202,23 +187,7 @@ impl TypedHirNode for HirParticleSprites {
                 pass.declare_storage_element(name, *read_as)?;
                 pass.input_pin(name)?.connect(member(graph, id)?)?;
             }
-            for LeafBinding { name, leaf, kind } in bindings {
-                match kind {
-                    LeafBindingKind::Field { takes, encoding } => {
-                        let field_name = field(&name)?;
-                        pass.declare_uniform_field_taking(field_name, takes, *encoding, None)?;
-                        pass.input_pin(field_name)?.connect(leaf.producer.clone())?;
-                    }
-                    LeafBindingKind::Texture(_) | LeafBindingKind::Rows => {
-                        pass.input_pin(fragment.binding(&name)?)?
-                            .connect(leaf.producer.clone())?;
-                    }
-                    LeafBindingKind::Sampler => {
-                        pass.input_pin(fragment.binding(&name)?)?
-                            .connect(graph.add_node(linear_sampler()))?;
-                    }
-                }
-            }
+            sprite.plug_bindings(&mut pass, graph, &vertex, &fragment)?;
             pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(6))));
             pass.set_instance_end(rows);
             graph.add_node(pass)?
@@ -285,13 +254,15 @@ fn main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     let pixels_per_unit = 0.5 * size.y;
     // A negative side draws as its positive one.
     let half_size = 0.5 * abs(particle_size);
-    let corner = particle_position + corners[vertex] * half_size;
+    let alpha = particle_color.a * particle_opacity;
+    // An invisible particle's quad collapses to its centre, so no fragment runs for it. Only at
+    // exactly 0: a negative opacity takes light away.
+    let corner = particle_position + select(corners[vertex] * half_size, vec2f(0.0), alpha == 0.0);
     var sprite: Sprite;
     sprite.clip_position = vec4f(corner * pixels_per_unit / (0.5 * size), 0.0, 1.0);
     // Pixels count down from the image's top.
     sprite.center_in_pixels = 0.5 * size + vec2f(1.0, -1.0) * particle_position * pixels_per_unit;
     sprite.half_size_in_pixels = half_size * pixels_per_unit;
-    let alpha = particle_color.a * particle_opacity;
     sprite.tint = vec4f(particle_color.rgb * alpha, alpha);
     return sprite;
 }}
@@ -348,22 +319,20 @@ pub fn particle_shape_drawing() -> Result<HirValueFunction> {
             r"
 {shape_constants}
 fn main(position: vec2f) -> f32 {{
-    // Each shape's distance, and the direction it grows fastest in, of length 1, its signs
-    // dropped; anything at the centre, where it has none. Both computed, then one selected.
-    let disk_distance = length(position) - 1.0;
-    let disk_gradient = abs(position) / max(length(position), 1e-6);
-    let q = abs(position) - vec2f(1.0);
-    let outside = max(q, vec2f(0.0));
-    let square_distance = length(outside) + min(max(q.x, q.y), 0.0);
-    let nearest_side = select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), q.x > q.y);
-    let square_gradient = select(
-        nearest_side,
-        outside / max(length(outside), 1e-20),
-        square_distance > 0.0,
-    );
-    let is_square = shape() == {square};
-    let distance = select(disk_distance, square_distance, is_square);
-    let gradient = select(disk_gradient, square_gradient, is_square);
+    // The shape's distance, and the direction it grows fastest in, of length 1, its signs
+    // dropped; anything at the centre, where it has none.
+    var distance: f32;
+    var gradient: vec2f;
+    if shape() == {square} {{
+        let q = abs(position) - vec2f(1.0);
+        let outside = max(q, vec2f(0.0));
+        distance = length(outside) + min(max(q.x, q.y), 0.0);
+        let nearest_side = select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), q.x > q.y);
+        gradient = select(nearest_side, outside / max(length(outside), 1e-20), distance > 0.0);
+    }} else {{
+        distance = length(position) - 1.0;
+        gradient = abs(position) / max(length(position), 1e-6);
+    }}
     let pixel_extent = footprint_per_axis();
     // How much `distance` changes over a pixel, across the edge there; at the centre, where the
     // gradient vanishes, a pixel of the widest side.

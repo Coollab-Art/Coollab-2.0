@@ -2,10 +2,10 @@
 //! expands into - `HirBake`, `HirPlot`, `HirRamp` - each writing only its entry point.
 
 use super::function_shader::{
-    FOOTPRINT_VARIABLE, FunctionShader, ImageFilter, LeafBinding, LeafBindingKind, UNIFORM_STRUCT,
-    UNIFORM_VARIABLE, linear_sampler,
+    FOOTPRINT_VARIABLE, FunctionShader, HEIGHT_FIELD, ImageFilter, UNIFORM_STRUCT,
+    UNIFORM_VARIABLE, WIDTH_FIELD,
 };
-use super::{HirFullscreenPass, HirInitialColorAttachment, TextureReads, UniformFields};
+use super::{HirFullscreenPass, HirInitialColorAttachment};
 use crate::ir::*;
 use crate::pin::*;
 use crate::wgsl_composer::WrittenNames;
@@ -14,10 +14,6 @@ use runtime::texture_format_of;
 use slots::Encoding;
 use slots::prelude::ColorValue;
 use utils::Result;
-
-/// The uniform fields holding the image's size, in pixels.
-const WIDTH_FIELD: &str = "width_in_pixels";
-const HEIGHT_FIELD: &str = "height_in_pixels";
 
 /// A fullscreen pass writing, at each pixel of an image of the render size, what the entry point
 /// [`Self::add_to`] is given computes of the ValueFunction wired into `function`, its leaves bound
@@ -104,22 +100,12 @@ impl FunctionPass<'_> {
                 .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
-        let bindings = function.own_bindings();
         // The pass's pins are named after the fields and bindings as the shader writes them.
         let field = |prelude_name: &str| composed.member(UNIFORM_STRUCT, prelude_name);
-        let reads = (bindings.iter())
-            .filter_map(|binding| match binding.kind {
-                LeafBindingKind::Texture(accepts) => Some((binding.name.as_str(), accepts)),
-                LeafBindingKind::Field { .. }
-                | LeafBindingKind::Sampler
-                | LeafBindingKind::Rows => None,
-            })
-            .map(|(name, accepts)| Ok((composed.binding(name)?.to_owned(), accepts.clone())))
-            .collect::<Result<Vec<_>>>()?;
         let mut pass = HirFullscreenPass::new(
             &composed.wgsl,
             texture_format_of(&encoding)?,
-            TextureReads::ByName(reads),
+            function.texture_reads(&composed)?,
         )?;
         pass.label = Some(label);
         pass.color_attachment.connect(color_attachment);
@@ -128,23 +114,7 @@ impl FunctionPass<'_> {
         for (name, pin) in vector_fields {
             (pass.input_pin(field(name)?)?).connect(pin.require_producer()?.into_output_pin())?;
         }
-        for LeafBinding { name, leaf, kind } in bindings {
-            match kind {
-                LeafBindingKind::Field { takes, encoding } => {
-                    let field = field(&name)?;
-                    pass.declare_uniform_field_taking(field, takes, *encoding, None)?;
-                    pass.input_pin(field)?.connect(leaf.producer.clone())?;
-                }
-                LeafBindingKind::Texture(_) | LeafBindingKind::Rows => {
-                    pass.input_pin(composed.binding(&name)?)?
-                        .connect(leaf.producer.clone())?;
-                }
-                LeafBindingKind::Sampler => {
-                    pass.input_pin(composed.binding(&name)?)?
-                        .connect(graph.add_node(linear_sampler()))?;
-                }
-            }
-        }
+        function.plug_bindings(&mut pass, graph, &composed, &composed)?;
         graph.add_node(pass)
     }
 }

@@ -20,7 +20,10 @@ use crate::ir::{
     HirValueFunction, IrGraph, IrNode, RowLayout, ValueFunctionTable, ValueFunctionType,
     output_spec,
 };
-use crate::pin::{InputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction};
+use super::{TextureReads, UniformFields};
+use crate::pin::{
+    InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
+};
 use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
@@ -39,6 +42,9 @@ use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_er
 pub(crate) const UNIFORM_STRUCT: &str = "Inputs";
 /// The name of the uniform block's variable.
 pub(crate) const UNIFORM_VARIABLE: &str = "inputs";
+/// The uniform fields a pass drawing a ValueFunction holds its image's size in, in pixels.
+pub(crate) const WIDTH_FIELD: &str = "width_in_pixels";
+pub(crate) const HEIGHT_FIELD: &str = "height_in_pixels";
 /// The private variable holding the footprint ([`footprint_wgsl`]).
 pub(crate) const FOOTPRINT_VARIABLE: &str = "footprint_of_the_entry";
 
@@ -360,6 +366,54 @@ impl FunctionShader {
     /// [`Self::bindings`] in a shader of its own ([`Self::compose`]).
     pub(crate) fn own_bindings(&self) -> Vec<LeafBinding<'_>> {
         self.bindings(&Self::own_names())
+    }
+
+    /// The textures among its own bindings, as `shader` names them, and what each accepts: what
+    /// the pass running `shader` samples.
+    pub(crate) fn texture_reads(&self, shader: &ComposedShader) -> Result<TextureReads> {
+        let mut reads = Vec::new();
+        for LeafBinding { name, kind, .. } in self.own_bindings() {
+            match kind {
+                LeafBindingKind::Texture(accepts) => {
+                    reads.push((shader.binding(&name)?.to_owned(), accepts.clone()));
+                }
+                LeafBindingKind::Field { .. }
+                | LeafBindingKind::Sampler
+                | LeafBindingKind::Rows => {}
+            }
+        }
+        Ok(TextureReads::ByName(reads))
+    }
+
+    /// Plugs `pass`'s pins of its own bindings, each named after the field or binding as the
+    /// shaders write it: a field as `field_names` names it in the uniform block, declared and fed
+    /// by its leaf; a texture or rows as `binding_names` names it, fed by its leaf; a sampler fed
+    /// by a [`linear_sampler`] added to `graph`.
+    pub(crate) fn plug_bindings(
+        &self,
+        pass: &mut (impl UniformFields + InputPinGroup),
+        graph: &mut IrGraph,
+        field_names: &ComposedShader,
+        binding_names: &ComposedShader,
+    ) -> Result<()> {
+        for LeafBinding { name, leaf, kind } in self.own_bindings() {
+            match kind {
+                LeafBindingKind::Field { takes, encoding } => {
+                    let field = field_names.member(UNIFORM_STRUCT, &name)?;
+                    pass.declare_uniform_field_taking(field, takes, *encoding, None)?;
+                    pass.input_pin(field)?.connect(leaf.producer.clone())?;
+                }
+                LeafBindingKind::Texture(_) | LeafBindingKind::Rows => {
+                    (pass.input_pin(binding_names.binding(&name)?)?)
+                        .connect(leaf.producer.clone())?;
+                }
+                LeafBindingKind::Sampler => {
+                    (pass.input_pin(binding_names.binding(&name)?)?)
+                        .connect(graph.add_node(linear_sampler()))?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// How a shader of its own ([`Self::compose`]) reads its leaves.
