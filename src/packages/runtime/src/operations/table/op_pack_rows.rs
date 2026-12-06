@@ -108,8 +108,11 @@ mod tests {
         );
         let shader_encoding = slots::working_shader_encoding(&leaf).unwrap();
         let shader_format = Format::of_shader_value(slots::ValueType::Color).unwrap();
-        let packed = pack_rows(&[(colours, Stored::new(shader_encoding, shader_format).unwrap())])
-            .unwrap();
+        let packed = pack_rows(&[(
+            colours,
+            Stored::new(shader_encoding, shader_format).unwrap(),
+        )])
+        .unwrap();
         assert_eq!(packed[0], 1);
         let linear = slots::Transfer::Srgb.channel_to_linear(0.5);
         let expected = [linear * 0.5, 0.5, 0.0, 0.5];

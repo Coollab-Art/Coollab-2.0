@@ -71,7 +71,7 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<Vec<Error>> {
 
 /// Every part of a ValueType with an encoding choice (`ValueType::has_encoding_choice`)
 /// of every IrNode's inputs declares what it accepts, and of its outputs what
-/// they produce (`Accepts::Any`, `Produces::AtRuntime` where that is what
+/// they produce (`AcceptedEncodings::Any`, `ProducedEncoding::AtRuntime` where that is what
 /// it means): a static pin cannot be built without it, this catches a pin
 /// typed at runtime. Our bug otherwise.
 fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
@@ -545,8 +545,11 @@ mod tests {
         image: impl FnOnce(&mut IrGraph) -> OutputPin<TypedAtConstruction>,
         (accepts, format): Reads,
     ) -> (IrGraph, Vec<utils::Error>) {
-        let mut input =
-            InputSlotContract::new(SlotId::new("image").unwrap(), LeafType::COLOR_IMAGE, accepts);
+        let mut input = InputSlotContract::new(
+            SlotId::new("image").unwrap(),
+            LeafType::COLOR_IMAGE,
+            accepts,
+        );
         if let Some(leaf) = input.leaf_mut() {
             leaf.format = format;
         }
@@ -609,7 +612,10 @@ mod tests {
     fn only_a_clamp_by_storage_alone_warns() {
         let overshoot = srgb_f16_overshoot();
         let in_8_bits = |range| srgb_straight(Format::UNORM8, range);
-        let warnings = warnings_reading(overshoot, in_8_bits(AcceptedRange::InRange(ClampReason::Storage)));
+        let warnings = warnings_reading(
+            overshoot,
+            in_8_bits(AcceptedRange::InRange(ClampReason::Storage)),
+        );
         assert_eq!(warnings.len(), 1);
         assert_eq!(
             warnings[0].find::<NodeId>(),
@@ -632,7 +638,13 @@ mod tests {
         let floats = srgb_straight(Format::F32, AcceptedRange::Overshoot);
         assert!(warnings_reading(overshoot, floats).is_empty());
         let in_range = Stored::SRGB_U8_STRAIGHT;
-        assert!(warnings_reading(in_range, in_8_bits(AcceptedRange::InRange(ClampReason::Storage))).is_empty());
+        assert!(
+            warnings_reading(
+                in_range,
+                in_8_bits(AcceptedRange::InRange(ClampReason::Storage))
+            )
+            .is_empty()
+        );
     }
 
     /// How the conversion `converted_reading` inserted shows `Radiance` as a
@@ -793,7 +805,7 @@ mod tests {
 
     /// A call of a scene rendering from `image` and `mask`, each accepting
     /// every sRGB straight `Color` as it is, its output their join
-    /// (`Produces::Join`), as an ISF filter's.
+    /// (`ProducedEncoding::Join`), as an ISF filter's.
     fn joining_call(
         graph: &mut IrGraph,
         image: OutputPin<TypedAtConstruction>,

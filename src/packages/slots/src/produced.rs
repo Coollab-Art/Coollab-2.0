@@ -41,19 +41,14 @@ pub fn resolve_produced(
         ProducedEncoding::AtRuntime => None,
         ProducedEncoding::Join(joined) => {
             let received = (joined.iter())
-                .map(|input| {
-                    Ok(inputs
-                        .received(input, path)?
-                        .and_then(|held| held.stored()))
-                })
+                .map(|input| Ok(inputs.received(input, path)?.and_then(|held| held.stored())))
                 .collect::<Result<Option<Vec<_>>>>()?;
             let Some(received) = received else {
                 return Ok(None);
             };
-            Some(Held::Stored(
-                Stored::join(received)
-                    .internal_context("resolving an output joining its inputs' encodings")?,
-            ))
+            Some(Held::Stored(Stored::join(received).internal_context(
+                "resolving an output joining its inputs' encodings",
+            )?))
         }
     })
 }
@@ -106,7 +101,10 @@ mod tests {
             resolve_produced(&produces, None, &MemberPath::root(), &mut Known(known)).unwrap()
         };
         assert_eq!(
-            resolve(vec![("image", Stored::SRGB_U8_STRAIGHT), ("mask", overshoot)]),
+            resolve(vec![
+                ("image", Stored::SRGB_U8_STRAIGHT),
+                ("mask", overshoot)
+            ]),
             Some(Held::Stored(overshoot))
         );
         assert_eq!(resolve(vec![("image", Stored::SRGB_U8_STRAIGHT)]), None);
@@ -128,7 +126,9 @@ mod tests {
         assert_eq!(resolve(None), Some(Held::Value(Encoding::Number)));
         assert_eq!(
             resolve(Some(&Format::F32)),
-            Some(Held::Stored(Stored::new(Encoding::Number, Format::F32).unwrap()))
+            Some(Held::Stored(
+                Stored::new(Encoding::Number, Format::F32).unwrap()
+            ))
         );
         assert!(
             resolve_produced(

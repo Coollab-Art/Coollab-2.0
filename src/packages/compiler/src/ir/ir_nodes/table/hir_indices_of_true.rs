@@ -20,7 +20,10 @@ impl HirIndicesOfTrue {
     }
 
     fn produces(&self) -> (ProducedEncoding, Option<Format>) {
-        (ProducedEncoding::Fixed(Encoding::Integer), Some(Format::I64))
+        (
+            ProducedEncoding::Fixed(Encoding::Integer),
+            Some(Format::I64),
+        )
     }
 }
 

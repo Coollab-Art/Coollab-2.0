@@ -18,7 +18,9 @@ use utils::{OptionExt, Result, unsupported_error, user_error};
 /// `f32` - whatever its numbers mean.
 pub fn attribute_shader_type_of(inner: &TypeInner) -> Option<ShaderType> {
     let shader_type = shader_type_of_type(inner)?;
-    attribute_wgsl_of_shader_type(shader_type).is_ok().then_some(shader_type)
+    attribute_wgsl_of_shader_type(shader_type)
+        .is_ok()
+        .then_some(shader_type)
 }
 
 /// What a particle attribute of `encoding` is stored as on the GPU: in 32 bits, as a shader holds
@@ -137,8 +139,7 @@ pub(super) fn read_encoding_of_column(
     if value_type == element.value_type() {
         return Some(element);
     }
-    (value_type == ValueType::Number && element.holds_plain_numbers())
-        .then_some(Encoding::Number)
+    (value_type == ValueType::Number && element.holds_plain_numbers()).then_some(Encoding::Number)
 }
 
 /// The encoding the code of a parameter or a member playing `role` reads or writes it in, in
@@ -160,7 +161,7 @@ pub fn role_code_encoding(
         Ok(view) => Ok(view.unwrap_or(stored)),
         Err(_) if *declared == DeclaredEncoding::default() => {
             let example = match role {
-                ElementRole::Color => "a space and an alpha, LinearSrgb and Straight for instance",
+                ElementRole::Color => "a transfer and an alpha, Linear and Straight for instance",
                 _ => "a unit, Radians for instance",
             };
             Err(user_error!(

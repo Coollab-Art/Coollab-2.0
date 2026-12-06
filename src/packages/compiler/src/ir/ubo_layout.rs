@@ -119,12 +119,7 @@ mod tests {
     fn a_field_takes_a_kind_its_shader_type_stores_once_converted() {
         let mut layout = layout_of_a_vec4();
         layout
-            .declare_field(
-                "a",
-                ValueType::Date,
-                Encoding::Vector4,
-                None,
-            )
+            .declare_field("a", ValueType::Date, Encoding::Vector4, None)
             .unwrap();
         assert_eq!(layout.fields[0].value_type(), DataType::DATE);
     }
@@ -134,22 +129,12 @@ mod tests {
         let mut layout = layout_of_a_vec4();
         assert!(
             layout
-                .declare_field(
-                    "a",
-                    ValueType::Path,
-                    Encoding::Vector4,
-                    None
-                )
+                .declare_field("a", ValueType::Path, Encoding::Vector4, None)
                 .is_err()
         );
         assert!(
             layout
-                .declare_field(
-                    "a",
-                    ValueType::Integer,
-                    Encoding::Integer,
-                    None
-                )
+                .declare_field("a", ValueType::Integer, Encoding::Integer, None)
                 .is_err(),
             "an int is not a vec4"
         );

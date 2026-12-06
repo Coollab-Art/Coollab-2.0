@@ -75,9 +75,7 @@ impl HirSortByKeys {
             .filter(|word| word.output == KeyWordOutput::Returned)
             .map(|word| word.key.name.as_str())
             .chain(["values"])
-            .map(|name| {
-                OutputPinSpec::new(name, DtyBuffer::<DtyInteger>::data_type()).storing(U32)
-            })
+            .map(|name| OutputPinSpec::new(name, DtyBuffer::<DtyInteger>::data_type()).storing(U32))
             .collect()
     }
 }

@@ -2,7 +2,9 @@ use crate::hir_graph::{DataOutputNode, GraphBuilder, HirNode, TypedHirNode};
 use crate::ir::{HirBundleMember, HirCall, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{Bundle, Held, Member, MemberPath, ProducedEncoding, RowRead, RowSource, SlotId, Table};
+use slots::{
+    Bundle, Held, Member, MemberPath, ProducedEncoding, RowRead, RowSource, SlotId, Table,
+};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
@@ -226,7 +228,11 @@ mod tests {
     }
 
     fn output(slot: &str, leaf: LeafType) -> OutputSlot {
-        OutputSlot::new(OutputSlotContract::new(id(slot), leaf, ProducedEncoding::AtRuntime))
+        OutputSlot::new(OutputSlotContract::new(
+            id(slot),
+            leaf,
+            ProducedEncoding::AtRuntime,
+        ))
     }
 
     /// Takes the numbers `x` and `y`, and gives them back as they are.

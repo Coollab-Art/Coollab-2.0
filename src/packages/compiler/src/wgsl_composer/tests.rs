@@ -37,7 +37,11 @@ fn two_parts_declaring_the_same_names_compose() {
 fn the_composed_shader_codegens_through_a_compute_pass() {
     let wgsl = compose(&[GRAVITY, WIND]).unwrap();
     let mut graph = IrGraph::new();
-    let mut pass = HirAllInOneComputePass::new(&wgsl, TextureReads::All(AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE)), &[])
+    let mut pass = HirAllInOneComputePass::new(
+        &wgsl,
+        TextureReads::All(AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE)),
+        &[],
+    )
     .unwrap();
     pass.invocation_count_x
         .connect(graph.add_node(HirConstant::new(IntegerValue(64))));

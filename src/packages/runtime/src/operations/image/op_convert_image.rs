@@ -84,8 +84,7 @@ impl Execute for OpConvertImage {
             Some(fitted) => Some((ctx.resolve(&fitted.target_size)?.0, fitted.behaviour)),
             None => None,
         };
-        let value_conversion =
-            TexelValueConversion::new(
+        let value_conversion = TexelValueConversion::new(
             &self.value_conversion,
             &image.stored().encoding(),
             &target.encoding(),

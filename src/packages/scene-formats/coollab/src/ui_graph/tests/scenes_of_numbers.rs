@@ -11,9 +11,8 @@ use scene_format::{Loaded, SceneFormat};
 use slots::prelude::{IntegerValue, NumberValue, PathValue};
 use slots::{
     AcceptedEncodings, BundleContract, EditingSpec, Encoding, Fit, InputSlot, InputSlotContract,
-    Interface, LeafType, OutputSlot, OutputSlotContract,
-    PercentageToNumber, ProducedEncoding, ResolvedFit, SlotId, ValueRange, ValueType, ValueTypeStep,
-    WireReading,
+    Interface, LeafType, OutputSlot, OutputSlotContract, PercentageToNumber, ProducedEncoding,
+    ResolvedFit, SlotId, ValueRange, ValueType, ValueTypeStep, WireReading,
 };
 use tasks::TaskContext;
 
@@ -245,7 +244,11 @@ fn number_output(slot: &str) -> OutputSlotContract {
 }
 
 fn column_output(slot: &str, value_type: ValueType) -> OutputSlotContract {
-    OutputSlotContract::new(id(slot), LeafType::list(value_type), ProducedEncoding::AtRuntime)
+    OutputSlotContract::new(
+        id(slot),
+        LeafType::list(value_type),
+        ProducedEncoding::AtRuntime,
+    )
 }
 
 fn pair_output() -> OutputSlot {

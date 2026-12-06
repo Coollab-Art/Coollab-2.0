@@ -46,7 +46,7 @@ pub(super) struct SceneLowering<'a> {
     /// previewed plots its wave.
     // TODO(Functions) the preview root as a reader with an input contract - a function of one
     // number, shown as a plot or a ramp - read through `function_read_by` like any other reader,
-    // instead of a field of its own; needs an `Accepts` kind for it.
+    // instead of a field of its own; needs an `AcceptedEncodings` kind for it.
     pub(super) previewed: Option<UiNodeIndex>,
 }
 
@@ -275,9 +275,9 @@ impl<'a> SceneLowering<'a> {
             );
         };
         let accepts = match output.slot_type.as_leaf() {
-            Some(leaf) if leaf.is_image() => {
-                Some(AcceptedEncodings::only(image_working_storage(leaf)?.encoding()))
-            }
+            Some(leaf) if leaf.is_image() => Some(AcceptedEncodings::only(
+                image_working_storage(leaf)?.encoding(),
+            )),
             _ => None,
         };
         let target = Target {

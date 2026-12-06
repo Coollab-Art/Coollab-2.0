@@ -49,10 +49,14 @@ fn over(
         graph.add_node(attachment)
     };
     let accepts = || AcceptedEncodings::only(ADDED_LIGHT.encoding());
-    let mut pass = HirFullscreenPass::new(OVER_WGSL, ADDED_LIGHT, TextureReads::ByName(vec![
-        ("top".to_owned(), accepts()),
-        ("below".to_owned(), accepts()),
-    ]))?;
+    let mut pass = HirFullscreenPass::new(
+        OVER_WGSL,
+        ADDED_LIGHT,
+        TextureReads::ByName(vec![
+            ("top".to_owned(), accepts()),
+            ("below".to_owned(), accepts()),
+        ]),
+    )?;
     pass.label = Some("over".into());
     pass.color_attachment.connect(attachment);
     pass.input_pin("top")?.connect(top)?;

@@ -38,9 +38,7 @@ impl HirUninitializedBuffer {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![
-            OutputPinSpec::new("output", self.data_type()).storing(self.element),
-        ]
+        vec![OutputPinSpec::new("output", self.data_type()).storing(self.element)]
     }
 }
 
@@ -68,7 +66,8 @@ impl BufferLengthSlot {
             ));
         }
         // Only its length is read.
-        let mut pin = InputPin::new_typed("like", like_type).with_part_accepts(slots::AcceptedEncodings::Any);
+        let mut pin =
+            InputPin::new_typed("like", like_type).with_part_accepts(slots::AcceptedEncodings::Any);
         pin.connect(like)?;
         Ok(Self::Like { like: pin })
     }

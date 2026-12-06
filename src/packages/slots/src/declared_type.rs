@@ -10,8 +10,8 @@
 //! (`"KeyframeTable<T>"`), each read once a placement binds it ([`DeclaredType::bound`]).
 
 use crate::{
-    AlphaEncoding, DeclaredEncoding, DeclaredValueType, Dimension, Form,
-    GenericName, LeafType, NamedTable, Parameter, Parameters, ValueType, ValueTypeFamily, Wrappers,
+    AlphaEncoding, DeclaredEncoding, DeclaredValueType, Dimension, Form, GenericName, LeafType,
+    NamedTable, Parameter, Parameters, ValueType, ValueTypeFamily, Wrappers,
 };
 use serde::Deserialize;
 use std::borrow::Cow;

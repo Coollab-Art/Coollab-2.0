@@ -633,9 +633,7 @@ mod tests {
     /// no inherited role after one that does would shift what a call passes.
     #[test]
     fn declared_parameters_follow_the_interface_order() {
-        use slots::{
-            AcceptedEncodings, Encoding, InputSlotContract, LeafType, SlotId, ValueType,
-        };
+        use slots::{AcceptedEncodings, Encoding, InputSlotContract, LeafType, SlotId, ValueType};
         let number = InputSlot::new(InputSlotContract::new(
             SlotId::new("amount").unwrap(),
             LeafType::single(ValueType::Number),

@@ -459,10 +459,7 @@ fn converted_to_rgba8(
 fn removing_alpha_over_black_shows_its_light() {
     let over_black = AlphaRemoval::CompositeOver(slots::Backdrop::BLACK);
     let composited = [[188, 0, 0, 255], [0, 0, 0, 255]];
-    let straight = rgba8_image(
-        vec![255, 0, 0, 128, 255, 0, 0, 0],
-        Stored::SRGB_U8_STRAIGHT,
-    );
+    let straight = rgba8_image(vec![255, 0, 0, 128, 255, 0, 0, 0], Stored::SRGB_U8_STRAIGHT);
     assert_eq!(without_alpha(straight, over_black), composited);
     let premultiplied = rgba8_image(
         vec![128, 0, 0, 128, 0, 0, 0, 0],
@@ -528,8 +525,7 @@ fn read_as_rgba8(
         None => conversion.value,
     };
     in_frame(runtime, store, pull, |ctx| {
-        let texel_value_conversion =
-            TexelValueConversion::new(
+        let texel_value_conversion = TexelValueConversion::new(
             &value_conversion,
             &image.stored().encoding(),
             &target.encoding(),
@@ -610,8 +606,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
     let middle = Domain::inclusive(0.25, 0.75).unwrap();
     let reading = |reading| Some(ValueTypeStep::Reading(reading));
     let srgb = |linear: [f32; 3]| {
-        let [red, green, blue] =
-            linear.map(|channel| Transfer::Srgb.channel_from_linear(channel));
+        let [red, green, blue] = linear.map(|channel| Transfer::Srgb.channel_from_linear(channel));
         ColorValue::new(red, green, blue, 1.)
     };
     // Each pixel, the value it stands for, the value's target and the value conversion.
@@ -816,8 +811,9 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
                 [number as f32; 3]
             }
             Value::Integer(IntegerValue(integer)) => [integer as f32; 3],
-            Value::Color(color) => [color.r, color.g, color.b]
-                .map(|channel| Transfer::Srgb.channel_to_linear(channel)),
+            Value::Color(color) => {
+                [color.r, color.g, color.b].map(|channel| Transfer::Srgb.channel_to_linear(channel))
+            }
             Value::Radiance(light) => [light.r, light.g, light.b],
             other => panic!("case {index}: a {other:?} out"),
         };

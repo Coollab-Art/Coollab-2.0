@@ -554,9 +554,9 @@ mod test_scenes {
     use compiler::table::HirCallOnEachRow;
     use runtime::operations::Comparison;
     use slots::{
-        AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, Transfer,
-        FunctionConstraint, FunctionSlot, InputSlot, InputSlotContract, Interface, LeafType,
-        OutputSlot, OutputSlotContract, ProducedEncoding, QuickFix, SlotId, ValueType,
+        AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, FunctionConstraint, FunctionSlot,
+        InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
+        ProducedEncoding, QuickFix, SlotId, Transfer, ValueType,
     };
     use utils::{Result, unsupported_error};
 

@@ -26,7 +26,11 @@ macro_rules! with_element_type {
     ($stored:expr, |$element:ident| $body:expr, $otherwise:expr) => {{
         let stored: Stored = $stored;
         let value_type = stored.value_type();
-        match (stored.format(), value_type.component_count(), value_type.is_integer()) {
+        match (
+            stored.format(),
+            value_type.component_count(),
+            value_type.is_integer(),
+        ) {
             // A Table's: on the CPU alone, since a shader has no 64-bit number, and its arrays
             // no byte.
             _ if stored == Stored::SRGB_F64_OPAQUE => {
@@ -269,8 +273,9 @@ pub(super) fn converted_elements(
     elements: &[u8],
     to: &Stored,
 ) -> Result<Box<dyn ElementBytes>> {
-    let unstored =
-        |stored: &Stored| internal_error!("a buffer of {stored:?} was made, which no buffer stores");
+    let unstored = |stored: &Stored| {
+        internal_error!("a buffer of {stored:?} was made, which no buffer stores")
+    };
     with_element_type!(
         *from,
         |Source| with_element_type!(

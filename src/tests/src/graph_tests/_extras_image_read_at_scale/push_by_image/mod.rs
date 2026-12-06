@@ -139,7 +139,8 @@ fn white_image(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
             .connect(graph.add_node(HirConstant::new(ColorValue::BLACK)));
         graph.add_node(attachment)
     };
-    let mut pass = HirFullscreenPass::new(WHITE_WGSL, Stored::SRGB_U8_STRAIGHT, TextureReads::NONE)?;
+    let mut pass =
+        HirFullscreenPass::new(WHITE_WGSL, Stored::SRGB_U8_STRAIGHT, TextureReads::NONE)?;
     pass.label = Some("white".into());
     pass.color_attachment.connect(attachment);
     Ok(graph.add_node(pass))

@@ -10,9 +10,9 @@ use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use runtime::operations::verify_rate;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
-    AcceptedEncodings, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
-    InputSlotContract, Interface, LeafType, PerDimension, SimulationRole, SlotId, ValueRole,
-    ValueType, error_in_both_dimensions,
+    AcceptedEncodings, Condition, EditingSpec, ElementRole, Encoding, InputSlot, InputSlotContract,
+    Interface, LeafType, PerDimension, SimulationRole, SlotId, ValueRole, ValueType,
+    error_in_both_dimensions,
 };
 use std::sync::Arc;
 use strum::IntoEnumIterator;

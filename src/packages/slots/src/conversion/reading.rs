@@ -14,7 +14,7 @@ pub enum WireReading {
     /// One percentage of a range read as the other: `Percentage` as `SignedPercentage`, or back.
     PercentageToPercentage(PercentageToPercentage),
     /// `Radiance` shown as a `Color`: a creative choice, as the reader
-    /// declares (`Accepts::radiance_to_color`), tonemapped by default. Into
+    /// declares (`AcceptedEncodings::radiance_to_color`), tonemapped by default. Into
     /// an image, the encoding conversion applies it, as an alpha step.
     RadianceToColor(RadianceToColor),
     /// A `Color` or `Radiance` read as one number, a `Color` widened to

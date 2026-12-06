@@ -144,7 +144,8 @@ pub(crate) fn write_encoded_bytes(
         )
     };
     let format = field.format();
-    let floats = |buffer: &mut Vec<u8>, components: &[f64]| write_floats(buffer, components, &format);
+    let floats =
+        |buffer: &mut Vec<u8>, components: &[f64]| write_floats(buffer, components, &format);
     match (field.encoding(), value) {
         (Encoding::Number, ValueRef::Number(value)) => floats(buffer, &[value.0])?,
         (Encoding::Percentage, ValueRef::Percentage(value)) => floats(buffer, &[value.0])?,
@@ -397,7 +398,12 @@ mod tests {
     #[test]
     fn an_out_of_range_int_is_clamped() {
         let bytes = |value: i64, format| {
-            bytes_of(&Value::Integer(IntegerValue(value)), Encoding::Integer, format).unwrap()
+            bytes_of(
+                &Value::Integer(IntegerValue(value)),
+                Encoding::Integer,
+                format,
+            )
+            .unwrap()
         };
         assert_eq!(bytes(-1, Format::U32), 0u32.to_ne_bytes());
         assert_eq!(

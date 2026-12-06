@@ -4,8 +4,8 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_
 use runtime::operations::prelude::*;
 use slots::AcceptedEncodings;
 use slots::{
-    ColorLosses, LeafType, ProducedEncoding, ResolvedConversion,
-    ResolvedValueConversion, SlotType, Stored, ValueTypeStep, WireReading,
+    ColorLosses, LeafType, ProducedEncoding, ResolvedConversion, ResolvedValueConversion, SlotType,
+    Stored, ValueTypeStep, WireReading,
 };
 
 /// `image` in the `target` encoding, passed through when it already is: what
@@ -24,7 +24,7 @@ pub struct HirConvertImage {
     pub also_accepted: Vec<Stored>,
     /// How an image loses what `target` can't hold - its alpha, its
     /// `Radiance` shown as a `Color` - as its reader declares
-    /// (`Accepts::alpha_removal`, `Accepts::radiance_to_color`), or as a
+    /// (`AcceptedEncodings::alpha_removal`, `AcceptedEncodings::radiance_to_color`), or as a
     /// wire chose.
     pub losses: ColorLosses,
     /// A wire's ValueType conversion and fit, per pixel (a remap, a
@@ -121,10 +121,7 @@ impl HirConvertImage {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![
-            OutputPinSpec::new("output", self.data_type())
-                .producing(self.produces(), None),
-        ]
+        vec![OutputPinSpec::new("output", self.data_type()).producing(self.produces(), None)]
     }
 }
 

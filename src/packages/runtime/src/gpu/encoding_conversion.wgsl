@@ -94,7 +94,7 @@ fn aces_fitted(color: vec3<f32>) -> vec3<f32> {
     return clamp(output * (a / b), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-// `ColorSpace::channel_to_linear`'s.
+// `Transfer::channel_to_linear`'s.
 fn srgb_to_linear(channel: f32) -> f32 {
     if (channel <= 0.04045) {
         return channel / 12.92;
@@ -102,7 +102,7 @@ fn srgb_to_linear(channel: f32) -> f32 {
     return pow((channel + 0.055) / 1.055, 2.4);
 }
 
-// `ColorSpace::channel_from_linear`'s.
+// `Transfer::channel_from_linear`'s.
 fn linear_to_srgb(channel: f32) -> f32 {
     if (channel <= 0.0031308) {
         return channel * 12.92;

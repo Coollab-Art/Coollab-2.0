@@ -8,8 +8,8 @@ use compiler::pin::{
     InputPinGroup, OutputPin, OutputPins, PinType, TypedAtConstruction, produced_slot_type,
 };
 use compiler::{
-    convert, image_storage, plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_constants,
-    plug_unwired_value_inputs_with_stored_reads,
+    convert, image_storage, plug_unwired_image_inputs_with,
+    plug_unwired_value_inputs_with_constants, plug_unwired_value_inputs_with_stored_reads,
 };
 use runtime::operations::prelude::{DataType, DtyColorImage};
 use runtime::{NodeId, TableCellsSource, TableId, ValueKey};

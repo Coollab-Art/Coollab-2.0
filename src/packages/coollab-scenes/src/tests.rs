@@ -606,7 +606,10 @@ fn a_module_is_named_from_its_librarys_modules_folder() {
         ("coollab::noise::value", BASE),
         ("user::random", COLORS),
     ] {
-        let resolved = lib.modules().resolve(&module_path(path), &GenericBindings::default()).unwrap();
+        let resolved = lib
+            .modules()
+            .resolve(&module_path(path), &GenericBindings::default())
+            .unwrap();
         assert_eq!(resolved.map(|module| module.wgsl).as_deref(), Some(text));
         let entry = lib.module_entries(&module_path(path)).next().unwrap();
         assert_eq!(entry.id().to_string(), path);
@@ -623,14 +626,20 @@ fn a_module_written_per_dimension_resolves_to_its_importer_s_dimension() {
     add_module(&mut lib, &shipped("Modules/dimension/3d.wgsl"), COLORS);
     let path = module_path("coollab::dimension");
     let resolved = |dimension| {
-        let module = (lib.modules().resolve(&path, &GenericBindings::of_dimension(dimension)))
-            .unwrap()
-            .unwrap();
+        let module = (lib
+            .modules()
+            .resolve(&path, &GenericBindings::of_dimension(dimension)))
+        .unwrap()
+        .unwrap();
         module.wgsl.to_string()
     };
     assert_eq!(resolved(Some(Dimension::Two)), BASE);
     assert_eq!(resolved(Some(Dimension::Three)), COLORS);
-    assert!(lib.modules().resolve(&path, &GenericBindings::default()).is_err());
+    assert!(
+        lib.modules()
+            .resolve(&path, &GenericBindings::default())
+            .is_err()
+    );
     let ids: Vec<String> = (lib.module_entries(&path))
         .map(|entry| entry.id().to_string())
         .collect();

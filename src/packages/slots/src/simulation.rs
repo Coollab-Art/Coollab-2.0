@@ -3,8 +3,7 @@
 //! `316-Simulation Roles.md`, and `docs/Writing nodes/Bricks.md` for how a file declares them.
 
 use crate::{
-    ClockRole, DeclaredEncoding, ElementRole,
-    NameOrObject, SlotId, names_of, parse_one_of,
+    ClockRole, DeclaredEncoding, ElementRole, NameOrObject, SlotId, names_of, parse_one_of,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -489,7 +488,6 @@ impl RoleValueShape {
         let id = self.id.clone().unwrap_or_else(|| role.name());
         Ok((id, role))
     }
-
 }
 
 impl TryFrom<RoleValueShape> for RoleParameter {

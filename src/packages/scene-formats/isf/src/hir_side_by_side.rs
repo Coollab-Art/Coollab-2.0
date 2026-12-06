@@ -31,7 +31,10 @@ impl HirSideBySide {
     /// producer, `Result<()>` for a runtime-typed one.
     pub fn add_image<P: ConnectInto<DtyColorImage>>(&mut self, producer: P) -> P::Output {
         // The ISF it calls declares what it reads.
-        let mut pin = InputPin::new_accepting(format!("image_{}", self.images.len()), AcceptedEncodings::Any);
+        let mut pin = InputPin::new_accepting(
+            format!("image_{}", self.images.len()),
+            AcceptedEncodings::Any,
+        );
         let result = producer.connect_into(&mut pin);
         self.images.push(pin);
         result

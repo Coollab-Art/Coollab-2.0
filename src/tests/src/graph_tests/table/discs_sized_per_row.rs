@@ -21,8 +21,8 @@ use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{
     AcceptedEncodings, BoundTypes, Bundle, ElementRole, Encoding, InputSlot, InputSlotContract,
-    Interface, LeafType, Member, OutputSlot, OutputSlotContract, ProducedEncoding, Role, SlotId, SlotType,
-    Table, ValueType,
+    Interface, LeafType, Member, OutputSlot, OutputSlotContract, ProducedEncoding, Role, SlotId,
+    SlotType, Table, ValueType,
 };
 use std::sync::Arc;
 
@@ -51,7 +51,11 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
     let render_size = graph.render_size();
     let drawn = {
-        let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE, &[("image", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
+        let mut pass = HirAllInOneComputePass::new(
+            DRAW_WGSL,
+            TextureReads::NONE,
+            &[("image", Encoding::SRGB_STRAIGHT_IN_RANGE)],
+        )?;
         pass.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         bind_disc_columns(&mut graph, &mut pass, &discs)?;
@@ -122,25 +126,13 @@ fn disc_interface() -> Result<Interface> {
             ProducedEncoding::AtRuntime,
         )))
     };
-    let center = input(
-        "center",
-        ValueType::Vector2,
-        Encoding::Vector2,
-    )?
-    .with_role(Role::Element(ElementRole::Position));
+    let center = input("center", ValueType::Vector2, Encoding::Vector2)?
+        .with_role(Role::Element(ElementRole::Position));
     Ok(Interface {
         inputs: vec![
             InputSlot::new(center),
-            InputSlot::new(input(
-                "weight",
-                ValueType::Number,
-                Encoding::Number,
-            )?),
-            InputSlot::new(input(
-                "scale",
-                ValueType::Number,
-                Encoding::Number,
-            )?),
+            InputSlot::new(input("weight", ValueType::Number, Encoding::Number)?),
+            InputSlot::new(input("scale", ValueType::Number, Encoding::Number)?),
         ],
         outputs: vec![
             output("center", ValueType::Vector2)?,

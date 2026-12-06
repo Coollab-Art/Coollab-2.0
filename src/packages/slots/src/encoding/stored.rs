@@ -1,6 +1,4 @@
-use super::{
-    AlphaEncoding, Bits, ColorRange, Encoding, Format, Normalisation, Scalar, Transfer,
-};
+use super::{AlphaEncoding, Bits, ColorRange, Encoding, Format, Normalisation, Scalar, Transfer};
 use crate::ValueType;
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
@@ -131,9 +129,8 @@ impl Stored {
     /// A shader's value in `encoding`, in the format a shader holds its ValueType in
     /// (`Format::of_shader_value`): an unsupported error for a ValueType no shader value holds.
     pub fn of_shader_encoding(encoding: Encoding) -> Result<Stored> {
-        let format = Format::of_shader_value(encoding.value_type()).ok_or_else(|| {
-            unsupported_error!("a shader value of {:?}", encoding.value_type())
-        })?;
+        let format = Format::of_shader_value(encoding.value_type())
+            .ok_or_else(|| unsupported_error!("a shader value of {:?}", encoding.value_type()))?;
         Stored::new(encoding, format)
     }
 
@@ -224,7 +221,11 @@ fn wider_format(first: Format, second: Format) -> Format {
     match (is_float(&first), is_float(&second)) {
         (true, false) => first,
         (false, true) => second,
-        (true, true) => Format::plain(Scalar::Float, first.bits.max(second.bits), Normalisation::None),
+        (true, true) => Format::plain(
+            Scalar::Float,
+            first.bits.max(second.bits),
+            Normalisation::None,
+        ),
         (false, false) => Format::plain(
             Scalar::Uint,
             first.bits.max(second.bits).min(Bits::Sixteen),
@@ -349,7 +350,10 @@ mod tests {
             Stored::working_color(AlphaEncoding::Premultiplied),
             Stored::working_radiance(AlphaEncoding::Straight),
         ] {
-            assert!(Stored::new(stored.encoding, stored.format).is_ok(), "{stored:?}");
+            assert!(
+                Stored::new(stored.encoding, stored.format).is_ok(),
+                "{stored:?}"
+            );
         }
         use strum::IntoEnumIterator;
         for value_type in ValueType::iter() {
@@ -360,7 +364,10 @@ mod tests {
             .into_iter()
             .flatten()
             {
-                assert!(Stored::new(stored.encoding, stored.format).is_ok(), "{stored:?}");
+                assert!(
+                    Stored::new(stored.encoding, stored.format).is_ok(),
+                    "{stored:?}"
+                );
             }
         }
     }
@@ -388,14 +395,20 @@ mod tests {
             srgb(Overshoot, Format::F16)
         );
         assert_eq!(
-            joined(&[srgb(InRange, Format::UNORM16), srgb(InRange, Format::UNORM8)]),
+            joined(&[
+                srgb(InRange, Format::UNORM16),
+                srgb(InRange, Format::UNORM8)
+            ]),
             srgb(InRange, Format::UNORM16)
         );
         assert_eq!(
             joined(&[srgb(InRange, Format::UNORM16), srgb(InRange, Format::F16)]),
             srgb(Overshoot, Format::F16)
         );
-        assert_eq!(joined(&[srgb(InRange, Format::F16)]), srgb(Overshoot, Format::F16));
+        assert_eq!(
+            joined(&[srgb(InRange, Format::F16)]),
+            srgb(Overshoot, Format::F16)
+        );
         assert_eq!(
             joined(&[srgb(InRange, Format::F32), srgb(Overshoot, Format::F16)]),
             srgb(Overshoot, Format::F32),
@@ -436,7 +449,10 @@ mod tests {
     fn a_conversion_keeps_its_format_where_admitted() {
         let linear = Encoding::linear_color(AlphaEncoding::Premultiplied);
         assert_eq!(
-            Stored::SRGB_U8_STRAIGHT.converted_to(linear).unwrap().format(),
+            Stored::SRGB_U8_STRAIGHT
+                .converted_to(linear)
+                .unwrap()
+                .format(),
             Format::F16
         );
         assert_eq!(

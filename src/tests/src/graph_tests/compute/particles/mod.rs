@@ -66,7 +66,11 @@ fn draw(
     positions: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let render_size = graph.render_size();
-    let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE, &[("image", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
+    let mut pass = HirAllInOneComputePass::new(
+        DRAW_WGSL,
+        TextureReads::NONE,
+        &[("image", Encoding::SRGB_STRAIGHT_IN_RANGE)],
+    )?;
     pass.output_size()?.connect(render_size);
     one_invocation_per_pixel(graph, &mut pass, render_size);
     pass.input_pin("positions")?.connect(positions)?;

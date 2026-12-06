@@ -27,7 +27,11 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
     let render_size = graph.render_size();
     let discs = {
-        let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE, &[("image", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
+        let mut pass = HirAllInOneComputePass::new(
+            DRAW_WGSL,
+            TextureReads::NONE,
+            &[("image", Encoding::SRGB_STRAIGHT_IN_RANGE)],
+        )?;
         pass.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         for (binding, column) in [("xs", "x"), ("ys", "y"), ("radii", "radius")] {

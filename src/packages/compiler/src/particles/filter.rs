@@ -362,20 +362,14 @@ mod tests {
                         unit: TimeEncodingUnit::Seconds
                     }
                 ),
-                (
-                    AttributeKey::Column(weight),
-                    Encoding::Number
-                ),
+                (AttributeKey::Column(weight), Encoding::Number),
             ]
         );
     }
 
     #[test]
     fn a_condition_that_is_no_boolean_is_the_user_s_error() {
-        let columns = [(
-            SlotId::new("weight").unwrap(),
-            Encoding::Vector2,
-        )];
+        let columns = [(SlotId::new("weight").unwrap(), Encoding::Vector2)];
         for right in ["age > 2.0 && position.y < 0.0", "weight.x > 1.0"] {
             assert!(
                 filter(right).verify(&columns, Dimension::Two).is_ok(),

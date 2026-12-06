@@ -7,7 +7,7 @@ use crate::particles::{
     ParticleFilter, ParticleRuleSource, PlacedRule, Population, TableSpawner, TestRule,
     plan_particle_system, test_rule_source,
 };
-use slots::{Transfer, Compose};
+use slots::{Compose, Transfer};
 use std::collections::HashSet;
 use std::num::NonZeroU32;
 
@@ -834,10 +834,7 @@ fn a_rule_reads_and_writes_a_colour_in_the_transfer_it_declares() {
         calls(&tint(Transfer::Srgb, Compose::Multiply)),
         (true, true)
     );
-    assert_eq!(
-        calls(&tint(Transfer::Linear, Compose::Set)),
-        (false, false)
-    );
+    assert_eq!(calls(&tint(Transfer::Linear, Compose::Set)), (false, false));
     let set_in_srgb = rule(
         TestRule {
             wgsl: r"
@@ -1106,10 +1103,7 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
         table_spawners: vec![TableSpawner {
             id: ui_node_path(0, 5),
             given: vec![AttributeKey::Role(ElementRole::Position)],
-            copied_columns: vec![(
-                SlotId::new("weight2").unwrap(),
-                slots::Encoding::Number,
-            )],
+            copied_columns: vec![(SlotId::new("weight2").unwrap(), slots::Encoding::Number)],
         }],
         external_reads: Vec::new(),
         functions: vec![texture],

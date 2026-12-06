@@ -356,9 +356,7 @@ impl InheritedRole {
             InheritedRole::TickProgress => Encoding::Percentage,
             InheritedRole::OutputEncoding => Encoding::ImageEncoding,
             InheritedRole::Placement => Encoding::Integer,
-            InheritedRole::ViewedArguments | InheritedRole::ViewedValues => {
-                Encoding::Vector2
-            }
+            InheritedRole::ViewedArguments | InheritedRole::ViewedValues => Encoding::Vector2,
         }
     }
 }
@@ -648,8 +646,8 @@ impl Archetype {
 mod tests {
     use super::*;
     use crate::{
-        AcceptedEncodings, Encoding, InputSlot, InputSlotContract, Interface, LeafType,
-        OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, ValueType,
+        AcceptedEncodings, Encoding, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
+        OutputSlotContract, ProducedEncoding, SlotId, ValueType,
     };
 
     /// An interface whose inputs play `parts` in that order, plus the

@@ -102,7 +102,8 @@ impl FunctionPass<'_> {
         };
         // The pass's pins are named after the fields and bindings as the shader writes them.
         let field = |prelude_name: &str| composed.member(UNIFORM_STRUCT, prelude_name);
-        let mut pass = HirFullscreenPass::new(&composed.wgsl, stored, function.texture_reads(&composed)?)?;
+        let mut pass =
+            HirFullscreenPass::new(&composed.wgsl, stored, function.texture_reads(&composed)?)?;
         pass.label = Some(label);
         pass.color_attachment.connect(color_attachment);
         pass.input_pin(field(WIDTH_FIELD)?)?.connect(size.width)?;

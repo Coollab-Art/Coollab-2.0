@@ -10,8 +10,8 @@ use crate::pin::{
 use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
 use slots::{
-    AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, ContractConversion, Encoding,
-    Form, Format, Held, LeafType, RadianceToColor, RequiredFormat, SlotType, Stored, ValueType,
+    AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, ContractConversion, Encoding, Form,
+    Format, Held, LeafType, RadianceToColor, RequiredFormat, SlotType, Stored, ValueType,
 };
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
@@ -107,9 +107,14 @@ pub(super) fn pending_conversion_of(
         DataType::Slot(SlotType::Leaf(leaf)) => {
             let produced_value_type =
                 declared_value_type(&output_spec(&graph.nodes, from)?.pin_type);
-            leaf_conversion(&leaf, accepts, format, pin.name(), produced_value_type, || {
-                produced_encoding(graph, known, from)
-            })?
+            leaf_conversion(
+                &leaf,
+                accepts,
+                format,
+                pin.name(),
+                produced_value_type,
+                || produced_encoding(graph, known, from),
+            )?
         }
         DataType::Slot(SlotType::Bundle { .. }) | DataType::Plumbing { .. } => return Ok(None),
     };
@@ -455,9 +460,7 @@ fn overshoot_loss(
         return OvershootLoss::None;
     }
     match produced {
-        Some(produced)
-            if losses.clamps_an_overshoot(&produced.encoding(), &target.encoding()) =>
-        {
+        Some(produced) if losses.clamps_an_overshoot(&produced.encoding(), &target.encoding()) => {
             OvershootLoss::Certain
         }
         // `Radiance` shown as a `Color` is tonemapped, never clamped.

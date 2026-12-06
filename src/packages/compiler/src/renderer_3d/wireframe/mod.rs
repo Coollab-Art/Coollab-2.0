@@ -8,12 +8,11 @@ use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyColorImage, DtyImageSize, DtyMatrix4, DtyPosition3D,
 };
 use runtime::operations::wgpu;
-use slots::Stored;
 use slots::InheritedRole;
+use slots::Stored;
 use slots::prelude::ColorValue;
 use utils::OptionExt;
 use utils::Result;
-
 
 /// One line-mode `HirMeshPass` per mesh, each loading the previous pass's
 /// color, outputting the final image. No depth buffer - every edge shows through.

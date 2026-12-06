@@ -3,9 +3,9 @@ use super::{
     OutputContent, OutputSlotContract, SameAsInput, Signature,
 };
 use crate::{
-    AcceptedEncodings, AlphaEncoding, AlphaRemoval, ByDimension, ConvertedInto, Domain, Format,
-    Encoding, Generic, GenericBound, Genericity, InheritedRole, LeafType, OptionId, RequiredFormat, Scalar,
-    ProducedEncoding, Role, Side, SlotId, SlotType, ValueType,
+    AcceptedEncodings, AlphaEncoding, AlphaRemoval, ByDimension, ConvertedInto, Domain, Encoding,
+    Format, Generic, GenericBound, Genericity, InheritedRole, LeafType, OptionId, ProducedEncoding,
+    RequiredFormat, Role, Scalar, Side, SlotId, SlotType, ValueType,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -593,7 +593,10 @@ fn verify_options(slot_type: &SlotType, options: &[OptionId]) -> Result<()> {
 
 /// An unsigned integer format holds only a slot that never receives a negative value.
 fn verify_unsigned(declared: &[Format], domain: Option<&Domain>) -> Result<()> {
-    if !declared.iter().any(|format| format.is_integer() && format.scalar == Scalar::Uint) {
+    if !declared
+        .iter()
+        .any(|format| format.is_integer() && format.scalar == Scalar::Uint)
+    {
         return Ok(());
     }
     match domain {
@@ -1100,7 +1103,9 @@ mod tests {
         );
         assert!(signature(vec![point]).verify().is_ok());
 
-        let wrong_member = with_leaf(number("x"), |leaf| leaf.encodings = AcceptedEncodings::List(vec![]));
+        let wrong_member = with_leaf(number("x"), |leaf| {
+            leaf.encodings = AcceptedEncodings::List(vec![])
+        });
         let wrong = BundleContract::new(vec![wrong_member], false).unwrap();
         assert!(
             signature(vec![InputSlotContract::bundle(id("point"), wrong)])

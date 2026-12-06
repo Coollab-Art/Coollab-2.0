@@ -12,7 +12,8 @@ impl Execute for OpColorAttachment {
         let image = ctx.resolve(&self.image)?;
         let load = match &self.clear_color {
             Some(clear_color) => {
-                let [r, g, b, a] = cleared_to(ctx.resolve(clear_color)?, &image.stored().encoding())?;
+                let [r, g, b, a] =
+                    cleared_to(ctx.resolve(clear_color)?, &image.stored().encoding())?;
                 wgpu::LoadOp::Clear(wgpu::Color {
                     r: r as f64,
                     g: g as f64,

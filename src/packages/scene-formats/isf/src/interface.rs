@@ -9,9 +9,9 @@ use compiler::builtin_roles_read;
 use shader_utils::{foreign_color_convention, foreign_image_input};
 use slots::prelude::ColorValue;
 use slots::{
-    AcceptedEncodings, Archetype, ArchetypePart, Encoding, Form, InheritedRole,
-    InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding,
-    Role, SlotId,
+    AcceptedEncodings, Archetype, ArchetypePart, Encoding, Form, InheritedRole, InputSlot,
+    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, Role,
+    SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -308,7 +308,8 @@ mod tests {
         };
         assert!(encoding.is_in_range());
         assert_eq!(eight_bits.format, Some(Format::UNORM8));
-        let ProducedEncoding::Fixed(floats) = produced("", r#"{ "TARGET": "a" }, { "FLOAT": true }"#)
+        let ProducedEncoding::Fixed(floats) =
+            produced("", r#"{ "TARGET": "a" }, { "FLOAT": true }"#)
         else {
             panic!("a FLOAT pass's output encoding is fixed");
         };

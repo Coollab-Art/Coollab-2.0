@@ -547,8 +547,11 @@ fn grid_keys(
     particles: &GridParticles,
 ) -> Result<OutputPins> {
     let position = particles.position()?;
-    let mut keys =
-        HirAllInOneComputePass::new(&keys_wgsl(dimension, &particles.alive)?, TextureReads::NONE, &[])?;
+    let mut keys = HirAllInOneComputePass::new(
+        &keys_wgsl(dimension, &particles.alive)?,
+        TextureReads::NONE,
+        &[],
+    )?;
     keys.label = Some("particle grid keys".to_owned());
     let count = particles.alive.count();
     keys.invocation_count_x
@@ -646,11 +649,10 @@ fn mark_cells(
             [(read.as_str(), *encoding), (copied.as_str(), *encoding)],
         )?;
         mark.input_pin(&read)?.connect(attribute.clone())?;
-        let copy =
-            HirUninitializedBuffer::new(
-                attribute_stored(*encoding)?,
-                BufferLengthSlot::like(attribute.clone())?,
-            )?;
+        let copy = HirUninitializedBuffer::new(
+            attribute_stored(*encoding)?,
+            BufferLengthSlot::like(attribute.clone())?,
+        )?;
         mark.input_pin(&copied)?.connect(graph.add_node(copy))?;
     }
     mark.input_pin(GRID_RANGES)?.connect(ranges)?;

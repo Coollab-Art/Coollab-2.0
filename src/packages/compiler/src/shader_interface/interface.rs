@@ -16,9 +16,9 @@ use crate::image::image_type_of;
 use crate::ir::{BindingSlot, HirUniformBuffer, StorageContent, UboLayout, UniformProducers};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::{stored_shader_type, value_type_of};
+use runtime::format_of_texture;
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
-use runtime::format_of_texture;
 use slots::{Encoding, Role, SlotType, Stored, ValueType};
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -109,9 +109,9 @@ pub(crate) fn data_type_of_binding(
             ty: wgpu::BufferBindingType::Storage { .. },
             ..
         } => match storage.internal_context("a storage buffer binding declares no content")? {
-            StorageContent::Elements(element) => {
-                Ok(DataType::Slot(SlotType::column_holding(&element.encoding())))
-            }
+            StorageContent::Elements(element) => Ok(DataType::Slot(SlotType::column_holding(
+                &element.encoding(),
+            ))),
             StorageContent::Count => Ok(DataType::COUNT),
         },
         wgpu::BindingType::Texture {
@@ -172,9 +172,9 @@ impl ShaderInterface {
                 }
                 if BindingAccess::of(&entry.entry.ty).is_write() {
                     let stored = match entry.entry.ty {
-                        wgpu::BindingType::StorageTexture { format, .. } => {
-                            Some(written_texture_stored(&entry.name, format, written_textures)?)
-                        }
+                        wgpu::BindingType::StorageTexture { format, .. } => Some(
+                            written_texture_stored(&entry.name, format, written_textures)?,
+                        ),
                         _ => None,
                     };
                     written_bindings.push(WrittenBinding {
@@ -192,9 +192,10 @@ impl ShaderInterface {
         }
 
         verify_input_names_are_unique(&inputs, reserved_pin_names)?;
-        if let Some((name, _)) = written_textures.iter().find(|(name, _)| {
-            !(written_bindings.iter()).any(|written| written.name == *name)
-        }) {
+        if let Some((name, _)) = written_textures
+            .iter()
+            .find(|(name, _)| !(written_bindings.iter()).any(|written| written.name == *name))
+        {
             return Err(internal_error!(
                 "the encoding of '{name}' is declared, but it is no storage texture the shader writes"
             ));

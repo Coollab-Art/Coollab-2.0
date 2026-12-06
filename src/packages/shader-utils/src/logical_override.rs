@@ -10,9 +10,7 @@ use slots::Encoding;
 /// `40-Bool Input Global Variable.md`.
 pub fn logical_override(encoding: &Encoding) -> Option<(&'static str, &'static str)> {
     match encoding {
-        Encoding::Bool | Encoding::Event => {
-            Some(("bool", "({name} != 0u)"))
-        }
+        Encoding::Bool | Encoding::Event => Some(("bool", "({name} != 0u)")),
         _ => None,
     }
 }

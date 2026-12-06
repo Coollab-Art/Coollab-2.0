@@ -6,7 +6,10 @@ use crate::prelude::*;
 pub(super) enum ParsedCells {
     /// A number, or a vector's or a colour's components, each cell's one
     /// after the other.
-    Floats { stored: Stored, floats: Vec<f64> },
+    Floats {
+        stored: Stored,
+        floats: Vec<f64>,
+    },
     Integers(Vec<i64>),
     Bools(Vec<BoolByte>),
     Texts(TextColumnBuilder),

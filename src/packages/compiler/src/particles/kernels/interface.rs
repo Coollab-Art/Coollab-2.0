@@ -246,7 +246,7 @@ fn constraint_writes(plan: &ParticleSystemPlan, rules: &[&RuleInstance]) -> Hash
 }
 
 /// The encoding a seeding or a spawning kernel reads the column of a Table giving `key` in: a
-/// role's storage, else the attribute's.
+/// role's encoding, else the attribute's.
 pub(super) fn column_encoding(
     key: &AttributeKey,
     plan: &ParticleSystemPlan,

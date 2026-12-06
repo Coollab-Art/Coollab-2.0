@@ -15,9 +15,9 @@ use slots::prelude::{
     ColorValue, FrequencyValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value,
 };
 use slots::{
-    AcceptedEncodings, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding,
-    InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, Member, OutputSlot,
-    OutputSlotContract, ProducedEncoding, RadianceToColor, SlotId, SlotType, Stored, ValueType,
+    AcceptedEncodings, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, InheritedRole,
+    InputSlot, InputSlotContract, Interface, LeafType, Member, OutputSlot, OutputSlotContract,
+    ProducedEncoding, RadianceToColor, SlotId, SlotType, Stored, ValueType,
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -1571,12 +1571,7 @@ fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
         }],
     };
     layout
-        .declare_field(
-            "date",
-            ValueType::Date,
-            Encoding::Vector4,
-            None,
-        )
+        .declare_field("date", ValueType::Date, Encoding::Vector4, None)
         .unwrap();
     let ubo = {
         let mut ubo = HirUniformBuffer::new(layout);
@@ -1839,11 +1834,7 @@ fn a_call_disagreeing_with_its_executable_is_refused() {
     let mut call = HirCall::new(
         "reads a float",
         &Interface {
-            inputs: vec![input_slot(
-                "progress",
-                DataType::INTEGER,
-                Encoding::Integer,
-            )],
+            inputs: vec![input_slot("progress", DataType::INTEGER, Encoding::Integer)],
             outputs: vec![output_slot("output", DataType::NUMBER)],
             functions: Vec::new(),
         },
@@ -1912,11 +1903,9 @@ fn a_call_pins_of_its_own_never_share_a_name_with_its_arguments() {
         "frame_delta",
         "time_jump",
     ] {
-        interface.inputs.push(input_slot(
-            id,
-            DataType::NUMBER,
-            Encoding::Number,
-        ));
+        interface
+            .inputs
+            .push(input_slot(id, DataType::NUMBER, Encoding::Number));
     }
     let mut graph = HirGraph::new();
     let rate = graph.add_node(HirConstant::new(FrequencyValue(240.0)));

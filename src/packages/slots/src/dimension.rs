@@ -3,8 +3,8 @@ use crate::prelude::{
     Position3DValue, Rotation2DValue, Rotation3DValue, Value, Vector2Value, Vector3Value,
 };
 use crate::{
-    AngleUnit, CoordinateFrame, DirectionRemap, ElementRole, Encoding, Form,
-    LeafType, Parameter, Parameters, SimulationValue, SlotType, ValueRole, ValueType, names_of,
+    AngleUnit, CoordinateFrame, DirectionRemap, ElementRole, Encoding, Form, LeafType, Parameter,
+    Parameters, SimulationValue, SlotType, ValueRole, ValueType, names_of,
 };
 use glam::{DQuat, DVec2};
 use serde::de::IntoDeserializer;

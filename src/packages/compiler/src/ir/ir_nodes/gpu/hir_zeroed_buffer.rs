@@ -33,10 +33,7 @@ impl HirZeroedBuffer {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![
-            OutputPinSpec::new("output", self.data_type())
-                .storing(self.element),
-        ]
+        vec![OutputPinSpec::new("output", self.data_type()).storing(self.element)]
     }
 }
 

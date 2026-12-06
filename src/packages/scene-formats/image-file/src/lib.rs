@@ -119,8 +119,8 @@ mod tests {
     use super::*;
     use slots::{
         AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
-        Generic, Transfer, InputSlot, InputSlotContract, LeafType, OutputSlot,
-        OutputSlotContract, Part, RadianceParts, RadianceToColor, SlotId, ValueType,
+        Generic, InputSlot, InputSlotContract, LeafType, OutputSlot, OutputSlotContract, Part,
+        RadianceParts, RadianceToColor, SlotId, Transfer, ValueType,
     };
 
     #[test]

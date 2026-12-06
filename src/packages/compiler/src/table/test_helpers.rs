@@ -4,8 +4,8 @@ use crate::ir::HirParameterDyn;
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, OperationKind};
 use slots::{
-    AcceptedEncodings, Encoding, InputSlot, InputSlotContract, Interface, LeafType, Member, OutputSlot,
-    OutputSlotContract, ProducedEncoding, SlotId, SlotType, Table, ValueType,
+    AcceptedEncodings, Encoding, InputSlot, InputSlotContract, Interface, LeafType, Member,
+    OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotType, Table, ValueType,
 };
 use std::sync::Arc;
 

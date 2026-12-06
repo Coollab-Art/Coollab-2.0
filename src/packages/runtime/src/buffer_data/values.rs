@@ -4,11 +4,11 @@
 
 use super::{BoolByte, BufferData, BufferElement, OpaqueSrgbF64, StraightSrgbF64, TextColumn};
 use crate::prelude::*;
+use slots::TimeEncodingUnit;
 use slots::prelude::{
     AngleValue, BoolValue, ColorValue, DurationValue, IntegerValue, NumberValue, OpacityValue,
     PercentageValue, Rotation2DValue, TextValue, Value, Vector2Value, Vector3Value, Vector4Value,
 };
-use slots::TimeEncodingUnit;
 
 impl BufferData {
     /// Its element at `index`, as the value a single slot of its ValueType holds.
@@ -186,12 +186,14 @@ impl BufferData {
                 color.g.into(),
                 color.b.into(),
             ])),
-            Held::Stored(Stored::SRGB_F64_STRAIGHT) => column!(Value::Color(color) => StraightSrgbF64([
-                color.r.into(),
-                color.g.into(),
-                color.b.into(),
-                color.a.into(),
-            ])),
+            Held::Stored(Stored::SRGB_F64_STRAIGHT) => {
+                column!(Value::Color(color) => StraightSrgbF64([
+                    color.r.into(),
+                    color.g.into(),
+                    color.b.into(),
+                    color.a.into(),
+                ]))
+            }
             held => {
                 return Err(internal_error!(
                     "values are gathered into a column of {held:?}, which no Table holds"
@@ -236,8 +238,7 @@ mod tests {
             let values: Vec<Value> = (0..column.known_len().unwrap())
                 .map(|index| column.element_value(index).unwrap())
                 .collect();
-            let gathered =
-                BufferData::from_values(Key::of(&9), column.held(), &values).unwrap();
+            let gathered = BufferData::from_values(Key::of(&9), column.held(), &values).unwrap();
             let read_again: Vec<Value> = (0..gathered.known_len().unwrap())
                 .map(|index| gathered.element_value(index).unwrap())
                 .collect();

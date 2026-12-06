@@ -20,8 +20,8 @@ use compiler::{GlslUniformBlock, RoleProducers};
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use shader_utils::{
-    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast,
-    has_varying_declarations, unshadowed_variables_read,
+    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, has_varying_declarations,
+    unshadowed_variables_read,
 };
 use slots::prelude::ColorValue;
 use slots::{AcceptedEncodings, Format, InheritedRole};

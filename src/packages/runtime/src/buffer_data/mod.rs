@@ -235,8 +235,9 @@ impl BufferData {
                 T::STORED
             ));
         }
-        bytemuck::try_cast_slice(elements.bytes())
-            .map_err(|error| internal_error!("a buffer of {stored:?} is not laid out as one: {error}"))
+        bytemuck::try_cast_slice(elements.bytes()).map_err(|error| {
+            internal_error!("a buffer of {stored:?} is not laid out as one: {error}")
+        })
     }
 
     /// Its first `count` elements, all of them when it has fewer, as a
@@ -962,8 +963,7 @@ mod tests {
             bytemuck::cast_slice(&[180f64, -90.]),
         )
         .unwrap();
-        let radians =
-            bound_and_read_back::<f32>(&degrees, angles(Format::F32, AngleUnit::Radians));
+        let radians = bound_and_read_back::<f32>(&degrees, angles(Format::F32, AngleUnit::Radians));
         assert_close(
             &radians,
             &[std::f32::consts::PI, -std::f32::consts::FRAC_PI_2],
@@ -1102,18 +1102,11 @@ mod tests {
             let storage = BufferData::from_cpu(Key::of(&0u8), vec![1.0f32, 2.0, 3.0, 4.0])
                 .into_writable(Key::of(&1u8), NUMBER, ctx)
                 .unwrap();
-            let (buffer, size_in_bytes) = storage
-                .to_gpu_buffer(NUMBER, ctx)
-                .unwrap();
+            let (buffer, size_in_bytes) = storage.to_gpu_buffer(NUMBER, ctx).unwrap();
             let count = CountData::Known(3).into_writable(ctx).unwrap();
-            let counted = BufferData::from_gpu_counted(
-                Key::of(&2u8),
-                buffer,
-                size_in_bytes,
-                NUMBER,
-                count,
-            )
-            .unwrap();
+            let counted =
+                BufferData::from_gpu_counted(Key::of(&2u8), buffer, size_in_bytes, NUMBER, count)
+                    .unwrap();
             assert!(counted.known_len().is_err());
             assert_eq!(counted.capacity(), 4);
             let CountData::OnGpu(count) = counted.count().unwrap() else {
@@ -1139,9 +1132,7 @@ mod tests {
             let count = CountData::Known(2).into_writable(ctx).unwrap();
             let counted = storage.counted_by(count).unwrap();
             let kept = counted.clone();
-            let copy = counted
-                .into_writable(Key::of(&2u8), NUMBER, ctx)
-                .unwrap();
+            let copy = counted.into_writable(Key::of(&2u8), NUMBER, ctx).unwrap();
             let (CountData::OnGpu(copy_count), CountData::OnGpu(kept_count)) =
                 (copy.count().unwrap(), kept.count().unwrap())
             else {
@@ -1190,11 +1181,7 @@ mod tests {
         let store = CacheStore::default();
         let column = BufferData::from_texts(Key::of(&0u8), ["star"].into_iter().collect());
         in_frame(&runtime, &store, 1, |ctx| {
-            assert!(
-                column
-                    .to_gpu_buffer(Stored::INTEGER_U32, ctx)
-                    .is_err()
-            );
+            assert!(column.to_gpu_buffer(Stored::INTEGER_U32, ctx).is_err());
         });
     }
 }

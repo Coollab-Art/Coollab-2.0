@@ -49,7 +49,11 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
 
     let fullscreen_pass = {
-        let mut pass = HirFullscreenPass::new(FRAGMENT_WGSL, Stored::SRGB_U8_STRAIGHT, TextureReads::All(AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE)))?;
+        let mut pass = HirFullscreenPass::new(
+            FRAGMENT_WGSL,
+            Stored::SRGB_U8_STRAIGHT,
+            TextureReads::All(AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE)),
+        )?;
         pass.label = Some("Address Mode".into());
         pass.color_attachment.connect(color_attachment);
         pass.input_pin("t_diffuse")?.connect(image)?;

@@ -13,9 +13,8 @@ use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::DataType;
 use slots::prelude::EnumOption;
 use slots::{
-    Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter,
-    Parameters, SlotId, SlotType, ValueType, application_of_types, placed_output,
-    working_shader_encoding,
+    Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter, Parameters, SlotId,
+    SlotType, ValueType, application_of_types, placed_output, working_shader_encoding,
 };
 use std::sync::Arc;
 use utils::{

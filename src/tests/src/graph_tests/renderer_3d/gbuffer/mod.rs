@@ -85,7 +85,12 @@ fn gbuffer_pass(graph: &mut HirGraph, render_size: OutputPin<DtyImageSize>) -> R
     pass.label = Some("G-Buffer Pass".into());
     pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
     pass.set_depth_stencil_attachment(depth_stencil_attachment);
-    pass.add_color_target("albedo", Stored::SRGB_U8_STRAIGHT, None, albedo_color_attachment)?;
+    pass.add_color_target(
+        "albedo",
+        Stored::SRGB_U8_STRAIGHT,
+        None,
+        albedo_color_attachment,
+    )?;
     pass.add_color_target("normal", mapped_normals()?, None, normal_color_attachment)?;
     pass.add_baked_vertex_buffer(
         graph,
@@ -111,13 +116,20 @@ fn lighting_pass(
         SamplerAddressModes::default(),
     ));
 
-    let mut pass = HirFullscreenPass::new(include_str!("./lighting_fragment.wgsl"), Stored::SRGB_U8_STRAIGHT, TextureReads::ByName(vec![
-        (
-            "t_albedo".to_owned(),
-            AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
-        ),
-        ("t_normal".to_owned(), AcceptedEncodings::only(FLOAT_NORMALS)),
-    ]))?;
+    let mut pass = HirFullscreenPass::new(
+        include_str!("./lighting_fragment.wgsl"),
+        Stored::SRGB_U8_STRAIGHT,
+        TextureReads::ByName(vec![
+            (
+                "t_albedo".to_owned(),
+                AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
+            ),
+            (
+                "t_normal".to_owned(),
+                AcceptedEncodings::only(FLOAT_NORMALS),
+            ),
+        ]),
+    )?;
     pass.label = Some("Lighting Pass".into());
     let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
     attachment.size.connect(render_size);
@@ -140,13 +152,20 @@ fn normal_view(
     render_size: OutputPin<DtyImageSize>,
     gbuffer_pass: &OutputPins,
 ) -> Result<OutputPin<DtyColorImage>> {
-    let mut pass = HirFullscreenPass::new(include_str!("./normal_view_fragment.wgsl"), Stored::SRGB_U8_STRAIGHT, TextureReads::ByName(vec![
-        (
-            "t_albedo".to_owned(),
-            AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
-        ),
-        ("t_normal".to_owned(), AcceptedEncodings::only(FLOAT_NORMALS)),
-    ]))?;
+    let mut pass = HirFullscreenPass::new(
+        include_str!("./normal_view_fragment.wgsl"),
+        Stored::SRGB_U8_STRAIGHT,
+        TextureReads::ByName(vec![
+            (
+                "t_albedo".to_owned(),
+                AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
+            ),
+            (
+                "t_normal".to_owned(),
+                AcceptedEncodings::only(FLOAT_NORMALS),
+            ),
+        ]),
+    )?;
     pass.label = Some("Normal View".into());
     let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
     attachment.size.connect(render_size);

@@ -93,7 +93,6 @@ pub struct DeclaredEncoding {
 }
 
 impl DeclaredEncoding {
-
     /// What a slot declares to read a `value_type` as a shader works on it, which
     /// [`working_shader_encoding`] reads it in: a colour in linear light,
     /// its alpha premultiplied; an angle and a 2D rotation in radians; a 3D direction in the
@@ -276,7 +275,7 @@ fn declared_alpha(slot_type: &LeafType, declared: Option<AlphaEncoding>) -> Resu
 /// (`InputSlotContract::follows_dimension`), which a placement binds - to what is wired into it in
 /// a graph, to its system's in a particle scene - its default and identity held in their 3D form,
 /// so a flip of dimension loses nothing of them; a user error where it would be refused in either
-/// dimension (a `Direction` declaring no `space`, which a 3D one is read in). An input's default
+/// dimension (a `Direction` declaring no `frame`, which a 3D one is read in). An input's default
 /// function is the one it declares; `None` when it declares none, which the file kind may give.
 pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
     let inputs = declared

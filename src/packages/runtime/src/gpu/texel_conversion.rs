@@ -2,9 +2,9 @@ use crate::gpu::shader_module::create_shader_module;
 use crate::operations::aces_fitted;
 use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorToNumber,
-    DirectionRemap, Encoding, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS,
-    RadianceToColor, RadianceUnit, ResolvedFit, ResolvedValueConversion, Rounding,
-    SubtypeReading, Transfer, ValueType, ValueTypeStep, WireReading,
+    DirectionRemap, Encoding, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
+    RadianceUnit, ResolvedFit, ResolvedValueConversion, Rounding, SubtypeReading, Transfer,
+    ValueType, ValueTypeStep, WireReading,
 };
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;
@@ -932,8 +932,8 @@ pub fn luminance_wgsl() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::prelude::ColorValue;
     use slots::CoordinateFrame;
+    use slots::prelude::ColorValue;
     use utils::FloatBits;
 
     /// Each fit a ValueFunction's conversion writes fits a number on the GPU as
@@ -1278,17 +1278,24 @@ mod tests {
     #[test]
     fn a_colour_losing_its_alpha_is_filtered_as_its_removal_wants() {
         let opaque = srgb_in_range(AlphaEncoding::Opaque);
-        let composited =
-            TexelConversion::through_filtering(&Encoding::SRGB_STRAIGHT_IN_RANGE, &opaque, OVER_BLACK)
-                .unwrap();
+        let composited = TexelConversion::through_filtering(
+            &Encoding::SRGB_STRAIGHT_IN_RANGE,
+            &opaque,
+            OVER_BLACK,
+        )
+        .unwrap();
         assert!(composited.per_texel.premultiply);
         assert_eq!(
             composited,
-            TexelConversion::between(&Encoding::SRGB_STRAIGHT_IN_RANGE, &opaque, OVER_BLACK).unwrap()
+            TexelConversion::between(&Encoding::SRGB_STRAIGHT_IN_RANGE, &opaque, OVER_BLACK)
+                .unwrap()
         );
-        let dropped =
-            TexelConversion::through_filtering(&Encoding::SRGB_STRAIGHT_IN_RANGE, &opaque, DROPPING)
-                .unwrap();
+        let dropped = TexelConversion::through_filtering(
+            &Encoding::SRGB_STRAIGHT_IN_RANGE,
+            &opaque,
+            DROPPING,
+        )
+        .unwrap();
         assert!(dropped.per_texel.make_opaque && !dropped.per_texel.premultiply);
     }
 

@@ -17,7 +17,11 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let render_size = graph.render_size();
 
     let compute_pass = {
-        let mut pass = HirAllInOneComputePass::new(COMPUTE_WGSL, TextureReads::NONE, &[("gradient", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
+        let mut pass = HirAllInOneComputePass::new(
+            COMPUTE_WGSL,
+            TextureReads::NONE,
+            &[("gradient", Encoding::SRGB_STRAIGHT_IN_RANGE)],
+        )?;
         pass.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         graph.add_node(pass)

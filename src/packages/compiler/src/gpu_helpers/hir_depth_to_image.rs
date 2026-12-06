@@ -63,7 +63,11 @@ impl TypedHirNode for HirDepthToImage {
             graph.add_node(color_attachment)
         };
 
-        let mut pass = HirFullscreenPass::new(DEPTH_VIS_FRAGMENT, Stored::SRGB_U8_STRAIGHT, TextureReads::NONE)?;
+        let mut pass = HirFullscreenPass::new(
+            DEPTH_VIS_FRAGMENT,
+            Stored::SRGB_U8_STRAIGHT,
+            TextureReads::NONE,
+        )?;
         pass.label = Some(self.label.unwrap_or_else(|| "Depth Visualization".into()));
         pass.color_attachment.connect(color_attachment);
         pass.input_pin("depth_texture")?.connect(depth)?;

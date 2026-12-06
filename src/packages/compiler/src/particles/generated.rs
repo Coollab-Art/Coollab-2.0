@@ -11,10 +11,7 @@ use crate::uniform_field::wgsl_type_of;
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
-use slots::{
-    Encoding, Form, InputSlot, LeafType, SlotType,
-    ValueType,
-};
+use slots::{Encoding, Form, InputSlot, LeafType, SlotType, ValueType};
 use std::sync::LazyLock;
 use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,

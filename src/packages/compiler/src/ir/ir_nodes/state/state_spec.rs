@@ -208,7 +208,10 @@ impl StateSpecOfEncoding {
     /// Adds to `graph` the write of `next` into the state, converted into
     /// its encoding.
     pub fn write(&self, graph: &mut HirGraph, next: OutputPin<TypedAtConstruction>) {
-        let accepts = self.spec.stored_as.map_or(AcceptedEncodings::Any, AcceptedEncodings::only);
+        let accepts = self
+            .spec
+            .stored_as
+            .map_or(AcceptedEncodings::Any, AcceptedEncodings::only);
         graph.add_node(HirStateWriteDyn {
             state: self.spec.clone(),
             next: InputPin::new_connected("next", next, accepts),

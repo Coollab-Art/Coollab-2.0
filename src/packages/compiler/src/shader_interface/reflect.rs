@@ -1056,7 +1056,10 @@ void main() { color = vec4(a + float(b) + float(c) + d.x + e.y + f.z + float(g.x
                 ("b", Stored::INTEGER_I32),
                 ("c", Stored::INTEGER_U32),
                 ("d", Stored::VECTOR2_F32),
-                ("e", Stored::new(Encoding::Vector3, slots::Format::F32).unwrap()),
+                (
+                    "e",
+                    Stored::new(Encoding::Vector3, slots::Format::F32).unwrap()
+                ),
                 ("f", Stored::VECTOR4_F32),
                 ("g", Stored::INT_VECTOR2_I32),
                 ("h", Stored::INT_VECTOR4_U32),

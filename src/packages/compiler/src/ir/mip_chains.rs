@@ -120,24 +120,29 @@ fn texture_read(
         .value_type();
     let produced = produced_image(graph, known, image, &slot.name)?;
     let format = slot.resource.root_format();
-    let read_as =
-        match image_conversion(produced_value_type, accepts, format, &slot.name, produced.as_ref())? {
-            Some(conversion) => conversion,
-            None => ImageConversion {
-                target: produced.with_internal_context(|| {
-                    format!(
-                        "the texture `{}` accepts an image of unknown encoding",
-                        slot.name
-                    )
-                })?,
-                also_accepted: Vec::new(),
-                losses: ColorLosses {
-                    alpha: accepts.alpha_removal(),
-                    radiance: None,
-                },
-                overshoot_loss: OvershootLoss::None,
+    let read_as = match image_conversion(
+        produced_value_type,
+        accepts,
+        format,
+        &slot.name,
+        produced.as_ref(),
+    )? {
+        Some(conversion) => conversion,
+        None => ImageConversion {
+            target: produced.with_internal_context(|| {
+                format!(
+                    "the texture `{}` accepts an image of unknown encoding",
+                    slot.name
+                )
+            })?,
+            also_accepted: Vec::new(),
+            losses: ColorLosses {
+                alpha: accepts.alpha_removal(),
+                radiance: None,
             },
-        };
+            overshoot_loss: OvershootLoss::None,
+        },
+    };
     Ok(Some(TextureRead { image, read_as }))
 }
 

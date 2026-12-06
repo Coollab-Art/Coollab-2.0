@@ -101,7 +101,10 @@ impl FilePixels {
             FilePixels::Radiance
             | FilePixels::MappedDirections(_)
             | FilePixels::Normalized
-            | FilePixels::Vector4 => self.stored(FileDepth::Bits8).ok().map(Placeholder::BlankImage),
+            | FilePixels::Vector4 => self
+                .stored(FileDepth::Bits8)
+                .ok()
+                .map(Placeholder::BlankImage),
         }
     }
 

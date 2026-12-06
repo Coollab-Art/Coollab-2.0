@@ -22,8 +22,8 @@ use compiler::gpu_helpers::{
 use shader_utils::{
     ForeignGlslFixes, InitializerScope, VaryingRewrite, alias_images_as_samplers,
     apply_foreign_glsl_fixes, ast, foreign_generator_target, foreign_image_accepts,
-    foreign_image_input, foreign_output_produces, glsl_to_naga_module, naga_module_to_wgsl, sampler_binding_name,
-    texture_2d_declarations, texture_binding_name, unshadowed_variables_read,
+    foreign_image_input, foreign_output_produces, glsl_to_naga_module, naga_module_to_wgsl,
+    sampler_binding_name, texture_2d_declarations, texture_binding_name, unshadowed_variables_read,
 };
 
 /// The uniform block the Shadertoy codegen declares. Emitted into the GLSL, then
@@ -396,7 +396,10 @@ mod tests {
         let interface = interface_of_code(
             "void mainImage(out vec4 color, in vec2 coord) { color = vec4(1.); }",
         );
-        assert!(matches!(output_produces(&interface), ProducedEncoding::Fixed(_)));
+        assert!(matches!(
+            output_produces(&interface),
+            ProducedEncoding::Fixed(_)
+        ));
     }
 
     /// A local named like a channel is not the channel.
@@ -405,6 +408,9 @@ mod tests {
         let interface = interface_of_code(
             "void mainImage(out vec4 color, in vec2 coord) { vec4 iChannel0 = vec4(1.); color = iChannel0; }",
         );
-        assert!(matches!(output_produces(&interface), ProducedEncoding::Fixed(_)));
+        assert!(matches!(
+            output_produces(&interface),
+            ProducedEncoding::Fixed(_)
+        ));
     }
 }

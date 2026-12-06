@@ -18,9 +18,8 @@ use crate::renderer_3d::model_parsing::{
 use crate::renderer_3d::{WORLD_POSITION_ENCODING, connect_eye_pos};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::operations::prelude::{
-    DataType, DtyBool, DtyImageSize, DtyMatrix4, DtyNumber, DtyPath,
-    DtyPosition3D, DtySampler, FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes,
-    SamplerFilter,
+    DataType, DtyBool, DtyImageSize, DtyMatrix4, DtyNumber, DtyPath, DtyPosition3D, DtySampler,
+    FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
 use slots::prelude::{
@@ -153,7 +152,11 @@ impl TypedHirNode for HirPbrDeferredRenderer {
         ));
 
         let irradiance_image = {
-            let mut pass = HirAllInOneComputePass::new(include_str!("./irradiance_compute.wgsl"), TextureReads::All(linear_light()), &[("output_irradiance", IBL.encoding())])?;
+            let mut pass = HirAllInOneComputePass::new(
+                include_str!("./irradiance_compute.wgsl"),
+                TextureReads::All(linear_light()),
+                &[("output_irradiance", IBL.encoding())],
+            )?;
             pass.label = Some("IBL Irradiance Compute".into());
             let irr_size = graph.add_node(HirConstant::new(ImageSizeValue(utils::ImageSize::new(
                 64, 32,
@@ -193,8 +196,11 @@ impl TypedHirNode for HirPbrDeferredRenderer {
 
         for i in 0..5 {
             let roughness = (i as f64) / 4.0;
-            let mut pass =
-                HirAllInOneComputePass::new(prefilter_wgsl, TextureReads::All(linear_light()), &[("output_prefiltered", IBL.encoding())])?;
+            let mut pass = HirAllInOneComputePass::new(
+                prefilter_wgsl,
+                TextureReads::All(linear_light()),
+                &[("output_prefiltered", IBL.encoding())],
+            )?;
             pass.label = Some(format!("IBL Prefilter Roughness {roughness:.2}"));
             pass.output_size()?.connect(prefilter_size);
             pass.input_pin("output_prefiltered")?
@@ -444,11 +450,15 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             .replace("// {SSAO_KERNEL}", &kernel_str)
             .replace("// {SSAO_NOISE}", &noise_str);
         let ambient_occlusion = Stored::new(AMBIENT_OCCLUSION_ENCODING, AMBIENT_OCCLUSION_FORMAT)?;
-        let mut ssao_pass = HirFullscreenPass::new(&ssao_frag, ambient_occlusion, TextureReads::ByName(vec![
-            ("t_world_position".to_owned(), world_positions()),
-            ("t_normal".to_owned(), directions(CoordinateFrame::World)),
-            ("t_occlusion".to_owned(), percentages()),
-        ]))?;
+        let mut ssao_pass = HirFullscreenPass::new(
+            &ssao_frag,
+            ambient_occlusion,
+            TextureReads::ByName(vec![
+                ("t_world_position".to_owned(), world_positions()),
+                ("t_normal".to_owned(), directions(CoordinateFrame::World)),
+                ("t_occlusion".to_owned(), percentages()),
+            ]),
+        )?;
         ssao_pass.label = Some("SSAO Compute".into());
         ssao_pass
             .input_pin("t_world_position")?
@@ -496,12 +506,16 @@ impl TypedHirNode for HirPbrDeferredRenderer {
         ssao_pass.color_attachment.connect(ssao_attachment);
         let ssao_image = graph.add_node(ssao_pass)?;
 
-        let mut blur_pass = HirFullscreenPass::new(include_str!("./ssao_blur_fragment.wgsl"), ambient_occlusion, TextureReads::ByName(vec![
-            ("t_ao".to_owned(), percentages()),
-            ("t_world_position".to_owned(), world_positions()),
-            ("t_normal".to_owned(), directions(CoordinateFrame::World)),
-            ("t_occlusion".to_owned(), percentages()),
-        ]))?;
+        let mut blur_pass = HirFullscreenPass::new(
+            include_str!("./ssao_blur_fragment.wgsl"),
+            ambient_occlusion,
+            TextureReads::ByName(vec![
+                ("t_ao".to_owned(), percentages()),
+                ("t_world_position".to_owned(), world_positions()),
+                ("t_normal".to_owned(), directions(CoordinateFrame::World)),
+                ("t_occlusion".to_owned(), percentages()),
+            ]),
+        )?;
         blur_pass.label = Some("SSAO Blur".into());
         blur_pass.input_pin("t_ao")?.connect(ssao_image)?;
         blur_pass
@@ -796,7 +810,11 @@ fn skybox_pass(
     eye_pos: OutputPin<DtyPosition3D>,
     render_skybox: OutputPin<DtyBool>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut pass = HirFullscreenPass::new(include_str!("./skybox_fragment.wgsl"), COMPOSITE, TextureReads::All(linear_light()))?;
+    let mut pass = HirFullscreenPass::new(
+        include_str!("./skybox_fragment.wgsl"),
+        COMPOSITE,
+        TextureReads::All(linear_light()),
+    )?;
     pass.label = Some("Skybox".into());
     pass.input_pin("t_lit")?.connect(lit_image)?;
     pass.input_pin("t_environment")?.connect(env_image)?;
@@ -839,22 +857,26 @@ fn lighting_pass(
         .replace("// {LIGHT_BINDINGS}", &light_bindings)
         .replace("// {LIGHT_EVALUATION}", &light_evaluations);
 
-    let mut pass = HirFullscreenPass::new(&shader_source, COMPOSITE, TextureReads::ByName(vec![
-        ("t_albedo".to_owned(), linear_light_without_alpha()),
-        ("t_metallic".to_owned(), percentages()),
-        ("t_normal".to_owned(), directions(CoordinateFrame::World)),
-        ("t_roughness".to_owned(), percentages()),
-        ("t_world_position".to_owned(), world_positions()),
-        ("t_occlusion".to_owned(), percentages()),
-        ("t_ao".to_owned(), percentages()),
-        ("t_irradiance".to_owned(), linear_light_without_alpha()),
-        ("t_prefiltered_0".to_owned(), linear_light_without_alpha()),
-        ("t_prefiltered_1".to_owned(), linear_light_without_alpha()),
-        ("t_prefiltered_2".to_owned(), linear_light_without_alpha()),
-        ("t_prefiltered_3".to_owned(), linear_light_without_alpha()),
-        ("t_prefiltered_4".to_owned(), linear_light_without_alpha()),
-        ("t_brdf_lut".to_owned(), vectors()),
-    ]))?;
+    let mut pass = HirFullscreenPass::new(
+        &shader_source,
+        COMPOSITE,
+        TextureReads::ByName(vec![
+            ("t_albedo".to_owned(), linear_light_without_alpha()),
+            ("t_metallic".to_owned(), percentages()),
+            ("t_normal".to_owned(), directions(CoordinateFrame::World)),
+            ("t_roughness".to_owned(), percentages()),
+            ("t_world_position".to_owned(), world_positions()),
+            ("t_occlusion".to_owned(), percentages()),
+            ("t_ao".to_owned(), percentages()),
+            ("t_irradiance".to_owned(), linear_light_without_alpha()),
+            ("t_prefiltered_0".to_owned(), linear_light_without_alpha()),
+            ("t_prefiltered_1".to_owned(), linear_light_without_alpha()),
+            ("t_prefiltered_2".to_owned(), linear_light_without_alpha()),
+            ("t_prefiltered_3".to_owned(), linear_light_without_alpha()),
+            ("t_prefiltered_4".to_owned(), linear_light_without_alpha()),
+            ("t_brdf_lut".to_owned(), vectors()),
+        ]),
+    )?;
     pass.label = Some("Lighting".into());
     pass.blend = Some(wgpu::BlendState {
         color: wgpu::BlendComponent {
@@ -1080,7 +1102,10 @@ impl TextureImages {
 /// colour in linear light, its alpha ignored, the normal map as tangent-space
 /// directions, the occlusion as a number, and the metallic-roughness map as
 /// the four numbers glTF packs in it.
-fn material_texture_reads(base_color: AcceptedEncodings, others: Vec<(String, AcceptedEncodings)>) -> TextureReads {
+fn material_texture_reads(
+    base_color: AcceptedEncodings,
+    others: Vec<(String, AcceptedEncodings)>,
+) -> TextureReads {
     TextureReads::ByName(
         [
             ("t_base_color".to_owned(), base_color),

@@ -174,11 +174,7 @@ impl Backdrop {
 
 impl AlphaRemoval {
     /// `color`, straight with `transfer`, without its alpha: its alpha is 1.
-    pub fn removed_from(
-        self,
-        [red, green, blue, alpha]: [f32; 4],
-        transfer: Transfer,
-    ) -> [f32; 4] {
+    pub fn removed_from(self, [red, green, blue, alpha]: [f32; 4], transfer: Transfer) -> [f32; 4] {
         match self {
             AlphaRemoval::CompositeOver(backdrop) => {
                 let [behind_red, behind_green, behind_blue] = backdrop.in_linear_light();
@@ -216,7 +212,11 @@ pub(super) fn color_admits(
 ) -> Result<()> {
     use super::{Bits, Normalisation, Packing, Scalar};
     let is_unorm = match (format.scalar, format.normalised, format.packing) {
-        (Scalar::Float, Normalisation::None, Packing::None | Packing::Rg11b10 | Packing::Rgb9e5) => {
+        (
+            Scalar::Float,
+            Normalisation::None,
+            Packing::None | Packing::Rg11b10 | Packing::Rgb9e5,
+        ) => {
             return Ok(());
         }
         (_, _, Packing::Rgb10a2) => true,
@@ -226,8 +226,10 @@ pub(super) fn color_admits(
         _ => false,
     };
     if !is_unorm {
-        return Err(user_error!("a colour stored as {format:?}, which holds no colour")
-            .fix("store it in a float or a unorm format"));
+        return Err(
+            user_error!("a colour stored as {format:?}, which holds no colour")
+                .fix("store it in a float or a unorm format"),
+        );
     }
     if range == ColorRange::Overshoot {
         return Err(
@@ -237,8 +239,10 @@ pub(super) fn color_admits(
     }
     if transfer == Transfer::Linear && format.bits == Bits::Eight && format.packing == Packing::None
     {
-        return Err(user_error!("a linear colour in 8 bits bands its dark tones")
-            .fix("store it in 16 bits, or with the sRGB transfer"));
+        return Err(
+            user_error!("a linear colour in 8 bits bands its dark tones")
+                .fix("store it in 16 bits, or with the sRGB transfer"),
+        );
     }
     Ok(())
 }

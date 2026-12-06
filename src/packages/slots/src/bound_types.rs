@@ -11,11 +11,10 @@
 
 use crate::prelude::Value;
 use crate::{
-    AcceptedEncodings, Dimension, Generic, GenericBound, GenericName, Genericity, InputSlotContract,
-    Interface, KeyframeTable, MemberPath, OutputContent, OutputSlotContract, ParameterBindings,
-    LeafAcceptance, LeafProduction, ProducedEncoding, SlotId, SlotType, ValueType,
-    columns_added_produces, same_as_produces,
-    working_shader_encoding,
+    AcceptedEncodings, Dimension, Generic, GenericBound, GenericName, Genericity,
+    InputSlotContract, Interface, KeyframeTable, LeafAcceptance, LeafProduction, MemberPath,
+    OutputContent, OutputSlotContract, ParameterBindings, ProducedEncoding, SlotId, SlotType,
+    ValueType, columns_added_produces, same_as_produces, working_shader_encoding,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error, user_error};
@@ -360,10 +359,7 @@ impl InputSlotContract {
     /// bound to (`ColorAccepts::of_value_type`); any other leaf naming a generic parameter the
     /// encoding a shader works on its binding in (`working_shader_encoding`); a named Table naming
     /// one what each of its columns declares.
-    pub fn bound_leaf_accepts(
-        &self,
-        bound_types: &BoundTypes,
-    ) -> Result<Vec<LeafAcceptance>> {
+    pub fn bound_leaf_accepts(&self, bound_types: &BoundTypes) -> Result<Vec<LeafAcceptance>> {
         let leaf = self.leaf_in(bound_types.dimension());
         if !self.is_generic() {
             return Ok(match leaf {
@@ -454,10 +450,7 @@ impl OutputSlotContract {
     /// `leaf_produces` at a placement binding its scene's inputs `bound_types`:
     /// what a generic input received produces each part of its bound type
     /// as that input received it.
-    pub fn bound_leaf_produces(
-        &self,
-        bound_types: &BoundTypes,
-    ) -> Result<Vec<LeafProduction>> {
+    pub fn bound_leaf_produces(&self, bound_types: &BoundTypes) -> Result<Vec<LeafProduction>> {
         match &self.content {
             OutputContent::SameAs(same_as) => Ok(same_as_produces(
                 &self.bound_type(bound_types)?,
@@ -473,8 +466,13 @@ impl OutputSlotContract {
                 let leaf = leaves.get(bound_types.dimension());
                 // What a generic one computes is in the encoding a shader works on its binding in.
                 let (encoding, format) = match (&leaf.encoding, &self.bound_type(bound_types)?) {
-                    (ProducedEncoding::Fixed(_), SlotType::Leaf(bound)) if self.generic.is_some() => {
-                        (ProducedEncoding::Fixed(working_shader_encoding(bound)?), None)
+                    (ProducedEncoding::Fixed(_), SlotType::Leaf(bound))
+                        if self.generic.is_some() =>
+                    {
+                        (
+                            ProducedEncoding::Fixed(working_shader_encoding(bound)?),
+                            None,
+                        )
                     }
                     (encoding, _) => (encoding.clone(), leaf.format),
                 };

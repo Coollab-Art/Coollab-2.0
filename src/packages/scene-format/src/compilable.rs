@@ -469,8 +469,8 @@ mod tests {
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
         AcceptedEncodings, BoundTypes, BundleContract, Encoding, InputSlot, InputSlotContract,
-        LeafType, Member, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotType, Table,
-        ValueType,
+        LeafType, Member, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotType,
+        Table, ValueType,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};

@@ -71,7 +71,10 @@ mod tests {
             frame: CoordinateFrame::Tangent,
             remap,
         };
-        assert_eq!(wgsl_type_of(&direction(DirectionRemap::None)).ok(), Some("vec3<f32>"));
+        assert_eq!(
+            wgsl_type_of(&direction(DirectionRemap::None)).ok(),
+            Some("vec3<f32>")
+        );
         assert!(wgsl_type_of(&direction(DirectionRemap::HalfOffset)).is_err());
     }
 

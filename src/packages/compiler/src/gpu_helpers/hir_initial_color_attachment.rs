@@ -33,7 +33,9 @@ impl HirInitialColorAttachment {
         image_type: LeafType,
         encoding: OutputPin<DtyImageEncoding>,
     ) -> Result<Self> {
-        Ok(Self::of(StoredSlot::from_pin("encoding", image_type, encoding)?))
+        Ok(Self::of(StoredSlot::from_pin(
+            "encoding", image_type, encoding,
+        )?))
     }
 
     fn of(stored: StoredSlot) -> Self {

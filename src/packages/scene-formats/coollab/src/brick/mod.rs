@@ -4,7 +4,7 @@
 //!
 //! The json5 block declares its `inputs` (`slots::DeclaredInput`s), its `outputs`, and its `id`,
 //! `name`, `categories` and `keywords`. An output is declared since WGSL cannot say its ValueType
-//! (an `f32`: a `SignedDistance` or a `Number`?) nor its encoding (a colour's `space` and `alpha`,
+//! (an `f32`: a `SignedDistance` or a `Number`?) nor its encoding (a colour's `transfer` and `alpha`,
 //! an angle's `unit`), in the shape an input is: `type: "Number"` for a single value,
 //! `type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}` for a function,
 //! what it returns declared with its encoding where it has a choice
@@ -39,7 +39,7 @@
 //! -> Position`), which each dimension reads as its own: the Brick then follows the dimension, a
 //! graph binding it to the dimension of what is wired into it (2D when nothing is), a particle
 //! scene to its system's. A default is written as a 2D or a 3D value: a 2D one gets a z of 0 in
-//! 3D, a 3D one loses its z in 2D; a `"Direction"` declares the `space` a 3D one is read in
+//! 3D, a 3D one loses its z in 2D; a `"Direction"` declares the `frame` a 3D one is read in
 //! (`"World"`), which a 2D one ignores. Its code is composed in each dimension it is placed in,
 //! `coollab::dimension` resolving to that dimension's file.
 

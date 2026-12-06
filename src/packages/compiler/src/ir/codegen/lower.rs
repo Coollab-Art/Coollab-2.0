@@ -907,11 +907,7 @@ impl Lower for HirForEachRow {
             body: codegen.builder.link(&compiled.executable),
             arguments,
             tables: tables.into_iter().map(|(_, table)| table).collect(),
-            columns: self
-                .columns()
-                .iter()
-                .map(|column| column.held)
-                .collect(),
+            columns: self.columns().iter().map(|column| column.held).collect(),
             call_site: call.call_site.clone(),
         };
         Ok(codegen.add_operation(

@@ -141,8 +141,10 @@ pub fn convert_image_with(
     to: LeafType,
     target: Stored,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let target =
-        target.converted_to(target_showing(target.encoding(), conversion.radiance_to_color()))?;
+    let target = target.converted_to(target_showing(
+        target.encoding(),
+        conversion.radiance_to_color(),
+    ))?;
     let target = graph.add_node(HirConstant::new(ImageEncodingValue(target)));
     let mut converted = HirConvertImage::with_conversion(conversion, to);
     converted.image.connect(producer.into_output_pin())?;

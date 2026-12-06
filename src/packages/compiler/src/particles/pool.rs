@@ -481,7 +481,8 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
     let mut alive_count = states.alive_count.read(&mut graph, 1).into_output_pin();
     let mut attributes = AttributeBuffers::new();
     for (key, (encoding, state)) in &states.attributes {
-        let grown = grown(&mut graph, state, attribute_stored(*encoding)?)?.output_pin_named("output")?;
+        let grown =
+            grown(&mut graph, state, attribute_stored(*encoding)?)?.output_pin_named("output")?;
         attributes.insert(key.clone(), grown);
     }
     let mut deaths: Vec<(ElementRole, OutputPin<TypedAtConstruction>)> = Vec::new();
@@ -807,7 +808,8 @@ fn deaths_table_output(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let roles = stored_roles(parts.plan);
     let copy = {
-        let mut copy = HirAllInOneComputePass::new(&deaths_copy_wgsl(&roles)?, TextureReads::NONE, &[])?;
+        let mut copy =
+            HirAllInOneComputePass::new(&deaths_copy_wgsl(&roles)?, TextureReads::NONE, &[])?;
         copy.label = Some("particle deaths Table".to_owned());
         let deaths_count = states.deaths_count.read(graph, 0);
         copy.invocation_count_x.connect(deaths_count);

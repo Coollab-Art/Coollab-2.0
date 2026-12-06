@@ -262,7 +262,8 @@ impl ProducedEncoding {
     /// known only at runtime for a ValueType whose values have no such encoding
     /// yet.
     pub fn of_cpu_value(value_type: ValueType) -> Self {
-        Encoding::of_cpu_value(value_type).map_or(ProducedEncoding::AtRuntime, ProducedEncoding::Fixed)
+        Encoding::of_cpu_value(value_type)
+            .map_or(ProducedEncoding::AtRuntime, ProducedEncoding::Fixed)
     }
 }
 
@@ -511,18 +512,16 @@ mod tests {
     /// transfer and alpha; an image read by a foreign shader in sRGB straight, an overshoot kept.
     #[test]
     fn the_targets_of_the_usual_contracts() {
-        let working = AcceptedEncodings::Color(ColorAccepts::every_color(
-            AlphaEncoding::Premultiplied,
-        ));
+        let working =
+            AcceptedEncodings::Color(ColorAccepts::every_color(AlphaEncoding::Premultiplied));
         let conversion = |accepts: &AcceptedEncodings, incoming: Held| {
             accepts.conversion(&ValueType::Color, Some(&incoming), None)
         };
-        let target = |accepts: &AcceptedEncodings, incoming: Held| match conversion(
-            accepts, incoming,
-        ) {
-            ContractConversion::To(target) => target.encoding(),
-            other => panic!("{other:?}"),
-        };
+        let target =
+            |accepts: &AcceptedEncodings, incoming: Held| match conversion(accepts, incoming) {
+                ContractConversion::To(target) => target.encoding(),
+                other => panic!("{other:?}"),
+            };
         let srgb_overshoot = stored(
             color(
                 Transfer::Srgb,
@@ -693,7 +692,8 @@ mod tests {
     /// its storage; one keeping an overshoot is not.
     #[test]
     fn an_input_in_range_says_why() {
-        let srgb = |range| color_accepts(vec![Transfer::Srgb], vec![AlphaEncoding::Straight], range);
+        let srgb =
+            |range| color_accepts(vec![Transfer::Srgb], vec![AlphaEncoding::Straight], range);
         assert_eq!(
             srgb(AcceptedRange::InRange(ClampReason::Display)).clamp_reason(&ValueType::Color),
             Some(ClampReason::Display)

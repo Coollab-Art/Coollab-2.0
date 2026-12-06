@@ -16,7 +16,8 @@ use runtime::operations::prelude::{DataType, DtyFrequency, DtyNumber, FloatTextF
 use slots::prelude::*;
 use slots::{
     BoundTypes, ClockRole, EditingSpec, InheritedRole, InputSlot, Interface, LeafType, OutputSlot,
-    OutputSlotContract, ProducedEncoding, ResolvedConversion, SlotId, TimeUnit, ValueType, WireReading,
+    OutputSlotContract, ProducedEncoding, ResolvedConversion, SlotId, TimeUnit, ValueType,
+    WireReading,
 };
 use std::num::NonZeroUsize;
 

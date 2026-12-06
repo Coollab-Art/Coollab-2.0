@@ -25,13 +25,13 @@ use derivative::Derivative;
 pub use runtime::operations::prelude::StaticPinKind;
 use runtime::operations::prelude::{
     DataType, DeclaresEncoding, DtyAnyImage, DtyColorImage, DtyCount, DtyInteger, DtyNumberImage,
-    DtyRadianceImage, StaticValueType, NoEncodingChoice, WithDataType,
+    DtyRadianceImage, NoEncodingChoice, StaticValueType, WithDataType,
 };
 use slots::prelude::Value;
 use slots::{
-    AcceptedEncodings, EditingSpec, Encoding, Form, InheritedRole, LeafAcceptance, LeafProduction,
-    Format, Held, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding, RequiredFormat,
-    Role, Stored, SlotId, SlotType, SubtypeReading, ValueType, ValueTypeStep, plug,
+    AcceptedEncodings, EditingSpec, Encoding, Form, Format, Held, InheritedRole, LeafAcceptance,
+    LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding, RequiredFormat,
+    Role, SlotId, SlotType, Stored, SubtypeReading, ValueType, ValueTypeStep, plug,
 };
 use std::fmt;
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
@@ -557,7 +557,7 @@ pub(crate) fn is_integer_into_count(produced: &DataType, expected: &DataType) ->
 
 /// Whether `produced` is an image of `Radiance` going into a pin reading
 /// one of `Color`, as it is otherwise: its encoding conversion shows it as
-/// a `Color` as the pin's reader declares (`Accepts::radiance_to_color`),
+/// a `Color` as the pin's reader declares (`AcceptedEncodings::radiance_to_color`),
 /// as a wire's default reading does (`insert_conversions`).
 fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) -> bool {
     let (Some(SlotType::Leaf(from)), Some(SlotType::Leaf(to))) =
@@ -703,7 +703,7 @@ impl<K: PinKind> InputPin<K> {
     /// Each of its parts of a ValueType with an encoding choice that declares
     /// nothing yet accepting `accepts`, as `OutputPinSpec::with_part_produces`
     /// does: a Bundle passing them through (a Table's rows kept, sorted,
-    /// filtered) takes `Accepts::Any`.
+    /// filtered) takes `AcceptedEncodings::Any`.
     pub fn with_part_accepts(mut self, accepts: AcceptedEncodings) -> Self {
         for path in self.pin_type().parts_with_encoding_choice() {
             if !self.accepts.iter().any(|(at, ..)| *at == path) {
@@ -765,7 +765,7 @@ impl<K: StaticPinKind<Declaration = DeclaresEncoding>> InputPin<K> {
 
 impl<K: StaticPinKind<Declaration = DeclaresEncoding> + StaticValueType> InputPin<K> {
     /// `new_accepting` what a CPU value of its ValueType holds
-    /// (`Accepts::of_cpu_value`): a CPU op's pin.
+    /// (`AcceptedEncodings::of_cpu_value`): a CPU op's pin.
     pub fn new_accepting_cpu_value(name: impl Into<String>) -> Self {
         Self::new_accepting(name, AcceptedEncodings::of_cpu_value(K::KIND))
     }

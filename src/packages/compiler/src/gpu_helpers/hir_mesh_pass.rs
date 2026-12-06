@@ -689,7 +689,8 @@ fn main() -> @location(0) vec4f {
         let mut pass = drawable_pass();
         pass.add_color_target(
             "out",
-            Stored::SRGB_U8_STRAIGHT, None,
+            Stored::SRGB_U8_STRAIGHT,
+            None,
             color_attachment_producer(),
         )
         .unwrap();
@@ -745,7 +746,8 @@ fn main() -> @location(0) vec4f {
         .unwrap();
         pass.add_color_target(
             "out",
-            Stored::SRGB_U8_STRAIGHT, None,
+            Stored::SRGB_U8_STRAIGHT,
+            None,
             color_attachment_producer(),
         )
         .unwrap();
@@ -844,13 +846,15 @@ fn main() -> GBuffer {
         let mut pass = mrt_pass();
         pass.add_color_target(
             "normal",
-            Stored::new(Encoding::Vector4, slots::Format::F16).unwrap(), None,
+            Stored::new(Encoding::Vector4, slots::Format::F16).unwrap(),
+            None,
             color_attachment_producer(),
         )
         .unwrap();
         pass.add_color_target(
             "albedo",
-            Stored::SRGB_U8_STRAIGHT, None,
+            Stored::SRGB_U8_STRAIGHT,
+            None,
             color_attachment_producer(),
         )
         .unwrap();
@@ -882,7 +886,8 @@ fn main() -> GBuffer {
         let error = mrt_pass()
             .add_color_target(
                 "albedo_metallic",
-                Stored::SRGB_U8_STRAIGHT, None,
+                Stored::SRGB_U8_STRAIGHT,
+                None,
                 color_attachment_producer(),
             )
             .unwrap_err()
@@ -897,14 +902,16 @@ fn main() -> GBuffer {
         let mut pass = mrt_pass();
         pass.add_color_target(
             "albedo",
-            Stored::SRGB_U8_STRAIGHT, None,
+            Stored::SRGB_U8_STRAIGHT,
+            None,
             color_attachment_producer(),
         )
         .unwrap();
         assert!(
             pass.add_color_target(
                 "albedo",
-                Stored::SRGB_U8_STRAIGHT, None,
+                Stored::SRGB_U8_STRAIGHT,
+                None,
                 color_attachment_producer(),
             )
             .is_err()
@@ -918,7 +925,8 @@ fn main() -> GBuffer {
         let mut pass = mrt_pass();
         pass.add_color_target(
             "albedo",
-            Stored::SRGB_U8_STRAIGHT, None,
+            Stored::SRGB_U8_STRAIGHT,
+            None,
             color_attachment_producer(),
         )
         .unwrap();
@@ -933,7 +941,8 @@ fn main() -> GBuffer {
             HirMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT, TextureReads::All(srgb())).unwrap();
         pass.add_color_target(
             "whatever",
-            Stored::SRGB_U8_STRAIGHT, None,
+            Stored::SRGB_U8_STRAIGHT,
+            None,
             color_attachment_producer(),
         )
         .unwrap();
@@ -971,8 +980,7 @@ fn main() -> GBuffer {
             graph.add_node(sampler)
         };
         let color_attachment = {
-            let mut attachment =
-                HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -982,12 +990,8 @@ fn main() -> GBuffer {
 
         let mesh_pass = {
             let mut pass = HirMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(srgb())).unwrap();
-            pass.add_color_target(
-                "out",
-                Stored::SRGB_U8_STRAIGHT, None,
-                color_attachment,
-            )
-            .unwrap();
+            pass.add_color_target("out", Stored::SRGB_U8_STRAIGHT, None, color_attachment)
+                .unwrap();
             pass.input_pin("t_base_color")
                 .unwrap()
                 .connect(image)
@@ -1082,8 +1086,7 @@ fn main() -> GBuffer {
         )
         .unwrap();
         let attachment = {
-            let mut attachment =
-                HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(graph.test_render_size_parameter());
             attachment
                 .clear_color
@@ -1139,7 +1142,8 @@ fn main() -> GBuffer {
         let mut pass = fully_fed_pass_without_color_target();
         pass.add_color_target(
             "out",
-            Stored::SRGB_U8_STRAIGHT, None,
+            Stored::SRGB_U8_STRAIGHT,
+            None,
             color_attachment_producer(),
         )
         .unwrap();

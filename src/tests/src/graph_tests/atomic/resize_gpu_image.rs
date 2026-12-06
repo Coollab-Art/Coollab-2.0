@@ -27,7 +27,8 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
                 .connect(graph.add_node(HirConstant::new(ColorValue::BLACK)));
             graph.add_node(attachment)
         };
-        let mut pass = HirFullscreenPass::new(GRADIENT_WGSL, Stored::SRGB_U8_STRAIGHT, TextureReads::NONE)?;
+        let mut pass =
+            HirFullscreenPass::new(GRADIENT_WGSL, Stored::SRGB_U8_STRAIGHT, TextureReads::NONE)?;
         pass.label = Some("gradient".into());
         pass.color_attachment.connect(attachment);
         graph.add_node(pass)

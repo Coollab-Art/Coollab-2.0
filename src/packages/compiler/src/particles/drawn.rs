@@ -8,8 +8,8 @@ use super::filter::{CONDITION, source_test};
 use super::kernels::SPREAD_ENTRY_WGSL;
 use super::shape::{carried_shape, shape_member, shape_member_contract};
 use super::{
-    AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_stored, attribute_wgsl_type,
-    role_encoding,
+    AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_stored,
+    attribute_wgsl_type, role_encoding,
 };
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use crate::hir_graph::HirGraph;
@@ -19,8 +19,8 @@ use crate::table::HirRowCount;
 use crate::wgsl_composer::{CodeEnvironment, ComposedShader, WgslComposer};
 use slots::prelude::IntegerValue;
 use slots::{
-    Bundle, BundleContract, Encoding, Form, LeafType, Member, OutputSlotContract, Role,
-    SlotId, SlotType, Table,
+    Bundle, BundleContract, Encoding, Form, LeafType, Member, OutputSlotContract, Role, SlotId,
+    SlotType, Table,
 };
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
@@ -167,7 +167,10 @@ pub(super) fn drawn_particles(
             declare_and_connect_array(&mut pass, particles_column, *encoding, member)?;
             // Written up to the count it counts.
             let zeroed = {
-                let zeroed = HirZeroedBuffer::new(attribute_stored(*encoding)?, BufferLengthSlot::count(rows))?;
+                let zeroed = HirZeroedBuffer::new(
+                    attribute_stored(*encoding)?,
+                    BufferLengthSlot::count(rows),
+                )?;
                 graph.add_node(zeroed)
             };
             pass.input_pin(drawn_column)?.connect(zeroed)?;

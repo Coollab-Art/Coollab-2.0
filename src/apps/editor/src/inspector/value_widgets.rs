@@ -1,7 +1,7 @@
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use egui::{Response, RichText, Ui};
 use slots::prelude::*;
-use slots::{Transfer, DragSpeed, InputSlot, SoftRange, ValueRange, ValueType};
+use slots::{DragSpeed, InputSlot, SoftRange, Transfer, ValueRange, ValueType};
 use utils::Clamped;
 
 /// A widget editing `value`, of `slot`, as its editing spec says, what it

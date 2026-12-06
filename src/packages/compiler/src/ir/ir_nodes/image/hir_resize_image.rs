@@ -3,9 +3,9 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, IntoOutputPin, image_type_of, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
-    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, Format,
-    LeafType, Part, ProducedEncoding, RadianceParts, RadianceToColor, RequiredFormat, SlotType,
-    Transfer,
+    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
+    Format, LeafType, Part, ProducedEncoding, RadianceParts, RadianceToColor, RequiredFormat,
+    SlotType, Transfer,
 };
 use utils::Result;
 

@@ -11,8 +11,8 @@ use runtime::operations::prelude::*;
 use slots::prelude::{BoolValue, DurationValue, EventValue, NumberValue, Value};
 use slots::{
     AcceptedEncodings, ClockRole, EditingSpec, Encoding, InheritedRole, InputSlot,
-    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId,
-    TimeEncodingUnit, ValueType,
+    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding,
+    SlotId, TimeEncodingUnit, ValueType,
 };
 use std::num::NonZeroUsize;
 use utils::Result;

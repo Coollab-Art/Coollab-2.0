@@ -399,7 +399,8 @@ pub trait IntoIrNode {
 ///   `impl_ir_node!(boxed HirOrbitCamera => outputs OrbitCameraOutputs, OrbitCamera);`
 ///
 /// A single output may add the encoding it produces, from a method of the
-/// HirNode returning a `slots::Produces`, which the conversion pass reads
+/// HirNode returning a `slots::ProducedEncoding` and the format it fixes, if
+/// any, which the conversion pass reads
 /// along the wires (`encodings::produced_encoding`):
 /// `impl_ir_node!(HirFlatColorImage => DtyColorImage, FlatColorImage, produces Self::produces);`
 ///

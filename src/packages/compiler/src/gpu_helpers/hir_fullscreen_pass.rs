@@ -7,8 +7,8 @@ use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_outputs};
 use runtime::operations::prelude::{DataType, DtyColorAttachment, ShaderStage};
 use runtime::operations::wgpu;
-use slots::prelude::IntegerValue;
 use slots::SlotType;
+use slots::prelude::IntegerValue;
 use std::sync::LazyLock;
 use utils::{Error, Result, internal_error};
 
@@ -296,7 +296,11 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
     /// typed from the shader.
     #[test]
     fn reflects_bindings_and_ubo_fields_into_typed_pins() {
-        let pass = HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, TextureReads::All(srgb()))
+        let pass = HirFullscreenPass::new(
+            FRAGMENT_WITH_UBO,
+            Stored::SRGB_U8_STRAIGHT,
+            TextureReads::All(srgb()),
+        )
         .unwrap();
         let names_and_types: Vec<(&str, DataType)> = pass
             .input_pins()
@@ -317,7 +321,11 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
 
     #[test]
     fn input_pin_with_an_undeclared_name_errs() {
-        let mut pass = HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, TextureReads::All(srgb()))
+        let mut pass = HirFullscreenPass::new(
+            FRAGMENT_WITH_UBO,
+            Stored::SRGB_U8_STRAIGHT,
+            TextureReads::All(srgb()),
+        )
         .unwrap();
         assert!(pass.input_pin("undeclared").is_err());
     }
@@ -326,7 +334,11 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
     /// `DataType` check), not at codegen.
     #[test]
     fn wrongly_typed_producer_errs_at_connect_time() {
-        let mut pass = HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, TextureReads::All(srgb()))
+        let mut pass = HirFullscreenPass::new(
+            FRAGMENT_WITH_UBO,
+            Stored::SRGB_U8_STRAIGHT,
+            TextureReads::All(srgb()),
+        )
         .unwrap();
         let image_producer =
             OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::COLOR_IMAGE);
@@ -384,10 +396,13 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
 
         let render_size = graph.test_render_size_parameter();
         let pass = {
-            let mut pass = HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, TextureReads::All(srgb()))
+            let mut pass = HirFullscreenPass::new(
+                FRAGMENT_WITH_UBO,
+                Stored::SRGB_U8_STRAIGHT,
+                TextureReads::All(srgb()),
+            )
             .unwrap();
-            let mut attachment =
-                HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -449,14 +464,17 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                     .connect(graph.add_node(HirConstant::new(*mode)));
                 graph.add_node(sampler)
             };
-            let mut attachment =
-                HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
+            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(render_size);
             attachment
                 .clear_color
                 .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             let attachment = graph.add_node(attachment);
-            let mut pass = HirFullscreenPass::new(&fragment, Stored::SRGB_U8_STRAIGHT, TextureReads::All(srgb()))
+            let mut pass = HirFullscreenPass::new(
+                &fragment,
+                Stored::SRGB_U8_STRAIGHT,
+                TextureReads::All(srgb()),
+            )
             .unwrap();
             pass.color_attachment.connect(attachment);
             pass.input_pin("t_image")
@@ -508,7 +526,11 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     fn unplugged_shader_input_errs_at_add_to_graph() {
         let mut graph = IrGraph::new();
         let render_size = graph.test_render_size_parameter();
-        let mut pass = HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, TextureReads::All(srgb()))
+        let mut pass = HirFullscreenPass::new(
+            FRAGMENT_WITH_UBO,
+            Stored::SRGB_U8_STRAIGHT,
+            TextureReads::All(srgb()),
+        )
         .unwrap();
         let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
         attachment.size.connect(render_size);
@@ -525,9 +547,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     /// not sample, is refused.
     #[test]
     fn a_pass_declares_what_each_texture_it_samples_accepts() {
-        let new = |reads| {
-            HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, reads)
-        };
+        let new =
+            |reads| HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, reads);
         assert!(new(TextureReads::NONE).is_err());
         let srgb = |name: &str| (name.to_owned(), srgb());
         assert!(new(TextureReads::ByName(vec![srgb("t_diffuse")])).is_ok());
@@ -557,8 +578,12 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             linear(AlphaEncoding::Opaque),
             Encoding::SRGB_STRAIGHT_IN_RANGE,
         ] {
-            let executable =
-                compile_reading(red_image, AcceptedEncodings::only(accepted), MipmapMode::Linear).unwrap();
+            let executable = compile_reading(
+                red_image,
+                AcceptedEncodings::only(accepted),
+                MipmapMode::Linear,
+            )
+            .unwrap();
             let operations = &executable.entry_function().code.operations;
             let mipmapped: Vec<_> = operations
                 .iter()
@@ -639,8 +664,12 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             frame: CoordinateFrame::Tangent,
             remap: DirectionRemap::None,
         };
-        let executable =
-            compile_reading(mapped_normal_map, AcceptedEncodings::only(floats), MipmapMode::Off).unwrap();
+        let executable = compile_reading(
+            mapped_normal_map,
+            AcceptedEncodings::only(floats),
+            MipmapMode::Off,
+        )
+        .unwrap();
         let conversion = executable
             .entry_function()
             .code
@@ -666,7 +695,9 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             frame: CoordinateFrame::Tangent,
             remap: DirectionRemap::None,
         };
-        assert!(compile_reading(red_image, AcceptedEncodings::only(floats), MipmapMode::Off).is_err());
+        assert!(
+            compile_reading(red_image, AcceptedEncodings::only(floats), MipmapMode::Off).is_err()
+        );
     }
 
     fn red_image(
@@ -708,7 +739,11 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         attachment
             .clear_color
             .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
-        let mut pass = HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, TextureReads::ByName(vec![("t_diffuse".to_owned(), accepts)]))?;
+        let mut pass = HirFullscreenPass::new(
+            FRAGMENT_WITH_UBO,
+            Stored::SRGB_U8_STRAIGHT,
+            TextureReads::ByName(vec![("t_diffuse".to_owned(), accepts)]),
+        )?;
         pass.color_attachment.connect(graph.add_node(attachment));
         pass.input_pin("t_diffuse")?.connect(image)?;
         pass.input_pin("s_diffuse")?

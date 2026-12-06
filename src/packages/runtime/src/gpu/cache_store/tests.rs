@@ -109,11 +109,7 @@ fn publish_texture_with(
     store.publish(
         Arc::new(KeyedOutputs::single(
             key,
-            Data::Image(ImageData::from_gpu(
-                key,
-                texture,
-                Stored::SRGB_U8_STRAIGHT,
-            )),
+            Data::Image(ImageData::from_gpu(key, texture, Stored::SRGB_U8_STRAIGHT)),
         )),
         retention,
     );

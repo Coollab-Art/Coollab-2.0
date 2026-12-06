@@ -1,5 +1,5 @@
-use crate::hir_graph::{DataOutputNode, HirNode};
 use crate::gpu_helpers::ColorTarget;
+use crate::hir_graph::{DataOutputNode, HirNode};
 use crate::image::image_type_of;
 use crate::ir::codegen::Codegen;
 use crate::ir::impl_ir_node;
@@ -94,9 +94,10 @@ impl StoredSlot {
     /// What an image stored this way produces.
     fn produces(&self) -> (ProducedEncoding, Option<Format>) {
         match &self.stored {
-            FixedOrFromPinSlot::Fixed { value } => {
-                (ProducedEncoding::Fixed(value.encoding()), Some(value.format()))
-            }
+            FixedOrFromPinSlot::Fixed { value } => (
+                ProducedEncoding::Fixed(value.encoding()),
+                Some(value.format()),
+            ),
             FixedOrFromPinSlot::FromPin { encoding } => (named_by_pin(&encoding.name), None),
         }
     }

@@ -76,7 +76,10 @@ impl TypedHirNode for HirRenderText {
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
             // Filtered and tinted as light: the compiler converts it.
-            TextureReads::ByName(vec![("t_atlas".to_owned(), AcceptedEncodings::only(COLOR_ENCODING))]),
+            TextureReads::ByName(vec![(
+                "t_atlas".to_owned(),
+                AcceptedEncodings::only(COLOR_ENCODING),
+            )]),
         )?;
         pass.declare_vertex_attribute("color", VERTEX_COLOR_ENCODING)?;
 

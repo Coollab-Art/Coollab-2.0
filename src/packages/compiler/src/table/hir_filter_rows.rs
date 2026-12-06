@@ -95,8 +95,8 @@ mod tests {
     use crate::table::test_helpers::{count_of, doubling_x, x_and_y};
     use runtime::operations::prelude::OperationKind;
     use slots::{
-        AcceptedEncodings, Encoding, InputSlot, InputSlotContract, Interface, OutputSlot, OutputSlotContract,
-        ProducedEncoding,
+        AcceptedEncodings, Encoding, InputSlot, InputSlotContract, Interface, OutputSlot,
+        OutputSlotContract, ProducedEncoding,
     };
     use std::sync::Arc;
 

@@ -418,7 +418,10 @@ fn seed_graph(
     };
     let row_count = parameter(ROW_COUNT)?.try_typed::<DtyCount>()?;
     let zeroed = {
-        let zeroed = HirZeroedBuffer::new(attribute_stored(encoding)?, BufferLengthSlot::count(row_count))?;
+        let zeroed = HirZeroedBuffer::new(
+            attribute_stored(encoding)?,
+            BufferLengthSlot::count(row_count),
+        )?;
         graph.add_node(zeroed)
     };
     let (_, binding) = (kernel.attribute_bindings.first())

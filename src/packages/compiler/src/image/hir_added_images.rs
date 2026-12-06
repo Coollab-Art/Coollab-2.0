@@ -64,10 +64,14 @@ impl TypedHirNode for HirAddedImages {
             graph.add_node(attachment)
         };
         let accepts = || AcceptedEncodings::only(ADDED_LIGHT.encoding());
-        let mut pass = HirFullscreenPass::new(ADDED_FRAGMENT, ADDED_LIGHT, TextureReads::ByName(vec![
-            ("a".to_owned(), accepts()),
-            ("b".to_owned(), accepts()),
-        ]))?;
+        let mut pass = HirFullscreenPass::new(
+            ADDED_FRAGMENT,
+            ADDED_LIGHT,
+            TextureReads::ByName(vec![
+                ("a".to_owned(), accepts()),
+                ("b".to_owned(), accepts()),
+            ]),
+        )?;
         pass.label = Some(self.label.unwrap_or_else(|| "added images".into()));
         pass.color_attachment.connect(color_attachment);
         pass.input_pin("a")?.connect(a)?;

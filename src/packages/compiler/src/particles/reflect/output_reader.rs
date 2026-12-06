@@ -1,8 +1,7 @@
 use super::reflected::{Field, Stage, StageMember, StageOutput, StageParameter};
 use crate::particles::{
     DeclaredAttribute, Dimension, RuleOutput, attribute_shader_type, attribute_shader_type_of,
-    attribute_wgsl_type,
-    force_encoding, role_code_encoding,
+    attribute_wgsl_type, force_encoding, role_code_encoding,
 };
 use crate::wgsl_composer::{PartNames, line_of};
 use naga::common::wgsl::TypeContext;
@@ -313,7 +312,7 @@ fn code_encoding(
             Ok(encoding)
         } else {
             Err(user_error!(
-                "`{}` declares a `space`, an `alpha` or a `unit`, which it has no choice of",
+                "`{}` declares a `transfer`, an `alpha`, a `unit` or a `frame`, which it has no choice of",
                 field.name()
             )
             .fix("remove them"))

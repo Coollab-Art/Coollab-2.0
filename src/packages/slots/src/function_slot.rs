@@ -231,7 +231,11 @@ mod tests {
     }
 
     fn output(name: &str, leaf: LeafType) -> OutputSlot {
-        OutputSlot::new(OutputSlotContract::new(id(name), leaf, ProducedEncoding::AtRuntime))
+        OutputSlot::new(OutputSlotContract::new(
+            id(name),
+            leaf,
+            ProducedEncoding::AtRuntime,
+        ))
     }
 
     /// Takes `inputs`, numbers, and gives one Bool.
@@ -372,8 +376,12 @@ mod tests {
         let modifier = Interface {
             inputs: vec![part(image_input("from"), ArchetypePart::ModifierInput)],
             outputs: vec![OutputSlot::new(
-                OutputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, ProducedEncoding::AtRuntime)
-                    .with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
+                OutputSlotContract::new(
+                    id("image"),
+                    LeafType::RADIANCE_IMAGE,
+                    ProducedEncoding::AtRuntime,
+                )
+                .with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
             )],
             functions: Vec::new(),
         };
@@ -387,8 +395,12 @@ mod tests {
                 ),
             ],
             outputs: vec![OutputSlot::new(
-                OutputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, ProducedEncoding::AtRuntime)
-                    .with_role(Role::Archetype(ArchetypePart::TransitionOutput)),
+                OutputSlotContract::new(
+                    id("image"),
+                    LeafType::RADIANCE_IMAGE,
+                    ProducedEncoding::AtRuntime,
+                )
+                .with_role(Role::Archetype(ArchetypePart::TransitionOutput)),
             )],
             functions: Vec::new(),
         };

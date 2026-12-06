@@ -92,8 +92,8 @@ pub struct PlugEnd<'a> {
 }
 
 /// The end a wire goes into: what it declares of the values it takes, how
-/// it loses alpha (`Accepts::alpha_removal`) and shows `Radiance` as a
-/// `Color` (`Accepts::radiance_to_color`), the defaults of a wire into it,
+/// it loses alpha (`AcceptedEncodings::alpha_removal`) and shows `Radiance` as a
+/// `Color` (`AcceptedEncodings::radiance_to_color`), the defaults of a wire into it,
 /// and whether a wire may feed it at all.
 #[derive(Clone, Copy, Debug)]
 pub struct PlugTo<'a> {

@@ -15,9 +15,9 @@ use runtime::operations::prelude::{
     DataType, DtyImageEncoding, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::{
-    AcceptedRange, AcceptedEncodings, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts,
-    ColorLosses, ColorParts, Transfer, Encoding, InheritedRole, LeafType, Part, RadianceToColor,
-    SlotType, ValueType,
+    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts,
+    ColorLosses, ColorParts, Encoding, InheritedRole, LeafType, Part, RadianceToColor, SlotType,
+    Transfer, ValueType,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
@@ -679,7 +679,8 @@ mod tests {
             }],
         };
         assert!(verify_signature(&generator, &read_as_color(None)).is_err());
-        let working = AcceptedEncodings::Color(ColorAccepts::every_color(AlphaEncoding::Premultiplied));
+        let working =
+            AcceptedEncodings::Color(ColorAccepts::every_color(AlphaEncoding::Premultiplied));
         assert!(verify_signature(&generator, &read_as_color(Some(working))).is_ok());
     }
 

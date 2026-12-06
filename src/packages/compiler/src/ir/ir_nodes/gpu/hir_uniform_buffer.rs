@@ -100,8 +100,8 @@ impl_ir_node!(HirUniformBuffer => DtyUniformBuffer, UniformBuffer);
 mod tests {
     use super::*;
     use crate::ir::{HirConstant, IntoOutputPin, IrGraph, UboField};
-    use slots::prelude::NumberValue;
     use slots::Stored;
+    use slots::prelude::NumberValue;
 
     fn layout(fields: Vec<(&str, Stored)>) -> UboLayout {
         UboLayout {
@@ -150,8 +150,7 @@ mod tests {
     fn mismatched_type_is_rejected() {
         let mut graph = IrGraph::new();
         let producer = graph.add_node(HirConstant::new(NumberValue(0.0)));
-        let mut ubo =
-            HirUniformBuffer::new(layout(vec![("a", Stored::INT_VECTOR2_I32)]));
+        let mut ubo = HirUniformBuffer::new(layout(vec![("a", Stored::INT_VECTOR2_I32)]));
         assert!(ubo.input_pin("a").unwrap().connect(producer).is_err());
     }
 
@@ -176,8 +175,7 @@ mod tests {
                 .all(|pin| pin.from == Some(float.address))
         );
 
-        let mut ubo =
-            HirUniformBuffer::new(layout(vec![("a", Stored::INT_VECTOR2_I32)]));
+        let mut ubo = HirUniformBuffer::new(layout(vec![("a", Stored::INT_VECTOR2_I32)]));
         assert!(
             ubo.connect_uniforms(vec![("a".to_owned(), float.into_output_pin())])
                 .is_err()

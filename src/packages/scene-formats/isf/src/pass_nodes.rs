@@ -19,7 +19,8 @@ use compiler::{GlslUniformBlock, RoleProducers, connect_role_inputs, convert_imp
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use shader_utils::{
-    foreign_color_convention, foreign_image_accepts, naga_module_to_wgsl, sampler_binding_name, texture_binding_name,
+    foreign_color_convention, foreign_image_accepts, naga_module_to_wgsl, sampler_binding_name,
+    texture_binding_name,
 };
 use slots::prelude::*;
 use slots::{Encoding, InheritedRole, LeafType};

@@ -79,7 +79,9 @@ impl RowIdentities {
 /// copied into a `Value` first.
 fn element_keys(element_ids: &BufferData) -> Result<Vec<Key>> {
     match element_ids.held() {
-        Held::Value(Encoding::Text) => Ok(element_ids.texts()?.iter().map(|id| Key::of(&id)).collect()),
+        Held::Value(Encoding::Text) => {
+            Ok(element_ids.texts()?.iter().map(|id| Key::of(&id)).collect())
+        }
         _ => (0..element_ids.known_len()?)
             .map(|row| Ok(Key::of(&element_ids.element_value(row)?)))
             .collect(),

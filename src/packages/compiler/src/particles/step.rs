@@ -14,9 +14,7 @@ use crate::pin::{OutputPin, OutputPins, TypedAtConstruction};
 use runtime::UiNodePath;
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
-use slots::{
-    ClockRole, Encoding, Form, InheritedRole, InputSlot, Interface, Role, SlotId,
-};
+use slots::{ClockRole, Encoding, Form, InheritedRole, InputSlot, Interface, Role, SlotId};
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use utils::{OptionExt, Result, ResultExt};
@@ -58,11 +56,7 @@ pub(super) fn connect_random_seeds(
         let producer = producer_of(&role).with_internal_context(|| {
             format!("a particle kernel reads the {role} it is not given")
         })?;
-        pass.declare_uniform_field(
-            field,
-            Encoding::Integer,
-            Some(Role::Inherited(role)),
-        )?;
+        pass.declare_uniform_field(field, Encoding::Integer, Some(Role::Inherited(role)))?;
         pass.input_pin(field)?.connect(producer)?;
     }
     Ok(())

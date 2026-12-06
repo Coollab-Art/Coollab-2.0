@@ -330,7 +330,11 @@ impl AuthoredTable {
         let components: Vec<Option<&[&str]>> = self
             .columns
             .iter()
-            .map(|column| Ok(csv_components(&column.column_type().column_storage()?.encoding())))
+            .map(|column| {
+                Ok(csv_components(
+                    &column.column_type().column_storage()?.encoding(),
+                ))
+            })
             .collect::<Result<_>>()?;
         let header = self
             .columns

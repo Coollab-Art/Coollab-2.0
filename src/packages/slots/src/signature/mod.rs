@@ -2,8 +2,8 @@ use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, Format,
-    Generic, Genericity, Held, LeafType, Member, MemberPath, NamedTable, OptionId, ProducedEncoding,
-    RequiredFormat, Role, Scalar, SlotId, SlotType, Stored,
+    Generic, Genericity, Held, LeafType, Member, MemberPath, NamedTable, OptionId,
+    ProducedEncoding, RequiredFormat, Role, Scalar, SlotId, SlotType, Stored,
 };
 use serde::{Deserialize, Serialize};
 use utils::Result;
@@ -703,7 +703,11 @@ impl OutputSlotContract {
         }
         let mut leaves = Vec::new();
         for_each_leaf(self, &mut |ids, leaf: &LeafOutput, _| {
-            leaves.push((MemberPath::from_ids(ids), leaf.encoding.clone(), leaf.format));
+            leaves.push((
+                MemberPath::from_ids(ids),
+                leaf.encoding.clone(),
+                leaf.format,
+            ));
         });
         leaves
     }

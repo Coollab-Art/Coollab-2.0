@@ -29,10 +29,7 @@ pub(super) fn stored_texel(value: &Value, encoding: &Encoding) -> Result<[f32; 4
         Direction3DValue, NumberValue, OpacityValue, PercentageValue, RadianceValue, Vector4Value,
     };
     Ok(match (value, encoding) {
-        (
-            Value::Direction3D(Direction3DValue(direction)),
-            Encoding::Direction3D { remap, .. },
-        ) => {
+        (Value::Direction3D(Direction3DValue(direction)), Encoding::Direction3D { remap, .. }) => {
             let direction = direction.as_vec3();
             let stored = match remap {
                 DirectionRemap::None => direction,

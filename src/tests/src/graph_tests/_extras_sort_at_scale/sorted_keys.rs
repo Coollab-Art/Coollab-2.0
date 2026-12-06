@@ -25,10 +25,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         graph.add_node(count)
     };
     let zeroed = |graph: &mut HirGraph| -> Result<_> {
-        let zeroed = HirZeroedBuffer::new(
-            Stored::INTEGER_U32,
-            BufferLengthSlot::count(count),
-        )?;
+        let zeroed = HirZeroedBuffer::new(Stored::INTEGER_U32, BufferLengthSlot::count(count))?;
         Ok(graph.add_node(zeroed))
     };
     let keys = {
@@ -54,7 +51,11 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
     let render_size = graph.render_size();
     let drawn = {
-        let mut draw = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE, &[("ramp", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
+        let mut draw = HirAllInOneComputePass::new(
+            DRAW_WGSL,
+            TextureReads::NONE,
+            &[("ramp", Encoding::SRGB_STRAIGHT_IN_RANGE)],
+        )?;
         draw.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut draw, render_size);
         draw.input_pin("sorted_keys")?
