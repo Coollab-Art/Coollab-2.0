@@ -106,7 +106,7 @@ fn render_pass_with_unplugged_vertex_end_errors() {
 fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
     let mut graph = IrGraph::new();
     let join = {
-        let mut join = HirJoinImageEncodings::new();
+        let mut join = HirJoinImageStorage::new();
         for _ in 0..2 {
             join.add_image(add_uninitialized_image(&mut graph)).unwrap();
         }
@@ -142,7 +142,7 @@ fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
     let function = executable.entry_function();
     let join = Operand::Op {
         op: OpIndex(op_index_where(function, |op| {
-            matches!(op, Operation::JoinImageEncodings(_))
+            matches!(op, Operation::JoinImageStorage(_))
         })),
         output: 0,
     };

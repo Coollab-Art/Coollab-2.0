@@ -383,7 +383,7 @@ fn copied_encoding(value_type: ValueType) -> std::result::Result<Encoding, NotCo
         | ValueType::Path
         | ValueType::Enum
         | ValueType::Date
-        | ValueType::ImageEncoding
+        | ValueType::ImageStorage
         | ValueType::Bool
         | ValueType::Event => Err(NotCopied::HeldByTheCpu),
         ValueType::Integer

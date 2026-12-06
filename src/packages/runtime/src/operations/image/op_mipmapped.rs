@@ -11,7 +11,7 @@ use slots::{AcceptedAsItIs, ColorLosses};
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMipmapped {
     pub image: InputPin<DtyAnyImage>,
-    pub target: InputPin<DtyImageEncoding>,
+    pub target: InputPin<DtyImageStorage>,
     /// What else its reader accepts as it is: an image already so keeps its own encoding, its
     /// chain built in it.
     pub also_accepted: Option<AcceptedAsItIs>,

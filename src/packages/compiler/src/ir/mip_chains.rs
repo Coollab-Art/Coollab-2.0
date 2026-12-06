@@ -10,7 +10,7 @@ use crate::ir::{
 };
 use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress};
 use runtime::operations::prelude::{ClampedReading, MipmapMode};
-use slots::prelude::{EnumValueBridge, ImageEncodingValue, Value};
+use slots::prelude::{EnumValueBridge, ImageStorageValue, Value};
 use slots::{AcceptedEncodings, ColorLosses};
 use utils::{Error, OptionExt, Result, internal_error};
 
@@ -41,7 +41,7 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
         ))?;
         mipmapped
             .target
-            .connect(graph.add_atomic(HirConstant::new(ImageEncodingValue(read.read_as.target))));
+            .connect(graph.add_atomic(HirConstant::new(ImageStorageValue(read.read_as.target))));
         mipmapped.also_accepted = read.read_as.also_accepted.clone();
         mipmapped.losses = read.read_as.losses;
         mipmapped.runtime_clamp_warning = runtime_clamp_warning.clone();

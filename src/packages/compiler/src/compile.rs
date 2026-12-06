@@ -12,7 +12,7 @@ use crate::ir::{
 };
 use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use runtime::operations::prelude::{
-    DataType, DtyImageEncoding, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
+    DataType, DtyImageStorage, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts,
@@ -307,7 +307,7 @@ fn fitted_and_encoded(
         .map_or(ColorLosses::default(), |conversion| conversion.losses);
     let output_encoding = graph
         .role_parameter(&InheritedRole::OutputEncoding)
-        .try_typed::<DtyImageEncoding>()?;
+        .try_typed::<DtyImageStorage>()?;
     let mut fitted = HirConvertImage::fitted(
         graph.render_size(),
         ResizeBehaviour {

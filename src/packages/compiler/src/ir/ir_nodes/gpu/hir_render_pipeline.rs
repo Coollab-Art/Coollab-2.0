@@ -65,7 +65,7 @@ impl HirRenderPipeline {
     /// `color_target_N_encoding` after its location), writing every channel.
     /// Linking errs on a `blend` into a format that can't blend (32-bit
     /// floats).
-    pub fn add_color_target_from_pin<P: ConnectInto<DtyImageEncoding>>(
+    pub fn add_color_target_from_pin<P: ConnectInto<DtyImageStorage>>(
         &mut self,
         encoding: P,
         blend: Option<wgpu::BlendState>,

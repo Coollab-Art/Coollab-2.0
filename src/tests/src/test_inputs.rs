@@ -214,7 +214,7 @@ impl TestArguments {
                 Ok(Value::Vector2(Vector2Value(glam::DVec2::new(-1.2, 1.2))))
             }
             // What a reference PNG holds.
-            InheritedRole::OutputEncoding => Ok(Value::ImageEncoding(ImageEncodingValue(
+            InheritedRole::OutputEncoding => Ok(Value::ImageStorage(ImageStorageValue(
                 Stored::SRGB_U8_STRAIGHT,
             ))),
         }
@@ -381,9 +381,9 @@ fn apply_json_to_value(
             // No JSON form yet.
             return Err(user_error!("a RichText input cannot be given in JSON"));
         }
-        Value::ImageEncoding(_) => {
+        Value::ImageStorage(_) => {
             return Err(user_error!(
-                "an image encoding input cannot be given in JSON"
+                "an image storage input cannot be given in JSON"
             ));
         }
     }

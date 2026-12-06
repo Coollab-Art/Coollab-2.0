@@ -141,7 +141,7 @@ impl Domain {
             | ValueType::Text
             | ValueType::RichText
             | ValueType::Path
-            | ValueType::ImageEncoding
+            | ValueType::ImageStorage
             | ValueType::Enum
             | ValueType::Event
             | ValueType::Color

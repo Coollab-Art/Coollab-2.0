@@ -8,7 +8,7 @@ use crate::pin::{
     image_leaf_type,
 };
 use runtime::operations::prelude::{ClampedReading, DataType};
-use slots::prelude::ImageEncodingValue;
+use slots::prelude::ImageStorageValue;
 use slots::{
     AcceptedAsItIs, AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, ContractConversion,
     Encoding, Form, Held, LeafType, RadianceToColor, RequiredFormat, SlotType, Stored, ValueType,
@@ -62,7 +62,7 @@ pub(super) fn add_conversion(
         pending.from,
         output_spec(&graph.nodes, pending.from)?.pin_type,
     );
-    let target = graph.add_atomic(HirConstant::new(ImageEncodingValue(
+    let target = graph.add_atomic(HirConstant::new(ImageStorageValue(
         pending.conversion.target,
     )));
     let mut conversion = HirConvertImage::new();

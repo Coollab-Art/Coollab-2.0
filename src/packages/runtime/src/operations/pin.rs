@@ -184,7 +184,7 @@ macro_rules! declaration_of {
     (ImageSize) => {
         NoEncodingChoice
     };
-    (ImageEncoding) => {
+    (ImageStorage) => {
         NoEncodingChoice
     };
     (Depth) => {

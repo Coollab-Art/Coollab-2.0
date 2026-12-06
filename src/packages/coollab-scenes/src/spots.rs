@@ -142,7 +142,7 @@ impl MainTab {
             | ValueType::Frequency
             | ValueType::Size2D
             | ValueType::ImageSize
-            | ValueType::ImageEncoding
+            | ValueType::ImageStorage
             | ValueType::TimePoint
             | ValueType::Duration
             | ValueType::Date

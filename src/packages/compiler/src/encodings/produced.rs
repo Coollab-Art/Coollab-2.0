@@ -1,7 +1,7 @@
 use crate::ir::{IrGraph, IrNode, output_spec};
 use crate::pin::PinType;
 use crate::pin::{InputPinGroup, NodeIndex, OutputPinAddress};
-use slots::prelude::{ImageEncodingValue, Value};
+use slots::prelude::{ImageStorageValue, Value};
 use slots::{Held, MemberPath, ProducerInputs, SlotId, Stored, resolve_produced};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, internal_error};
@@ -132,7 +132,7 @@ impl ProducerInputs for WiredInputs<'_> {
         let NodeIndex(index) = from.node;
         Ok(match self.graph.nodes.get(index) {
             Some(IrNode::Constant(constant)) => match &constant.value {
-                Value::ImageEncoding(ImageEncodingValue(stored)) => Some(*stored),
+                Value::ImageStorage(ImageStorageValue(stored)) => Some(*stored),
                 value => {
                     return Err(internal_error!(
                         "an encoding is read from a constant {value:?}"

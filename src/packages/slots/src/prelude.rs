@@ -11,7 +11,7 @@ pub use crate::val_duration::*;
 pub use crate::val_enum::*;
 pub use crate::val_event::*;
 pub use crate::val_frequency::*;
-pub use crate::val_image_encoding::*;
+pub use crate::val_image_storage::*;
 pub use crate::val_image_size::*;
 pub use crate::val_int_vector2::*;
 pub use crate::val_int_vector3::*;

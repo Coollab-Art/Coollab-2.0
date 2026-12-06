@@ -341,7 +341,7 @@ impl InheritedRole {
             InheritedRole::CurrentDate => ValueType::Date,
             InheritedRole::RenderSize { .. } => ValueType::ImageSize,
             InheritedRole::TickProgress => ValueType::Percentage,
-            InheritedRole::OutputEncoding => ValueType::ImageEncoding,
+            InheritedRole::OutputEncoding => ValueType::ImageStorage,
             InheritedRole::Placement => ValueType::Integer,
             InheritedRole::ViewedArguments | InheritedRole::ViewedValues => ValueType::Vector2,
         })
@@ -354,7 +354,7 @@ impl InheritedRole {
             InheritedRole::CurrentDate => Encoding::Date,
             InheritedRole::RenderSize { .. } => Encoding::ImageSize,
             InheritedRole::TickProgress => Encoding::Percentage,
-            InheritedRole::OutputEncoding => Encoding::ImageEncoding,
+            InheritedRole::OutputEncoding => Encoding::ImageStorage,
             InheritedRole::Placement => Encoding::Integer,
             InheritedRole::ViewedArguments | InheritedRole::ViewedValues => Encoding::Vector2,
         }

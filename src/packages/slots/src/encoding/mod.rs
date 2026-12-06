@@ -87,7 +87,7 @@ pub enum Encoding {
     Date,
     Depth,
     RelativeDepth,
-    ImageEncoding,
+    ImageStorage,
     Vector2,
     Vector3,
     Vector4,
@@ -305,7 +305,7 @@ impl Encoding {
             | Encoding::RichText
             | Encoding::Path
             | Encoding::Date
-            | Encoding::ImageEncoding => (
+            | Encoding::ImageStorage => (
                 false,
                 Refusal {
                     why: "it sits in no format",
@@ -325,7 +325,7 @@ impl Encoding {
                 | Encoding::RichText
                 | Encoding::Path
                 | Encoding::Date
-                | Encoding::ImageEncoding
+                | Encoding::ImageStorage
         )
     }
 
@@ -387,7 +387,7 @@ impl Encoding {
             Encoding::Date => ValueType::Date,
             Encoding::Depth => ValueType::Depth,
             Encoding::RelativeDepth => ValueType::RelativeDepth,
-            Encoding::ImageEncoding => ValueType::ImageEncoding,
+            Encoding::ImageStorage => ValueType::ImageStorage,
             Encoding::Vector2 => ValueType::Vector2,
             Encoding::Vector3 => ValueType::Vector3,
             Encoding::Vector4 => ValueType::Vector4,
@@ -441,7 +441,7 @@ impl Held {
             ValueType::Path => Held::Value(Encoding::Path),
             ValueType::Enum => Held::Value(Encoding::Enum),
             ValueType::Date => Held::Value(Encoding::Date),
-            ValueType::ImageEncoding => Held::Value(Encoding::ImageEncoding),
+            ValueType::ImageStorage => Held::Value(Encoding::ImageStorage),
             ValueType::Color => stored!(ColorValue::ENCODING, Format::F32),
             ValueType::Radiance => stored!(RadianceValue::ENCODING, Format::F32),
             ValueType::Angle => stored!(Encoding::Angle { unit: RADIANS }, Format::F64),
@@ -550,7 +550,7 @@ impl Encoding {
             | ValueType::RichText
             | ValueType::Path
             | ValueType::ImageSize
-            | ValueType::ImageEncoding
+            | ValueType::ImageStorage
             | ValueType::Date
             | ValueType::Depth => return None,
         })

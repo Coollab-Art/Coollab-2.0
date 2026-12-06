@@ -23,7 +23,7 @@ pub struct HirMipmapped {
     /// Converted into its target as its chain is built.
     #[hir_node(encodings = AcceptedEncodings::Any)]
     pub image: InputPin<DtyAnyImage>,
-    pub target: InputPin<DtyImageEncoding>,
+    pub target: InputPin<DtyImageStorage>,
     /// What else its readers accept as it is: an image already so keeps its
     /// own encoding and format.
     pub also_accepted: Option<AcceptedAsItIs>,

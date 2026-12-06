@@ -21,7 +21,7 @@ pub struct HirUninitializedImage {
 }
 
 /// What a HirNode takes known when compiling, or only at runtime from what
-/// an image-encoding pin gives (`runtime`'s `FixedOrFromPin`).
+/// an image-storage pin gives (`runtime`'s `FixedOrFromPin`).
 #[derive(Debug, Clone, InputPinGroup)]
 #[expect(
     clippy::large_enum_variant,
@@ -32,7 +32,7 @@ pub enum FixedOrFromPinSlot<T> {
         value: T,
     },
     FromPin {
-        encoding: InputPin<DtyImageEncoding>,
+        encoding: InputPin<DtyImageStorage>,
     },
 }
 

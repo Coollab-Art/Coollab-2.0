@@ -12,7 +12,7 @@ use crate::ir::{
 };
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::prelude::ImageEncodingValue;
+use slots::prelude::ImageStorageValue;
 use slots::{Encoding, Form, LeafType, RadianceToColor, ResolvedConversion, SlotType, Stored};
 use utils::{Result, ResultExt, internal_error, unsupported_error};
 
@@ -145,7 +145,7 @@ pub fn convert_image_with(
         target.encoding(),
         conversion.radiance_to_color(),
     ))?;
-    let target = graph.add_node(HirConstant::new(ImageEncodingValue(target)));
+    let target = graph.add_node(HirConstant::new(ImageStorageValue(target)));
     let mut converted = HirConvertImage::with_conversion(conversion, to);
     converted.image.connect(producer.into_output_pin())?;
     converted.target.connect(target);

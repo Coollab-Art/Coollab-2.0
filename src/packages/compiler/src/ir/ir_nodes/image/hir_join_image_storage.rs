@@ -9,13 +9,13 @@ use runtime::operations::prelude::*;
 /// `slots::ProducedEncoding::Join`, which the compiler resolves when how every
 /// image is stored is known.
 #[derive(Debug, Clone, Default, HirNode)]
-#[hir_node(op = OpJoinImageEncodings)]
-pub struct HirJoinImageEncodings {
+#[hir_node(op = OpJoinImageStorage)]
+pub struct HirJoinImageStorage {
     pub label: Option<String>,
     pub(crate) images: Vec<InputPin<DtyColorImage>>,
 }
 
-impl HirJoinImageEncodings {
+impl HirJoinImageStorage {
     pub fn new() -> Self {
         Self::default()
     }
@@ -33,4 +33,4 @@ impl HirJoinImageEncodings {
     }
 }
 
-impl_ir_node!(HirJoinImageEncodings => DtyImageEncoding, JoinImageEncodings);
+impl_ir_node!(HirJoinImageStorage => DtyImageStorage, JoinImageStorage);

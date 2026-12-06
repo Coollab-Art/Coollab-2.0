@@ -262,7 +262,7 @@ mod tests {
     };
     use slots::prelude::Direction3DValue;
     use slots::prelude::{
-        ColorValue, ImageEncodingValue, NumberValue, PathValue, Value, Vector4Value,
+        ColorValue, ImageStorageValue, NumberValue, PathValue, Value, Vector4Value,
     };
     use slots::{
         AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts,
@@ -766,8 +766,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             panic!("a constant, not {operand:?}");
         };
         match executable.entry_function().code.constants.get(index) {
-            Some(Value::ImageEncoding(ImageEncodingValue(encoding))) => *encoding,
-            other => panic!("an image encoding, not {other:?}"),
+            Some(Value::ImageStorage(ImageStorageValue(encoding))) => *encoding,
+            other => panic!("an image storage, not {other:?}"),
         }
     }
 }

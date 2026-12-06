@@ -1,6 +1,6 @@
 use crate::image_data::with_render_usage_where_supported;
 use crate::prelude::*;
-use slots::prelude::ImageEncodingValue;
+use slots::prelude::ImageStorageValue;
 use std::hash::Hash;
 
 #[derive(Debug, Clone, Hash, InputPins)]
@@ -20,7 +20,7 @@ pub struct OpUninitializedImage {
 #[derive(Debug, Clone, Hash, InputPins)]
 pub enum FixedOrFromPin<T: Hash> {
     Fixed(T),
-    FromPin(InputPin<DtyImageEncoding>),
+    FromPin(InputPin<DtyImageStorage>),
 }
 
 /// An image's encoding and format, as an op takes it.
@@ -45,10 +45,10 @@ impl<T: Hash + Copy> FixedOrFromPin<T> {
 /// The stored encoding `pin` gives.
 #[track_caller]
 pub(crate) fn stored_from_pin(
-    pin: &InputPin<DtyImageEncoding>,
+    pin: &InputPin<DtyImageStorage>,
     ctx: &mut GpuContext,
 ) -> Result<Stored> {
-    let ImageEncodingValue(stored) = ctx.resolve(pin)?;
+    let ImageStorageValue(stored) = ctx.resolve(pin)?;
     Ok(stored)
 }
 

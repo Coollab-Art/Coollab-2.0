@@ -10,7 +10,7 @@ use runtime::{
     roles_only,
 };
 use slots::prelude::{
-    DateValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value, Vector2Value, glam::DVec2,
+    DateValue, ImageStorageValue, ImageSizeValue, IntegerValue, Value, Vector2Value, glam::DVec2,
 };
 use slots::{ColorLosses, InheritedRole, Stored};
 use std::collections::BTreeMap;
@@ -208,7 +208,7 @@ pub(crate) fn role_values(
 ) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
     roles_only(move |role: &InheritedRole| match role {
         InheritedRole::OutputEncoding => {
-            Ok(Value::ImageEncoding(ImageEncodingValue(output_storage)))
+            Ok(Value::ImageStorage(ImageStorageValue(output_storage)))
         }
         InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),

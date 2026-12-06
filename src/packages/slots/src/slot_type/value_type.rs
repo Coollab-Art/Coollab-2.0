@@ -57,7 +57,7 @@ pub enum ValueType {
     /// An extent in whole texels, >= 1 on each axis.
     ImageSize,
     /// How an image is encoded (`Encoding`), as a value.
-    ImageEncoding,
+    ImageStorage,
     TimePoint,
     Duration,
     Date,
@@ -107,7 +107,7 @@ impl ValueType {
             ValueType::Frequency => "Frequency",
             ValueType::Size2D => "Size 2D",
             ValueType::ImageSize => "Image Size",
-            ValueType::ImageEncoding => "Image Encoding",
+            ValueType::ImageStorage => "Image Storage",
             ValueType::TimePoint => "Time Point",
             ValueType::Duration => "Duration",
             ValueType::Date => "Date",
@@ -156,7 +156,7 @@ impl ValueType {
             ValueType::Frequency => "frequency",
             ValueType::Size2D => "size_2d",
             ValueType::ImageSize => "image_size",
-            ValueType::ImageEncoding => "image_encoding",
+            ValueType::ImageStorage => "image_storage",
             ValueType::TimePoint => "time_point",
             ValueType::Duration => "duration",
             ValueType::Date => "date",
@@ -250,7 +250,7 @@ impl ValueType {
             | ValueType::Enum
             | ValueType::Event
             | ValueType::ImageSize
-            | ValueType::ImageEncoding
+            | ValueType::ImageStorage
             | ValueType::TimePoint
             | ValueType::Duration
             | ValueType::Date
@@ -308,7 +308,7 @@ impl ValueType {
             | ValueType::Rotation3D
             | ValueType::Frequency
             | ValueType::ImageSize
-            | ValueType::ImageEncoding
+            | ValueType::ImageStorage
             | ValueType::Date
             | ValueType::Depth
             | ValueType::RelativeDepth
@@ -400,7 +400,7 @@ impl ValueType {
             | ValueType::Path
             | ValueType::Enum
             | ValueType::Event
-            | ValueType::ImageEncoding => None,
+            | ValueType::ImageStorage => None,
         }
     }
 
@@ -498,7 +498,7 @@ fn supertypes(value_type: ValueType) -> &'static [(ValueType, SubtypeReading)] {
         | ValueType::Date
         | ValueType::Depth
         | ValueType::RelativeDepth
-        | ValueType::ImageEncoding
+        | ValueType::ImageStorage
         | ValueType::Vector2
         | ValueType::Vector3
         | ValueType::Vector4

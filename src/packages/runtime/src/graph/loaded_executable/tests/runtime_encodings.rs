@@ -7,7 +7,7 @@ use super::*;
 use crate::Counter;
 use crate::operations::{
     ClampedReading, ColorTargetDesc, EncodingSource, OpColorAttachment, OpConvertImage,
-    OpCountFromInteger, OpJoinImageEncodings, OpMipmapped, OpRenderPass, OpRenderPipeline,
+    OpCountFromInteger, OpJoinImageStorage, OpMipmapped, OpRenderPass, OpRenderPipeline,
     OpUninitializedImage, TargetFormat,
 };
 use slots::{
@@ -15,8 +15,8 @@ use slots::{
     Stored, Transfer, ValueType,
 };
 
-fn image_encoding_type() -> DataType {
-    DataType::Slot(SlotType::single(ValueType::ImageEncoding))
+fn image_storage_type() -> DataType {
+    DataType::Slot(SlotType::single(ValueType::ImageStorage))
 }
 
 fn srgb_f16(range: ColorRange) -> Stored {
@@ -47,7 +47,7 @@ fn uninitialized_image(encoding: Operand) -> Operation {
 /// runtime.
 pub(super) fn rendering_into_a_join() -> DataFunctionCode {
     let mut pool = Pool::default();
-    let encoding = stored(&mut pool, "encoding", image_encoding_type());
+    let encoding = stored(&mut pool, "encoding", image_storage_type());
     let red = constant(&mut pool, red());
     let start = constant(&mut pool, Value::Integer(IntegerValue(0)));
     let end = constant(&mut pool, Value::Integer(IntegerValue(3)));
@@ -73,7 +73,7 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
             ShaderStage::Fragment,
         ), // 1
         uninitialized_image(encoding), // 2
-        Operation::JoinImageEncodings(OpJoinImageEncodings {
+        Operation::JoinImageStorage(OpJoinImageStorage {
             images: vec![InputPin::new(output_of(2))],
         }), // 3
         Operation::RenderPipeline(OpRenderPipeline {
@@ -150,7 +150,7 @@ fn a_pipeline_whose_target_is_resolved_at_runtime_is_linked_again_only_when_its_
     set(
         &mut simulation,
         "encoding",
-        Value::ImageEncoding(ImageEncodingValue(srgb_f16_overshoot())),
+        Value::ImageStorage(ImageStorageValue(srgb_f16_overshoot())),
     );
     let (changed, output) = counted(&mut runtime, |runtime| {
         step_and_render(runtime, &mut simulation)
@@ -179,10 +179,10 @@ fn clamped_reading() -> ClampedReading {
 /// the image and the target encoding.
 fn clamping_conversion(converting: fn(Operand, Operand) -> Operation) -> DataFunctionCode {
     let mut pool = Pool::default();
-    let encoding = stored(&mut pool, "encoding", image_encoding_type());
+    let encoding = stored(&mut pool, "encoding", image_storage_type());
     let target = constant(
         &mut pool,
-        Value::ImageEncoding(ImageEncodingValue(Stored::SRGB_U8_STRAIGHT)),
+        Value::ImageStorage(ImageStorageValue(Stored::SRGB_U8_STRAIGHT)),
     );
     DataFunctionCode {
         operations: vec![
@@ -232,7 +232,7 @@ fn a_clamp_known_only_at_runtime_warns_at_runtime() {
             set(
                 &mut simulation,
                 "encoding",
-                Value::ImageEncoding(ImageEncodingValue(stored)),
+                Value::ImageStorage(ImageStorageValue(stored)),
             );
             step(&mut runtime, &mut simulation);
             simulation.warnings()

@@ -56,7 +56,7 @@ mod val_duration;
 mod val_enum;
 mod val_event;
 mod val_frequency;
-mod val_image_encoding;
+mod val_image_storage;
 mod val_image_size;
 mod val_int_vector2;
 mod val_int_vector3;

@@ -20,7 +20,7 @@ use crate::val_duration::*;
 use crate::val_enum::*;
 use crate::val_event::*;
 use crate::val_frequency::*;
-use crate::val_image_encoding::*;
+use crate::val_image_storage::*;
 use crate::val_image_size::*;
 use crate::val_int_vector2::*;
 use crate::val_int_vector3::*;
@@ -78,7 +78,7 @@ macro_rules! for_each_value_variant {
             RichText => RichTextValue;
             Path => PathValue;
             ImageSize => ImageSizeValue;
-            ImageEncoding => ImageEncodingValue;
+            ImageStorage => ImageStorageValue;
             Angle => AngleValue;
             Depth => DepthValue;
             Direction2D => Direction2DValue;
@@ -231,7 +231,7 @@ impl Value {
             | Value::RichText(_)
             | Value::Path(_)
             | Value::ImageSize(_)
-            | Value::ImageEncoding(_)
+            | Value::ImageStorage(_)
             | Value::Duration(_)
             | Value::TimePoint(_) => return None,
         })
@@ -279,7 +279,7 @@ impl Value {
             | Value::RichText(_)
             | Value::Path(_)
             | Value::ImageSize(_)
-            | Value::ImageEncoding(_)
+            | Value::ImageStorage(_)
             | Value::Duration(_)
             | Value::TimePoint(_) => return None,
         })
@@ -388,8 +388,8 @@ impl Value {
             ValueType::RichText => Value::RichText(RichTextValue::default()),
             ValueType::Path => Value::Path(PathValue::new(PathBuf::new())),
             ValueType::ImageSize => Value::ImageSize(ImageSizeValue(ImageSize::FULL_HD)),
-            ValueType::ImageEncoding => {
-                Value::ImageEncoding(ImageEncodingValue(Stored::SRGB_U8_STRAIGHT))
+            ValueType::ImageStorage => {
+                Value::ImageStorage(ImageStorageValue(Stored::SRGB_U8_STRAIGHT))
             }
             ValueType::Angle => Value::Angle(AngleValue(0.0)),
             ValueType::Depth => Value::Depth(DepthValue(0.0)),
@@ -469,7 +469,7 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
             }
         }
         ValueRef::Path(value) => hash_text(&value.raw().to_string_lossy(), hasher),
-        ValueRef::ImageEncoding(value) => value.0.hash(&mut &mut *hasher),
+        ValueRef::ImageStorage(value) => value.0.hash(&mut &mut *hasher),
         ValueRef::ImageSize(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Percentage(PercentageValue(scalar))
         | ValueRef::SignedPercentage(SignedPercentageValue(scalar))
@@ -564,7 +564,7 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         | ValueRef::Text(_)
         | ValueRef::RichText(_)
         | ValueRef::Path(_)
-        | ValueRef::ImageEncoding(_) => Err(not_a_number("is not a number")),
+        | ValueRef::ImageStorage(_) => Err(not_a_number("is not a number")),
     }
 }
 

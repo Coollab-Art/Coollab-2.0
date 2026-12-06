@@ -18,7 +18,7 @@ pub struct HirConvertImage {
     pub label: Option<String>,
     #[hir_node(encodings = AcceptedEncodings::Any)]
     pub image: InputPin<DtyAnyImage>,
-    pub target: InputPin<DtyImageEncoding>,
+    pub target: InputPin<DtyImageStorage>,
     /// What else passes through as it is: what its reader accepts as it is.
     /// Only for a conversion that keeps the size.
     pub also_accepted: Option<AcceptedAsItIs>,

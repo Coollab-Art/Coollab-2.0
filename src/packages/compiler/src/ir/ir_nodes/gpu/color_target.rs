@@ -1,9 +1,9 @@
 use crate::hir_graph::HirGraph;
 use crate::image::image_type_of;
 use crate::ir::codegen::Codegen;
-use crate::ir::{FixedOrFromPinSlot, HirJoinImageEncodings, HirRenderPipeline};
+use crate::ir::{FixedOrFromPinSlot, HirJoinImageStorage, HirRenderPipeline};
 use crate::pin::{InputPin, InputPinGroup, InputPinView, OutputPin, TypedAtConstruction, named_by_pin};
-use runtime::operations::prelude::{DtyImageEncoding, EncodingSource};
+use runtime::operations::prelude::{DtyImageStorage, EncodingSource};
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::{LeafType, ProducedEncoding, Stored};
@@ -37,7 +37,7 @@ impl From<Stored> for ColorTarget {
 impl ColorTarget {
     /// An image of `image_type`, stored as `stored` gives at runtime. Errs for a type of no
     /// image.
-    pub fn from_pin(image_type: LeafType, stored: OutputPin<DtyImageEncoding>) -> Result<Self> {
+    pub fn from_pin(image_type: LeafType, stored: OutputPin<DtyImageStorage>) -> Result<Self> {
         if !image_type.is_image() {
             return Err(internal_error!(
                 "an image stored as known at runtime typed {image_type:?}, which is no image"
@@ -52,7 +52,7 @@ impl ColorTarget {
     }
 
     /// A `Color` image in the join of how `images` are stored (`slots::Stored::join`),
-    /// computed at runtime by a `HirJoinImageEncodings` added to `graph`. Errs on no image,
+    /// computed at runtime by a `HirJoinImageStorage` added to `graph`. Errs on no image,
     /// which joins nothing.
     pub fn join_of(
         graph: &mut HirGraph,
@@ -61,7 +61,7 @@ impl ColorTarget {
         if images.is_empty() {
             return Err(internal_error!("a pass renders in the join of no image"));
         }
-        let mut join = HirJoinImageEncodings::new();
+        let mut join = HirJoinImageStorage::new();
         for image in images {
             join.add_image(image.clone())?;
         }

@@ -13,7 +13,7 @@ use utils::{Error, user_error};
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpConvertImage {
     pub image: InputPin<DtyAnyImage>,
-    pub target: InputPin<DtyImageEncoding>,
+    pub target: InputPin<DtyImageStorage>,
     /// What else passes through as it is: what its reader accepts as it is. Only when not
     /// `fitted`, and converting no value at runtime.
     pub also_accepted: Option<AcceptedAsItIs>,

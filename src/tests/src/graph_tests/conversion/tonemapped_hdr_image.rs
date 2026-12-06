@@ -32,7 +32,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         tonemapped.image.connect(photo)?;
         tonemapped
             .target
-            .connect(graph.add_node(HirConstant::new(ImageEncodingValue(
+            .connect(graph.add_node(HirConstant::new(ImageStorageValue(
                 Stored::SRGB_U8_STRAIGHT,
             ))));
         tonemapped.losses.radiance = Some(RadianceToColor::Tonemap);

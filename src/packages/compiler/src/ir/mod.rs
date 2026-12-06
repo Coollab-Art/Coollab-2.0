@@ -118,7 +118,7 @@ pub enum IrNode {
     ResizeImage(Box<HirResizeImage>),
     ConvertImage(Box<HirConvertImage>),
     Mipmapped(Box<HirMipmapped>),
-    JoinImageEncodings(HirJoinImageEncodings),
+    JoinImageStorage(HirJoinImageStorage),
     ImageSize(HirImageSize),
     SplitImageSize(HirSplitImageSize),
     ImageSizeFromComponents(HirImageSizeFromComponents),
@@ -216,7 +216,7 @@ macro_rules! with_node {
             IrNode::ResizeImage($node) => $body,
             IrNode::ConvertImage($node) => $body,
             IrNode::Mipmapped($node) => $body,
-            IrNode::JoinImageEncodings($node) => $body,
+            IrNode::JoinImageStorage($node) => $body,
             IrNode::ImageSize($node) => $body,
             IrNode::SplitImageSize($node) => $body,
             IrNode::ImageSizeFromComponents($node) => $body,
@@ -323,7 +323,7 @@ impl IrNode {
             | IrNode::ResizeImage(_)
             | IrNode::ConvertImage(_)
             | IrNode::Mipmapped(_)
-            | IrNode::JoinImageEncodings(_)
+            | IrNode::JoinImageStorage(_)
             | IrNode::ImageSize(_)
             | IrNode::SplitImageSize(_)
             | IrNode::ImageSizeFromComponents(_)

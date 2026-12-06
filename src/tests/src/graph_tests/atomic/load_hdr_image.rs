@@ -44,7 +44,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         clipped.image.connect(load_image)?;
         clipped
             .target
-            .connect(graph.add_node(HirConstant::new(ImageEncodingValue(
+            .connect(graph.add_node(HirConstant::new(ImageStorageValue(
                 Stored::SRGB_U8_STRAIGHT,
             ))));
         clipped.losses.radiance = Some(RadianceToColor::Clamp);
