@@ -6,11 +6,11 @@ use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
     HirBake, HirPlot, HirRamp, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
 };
-use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode};
+use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
     HirConvertImage, IrGraph, ValueFunctionType, codegen, verify_value_functions_stay_in_their_unit,
 };
-use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use runtime::operations::prelude::{
     DataType, DtyImageEncoding, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
@@ -144,26 +144,9 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
     let outputs = graph.add_erased_node(root);
     for ((name, output), rendered) in outputs.iter().zip(rendered) {
         let rendered = match rendered {
-            Rendered::Baked(mut bake) => {
-                let baked = {
-                    bake.function.connect(output.clone())?;
-                    graph.add_node(*bake)
-                };
-                fitted_and_encoded(&mut graph, baked, name)?
-            }
-            Rendered::Plotted(mut plot) => {
-                let plotted = {
-                    plot.function.connect(output.clone())?;
-                    graph.add_node(*plot)
-                };
-                fitted_and_encoded(&mut graph, plotted, name)?
-            }
-            Rendered::Ramp(mut ramp) => {
-                let ramp = {
-                    ramp.function.connect(output.clone())?;
-                    graph.add_node(*ramp)
-                };
-                fitted_and_encoded(&mut graph, ramp, name)?
+            Rendered::Drawn(drawing) => {
+                let drawn = (drawing.draw)(&mut graph, output.clone())?;
+                fitted_and_encoded(&mut graph, drawn, name)?
             }
             Rendered::Fitted => fitted_and_encoded(&mut graph, output.clone(), name)?,
             Rendered::AsIs => output.clone(),
@@ -178,9 +161,7 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
 /// what the root cannot render.
 pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
     match Rendered::of(&spec.name, &spec.pin_type)? {
-        Rendered::Baked(bake) => Ok(bake.data_type()),
-        Rendered::Plotted(plot) => Ok(plot.data_type()),
-        Rendered::Ramp(ramp) => Ok(ramp.data_type()),
+        Rendered::Drawn(drawing) => Ok(drawing.data_type),
         Rendered::Fitted | Rendered::AsIs => spec.pin_type.data().cloned(),
     }
 }
@@ -192,15 +173,44 @@ pub struct NotShownAsAnImage;
 
 /// How the root renders one of its outputs.
 enum Rendered {
-    /// A ValueFunction image, baked, then fitted.
-    Baked(Box<HirBake>),
-    /// A function of one number computing one, plotted at the render size.
-    Plotted(Box<HirPlot>),
-    /// A function of one number computing a colour, shown as a ramp at the render size.
-    Ramp(Box<HirRamp>),
+    /// A ValueFunction drawn into an image, then fitted: plotted or shown as a ramp at the render
+    /// size, or baked.
+    Drawn(Drawing),
     /// An image, fitted.
     Fitted,
     AsIs,
+}
+
+/// What draws a ValueFunction output into an image: the type of that image, and what adds the
+/// HirNode drawing the function it is given.
+struct Drawing {
+    data_type: DataType,
+    #[expect(clippy::type_complexity, reason = "a one-shot callback, named by its field")]
+    draw: Box<
+        dyn FnOnce(
+            &mut HirGraph,
+            OutputPin<TypedAtConstruction>,
+        ) -> Result<OutputPin<TypedAtConstruction>>,
+    >,
+}
+
+impl Drawing {
+    /// `node` drawing the function plugged into its pin `function`.
+    fn of<N>(mut node: N, function: fn(&mut N) -> &mut InputPin<TypedAtConstruction>) -> Self
+    where
+        N: TypedHirNode<Outputs = Result<OutputPin<TypedAtConstruction>>>
+            + DataOutputNode
+            + Clone
+            + 'static,
+    {
+        Self {
+            data_type: node.data_type(),
+            draw: Box::new(move |graph, drawn| {
+                function(&mut node).connect(drawn)?;
+                Ok(graph.add_node(node))
+            }),
+        }
+    }
 }
 
 impl Rendered {
@@ -208,12 +218,14 @@ impl Rendered {
     /// is plotted or shown as a ramp, and a Bundle holding an image.
     fn of(name: &str, pin_type: &PinType) -> Result<Self> {
         match pin_type {
-            PinType::ValueFunction(function_type) if is_shown_as_a_plot(function_type) => Ok(
-                Rendered::Plotted(Box::new(HirPlot::new(function_type.clone())?)),
-            ),
-            PinType::ValueFunction(function_type) if is_shown_as_a_ramp(function_type) => Ok(
-                Rendered::Ramp(Box::new(HirRamp::new(function_type.clone())?)),
-            ),
+            PinType::ValueFunction(function_type) if is_shown_as_a_plot(function_type) => {
+                let plot = HirPlot::new(function_type.clone())?;
+                Ok(Rendered::Drawn(Drawing::of(plot, |plot| &mut plot.function)))
+            }
+            PinType::ValueFunction(function_type) if is_shown_as_a_ramp(function_type) => {
+                let ramp = HirRamp::new(function_type.clone())?;
+                Ok(Rendered::Drawn(Drawing::of(ramp, |ramp| &mut ramp.function)))
+            }
             // TODO(Editor) a value readout: the previews by type of the functions plan.
             PinType::ValueFunction(function_type)
                 if !is_shown_as_an_image(&function_type.encoding) =>
@@ -225,10 +237,11 @@ impl Rendered {
                 .attach(NotShownAsAnImage))
             }
             // A shape is shown drawn, as a colour; a constant function fills the image.
-            PinType::ValueFunction(function_type) => Ok(Rendered::Baked(Box::new(
-                HirBake::read_by(function_type, &DataType::ANY_IMAGE)
-                    .with_context(|| format!("rendering the output `{name}`"))?,
-            ))),
+            PinType::ValueFunction(function_type) => {
+                let bake = HirBake::read_by(function_type, &DataType::ANY_IMAGE)
+                    .with_context(|| format!("rendering the output `{name}`"))?;
+                Ok(Rendered::Drawn(Drawing::of(bake, |bake| &mut bake.function)))
+            }
             // TODO(Slots) split a Bundle output by member and fit each image.
             PinType::Data(data_type) if holds_an_image_in_a_bundle(data_type) => Err(
                 unsupported_error!("rendering the Bundle output `{name}`, which holds an image"),

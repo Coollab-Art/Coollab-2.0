@@ -1,4 +1,4 @@
-use super::function_pass::FunctionPass;
+use super::function_pass::{EntryNames, FunctionPass};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
@@ -98,38 +98,17 @@ impl TypedHirNode for HirPlot {
             ],
             label: self.label.clone().unwrap_or_else(|| "Plot".to_owned()),
         };
-        pass.add_to(graph, |names| {
-            Ok(fragment_wgsl(&PlotNames {
-                size: &names.size,
-                arguments: &names.field(ARGUMENTS_FIELD)?,
-                values: &names.field(VALUES_FIELD)?,
-                footprint: names.footprint()?,
-                root: names.root,
-            }))
-        })
+        pass.add_to(graph, fragment_wgsl)
     }
 }
 
-/// What the entry point of a plot reads, as its shader writes them.
-struct PlotNames<'a> {
-    /// The image's size in pixels, a `vec2f`.
-    size: &'a str,
-    arguments: &'a str,
-    values: &'a str,
-    footprint: &'a str,
-    root: &'a str,
-}
-
 /// The fragment stage of a plot, writing premultiplied light.
-fn fragment_wgsl(names: &PlotNames) -> String {
-    let PlotNames {
-        size,
-        arguments,
-        values,
-        footprint,
-        root,
-    } = names;
-    format!(
+fn fragment_wgsl(names: &EntryNames) -> Result<String> {
+    let arguments = names.field(ARGUMENTS_FIELD)?;
+    let values = names.field(VALUES_FIELD)?;
+    let footprint = names.footprint()?;
+    let EntryNames { size, root, .. } = names;
+    Ok(format!(
         r"
 // The curve's thickness, in pixels.
 const CURVE_WIDTH: f32 = 1.5;
@@ -168,7 +147,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {{
     return vec4f(curve) + axis_color * (1.0 - curve);
 }}
 "
-    )
+    ))
 }
 
 #[cfg(test)]
