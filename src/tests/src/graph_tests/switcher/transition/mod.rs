@@ -24,12 +24,9 @@ use compiler::pin::OutputPin;
 use runtime::operations::prelude::{
     DataType, DtyColorImage, DtyInteger, DtyNumber, MipmapMode, SamplerAddressModes, SamplerFilter,
 };
-use runtime::operations::wgpu;
 use slots::prelude::*;
-use slots::{Accepts, Encoding, ResolvedConversion, Rounding, WireReading};
+use slots::{AcceptedEncodings, Encoding, ResolvedConversion, Rounding, Stored, WireReading};
 use slots::{ClockRole, InheritedRole};
-
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -110,7 +107,7 @@ fn crossfade() -> Result<HirGraph> {
         SamplerAddressModes::default(),
     ));
     let attachment = {
-        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
@@ -120,8 +117,8 @@ fn crossfade() -> Result<HirGraph> {
 
     let mut pass = HirFullscreenPass::new(
         include_str!("./crossfade.wgsl"),
-        FORMAT,
-        TextureReads::All(Accepts::only(Encoding::SRGB_U8_STRAIGHT)),
+        Stored::SRGB_U8_STRAIGHT,
+        TextureReads::All(AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE)),
     )?;
     pass.label = Some("Crossfade".into());
     pass.color_attachment.connect(attachment);

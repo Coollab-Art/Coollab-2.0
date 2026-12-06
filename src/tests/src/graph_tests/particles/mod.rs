@@ -30,9 +30,9 @@ pub(crate) fn rule_instance(counter: u64, text: &str) -> crate::Result<ParticleR
 fn no_rows(table: &slots::Table) -> crate::Result<compiler::hir_graph::HirGraph> {
     use compiler::hir_graph::HirGraph;
     use compiler::ir::{BufferLengthSlot, HirBundle, HirZeroedBuffer};
-    use compiler::particles::{Dimension, role_encoding};
+    use compiler::particles::{Dimension, attribute_stored, role_encoding};
     use compiler::pin::InputPinGroup;
-    use slots::{Bundle, ElementRole, Role};
+    use slots::{Bundle, ElementRole, Held, Role};
     use strum::IntoEnumIterator;
     let mut graph = HirGraph::new();
     let mut bundle = HirBundle::new(Bundle::clone(table));
@@ -40,16 +40,19 @@ fn no_rows(table: &slots::Table) -> crate::Result<compiler::hir_graph::HirGraph>
         let column_type = column.slot_type.column_type().expect("a Table's column");
         // A role's, or a column of a role's kind renamed: a lifetime read as `first`.
         let stored_as = |role| role_encoding(role, Dimension::Two);
-        let encoding = match column.role {
-            Some(Role::Element(role)) => stored_as(role),
+        let stored = match column.role {
+            Some(Role::Element(role)) => attribute_stored(stored_as(role))?,
             _ => match (ElementRole::iter().map(stored_as))
-                .find(|stored| stored.value_type() == *column_type.value_type())
+                .find(|encoding| encoding.value_type() == *column_type.value_type())
             {
-                Some(stored) => stored,
-                None => column_type.column_encoding()?,
+                Some(encoding) => attribute_stored(encoding)?,
+                None => match column_type.column_storage()? {
+                    Held::Stored(stored) => stored,
+                    Held::Value(encoding) => panic!("a column of {encoding:?} held in no buffer"),
+                },
             },
         };
-        let empty = HirZeroedBuffer::new(encoding, BufferLengthSlot::elements(0))?;
+        let empty = HirZeroedBuffer::new(stored, BufferLengthSlot::elements(0))?;
         bundle
             .input_pin(column.id.as_str())?
             .connect(graph.add_node(empty))?;

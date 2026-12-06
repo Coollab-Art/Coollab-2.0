@@ -22,7 +22,7 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{Encoding, FloatWidth, Form, SlotId};
+use slots::{Encoding, Form, SlotId};
 use std::sync::Arc;
 
 /// The text of the shipped rule file at `path`, in `res/Library`, without its
@@ -102,7 +102,7 @@ fn disk(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
         "fn main(position: vec2f) -> f32 { return length(position) - 0.6; }",
         "main",
         ValueFunctionType {
-            encoding: Encoding::SignedDistance(FloatWidth::F32),
+            encoding: Encoding::SignedDistance,
             form: Form::IMAGE,
         },
         Vec::new(),

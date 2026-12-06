@@ -16,7 +16,7 @@ use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DtyBuffer, DtyVector2, StateId};
 use slots::prelude::*;
-use slots::{Encoding, FloatWidth};
+use slots::{Encoding, Stored};
 use std::num::NonZeroUsize;
 
 const PARTICLE_COUNT: i64 = 64;
@@ -48,7 +48,7 @@ fn advance(
         graph.add_node(previous_positions)
     };
     let advanced_positions = {
-        let mut pass = HirAllInOneComputePass::new(ADVANCE_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(ADVANCE_WGSL, TextureReads::NONE, &[])?;
         pass.invocation_count_x
             .connect(graph.add_node(HirConstant::new(IntegerValue(PARTICLE_COUNT))));
         pass.input_pin("positions")?.connect(previous_positions)?;
@@ -66,7 +66,7 @@ fn draw(
     positions: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let render_size = graph.render_size();
-    let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
+    let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE, &[("image", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
     pass.output_size()?.connect(render_size);
     one_invocation_per_pixel(graph, &mut pass, render_size);
     pass.input_pin("positions")?.connect(positions)?;
@@ -78,13 +78,13 @@ fn initial_positions() -> Result<HirGraph> {
     let mut graph = HirGraph::new();
     let zeroed = {
         let zeroed = HirZeroedBuffer::new(
-            Encoding::Vector2(FloatWidth::F32),
+            Stored::VECTOR2_F32,
             BufferLengthSlot::count(graph.add_node(HirConstant::new(IntegerValue(PARTICLE_COUNT)))),
         )?;
         graph.add_node(zeroed)
     };
     let grid = {
-        let mut pass = HirAllInOneComputePass::new(GRID_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(GRID_WGSL, TextureReads::NONE, &[])?;
         pass.invocation_count_x
             .connect(graph.add_node(HirConstant::new(IntegerValue(PARTICLE_COUNT))));
         pass.input_pin("positions")?.connect(zeroed)?;

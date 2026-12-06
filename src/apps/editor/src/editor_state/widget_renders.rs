@@ -11,7 +11,7 @@ use super::graph::{CompiledFor, GraphCompile, ShownPart};
 use super::{EditorState, PlotView};
 use crate::document::{Document, NodeId, SceneId, TableAt};
 use crate::preview::BoundTexture;
-use crate::preview_png::PNG_ENCODING;
+use crate::preview_png::PNG_STORAGE;
 use coollab_formats::ui_graph::UiNodeIndex;
 use runtime::{DeviceLost, LiveEvaluation, Simulation};
 use std::collections::BTreeMap;
@@ -181,7 +181,7 @@ impl EditorState {
         let runtime = &mut self.gpu_lane.runtime;
         let roles = role_values(
             request.size,
-            PNG_ENCODING,
+            PNG_STORAGE,
             runtime::wall_clock_date(),
             self.gpu_lane.clock.last,
             request.view,

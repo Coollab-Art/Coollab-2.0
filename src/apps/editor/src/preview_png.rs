@@ -10,7 +10,7 @@ use crate::editor_state::{GpuLane, first_image, role_values};
 use crate::files;
 use crate::preview::encode_png;
 use runtime::{Await, AwaitedEvaluation, PendingImageReadback};
-use slots::Encoding;
+use slots::Stored;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tasks::{
@@ -23,7 +23,7 @@ use utils::{ImageSize, Result};
 
 /// What a PNG holds: what an export renders the graph in, and the preview
 /// too, so that it shows what an export saves.
-pub(crate) const PNG_ENCODING: Encoding = Encoding::SRGB_U8_STRAIGHT;
+pub(crate) const PNG_STORAGE: Stored = Stored::SRGB_U8_STRAIGHT;
 
 /// The frame the preview shows, at `size`, then [`png_from_readback`]: what
 /// `render.image` answers and an export writes. A fork of the preview's
@@ -59,7 +59,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                     .runtime
                     .render::<Await>(
                         &simulation,
-                        &role_values(size, PNG_ENCODING, date, clock, PlotView::default()),
+                        &role_values(size, PNG_STORAGE, date, clock, PlotView::default()),
                         None,
                     )
                     .and_then(|rendered| {

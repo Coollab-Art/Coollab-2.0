@@ -11,7 +11,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
 use slots::prelude::IntegerValue;
-use slots::{ClockRole, Encoding, InheritedRole, IntWidth};
+use slots::{ClockRole, Encoding, InheritedRole, Stored};
 
 const KEYS: i64 = 1_000_000;
 
@@ -26,13 +26,13 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
     let zeroed = |graph: &mut HirGraph| -> Result<_> {
         let zeroed = HirZeroedBuffer::new(
-            Encoding::Integer(IntWidth::U32),
+            Stored::INTEGER_U32,
             BufferLengthSlot::count(count),
         )?;
         Ok(graph.add_node(zeroed))
     };
     let keys = {
-        let mut keys = HirAllInOneComputePass::new(KEYS_WGSL, TextureReads::NONE)?;
+        let mut keys = HirAllInOneComputePass::new(KEYS_WGSL, TextureReads::NONE, &[])?;
         keys.invocation_count_x.connect(count);
         keys.input_pin("frame")?
             .connect(graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex)))?;
@@ -54,7 +54,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
     let render_size = graph.render_size();
     let drawn = {
-        let mut draw = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
+        let mut draw = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE, &[("ramp", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
         draw.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut draw, render_size);
         draw.input_pin("sorted_keys")?

@@ -13,7 +13,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use slots::prelude::*;
-use slots::{Encoding, FloatWidth};
+use slots::{Encoding, Stored};
 
 const VALUE_COUNT: i64 = 64;
 
@@ -30,7 +30,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 /// `VALUE_COUNT` zeroed `f32`s.
 fn zeroed_values(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
     let values = HirZeroedBuffer::new(
-        Encoding::Number(FloatWidth::F32),
+        Stored::NUMBER_F32,
         BufferLengthSlot::count(graph.add_node(HirConstant::new(IntegerValue(VALUE_COUNT)))),
     )?;
     Ok(graph.add_node(values))
@@ -42,7 +42,7 @@ fn draw(
     values: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let render_size = graph.render_size();
-    let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
+    let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE, &[("image", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
     pass.output_size()?.connect(render_size);
     one_invocation_per_pixel(graph, &mut pass, render_size);
     pass.input_pin("values")?.connect(values)?;
@@ -56,7 +56,7 @@ fn dispatch_adding_into(
     wgsl: &str,
     values: impl IntoOutputPin,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut pass = HirAllInOneComputePass::new(wgsl, TextureReads::NONE)?;
+    let mut pass = HirAllInOneComputePass::new(wgsl, TextureReads::NONE, &[])?;
     pass.invocation_count_x
         .connect(graph.add_node(HirConstant::new(IntegerValue(VALUE_COUNT))));
     pass.input_pin("values")?.connect(values)?;

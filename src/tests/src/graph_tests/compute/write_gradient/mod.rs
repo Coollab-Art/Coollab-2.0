@@ -10,13 +10,14 @@ use crate::graph_tests::one_invocation_per_pixel;
 use compiler::gpu_helpers::HirAllInOneComputePass;
 use compiler::gpu_helpers::TextureReads;
 use compiler::hir_graph::*;
+use slots::Encoding;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let render_size = graph.render_size();
 
     let compute_pass = {
-        let mut pass = HirAllInOneComputePass::new(COMPUTE_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(COMPUTE_WGSL, TextureReads::NONE, &[("gradient", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
         pass.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         graph.add_node(pass)

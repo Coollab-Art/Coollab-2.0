@@ -12,7 +12,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::{MipmapMode, SamplerAddressModes, SamplerFilter};
 use slots::prelude::*;
-use slots::{Accepts, Encoding};
+use slots::{AcceptedEncodings, Encoding};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -28,10 +28,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     ));
 
     let compute_pass = {
-        let mut pass = HirAllInOneComputePass::new(
-            COMPUTE_WGSL,
-            TextureReads::All(Accepts::only(Encoding::SRGB_U8_STRAIGHT)),
-        )?;
+        let mut pass = HirAllInOneComputePass::new(COMPUTE_WGSL, TextureReads::All(AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE)), &[("inverted", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
         pass.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         pass.input_pin("t_source")?.connect(image)?;

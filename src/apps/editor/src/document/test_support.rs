@@ -356,7 +356,7 @@ pub const KEYED_BRICK: &str = r#"
             ],
         },
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}}}],
 }
 ```
 

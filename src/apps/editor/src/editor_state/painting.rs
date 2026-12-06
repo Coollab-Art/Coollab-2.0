@@ -6,7 +6,7 @@ use crate::frame_times::Phase;
 use crate::theme;
 use runtime::gpu::cache_store::{PooledTexture, TextureSpec};
 use runtime::{ImageData, Key};
-use slots::Encoding;
+use slots::Stored;
 use utils::{ImageSize, Result};
 use web_time::Instant;
 
@@ -103,7 +103,7 @@ impl EditorState {
             Some(Ok(capture_target)) => {
                 // egui writes gamma-encoded values to the surface's non-sRGB format.
                 let image =
-                    ImageData::from_gpu(Key::unique(), capture_target, Encoding::SRGB_U8_STRAIGHT);
+                    ImageData::from_gpu(Key::unique(), capture_target, Stored::SRGB_U8_STRAIGHT);
                 // One readback each: a `PendingImageReadback` is awaited once, and
                 // two captures in one frame are rare.
                 for waiting in due {

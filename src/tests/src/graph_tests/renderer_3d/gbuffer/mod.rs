@@ -25,7 +25,7 @@ use runtime::operations::prelude::{
 };
 use runtime::operations::wgpu;
 use slots::prelude::*;
-use slots::{Accepts, ChannelWidth, CoordinateSpace, DirectionStorage, Encoding, FloatWidth};
+use slots::{AcceptedEncodings, CoordinateFrame, DirectionRemap, Encoding, Format, Stored};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -65,8 +65,8 @@ fn gbuffer_pass(graph: &mut HirGraph, render_size: OutputPin<DtyImageSize>) -> R
         graph.add_node(attachment)
     };
 
-    let make_transparent_color_attachment = |graph: &mut HirGraph, encoding| {
-        let mut attachment = HirInitialColorAttachment::new(encoding).unwrap();
+    let make_transparent_color_attachment = |graph: &mut HirGraph, stored| {
+        let mut attachment = HirInitialColorAttachment::new(stored).unwrap();
         attachment.size.connect(render_size);
         attachment
             .clear_color
@@ -74,8 +74,8 @@ fn gbuffer_pass(graph: &mut HirGraph, render_size: OutputPin<DtyImageSize>) -> R
         graph.add_node(attachment)
     };
     let albedo_color_attachment =
-        make_transparent_color_attachment(graph, Encoding::SRGB_U8_STRAIGHT);
-    let normal_color_attachment = make_transparent_color_attachment(graph, MAPPED_NORMALS);
+        make_transparent_color_attachment(graph, Stored::SRGB_U8_STRAIGHT);
+    let normal_color_attachment = make_transparent_color_attachment(graph, mapped_normals()?);
 
     let mut pass = HirMeshPass::new(
         include_str!("./gbuffer_vertex.wgsl"),
@@ -85,16 +85,8 @@ fn gbuffer_pass(graph: &mut HirGraph, render_size: OutputPin<DtyImageSize>) -> R
     pass.label = Some("G-Buffer Pass".into());
     pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
     pass.set_depth_stencil_attachment(depth_stencil_attachment);
-    pass.add_color_target(
-        "albedo",
-        wgpu::TextureFormat::Rgba8Unorm.into(),
-        albedo_color_attachment,
-    )?;
-    pass.add_color_target(
-        "normal",
-        wgpu::TextureFormat::Rgba8Unorm.into(),
-        normal_color_attachment,
-    )?;
+    pass.add_color_target("albedo", Stored::SRGB_U8_STRAIGHT, None, albedo_color_attachment)?;
+    pass.add_color_target("normal", mapped_normals()?, None, normal_color_attachment)?;
     pass.add_baked_vertex_buffer(
         graph,
         &["position", "normal"],
@@ -119,19 +111,15 @@ fn lighting_pass(
         SamplerAddressModes::default(),
     ));
 
-    let mut pass = HirFullscreenPass::new(
-        include_str!("./lighting_fragment.wgsl"),
-        wgpu::TextureFormat::Rgba8Unorm,
-        TextureReads::ByName(vec![
-            (
-                "t_albedo".to_owned(),
-                Accepts::only(Encoding::SRGB_U8_STRAIGHT),
-            ),
-            ("t_normal".to_owned(), Accepts::only(FLOAT_NORMALS)),
-        ]),
-    )?;
+    let mut pass = HirFullscreenPass::new(include_str!("./lighting_fragment.wgsl"), Stored::SRGB_U8_STRAIGHT, TextureReads::ByName(vec![
+        (
+            "t_albedo".to_owned(),
+            AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
+        ),
+        ("t_normal".to_owned(), AcceptedEncodings::only(FLOAT_NORMALS)),
+    ]))?;
     pass.label = Some("Lighting Pass".into());
-    let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+    let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
     attachment.size.connect(render_size);
     attachment
         .clear_color
@@ -152,19 +140,15 @@ fn normal_view(
     render_size: OutputPin<DtyImageSize>,
     gbuffer_pass: &OutputPins,
 ) -> Result<OutputPin<DtyColorImage>> {
-    let mut pass = HirFullscreenPass::new(
-        include_str!("./normal_view_fragment.wgsl"),
-        wgpu::TextureFormat::Rgba8Unorm,
-        TextureReads::ByName(vec![
-            (
-                "t_albedo".to_owned(),
-                Accepts::only(Encoding::SRGB_U8_STRAIGHT),
-            ),
-            ("t_normal".to_owned(), Accepts::only(FLOAT_NORMALS)),
-        ]),
-    )?;
+    let mut pass = HirFullscreenPass::new(include_str!("./normal_view_fragment.wgsl"), Stored::SRGB_U8_STRAIGHT, TextureReads::ByName(vec![
+        (
+            "t_albedo".to_owned(),
+            AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
+        ),
+        ("t_normal".to_owned(), AcceptedEncodings::only(FLOAT_NORMALS)),
+    ]))?;
     pass.label = Some("Normal View".into());
-    let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+    let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
     attachment.size.connect(render_size);
     attachment
         .clear_color
@@ -226,12 +210,15 @@ fn cube_mesh() -> (Vec<f32>, Vec<u32>) {
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// What the G-buffer pass writes its normals as: mapped into 8 bits.
-const MAPPED_NORMALS: Encoding = Encoding::Direction3D {
-    storage: DirectionStorage::Mapped(ChannelWidth::U8),
-    space: CoordinateSpace::World,
-};
+fn mapped_normals() -> Result<Stored> {
+    let mapped = Encoding::Direction3D {
+        frame: CoordinateFrame::World,
+        remap: DirectionRemap::HalfOffset,
+    };
+    Stored::new(mapped, Format::UNORM8)
+}
 /// What the passes reading them accept: directions as they are.
 const FLOAT_NORMALS: Encoding = Encoding::Direction3D {
-    storage: DirectionStorage::Float(FloatWidth::F16),
-    space: CoordinateSpace::World,
+    frame: CoordinateFrame::World,
+    remap: DirectionRemap::None,
 };

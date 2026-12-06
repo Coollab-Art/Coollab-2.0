@@ -9,12 +9,11 @@ use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment};
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use runtime::operations::{
-    prelude::{DtySamplerAddressMode, MipmapMode, SamplerAddressMode, SamplerFilter},
-    wgpu,
+use runtime::operations::prelude::{
+    DtySamplerAddressMode, MipmapMode, SamplerAddressMode, SamplerFilter,
 };
 use slots::prelude::*;
-use slots::{Accepts, Encoding};
+use slots::{AcceptedEncodings, Encoding, Stored};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -41,7 +40,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let render_size = graph.render_size();
 
     let color_attachment = {
-        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
@@ -50,11 +49,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
 
     let fullscreen_pass = {
-        let mut pass = HirFullscreenPass::new(
-            FRAGMENT_WGSL,
-            wgpu::TextureFormat::Rgba8Unorm,
-            TextureReads::All(Accepts::only(Encoding::SRGB_U8_STRAIGHT)),
-        )?;
+        let mut pass = HirFullscreenPass::new(FRAGMENT_WGSL, Stored::SRGB_U8_STRAIGHT, TextureReads::All(AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE)))?;
         pass.label = Some("Address Mode".into());
         pass.color_attachment.connect(color_attachment);
         pass.input_pin("t_diffuse")?.connect(image)?;

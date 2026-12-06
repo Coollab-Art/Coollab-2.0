@@ -28,7 +28,7 @@ pub fn encode_png(image: &image::RgbaImage) -> Result<Vec<u8>> {
 
 /// The last frame a graph produced - the preview's, a widget render's - and its binding into egui.
 pub struct BoundTexture {
-    /// The frame, in the PNG export's encoding (`PNG_ENCODING`): what a
+    /// The frame, stored as the PNG export stores it (`PNG_STORAGE`): what a
     /// screenshot reads back.
     pub image: ImageData,
     /// `image` premultiplied, as egui blends it: straight-blended over the

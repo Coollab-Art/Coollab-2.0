@@ -150,7 +150,7 @@ impl EditorState {
         let simulation = preview.simulation.as_mut()?;
         let roles = super::role_values(
             render_size,
-            crate::preview_png::PNG_ENCODING,
+            crate::preview_png::PNG_STORAGE,
             runtime::wall_clock_date(),
             clock.next(),
             super::PlotView::default(),

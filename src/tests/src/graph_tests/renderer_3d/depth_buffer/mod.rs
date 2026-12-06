@@ -19,7 +19,7 @@ use compiler::ir::*;
 use compiler::pin::*;
 use isf::HirSideBySide;
 use runtime::operations::{prelude::DtyImageSize, wgpu};
-use slots::Encoding;
+use slots::Stored;
 use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -78,7 +78,7 @@ fn triangles_pass(
     };
 
     let color_attachment = {
-        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
@@ -100,11 +100,7 @@ fn triangles_pass(
         ..default_depth_stencil_state(DEPTH_FORMAT)
     });
     pass.set_depth_stencil_attachment(depth_stencil_attachment);
-    pass.add_color_target(
-        "color",
-        wgpu::TextureFormat::Rgba8Unorm.into(),
-        color_attachment,
-    )?;
+    pass.add_color_target("color", Stored::SRGB_U8_STRAIGHT, None, color_attachment)?;
     pass.add_baked_vertex_buffer(
         graph,
         &["position", "color"],

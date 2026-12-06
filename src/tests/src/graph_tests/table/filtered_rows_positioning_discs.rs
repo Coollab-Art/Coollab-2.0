@@ -18,8 +18,8 @@ use runtime::operations::Comparison;
 use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{
-    Accepts, Bundle, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, LeafType,
-    Member, OutputSlot, OutputSlotContract, Produces, SlotId, SlotType, Table, ValueType,
+    AcceptedEncodings, Bundle, Encoding, InputSlot, InputSlotContract, Interface, LeafType,
+    Member, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotType, Table, ValueType,
 };
 use std::sync::Arc;
 
@@ -33,7 +33,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
     let render_size = graph.render_size();
     let discs = {
-        let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE, &[("image", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
         pass.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         for (binding, column) in [("xs", "x"), ("ys", "y"), ("radii", "radius")] {
@@ -54,12 +54,12 @@ fn x_past_six_tenths() -> Result<BoundFunction> {
         inputs: vec![InputSlot::new(InputSlotContract::new(
             SlotId::new("x")?,
             LeafType::single(ValueType::Number),
-            Accepts::only(Encoding::Number(FloatWidth::F64)),
+            AcceptedEncodings::only(Encoding::Number),
         ))],
         outputs: vec![OutputSlot::new(OutputSlotContract::new(
             SlotId::new("passes")?,
             LeafType::single(ValueType::Bool),
-            Produces::AtRuntime,
+            ProducedEncoding::AtRuntime,
         ))],
         functions: Vec::new(),
     };

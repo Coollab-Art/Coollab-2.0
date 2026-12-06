@@ -9,7 +9,7 @@ use compiler::gpu_helpers::{HirInitialColorAttachment, HirMeshPass};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use runtime::operations::wgpu;
-use slots::Encoding;
+use slots::Stored;
 use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -24,7 +24,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let render_size = graph.render_size();
 
     let color_attachment = {
-        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
@@ -34,11 +34,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 
     let mesh_pass = {
         let mut pass = HirMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
-        pass.add_color_target(
-            "color",
-            wgpu::TextureFormat::Rgba8Unorm.into(),
-            color_attachment,
-        )?;
+        pass.add_color_target("color", Stored::SRGB_U8_STRAIGHT, None, color_attachment)?;
         pass.add_baked_vertex_buffer(
             &mut graph,
             &["position"],

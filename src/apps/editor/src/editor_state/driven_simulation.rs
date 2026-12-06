@@ -12,7 +12,7 @@ use runtime::{
 use slots::prelude::{
     DateValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value, Vector2Value, glam::DVec2,
 };
-use slots::{ColorLosses, Encoding, InheritedRole};
+use slots::{ColorLosses, InheritedRole, Stored};
 use std::collections::BTreeMap;
 use utils::{Error, ImageSize, Result};
 
@@ -195,20 +195,20 @@ pub(crate) fn first_image(outputs: Vec<Data>) -> Option<ImageData> {
 }
 
 /// What the editor gives a scene for each role it reads: the size it is
-/// shown or exported at and the encoding it shows or saves it in, `date`,
+/// shown or exported at and how it stores what it shows or saves, `date`,
 /// taken from the wall clock once per frame, and the frame of the preview's
 /// `clock` (`249-Role Parameters.md`), and the `view` a root plotting a
 /// function of one number shows. The root it builds has no inputs of its own.
 pub(crate) fn role_values(
     render_size: ImageSize,
-    output_encoding: Encoding,
+    output_storage: Stored,
     date: DateValue,
     clock: Clock,
     view: PlotView,
 ) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
     roles_only(move |role: &InheritedRole| match role {
         InheritedRole::OutputEncoding => {
-            Ok(Value::ImageEncoding(ImageEncodingValue(output_encoding)))
+            Ok(Value::ImageEncoding(ImageEncodingValue(output_storage)))
         }
         InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
@@ -259,7 +259,7 @@ pub(super) fn bind_texture(
     let shown = runtime
         .with_frame(|ctx| {
             image.converted_to(
-                &Encoding::SRGB_U8_PREMULTIPLIED,
+                &Stored::SRGB_U8_PREMULTIPLIED,
                 ColorLosses::default(),
                 Key::of(&(image.key(), "premultiplied for egui")),
                 ctx,

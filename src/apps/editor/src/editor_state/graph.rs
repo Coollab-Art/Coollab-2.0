@@ -14,7 +14,7 @@ use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
 use crate::document::{NodeId, SceneId, TableAt, TranslatedParticleScene};
 use crate::errors::{Location, StatusKey};
 use crate::preview::BoundTexture;
-use crate::preview_png::{GraphPng, PNG_ENCODING};
+use crate::preview_png::{GraphPng, PNG_STORAGE};
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
     shows_only_with_its_particle_scene,
@@ -538,7 +538,7 @@ impl EditorState {
         // TODO(Editor) the preview's plot view panned and zoomed by the user.
         let roles = role_values(
             render_size,
-            PNG_ENCODING,
+            PNG_STORAGE,
             runtime::wall_clock_date(),
             clock,
             PlotView::default(),

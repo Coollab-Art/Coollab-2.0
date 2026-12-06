@@ -202,7 +202,7 @@ impl KeyEdits<'_> {
         let column: &Column = (self.table.columns_by_slot_id())
             .remove(&SlotId::new(member)?)
             .with_internal_context(|| format!("keys of no column `{member}`"))?;
-        cell_text(value, &column.column_type().column_encoding()?)
+        cell_text(value, &column.column_type().column_storage()?.encoding())
     }
 }
 

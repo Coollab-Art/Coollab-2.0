@@ -9,7 +9,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::{CodeEnvironment, SharedModuleResolver};
 use slots::prelude::*;
-use slots::{AlphaEncoding, Encoding, FloatWidth, Form, InputKind, SlotId};
+use slots::{AlphaEncoding, Encoding, Form, InputKind, SlotId};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -28,7 +28,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     Ok(Box::new(graph))
 }
 
-const NUMBER: Encoding = Encoding::Number(FloatWidth::F32);
+const NUMBER: Encoding = Encoding::Number;
 
 fn radial_gradient() -> Result<HirValueFunction> {
     HirValueFunction::new(
@@ -55,7 +55,7 @@ fn color_map() -> Result<HirValueFunction> {
         "fn main(position: vec2f) -> vec4f { let t = clamp(gradient(position), 0.0, 1.0); return vec4f(t, 1.0 - t, 0.5, 1.0); }",
         "main",
         ValueFunctionType {
-            encoding: Encoding::linear_float_color(AlphaEncoding::Premultiplied),
+            encoding: Encoding::linear_color(AlphaEncoding::Premultiplied),
             form: Form::IMAGE,
         },
         vec![(

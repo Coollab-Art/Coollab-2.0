@@ -9,7 +9,7 @@ use compiler::hir_graph::ErasedHirNode;
 use runtime::operations::prelude::{DataType, Executable};
 use runtime::{Clock, EntryParameter};
 use slots::prelude::*;
-use slots::{AngleUnit, EditingSpec, Encoding, InheritedRole, Role, SlotType};
+use slots::{AngleUnit, EditingSpec, InheritedRole, Role, SlotType, Stored};
 use std::collections::BTreeMap;
 use utils::{ImageSize, OptionExt, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -215,7 +215,7 @@ impl TestArguments {
             }
             // What a reference PNG holds.
             InheritedRole::OutputEncoding => Ok(Value::ImageEncoding(ImageEncodingValue(
-                Encoding::SRGB_U8_STRAIGHT,
+                Stored::SRGB_U8_STRAIGHT,
             ))),
         }
     }

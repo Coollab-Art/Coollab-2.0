@@ -14,7 +14,7 @@ use shadertoy::HirShadertoy;
 use slots::prelude::*;
 use slots::{
     BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, OutputSlotContract,
-    Produces, SlotId,
+    ProducedEncoding, SlotId,
 };
 use std::num::NonZeroUsize;
 
@@ -44,7 +44,7 @@ fn interface() -> Result<Interface> {
         outputs: vec![OutputSlot::new(OutputSlotContract::new(
             SlotId::new("image")?,
             slots::LeafType::COLOR_IMAGE,
-            Produces::AtRuntime,
+            ProducedEncoding::AtRuntime,
         ))],
         functions: Vec::new(),
     })

@@ -9,8 +9,8 @@ use compiler::ir::UpdateRate;
 use compiler::ir::*;
 use slots::prelude::*;
 use slots::{
-    BoundTypes, Bundle, BundleContract, Encoding, InheritedRole, InputSlot, Interface, LeafType,
-    OutputSlot, OutputSlotContract, Produces, SlotId, SlotType,
+    BoundTypes, Bundle, BundleContract, InheritedRole, InputSlot, Interface, LeafType, OutputSlot,
+    OutputSlotContract, SlotId, SlotType, Stored,
 };
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -46,10 +46,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 /// The scene's output: a red and a blue image.
 fn images() -> Result<BundleContract<OutputSlotContract>> {
     let image = |id: &str| -> Result<OutputSlotContract> {
-        Ok(OutputSlotContract::new(
+        Ok(OutputSlotContract::stored(
             SlotId::new(id)?,
             LeafType::COLOR_IMAGE,
-            Produces::Fixed(Encoding::SRGB_U8_STRAIGHT),
+            Stored::SRGB_U8_STRAIGHT,
         ))
     };
     BundleContract::new(vec![image("red")?, image("blue")?], false)

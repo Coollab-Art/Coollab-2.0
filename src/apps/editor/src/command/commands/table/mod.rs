@@ -254,7 +254,7 @@ fn require_column_type(value_type: ValueType, alpha: Option<ColumnAlpha>) -> Ava
             "a column of {value_type:?} has no alpha: leave `alpha` out"
         ));
     }
-    Availability::from(&column_type(value_type, alpha).column_encoding())
+    Availability::from(&column_type(value_type, alpha).column_storage())
 }
 
 /// A fresh id for a column or a row, drawn at random so two people adding

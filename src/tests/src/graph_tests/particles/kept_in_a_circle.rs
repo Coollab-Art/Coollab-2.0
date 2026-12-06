@@ -15,7 +15,7 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use compiler::table::HirRowCount;
 use slots::prelude::*;
-use slots::{Bundle, ElementRole, Encoding, FloatWidth, IntWidth, Member, Role, SlotId, SlotType};
+use slots::{Bundle, ElementRole, Member, Role, SlotId, SlotType, Stored};
 use slots::{Table, ValueType};
 use std::sync::Arc;
 
@@ -49,7 +49,7 @@ pub(super) fn kept_in_a_circle(
         graph.add_node(rows)
     };
     let pass = {
-        let mut pass = HirAllInOneComputePass::new(KEEP_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(KEEP_WGSL, TextureReads::NONE, &[])?;
         pass.label = Some("kept in a circle".to_owned());
         pass.invocation_count_x.connect(rows);
         for (column, element) in COLUMNS {
@@ -82,10 +82,10 @@ pub(super) fn kept_in_a_circle(
 }
 
 /// Each column of the Table, and what the shader's array of it holds.
-const COLUMNS: [(&str, Encoding); 3] = [
-    ("position", Encoding::Vector2(FloatWidth::F32)),
-    ("size", Encoding::Vector2(FloatWidth::F32)),
-    ("element_id", Encoding::Integer(IntWidth::I32)),
+const COLUMNS: [(&str, Stored); 3] = [
+    ("position", Stored::VECTOR2_F32),
+    ("size", Stored::VECTOR2_F32),
+    ("element_id", Stored::INTEGER_I32),
 ];
 
 /// `CSV` parsed into a Table, its columns playing the roles they are named after, and its type.

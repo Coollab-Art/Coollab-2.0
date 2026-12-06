@@ -11,7 +11,7 @@ use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::table::HirKeepFirstRows;
 use slots::prelude::IntegerValue;
-use slots::{Bundle, Member, SlotId, SlotType, Table, ValueType};
+use slots::{Bundle, Encoding, Member, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -27,7 +27,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
     let render_size = graph.render_size();
     let discs = {
-        let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE, &[("image", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
         pass.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         for (binding, column) in [("xs", "x"), ("ys", "y"), ("radii", "radius")] {

@@ -12,7 +12,7 @@ use runtime::operations::prelude::{
     FilePixels, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::prelude::*;
-use slots::{Encoding, LeafType, RadianceToColor};
+use slots::{LeafType, RadianceToColor, Stored};
 use std::path::Path;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -45,7 +45,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         clipped
             .target
             .connect(graph.add_node(HirConstant::new(ImageEncodingValue(
-                Encoding::SRGB_U8_STRAIGHT,
+                Stored::SRGB_U8_STRAIGHT,
             ))));
         clipped.losses.radiance = Some(RadianceToColor::Clamp);
         clipped.output_type = LeafType::COLOR_IMAGE;

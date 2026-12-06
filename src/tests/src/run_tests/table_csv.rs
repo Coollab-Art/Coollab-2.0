@@ -45,7 +45,7 @@ pub(super) fn table_csv(header: &[String], outputs: Vec<Data>) -> Result<String>
         .map(|row| {
             columns
                 .iter()
-                .map(|column| cell_text(&column.element_value(row)?, &column.encoding()))
+                .map(|column| cell_text(&column.element_value(row)?, &column.held().encoding()))
                 .collect::<Result<Vec<String>>>()
         })
         .collect::<Result<Vec<_>>>()?;

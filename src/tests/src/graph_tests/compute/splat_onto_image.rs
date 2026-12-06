@@ -10,6 +10,7 @@ use compiler::gpu_helpers::HirAllInOneComputePass;
 use compiler::gpu_helpers::TextureReads;
 use compiler::hir_graph::*;
 use compiler::ir::*;
+use slots::Encoding;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -18,7 +19,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let image_size = graph.add_node(HirImageSize::new(image.clone()));
 
     let splatted = {
-        let mut pass = HirAllInOneComputePass::new(COMPUTE_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(COMPUTE_WGSL, TextureReads::NONE, &[("canvas", Encoding::SRGB_STRAIGHT_IN_RANGE)])?;
         one_invocation_per_pixel(&mut graph, &mut pass, image_size);
         pass.input_pin("canvas")?.connect(image)?;
         graph.add_node(pass)

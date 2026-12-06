@@ -8,14 +8,13 @@ use crate::Result;
 use crate::graph_tests::load_horizontal_pattern;
 use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, TextureReads};
 use compiler::hir_graph::*;
-use compiler::image::ADDED_LIGHT_ENCODING;
+use compiler::image::ADDED_LIGHT;
 use compiler::ir::*;
 use compiler::particles::{HirParticleSprites, ParticleShape, add_shape_drawing};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use runtime::texture_format_of;
 use slots::prelude::*;
-use slots::{Accepts, ElementRole, Member, Role, SlotType, Table, ValueType};
+use slots::{AcceptedEncodings, ElementRole, Member, Role, SlotType, Table, ValueType};
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -42,22 +41,18 @@ fn over(
     below: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let attachment = {
-        let mut attachment = HirInitialColorAttachment::new(ADDED_LIGHT_ENCODING)?;
+        let mut attachment = HirInitialColorAttachment::new(ADDED_LIGHT)?;
         attachment.size.connect(graph.render_size());
         attachment
             .clear_color
             .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
         graph.add_node(attachment)
     };
-    let accepts = || Accepts::only(ADDED_LIGHT_ENCODING);
-    let mut pass = HirFullscreenPass::new(
-        OVER_WGSL,
-        texture_format_of(&ADDED_LIGHT_ENCODING)?,
-        TextureReads::ByName(vec![
-            ("top".to_owned(), accepts()),
-            ("below".to_owned(), accepts()),
-        ]),
-    )?;
+    let accepts = || AcceptedEncodings::only(ADDED_LIGHT.encoding());
+    let mut pass = HirFullscreenPass::new(OVER_WGSL, ADDED_LIGHT, TextureReads::ByName(vec![
+        ("top".to_owned(), accepts()),
+        ("below".to_owned(), accepts()),
+    ]))?;
     pass.label = Some("over".into());
     pass.color_attachment.connect(attachment);
     pass.input_pin("top")?.connect(top)?;

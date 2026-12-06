@@ -28,7 +28,7 @@ use isf::HirSideBySide;
 use runtime::operations::prelude::{DtyColorImage, DtyImageSize, DtyRenderPipeline, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::*;
-use slots::{Encoding, LeafType};
+use slots::{LeafType, Stored};
 
 pub fn test_cpu_image() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -96,7 +96,7 @@ fn cleared_to_blue(
     pipeline: OutputPin<DtyRenderPipeline>,
 ) -> Result<OutputPin<DtyColorImage>> {
     let attachment = {
-        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color

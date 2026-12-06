@@ -20,10 +20,9 @@ use compiler::particles::{
 use compiler::particles::{ParticleShape, add_shape_drawing};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use runtime::operations::wgpu;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{Encoding, SlotId};
+use slots::{SlotId, Stored};
 use std::sync::Arc;
 use utils::ImageSize;
 
@@ -129,7 +128,7 @@ fn pushed(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
 /// A white image of 4000 by 2500 pixels: one particle on each.
 fn white_image(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
     let attachment = {
-        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(
             graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new(
                 4000, 2500,
@@ -140,11 +139,7 @@ fn white_image(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
             .connect(graph.add_node(HirConstant::new(ColorValue::BLACK)));
         graph.add_node(attachment)
     };
-    let mut pass = HirFullscreenPass::new(
-        WHITE_WGSL,
-        wgpu::TextureFormat::Rgba8Unorm,
-        TextureReads::NONE,
-    )?;
+    let mut pass = HirFullscreenPass::new(WHITE_WGSL, Stored::SRGB_U8_STRAIGHT, TextureReads::NONE)?;
     pass.label = Some("white".into());
     pass.color_attachment.connect(attachment);
     Ok(graph.add_node(pass))

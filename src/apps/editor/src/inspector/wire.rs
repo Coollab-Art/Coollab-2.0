@@ -10,7 +10,7 @@ use crate::wire_conversion::{ChoiceLabel, range_label};
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
-    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DragSpeed, Fit, FitTarget,
+    AlphaRemoval, Backdrop, Transfer, ColorToNumber, Domain, DragSpeed, Fit, FitTarget,
     FrequencyUnit, PercentageToNumber, PercentageToPercentage, RadianceToColor, Rounding, Tempo,
     TimeUnit, TruthThreshold, ValueRange, WireReading,
 };
@@ -266,7 +266,7 @@ fn alpha_editor(
                 color_button_gesture(ui, |ui| ui.color_edit_button_rgb(&mut linear));
             if response.changed() {
                 *backdrop = Backdrop::new(
-                    linear.map(|channel| ColorSpace::Srgb.channel_from_linear(channel)),
+                    linear.map(|channel| Transfer::Srgb.channel_from_linear(channel)),
                 );
             }
             *released |= ended;

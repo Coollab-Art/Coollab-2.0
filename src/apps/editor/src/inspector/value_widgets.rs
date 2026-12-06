@@ -1,7 +1,7 @@
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use egui::{Response, RichText, Ui};
 use slots::prelude::*;
-use slots::{ColorSpace, DragSpeed, InputSlot, SoftRange, ValueRange, ValueType};
+use slots::{Transfer, DragSpeed, InputSlot, SoftRange, ValueRange, ValueType};
 use utils::Clamped;
 
 /// A widget editing `value`, of `slot`, as its editing spec says, what it
@@ -102,7 +102,7 @@ fn component_widgets<T: egui::emath::Numeric>(
 // TODO(Color) the picker clamps to [0, 1]: a `Color` typed past 1 (by
 // a command, a script) comes back clamped once edited with it.
 pub(super) fn color_picker(ui: &mut Ui, color: &mut ColorValue) -> bool {
-    let space = ColorSpace::Srgb;
+    let space = Transfer::Srgb;
     let mut linear = [
         space.channel_to_linear(color.r),
         space.channel_to_linear(color.g),

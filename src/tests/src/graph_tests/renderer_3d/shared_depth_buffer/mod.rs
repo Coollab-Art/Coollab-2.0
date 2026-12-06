@@ -15,7 +15,7 @@ use compiler::ir::*;
 use compiler::pin::*;
 use runtime::operations::prelude::{DtyImageSize, IndexData};
 use runtime::operations::wgpu;
-use slots::Encoding;
+use slots::Stored;
 use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -41,7 +41,7 @@ fn near_yellow_triangle(
     };
 
     let color_attachment = {
-        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
@@ -57,11 +57,7 @@ fn near_yellow_triangle(
     pass.label = Some("Near yellow triangle".into());
     pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
     pass.set_depth_stencil_attachment(depth_stencil_attachment);
-    pass.add_color_target(
-        "color",
-        wgpu::TextureFormat::Rgba8Unorm.into(),
-        color_attachment,
-    )?;
+    pass.add_color_target("color", Stored::SRGB_U8_STRAIGHT, None, color_attachment)?;
     pass.add_baked_vertex_buffer(
         graph,
         &["position"],
@@ -103,11 +99,7 @@ fn far_blue_quad(graph: &mut HirGraph, previous_pass: &OutputPins) -> Result<Out
     pass.label = Some("Far blue quad".into());
     pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
     pass.set_depth_stencil_attachment(depth_stencil_attachment);
-    pass.add_color_target(
-        "color",
-        wgpu::TextureFormat::Rgba8Unorm.into(),
-        color_attachment,
-    )?;
+    pass.add_color_target("color", Stored::SRGB_U8_STRAIGHT, None, color_attachment)?;
     pass.add_baked_vertex_buffer(
         graph,
         &["position"],

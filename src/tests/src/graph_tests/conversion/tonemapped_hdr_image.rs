@@ -9,7 +9,7 @@ use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::FilePixels;
 use slots::prelude::*;
-use slots::{Encoding, LeafType, RadianceToColor};
+use slots::{LeafType, RadianceToColor, Stored};
 use std::path::Path;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -33,7 +33,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         tonemapped
             .target
             .connect(graph.add_node(HirConstant::new(ImageEncodingValue(
-                Encoding::SRGB_U8_STRAIGHT,
+                Stored::SRGB_U8_STRAIGHT,
             ))));
         tonemapped.losses.radiance = Some(RadianceToColor::Tonemap);
         tonemapped.output_type = LeafType::COLOR_IMAGE;

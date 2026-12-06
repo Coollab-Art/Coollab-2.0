@@ -8,8 +8,8 @@ use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment};
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use runtime::operations::{prelude::*, wgpu};
-use slots::Encoding;
+use runtime::operations::prelude::*;
+use slots::Stored;
 use slots::prelude::*;
 use utils::ImageSize;
 
@@ -18,7 +18,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 
     let gradient = {
         let attachment = {
-            let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
             attachment.size.connect(
                 graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new(320, 180)?))),
             );
@@ -27,11 +27,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
                 .connect(graph.add_node(HirConstant::new(ColorValue::BLACK)));
             graph.add_node(attachment)
         };
-        let mut pass = HirFullscreenPass::new(
-            GRADIENT_WGSL,
-            wgpu::TextureFormat::Rgba8Unorm,
-            TextureReads::NONE,
-        )?;
+        let mut pass = HirFullscreenPass::new(GRADIENT_WGSL, Stored::SRGB_U8_STRAIGHT, TextureReads::NONE)?;
         pass.label = Some("gradient".into());
         pass.color_attachment.connect(attachment);
         graph.add_node(pass)
