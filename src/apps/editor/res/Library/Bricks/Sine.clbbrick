@@ -20,7 +20,7 @@ A sine wave: a number swinging smoothly between minus and plus its amplitude as 
 ```
 
 ```wgsl
-const TAU: f32 = 6.283185307179586;
+import coollab::angle::TAU;
 
 fn main() -> f32 {
     return amplitude() * sin(TAU * frequency() * x());

@@ -77,6 +77,11 @@ pub fn shipped_modules() -> compiler::SharedModuleResolver {
     use std::borrow::Cow;
     compiler::SharedModuleResolver::new(compiler::StaticModules(&[
         (
+            "coollab::angle",
+            None,
+            include_str!("../../../../apps/editor/res/Library/Modules/angle.wgsl"),
+        ),
+        (
             "coollab::random",
             None,
             include_str!("../../../../apps/editor/res/Library/Modules/random.wgsl"),

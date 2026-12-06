@@ -1,3 +1,4 @@
+import coollab::angle::TAU;
 import coollab::dimension::{DIMENSION, from_xyz};
 
 // Random numbers. A particle rule draws from its random state, a `ptr<function, u32>` it takes as
@@ -24,11 +25,11 @@ fn random_round(rng: ptr<function, u32>, x: f32) -> u32 {
 /// A unit vector, uniformly over the circle (the sphere in 3D).
 fn random_direction(rng: ptr<function, u32>) -> Direction {
     if DIMENSION == 2u {
-        let angle = 6.2831855 * random(rng);
+        let angle = TAU * random(rng);
         return from_xyz(vec3<f32>(cos(angle), sin(angle), 0.0));
     }
     let z = 1.0 - 2.0 * random(rng);
-    let angle = 6.2831855 * random(rng);
+    let angle = TAU * random(rng);
     let radius = sqrt(max(0.0, 1.0 - z * z));
     return from_xyz(vec3<f32>(radius * cos(angle), radius * sin(angle), z));
 }
@@ -86,11 +87,11 @@ fn hashed_unit(a: u32, b: u32, draw: u32) -> f32 {
 /// A unit vector `a` and `b` alone pick, uniformly over the circle (the sphere in 3D).
 fn hashed_direction(a: u32, b: u32) -> Direction {
     if DIMENSION == 2u {
-        let angle = 6.2831855 * hashed_unit(a, b, 0u);
+        let angle = TAU * hashed_unit(a, b, 0u);
         return from_xyz(vec3<f32>(cos(angle), sin(angle), 0.0));
     }
     let z = 1.0 - 2.0 * hashed_unit(a, b, 0u);
-    let angle = 6.2831855 * hashed_unit(a, b, 1u);
+    let angle = TAU * hashed_unit(a, b, 1u);
     let radius = sqrt(max(0.0, 1.0 - z * z));
     return from_xyz(vec3<f32>(radius * cos(angle), radius * sin(angle), z));
 }
