@@ -26,6 +26,17 @@ pub struct IsfSource<Location> {
     pub fragment: String,
     pub vertex: Option<String>,
     pub files: BTreeMap<String, Location>,
+    pub levels: IsfLevels,
+}
+
+/// The levels an ISF reads its images at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+pub enum IsfLevels {
+    /// The levels its reads pick: an LOD bias, `textureLod`, blur.
+    Picked,
+    /// Level 0 whatever its reads pick, as VVISF, which has no mipmaps, reads them: for the
+    /// parity tests against it.
+    Base,
 }
 
 impl<Location> IsfSource<Location> {
@@ -51,6 +62,7 @@ impl<Location> IsfSource<Location> {
             fragment: self.fragment.clone(),
             vertex: self.vertex.clone(),
             files,
+            levels: self.levels,
         })
     }
 }
@@ -104,6 +116,7 @@ impl IsfSource<FileOnDisk> {
             fragment: fragment.to_owned(),
             vertex,
             files,
+            levels: IsfLevels::Picked,
         })
     }
 }
@@ -164,8 +177,8 @@ impl FileFormat for IsfSource<FileOnDisk> {
 impl SceneFormat for IsfSource<FileOnDisk> {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
-        let stages = ParsedStages::parse(isf.code, self.vertex.as_deref())?;
-        Ok((interface_of(&isf, &stages.variables_read)?.0, isf.warnings))
+        let stages = ParsedStages::parse(&isf, self.vertex.as_deref(), self.levels)?;
+        Ok((interface_of(&isf, &stages)?.0, isf.warnings))
     }
 
     /// `scene_name` labels its passes. Its `PERSISTENT` buffers' states are
@@ -179,8 +192,8 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         task: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
-        let stages = ParsedStages::parse(isf.code, self.vertex.as_deref())?;
-        let (interface, isf_names) = interface_of(&isf, &stages.variables_read)?;
+        let stages = ParsedStages::parse(&isf, self.vertex.as_deref(), self.levels)?;
+        let (interface, isf_names) = interface_of(&isf, &stages)?;
         let mut graph = HirGraph::new();
         // Parameter `i` reads the interface's `i`th input, which a call passes as
         // its `i`th argument; the shader reads an ISF input by its ISF name, the
@@ -222,6 +235,7 @@ void main() { gl_FragColor = vec4(1.0); }"#
                     .to_owned(),
             vertex: None,
             files: BTreeMap::new(),
+            levels: IsfLevels::Picked,
         };
         let metadata = isf.declaration().unwrap().metadata;
         assert_eq!(

@@ -2,30 +2,24 @@
 
 use super::buffer_reads::textures_reached;
 use super::compile::{
-    NamedBuffer, PER_PASS_BIND_GROUP, PassTarget, SHARED_BIND_GROUP, SharedImageEntry,
-    SharedImages, pass_target, size_field_name,
+    NamedBuffer, PassTarget, SharedImages, pass_target, size_field_name,
 };
 use super::hir_isf_render_size_expression::HirIsfRenderSizeExpression;
 use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
-use compiler::gpu_helpers::{
-    HirConstantSampler, HirInitialColorAttachment, NO_ANISOTROPY, TextureReads,
-};
+use compiler::gpu_helpers::{HirConstantSampler, HirForeignPass, NO_ANISOTROPY};
 use compiler::hir_graph::*;
 use compiler::image::flat_color_image;
 use compiler::ir::*;
 use compiler::pin::*;
-use compiler::shader_interface::BindGroupLayouts;
-use compiler::shader_interface::{reflect_bind_group_layouts, reflect_ubo_layout};
 use compiler::{GlslUniformBlock, RoleProducers, connect_role_inputs, convert_implicitly};
 use runtime::operations::prelude::*;
-use runtime::operations::wgpu;
 use shader_utils::{
     foreign_color_convention, foreign_image_accepts, naga_module_to_wgsl, sampler_binding_name,
     texture_binding_name,
 };
 use slots::prelude::*;
-use slots::{Encoding, InheritedRole, LeafType};
+use slots::{AcceptedEncodings, Encoding, InheritedRole};
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
@@ -68,7 +62,7 @@ pub(super) fn compute_render_size_fields(passes: &[isf::Pass]) -> RenderSizeFiel
                 let field = match output_fields.iter().find(|(_, existing)| *existing == key) {
                     Some((field, _)) => field.clone(),
                     None => {
-                        let field = format!("_coollab_OutputRenderSize{}", output_fields.len());
+                        let field = format!("_coollab_Output{}RenderSize", output_fields.len());
                         output_fields.push((field.clone(), key));
                         field
                     }
@@ -88,16 +82,24 @@ pub(super) fn compute_render_size_fields(passes: &[isf::Pass]) -> RenderSizeFiel
 pub(super) struct IsfExpansion<'a> {
     scene_name: &'a str,
     isf: &'a isf::ParsedIsf<'a>,
+    /// Whether it reads an image input through its read functions (`pass_target`).
+    reads_functions: bool,
     passes: &'a [isf::Pass],
     shared_images: &'a SharedImages,
+    render_size: OutputPin<DtyImageSize>,
     render_size_expressions: RenderSizeExpressions,
     graph: &'a mut HirGraph,
 }
 
 impl<'a> IsfExpansion<'a> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is a distinct part of the ISF its expansion reads"
+    )]
     pub(super) fn new(
         scene_name: &'a str,
         isf: &'a isf::ParsedIsf<'a>,
+        reads_functions: bool,
         passes: &'a [isf::Pass],
         shared_images: &'a SharedImages,
         input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
@@ -114,8 +116,10 @@ impl<'a> IsfExpansion<'a> {
         Ok(Self {
             scene_name,
             isf,
+            reads_functions,
             passes,
             shared_images,
+            render_size,
             render_size_expressions,
             graph,
         })
@@ -187,13 +191,14 @@ fn create_render_size_expressions(
 }
 
 impl IsfExpansion<'_> {
-    pub(super) fn add_shared_ubo(
+    /// Adds to `uniforms` the size fields of the shared UBO: each image bound as a texture's,
+    /// each named buffer's, and each output (no-TARGET) pass's RENDERSIZE.
+    pub(super) fn add_size_fields(
         &mut self,
-        mut uniforms: GlslUniformBlock,
+        uniforms: &mut GlslUniformBlock,
         named_buffers: &[NamedBuffer],
         output_render_size_fields: &[(String, RenderSizeKey)],
-        fragment_module: &naga::Module,
-    ) -> Result<Option<OutputPin<DtyUniformBuffer>>> {
+    ) -> Result<()> {
         // Size fields store a `vec2` but are fed an `ImageSize`, which the
         // compiler converts (`insert_conversions`).
         let scene_name = self.scene_name;
@@ -226,61 +231,54 @@ impl IsfExpansion<'_> {
                 None,
             )?;
         }
-
-        if uniforms.fields.is_empty() {
-            return Ok(None);
-        }
-        let mut layout = reflect_ubo_layout(fragment_module, SHARED_UBO_NAME)?;
-        let uniforms = uniforms.into_producers_declared_in(&mut layout)?;
-        let mut ubo = HirUniformBuffer::new(layout);
-        ubo.label = Some(format!("Shared UBO ({scene_name})"));
-        ubo.connect_uniforms(uniforms)?;
-        Ok(Some(self.graph.add_node(ubo)))
+        Ok(())
     }
 
     /// The image of the last pass, and a warning for each pass reading a
-    /// buffer no pass wrote yet this frame.
+    /// buffer no pass wrote yet this frame. Each pass is a `HirForeignPass` binding
+    /// `uniforms`, the images bound as textures and the named buffers, and reading the
+    /// image inputs read as functions.
     pub(super) fn add_pass_nodes(
         self,
         compiled_passes: CompiledPasses,
         vertex_count: u32,
         named_buffers: &[NamedBuffer],
-        shared_ubo: Option<OutputPin<DtyUniformBuffer>>,
+        uniforms: GlslUniformBlock,
     ) -> Result<(OutputPin<DtyColorImage>, Vec<Error>)> {
         let Self {
             scene_name,
             isf,
+            reads_functions,
             passes,
             shared_images,
+            render_size,
             render_size_expressions,
             graph,
         } = self;
 
-        // The binding interface is pass-invariant (all passes compile from the same
-        // source, only the PASSINDEX define varies), so reflect it once from pass 0.
-        let first_vertex_module = match &compiled_passes.vertex {
-            VertexShaders::Shared(module) => &**module,
-            VertexShaders::PerPass(modules) => &modules[0],
-        };
-        let reflected_layouts = reflect_bind_group_layouts(&[
-            (first_vertex_module, wgpu::ShaderStages::VERTEX),
-            (&compiled_passes.fragment[0], wgpu::ShaderStages::FRAGMENT),
-        ])?;
-        let layouts =
-            BindGroupLayouts::add_to_graph(graph, reflected_layouts, &format!("'{scene_name}'"));
-        let shared_bindings =
-            add_shared_bindings(graph, &layouts, &shared_images.entries, shared_ubo)?;
+        // Every shared image (INPUT, IMPORTED, audio) samples linearly, through one
+        // sampler; only the named buffers vary. See the sampler TODO in
+        // `ISF Extended.md` for exposing this per input.
+        let shared_sampler = graph.add_node(isf_sampler(SamplerFilter::Linear));
+        let mut texture_reads: Vec<(String, AcceptedEncodings)> = (shared_images.entries.iter())
+            .map(|entry| (texture_binding_name(&entry.name), entry.accepts.clone()))
+            .collect();
+        // A named buffer holds what the passes render: `Color`s.
+        texture_reads.extend(
+            (named_buffers.iter())
+                .map(|buffer| (texture_binding_name(&buffer.name), foreign_image_accepts())),
+        );
         let mut buffers = NamedBufferReads::new(graph, named_buffers, &render_size_expressions)?;
         let mut warnings = Vec::new();
 
         // Bufferless fullscreen passes: every pass draws the same vertex count
         // (a triangle, or the custom-vertex quad), shared as one `HirConstant`.
         let vertex_end = graph.add_node(HirConstant::new(IntegerValue(vertex_count.into())));
-        let vertex_shaders = add_vertex_shaders(graph, compiled_passes.vertex, passes.len())?;
+        let vertex_shaders = vertex_shaders_wgsl(compiled_passes.vertex, passes.len())?;
         // Shared by every pass rendering in it.
         let mut joined_target: Option<ColorTarget> = None;
         let mut output: Option<OutputPin<DtyColorImage>> = None;
-        for (pass_index, ((pass, fragment_module), (vertex_shader, vertex_reads))) in passes
+        for (pass_index, ((pass, fragment_module), (vertex_wgsl, vertex_reads))) in passes
             .iter()
             .zip(compiled_passes.fragment)
             .zip(vertex_shaders)
@@ -288,7 +286,7 @@ impl IsfExpansion<'_> {
         {
             let target = match &pass.TARGET {
                 Some(target) => buffers.named(target)?.target,
-                None => pass_target(isf, pass),
+                None => pass_target(isf, reads_functions, pass),
             };
             let target = match target {
                 PassTarget::Format(format) => foreign_color_convention(format)?.into(),
@@ -299,43 +297,56 @@ impl IsfExpansion<'_> {
                         .clone(),
                 },
             };
-            let label = pass_label(scene_name, passes, pass_index);
+            let mut reads = textures_reached(&fragment_module);
+            reads.extend(vertex_reads);
 
-            // Group 0 is shared; group 1 (named-buffer textures) is per-pass,
-            // because a buffer's producer depends on which passes ran before
-            // this one.
-            let mut bindings = shared_bindings.clone();
-            if layouts.has_group(PER_PASS_BIND_GROUP) {
-                let mut reads = textures_reached(&fragment_module);
-                reads.extend(vertex_reads);
-                let entries =
-                    buffers.binding_entries(graph, passes, pass_index, &reads, &mut warnings);
-                // A named buffer holds what the passes render: `Color`s.
-                bindings.extend(layouts.resolve_group_bindings(
-                    PER_PASS_BIND_GROUP,
-                    entries,
-                    &TextureReads::All(foreign_image_accepts()),
-                )?);
+            let mut foreign_pass = HirForeignPass::new(
+                &vertex_wgsl,
+                fragment_module,
+                texture_reads.clone(),
+                target,
+            )?;
+            foreign_pass.label = Some(pass_label(scene_name, passes, pass_index));
+            foreign_pass
+                .size
+                .connect(render_size_expressions[&render_size_key(pass)]);
+            foreign_pass.render_size.connect(render_size);
+            foreign_pass.vertex_end.connect(vertex_end);
+            // The shader binds only what it reads: a field, a texture or a buffer no pass reads
+            // is no pin of it.
+            let mut uniforms = uniforms.clone();
+            uniforms
+                .fields
+                .retain(|field| declares(&foreign_pass, &field.name));
+            foreign_pass.connect_uniform_block(uniforms)?;
+            let mut bindings = Vec::new();
+            for entry in &shared_images.entries {
+                bindings.push((texture_binding_name(&entry.name), entry.producer.clone()));
+                bindings.push((
+                    sampler_binding_name(&entry.name),
+                    shared_sampler.into_output_pin(),
+                ));
             }
-
-            let pipeline = add_pipeline(
+            // A buffer's producer depends on which passes ran before this one.
+            bindings.extend(buffers.binding_entries(
                 graph,
-                &label,
-                &target,
-                vertex_shader,
-                &fragment_module,
-                &layouts,
-            )?;
-            let render_size = render_size_expressions[&render_size_key(pass)];
-            let node = add_render_pass(
-                graph,
-                label,
-                pipeline,
-                &target,
-                render_size,
-                vertex_end,
-                bindings,
-            )?;
+                passes,
+                pass_index,
+                &reads,
+                &mut warnings,
+            ));
+            for (name, producer) in bindings {
+                if declares(&foreign_pass, &name) {
+                    foreign_pass.input_pin(&name)?.connect(producer)?;
+                }
+            }
+            for read in &shared_images.function_reads {
+                foreign_pass.add_read(&read.name, read.levels);
+                foreign_pass
+                    .input_pin(&read.name)?
+                    .connect(read.producer.clone())?;
+            }
+            let node = graph.add_node(foreign_pass).try_typed::<DtyColorImage>()?;
             buffers.written(graph, passes, pass_index, node)?;
             output = Some(node);
         }
@@ -358,37 +369,6 @@ fn pass_label(scene_name: &str, passes: &[isf::Pass], pass_index: usize) -> Stri
         .map(|target| format!(" ({target})"))
         .unwrap_or_default();
     format!("'{scene_name}' Pass {pass_index}{target_suffix}")
-}
-
-/// Group 0's bindings: its producers are all shared HirNodes (the single UBO +
-/// input/imported/audio images), so they are resolved once and bound by every
-/// pass.
-fn add_shared_bindings(
-    graph: &mut HirGraph,
-    layouts: &BindGroupLayouts,
-    shared_image_entries: &[SharedImageEntry],
-    shared_ubo: Option<OutputPin<DtyUniformBuffer>>,
-) -> Result<Vec<BindingSlot>> {
-    if !layouts.has_group(SHARED_BIND_GROUP) {
-        return Ok(Vec::new());
-    }
-    let mut entries = Vec::new();
-    if let Some(shared_ubo) = shared_ubo {
-        entries.push((SHARED_UBO_NAME.to_owned(), shared_ubo.into_output_pin()));
-    }
-    // Every shared image (INPUT, IMPORTED, audio) samples linearly, through one
-    // sampler; only the named buffers vary. See the sampler TODO in
-    // `ISF Extended.md` for exposing this per input.
-    let mut linear_sampler = None;
-    let mut reads = Vec::new();
-    for entry in shared_image_entries {
-        let sampler = *linear_sampler
-            .get_or_insert_with(|| graph.add_node(isf_sampler(SamplerFilter::Linear)));
-        entries.push((texture_binding_name(&entry.name), entry.producer.clone()));
-        entries.push((sampler_binding_name(&entry.name), sampler.into_output_pin()));
-        reads.push((texture_binding_name(&entry.name), entry.accepts.clone()));
-    }
-    layouts.resolve_group_bindings(SHARED_BIND_GROUP, entries, &TextureReads::ByName(reads))
 }
 
 /// What each named buffer reads as, as the passes are added in order.
@@ -549,82 +529,24 @@ fn read_before_written(passes: &[isf::Pass], pass_index: usize, buffer: &str) ->
         .fix("make the buffer PERSISTENT to read its last frame, or reorder the PASSES")
 }
 
-/// Each pass's vertex `HirShaderModule`, with the textures it reads: one
-/// every pass shares for the default vertex shader.
-fn add_vertex_shaders(
-    graph: &mut HirGraph,
+/// Whether `pass` has a pin `name`: what its shaders bind of everything the ISF declares.
+fn declares(pass: &HirForeignPass, name: &str) -> bool {
+    (pass.input_pins().iter()).any(|pin| pin.name() == name)
+}
+
+/// Each pass's vertex shader, in WGSL, with the textures it reads: one every
+/// pass shares for the default vertex shader.
+fn vertex_shaders_wgsl(
     modules: VertexShaders<naga::Module>,
     pass_count: usize,
-) -> Result<Vec<(OutputPin<DtyShader>, HashSet<String>)>> {
-    let add = |graph: &mut HirGraph, module: &naga::Module| -> Result<_> {
-        let shader = graph.add_node(HirShaderModule::wgsl(
-            naga_module_to_wgsl(module)?,
-            ShaderStage::Vertex,
-        ));
-        Ok((shader, textures_reached(module)))
+) -> Result<Vec<(String, HashSet<String>)>> {
+    let wgsl = |module: &naga::Module| -> Result<_> {
+        Ok((naga_module_to_wgsl(module)?, textures_reached(module)))
     };
     match modules {
-        VertexShaders::Shared(module) => Ok(vec![add(graph, &module)?; pass_count]),
-        VertexShaders::PerPass(modules) => {
-            modules.iter().map(|module| add(graph, module)).collect()
-        }
+        VertexShaders::Shared(module) => Ok(vec![wgsl(&module)?; pass_count]),
+        VertexShaders::PerPass(modules) => modules.iter().map(wgsl).collect(),
     }
-}
-
-fn add_pipeline(
-    graph: &mut HirGraph,
-    label: &str,
-    target: &ColorTarget,
-    vertex_shader: OutputPin<DtyShader>,
-    fragment_module: &naga::Module,
-    layouts: &BindGroupLayouts,
-) -> Result<OutputPin<DtyRenderPipeline>> {
-    // TODO(ISF) avoid the WGSL roundtrip once our naga fork matches wgpu's naga
-    // version: hand the runtime the GLSL, for its `create_shader_module` to lower
-    // and check, which keeps a source wgpu can show in errors and graphics debuggers
-    // (a `ShaderSource::Naga` module has none).
-    let fragment_shader = graph.add_node(HirShaderModule::wgsl(
-        naga_module_to_wgsl(fragment_module)?,
-        ShaderStage::Fragment,
-    ));
-    let mut pipeline = HirRenderPipeline::new();
-    pipeline.label = Some(format!("{label} pipeline"));
-    target.add_to(&mut pipeline, None)?;
-    pipeline.vertex_shader.connect(vertex_shader);
-    pipeline.fragment_shader.connect(fragment_shader);
-    layouts.connect_to_render_pipeline(&mut pipeline);
-    Ok(graph.add_node(pipeline))
-}
-
-/// The pass's sole output (one color attachment, no depth).
-fn add_render_pass(
-    graph: &mut HirGraph,
-    label: String,
-    pipeline: OutputPin<DtyRenderPipeline>,
-    target: &ColorTarget,
-    render_size: OutputPin<DtyImageSize>,
-    vertex_end: OutputPin<DtyInteger>,
-    bindings: Vec<BindingSlot>,
-) -> Result<OutputPin<DtyColorImage>> {
-    let color_attachment = {
-        let mut color_attachment = HirInitialColorAttachment::new(target.clone());
-        color_attachment.size.connect(render_size);
-        color_attachment
-            .clear_color
-            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
-        graph.add_node(color_attachment)
-    };
-    let mut render_pass = HirRenderPass::new();
-    render_pass.label = Some(label);
-    render_pass.set_vertex_end(vertex_end);
-    render_pass.pipeline.connect(pipeline);
-    // An ISF renders `Color`, past 1 in a float pass.
-    render_pass.add_color_attachment("color", color_attachment, LeafType::COLOR_IMAGE);
-    render_pass.add_bindings(bindings)?;
-    graph
-        .add_node(render_pass)
-        .output_pin_named("color")?
-        .try_typed::<DtyColorImage>()
 }
 
 /// A sampler filtering both ways with `filter` and never reading the mip chain -

@@ -1,7 +1,7 @@
 //! Turns `isf.header.INPUTS` and `isf.header.IMPORTED` into HirNodes and
 //! the declarations of the shared UBO and the ShaderCodeBuilder.
 
-use super::compile::{SHARED_BIND_GROUP, SharedImageEntry};
+use super::compile::{FunctionRead, ParsedStages, SHARED_BIND_GROUP, SharedImageEntry};
 use super::interface::value_encoding;
 use super::parse as isf;
 use super::shader_code::{AudioRange, ShaderCodeBuilder};
@@ -10,7 +10,7 @@ use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
 use compiler::table::HirForEachColumn;
-use compiler::{BuiltinUniform, GlslUniformBlock};
+use compiler::{BuiltinUniform, GlslUniformBlock, glsl_type_of_encoding};
 use scene_format::FileOnDisk;
 use shader_utils::foreign_image_accepts;
 use shader_utils::logical_override;
@@ -37,7 +37,7 @@ pub(super) fn add_isf_variable_inputs(
     code_builder: &mut ShaderCodeBuilder,
     uniform_block: &mut GlslUniformBlock,
 ) -> Result<()> {
-    for input in isf.header.INPUTS.iter() {
+    for (index, input) in isf.header.INPUTS.iter().enumerate() {
         if !matches!(
             input.input_type,
             isf::InputType::Image {}
@@ -45,35 +45,48 @@ pub(super) fn add_isf_variable_inputs(
                 | isf::InputType::AudioFFT { .. }
         ) {
             let producer = producer_of_input(input_producers, &input.NAME)?;
-            add_value_input(code_builder, input, producer, uniform_block)?;
+            add_value_input(code_builder, index, input, producer, uniform_block)?;
         }
     }
     Ok(())
 }
 
-/// Every ISF image input is one of the scene's interface inputs, whose producer
-/// every pass binds directly, in the shared group. Returns their producers, in
-/// INPUTS order.
+/// Every ISF image input is one of the scene's interface inputs: one the shader reads through
+/// its read functions (`ParsedStages::function_reads`) is a function every pass composes, the
+/// others a texture every pass binds directly, in the shared group. Returns the producers of
+/// the textures, then the function reads, each in INPUTS order.
 pub(super) fn add_isf_image_inputs(
     isf: &isf::ParsedIsf,
+    stages: &ParsedStages,
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-) -> Result<Vec<OutputPin<TypedAtConstruction>>> {
-    let mut producers = Vec::new();
+) -> Result<(Vec<OutputPin<TypedAtConstruction>>, Vec<FunctionRead>)> {
+    let mut textures = Vec::new();
+    let mut function_reads = Vec::new();
     for input in isf.header.INPUTS.iter() {
-        if input.input_type.is_image() {
-            let producer = producer_of_input(input_producers, &input.NAME)?;
-            shared_image_entries.push(SharedImageEntry {
-                name: input.NAME.clone(),
-                producer: producer.clone(),
-                accepts: foreign_image_accepts(),
-            });
-            code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP);
-            producers.push(producer);
+        if !input.input_type.is_image() {
+            continue;
         }
+        let producer = producer_of_input(input_producers, &input.NAME)?;
+        if let Some(levels) = stages.function_read_levels(&input.NAME) {
+            code_builder.add_function_read(&input.NAME);
+            function_reads.push(FunctionRead {
+                name: input.NAME.clone(),
+                levels,
+                producer,
+            });
+            continue;
+        }
+        shared_image_entries.push(SharedImageEntry {
+            name: input.NAME.clone(),
+            producer: producer.clone(),
+            accepts: foreign_image_accepts(),
+        });
+        code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP);
+        textures.push(producer);
     }
-    Ok(producers)
+    Ok((textures, function_reads))
 }
 
 /// The producer of the ISF input `name`. The interface is built from the same
@@ -266,10 +279,15 @@ fn add_audio_input(
 }
 
 /// Declares the shader-side UBO field for one non-image ISF input, holding what
-/// its slot accepts, and records the producer feeding it.
+/// its slot accepts, and records the producer feeding it. The field is named after the
+/// input's `index` in INPUTS, and the shader reads it through a global `{NAME}`, as the type
+/// the shader sees: an input's name is the author's, so a field named after it could take
+/// the name of one of the pass's own pins (`render_size`, `size`), or one the WGSL its pass
+/// reflects renames (`color1`, a keyword).
 /// See `133-ISF Inputs as Boundary Ports.md`.
 fn add_value_input(
     code_builder: &mut ShaderCodeBuilder,
+    index: usize,
     input: &isf::VariableBlueprint,
     producer: OutputPin<TypedAtConstruction>,
     uniform_block: &mut GlslUniformBlock,
@@ -281,21 +299,17 @@ fn add_value_input(
         Encoding::Enum => Encoding::Integer,
         encoding => encoding,
     };
+    let ubo_field_name = format!("_coollab_input{index}_value");
     // See `40-Bool Input Global Variable.md`
-    let ubo_field_name = match logical_override(&encoding) {
-        Some((logical_glsl_type, conversion_code)) => {
-            let prefixed = format!("_coollab_ubo_{}", input.NAME);
-            let converted = conversion_code.replace("{name}", &prefixed);
-            code_builder.ubo_type_conversions += &format!(
-                "{logical_glsl_type} {name} = {converted};\n",
-                name = input.NAME
-            );
-            prefixed
-        }
-        None => input.NAME.clone(),
+    let (glsl_type, read) = match logical_override(&encoding) {
+        Some((logical_glsl_type, conversion_code)) => (
+            logical_glsl_type,
+            conversion_code.replace("{name}", &ubo_field_name),
+        ),
+        None => (glsl_type_of_encoding(encoding)?, ubo_field_name.clone()),
     };
-    // Recorded under the UBO *field* name it fills (`_coollab_ubo_{NAME}` for
-    // overridden types like bool), not the ISF input NAME.
+    code_builder.ubo_type_conversions +=
+        &format!("{glsl_type} {name} = {read};\n", name = input.NAME);
     uniform_block.add_field(encoding, &ubo_field_name, producer, None)
 }
 

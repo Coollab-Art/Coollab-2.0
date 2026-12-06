@@ -11,7 +11,7 @@ use compiler::image::HirLoadImage;
 use compiler::ir::HirConstant;
 use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, forward_unwired_value_inputs, plug_unwired_image_inputs_with};
-use isf::IsfSource;
+use isf::{IsfLevels, IsfSource};
 use scene_format::{Scene, SceneHashes, SceneId};
 use slots::prelude::PathValue;
 use slots::{ArchetypePart, Role};
@@ -58,7 +58,9 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
     // A version the reference may run differently is the test's to show,
     // not a reason not to render it.
     let file_name = format!("{isf_stem}.fs");
-    let isf = IsfSource::read_beside(isf_folder, &file_name, &fragment)?;
+    let mut isf = IsfSource::read_beside(isf_folder, &file_name, &fragment)?;
+    // The references are VVISF's, which has no mipmaps.
+    isf.levels = IsfLevels::Base;
     // The only scene of the test: any id does.
     let scene = Scene::from_source(
         SceneId::from_raw(0),

@@ -22,4 +22,4 @@ mod source;
 
 pub use hir_side_by_side::HirSideBySide;
 pub use parse::{ParsedIsf, parse_isf};
-pub use source::IsfSource;
+pub use source::{IsfLevels, IsfSource};

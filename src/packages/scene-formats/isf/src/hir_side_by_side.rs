@@ -1,4 +1,4 @@
-use crate::IsfSource;
+use crate::{IsfLevels, IsfSource};
 use compiler::hir_graph::{ErasedHirNode, HirNode, TypedHirNode};
 use compiler::ir::UpdateRate;
 use compiler::ir::{HirCall, IrGraph};
@@ -96,6 +96,7 @@ void main() {{
             fragment,
             vertex: None,
             files: BTreeMap::new(),
+            levels: IsfLevels::Picked,
         };
         let (interface, warnings) = isf.interface()?;
         if !warnings.is_empty() {

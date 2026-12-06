@@ -3,12 +3,13 @@
 //! ([`add_isf_nodes`]), its passes' shaders compiled on slices of the task
 //! building it.
 
-use super::glsl_transforms::isf_v1_to_v2;
+use super::glsl_transforms::{expand_image_macros_into_reads, isf_v1_to_v2};
 use super::inputs::{
     ISF_BUILTINS, add_imported_images, add_isf_audio_inputs, add_isf_image_inputs,
     add_isf_variable_inputs,
 };
 use super::parse as isf;
+use super::source::IsfLevels;
 use super::pass_nodes::{IsfExpansion, RenderSizeKey, compute_render_size_fields, render_size_key};
 use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
@@ -20,7 +21,8 @@ use compiler::{GlslUniformBlock, RoleProducers};
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use shader_utils::{
-    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, has_varying_declarations,
+    ForeignGlslFixes, ImageReads, InitializerScope, ReadLevels, VaryingRewrite,
+    apply_foreign_glsl_fixes, ast, has_varying_declarations, rewrite_image_reads,
     unshadowed_variables_read,
 };
 use slots::prelude::ColorValue;
@@ -62,23 +64,62 @@ pub(crate) struct IsfParameters {
     pub roles: RoleProducers,
 }
 
-/// An ISF's stages, parsed and adapted once, and the variables they read
+/// An ISF's stages, parsed and adapted once, the variables they read
 /// that they do not declare: the builtins (`TIME`, `DATE`...) its host
-/// provides.
+/// provides, and how its fragment stage reads each image input.
 pub(crate) struct ParsedStages {
     pub fragment: ast::TranslationUnit,
     pub vertex: Option<ast::TranslationUnit>,
     pub variables_read: HashSet<String>,
+    /// The image INPUTS the fragment stage reads through their read functions
+    /// (`shader_utils::rewrite_image_reads`), by ISF name, in INPUTS order, at the levels
+    /// their reads pick: each takes a function of a position. An input the vertex stage reads,
+    /// or whose reads the read functions cannot express, stays a texture.
+    pub function_reads: Vec<(String, ReadLevels)>,
 }
 
 impl ParsedStages {
-    /// Applies only the fixes that don't need the image names: see
-    /// `parse_and_adapt_isf_glsl`.
-    pub fn parse(fragment: &str, vertex: Option<&str>) -> Result<Self> {
-        let fragment = parse_and_adapt_isf_glsl(fragment, naga::ShaderStage::Fragment)?;
+    /// Applies the fixes that don't need the names of the images bound as textures (see
+    /// `parse_and_adapt_isf_glsl`), after rewriting the fragment stage's reads of the image
+    /// INPUTS of `isf` the vertex stage does not read, read at `levels`.
+    pub fn parse(isf: &isf::ParsedIsf, vertex: Option<&str>, levels: IsfLevels) -> Result<Self> {
         let vertex = vertex
-            .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex))
+            .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex, |_| Ok(())))
             .transpose()?;
+        let read_by_the_vertex_stage = vertex
+            .as_ref()
+            .map(unshadowed_variables_read)
+            .unwrap_or_default();
+        let rewritable: Vec<String> = (isf.header.INPUTS.iter())
+            .filter(|input| input.input_type.is_image())
+            .map(|input| input.NAME.clone())
+            .filter(|name| !read_by_the_vertex_stage.contains(name))
+            .collect();
+        let mut function_reads = Vec::new();
+        let fragment =
+            parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment, |translation_unit| {
+                expand_image_macros_into_reads(translation_unit, &rewritable);
+                // `ExcludesDeclaredNames`, as the macros it expanded read: `vec4 img =
+                // IMG_PIXEL(img, c)` reads the image in its own initializer.
+                let reads = rewrite_image_reads(
+                    translation_unit,
+                    &rewritable,
+                    InitializerScope::ExcludesDeclaredNames,
+                )?;
+                function_reads = (reads.into_iter())
+                    .filter_map(|(name, reads)| match reads {
+                        ImageReads::Rewritten { levels: picked } => Some((
+                            name,
+                            match levels {
+                                IsfLevels::Picked => picked,
+                                IsfLevels::Base => ReadLevels::Implicit,
+                            },
+                        )),
+                        ImageReads::KeptAsTexture { .. } => None,
+                    })
+                    .collect();
+                Ok(())
+            })?;
         let variables_read = [Some(&fragment), vertex.as_ref()]
             .into_iter()
             .flatten()
@@ -88,16 +129,32 @@ impl ParsedStages {
             fragment,
             vertex,
             variables_read,
+            function_reads,
         })
+    }
+
+    /// The levels the fragment stage reads the image input `name` at through its read
+    /// functions; `None` for one it reads as a texture.
+    pub fn function_read_levels(&self, name: &str) -> Option<ReadLevels> {
+        (self.function_reads.iter())
+            .find(|(read, _)| read == name)
+            .map(|(_, levels)| *levels)
+    }
+
+    /// Whether some image input is read through its read functions.
+    pub fn reads_functions(&self) -> bool {
+        !self.function_reads.is_empty()
     }
 }
 
-/// Applies only the fixes that don't need the image names. The image-call expansion
-/// and sampler aliasing run later, in `ShaderCodeBuilder::build`, once the image names
-/// are known.
+/// Applies only the fixes that don't need the names of the images bound as textures, after
+/// `rewrite_reads`, which sees the code as written. The image-call expansion and sampler
+/// aliasing of the images bound as textures run later, in `ShaderCodeBuilder::build`, once
+/// their names are known.
 fn parse_and_adapt_isf_glsl(
     raw_code: &str,
     stage: naga::ShaderStage,
+    rewrite_reads: impl FnOnce(&mut ast::TranslationUnit) -> Result<()>,
 ) -> Result<ast::TranslationUnit> {
     // PASSINDEX in a directive can't be resolved (we preprocess with it undefined),
     // so reject it early on the raw source, before parsing strips directives.
@@ -105,6 +162,9 @@ fn parse_and_adapt_isf_glsl(
 
     let mut translation_unit =
         ast::parse(raw_code).with_context(|| format!("In the {stage:?} shader"))?;
+    // Before the Y-flip and the `texture2D` rename: a read rewritten keeps the coordinates the
+    // shader wrote.
+    rewrite_reads(&mut translation_unit)?;
 
     apply_foreign_glsl_fixes(
         &mut translation_unit,
@@ -193,10 +253,20 @@ pub(super) struct SharedImageEntry {
 
 /// The images every pass binds in the shared group, and the ISF's image
 /// inputs among them, in INPUTS order: what a pass rendering in their join
-/// joins.
+/// joins; then the image inputs every pass reads as functions.
 pub(super) struct SharedImages {
     pub entries: Vec<SharedImageEntry>,
     pub image_inputs: Vec<OutputPin<TypedAtConstruction>>,
+    pub function_reads: Vec<FunctionRead>,
+}
+
+/// An image input the shader reads through its read functions
+/// (`shader_utils::rewrite_image_reads`): its ISF name, the levels its reads pick, and the
+/// function of a position wired into it.
+pub(super) struct FunctionRead {
+    pub name: String,
+    pub levels: ReadLevels,
+    pub producer: OutputPin<TypedAtConstruction>,
 }
 
 fn has_custom_size((width, height): &RenderSizeKey) -> bool {
@@ -210,8 +280,8 @@ fn has_custom_size((width, height): &RenderSizeKey) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum PassTarget {
     /// A format the ISF fixes: a FLOAT pass's 32-bit floats, a PERSISTENT
-    /// one's 16-bit floats, a generator's 8 bits, written in its host's
-    /// convention (`shader_utils::foreign_color_convention`).
+    /// one's 16-bit floats, a generator's 8 bits, a filter reading a function's 16-bit floats,
+    /// written in its host's convention (`shader_utils::foreign_color_convention`).
     Format(Format),
     /// The join of how its image inputs are stored (`slots::Stored::join`),
     /// known at runtime: a filter renders in what it reads, so a 16-bit or
@@ -221,10 +291,17 @@ pub(super) enum PassTarget {
 
 /// What `pass` of `isf` renders into: its explicit format, else the join of
 /// the ISF's image inputs, or 8 bits for a generator, which reads none.
-pub(super) fn pass_target(isf: &isf::ParsedIsf, pass: &isf::Pass) -> PassTarget {
+/// `reads_functions` when it reads an image input through its read functions
+/// (`ParsedStages::reads_functions`): what is wired there has no storage to join, and may
+/// overshoot, so it renders in 16-bit floats.
+pub(super) fn pass_target(
+    isf: &isf::ParsedIsf,
+    reads_functions: bool,
+    pass: &isf::Pass,
+) -> PassTarget {
     if pass.FLOAT == Some(true) {
         PassTarget::Format(Format::F32)
-    } else if pass.PERSISTENT == Some(true) {
+    } else if pass.PERSISTENT == Some(true) || reads_functions {
         // Persistent buffers accumulate values across frames, so they need higher
         // precision to avoid rounding errors (e.g. trails that never fully fade).
         PassTarget::Format(Format::F16)
@@ -237,26 +314,39 @@ pub(super) fn pass_target(isf: &isf::ParsedIsf, pass: &isf::Pass) -> PassTarget 
 
 /// What the last of `passes` renders into, which the ISF outputs: a pass
 /// into a TARGET renders in its buffer's (`buffer_target`).
-pub(super) fn output_target(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Option<PassTarget> {
+pub(super) fn output_target(
+    isf: &isf::ParsedIsf,
+    reads_functions: bool,
+    passes: &[isf::Pass],
+) -> Option<PassTarget> {
     let last = passes.last()?;
     match &last.TARGET {
-        Some(target) => buffer_target(isf, passes, target),
-        None => Some(pass_target(isf, last)),
+        Some(target) => buffer_target(isf, reads_functions, passes, target),
+        None => Some(pass_target(isf, reads_functions, last)),
     }
 }
 
 /// What the TARGET buffer `name` is rendered in: as the first of `passes`
 /// into it says. `None` when none renders into it.
-fn buffer_target(isf: &isf::ParsedIsf, passes: &[isf::Pass], name: &str) -> Option<PassTarget> {
+fn buffer_target(
+    isf: &isf::ParsedIsf,
+    reads_functions: bool,
+    passes: &[isf::Pass],
+    name: &str,
+) -> Option<PassTarget> {
     let first = (passes.iter()).find(|pass| pass.TARGET.as_deref() == Some(name))?;
-    Some(pass_target(isf, first))
+    Some(pass_target(isf, reads_functions, first))
 }
 
 fn has_image_input(isf: &isf::ParsedIsf) -> bool {
     (isf.header.INPUTS.iter()).any(|input| input.input_type.is_image())
 }
 
-fn collect_named_buffers(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Vec<NamedBuffer> {
+fn collect_named_buffers(
+    isf: &isf::ParsedIsf,
+    reads_functions: bool,
+    passes: &[isf::Pass],
+) -> Vec<NamedBuffer> {
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
@@ -282,7 +372,7 @@ fn collect_named_buffers(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Vec<Name
             named_buffers.push(NamedBuffer {
                 name: target.clone(),
                 // The first pass into it.
-                target: pass_target(isf, pass),
+                target: pass_target(isf, reads_functions, pass),
                 persistent_state,
                 size: render_size_key(pass),
             });
@@ -296,7 +386,7 @@ fn collect_named_buffers(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Vec<Name
 /// shared group.
 fn build_shader_code(
     isf: &isf::ParsedIsf,
-    variables_read: &HashSet<String>,
+    stages: &ParsedStages,
     files: &BTreeMap<String, FileOnDisk>,
     named_buffers: &[NamedBuffer],
     parameters: &IsfParameters,
@@ -306,7 +396,7 @@ fn build_shader_code(
     let mut uniform_block = GlslUniformBlock::new();
     let mut shared_image_entries = Vec::<SharedImageEntry>::new();
 
-    uniform_block.add_builtins(variables_read, ISF_BUILTINS, &parameters.roles)?;
+    uniform_block.add_builtins(&stages.variables_read, ISF_BUILTINS, &parameters.roles)?;
     add_isf_variable_inputs(
         isf,
         &parameters.inputs,
@@ -314,8 +404,9 @@ fn build_shader_code(
         &mut uniform_block,
     )?;
 
-    let image_inputs = add_isf_image_inputs(
+    let (image_inputs, function_reads) = add_isf_image_inputs(
         isf,
+        stages,
         &parameters.inputs,
         &mut code_builder,
         &mut shared_image_entries,
@@ -336,6 +427,7 @@ fn build_shader_code(
     let shared_images = SharedImages {
         entries: shared_image_entries,
         image_inputs,
+        function_reads,
     };
     Ok((code_builder, uniform_block, shared_images))
 }
@@ -357,24 +449,17 @@ pub(crate) async fn add_isf_nodes(
     scene_name: &str,
     parameters: &IsfParameters,
 ) -> Result<(OutputPin<DtyColorImage>, Vec<Error>)> {
-    // The image-dependent passes (image-call expansion, sampler aliasing) run
-    // in `ShaderCodeBuilder::build`, once the image names are known.
-    let ParsedStages {
-        fragment: fragment_unit,
-        vertex: custom_vertex_unit,
-        variables_read,
-    } = stages;
-
     // Varyings (both old `varying` and modern `in type name;` declarations) require a vertex shader.
-    if custom_vertex_unit.is_none() && has_varying_declarations(&fragment_unit) {
+    if stages.vertex.is_none() && has_varying_declarations(&stages.fragment) {
         return Err(user_error!(
             "this ISF shader uses varying variables, but has no vertex shader"
         )
         .fix("add a vertex shader named after the .fs file, with the .vs extension, beside it, then update the scene"));
     }
 
+    let reads_functions = stages.reads_functions();
     let passes = determine_passes(isf);
-    let named_buffers = collect_named_buffers(isf, &passes);
+    let named_buffers = collect_named_buffers(isf, reads_functions, &passes);
     // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),
     // plus the new output-size fields to add to the shared UBO.
     let render_size_fields = compute_render_size_fields(&passes);
@@ -384,15 +469,16 @@ pub(crate) async fn add_isf_nodes(
         .map(|(name, _)| name.clone())
         .collect();
 
-    let (code_builder, uniform_block, shared_images) = build_shader_code(
-        isf,
-        &variables_read,
-        files,
-        &named_buffers,
-        parameters,
-        graph,
-    )?;
+    let (code_builder, mut uniform_block, shared_images) =
+        build_shader_code(isf, &stages, files, &named_buffers, parameters, graph)?;
 
+    // The image-dependent passes (image-call expansion, sampler aliasing) run
+    // in `ShaderCodeBuilder::build`, once the image names are known.
+    let ParsedStages {
+        fragment: fragment_unit,
+        vertex: custom_vertex_unit,
+        ..
+    } = stages;
     let shader_code = code_builder.build(
         fragment_unit,
         custom_vertex_unit,
@@ -411,6 +497,7 @@ pub(crate) async fn add_isf_nodes(
     let mut expansion = IsfExpansion::new(
         scene_name,
         isf,
+        reads_functions,
         &passes,
         &shared_images,
         &parameters.inputs,
@@ -418,15 +505,11 @@ pub(crate) async fn add_isf_nodes(
         graph,
     )?;
 
-    // Built after the render-size expressions: the shared UBO's size fields reuse them.
-    let shared_ubo = expansion.add_shared_ubo(
-        uniform_block,
+    // Added after the render-size expressions: the shared UBO's size fields reuse them.
+    expansion.add_size_fields(
+        &mut uniform_block,
         &named_buffers,
         &render_size_fields.output_fields,
-        // All passes compile from the same fragment source (only the PASSINDEX and
-        // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's
-        // module serves for reflecting the UBO block's layout.
-        &compiled_passes.fragment[0],
     )?;
 
     // TODO(ISF) debug option to print the graph and surface the output
@@ -435,7 +518,7 @@ pub(crate) async fn add_isf_nodes(
         compiled_passes,
         shader_code.vertex_count,
         &named_buffers,
-        shared_ubo,
+        uniform_block,
     )
 }
 

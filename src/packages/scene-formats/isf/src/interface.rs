@@ -2,11 +2,11 @@
 //! and an effect's inputs become archetype roles here, so nothing downstream
 //! matches ISF names. See `248-Scenes Declare Slots.md`.
 
-use super::compile::{PassTarget, determine_passes, output_target};
+use super::compile::{ParsedStages, PassTarget, determine_passes, output_target};
 use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
-use shader_utils::{foreign_color_convention, foreign_image_input};
+use shader_utils::{foreign_color_convention, foreign_function_input, foreign_image_input};
 use slots::prelude::ColorValue;
 use slots::{
     AcceptedEncodings, Archetype, ArchetypePart, Encoding, Form, InheritedRole, InputSlot,
@@ -18,16 +18,17 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// One slot per ISF input but the audio ones, in INPUTS order, then one per
 /// role its code reads (`roles_read`, from the `variables_read` by its
-/// stages), then the image it outputs - and the ISF name each slot of an ISF
-/// input is read by, in order. A slot's id is its ISF name normalized.
+/// `stages`), then the image it outputs - and the ISF name each slot of an ISF
+/// input is read by, in order. A slot's id is its ISF name normalized. An image input its
+/// stages read through its read functions takes a function of a position.
 pub(crate) fn interface_of(
     isf: &isf::ParsedIsf,
-    variables_read: &HashSet<String>,
+    stages: &ParsedStages,
 ) -> Result<(Interface, Vec<String>)> {
     let inputs = &isf.header.INPUTS;
     let archetype = archetype_of(inputs);
     let output_id = SlotId::new("image")?;
-    let role_inputs = roles_read(variables_read)
+    let role_inputs = roles_read(&stages.variables_read)
         .into_iter()
         .map(InputSlot::of_inherited_role)
         .collect::<Vec<_>>();
@@ -41,12 +42,13 @@ pub(crate) fn interface_of(
     let mut isf_names = Vec::new();
     let mut image_inputs = Vec::new();
     for (input, id) in inputs.iter().zip(ids) {
-        if input.input_type.is_image() {
+        let read_as_function = stages.function_read_levels(&input.NAME).is_some();
+        if input.input_type.is_image() && !read_as_function {
             image_inputs.push(id.clone());
         }
         let role = part_played_by(archetype, &input.NAME).map(Role::Archetype);
-        let slot =
-            input_slot(input, id, role).with_context(|| format!("input '{}'", input.NAME))?;
+        let slot = input_slot(input, id, role, read_as_function)
+            .with_context(|| format!("input '{}'", input.NAME))?;
         if let Some(slot) = slot {
             input_slots.push(slot);
             isf_names.push(input.NAME.clone());
@@ -54,7 +56,7 @@ pub(crate) fn interface_of(
     }
     input_slots.extend(role_inputs);
     let output = {
-        let target = output_target(isf, &determine_passes(isf))
+        let target = output_target(isf, stages.reads_functions(), &determine_passes(isf))
             .with_internal_context(|| "an ISF has at least one pass".to_owned())?;
         // ISF shaders output `Color`s, stored as they come: past 1 in a FLOAT
         // or PERSISTENT pass, in [0, 1] in a generator's 8 bits, else in the
@@ -124,14 +126,19 @@ fn part_played_by(archetype: Archetype, input_name: &str) -> Option<ArchetypePar
 
 /// The slot an ISF input declares, carrying its label, its default and how
 /// it is edited (its range, its options). Audio inputs
-/// declare none: they become `HirAudioInput`s.
+/// declare none: they become `HirAudioInput`s. An image input `read_as_function` takes a
+/// function of a position.
 fn input_slot(
     input: &isf::VariableBlueprint,
     id: SlotId,
     role: Option<Role>,
+    read_as_function: bool,
 ) -> Result<Option<InputSlot>> {
     let mut slot = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
+        isf::InputType::Image {} if read_as_function => {
+            InputSlot::new(foreign_function_input(id))
+        }
         // A `Color` only, in any of its encodings (ISF shaders were written
         // for display-referred values): `Radiance` wired in is shown as a
         // `Color` first, tonemapped by default.
@@ -181,7 +188,7 @@ pub(super) fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
 mod tests {
     use super::*;
     use crate::compile::ParsedStages;
-    use crate::parse_isf;
+    use crate::{IsfLevels, parse_isf};
     use slots::{Archetype, ClockRole};
     use slots::{Format, LeafOutput, OptionId};
 
@@ -196,8 +203,8 @@ mod tests {
 
     fn interface_of_source(source: &str) -> (Interface, Vec<String>) {
         let isf = parse_isf(source).unwrap();
-        let stages = ParsedStages::parse(isf.code, None).unwrap();
-        interface_of(&isf, &stages.variables_read).unwrap()
+        let stages = ParsedStages::parse(&isf, None, IsfLevels::Picked).unwrap();
+        interface_of(&isf, &stages).unwrap()
     }
 
     #[test]
@@ -281,11 +288,15 @@ mod tests {
         );
     }
 
-    /// What the ISF of `inputs` and `passes` outputs: always a `Color`.
+    /// What the ISF of `inputs` and `passes` outputs, its code reading none of its images:
+    /// always a `Color`.
     fn output(inputs: &str, passes: &str) -> LeafOutput {
-        let source = format!(
-            r#"/*{{ "INPUTS": [{inputs}], "PASSES": [{passes}] }}*/ void main() {{ gl_FragColor = vec4(0.0); }}"#
-        );
+        output_of_code(inputs, passes, "void main() { gl_FragColor = vec4(0.0); }")
+    }
+
+    /// [`output`], with `code` as its GLSL.
+    fn output_of_code(inputs: &str, passes: &str, code: &str) -> LeafOutput {
+        let source = format!(r#"/*{{ "INPUTS": [{inputs}], "PASSES": [{passes}] }}*/ {code}"#);
         let (interface, _) = interface_of_source(&source);
         let output = interface.outputs[0].contract.leaf().unwrap().clone();
         assert_eq!(output.slot_type, LeafType::COLOR_IMAGE);
@@ -295,6 +306,35 @@ mod tests {
     /// The encoding the ISF of `inputs` and `passes` outputs ([`output`]).
     fn produced(inputs: &str, passes: &str) -> ProducedEncoding {
         output(inputs, passes).encoding
+    }
+
+    /// [`produced`], by code passing `inputImage` and `mask` to a function of its own, which
+    /// keeps them textures.
+    fn produced_reading_textures(inputs: &str, passes: &str) -> ProducedEncoding {
+        output_of_code(
+            inputs,
+            passes,
+            r"vec4 read(sampler2D image) { return texture(image, vec2(0.)); }
+              void main() { gl_FragColor = read(inputImage) + read(mask); }",
+        )
+        .encoding
+    }
+
+    /// An image read only through the reads a function of a position can stand for is one:
+    /// the filter takes the function, and renders in 16-bit floats, since what it reads has
+    /// no storage to join and may overshoot.
+    #[test]
+    fn a_filter_reading_its_image_as_a_function_takes_one_and_renders_in_floats() {
+        let source = r#"/*{ "INPUTS": [{ "NAME": "inputImage", "TYPE": "image" }] }*/
+void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }"#;
+        let (interface, _) = interface_of_source(source);
+        let input = interface.inputs[0].contract.leaf().unwrap();
+        assert_eq!(input.carrier, slots::Carrier::Code);
+        let ProducedEncoding::Fixed(held) = &interface.outputs[0].contract.leaf().unwrap().encoding
+        else {
+            panic!("a filter of functions renders in a fixed format");
+        };
+        assert_eq!(held.format(), Some(Format::F16));
     }
 
     /// A generator renders in 8 bits unless its last pass asks for floats,
@@ -323,7 +363,7 @@ mod tests {
                         { "NAME": "amount", "TYPE": "float" },
                         { "NAME": "mask", "TYPE": "image" }"#;
         assert_eq!(
-            produced(inputs, "{}"),
+            produced_reading_textures(inputs, "{}"),
             ProducedEncoding::Join(vec![
                 SlotId::new("input_image").unwrap(),
                 SlotId::new("mask").unwrap()
@@ -339,8 +379,9 @@ mod tests {
     /// first pass into it decides.
     #[test]
     fn a_last_pass_into_a_buffer_outputs_its_buffer_s_encoding() {
-        let inputs = r#"{ "NAME": "inputImage", "TYPE": "image" }"#;
-        let ProducedEncoding::Fixed(floats) = produced(
+        let inputs = r#"{ "NAME": "inputImage", "TYPE": "image" },
+                        { "NAME": "mask", "TYPE": "image" }"#;
+        let ProducedEncoding::Fixed(floats) = produced_reading_textures(
             inputs,
             r#"{ "TARGET": "a", "FLOAT": true }, { "TARGET": "a" }"#,
         ) else {
@@ -348,7 +389,7 @@ mod tests {
         };
         assert!(!floats.encoding().is_in_range());
         assert!(matches!(
-            produced(
+            produced_reading_textures(
                 inputs,
                 r#"{ "TARGET": "a" }, { "TARGET": "a", "FLOAT": true }"#
             ),

@@ -4,7 +4,10 @@ use super::compile::{
 };
 use super::glsl_transforms::{apply_image_passes, rename_vertex_main};
 use super::pass_nodes::SHARED_UBO_NAME;
-use shader_utils::{ast, sampler_binding_name, texture_2d_declarations, texture_binding_name};
+use shader_utils::{
+    ast, image_read_stubs_glsl, sampler_binding_name, texture_2d_declarations,
+    texture_binding_name,
+};
 use std::collections::HashMap;
 use utils::Result;
 
@@ -40,6 +43,11 @@ void isf_vertShaderInit() {
     isf_FragNormCoord = 0.5 * _isf_pos + vec2(0.5); // wgpu clip space is Y-up (like OpenGL), so this directly gives OpenGL convention (Y=0 at bottom).
 }
 ";
+
+/// What the fragment stage writes `gl_FragColor` into: a name a slot id can be, so the image
+/// its pass renders is known to be in its target's encoding (`ProducedEncoding::SameAs` its
+/// attachment).
+const FRAGMENT_OUTPUT: &str = "isf_frag_color";
 
 pub(super) struct BuiltShaderCode {
     pub fragment: String,
@@ -80,12 +88,22 @@ pub(super) struct ShaderCodeBuilder {
     /// order; their concrete values only matter to the shader itself - the
     /// pipeline reflects them back. See `110-Bind Groups from Shader Reflection.md`.
     next_binding_per_group: HashMap<u32, u32>,
-    /// Declarations for types whose GLSL type differs from UBO representation
-    /// (e.g. bool stored as uint). See `40-Bool Input Global Variable.md`.
+    /// The global each INPUT is read through, from its UBO field: as it is stored, or
+    /// converted where the shader sees another type (a bool stored as a uint). See
+    /// `40-Bool Input Global Variable.md`.
     pub(super) ubo_type_conversions: String,
+    /// The stubs of the read functions of the images the fragment stage reads as functions
+    /// (`shader_utils::image_read_stubs_glsl`), which its pass replaces.
+    read_function_stubs: String,
 }
 
 impl ShaderCodeBuilder {
+    /// The image `name` is read through its read functions: declares their stubs in the
+    /// fragment stage, and no texture.
+    pub(super) fn add_function_read(&mut self, name: &str) {
+        self.read_function_stubs += &image_read_stubs_glsl(name);
+    }
+
     fn allocate_binding(&mut self, group_index: u32) -> u32 {
         let next = self.next_binding_per_group.entry(group_index).or_default();
         let binding = *next;
@@ -274,12 +292,15 @@ void main() {{
         };
 
         // HACK(ISF) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that ISF shaders expect
+        let read_function_stubs = &self.read_function_stubs;
         let fragment = format!(
             "\
 layout(location = 0) in vec2 isf_FragNormCoord;
-out vec4 gl_FragColor;
+layout(location = 0) out vec4 {FRAGMENT_OUTPUT};
+#define gl_FragColor {FRAGMENT_OUTPUT}
 #define gl_FragCoord vec4(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y, gl_FragCoord.zw)
 {shared_preamble}
+{read_function_stubs}
 {fragment_code}"
         );
 

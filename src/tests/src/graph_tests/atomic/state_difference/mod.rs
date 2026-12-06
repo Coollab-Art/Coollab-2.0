@@ -12,7 +12,7 @@ use compiler::hir_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::UpdateRate;
 use compiler::ir::*;
-use isf::IsfSource;
+use isf::{IsfLevels, IsfSource};
 use runtime::operations::prelude::{DtyColorImage, StateId};
 use scene_format::{Scene, SceneHashes, SceneId};
 use shadertoy::HirShadertoy;
@@ -78,6 +78,7 @@ void main() {
                 .to_owned(),
                 vertex: None,
                 files: BTreeMap::new(),
+                levels: IsfLevels::Picked,
             },
         );
         let (placed, _) =
