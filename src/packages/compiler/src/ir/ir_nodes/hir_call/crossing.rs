@@ -132,8 +132,8 @@ impl HirCall {
                             capture_name(&argument.name, index),
                             producer.pin_type(),
                         );
-                        if let Some(Some(accepts)) = accepts.get(index) {
-                            pin = pin.with_accepts(accepts.clone());
+                        if let Some(accepts) = accepts.get(index) {
+                            pin = pin.with_part_accepts(accepts.clone());
                         }
                         pin.connect(producer)?;
                         arguments.push(pin);

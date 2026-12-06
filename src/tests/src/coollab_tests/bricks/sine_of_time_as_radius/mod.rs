@@ -9,10 +9,9 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
-use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiConnection, UiNode};
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{BrickText, OutputDeclaration, PlacedScene};
+use coollab_formats::{BrickText, OutputDeclaration, PlacedScene, shipped_modules};
 use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, UiNodeKind};
 use runtime::NodeId;
 use scene_format::SceneId;
@@ -71,7 +70,7 @@ fn scenes(bricks: &[(SceneId, &str, PathBuf)]) -> Result<Scenes> {
             *id,
             *name,
             SceneHashes::of_whole_source(utils::stable_hash(source.text())),
-            source.with_modules(SharedModuleResolver::none()),
+            source.with_modules(shipped_modules()),
         ));
     }
     Ok(scenes)

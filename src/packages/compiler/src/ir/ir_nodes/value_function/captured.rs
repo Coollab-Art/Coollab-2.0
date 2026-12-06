@@ -22,11 +22,8 @@ impl HirCapturedFunction {
     pub(crate) fn new(code: FunctionCode) -> Self {
         let captures = (code.capture_types().iter().zip(code.capture_accepts()).enumerate())
             .map(|(index, (pin_type, accepts))| {
-                let pin = InputPin::new_typed(format!("capture_{index}"), pin_type.clone());
-                match accepts {
-                    Some(accepts) => pin.with_accepts(accepts),
-                    None => pin,
-                }
+                InputPin::new_typed(format!("capture_{index}"), pin_type.clone())
+                    .with_part_accepts(accepts)
             })
             .collect();
         Self {

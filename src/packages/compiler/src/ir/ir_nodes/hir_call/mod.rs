@@ -13,7 +13,7 @@ use crate::ir::ValueFunctionType;
 use slots::{
     AcceptedEncodings, Application, BoundTypes, Carrier, ClockRole, Encoding, Held, InputSlotContract, LeafType,
     ProducedEncoding, SlotType, Genericity, InheritedRole, InputSlot, Interface,
-    OutputSlot, Role,
+    OutputSlot, Role, ValueType,
 };
 use std::num::NonZeroU32;
 
@@ -393,8 +393,13 @@ pub fn callee_output_spec(
 pub fn input_pin_type(contract: &InputSlotContract, bound_types: &BoundTypes) -> Result<PinType> {
     let dimension = bound_types.dimension();
     let bound_type = contract.bound_type(bound_types)?;
+    // An Enum's holds its option, as data, which code reads by its number.
     let read = match contract.leaf_in(dimension) {
-        Some(read) if read.carrier == Carrier::Code => read,
+        Some(read)
+            if read.carrier == Carrier::Code && *read.slot_type.value_type() != ValueType::Enum =>
+        {
+            read
+        }
         Some(_) | None => return Ok(DataType::Slot(bound_type).into()),
     };
     let wired = (bound_types.type_of(&contract.id)).and_then(SlotType::as_leaf);
@@ -408,7 +413,7 @@ pub fn input_pin_type(contract: &InputSlotContract, bound_types: &BoundTypes) ->
         };
         let encoding = match &read.encodings {
             AcceptedEncodings::List(encodings) => match encodings.as_slice() {
-                [encoding] => Some(*encoding),
+                [encoding] if encoding.value_type() == *declared.value_type() => Some(*encoding),
                 _ => None,
             },
             AcceptedEncodings::Any | AcceptedEncodings::Color(_) => None,

@@ -170,13 +170,14 @@ impl FunctionCode {
         &self.capture_types
     }
 
-    /// What the input passing each capture across a call accepts: an image what its sampling
-    /// reads, any other as it arrives.
-    pub(crate) fn capture_accepts(&self) -> Vec<Option<AcceptedEncodings>> {
+    /// What each part of the input passing each capture across a call accepts: an image what its
+    /// sampling reads, any other as it arrives - a value is converted where it is written into a
+    /// uniform field, a Table packed as it is.
+    pub(crate) fn capture_accepts(&self) -> Vec<AcceptedEncodings> {
         (self.leaves.iter())
             .map(|leaf| match leaf {
-                LeafKind::Image(accepts) => Some(accepts.clone()),
-                LeafKind::Value { .. } | LeafKind::Rows(_) => None,
+                LeafKind::Image(accepts) => accepts.clone(),
+                LeafKind::Value { .. } | LeafKind::Rows(_) => AcceptedEncodings::Any,
             })
             .collect()
     }
