@@ -38,6 +38,15 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 }
 ";
 
+/// The vertex stage of a fullscreen pass, for a pass built otherwise (`HirForeignPass`): draws
+/// [`FULLSCREEN_VERTEX_COUNT`] vertices, from no vertex or index buffer.
+pub fn fullscreen_vertex_wgsl() -> &'static str {
+    FULLSCREEN_VERTEX_WGSL.as_str()
+}
+
+/// How many vertices [`fullscreen_vertex_wgsl`] draws: one triangle.
+pub const FULLSCREEN_VERTEX_COUNT: u32 = 3;
+
 /// [`FULLSCREEN_VERTEX_WGSL`] parsed once for the process rather than once per
 /// pass - the source never changes, so every parse would produce the same module
 /// (`naga::Module` is `Sync`, so one can be shared).
@@ -215,8 +224,9 @@ impl TypedHirNode for HirFullscreenPass {
                 color_attachment,
                 self.color_target.image_type().clone(),
             );
-            // Bufferless: three vertices, no vertex or index buffer.
-            render_pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(3))));
+            render_pass.set_vertex_end(
+                graph.add_node(HirConstant::new(IntegerValue(FULLSCREEN_VERTEX_COUNT.into()))),
+            );
             render_pass.add_bindings(bindings)?;
             graph.add_node(render_pass)
         };
