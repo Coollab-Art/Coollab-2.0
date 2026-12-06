@@ -40,8 +40,8 @@ pub(super) use nodes::{
     set_filter, set_kind, set_pin_value, set_pos, set_split,
 };
 pub(super) use tables::{
-    add_column, convert_to_authored_table, insert_node_table, insert_row,
-    insert_table_scene, read_table, remove_column, remove_row, set_cell, set_column, table_map,
+    add_column, convert_to_authored_table, insert_node_table, insert_row, insert_table_scene,
+    read_table, remove_column, remove_row, set_cell, set_column, table_map,
 };
 pub(super) use undo::keep_others_changes;
 pub(super) use wires::{

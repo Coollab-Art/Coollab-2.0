@@ -218,7 +218,8 @@ pub(in crate::document) fn add_column(
     column: &Column,
     at: usize,
 ) -> Result<()> {
-    let (columns, order) = table_map(doc, scene, &TableAt::Scene(scene))?.part(COLUMNS, COLUMN_ORDER)?;
+    let (columns, order) =
+        table_map(doc, scene, &TableAt::Scene(scene))?.part(COLUMNS, COLUMN_ORDER)?;
     insert_column(&columns, &order, column, at)
 }
 
@@ -229,7 +230,8 @@ pub(in crate::document) fn set_column(
     scene: SceneId,
     column: &Column,
 ) -> Result<()> {
-    let (columns, _) = table_map(doc, scene, &TableAt::Scene(scene))?.part(COLUMNS, COLUMN_ORDER)?;
+    let (columns, _) =
+        table_map(doc, scene, &TableAt::Scene(scene))?.part(COLUMNS, COLUMN_ORDER)?;
     let map = child_map(&columns, &column.id.to_string())
         .with_internal_context(|| format!("column {} is not in table {scene}", column.id))?;
     let values: [LoroValue; 4] = [
@@ -252,7 +254,8 @@ pub(in crate::document) fn remove_column(
     scene: SceneId,
     column: ColumnId,
 ) -> Result<()> {
-    let (columns, order) = table_map(doc, scene, &TableAt::Scene(scene))?.part(COLUMNS, COLUMN_ORDER)?;
+    let (columns, order) =
+        table_map(doc, scene, &TableAt::Scene(scene))?.part(COLUMNS, COLUMN_ORDER)?;
     let key = column.to_string();
     columns
         .delete(&key)

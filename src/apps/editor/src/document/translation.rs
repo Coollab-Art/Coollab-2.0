@@ -2,9 +2,9 @@
 //! `coollab-formats` compiles, and the key that tells whether it changed.
 
 use super::{Document, NodeId, SceneId, UiNode, UiNodeKind};
-use egui_noodle::Node;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
+use egui_noodle::Node;
 use slots::Side;
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result};

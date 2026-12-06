@@ -5,8 +5,8 @@
 //! along the positions, Ctrl + scroll zooms it; the view's values span the keys and their handles.
 
 use super::keys::{
-    AxisMapping, Key, KeyEdits, interpolation_before, key_menu_head, key_of, menu_key,
-    cached_keys, nearest_within, span_of, widget_size,
+    AxisMapping, Key, KeyEdits, cached_keys, interpolation_before, key_menu_head, key_of, menu_key,
+    nearest_within, span_of, widget_size,
 };
 use crate::command::CommandQueue;
 use crate::command::commands::history::Batch;

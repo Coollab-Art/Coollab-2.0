@@ -311,7 +311,8 @@ impl Document {
                 (source.graph.nodes()).map(move |(node, ui_node)| (scene, node, ui_node))
             })
             .flat_map(|(scene, node, ui_node)| {
-                (ui_node.payload.tables().iter()).map(move |(slot, table)| (scene, node, slot, table))
+                (ui_node.payload.tables().iter())
+                    .map(move |(slot, table)| (scene, node, slot, table))
             })
     }
 

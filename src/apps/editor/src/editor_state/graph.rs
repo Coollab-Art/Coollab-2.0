@@ -25,8 +25,9 @@ use coollab_scenes::{ImportIndex, LibraryFileChange, LibraryModules};
 use runtime::DeviceLost;
 use runtime::debug_options::FAULT_CALL;
 use runtime::{
-    ArgumentProvider, Clock, Data, EntryParameter, ImageData, OpProfiler, Key, Live, LiveEvaluation, Runtime, RuntimeHandle,
-    SetOutcome, Simulation, TableId, ValueKey, ValueStore, WriteOrigin, roles_only,
+    ArgumentProvider, Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation,
+    OpProfiler, Runtime, RuntimeHandle, SetOutcome, Simulation, TableId, ValueKey, ValueStore,
+    WriteOrigin, roles_only,
 };
 use scene_format::Scenes;
 use slots::prelude::{
@@ -1061,11 +1062,7 @@ impl DrivenSimulation {
         self.projected_at = Some(revision);
         Some(Projected {
             misfits: write_authored_values(document, simulation),
-            table_failures: fill_authored_tables(
-                document,
-                simulation,
-                &mut self.tables_filled_at,
-            ),
+            table_failures: fill_authored_tables(document, simulation, &mut self.tables_filled_at),
         })
     }
 

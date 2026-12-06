@@ -320,18 +320,18 @@ pub(super) struct AxisMapping {
 }
 
 impl AxisMapping {
-    pub fn to_screen(&self, data: f64) -> f32 {
+    pub fn to_screen(self, data: f64) -> f32 {
         let along = (data - self.span.x) / (self.span.y - self.span.x);
         self.screen.min + along as f32 * self.screen.span()
     }
 
-    pub fn to_data(&self, screen: f32) -> f64 {
+    pub fn to_data(self, screen: f32) -> f64 {
         let along = f64::from((screen - self.screen.min) / self.screen.span());
         self.span.x + along * (self.span.y - self.span.x)
     }
 
     /// The data one point of the screen spans.
-    pub fn data_per_point(&self) -> f64 {
+    pub fn data_per_point(self) -> f64 {
         (self.span.y - self.span.x) / f64::from(self.screen.span())
     }
 }

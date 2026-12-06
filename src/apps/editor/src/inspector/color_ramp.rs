@@ -5,8 +5,8 @@
 //! right-clicked for its menu; a double click on the ramp adds a key there.
 
 use super::keys::{
-    AxisMapping, Key, KeyEdits, interpolation_before, key_before, key_menu_head, key_of, menu_key,
-    cached_keys, nearest_within, span_of, widget_size,
+    AxisMapping, Key, KeyEdits, cached_keys, interpolation_before, key_before, key_menu_head,
+    key_of, menu_key, nearest_within, span_of, widget_size,
 };
 use super::value_widgets::color_picker;
 use crate::command::CommandQueue;
@@ -16,9 +16,9 @@ use crate::errors::show_error_body;
 use crate::number_widget::{NumberWidget, gesture_ended};
 use crate::preview::paint_checkerboard;
 use egui::{Color32, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
+use slots::DragSpeed;
 use slots::prelude::glam::DVec2;
 use slots::prelude::{ColorValue, Value};
-use slots::DragSpeed;
 use table::{AuthoredTable, RowId};
 use utils::{Clamped, Error, Result};
 
