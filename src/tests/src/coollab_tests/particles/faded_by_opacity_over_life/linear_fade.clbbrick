@@ -1,0 +1,15 @@
+```md
+An opacity falling straight from 1 at the start of a life to 0 at its end. A test fixture: the shipped Keyframes Opacity over Life defaults to computes a `Number`, which no function input of an `Opacity` takes yet.
+```
+
+```json5
+{
+    outputs: [{id: "main", type: {parameters: [{id: "age", type: "Percentage"}], returns: "Opacity"}}],
+}
+```
+
+```wgsl
+fn main(age: f32) -> f32 {
+    return 1.0 - age;
+}
+```

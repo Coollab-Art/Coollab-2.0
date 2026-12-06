@@ -46,7 +46,10 @@ pub use roles::{
 };
 pub use shape::{DtyParticleShape, ParticleShape};
 pub use slots::Dimension;
-pub use sprites::{DtySpriteShape, HirParticleSprites, SpriteShape};
+pub use sprites::{
+    DEFAULT_SPRITE_HARDNESS, HirParticleSprites, add_particle_shape_drawing,
+    add_particles_own_shape_drawing, particle_shape_drawing,
+};
 pub use system::{ColumnOverride, HirParticleSystem};
 pub use system_plan::{
     Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, DeclaredInstance,

@@ -373,14 +373,43 @@ impl FunctionShader {
         consumer_fields: &[(&str, &str)],
         entry: impl FnOnce(&WrittenNames, &str) -> Result<String>,
     ) -> Result<ComposedShader> {
-        let mut composer = WgslComposer::new(&self.prelude_wgsl(consumer_fields)?)?;
+        self.compose_from(&self.prelude_wgsl(consumer_fields, &[])?, entry)
+    }
+
+    /// [`Self::compose`] for a mesh pass: its fragment stage, `fragment` writing its entry point,
+    /// and a vertex stage `vertex` writes, calling no function of it. Both declare one prelude -
+    /// the uniform block, the leaves' bindings, then `consumer_bindings`, each a declaration with
+    /// no attribute (`var<storage, read> sizes: array<vec2f>;`) - so a binding both stages read
+    /// agrees in each.
+    pub(crate) fn compose_with_vertex(
+        &self,
+        consumer_fields: &[(&str, &str)],
+        consumer_bindings: &[String],
+        vertex: impl FnOnce(&WrittenNames) -> Result<String>,
+        fragment: impl FnOnce(&WrittenNames, &str) -> Result<String>,
+    ) -> Result<(ComposedShader, ComposedShader)> {
+        let prelude = self.prelude_wgsl(consumer_fields, consumer_bindings)?;
+        let vertex = WgslComposer::new(&prelude)?.finish(vertex)?;
+        Ok((vertex, self.compose_from(&prelude, fragment)?))
+    }
+
+    fn compose_from(
+        &self,
+        prelude: &str,
+        entry: impl FnOnce(&WrittenNames, &str) -> Result<String>,
+    ) -> Result<ComposedShader> {
+        let mut composer = WgslComposer::new(prelude)?;
         let root = self.add_to(&mut composer, &Self::own_names())?;
         composer.finish(|written| entry(written, written.function(root)?))
     }
 
-    /// The prelude of a shader of its own: its uniform block, its textures and samplers, the
-    /// footprint and the conversions.
-    fn prelude_wgsl(&self, consumer_fields: &[(&str, &str)]) -> Result<String> {
+    /// The prelude of a shader of its own: its uniform block, its textures and samplers, then
+    /// `consumer_bindings`, the footprint and the conversions.
+    fn prelude_wgsl(
+        &self,
+        consumer_fields: &[(&str, &str)],
+        consumer_bindings: &[String],
+    ) -> Result<String> {
         let mut members = (consumer_fields.iter())
             .map(|(name, ty)| format!("{name}: {ty}"))
             .collect::<Vec<_>>();
@@ -408,7 +437,7 @@ impl FunctionShader {
             );
             binding += 1;
         }
-        for declaration in bindings {
+        for declaration in bindings.iter().chain(consumer_bindings) {
             prelude += &format!("@group(0) @binding({binding}) {declaration}\n");
             binding += 1;
         }

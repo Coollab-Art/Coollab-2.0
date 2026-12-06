@@ -826,11 +826,10 @@ fn an_error_on_a_member_is_located_on_the_ui_node_placing_it() {
     assert_eq!(located_at(packed(2, 1)), Some(NodeId::new(0, 2)));
 }
 
-/// Two placements of one pack bring its renderer twice: two calls of call sites of their own,
-/// each kept apart across recompiles and located on its pack UiNode, which compile into one
-/// system.
+/// Two placements of one pack bring its renderer twice, each inlined into the graph - Sprites
+/// takes a function, its image - which compile into one system.
 #[test]
-fn two_placements_of_a_pack_bring_two_renderer_calls() {
+fn two_placements_of_a_pack_bring_two_renderers() {
     let rules = rules();
     let (scenes, packs) = with_pack(
         scenes(),
@@ -844,12 +843,10 @@ fn two_placements_of_a_pack_bring_two_renderer_calls() {
     let (graph, warnings) =
         build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
-    let sites: Vec<UiNodePath> = (graph.nodes().iter())
-        .filter_map(|node| node.as_any().downcast_ref::<compiler::ir::HirCall>())
-        .filter_map(|call| call.call_site.clone())
-        .collect();
-    let pack_site = |pack| UiNodePath::inside(&[NodeId::new(0, pack)], NodeId::new(0, 2));
-    assert_eq!(sites, [pack_site(1), pack_site(2)]);
+    let renderers = (graph.nodes().iter())
+        .filter(|node| node.as_any().is::<HirGraph>())
+        .count();
+    assert_eq!(renderers, 2);
     compile(graph);
 }
 

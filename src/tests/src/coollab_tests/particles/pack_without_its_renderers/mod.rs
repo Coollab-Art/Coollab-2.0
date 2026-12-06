@@ -1,5 +1,5 @@
 //! `pack_with_its_renderers`'s two fountains, neither bringing its renderer: the host, placing
-//! none of its own, draws with its default Sprites (crisp, hardness 0.9), not the fountain's soft
+//! none of its own, draws with its default Sprites (drawing the scene's Disk crisp), not the fountain's soft
 //! ones.
 
 use crate::Result;

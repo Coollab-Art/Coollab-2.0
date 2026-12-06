@@ -18,19 +18,20 @@
 
 mod events;
 
+use crate::default_function::places_a_function;
 use compiler::BoundSlots;
 use compiler::hir_graph::{ErasedHirNode, HirGraph, HirNode};
 use compiler::image::{HirImagePixels, KeepPixelsBy};
-use compiler::particles::{HirParticleSprites, SpriteShape};
+use compiler::particles::HirParticleSprites;
 use compiler::table::{HirAddColumns, HirFilterRows, HirKeepFirstRows, HirSortRows};
-use scene_format::{EntryDeclaration, EntryMetadata, Loaded, SceneFormat};
+use scene_format::{EntryDeclaration, EntryMetadata, InlinedGraph, Linkage, Loaded, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
-    Accepts, ArchetypePart, BoolWidth, BundleContract, ChannelWidth, Encoding, EnumValueBridge,
-    FloatWidth, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth,
-    Interface, LeafType, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, SlotId, Table,
-    ValueType,
+    Accepts, ArchetypePart, BoolWidth, BoundTypes, BundleContract, Carrier, Encoding,
+    EnumValueBridge, FloatWidth, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract,
+    IntWidth, Interface, LeafType, OutputSlot, OutputSlotContract, Produces, QuickFix, Role,
+    SlotId, Table, ValueType,
 };
 use slots::{EditingSpec, EntryId, LibraryEntryId};
 use tasks::TaskContext;
@@ -164,6 +165,19 @@ const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
 /// The input of a renderer's particles, playing `ArchetypePart::RendererInput`.
 const PARTICLES_INPUT: &str = "particles";
 
+/// The input of what Sprites draws each particle as ([`draws_the_particles_shape`]).
+const SPRITE_INPUT: &str = "sprite";
+
+/// Whether `input` is a Sprites renderer's sprite, fed the shape the Table it draws carries - its
+/// particle scene's - while nothing is wired into it nor picked for it
+/// (`compiler::particles::particle_shape_drawing`), declaring no default function of its own: the
+/// particles choose it.
+pub fn draws_the_particles_shape(input: &InputSlot) -> bool {
+    input.contract.id.as_str() == SPRITE_INPUT
+        && places_a_function(input)
+        && input.default_function.is_none()
+}
+
 /// What draws a particle scene's particles when no renderer is placed in it,
 /// at all its defaults.
 pub(crate) fn default_particle_renderer() -> &'static BuiltInScene {
@@ -223,6 +237,28 @@ impl BuiltInScene {
         (self.hir_node)(bound)
     }
 
+    /// Its graph inlined into one placing it, its inputs bound to `bound`: its HirNode, each input
+    /// forwarded as the graph's, but those playing an inherited role, which the graph asks the one
+    /// placing it for.
+    fn inlined_graph(&self, bound: &BoundTypes) -> Result<HirGraph> {
+        let interface = self.interface()?;
+        let mut graph = HirGraph::new();
+        let mut node = self.hir_node(&BoundSlots::of_types(bound.clone()))?;
+        node.set_label(self.label.to_owned());
+        for input in interface.positional_inputs() {
+            let id = input.contract.id.as_str();
+            let pin = (node.input_pins_mut().into_iter())
+                .find(|pin| pin.name() == id)
+                .with_internal_context(|| format!("the HirNode has no input `{id}`"))?;
+            graph.forward_input(pin)?;
+        }
+        let outputs = graph.add_erased_node(node);
+        for (index, output) in interface.outputs.iter().enumerate() {
+            graph.add_output(output.contract.id.as_str(), outputs.at(index)?);
+        }
+        Ok(graph)
+    }
+
     /// What the library and a project identify it by: its id, in the package `coollab`.
     pub fn entry_id(&self) -> Result<LibraryEntryId> {
         Ok(LibraryEntryId::coollab(self.declared_id()?))
@@ -273,8 +309,21 @@ impl SceneFormat for BuiltInSource {
         Ok((self.scene()?.interface()?, Vec::new()))
     }
 
+    /// Called, but inlined where an input takes a function, which never crosses a compilation
+    /// unit.
     fn load(&self, _: &str) -> Result<Loaded> {
-        Ok(Loaded::called(self.interface()?))
+        let interface = self.scene()?.interface()?;
+        if !interface.inputs.iter().any(places_a_function) {
+            return Ok(Loaded::called((interface, Vec::new())));
+        }
+        let scene = self.scene()?;
+        Ok(Loaded {
+            interface,
+            warnings: Vec::new(),
+            linkage: Linkage::Inlined(InlinedGraph::new(move |bound, _| {
+                scene.inlined_graph(bound)
+            })),
+        })
     }
 
     /// One parameter per input, each wired into the HirNode's input pin
@@ -457,32 +506,27 @@ fn image_pixels_interface() -> Result<Interface> {
     })
 }
 
-/// Any Table, the particles it draws, how crisp each shape is, the shape it
-/// draws them as - by default the one their Table carries, a particle Table
-/// its system's - and the size of its image; the image out: a Renderer.
-/// Inside a particle scene, while no wire feeds its particles, they are its
-/// system's.
+/// Any Table, the particles it draws, the sprite it draws each as - an image,
+/// a function of a point of the sprite read by its code - and the size of its
+/// image; the image out: a Renderer. Inside a particle scene, while no wire
+/// feeds its particles, they are its system's, and while none feeds its
+/// sprite nor a scene is picked for it, it draws their shape. Elsewhere, its
+/// sprite has no default.
 fn particle_sprites_interface() -> Result<Interface> {
     let particles =
         any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::RendererInput));
-    let hardness = InputSlot::new(InputSlotContract::new(
-        SlotId::new("hardness")?,
-        LeafType::single(ValueType::Percentage),
-        Accepts::only(Encoding::Percentage(ChannelWidth::F64)),
-    ))
-    .with_default(
-        Value::Percentage(HirParticleSprites::DEFAULT_HARDNESS),
-        EditingSpec::default(),
-    );
-    let shape = InputSlot::new(InputSlotContract::new(
-        SlotId::new("shape")?,
-        LeafType::single(ValueType::Enum),
-        Accepts::only(Encoding::Enum),
-    ))
-    .with_default(
-        SpriteShape::default_value().internal_context("a sprite's shape has an option")?,
-        SpriteShape::editing_spec(),
-    );
+    let sprite = {
+        let sprite_type = HirParticleSprites::SPRITE_TYPE;
+        let mut contract = InputSlotContract::new(
+            SlotId::new(SPRITE_INPUT)?,
+            LeafType::holding(&sprite_type.encoding, sprite_type.form),
+            Accepts::only(sprite_type.encoding),
+        );
+        (contract.leaf_mut())
+            .internal_context("the sprite Sprites draws is a leaf")?
+            .carrier = Carrier::Code;
+        InputSlot::new(contract)
+    };
     let image = OutputSlotContract::new(
         SlotId::new("image")?,
         LeafType::holding(&HirParticleSprites::IMAGE_ENCODING, Form::IMAGE),
@@ -492,8 +536,7 @@ fn particle_sprites_interface() -> Result<Interface> {
     Ok(Interface {
         inputs: vec![
             InputSlot::new(particles),
-            hardness,
-            shape,
+            sprite,
             InputSlot::of_inherited_role(InheritedRole::render_size()),
         ],
         outputs: vec![OutputSlot::new(image)],

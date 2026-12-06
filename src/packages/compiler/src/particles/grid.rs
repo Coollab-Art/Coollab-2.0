@@ -518,12 +518,12 @@ fn main(
 
 /// The WGSL of `extent_of(size: vecN<f32>) -> f32`: how far apart two
 /// particles of the scene's shape, one of `size`, may be while they touch, as a cell size - a
-/// Disk's largest side, a Box's diagonal - 0 for a size of no finite extent, which reaches
+/// Disk's largest side, a Square's diagonal - 0 for a size of no finite extent, which reaches
 /// nothing.
-// TODO(Particles) a rotated box's diagonal still bounds it, once something writes `rotation`.
+// TODO(Particles) a rotated Square's diagonal still bounds it, once something writes `rotation`.
 fn extent_wgsl(source: &SystemSource) -> Result<String> {
     let extent = match (source.shape, source.dimension) {
-        (ParticleShape::Box, _) => "length(sides)",
+        (ParticleShape::Square, _) => "length(sides)",
         (ParticleShape::Disk, Dimension::Two) => "max(sides.x, sides.y)",
         (ParticleShape::Disk, Dimension::Three) => "max(max(sides.x, sides.y), sides.z)",
     };

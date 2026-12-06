@@ -13,7 +13,7 @@ use utils::Result;
 
 /// The shape every particle of a system has for its physics, its `size` the sides of the box it
 /// fits in: a setting of its particle scene, beside its dimension. Its particle Table carries it
-/// ([`shape_member`]), which a renderer draws by default.
+/// ([`shape_member`]), for Sprites to draw by default (`particle_shape_drawing`).
 #[derive(
     Clone,
     Copy,
@@ -34,8 +34,8 @@ pub enum ParticleShape {
     /// circle of its largest side.
     #[default]
     Disk,
-    /// The rectangle, or box, of sides its `size`.
-    Box,
+    /// The square its `size` bounds, a rectangle when its sides differ.
+    Square,
 }
 
 /// The id of the particle Table's member holding its system's shape: one value for the whole
@@ -81,11 +81,11 @@ pub(super) fn is_shape_member(member: &Member) -> bool {
 
 impl ParticleShape {
     /// What a rule's parameter playing `particle_shape` holds of it, a `u32`: the shipped module
-    /// `coollab::particle_shape` names each (`DISK`, `BOX`).
+    /// `coollab::particle_shape` names each (`DISK`, `SQUARE`).
     pub fn index(self) -> u32 {
         match self {
             ParticleShape::Disk => 0,
-            ParticleShape::Box => 1,
+            ParticleShape::Square => 1,
         }
     }
 }

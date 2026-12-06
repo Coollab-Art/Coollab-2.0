@@ -108,7 +108,7 @@ fn particle_fields(
     ui.label(format!("Dimension: {}", settings.dimension.label()));
     ui.horizontal(|ui| {
         ui.label("Shape").on_hover_text(
-            "What its particles are for its physics, which Sprites draws by default: a Disk, stretched into an ellipse when their sides differ, or a Box, the rectangle of sides their size",
+            "What its particles are for its physics, which Sprites draws by default: a Disk, stretched into an ellipse when their sides differ, or a Square, stretched into a rectangle",
         );
         let dropdown_id = ui.id().with(("particle_shape", id));
         if let Some(shape) = typed_enum_dropdown(ui, dropdown_id, settings.shape) {

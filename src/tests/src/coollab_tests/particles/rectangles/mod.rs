@@ -1,8 +1,7 @@
-//! A particle scene of boxes, its particles the rows of the Table beside the test (`sizes.csv`,
+//! A particle scene of squares, its particles the rows of the Table beside the test (`sizes.csv`,
 //! its `position` and `size` columns playing their roles), each of a size whose sides differ but
 //! one, and no renderer placed: the default sprites draw each as the rectangle of sides its size,
-//! axis-aligned, its edges crisp - the shape the particle Table carries, which no wire into
-//! Sprites overrides.
+//! axis-aligned, its edges crisp - the scene's shape, which its Sprites draw by default.
 
 use crate::Result;
 use crate::coollab_tests::Project;
@@ -83,7 +82,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         particles,
         ParticleSceneSettings {
             dimension: Dimension::Two,
-            shape: ParticleShape::Box,
+            shape: ParticleShape::Square,
         },
         scenes.clone(),
         ParticleRules::new(),

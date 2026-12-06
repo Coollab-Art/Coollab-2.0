@@ -1,0 +1,30 @@
+```md
+A five-pointed star, one point up. A test fixture: a shape no shipped Brick draws.
+
+- **Radius**: from its centre to each point, 1 being half the image's height.
+```
+
+```json5
+{
+    inputs: [{id: "radius", type: "Length", default: 1}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    categories: ["Shapes"],
+}
+```
+
+```wgsl
+// Inigo Quilez's exact distance to a five-pointed star, its inner points half as far as its outer
+// ones: https://iquilezles.org/articles/distfunctions2d/
+fn main(p: vec2f) -> f32 {
+    let k1 = vec2f(0.809016994375, -0.587785252292);
+    let k2 = vec2f(-k1.x, k1.y);
+    var q = vec2f(abs(p.x), p.y);
+    q -= 2.0 * max(dot(k1, q), 0.0) * k1;
+    q -= 2.0 * max(dot(k2, q), 0.0) * k2;
+    q.x = abs(q.x);
+    q.y -= radius();
+    let ba = 0.5 * vec2f(-k1.y, k1.x) - vec2f(0.0, 1.0);
+    let h = clamp(dot(q, ba) / dot(ba, ba), 0.0, radius());
+    return length(q - ba * h) * sign(q.y * ba.x - q.x * ba.y);
+}
+```

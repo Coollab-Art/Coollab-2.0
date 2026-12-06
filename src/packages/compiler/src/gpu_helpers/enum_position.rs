@@ -30,11 +30,6 @@ pub(crate) fn enum_position_constants_wgsl<E: EnumValueBridge>(prefix: &str) -> 
         .collect()
 }
 
-/// The name [`enum_position_constants_wgsl`] gives `variant`'s constant.
-pub(crate) fn enum_position_constant<E: EnumValueBridge>(prefix: &str, variant: E) -> String {
-    option_constant(prefix, variant.label())
-}
-
 /// A WGSL constant of `wgsl_type` per option of an Enum, each a label and its number, named as
 /// [`option_constant`] names it: the name and the WGSL of each.
 pub(crate) fn option_constants_wgsl<'a>(

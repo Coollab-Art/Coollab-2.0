@@ -4,6 +4,7 @@ use super::wiring::{
 use super::{
     InputsFrom, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at, renderer_table_input,
 };
+use crate::built_in::draws_the_particles_shape;
 use crate::default_function::places_a_function;
 use crate::ui_node_kind::{graph_ui_node_pin_id, image_working_encoding};
 use crate::{
@@ -14,6 +15,7 @@ use compiler::gpu_helpers::HirBake;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::UpdateRate;
 use compiler::ir::{HirConstant, HirForEachRow};
+use compiler::particles::add_particles_own_shape_drawing;
 use compiler::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
 };
@@ -326,23 +328,22 @@ impl<'a> SceneLowering<'a> {
         let dimension = (interface.bound_dimension(None, wired_type)?).unwrap_or_default();
         let passed_as_function =
             interface.passed_as_function(&ui_node.instance_label, dimension, wired_type);
-        // Placed first, each read as a wire into its input, so the placement types the input as
-        // what its function computes (a lone Outline outlining a Disk: a shape).
-        let defaults = self.wired_default_functions(
+        let own_shapes = particles_own_shapes(
             graph,
-            scene,
+            interface,
             &placed_scene.picks,
             &wired,
-            &mut Vec::new(),
+            implicit.as_ref(),
         )?;
-        wired.extend(defaults);
-        // No UiNode name in these errors: `lower` adds it.
-        let placement = placement_of(interface, &wired, implicit.as_ref()).map_err(|error| {
-            // A renderer draws its particle scene's particles while nothing is wired into it -
-            // here, in a graph, it draws nothing.
-            let draws_nothing = self.kind == AuthoredSceneKind::Graph
-                && renderer_table_input(interface)
-                    .is_some_and(|table| !is_wired(self.ui_graph, index, &table.contract.id));
+        wired.extend(own_shapes);
+        // Placed first, each read as a wire into its input, so the placement types the input as
+        // what its function computes (a lone Outline outlining a Disk: a shape).
+        // A renderer draws its particle scene's particles while nothing is wired into it - here,
+        // in a graph, it draws nothing, nor has the defaults its particle scene gives it.
+        let draws_nothing = self.kind == AuthoredSceneKind::Graph
+            && renderer_table_input(interface)
+                .is_some_and(|table| !is_wired(self.ui_graph, index, &table.contract.id));
+        let pointing_to_a_particle_scene = |error: Error| {
             if draws_nothing {
                 error.fix(
                     "to make particles, add a particle scene (the scene bar's + > Particles) and place this node there: it draws that scene's particles",
@@ -350,7 +351,14 @@ impl<'a> SceneLowering<'a> {
             } else {
                 error
             }
-        })?;
+        };
+        let defaults = self
+            .wired_default_functions(graph, scene, &placed_scene.picks, &wired, &mut Vec::new())
+            .map_err(pointing_to_a_particle_scene)?;
+        wired.extend(defaults);
+        // No UiNode name in these errors: `lower` adds it.
+        let placement = placement_of(interface, &wired, implicit.as_ref())
+            .map_err(pointing_to_a_particle_scene)?;
         let bound = bound_slots_of(self.scenes, placed_scene, interface, &placement)?;
         let update_rate = ui_node
             .update_rate
@@ -673,4 +681,44 @@ fn picked_functions(
         functions.insert(slot.id.clone(), function);
     }
     Ok(functions)
+}
+
+/// What each input of a Sprites renderer of `interface` drawing the particles' shape
+/// ([`draws_the_particles_shape`]) that `wired` wires nothing into and `picks` picks nothing for
+/// is fed, as a wire into it: the shape the Table it draws carries, fed by `implicit` or wired.
+/// Nothing while no Table feeds it: it then draws nothing.
+fn particles_own_shapes(
+    graph: &mut HirGraph,
+    interface: &Interface,
+    picks: &BTreeMap<SlotId, SceneId>,
+    wired: &BTreeMap<SlotPath, Wire>,
+    implicit: Option<&ImplicitInput>,
+) -> Result<Vec<(SlotPath, Wire)>> {
+    let Some(table_input) = renderer_table_input(interface) else {
+        return Ok(Vec::new());
+    };
+    let table_id = &table_input.contract.id;
+    let particles = match implicit {
+        Some(implicit) if implicit.id == table_id => Some(implicit.producer.clone()),
+        Some(_) | None => {
+            (wired.get(&SlotPath::of_slot(table_id.clone()))).map(|wire| wire.producer.clone())
+        }
+    };
+    let Some((particles, table)) = particles.and_then(|particles| {
+        let table = particles.pin_type().as_data_slot()?.as_table()?;
+        Some((particles, table))
+    }) else {
+        return Ok(Vec::new());
+    };
+    let mut wires = Vec::new();
+    for input in (interface.inputs.iter()).filter(|input| draws_the_particles_shape(input)) {
+        let id = &input.contract.id;
+        let path = SlotPath::of_slot(id.clone());
+        if picks.contains_key(id) || wired.keys().any(|wired| wired.is_at_or_within(&path)) {
+            continue;
+        }
+        let drawing = add_particles_own_shape_drawing(graph, &table, particles.clone())?;
+        wires.push((path, Wire::of_default(drawing, None)));
+    }
+    Ok(wires)
 }

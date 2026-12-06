@@ -1,11 +1,12 @@
-//! A fountain particle scene - a Spray thrown from its Origin input, its particles made big by
-//! Init Size, under Gravity, drawn by soft Sprites (hardness 0) - placed twice as a pack in
-//! another particle scene: from the left and from the right, each placement its own particles,
-//! drawn apart. A pack's rules and renderers reach its own particles only: each Init Size joins
-//! its own births alone, so the two set no particle's size twice, and each brings its renderer,
-//! drawing its own particles. Frame 60 is a second in.
+//! A fountain particle scene - a Spray thrown from its Origin input, its particles made big by Init
+//! Size, under Gravity, drawn by soft Sprites (a Soft Shape of their Disk at a hardness of 0) -
+//! placed twice as a pack in another particle scene: from the left and from the right, each
+//! placement its own particles, drawn apart. A pack's rules and renderers reach its own particles
+//! only: each Init Size joins its own births alone, so the two set no particle's size twice, and
+//! each brings its renderer, drawing its own particles. Frame 60 is a second in.
 //! `pack_without_its_renderers` is the same with neither bringing its renderer.
 
+use super::SoftDisk;
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
@@ -22,7 +23,7 @@ use coollab_scenes::SceneCopySource;
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
-use slots::prelude::{BoolValue, NumberValue, PercentageValue, Value, Vector2Value};
+use slots::prelude::{BoolValue, NumberValue, Value, Vector2Value};
 use slots::{EditingSpec, SlotId, SlotPath, SlotType, ValueType};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -71,10 +72,7 @@ pub fn project(bring_renderers: bool) -> Result<Project> {
     ];
     // Read only while the fountain's renderer comes along.
     if bring_renderers {
-        values.push((
-            pin_key(FOUNTAIN, NodeId::new(0, 4), "hardness")?,
-            Value::Percentage(PercentageValue(0.0)),
-        ));
+        values.extend(soft_disk()?.values);
     }
     Ok(Project {
         graph: root()?,
@@ -85,6 +83,11 @@ pub fn project(bring_renderers: bool) -> Result<Project> {
             tables: Default::default(),
         },
     })
+}
+
+/// What the fountain's Sprites draw its particles as: their Disk, at a hardness of 0.
+fn soft_disk() -> Result<SoftDisk> {
+    SoftDisk::new(FOUNTAIN, [6, 7], 0.0)
 }
 
 /// The fountain: its Origin input wired into a Spray's, Init Size, Gravity, and soft Sprites.
@@ -107,14 +110,20 @@ fn fountain_graph() -> Result<UiGraph> {
             ui_node(3, "gravity", UiNodeKind::Rule(RuleCall { entry: GRAVITY })),
             ui_node(4, "soft", UiNodeKind::Scene(PlacedScene::new(SPRITES))),
             ui_node(5, "big", UiNodeKind::Rule(RuleCall { entry: INIT_SIZE })),
-        ],
-        connections: vec![UiConnection {
+        ]
+        .into_iter()
+        .chain(soft_disk()?.nodes)
+        .collect(),
+        connections: [UiConnection {
             from: UiNodeIndex(0),
             from_output: SlotPath::of_slot(SlotId::new(GRAPH_UI_NODE_PIN)?),
             to: UiNodeIndex(1),
             to_input: SlotPath::of_slot(SlotId::new("origin")?),
             conversion: None,
-        }],
+        }]
+        .into_iter()
+        .chain(SoftDisk::wires(5, 3)?)
+        .collect(),
     })
 }
 
@@ -146,7 +155,7 @@ fn root() -> Result<UiGraph> {
 }
 
 /// The rules beside the test, as a project copies them from the library, the built-in Sprites,
-/// the fountain and the host placing it.
+/// the shipped Disk and Soft Shape, the fountain and the host placing it.
 fn scenes(host: UiGraph) -> Result<Scenes> {
     let mut rules = ParticleRules::new();
     for (id, file) in [
@@ -161,6 +170,7 @@ fn scenes(host: UiGraph) -> Result<Scenes> {
         );
     }
     let mut scenes = Scenes::new();
+    SoftDisk::add_scenes(&mut scenes)?;
     let sprites = SceneCopySource::BuiltIn(BuiltInSource {
         id: "particles.sprites".to_owned(),
     });

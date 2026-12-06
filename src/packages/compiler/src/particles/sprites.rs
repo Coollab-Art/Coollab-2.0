@@ -1,25 +1,26 @@
-//! A minimal sprite renderer: an ellipse or a rectangle per row of any Table, from soft to crisp.
+//! A minimal sprite renderer: an image per row of any Table, tinted by the row's colour.
 
-use super::bindings::{Access, Bindings};
 use super::roles::column_playing;
 use super::shape::shape_member_of;
 use super::{Dimension, ParticleShape, attribute_wgsl_type, role_default_wgsl};
 use crate::gpu_helpers::{
-    HirInitialColorAttachment, HirMeshPass, TextureReads, UniformFields, enum_position_constant,
-    enum_position_constants_wgsl, enum_position_pin,
+    FunctionShader, HirInitialColorAttachment, HirMeshPass, ImageFilter, LeafBinding,
+    LeafBindingKind, TextureReads, UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformFields,
+    enum_position_constants_wgsl, fragment_footprint_wgsl, linear_sampler, option_constant,
 };
-use crate::hir_graph::{HirNode, TypedHirNode};
+use crate::hir_graph::{HirGraph, HirNode, TypedHirNode};
 use crate::image::ADDED_LIGHT_ENCODING;
 use crate::ir::*;
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::table::HirRowCount;
+use crate::wgsl_composer::{CodeEnvironment, WrittenNames};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
-use slots::prelude::{ColorValue, IntegerValue, PercentageValue, Value};
+use slots::prelude::{ColorValue, IntegerValue, PercentageValue};
 use slots::{
-    Bundle, ChannelWidth, ElementRole, Encoding, EnumValueBridge, InheritedRole, IntWidth, Role,
-    Table,
+    AlphaEncoding, Bundle, ChannelWidth, ElementRole, Encoding, EnumValueBridge, Form,
+    InheritedRole, InputKind, IntWidth, ResolvedConversion, Role, SlotId, Table, ValueTypeStep,
 };
 use utils::{Result, user_error};
 
@@ -32,29 +33,30 @@ const READ_ROLES: [ElementRole; 4] = [
     ElementRole::Size,
 ];
 
-/// What [`HirParticleSprites`] draws each row as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, EnumValueBridge, EnumDataType)]
-pub enum SpriteShape {
-    /// The shape its Table carries - a particle Table its system's - else a disk.
-    #[default]
-    Particles,
-    Disk,
-    Box,
-}
+/// The uniform fields holding the image's size, in pixels.
+const WIDTH_FIELD: &str = "width_in_pixels";
+const HEIGHT_FIELD: &str = "height_in_pixels";
 
-/// Draws each row of a Table as a [`ParticleShape`] - a disk, stretched into an ellipse when its
-/// sides differ, or an axis-aligned rectangle - soft or crisp as its `hardness` says, its light
-/// added onto transparent in linear light, into a float image with premultiplied alpha
-/// ([`ADDED_LIGHT_ENCODING`]): centred at its `position`, of sides its `size`, in its `color` times
-/// its `opacity`. Between them the image stays transparent, so it composites over what is below.
-/// One instanced quad per row, its vertex stage reading each column it finds by role from a
-/// storage buffer by `instance_index`.
+/// Draws each row of a Table as its `sprite`, an image evaluated at each pixel of an axis-aligned
+/// quad centred at the row's `position`, of sides its `size`, tinted by its `color` times its
+/// `opacity`; its light added onto transparent in linear light, into a float image with
+/// premultiplied alpha ([`ADDED_LIGHT_ENCODING`]). Between them the image stays transparent, so it
+/// composites over what is below. One instanced quad per row, its vertex stage reading each column
+/// it finds by role from a storage buffer by `instance_index`.
+///
+/// The sprite is read in its own frame, as any image is in its own: from -1 to 1 across the quad
+/// on both axes, `y` up - stretched to its sides, so a Disk of radius 1 fills a sprite as an
+/// ellipse. Its particles' shape is drawn by default ([`particle_shape_drawing`]), as their Table
+/// carries it.
 ///
 /// In 2D, a position's `y` goes up from -1 at the bottom of the image to 1 at its top, and `x`
-/// goes as far as the aspect ratio takes it, so a disk of equal sides stays round at any image
+/// goes as far as the aspect ratio takes it, so a sprite of equal sides stays square at any image
 /// size.
 // TODO(Particles) 3D, through a camera pin, once a storage array of `vec3` binds.
-// TODO(Particles) a rectangle turned by its `rotation`, once something writes it.
+// TODO(Particles) a sprite turned by its `rotation`, once something writes it.
+// TODO(Particles) a sprite larger than its quad - a Soft Shape `Centered` at a low hardness, an
+// `Outside` Outline, a glow - is clipped by it, until the quad grows to the bounds of what it draws.
+// TODO(Particles) a sprite varying per particle, through a map over the rows.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirParticleSprites {
@@ -63,22 +65,20 @@ pub struct HirParticleSprites {
     pub particles: InputPin<TypedAtConstruction>,
     /// The size of the image it draws into, playing the render size.
     pub render_size: InputPin<DtyImageSize>,
-    /// 0 fades each shape from its centre to its edge, 1 draws it solid, its edge anti-aliased
-    /// over about a pixel.
-    pub hardness: InputPin<DtyPercentage>,
-    /// What it draws each row as: by default the shape its Table carries - a particle Table its
-    /// system's - else a disk.
-    pub shape: InputPin<DtySpriteShape>,
+    /// What each row is drawn as, a function of a point of its frame ([`Self::SPRITE_TYPE`]).
+    pub sprite: InputPin<TypedAtConstruction>,
     table: Table,
 }
 
 impl HirParticleSprites {
-    /// Crisp enough that small particles no longer look blurry, yet short of 1 on purpose, to keep
-    /// a thin soft rim.
-    pub const DEFAULT_HARDNESS: PercentageValue = PercentageValue(0.9);
-
     /// The encoding of the image it draws, which a scene placing it declares its output in.
     pub const IMAGE_ENCODING: Encoding = ADDED_LIGHT_ENCODING;
+
+    /// What its `sprite` is read as: a colour, in linear light and premultiplied, of a position.
+    pub const SPRITE_TYPE: ValueFunctionType = ValueFunctionType {
+        encoding: Encoding::linear_float_color(AlphaEncoding::Premultiplied),
+        form: Form::IMAGE,
+    };
 
     /// Draws the rows of a Table of type `table`. A user error on a Table with no column, or one
     /// whose column playing a role it reads holds something else.
@@ -96,9 +96,7 @@ impl HirParticleSprites {
             particles: InputPin::new_typed("particles", DataType::Slot(table.slot_type())),
             render_size: InputPin::new("render_size")
                 .with_role(Role::Inherited(InheritedRole::render_size())),
-            hardness: InputPin::new("hardness")
-                .with_default(Value::Percentage(Self::DEFAULT_HARDNESS)),
-            shape: InputPin::new("shape"),
+            sprite: InputPin::new_typed("sprite", Self::SPRITE_TYPE.pin_type()),
             table,
         })
     }
@@ -114,22 +112,10 @@ impl TypedHirNode for HirParticleSprites {
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
         let particles = self.particles.require_producer()?;
         let render_size = self.render_size.require_producer()?;
-        let hardness = self.hardness.require_producer()?;
         let member = |graph: &mut IrGraph, id| -> Result<OutputPin<TypedAtConstruction>> {
             let mut member = HirBundleMember::new(Bundle::clone(&self.table), id)?;
             member.bundle.connect(particles.clone())?;
             Ok(graph.add_node(member))
-        };
-        let drawn_shape_position =
-            enum_position_pin::<SpriteShape>(graph, self.shape.require_producer()?)?;
-        let particles_shape_position = {
-            let carried = match shape_member_of(&self.table) {
-                Some(carried) => member(graph, &carried.id)?,
-                None => graph
-                    .add_node(HirConstant::new(ParticleShape::default()))
-                    .into_output_pin(),
-            };
-            enum_position_pin::<ParticleShape>(graph, carried)?
         };
         let mut read = Vec::new();
         for role in READ_ROLES {
@@ -137,6 +123,27 @@ impl TypedHirNode for HirParticleSprites {
                 read.push((role, column.id.clone(), read_as));
             }
         }
+        let sprite = FunctionShader::of(
+            graph,
+            &self.sprite,
+            &Self::SPRITE_TYPE,
+            ImageFilter::default(),
+        )?;
+        let columns = (read.iter())
+            .map(|(role, _, read_as)| {
+                Ok(format!(
+                    "var<storage, read> {}: array<{}>;",
+                    column_binding(*role),
+                    attribute_wgsl_type(*read_as)?
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let (vertex, fragment) = sprite.compose_with_vertex(
+            &[(WIDTH_FIELD, "f32"), (HEIGHT_FIELD, "f32")],
+            &columns,
+            |written| vertex_wgsl(written, &read),
+            fragment_wgsl,
+        )?;
         let rows = {
             let mut count = HirRowCount::new(self.table.clone())?;
             count.table.connect(particles.clone())?;
@@ -155,9 +162,19 @@ impl TypedHirNode for HirParticleSprites {
                 .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
+        let bindings = sprite.own_bindings();
+        let reads = (bindings.iter())
+            .filter_map(|binding| match binding.kind {
+                LeafBindingKind::Texture(accepts) => Some((binding.name.as_str(), accepts)),
+                LeafBindingKind::Field { .. }
+                | LeafBindingKind::Sampler
+                | LeafBindingKind::Rows => None,
+            })
+            .map(|(name, accepts)| Ok((fragment.binding(name)?.to_owned(), accepts.clone())))
+            .collect::<Result<Vec<_>>>()?;
         let mesh_pass = {
             let mut pass =
-                HirMeshPass::new(&vertex_wgsl(&read)?, &fragment_wgsl(), TextureReads::NONE)?;
+                HirMeshPass::new(&vertex.wgsl, &fragment.wgsl, TextureReads::ByName(reads))?;
             pass.label = self.label.or(Some("particle sprites".to_owned()));
             pass.add_color_target(
                 "color",
@@ -168,22 +185,32 @@ impl TypedHirNode for HirParticleSprites {
                 },
                 color_attachment,
             )?;
-            pass.input_pin("width_in_pixels")?.connect(size.width)?;
-            pass.input_pin("height_in_pixels")?.connect(size.height)?;
-            pass.declare_uniform_field("hardness", Encoding::Percentage(ChannelWidth::F32), None)?;
-            pass.input_pin("hardness")?.connect(hardness)?;
-            for (field, position) in [
-                ("drawn_shape", drawn_shape_position),
-                ("particles_shape", particles_shape_position),
-            ] {
-                pass.declare_uniform_field(field, Encoding::Integer(IntWidth::I32), None)?;
-                pass.input_pin(field)?.connect(position)?;
-            }
+            // The pass's pins are named after the fields and bindings as the shaders write them.
+            let field = |name: &str| vertex.member(UNIFORM_STRUCT, name);
+            pass.input_pin(field(WIDTH_FIELD)?)?.connect(size.width)?;
+            pass.input_pin(field(HEIGHT_FIELD)?)?.connect(size.height)?;
             // Each in the encoding it declares: a colour in linear light, its alpha straight.
             for (role, id, read_as) in &read {
-                let name = role.slot_id();
-                pass.declare_storage_element(name.as_str(), *read_as)?;
-                pass.input_pin(name.as_str())?.connect(member(graph, id)?)?;
+                let name = vertex.binding(&column_binding(*role))?;
+                pass.declare_storage_element(name, *read_as)?;
+                pass.input_pin(name)?.connect(member(graph, id)?)?;
+            }
+            for LeafBinding { name, leaf, kind } in bindings {
+                match kind {
+                    LeafBindingKind::Field { takes, encoding } => {
+                        let field = field(&name)?;
+                        pass.declare_uniform_field_taking(field, takes, *encoding, None)?;
+                        pass.input_pin(field)?.connect(leaf.producer.clone())?;
+                    }
+                    LeafBindingKind::Texture(_) | LeafBindingKind::Rows => {
+                        pass.input_pin(fragment.binding(&name)?)?
+                            .connect(leaf.producer.clone())?;
+                    }
+                    LeafBindingKind::Sampler => {
+                        pass.input_pin(fragment.binding(&name)?)?
+                            .connect(graph.add_node(linear_sampler()))?;
+                    }
+                }
             }
             pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(6))));
             pass.set_instance_end(rows);
@@ -193,10 +220,15 @@ impl TypedHirNode for HirParticleSprites {
     }
 }
 
-/// Each shape's light - its colour premultiplied by its coverage and alpha, as the fragment stage
-/// writes it - added onto what is there: shapes overlapping brighten. Its alpha combines as
+/// The storage array the column playing `role` is bound to.
+fn column_binding(role: ElementRole) -> String {
+    format!("{}_column", role.slot_id())
+}
+
+/// Each sprite's light - its colour times its tint, both premultiplied, as the fragment stage
+/// writes it - added onto what is there: sprites overlapping brighten. Its alpha combines as
 /// coverage, `a + b(1 - a)`: commutative, so the draw order does not matter, and never past 1. An
-/// isolated shape thus composites exactly over what is below, overlapping ones adding their light.
+/// isolated sprite thus composites exactly over what is below, overlapping ones adding their light.
 const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
     color: wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::One,
@@ -210,44 +242,29 @@ const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
     },
 };
 
-/// The vertex stage: a quad around each row's shape, its centre and half sides passed in pixels,
+/// The vertex stage: a quad around each row's sprite, its centre and half sides passed in pixels,
 /// unvaried, so the fragment stage measures from its own pixel centre - the same on every GPU,
 /// where an interpolated corner would not be.
-fn vertex_wgsl(read: &[(ElementRole, slots::SlotId, Encoding)]) -> Result<String> {
-    let mut bindings = Bindings::new();
-    bindings.uniform("parameters", "Parameters");
-    for (role, _, read_as) in read {
-        bindings.array(
-            Access::Read,
-            role.slot_id().as_str(),
-            attribute_wgsl_type(*read_as)?,
-        );
-    }
-    let mut wgsl = String::from(
-        "struct Parameters { width_in_pixels: f32, height_in_pixels: f32, hardness: f32, drawn_shape: i32, particles_shape: i32 }\n",
-    );
-    wgsl += bindings.wgsl();
-    wgsl += &enum_position_constants_wgsl::<ParticleShape>("SHAPE");
-    wgsl += &enum_position_constants_wgsl::<SpriteShape>("DRAWN");
+fn vertex_wgsl(written: &WrittenNames, read: &[(ElementRole, SlotId, Encoding)]) -> Result<String> {
     let mut values = String::new();
     for role in READ_ROLES {
-        let name = role.slot_id();
         let value = if read.iter().any(|(read_role, _, _)| *read_role == role) {
-            format!("{name}[instance]")
+            format!("{}[instance]", written.prelude_item(&column_binding(role))?)
         } else {
             role_default_wgsl(role, Dimension::Two)?
         };
-        values += &format!("    let particle_{name} = {value};\n");
+        values += &format!("    let particle_{} = {value};\n", role.slot_id());
     }
-    wgsl += &format!(
+    let inputs = written.prelude_item(UNIFORM_VARIABLE)?;
+    let width = written.prelude_member(UNIFORM_STRUCT, WIDTH_FIELD)?;
+    let height = written.prelude_member(UNIFORM_STRUCT, HEIGHT_FIELD)?;
+    Ok(format!(
         r"
 struct Sprite {{
     @builtin(position) clip_position: vec4f,
     @location(0) @interpolate(flat) center_in_pixels: vec2f,
     @location(1) @interpolate(flat) half_size_in_pixels: vec2f,
-    @location(2) @interpolate(flat) color: vec4f,
-    @location(3) @interpolate(flat) hardness: f32,
-    @location(4) @interpolate(flat) shape: i32,
+    @location(2) @interpolate(flat) tint: vec4f,
 }}
 
 @vertex
@@ -256,7 +273,7 @@ fn main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
         vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0),
         vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
     );
-    let size = vec2f(parameters.width_in_pixels, parameters.height_in_pixels);
+    let size = vec2f({inputs}.{width}, {inputs}.{height});
     // A unit of the 2D space spans half the image's height.
     let pixels_per_unit = 0.5 * size.y;
     // A negative side draws as its positive one.
@@ -267,85 +284,167 @@ fn main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     // Pixels count down from the image's top.
     sprite.center_in_pixels = 0.5 * size + vec2f(1.0, -1.0) * particle_position * pixels_per_unit;
     sprite.half_size_in_pixels = half_size * pixels_per_unit;
-    sprite.color = vec4f(particle_color.rgb, particle_color.a * particle_opacity);
-    sprite.hardness = parameters.hardness;
-    // The particles' own shape, unless it draws one of its own.
-    sprite.shape = parameters.particles_shape;
-    if parameters.drawn_shape == {drawn_disk} {{ sprite.shape = {disk}; }}
-    if parameters.drawn_shape == {drawn_box} {{ sprite.shape = {box_constant}; }}
+    let alpha = particle_color.a * particle_opacity;
+    sprite.tint = vec4f(particle_color.rgb * alpha, alpha);
     return sprite;
 }}
-",
-        drawn_disk = enum_position_constant("DRAWN", SpriteShape::Disk),
-        drawn_box = enum_position_constant("DRAWN", SpriteShape::Box),
-        disk = enum_position_constant("SHAPE", ParticleShape::Disk),
-        box_constant = enum_position_constant("SHAPE", ParticleShape::Box),
-    );
-    Ok(wgsl)
+"
+    ))
 }
 
-/// The fragment stage: each pixel's coverage of its shape, fading from where `hardness` says to
-/// the edge. Distances are in the shape's half sides, its edge at 1, so a soft one fades from its
-/// centre whatever its sides; a pixel spans the length of that distance's gradient - computed,
-/// as `fwidth` may be coarse or fine depending on the GPU - so a crisp edge is about a pixel wide
-/// all around, an ellipse's included, where scaling a circle's distance by one side would not be.
-fn fragment_wgsl() -> String {
-    format!(
-        r"{shapes}
-/// The coverage of a point `distance` from the centre, in half sides, a pixel spanning
-/// `pixel_width` of them.
-fn coverage_at(distance: f32, pixel_width: f32, hardness: f32) -> f32 {{
-    // The fade starts at the centre when soft, about a pixel inside the edge when hard.
-    let fade_start = hardness * max(1.0 - pixel_width, 0.0);
-    return 1.0 - smoothstep(fade_start, 1.0, distance);
-}}
-
+/// The fragment stage: `sprite` evaluated at the pixel's point of its frame, from -1 to 1
+/// across the quad, `y` up, the footprint set from that point first - so a pixel spans its true
+/// size in the frame on each axis, a stretched sprite's included - then tinted.
+fn fragment_wgsl(written: &WrittenNames, sprite: &str) -> Result<String> {
+    let set_footprint = fragment_footprint_wgsl(written, "point")?;
+    Ok(format!(
+        r"
 @fragment
 fn main(
     @builtin(position) pixel: vec4f,
     @location(0) @interpolate(flat) center_in_pixels: vec2f,
     @location(1) @interpolate(flat) half_size_in_pixels: vec2f,
-    @location(2) @interpolate(flat) color: vec4f,
-    @location(3) @interpolate(flat) hardness: f32,
-    @location(4) @interpolate(flat) shape: i32,
+    @location(2) @interpolate(flat) tint: vec4f,
 ) -> @location(0) vec4f {{
     // Guarded: a zero side would divide by zero.
     let half_size = max(half_size_in_pixels, vec2f(1e-6));
-    let offset = (pixel.xy - center_in_pixels) / half_size;
-    var coverage: f32;
-    if shape == {box_constant} {{
-        // Each axis fades on its own, the corners where both do.
-        let pixel_width = 1.0 / half_size;
-        coverage = coverage_at(abs(offset.x), pixel_width.x, hardness)
-            * coverage_at(abs(offset.y), pixel_width.y, hardness);
-    }} else {{
-        let distance = length(offset);
-        // A pixel spans the length of `distance`'s gradient, `offset / half_size / distance`,
-        // across the edge there; at the centre, where it has no direction, a pixel of the widest
-        // side.
-        let pixel_width = select(
-            1.0 / max(half_size.x, half_size.y),
-            length(offset / half_size) / distance,
-            distance > 1e-6,
-        );
-        coverage = coverage_at(distance, pixel_width, hardness);
-    }}
-    let alpha = color.a * coverage;
-    return vec4f(color.rgb * alpha, alpha);
+    // Pixels count down, the frame's `y` up.
+    let point = vec2f(1.0, -1.0) * (pixel.xy - center_in_pixels) / half_size;
+    {set_footprint}
+    return {sprite}(point) * tint;
 }}
-",
-        shapes = enum_position_constants_wgsl::<ParticleShape>("SHAPE"),
-        box_constant = enum_position_constant::<ParticleShape>("SHAPE", ParticleShape::Box),
-    )
+"
+    ))
+}
+
+/// Crisp enough that small particles no longer look blurry, yet short of 1 on purpose, to keep a
+/// thin soft rim: the hardness a particle scene draws its particles' shape with.
+pub const DEFAULT_SPRITE_HARDNESS: PercentageValue = PercentageValue(0.9);
+
+/// What a particle scene draws its particles as when nothing is wired into its Sprites' `sprite`
+/// ([`HirParticleSprites::sprite`]): their shape, a [`ParticleShape`] numbered by its option's
+/// position in its `shape` input, of radius 1 so it fills the sprite, softened inward by its
+/// `hardness` input, a [`Percentage`](slots::ValueType::Percentage).
+///
+/// The shipped Bricks compute the same - `Soft Shape` at `align: Inside` of a `Disk` or a `Square`
+/// of radius 1 - kept in step by hand: a format's scene graph has no library to place them from.
+/// But it measures its edge in the sprite's pixels, where Soft Shape's `footprint()`, the widest,
+/// blurs the narrow ends of a stretched sprite: it is always evaluated in a fragment stage.
+pub fn particle_shape_drawing() -> Result<HirValueFunction> {
+    let shape_constants = enum_position_constants_wgsl::<ParticleShape>("SHAPE");
+    let square = option_constant("SHAPE", ParticleShape::Square.label());
+    let mut drawing = HirValueFunction::new(
+        format!(
+            r"
+{shape_constants}
+fn main(position: vec2f) -> f32 {{
+    // Each shape's distance, and the direction it grows fastest in, of length 1, its signs
+    // dropped; anything at the centre, where it has none. Both computed, then one selected: the
+    // derivatives below stay in uniform control flow.
+    let disk_distance = length(position) - 1.0;
+    let disk_gradient = abs(position) / max(length(position), 1e-6);
+    let q = abs(position) - vec2f(1.0);
+    let outside = max(q, vec2f(0.0));
+    let square_distance = length(outside) + min(max(q.x, q.y), 0.0);
+    let nearest_side = select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), q.x > q.y);
+    let square_gradient = select(nearest_side, outside / length(outside), square_distance > 0.0);
+    let is_square = shape() == {square};
+    let distance = select(disk_distance, square_distance, is_square);
+    let gradient = select(disk_gradient, square_gradient, is_square);
+    // A pixel's extent in the frame along each axis, exact: the frame is linear across the sprite.
+    let pixel = fwidthFine(position);
+    // How much `distance` changes over a pixel, across the edge there; at the centre, a pixel of
+    // the widest side.
+    let pixel_width = select(min(pixel.x, pixel.y), length(gradient * pixel), any(gradient != vec2f(0.0)));
+    // The edge fades over a band inside the shape, `1 - hardness` of its radius wide, about a
+    // pixel at a hardness of 1.
+    let band = 1.0 - hardness() * max(1.0 - pixel_width, 0.0);
+    return 1.0 - smoothstep(-band, 0.0, distance);
+}}
+"
+        ),
+        "main",
+        ValueFunctionType {
+            encoding: Encoding::Opacity(ChannelWidth::F32),
+            form: Form::IMAGE,
+        },
+        vec![
+            (
+                SlotId::new(SHAPE_INPUT)?,
+                ValueFunctionType {
+                    encoding: Encoding::Integer(IntWidth::I32),
+                    form: Form::Value,
+                },
+                InputKind::Ordinary,
+            ),
+            (
+                SlotId::new(HARDNESS_INPUT)?,
+                ValueFunctionType {
+                    encoding: Encoding::Percentage(ChannelWidth::F32),
+                    form: Form::Value,
+                },
+                InputKind::Ordinary,
+            ),
+        ],
+        CodeEnvironment::none(),
+    )?;
+    drawing.label = Some("the particles' shape".to_owned());
+    Ok(drawing)
+}
+
+const SHAPE_INPUT: &str = "shape";
+const HARDNESS_INPUT: &str = "hardness";
+
+/// [`particle_shape_drawing`] added to `graph`, drawing `shape` at [`DEFAULT_SPRITE_HARDNESS`].
+pub fn add_particle_shape_drawing(
+    graph: &mut HirGraph,
+    shape: ParticleShape,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let position = graph.add_node(HirConstant::new(IntegerValue(i64::from(shape.index()))));
+    add_drawing_of(graph, position.into_output_pin())
+}
+
+/// [`particle_shape_drawing`] added to `graph` at [`DEFAULT_SPRITE_HARDNESS`], drawing the shape
+/// `particles`, a Table of type `table`, carries (`shape_member`): a Disk when it carries none, a
+/// Table not of particles.
+pub fn add_particles_own_shape_drawing(
+    graph: &mut HirGraph,
+    table: &Table,
+    particles: OutputPin<TypedAtConstruction>,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let Some(shape) = shape_member_of(table) else {
+        return add_particle_shape_drawing(graph, ParticleShape::Disk);
+    };
+    let mut member = HirBundleMember::new(Bundle::clone(table), &shape.id)?;
+    member.bundle.connect(particles)?;
+    let carried = graph.add_node(member);
+    let mut position = HirConvertTo::<DtyInteger>::new_from(DataType::ENUM);
+    position.conversion =
+        ResolvedConversion::of_value_type_step(ValueTypeStep::enum_position::<ParticleShape>());
+    position.input.connect(carried.into_output_pin())?;
+    let position = graph.add_node(position);
+    add_drawing_of(graph, position.into_output_pin())
+}
+
+/// [`particle_shape_drawing`] added to `graph`, drawing the shape at the position `shape` holds,
+/// at [`DEFAULT_SPRITE_HARDNESS`].
+fn add_drawing_of(
+    graph: &mut HirGraph,
+    shape: OutputPin<TypedAtConstruction>,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let mut drawing = particle_shape_drawing()?;
+    drawing.input_pin(SHAPE_INPUT)?.connect(shape)?;
+    (drawing.input_pin(HARDNESS_INPUT)?)
+        .connect(graph.add_node(HirConstant::new(DEFAULT_SPRITE_HARDNESS)))?;
+    Ok(graph.add_node(drawing))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hir_graph::HirGraph;
     use crate::plug_unwired_value_inputs_with_constants;
     use crate::test_utils::compile_blocking;
-    use slots::{Member, SlotId, SlotType, ValueType};
+    use slots::{Member, SlotType, ValueType};
 
     /// The columns it finds by role reach its vertex stage, the roles it lacks reading their
     /// default: it codegens with a position and no colour, opacity or size.
@@ -360,19 +459,75 @@ mod tests {
         )
         .unwrap();
         let mut graph = HirGraph::new();
-        let rows = graph.add_parameter_dyn("rows", DataType::Slot(table.slot_type()));
-        let mut sprites = HirParticleSprites::new(table).unwrap();
-        sprites.particles.connect(rows).unwrap();
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites).unwrap();
-        let image = graph.add_node(sprites);
-        graph.set_output(image);
-        compile_blocking(Box::new(graph)).unwrap();
+        let drawing = add_particle_shape_drawing(&mut graph, ParticleShape::Disk).unwrap();
+        compile_sprites(graph, table, drawing).unwrap();
+    }
+
+    /// Its own uniforms and the sprite's single values share one uniform block, which both stages
+    /// declare alike: a function of a position reading a colour wired as a single value composes.
+    #[test]
+    fn a_sprite_reading_a_single_value_shares_the_uniform_block() {
+        let mut graph = HirGraph::new();
+        let tint = graph.add_node(HirConstant::new(ColorValue::new(1.0, 0.5, 0.0, 1.0)));
+        let mut sprite = HirValueFunction::new(
+            "fn main(position: vec2f) -> vec4f { return tint() * position.x; }",
+            "main",
+            HirParticleSprites::SPRITE_TYPE,
+            vec![(
+                SlotId::new("tint").unwrap(),
+                ValueFunctionType {
+                    form: Form::Value,
+                    ..HirParticleSprites::SPRITE_TYPE
+                },
+                InputKind::Ordinary,
+            )],
+            CodeEnvironment::none(),
+        )
+        .unwrap();
+        sprite.input_pin("tint").unwrap().connect(tint).unwrap();
+        let sprite = graph.add_node(sprite);
+        compile_sprites(graph, positions_and_sizes(), sprite).unwrap();
+    }
+
+    /// Composed into the fragment stage, a sprite may take derivatives: the Square drawn,
+    /// antialiased through `fwidth`, composes.
+    #[test]
+    fn a_sprite_needing_the_fragment_stage_composes() {
+        let mut graph = HirGraph::new();
+        let drawing = add_particle_shape_drawing(&mut graph, ParticleShape::Square).unwrap();
+        compile_sprites(graph, positions_and_sizes(), drawing).unwrap();
     }
 
     #[test]
     fn a_column_not_holding_the_role_it_plays_is_refused() {
         let table = Table::new(vec![column("size", ValueType::Number)], vec![]).unwrap();
         assert!(HirParticleSprites::new(table).is_err());
+    }
+
+    fn compile_sprites(
+        mut graph: HirGraph,
+        table: Table,
+        sprite: OutputPin<TypedAtConstruction>,
+    ) -> Result<()> {
+        let rows = graph.add_parameter_dyn("rows", DataType::Slot(table.slot_type()));
+        let mut sprites = HirParticleSprites::new(table)?;
+        sprites.particles.connect(rows)?;
+        sprites.sprite.connect(sprite)?;
+        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
+        let drawn = graph.add_node(sprites);
+        graph.set_output(drawn);
+        compile_blocking(Box::new(graph)).map(|_| ())
+    }
+
+    fn positions_and_sizes() -> Table {
+        Table::new(
+            vec![
+                column("position", ValueType::Vector2),
+                column("size", ValueType::Vector2),
+            ],
+            vec![],
+        )
+        .unwrap()
     }
 
     /// A column of `value_type` playing the role its id names, as a CSV import gives it one.

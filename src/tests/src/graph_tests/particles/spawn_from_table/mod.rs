@@ -14,6 +14,7 @@ use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
     ParticleTableSpawner,
 };
+use compiler::particles::{ParticleShape, add_particle_shape_drawing};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use runtime::{NodeId, UiNodePath};
@@ -95,6 +96,9 @@ fn spawn_from_table() -> Result<Box<dyn ErasedHirNode>> {
     let sprites = {
         let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
+        sprites
+            .sprite
+            .connect(add_particle_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
     };

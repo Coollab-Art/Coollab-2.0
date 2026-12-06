@@ -5,6 +5,7 @@ use crate::Result;
 use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
+use compiler::particles::add_particle_shape_drawing;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleShape, ParticleSources,
@@ -51,7 +52,7 @@ fn pile() -> Result<Box<dyn ErasedHirNode>> {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                shape: ParticleShape::Box,
+                shape: ParticleShape::Square,
                 rules: rules.clone(),
                 populations: vec![ParticlePopulation {
                     id: ui_node_path(4),
@@ -79,6 +80,10 @@ fn pile() -> Result<Box<dyn ErasedHirNode>> {
     let sprites = {
         let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
+        sprites.sprite.connect(add_particle_shape_drawing(
+            &mut graph,
+            ParticleShape::Square,
+        )?)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
     };

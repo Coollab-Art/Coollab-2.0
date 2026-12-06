@@ -1,5 +1,6 @@
 use super::*;
 use crate::particles::ParticleRule;
+use crate::particles::add_particle_shape_drawing;
 use crate::particles::shape::{is_shape_member, shape_member};
 use crate::particles::ui_node_path;
 use crate::particles::{RADIUS_INPUT, TestRule, test_rule, test_rule_source};
@@ -118,6 +119,10 @@ fn a_colour_column_plays_the_colour_role_and_a_number_one_the_opacity() {
         .unwrap();
     let mut sprites = crate::particles::HirParticleSprites::new(output_table).unwrap();
     sprites.particles.connect(particles).unwrap();
+    sprites
+        .sprite
+        .connect(add_particle_shape_drawing(&mut graph, ParticleShape::Disk).unwrap())
+        .unwrap();
     crate::plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites).unwrap();
     let image = graph.add_node(sprites);
     graph.set_output(image);
@@ -835,7 +840,7 @@ fn the_particle_table_carries_its_system_s_shape() {
     let system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
-            shape: ParticleShape::Box,
+            shape: ParticleShape::Square,
             rules: vec![instance(1, GRAVITY, "strength", None)],
             populations: vec![ParticlePopulation {
                 id: ui_node_path(0, 3),

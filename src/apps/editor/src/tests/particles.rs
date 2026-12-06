@@ -119,17 +119,17 @@ fn the_particles_shape_recompiles_and_holds_across_a_restart() {
     editor
         .run_command(scene::SetParticleShape {
             scene: particles,
-            shape: ParticleShape::Box,
+            shape: ParticleShape::Square,
         })
         .unwrap();
-    assert_eq!(shape(&editor), ParticleShape::Box);
+    assert_eq!(shape(&editor), ParticleShape::Square);
     assert_ne!(key(&editor), before);
     editor.run_command(history::Undo).unwrap();
     assert_eq!(shape(&editor), ParticleShape::Disk);
     editor.run_command(history::Redo).unwrap();
 
     let editor = editor.restart();
-    assert_eq!(shape(&editor), ParticleShape::Box);
+    assert_eq!(shape(&editor), ParticleShape::Square);
 }
 
 #[test]

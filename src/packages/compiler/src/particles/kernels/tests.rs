@@ -752,7 +752,7 @@ fn a_neighbor_constraint_cuts_the_update_into_valid_kernels() {
         let spray = rule_in(SPRAY, "speed", dimension, |_| {});
         let system = |rules, populations| SystemSource {
             dimension,
-            shape: ParticleShape::Box,
+            shape: ParticleShape::Square,
             rules,
             populations,
             table_spawners: Vec::new(),
@@ -1195,7 +1195,7 @@ fn evolve(age: f32, dt: f32, shape: u32) -> f32 { return age + dt * f32(shape) *
     );
     let source = SystemSource {
         dimension: Dimension::Two,
-        shape: ParticleShape::Box,
+        shape: ParticleShape::Square,
         rules: vec![aging.instance(1)],
         populations: vec![Population {
             id: ui_node_path(0, 99),

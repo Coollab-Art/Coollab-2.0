@@ -1,8 +1,9 @@
 //! A Spray throwing a wide fan and two Sprites renderers with complementary filters: the particles
-//! left of the middle drawn soft (hardness 0), those right of it crisp (hardness 1), both into the
-//! scene's one image. Each renderer draws only the particles passing its filter, compacted into a
+//! left of the middle drawn soft (a Soft Shape of their Disk at a hardness of 0), those right of it
+//! crisp (at 1), both into the scene's one image. Each renderer draws only the particles passing its filter, compacted into a
 //! Table of their own: no particle is drawn twice, none is missed. Frame 60 is a second in.
 
+use super::SoftDisk;
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
@@ -19,7 +20,7 @@ use coollab_scenes::SceneCopySource;
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
-use slots::prelude::{NumberValue, PercentageValue, Value, Vector2Value};
+use slots::prelude::{NumberValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,6 +31,8 @@ const SPRITES: SceneId = SceneId::from_raw(2);
 const SPRAY: RuleId = RuleId::from_raw(3);
 
 pub fn test() -> Result<Project> {
+    let soft = SoftDisk::new(PARTICLES, [4, 5], 0.0)?;
+    let crisp = SoftDisk::new(PARTICLES, [6, 7], 1.0)?;
     let sprites = |counter, label, condition: &str| UiNode {
         filter: ParticleFilter {
             sources: Vec::new(),
@@ -43,24 +46,25 @@ pub fn test() -> Result<Project> {
             ui_node(1, "spray", UiNodeKind::Rule(RuleCall { entry: SPRAY })),
             sprites(2, "soft on the left", "position.x < 0.0"),
             sprites(3, "crisp on the right", "position.x >= 0.0"),
-        ],
-        connections: Vec::new(),
+        ]
+        .into_iter()
+        .chain(soft.nodes)
+        .chain(crisp.nodes)
+        .collect(),
+        connections: [SoftDisk::wires(3, 1)?, SoftDisk::wires(5, 2)?]
+            .into_iter()
+            .flatten()
+            .collect(),
     };
-    let values = vec![
+    let mut values = vec![
         (
             pin_key(1, "origin")?,
             Value::Vector2(Vector2Value(DVec2::new(0.0, -0.8))),
         ),
         (pin_key(1, "spread")?, Value::Number(NumberValue(1.0))),
-        (
-            pin_key(2, "hardness")?,
-            Value::Percentage(PercentageValue(0.0)),
-        ),
-        (
-            pin_key(3, "hardness")?,
-            Value::Percentage(PercentageValue(1.0)),
-        ),
     ];
+    values.extend(soft.values);
+    values.extend(crisp.values);
     Ok(Project {
         graph: root()?,
         shown: UiNodeIndex(1),
@@ -103,8 +107,8 @@ fn root() -> Result<UiGraph> {
     })
 }
 
-/// The Spray beside the test, as a project copies it from the library, the built-in Sprites, and
-/// the particle scene using them.
+/// The Spray beside the test, as a project copies it from the library, the built-in Sprites, the
+/// shipped Disk and Soft Shape, and the particle scene using them.
 fn scenes(particles: UiGraph) -> Result<Scenes> {
     let spray = BrickText::read(&beside_the_test("spray.clbbrick"))?;
     let rules = ParticleRules::from([(
@@ -112,6 +116,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         Ok(Arc::new(spray.reflect_rule(&shipped_modules())?).into()),
     )]);
     let mut scenes = Scenes::new();
+    SoftDisk::add_scenes(&mut scenes)?;
     let sprites = SceneCopySource::BuiltIn(BuiltInSource {
         id: "particles.sprites".to_owned(),
     });

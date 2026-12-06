@@ -3,7 +3,7 @@ use super::role::renderer_table_input;
 use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at_member, at_pack};
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
-use crate::built_in::default_particle_renderer;
+use crate::built_in::{default_particle_renderer, draws_the_particles_shape};
 use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of};
 use crate::ui_graph::wiring::{NodeWires, Target, Wire, connect_and_plug, converted_producer};
 use crate::ui_graph::{InputsFrom, UiNodeIndex, interface_of};
@@ -12,7 +12,9 @@ use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirAddedImages;
 use compiler::ir::{HirConstant, argument_pin};
-use compiler::particles::{HirParticleSystem, ParticleRuleInstance, RuleInputKind};
+use compiler::particles::{
+    HirParticleSystem, ParticleRuleInstance, RuleInputKind, add_particles_own_shape_drawing,
+};
 use compiler::pin::PinType;
 use compiler::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, OutputPin, OutputPins,
@@ -549,7 +551,7 @@ fn added_images(
 }
 
 /// [`default_particle_renderer`] into the graph at all its defaults, drawing
-/// `particles`: its image.
+/// `particles`, each particle drawn as the shape its Table carries: its image.
 fn place_implicit_renderer(
     graph: &mut HirGraph,
     particles: OutputPin<TypedAtConstruction>,
@@ -570,6 +572,15 @@ fn place_implicit_renderer(
     })?;
     // Its render size, playing an inherited role, it asks its graph for.
     let mut node = renderer.hir_node(&BoundSlots::of_types(placement.bound_types))?;
+    let table = (particles_type
+        .as_ref()
+        .and_then(|slot_type| slot_type.as_table()))
+    .internal_context("a renderer drawing no Table")?;
+    for input in (interface.inputs.iter()).filter(|input| draws_the_particles_shape(input)) {
+        let drawing = add_particles_own_shape_drawing(graph, &table, particles.clone())?;
+        node.input_pin(input.contract.id.as_str())?
+            .connect(drawing)?;
+    }
     node.input_pin(particles_id.as_str())?.connect(particles)?;
     // Nothing edits them: each other input is its default, a constant.
     plug_unwired_value_inputs_with_constants(graph, &mut *node)?;

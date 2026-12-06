@@ -32,16 +32,19 @@ mod ui_node_kind;
 pub use brick::{
     Brick, BrickOutput, BrickSource, BrickText, ParsedBrick, RuleId, read_brick, read_rule_source,
 };
-pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
+pub use built_in::{
+    Audience, BuiltInScene, BuiltInSource, built_in_scenes, draws_the_particles_shape,
+    scene_for_quick_fix,
+};
 pub use default_function::{
     DefaultFunctions, fits_in_place_of_default, places_a_function, role_default_types,
     type_default_function,
 };
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;
+pub use module::ModuleText;
 #[cfg(any(test, feature = "test-support"))]
 pub use module::shipped_modules;
-pub use module::ModuleText;
 pub use particle_scene::{
     HeldRule, ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes, RuleReflection,
 };

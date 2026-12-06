@@ -1,12 +1,15 @@
-//! `HirParticleSprites`'s `hardness`, the root's input each variant gives: at 0 each disk fades
-//! from its centre to its edge, at 1 it is solid up to its edge, anti-aliased over about a pixel.
+//! The hardness of the Disk a particle scene's Sprites draw by default (`particle_shape_drawing`),
+//! the root's input each variant gives: at 0 each disk fades from its centre to its edge, at 1 it
+//! is solid up to its edge, anti-aliased over about a pixel.
 //! The disks range from a few pixels to a quarter of the image's height across, so both the
 //! smallest and the largest show the difference; the two overlapping ones add up their light.
 
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use compiler::particles::{HirParticleSprites, SpriteShape};
+use compiler::particles::{
+    DEFAULT_SPRITE_HARDNESS, HirParticleSprites, ParticleShape, particle_shape_drawing,
+};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::*;
@@ -17,17 +20,20 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let hardness = graph.add_parameter_with_default::<DtyPercentage>(
         "hardness",
-        Value::Percentage(HirParticleSprites::DEFAULT_HARDNESS),
+        Value::Percentage(DEFAULT_SPRITE_HARDNESS),
         EditingSpec::default(),
     );
     let (points, table) = points(&mut graph)?;
     let sprites = {
         let mut sprites = HirParticleSprites::new(table)?;
         sprites.particles.connect(points)?;
-        sprites.hardness.connect(hardness);
-        sprites
-            .shape
-            .connect(graph.add_node(HirConstant::new(SpriteShape::default())));
+        let mut disk = particle_shape_drawing()?;
+        let shape = graph.add_node(HirConstant::new(IntegerValue(i64::from(
+            ParticleShape::Disk.index(),
+        ))));
+        disk.input_pin("shape")?.connect(shape)?;
+        disk.input_pin("hardness")?.connect(hardness)?;
+        sprites.sprite.connect(graph.add_node(disk))?;
         graph.add_node(sprites)
     };
     graph.set_output(sprites);

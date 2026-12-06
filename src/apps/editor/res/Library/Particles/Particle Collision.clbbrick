@@ -1,7 +1,7 @@
 ```md
 Keeps the particles from overlapping: a particle touching others is pushed out of them, so they pile up like balls or boxes instead of passing through each other.
 
-Each particle collides as the scene's shape: a Disk as the circle of its largest side, a Box as its rectangle, upright.
+Each particle collides as the scene's shape: a Disk as the circle of its largest side, a Square as its rectangle, upright.
 
 The scene steps at least 60 times a second: the longer a step, the deeper a pile sinks into itself. Particles crossing more than their size in a step can still pass through each other; raising the scene's minimum rate shortens the steps.
 
@@ -27,7 +27,7 @@ Tip: add Gravity and Bounce in Bounds to pile particles up at the bottom of a bo
 ```wgsl
 import coollab::random::hashed_direction;
 import coollab::dimension::{largest_side, smallest_side};
-import coollab::particle_shape::BOX;
+import coollab::particle_shape::SQUARE;
 
 // Summed over the particles it touches: how far it moves out of each, and how many there are.
 struct Contacts { push: Vector, count: f32 }
@@ -42,8 +42,8 @@ fn interact(position: Vector, size: Vector, element_id: u32, other_position: Vec
     let low = min(element_id, other_element_id);
     let high = max(element_id, other_element_id);
     let apart = select(-1.0, 1.0, element_id > other_element_id) * hashed_direction(low, high);
-    if shape == BOX {
-        // TODO(Particles) a rotated box, once something writes `rotation`: separating axes.
+    if shape == SQUARE {
+        // TODO(Particles) a rotated Square, once something writes `rotation`: separating axes.
         let overlap = 0.5 * (abs(size) + abs(other_size)) - abs(offset);
         if any(overlap <= Vector()) {
             return Contacts(Vector(), 0.0);

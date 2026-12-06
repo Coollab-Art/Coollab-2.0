@@ -10,6 +10,7 @@ use compiler::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::HirParticleSprites;
+use compiler::particles::{ParticleShape, add_particle_shape_drawing};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use compiler::table::HirRowCount;
@@ -25,6 +26,9 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let sprites = {
         let mut sprites = HirParticleSprites::new(table)?;
         sprites.particles.connect(kept)?;
+        sprites
+            .sprite
+            .connect(add_particle_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
     };
