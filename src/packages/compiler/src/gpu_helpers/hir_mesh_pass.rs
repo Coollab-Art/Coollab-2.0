@@ -162,8 +162,8 @@ impl HirMeshPass {
     }
 
     /// Add one color target: how it stores what it holds, how the fragment's output blends
-    /// into it (`None` replaces), and the attachment to render into, in one
-    /// call so the two can never disagree. Every channel is written.
+    /// into it (`None` replaces), and the attachment to render into. Every
+    /// channel is written.
     ///
     /// `name` is the fragment output to feed, and also names the matching output
     /// pin (select it later with `output_pin_named(name)`). Call order is
@@ -174,6 +174,9 @@ impl HirMeshPass {
     ///
     /// Errs on a name the fragment shader doesn't declare, an output already fed
     /// by another call, or a producer of the wrong data type.
+    // TODO(Compiler) the attachment's producer is built from its own `Stored`, so it can still
+    // disagree with the target's: build or verify the attachment from the `ColorTarget`, as
+    // `ColorTarget::initial_color_attachment` does for the fullscreen pass.
     pub fn add_color_target<P: ConnectInto<DtyColorAttachment>>(
         &mut self,
         name: impl Into<String>,

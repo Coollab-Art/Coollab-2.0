@@ -101,6 +101,8 @@ impl BufferData {
     }
 
     pub fn from_texts(key: Key, texts: TextColumn) -> Self {
+        // TODO(Tables) `Held::Value` here means "a column of texts", not a single value: derive the
+        // text case from `BufferContent::Text` once slots has a column storage type for texts.
         Self {
             key,
             held: Held::Value(Encoding::Text),
