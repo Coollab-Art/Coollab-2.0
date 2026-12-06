@@ -6,13 +6,13 @@ use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button;
 use crate::document::{Document, NodeId, WirePlug};
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
-use crate::wire_conversion::{ChoiceLabel, range_label};
+use crate::wire_conversion::{ChoiceLabel, range_label, resolution_choice_label};
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
     AlphaRemoval, Backdrop, ColorToNumber, Domain, DragSpeed, Fit, FitTarget, FrequencyUnit,
-    PercentageToNumber, PercentageToPercentage, RadianceToColor, Rounding, Tempo, TimeUnit,
-    Transfer, TruthThreshold, ValueRange, WireReading,
+    PercentageToNumber, PercentageToPercentage, RadianceToColor, ResolutionOffer, ResolutionSource,
+    Rounding, Tempo, TimeUnit, Transfer, TruthThreshold, ValueRange, WireReading,
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
@@ -63,11 +63,11 @@ pub(super) fn show_wire(
             "The conversion chosen on it no longer fits its types: it is back to its default.",
         );
     }
-    let current = *applied.conversion();
+    let current = applied.conversion().clone();
     // What the input takes - a fit's ranges, the range a percentage is remapped onto - is shown as
     // its ValueType's values are.
     let shown = Shown::of(offer.target_value_type());
-    let mut edited = current;
+    let mut edited = current.clone();
     let mut released = false;
     ui.push_id(("inspector_wire", wire), |ui| {
         if let Some(reading) = &mut edited.wire_reading {
@@ -79,6 +79,9 @@ pub(super) fn show_wire(
         }
         if let (Some(fit), Some(target)) = (&mut edited.fit, offer.fit_into()) {
             fit_editor(ui, fit, target, shown, &mut released);
+        }
+        if let Some(offer) = offer.resolution() {
+            resolution_editor(ui, &mut edited.resolution, offer);
         }
     });
     if edited != current {
@@ -204,6 +207,29 @@ fn reading_editor(
             labelled_number(ui, "True above", threshold, released);
         }
     }
+}
+
+/// `chosen`, where a function the wire carries is baked at, among what `offer` offers.
+fn resolution_editor(ui: &mut Ui, chosen: &mut Option<ResolutionSource>, offer: &ResolutionOffer) {
+    let label =
+        |choice: Option<&ResolutionSource>| capitalized(&resolution_choice_label(choice, offer));
+    ui.horizontal(|ui| {
+        ui.label("Baked at");
+        egui::ComboBox::from_id_salt("resolution")
+            .selected_text(label(chosen.as_ref()))
+            .show_ui(ui, |ui| {
+                for choice in offer.choices() {
+                    let selected = choice == *chosen;
+                    if ui
+                        .selectable_label(selected, label(choice.as_ref()))
+                        .clicked()
+                        && !selected
+                    {
+                        *chosen = choice;
+                    }
+                }
+            });
+    });
 }
 
 /// `number` after `label`, `released` once it stops being dragged or typed

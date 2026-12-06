@@ -136,7 +136,7 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
     editor
         .run_command(SetWireConversion {
             wire: Some(into_bool),
-            conversion: above_one,
+            conversion: above_one.clone(),
         })
         .unwrap();
     assert_eq!(

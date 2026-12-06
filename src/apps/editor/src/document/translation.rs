@@ -67,7 +67,7 @@ impl Document {
                 from_output: output.path,
                 to: index_of(wire.to.node)?,
                 to_input: input.path,
-                conversion: source.conversion(wire.to).copied(),
+                conversion: source.conversion(wire.to).cloned(),
             });
         }
 

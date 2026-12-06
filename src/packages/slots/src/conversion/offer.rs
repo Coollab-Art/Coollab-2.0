@@ -2,7 +2,8 @@ use super::{
     Conversion, FitTarget, PercentageToNumber, RadianceToColor, ResolvedFit, ValueRange,
     ValueTypeStep, WireReading,
 };
-use crate::{AlphaRemoval, Application, Form, ValueType};
+use crate::{AlphaRemoval, Application, Form, ResolutionSource, SlotId, ValueType};
+use std::iter::once;
 use utils::{OptionExt, Result, internal_error};
 
 /// A conversion as an op applies it: each part resolved, its fit against its [`FitTarget`].
@@ -23,7 +24,7 @@ pub struct ResolvedValueConversion {
 
 /// What a wire between two slots offers to choose, and converts by
 /// default: `plug`'s answer for an allowed plug.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Offer {
     /// At its default: a subtype's, a number read as a percentage, or a reading the wire may
     /// choose another of.
@@ -38,6 +39,21 @@ pub struct Offer {
     /// How the input's code reads what the wire carries: as it is, lifted, at its value, or a
     /// Brick passed as a function.
     application: Application,
+    /// Where a function it carries into stored data may be baked at instead of the input's own
+    /// resolution, where that one falls back.
+    resolution: Option<ResolutionOffer>,
+}
+
+/// What a wire carrying a function into an input of stored data whose resolution falls back - its
+/// producer's own (`ResolutionSource::Native`), which a function has none of, so the render size -
+/// offers to bake it at instead: the render size, chosen once and for all, or the size another
+/// input of its reader receives (`ResolutionSource::FromInput`).
+#[derive(Clone, PartialEq, Debug)]
+pub struct ResolutionOffer {
+    /// The input's own source, which a wire choosing none bakes at.
+    pub default: ResolutionSource,
+    /// The reader's inputs of an image's size (`Interface::image_size_inputs`).
+    pub size_inputs: Vec<SlotId>,
 }
 
 /// The ValueTypes a wire converts between, and what it converts into.
@@ -74,7 +90,7 @@ impl ConvertedInto {
 }
 
 /// The conversion a wire applies, from what is stored on it.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum Applied {
     /// What is stored on it, each part at its default where nothing is.
     Chosen(Conversion),
@@ -91,6 +107,7 @@ impl Offer {
         fit_into: None,
         value_types: None,
         application: Application::Direct,
+        resolution: None,
     };
 
     pub(crate) fn new(
@@ -105,7 +122,21 @@ impl Offer {
             fit_into,
             value_types: Some(value_types),
             application: Application::Direct,
+            resolution: None,
         }
+    }
+
+    /// It, a function it carries into stored data bakeable at what `resolution` offers.
+    pub(crate) fn baked_at(self, resolution: ResolutionOffer) -> Self {
+        Self {
+            resolution: Some(resolution),
+            ..self
+        }
+    }
+
+    /// Where a function it carries may be baked at, when it offers a choice of it.
+    pub fn resolution(&self) -> Option<&ResolutionOffer> {
+        self.resolution.as_ref()
     }
 
     /// It, what the wire carries read by the input's code as `application` says.
@@ -139,6 +170,7 @@ impl Offer {
             },
             alpha: None,
             fit: self.fit_into.as_ref().map(FitTarget::default_fit),
+            resolution: None,
         }
     }
 
@@ -195,11 +227,13 @@ impl Offer {
         matches!(self.value_type_step, Some(ValueTypeStep::Reading(reading)) if reading.has_choice())
             || self.alpha_removal.is_some()
             || self.fit_into.is_some()
+            || self.resolution.is_some()
     }
 
     /// Whether `choice` chooses among what it offers: each part offered,
     /// its ValueType reading of the same pair of ValueTypes, its fit one its target takes
-    /// ([`Fit::fits_into`](super::Fit::fits_into)).
+    /// ([`Fit::fits_into`](super::Fit::fits_into)), its resolution one of its
+    /// [`ResolutionOffer::choices`].
     pub fn admits(&self, choice: &Conversion) -> bool {
         let wire_reading_offered = match (self.default_choice().wire_reading, choice.wire_reading) {
             (Some(default), Some(chosen)) => {
@@ -213,8 +247,14 @@ impl Offer {
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
         };
+        let resolution_offered = match (&self.resolution, &choice.resolution) {
+            (_, None) => true,
+            (Some(offer), Some(_)) => offer.choices().contains(&choice.resolution),
+            (None, Some(_)) => false,
+        };
         wire_reading_offered
             && fit_offered
+            && resolution_offered
             && (choice.alpha.is_none() || self.alpha_removal.is_some())
     }
 
@@ -222,13 +262,13 @@ impl Offer {
     pub fn applied(&self, stored: Option<&Conversion>) -> Applied {
         match stored {
             None => Applied::Chosen(self.default_choice()),
-            Some(stored) if self.admits(stored) => Applied::Chosen(*stored),
+            Some(stored) if self.admits(stored) => Applied::Chosen(stored.clone()),
             Some(_) => Applied::FellBack(self.default_choice()),
         }
     }
 
     /// `choice`, which it admits, as an op applies it, its reading resolved
-    /// ([`WireReading::resolved_step`]). Errs on a domain holding no value of the target's
+    /// ([`WireReading::resolved_step`]); its resolution is its bake's, never an op's. Errs on a domain holding no value of the target's
     /// ValueType, and as an internal error on a part chosen that it does not offer, or one it
     /// offers left out.
     pub fn resolved(&self, choice: &Conversion) -> Result<ResolvedConversion> {
@@ -293,6 +333,20 @@ impl Offer {
         };
         // A fit as is only comes with a ValueType step of its own.
         value_type_step_is_implicit && alpha_is_implicit && choice.fit.is_none()
+    }
+}
+
+impl ResolutionOffer {
+    /// Each source a wire may choose, `None` for the input's own: that one, the render size, then
+    /// each input of an image's size.
+    pub fn choices(&self) -> Vec<Option<ResolutionSource>> {
+        once(None)
+            .chain(once(Some(ResolutionSource::RenderSize)))
+            .chain(
+                (self.size_inputs.iter().cloned())
+                    .map(|slot| Some(ResolutionSource::FromInput(slot))),
+            )
+            .collect()
     }
 }
 
@@ -411,7 +465,7 @@ mod tests {
         };
         assert_eq!(
             into(Domain::UNIT).applied(Some(&wrap)),
-            Applied::Chosen(wrap)
+            Applied::Chosen(wrap.clone())
         );
         assert!(into(Domain::NON_NEGATIVE).applied(Some(&wrap)).fell_back());
     }

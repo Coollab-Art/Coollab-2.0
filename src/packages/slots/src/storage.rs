@@ -43,7 +43,7 @@ pub enum SampleType {
 }
 
 /// Where the resolution of what is baked for an input comes from.
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum ResolutionSource {
     /// The producer's own size (an image file, a video). A function has none: it is baked at the
     /// render size.

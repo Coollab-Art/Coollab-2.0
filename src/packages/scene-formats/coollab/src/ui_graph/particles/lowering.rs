@@ -501,8 +501,10 @@ fn connect_rule_inputs(
             pin_type: system.rule_input(member.id(), &slot)?.pin_type(),
             contract: Some(&input.contract),
             accepts: None,
+            // A rule's inputs are baked at its host's footprint, never a size of its own.
+            size_inputs: &[],
         };
-        let (producer, warning) = converted_producer(graph, &wire, &target, &path)?;
+        let (producer, _, warning) = converted_producer(graph, &wire, &target, &path)?;
         warnings.extend(warning);
         system.rule_input(member.id(), &slot)?.connect(producer)?;
     }

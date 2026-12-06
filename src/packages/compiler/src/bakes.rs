@@ -375,4 +375,31 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
         graph.set_output(image);
         assert!(insert_bakes(&mut graph).is_err());
     }
+
+    /// Plugged, its input of a resolution is the size the function is baked at, never the render
+    /// size: what a wire choosing a resolution relies on (`InputPinView::bake_at`).
+    #[test]
+    fn a_resolution_from_an_input_is_the_size_it_receives() {
+        let mut graph = IrGraph::new();
+        let red = graph.add_node(red());
+        let size = graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new_clamped(
+            8, 4,
+        ))));
+        let storage = StorageRequirement {
+            formats: StorageFormats::Sampled(SampleType::Float { filterable: true }),
+            resolution: ResolutionSource::FromInput(SlotId::new("resolution").unwrap()),
+        };
+        let mut image =
+            HirAsImage::new(DataType::COLOR_IMAGE, AcceptedEncodings::Any, storage).unwrap();
+        image.image.connect(red).unwrap();
+        image.resolution.as_mut().unwrap().connect(size);
+        let image = graph.add_node(image);
+        graph.set_output(image);
+        insert_bakes(&mut graph).unwrap();
+        let read_by_the_bake = (graph.nodes.iter())
+            .filter(|node| !matches!(node, IrNode::AsImage(_)))
+            .flat_map(|node| node.input_pins())
+            .any(|pin| pin.from() == Some(size.address));
+        assert!(read_by_the_bake);
+    }
 }

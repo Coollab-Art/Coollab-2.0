@@ -1,12 +1,13 @@
 //! How the editor names what a wire does: the short label on its badge
 //! ("function", "round", "0% to 100% -> 2 to 5"), and each conversion choice's name, which
-//! the Inspector's dropdowns show too.
+//! the Inspector's dropdowns show too - where a function is baked at among them.
 
 use crate::number_widget::Shown;
 use slots::{
     AlphaRemoval, Backdrop, ColorToNumber, Conversion, Dimension, Fit, FitTarget, FrequencyUnit,
-    Offer, PercentageToNumber, PercentageToPercentage, RadianceToColor, Rounding, TimeUnit,
-    TruthThreshold, ValueRange, ValueType, ValueTypeStep, WireReading,
+    Offer, PercentageToNumber, PercentageToPercentage, RadianceToColor, ResolutionOffer,
+    ResolutionSource, Rounding, TimeUnit, TruthThreshold, ValueRange, ValueType, ValueTypeStep,
+    WireReading,
 };
 
 /// A choice of a conversion's part, named for a user.
@@ -65,7 +66,32 @@ fn short_label(conversion: &Conversion, offer: &Offer) -> Option<String> {
             Fit::AsIs | Fit::Clamp | Fit::Wrap => fit.label().to_owned(),
         });
     }
+    if let Some(resolution) = &conversion.resolution {
+        parts.push(format!("baked at {}", resolution_label(resolution)));
+    }
     (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+/// Where a function is baked at, `None` for the input's own source, which `offer` falls back from
+/// to the render size: "native: the render size".
+pub fn resolution_choice_label(
+    chosen: Option<&ResolutionSource>,
+    offer: &ResolutionOffer,
+) -> String {
+    match chosen {
+        Some(source) => resolution_label(source),
+        None => format!("{}: the render size", resolution_label(&offer.default)),
+    }
+}
+
+/// Where `source` takes a bake's size from: "the render size", "the size of `target`".
+fn resolution_label(source: &ResolutionSource) -> String {
+    match source {
+        ResolutionSource::Native => "native".to_owned(),
+        ResolutionSource::FromInput(slot) => format!("the size of `{slot}`"),
+        ResolutionSource::RenderSize => "the render size".to_owned(),
+        ResolutionSource::HostFootprint => "a texel per footprint".to_owned(),
+    }
 }
 
 /// `reading`, from a value of `from` into one of `to`.

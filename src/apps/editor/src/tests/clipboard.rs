@@ -1,7 +1,7 @@
 //! Copy, cut, paste and duplicate: the UiNodes land under new ids with the
 //! wires between them, here or in another project, in one undo step.
 
-use super::{add_intrinsic, connect, nodes, place, reload_entries, selection, undo, wires};
+use super::{add_intrinsic, connect, nodes, place, redo, reload_entries, selection, undo, wires};
 use crate::command::commands::{graph, project};
 use crate::document::test_support::{DISK_BRICK, brick_entry, entry_id};
 use crate::document::{NodeId, input_id, output_id};
@@ -10,7 +10,7 @@ use crate::test_harness::TestEditor;
 use coollab_formats::GRAPH_UI_NODE_PIN;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
-use slots::{Conversion, Fit, Rounding, WireReading};
+use slots::{Conversion, Fit, ResolutionSource, Rounding, WireReading};
 use std::collections::BTreeSet;
 
 fn text_of(editor: &mut TestEditor, nodes: &[NodeId]) -> String {
@@ -311,20 +311,23 @@ fn a_wire_s_conversion_is_pasted_and_duplicated_with_it() {
     editor
         .run_command(graph::SetWireConversion {
             wire: Some(wire),
-            conversion: floor,
+            conversion: floor.clone(),
         })
         .unwrap();
     let conversion_into_a_copy = |editor: &TestEditor, before: &BTreeSet<NodeId>| {
         let copy = (wires(editor).into_iter())
             .find(|wire| !before.contains(&wire.to.node))
             .unwrap();
-        editor.document().wire_conversion(copy.to).copied()
+        editor.document().wire_conversion(copy.to).cloned()
     };
 
     let text = text_of(&mut editor, &[number, rings]);
     let before = nodes(&editor);
     paste(&mut editor, &text, Pos2::new(0.0, 500.0));
-    assert_eq!(conversion_into_a_copy(&editor, &before), Some(floor));
+    assert_eq!(
+        conversion_into_a_copy(&editor, &before),
+        Some(floor.clone())
+    );
 
     let before = nodes(&editor);
     editor
@@ -333,4 +336,60 @@ fn a_wire_s_conversion_is_pasted_and_duplicated_with_it() {
         })
         .unwrap();
     assert_eq!(conversion_into_a_copy(&editor, &before), Some(floor));
+}
+
+/// Where a function is baked at, chosen on the wire carrying it into an ISF's image, is undone
+/// and redone as a conversion is, and travels onto the wire pasted between the UiNodes.
+#[test]
+fn a_wire_s_resolution_is_undone_and_pasted_with_it() {
+    let mut editor = TestEditor::new();
+    let disk = place(&mut editor, "Bricks/Disk.clbbrick", Pos2::ZERO);
+    let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
+    let wire = Wire {
+        from: OutPin {
+            node: disk,
+            output: output_id("main"),
+        },
+        to: InPin {
+            node: post,
+            input: input_id("input_image"),
+        },
+    };
+    editor
+        .run_command(graph::Connect {
+            from: wire.from,
+            to: wire.to,
+            quick_fix: None,
+        })
+        .unwrap();
+    let at_render_size = Conversion {
+        resolution: Some(ResolutionSource::RenderSize),
+        ..Conversion::default()
+    };
+    editor
+        .run_command(graph::SetWireConversion {
+            wire: Some(wire),
+            conversion: at_render_size.clone(),
+        })
+        .unwrap();
+    let chosen = |editor: &TestEditor, wire: Wire<NodeId>| {
+        editor.document().wire_conversion(wire.to).cloned()
+    };
+    assert_eq!(chosen(&editor, wire), Some(at_render_size.clone()));
+    undo(&mut editor);
+    assert_eq!(chosen(&editor, wire), None);
+    redo(&mut editor);
+    assert_eq!(chosen(&editor, wire), Some(at_render_size.clone()));
+    assert!(
+        editor.take_error().is_none(),
+        "it compiles, baked at the render size"
+    );
+
+    let text = text_of(&mut editor, &[disk, post]);
+    let before = nodes(&editor);
+    paste(&mut editor, &text, Pos2::new(0.0, 500.0));
+    let copy = (wires(&editor).into_iter())
+        .find(|wire| !before.contains(&wire.to.node))
+        .unwrap();
+    assert_eq!(chosen(&editor, copy), Some(at_render_size));
 }

@@ -151,6 +151,47 @@ fn a_shape_into_an_isf_image_input_is_baked() {
     compile_against(&previewed, &brick_scenes()).unwrap();
 }
 
+/// A shape into an ISF's image input is baked where the wire chose, which the ISF's call takes in
+/// place of its own source: the producer's size, which a function has none of. A choice no
+/// longer offered is a warning, and bakes where the input says.
+#[test]
+fn a_resolution_chosen_on_a_wire_is_what_its_input_bakes_at() {
+    use compiler::ir::HirCall;
+    use compiler::pin::InputPinView;
+    use slots::{Conversion, ResolutionSource};
+    let baked_at = |resolution| {
+        let previewed = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![ui_node(DISK_ID, "disk"), ui_node(POST_ID, "post")],
+                connections: vec![UiConnection {
+                    conversion: Some(Conversion {
+                        resolution: Some(resolution),
+                        ..Conversion::default()
+                    }),
+                    ..connection(0, "main", 1, "input_image")
+                }],
+            },
+            shown: UiNodeIndex(1),
+        };
+        let (graph, warnings) = build_preview(&previewed, &brick_scenes()).unwrap();
+        let call = (graph.nodes().iter())
+            .find_map(|node| node.as_any().downcast_ref::<HirCall>())
+            .unwrap();
+        let input = (call.arguments().iter())
+            .find(|pin| pin.name == "input_image")
+            .unwrap();
+        let resolution = input.root_storage().unwrap().resolution.clone();
+        (resolution, warnings.len())
+    };
+    assert_eq!(
+        baked_at(ResolutionSource::RenderSize),
+        (ResolutionSource::RenderSize, 0)
+    );
+    let from_no_input = ResolutionSource::FromInput(SlotId::new("size").unwrap());
+    assert_eq!(baked_at(from_no_input), (ResolutionSource::Native, 1));
+}
+
 /// A graph's output crosses into its caller: a shape wired into an image Output is baked.
 #[test]
 fn a_shape_into_an_image_output_is_baked() {

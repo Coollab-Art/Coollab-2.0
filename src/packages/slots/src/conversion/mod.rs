@@ -8,16 +8,16 @@ pub use offer::*;
 pub use reading::*;
 pub use value_type_step::*;
 
-use crate::AlphaRemoval;
+use crate::{AlphaRemoval, ResolutionSource};
 use serde::{Deserialize, Serialize};
 
 /// The conversion chosen on a wire: what it does to what it carries, beyond
 /// passing it on, in the parts its [`Offer`] offers, each carrying only its
 /// own choices, so an invalid pair can't be written. Applied in order: the
-/// alpha step, the ValueType conversion, the fit. See
-/// `264-Wire Conversions.md`.
+/// alpha step, the ValueType conversion, the fit - and for a function read as stored data, the
+/// bake, at its resolution. See `264-Wire Conversions.md`.
 #[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+    Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
 )]
 pub struct Conversion {
     /// Present when its offer reads one ValueType as another.
@@ -30,6 +30,10 @@ pub struct Conversion {
     /// Present when what arrives can leave what its offer fits it into ([`FitTarget`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<Fit>,
+    /// Where the resolution a function is baked at for its input comes from, where the input's
+    /// own source falls back ([`ResolutionOffer`]): `None` for that source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<ResolutionSource>,
 }
 
 #[cfg(test)]
@@ -45,6 +49,9 @@ mod tests {
             ))),
             alpha: Some(AlphaRemoval::Drop),
             fit: Some(Fit::Remap(ValueRange::new(2., 5.))),
+            resolution: Some(ResolutionSource::FromInput(
+                crate::SlotId::new("size").unwrap(),
+            )),
         };
         let json = serde_json::to_string(&conversion).unwrap();
         assert_eq!(

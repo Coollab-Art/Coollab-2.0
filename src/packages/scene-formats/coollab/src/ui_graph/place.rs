@@ -282,8 +282,10 @@ impl<'a> SceneLowering<'a> {
             pin_type: DataType::Slot(output.slot_type.clone()).into(),
             contract: interface.input_contract_at(&path),
             accepts,
+            // An Output UiNode requires no storage: it bakes at the render size.
+            size_inputs: &[],
         };
-        let (mut producer, warning) = converted_producer(graph, wire, &target, &path)?;
+        let (mut producer, _, warning) = converted_producer(graph, wire, &target, &path)?;
         // A graph's output crosses into its caller, which no ValueFunction does: one wired into
         // an image Output is given as the image it is baked into (`insert_bakes`), as an input
         // requiring stored data bakes it (a shape drawn, as a colour).

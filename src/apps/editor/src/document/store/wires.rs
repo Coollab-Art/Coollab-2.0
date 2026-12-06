@@ -53,7 +53,7 @@ pub(in crate::document) fn set_wire_conversion(
 ) -> Result<()> {
     let map = child_map_or_inserted(&wire_map(doc, scene, to)?, CONVERSION)?;
     // A part at its default is left out of the serialized form.
-    let written = write_fields(&map, &conversion.copied().unwrap_or_default())?;
+    let written = write_fields(&map, &conversion.cloned().unwrap_or_default())?;
     // Only what is there: a delete is an op too, which would win over a
     // peer's concurrent choice of the part.
     let gone: Vec<String> = map
@@ -177,7 +177,7 @@ mod tests {
         add_wire(&doc, scene, wire).unwrap();
         let conversion_of =
             |doc: &LoroDoc| match scenes(doc).unwrap().remove(&scene).unwrap().source {
-                EntrySource::Graph(graph) => graph.conversions.get(&wire.to).copied(),
+                EntrySource::Graph(graph) => graph.conversions.get(&wire.to).cloned(),
                 EntrySource::Particles { .. }
                 | EntrySource::Copy(_)
                 | EntrySource::AuthoredTable(_) => {

@@ -150,7 +150,7 @@ impl PortableNodes {
             .filter(|wire| nodes.contains(&wire.from.node) && nodes.contains(&wire.to.node))
             .map(|wire| PortableWire {
                 wire,
-                conversion: document.wire_conversion(wire.to).copied(),
+                conversion: document.wire_conversion(wire.to).cloned(),
             })
             .collect();
         // TODO(Editor) an authored scene a UiNode places travels with nothing of

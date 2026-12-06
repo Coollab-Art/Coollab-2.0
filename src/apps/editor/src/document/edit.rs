@@ -1091,7 +1091,7 @@ mod tests {
         let to = input(post, "input_image");
         Edit::SetWireConversion {
             to,
-            conversion: Some(floor),
+            conversion: Some(floor.clone()),
         }
         .apply(&mut first)
         .unwrap();

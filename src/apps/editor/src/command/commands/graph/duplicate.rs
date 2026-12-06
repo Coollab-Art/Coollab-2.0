@@ -72,7 +72,7 @@ impl Command for Duplicate {
                         from: wire.from,
                         to: InPin { node, ..wire.to },
                     },
-                    conversion: ctx.document.wire_conversion(wire.to).copied(),
+                    conversion: ctx.document.wire_conversion(wire.to).cloned(),
                 })
             })
             .collect();

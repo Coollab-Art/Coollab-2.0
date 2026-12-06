@@ -32,7 +32,7 @@ use slots::prelude::Value;
 use slots::{
     AcceptedEncodings, EditingSpec, Encoding, Form, Held, InheritedRole, LeafAcceptance,
     LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding,
-    Role, SlotId, SlotType, StorageFormats, StorageRequirement, Stored,
+    ResolutionSource, Role, SlotId, SlotType, StorageFormats, StorageRequirement, Stored,
     SubtypeReading, ValueType, ValueTypeStep, plug,
 };
 use std::fmt;
@@ -1042,6 +1042,10 @@ pub trait InputPinView {
     /// methods can't be generic - prefer the generic `connect` below, which
     /// erases any producer for you and calls this.
     fn connect_dyn(&mut self, producer: OutputPin<TypedAtConstruction>) -> Result<()>;
+    /// A function wired into it is baked at `resolution`, not at what its storage requirement
+    /// says: what a wire chose (`slots::Conversion::resolution`). An internal error where it
+    /// requires no storage at its root.
+    fn bake_at(&mut self, resolution: ResolutionSource) -> Result<()>;
 }
 
 impl dyn InputPinView + '_ {
@@ -1087,6 +1091,18 @@ impl<K: PinKind> InputPinView for InputPin<K> {
         // Direct check (not the inherent `connect`, whose `ConnectInto<K>` bound
         // isn't provable for a fully generic `K`); same check either way.
         connect_checked(self, producer.address, producer.pin_type())
+    }
+    fn bake_at(&mut self, resolution: ResolutionSource) -> Result<()> {
+        let storage = (self.accepts.iter_mut())
+            .find_map(|(path, _, storage)| path.is_root().then_some(storage.as_mut())?)
+            .with_internal_context(|| {
+                format!(
+                    "a bake's resolution chosen for '{}', which reads no stored data",
+                    self.name
+                )
+            })?;
+        storage.resolution = resolution;
+        Ok(())
     }
 }
 
@@ -1682,5 +1698,10 @@ impl PinConnector<'_> {
 
     pub fn connect(self, producer: impl IntoOutputPin) -> Result<()> {
         self.pin.connect(producer)
+    }
+
+    /// See [`InputPinView::bake_at`].
+    pub fn bake_at(&mut self, resolution: ResolutionSource) -> Result<()> {
+        self.pin.bake_at(resolution)
     }
 }

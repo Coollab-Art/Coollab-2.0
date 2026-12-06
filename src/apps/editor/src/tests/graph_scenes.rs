@@ -449,14 +449,14 @@ fn a_percentage_is_remapped_onto_the_range_the_input_showed_when_connected() {
         ..Conversion::default()
     });
     assert_eq!(
-        editor.document().wire_conversion(into_number).copied(),
+        editor.document().wire_conversion(into_number).cloned(),
         onto_two_to_ten
     );
     assert_eq!(previewed_number(&mut editor), 12.0, "6, doubled");
 
     show_range(&mut editor, 0.0, 1.0);
     assert_eq!(
-        editor.document().wire_conversion(into_number).copied(),
+        editor.document().wire_conversion(into_number).cloned(),
         onto_two_to_ten
     );
     assert_eq!(previewed_number(&mut editor), 12.0);

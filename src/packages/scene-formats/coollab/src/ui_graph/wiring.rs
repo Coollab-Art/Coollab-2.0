@@ -18,7 +18,7 @@ use slots::prelude::{ColorValue, Value};
 use slots::{
     AcceptedEncodings, Bundle, Carrier, Conversion, ConvertedInto, InputSlotContract, Interface,
     LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd, PlugTo,
-    SlotId, SlotPath, SlotType, Stored, TableRows, plug, refusal_error,
+    ResolutionSource, SlotId, SlotPath, SlotType, Stored, TableRows, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -243,7 +243,7 @@ impl SceneLowering<'_> {
                     from_contract: from_interface
                         .output_contract_at(&connection.from_output)
                         .cloned(),
-                    conversion: connection.conversion,
+                    conversion: connection.conversion.clone(),
                 },
             );
         }
@@ -299,6 +299,7 @@ pub(super) fn connect_inputs(
 ) -> Result<Vec<Error>> {
     let mut warnings = Vec::new();
     let (wired, composed) = (wiring.wired, &wiring.composed);
+    let size_inputs = wiring.interface.image_size_inputs();
     let slots_to_connect: BTreeSet<SlotPath> = wired
         .keys()
         .chain(composed)
@@ -320,6 +321,8 @@ pub(super) fn connect_inputs(
                     .fix("its file no longer declares that member: move the wire to another pin, or remove it"));
             }
         }
+        // Where a function wired into it is baked at, if the wire chose.
+        let mut resolution = None;
         let producer = match &slot_type {
             SlotType::Bundle { bundle, optional } if composed.contains(&input) => Some(compose(
                 graph,
@@ -340,20 +343,25 @@ pub(super) fn connect_inputs(
                             .into_iter()
                             .find(|pin| pin.name() == input.slot.as_str())
                             .and_then(|pin| pin.root_accepts().cloned()),
+                        size_inputs: &size_inputs,
                     };
-                    let (converted, warning) = converted_producer(graph, wire, &target, &input)?;
+                    let (converted, chosen, warning) =
+                        converted_producer(graph, wire, &target, &input)?;
                     warnings.extend(warning);
+                    resolution = chosen;
                     Some(converted)
                 }
                 None => None,
             },
         };
         if let Some(producer) = producer {
-            node.input_pin(input.slot.as_str())?
-                .connect(producer)
-                .fix(format!(
-                    "remove the wire into '{input}', or plug in an output of the type it expects"
-                ))?;
+            let mut pin = node.input_pin(input.slot.as_str())?;
+            if let Some(resolution) = resolution {
+                pin.bake_at(resolution)?;
+            }
+            pin.connect(producer).fix(format!(
+                "remove the wire into '{input}', or plug in an output of the type it expects"
+            ))?;
         }
     }
     Ok(warnings)
@@ -433,6 +441,9 @@ pub(super) struct Target<'a> {
     pub(super) contract: Option<&'a InputSlotContract>,
     /// What it accepts, for an image: the encoding a conversion makes.
     pub(super) accepts: Option<AcceptedEncodings>,
+    /// The inputs of an image's size of its scene, which a function baked for it may take its
+    /// resolution from (`Interface::image_size_inputs`).
+    pub(super) size_inputs: &'a [SlotId],
 }
 
 /// `wire`'s producer as `target`, at `path`, reads it: through the
@@ -441,19 +452,25 @@ pub(super) struct Target<'a> {
 /// which is a warning. One the compiler inserts by itself - a subtype's -
 /// is left to `insert_conversions`, as everywhere; the others are `compiler::convert`'s. An input
 /// of code is plugged as it declares, one value of it, whatever function its placement applies
-/// to it. A user error, naming its quick fixes, on a wire `plug` refuses.
+/// to it. A user error, naming its quick fixes, on a wire `plug` refuses. Also where the wire
+/// chose a function it carries to be baked at, which the target's pin is to take
+/// (`InputPinView::bake_at`).
 pub(super) fn converted_producer(
     graph: &mut HirGraph,
     wire: &Wire,
     target: &Target,
     path: &SlotPath,
-) -> Result<(OutputPin<TypedAtConstruction>, Option<Error>)> {
-    let unchanged = Ok((wire.producer.clone(), None));
+) -> Result<(
+    OutputPin<TypedAtConstruction>,
+    Option<ResolutionSource>,
+    Option<Error>,
+)> {
+    let unchanged = Ok((wire.producer.clone(), None, None));
     let Some(plugged) = plugged_types(wire, target) else {
         return unchanged;
     };
     let from = PlugEnd::of_output(&plugged.from, wire.from_contract.as_ref());
-    let to = PlugTo::of_input(&plugged.into, target.contract);
+    let to = PlugTo::of_input(&plugged.into, target.contract, target.size_inputs);
     let offer = match plug(from, to) {
         Plug::Allowed(offer) => offer,
         Plug::Refused(refusal) => {
@@ -471,8 +488,9 @@ pub(super) fn converted_producer(
             .fix("choose it again on the wire")
     });
     let choice = applied.conversion();
+    let resolution = choice.resolution.clone();
     if offer.is_implicit(choice) {
-        return Ok((wire.producer.clone(), warning));
+        return Ok((wire.producer.clone(), resolution, warning));
     }
     let conversion = offer.resolved(choice)?;
     let converted = convert(
@@ -482,7 +500,7 @@ pub(super) fn converted_producer(
         conversion,
         |leaf| image_target_storage(leaf, target),
     )?;
-    Ok((converted, warning))
+    Ok((converted, resolution, warning))
 }
 
 /// The types a wire is plugged between, as [`plugged_types`] finds them.
@@ -598,8 +616,10 @@ fn compose(
                         pin_type: DataType::Slot(member.slot_type.clone()).into(),
                         contract: wiring.interface.input_contract_at(&member_path),
                         accepts: None,
+                        // Only a pin's root takes a chosen resolution (`InputPinView::bake_at`).
+                        size_inputs: &[],
                     };
-                    let (converted, warning) =
+                    let (converted, _, warning) =
                         converted_producer(graph, &wire, &target, &member_path)?;
                     warnings.extend(warning);
                     Some(converted)

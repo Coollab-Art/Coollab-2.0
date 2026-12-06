@@ -113,7 +113,8 @@ impl Interface {
                 input.slot
             ));
         };
-        let to = PlugTo::of_input(&to_type, self.input_contract_at(input));
+        let size_inputs = self.image_size_inputs();
+        let to = PlugTo::of_input(&to_type, self.input_contract_at(input), &size_inputs);
         match plug(from, to) {
             Plug::Allowed(offer) => PlugInto::Allowed(offer),
             Plug::Refused(refusal) => PlugInto::Refused {

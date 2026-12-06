@@ -2,8 +2,8 @@ use crate::conversion::WireValueTypes;
 use crate::{
     AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, FitTarget, Form, InputKind,
     InputSlotContract, LeafType, NotPassable, Offer, OptionId, OutputSlotContract, RadianceToColor,
-    SlotId, SlotType, ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
-    refused_wire_into_value_only,
+    ResolutionOffer, ResolutionSource, SlotId, SlotType, StorageRequirement, ValueType,
+    ValueTypeStep, WireReading, fits_the_domain_of, lifted_type, refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
 use utils::{Error, user_error};
@@ -94,7 +94,7 @@ pub struct PlugEnd<'a> {
 /// The end a wire goes into: what it declares of the values it takes, how
 /// it loses alpha (`AcceptedEncodings::alpha_removal`) and shows `Radiance` as a
 /// `Color` (`AcceptedEncodings::radiance_to_color`), the defaults of a wire into it,
-/// and whether a wire may feed it at all.
+/// whether a wire may feed it at all, and where a function wired into it is baked at.
 #[derive(Clone, Copy, Debug)]
 pub struct PlugTo<'a> {
     pub end: PlugEnd<'a>,
@@ -103,6 +103,12 @@ pub struct PlugTo<'a> {
     pub feeding: Feeding,
     /// A role input's code reads a function by the domain rule ([`Application::ByDomainRule`]).
     pub input_kind: InputKind,
+    /// What it requires where it reads stored data.
+    pub storage: Option<&'a StorageRequirement>,
+    /// The inputs of an image's size of the scene it belongs to
+    /// (`Interface::image_size_inputs`), which a function baked for it may take its resolution
+    /// from.
+    pub size_inputs: &'a [SlotId],
 }
 
 impl<'a> PlugEnd<'a> {
@@ -141,12 +147,19 @@ impl<'a> PlugTo<'a> {
             radiance_to_color: RadianceToColor::default(),
             feeding: Feeding::WireOrValue,
             input_kind: InputKind::Ordinary,
+            storage: None,
+            size_inputs: &[],
         }
     }
 
     /// An input of `slot_type` (its type where it is placed), with what
-    /// `contract` declares of its values when known.
-    pub fn of_input(slot_type: &'a SlotType, contract: Option<&'a InputSlotContract>) -> Self {
+    /// `contract` declares of its values when known, of a scene whose inputs of an image's size
+    /// are `size_inputs`.
+    pub fn of_input(
+        slot_type: &'a SlotType,
+        contract: Option<&'a InputSlotContract>,
+        size_inputs: &'a [SlotId],
+    ) -> Self {
         let feeding = if contract.is_none_or(InputSlotContract::takes_a_wire) {
             Feeding::WireOrValue
         } else {
@@ -155,6 +168,7 @@ impl<'a> PlugTo<'a> {
         let Some(leaf) = contract.and_then(InputSlotContract::leaf) else {
             return Self {
                 feeding,
+                size_inputs,
                 ..Self::new(slot_type)
             };
         };
@@ -169,6 +183,8 @@ impl<'a> PlugTo<'a> {
             radiance_to_color: leaf.encodings.radiance_to_color(),
             feeding,
             input_kind: contract.map_or(InputKind::Ordinary, InputSlotContract::input_kind),
+            storage: leaf.storage.as_ref(),
+            size_inputs,
         }
     }
 }
@@ -191,6 +207,36 @@ impl QuickFix {
 
 /// What plugging `from` into `to` takes.
 pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
+    match plug_values(from, to) {
+        Plug::Allowed(offer) => Plug::Allowed(match resolution_offer(from, to) {
+            Some(resolution) => offer.baked_at(resolution),
+            None => offer,
+        }),
+        refused @ Plug::Refused(_) => refused,
+    }
+}
+
+/// Where a function from `from` may be baked at for `to`, an input of stored data whose own
+/// resolution falls back, the producer's own size, which a function has none of; `None` for
+/// anything else.
+fn resolution_offer(from: PlugEnd<'_>, to: PlugTo<'_>) -> Option<ResolutionOffer> {
+    let storage = to.storage?;
+    let falls_back = match storage.resolution {
+        ResolutionSource::Native => true,
+        ResolutionSource::FromInput(_)
+        | ResolutionSource::RenderSize
+        | ResolutionSource::HostFootprint => false,
+    };
+    (falls_back && from.carrier == Carrier::Code && to.end.carrier == Carrier::Data).then(|| {
+        ResolutionOffer {
+            default: storage.resolution.clone(),
+            size_inputs: to.size_inputs.to_vec(),
+        }
+    })
+}
+
+/// What plugging `from` into `to` takes of the values it carries.
+fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     if !to.feeding.takes_a_wire() {
         return Plug::Refused(Refusal::NoWire);
     }
@@ -268,7 +314,7 @@ fn plug_lifted_or_by_domain(
         },
         ..to
     };
-    if let Plug::Allowed(offer) = plug(from, into_lifted) {
+    if let Plug::Allowed(offer) = plug_values(from, into_lifted) {
         return Some(Plug::Allowed(offer.applied_as(Application::Lifted)));
     }
     (to.input_kind == InputKind::Role && fits_the_domain_of(to_type, from_type))
@@ -461,7 +507,7 @@ mod tests {
         .value_only();
         let plugged = plug(
             PlugEnd::new(&number),
-            PlugTo::of_input(&number, Some(&contract)),
+            PlugTo::of_input(&number, Some(&contract), &[]),
         );
         assert_eq!(plugged, Plug::Refused(Refusal::NoWire));
     }
@@ -478,7 +524,7 @@ mod tests {
         contract.compile_time = true;
         let plugged = plug(
             PlugEnd::new(&number),
-            PlugTo::of_input(&number, Some(&contract)),
+            PlugTo::of_input(&number, Some(&contract), &[]),
         );
         assert_eq!(plugged, Plug::Refused(Refusal::NoWire));
     }
@@ -821,7 +867,7 @@ mod tests {
             for fit in [Fit::Clamp, Fit::Wrap, Fit::Remap(ValueRange::new(0., 5.))] {
                 let chosen = Conversion {
                     fit: Some(fit),
-                    ..default
+                    ..default.clone()
                 };
                 assert!(offer.admits(&chosen), "{fit:?} into {to:?}");
             }
@@ -852,7 +898,7 @@ mod tests {
                 wire_reading: Some(WireReading::PercentageToPercentage(
                     PercentageToPercentage::AsIs,
                 )),
-                ..default
+                ..default.clone()
             };
             assert!(offer.admits(&as_is));
             assert_eq!(resolved_step(&offer, &as_is), Some(ValueTypeStep::Relabel));
@@ -948,6 +994,57 @@ mod tests {
         allowed(plug(of(&color, Carrier::Data), into(&color, Carrier::Code)));
         let image = SlotType::image(ValueType::Color);
         allowed(plug(of(&image, Carrier::Code), into(&image, Carrier::Data)));
+    }
+
+    /// A function into stored data at its producer's own size, which a function has none of, may
+    /// be baked at the render size or the size another input receives; an image, which has one,
+    /// and an input whose resolution never falls back offer no choice.
+    #[test]
+    fn a_resolution_is_offered_only_where_it_falls_back_for_a_function() {
+        use crate::{SampleType, StorageFormats};
+        let image = SlotType::image(ValueType::Color);
+        let size = SlotId::new("size").unwrap();
+        let sizes = [size.clone()];
+        let resolution_offered = |carrier, resolution| {
+            let storage = StorageRequirement {
+                formats: StorageFormats::Sampled(SampleType::Float { filterable: true }),
+                resolution,
+            };
+            let to = PlugTo {
+                storage: Some(&storage),
+                size_inputs: &sizes,
+                ..PlugTo::new(&image)
+            };
+            let from = PlugEnd {
+                carrier,
+                ..PlugEnd::new(&image)
+            };
+            allowed(plug(from, to))
+        };
+        let offer = resolution_offered(Carrier::Code, ResolutionSource::Native);
+        let resolution = offer
+            .resolution()
+            .expect("a function into a native resolution");
+        assert_eq!(
+            resolution.choices(),
+            vec![
+                None,
+                Some(ResolutionSource::RenderSize),
+                Some(ResolutionSource::FromInput(size.clone()))
+            ]
+        );
+        let from_a_removed_input = Conversion {
+            resolution: Some(ResolutionSource::FromInput(SlotId::new("gone").unwrap())),
+            ..offer.default_choice()
+        };
+        assert!(offer.applied(Some(&from_a_removed_input)).fell_back());
+        let offered = |carrier, resolution| {
+            resolution_offered(carrier, resolution)
+                .resolution()
+                .is_some()
+        };
+        assert!(!offered(Carrier::Data, ResolutionSource::Native));
+        assert!(!offered(Carrier::Code, ResolutionSource::FromInput(size)));
     }
 
     #[test]

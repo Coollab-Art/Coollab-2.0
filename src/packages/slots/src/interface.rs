@@ -4,7 +4,7 @@ use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, ByDimension, Dimension, Domain, EditingSpec,
     FunctionSlot, InheritedRole, InputContent, InputSlotContract, LeafOutput, LeafType,
     LibraryEntryId, OptionId, OutputContent, OutputSlotContract, ProducedEncoding, Role, Signature,
-    SlotId, SlotPath, SoftRange,
+    SlotId, SlotPath, SlotType, SoftRange, ValueType,
 };
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -372,6 +372,16 @@ impl Interface {
         self.inputs
             .iter()
             .find(|input| input.contract.id.as_str() == id)
+    }
+
+    /// Its inputs of an image's size a wire or a value feeds, which a function baked for another
+    /// of its inputs may take its resolution from (`ResolutionSource::FromInput`).
+    pub fn image_size_inputs(&self) -> Vec<SlotId> {
+        let image_size = SlotType::Leaf(LeafType::single(ValueType::ImageSize));
+        (self.positional_inputs())
+            .filter(|input| input.contract.slot_type() == image_size)
+            .map(|input| input.contract.id.clone())
+            .collect()
     }
 
     /// Its inputs but those playing an inherited role, which its caller
