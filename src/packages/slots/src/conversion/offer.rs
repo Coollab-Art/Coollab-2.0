@@ -54,16 +54,21 @@ pub(crate) struct WireValueTypes {
 pub enum ConvertedInto {
     Value,
     Image,
+    /// The values of a function of anything else than one position, each converted where its
+    /// reader's code calls it (a curve of a number read as a function of the age computing an
+    /// opacity).
+    Function,
 }
 
 impl ConvertedInto {
-    /// What a wire into a slot of `form` converts into: `None` for any other form than a single
-    /// value or an image, which a wire takes only as it is.
+    /// What a wire into a slot of `form` converts into: `None` for a list, which a wire takes
+    /// only as it is.
     pub fn of(form: &Form) -> Option<Self> {
         match form {
             Form::Value => Some(ConvertedInto::Value),
             form if form.is_image() => Some(ConvertedInto::Image),
-            Form::Function { .. } | Form::List => None,
+            Form::Function { .. } => Some(ConvertedInto::Function),
+            Form::List => None,
         }
     }
 }

@@ -316,6 +316,40 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
     }
 }
 
+/// A curve of a number read as a function of the age computing an opacity: each number relabelled
+/// an opacity, the age passed as the number its curve reads as is.
+#[test]
+fn a_function_of_a_number_is_converted_into_a_function_of_a_percentage() {
+    let of = |parameter| Form::Function {
+        parameters: Parameters::new(vec![Parameter {
+            id: "x".into(),
+            value_type: parameter,
+        }])
+        .unwrap(),
+    };
+    let mut graph = HirGraph::new();
+    let curve = graph.add_node(function(
+        "fn main(x: f32) -> f32 { return 1.0 - x; }",
+        typed(ValueType::Number, of(ValueType::Number)),
+        &[],
+    ));
+    let fade = typed(ValueType::Opacity, of(ValueType::Percentage));
+    let conversion = ResolvedConversion::of_value_type_step(ValueTypeStep::Relabel);
+    let converted = convert_function_with(&mut graph, curve, fade.clone(), &conversion).unwrap();
+    let mut reader = function(
+        "fn main(position: vec2f) -> f32 { return length(position) - fade(0.5); }",
+        typed(ValueType::SignedDistance, Form::IMAGE),
+        &[("fade", fade)],
+    );
+    reader
+        .input_pin("fade")
+        .unwrap()
+        .connect(converted)
+        .unwrap();
+    let reader = graph.add_node(reader);
+    compiles(graph, reader);
+}
+
 /// A colour read as a number on its wire, by its luminance or its average, as an image's pixels
 /// are.
 #[test]

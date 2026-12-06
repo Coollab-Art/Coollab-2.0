@@ -13,7 +13,7 @@ use crate::ir::{
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::ImageEncodingValue;
-use slots::{Encoding, LeafType, RadianceToColor, ResolvedConversion, SlotType};
+use slots::{Encoding, Form, LeafType, RadianceToColor, ResolvedConversion, SlotType};
 use utils::{Result, ResultExt, internal_error, unsupported_error};
 
 /// Inserts what converts `producer` into a pin of `to` as `conversion` says, by what each is: a
@@ -37,6 +37,13 @@ pub fn convert(
             "converting what a function computes, a {}, where it is stored as a {data}",
             from.leaf_type().value_type().label()
         )),
+        // A single value wired into a function is a constant function of it: converted as a value.
+        (PinType::Data(data), PinType::ValueFunction(function))
+            if data.as_slot().and_then(SlotType::as_leaf).map(LeafType::form) == Some(&Form::Value) =>
+        {
+            let value = SlotType::Leaf(function.leaf_type().in_form(Form::Value));
+            convert_with(graph, producer, DataType::Slot(value), conversion)
+        }
         (PinType::Data(_), to) => match to.slot_type() {
             Some(SlotType::Leaf(leaf)) if leaf.is_image() => {
                 let encoding = image_encoding(&leaf)?;

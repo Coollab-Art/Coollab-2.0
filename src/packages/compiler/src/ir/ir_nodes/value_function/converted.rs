@@ -19,16 +19,17 @@ use utils::{Result, internal_error, unsupported_error};
 pub(crate) const CONVERTED_INPUT: &str = "converted_function";
 
 impl HirValueFunction {
-    /// A function of `to` computing what a function of `from` - of the same form - computes,
-    /// converted value by value as `conversion` says: its ValueType step, then its fit. Its
-    /// input [`CONVERTED_INPUT`] takes the function converted. An unsupported error on a
-    /// conversion no shader applies yet: of a colour, of a unit, of a vector's domain.
+    /// A function of `to` computing what a function of `from` computes, converted value by value
+    /// as `conversion` says: its ValueType step, then its fit. `from` takes `to`'s arguments as
+    /// they are (`Form::calls_unconverted_as`: a percentage its Number reads as is). Its input
+    /// [`CONVERTED_INPUT`] takes the function converted. An unsupported error on a conversion no
+    /// shader applies yet: of a colour, of a unit, of a vector's domain.
     pub fn converting(
         from: ValueFunctionType,
         to: ValueFunctionType,
         conversion: &ResolvedConversion,
     ) -> Result<Self> {
-        if from.form != to.form {
+        if !from.form.calls_unconverted_as(&to.form) {
             return Err(internal_error!(
                 "converting a function of {:?} into one of {:?}",
                 from.form,

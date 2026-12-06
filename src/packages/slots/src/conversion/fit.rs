@@ -21,10 +21,10 @@ pub enum FitTarget {
     /// would be useless. Never left as is, even into a percentage: clamped, or wrapped round a
     /// cycle, by default.
     Domain(Domain),
-    /// The range of the percentage a value that is no percentage is read as
-    /// ([`ValueType::percentage_range`]): a soft range, which a percentage may leave (1.2 is
+    /// The range of the percentage or the opacity a value that is neither is read as
+    /// ([`ValueType::fraction_range`]): a soft range, which a percentage may leave (1.2 is
     /// 120%), so left as is by default.
-    PercentageRange(ValueRange),
+    FractionRange(ValueRange),
 }
 
 /// A finite span `min..=max`: a remap's, or a soft range with both ends.
@@ -74,10 +74,10 @@ impl Fit {
     /// one with both ends.
     pub fn fits_into(&self, target: &FitTarget) -> bool {
         match (self, target) {
-            (Fit::AsIs, FitTarget::PercentageRange(_)) | (Fit::Clamp, _) => true,
+            (Fit::AsIs, FitTarget::FractionRange(_)) | (Fit::Clamp, _) => true,
             (Fit::AsIs, FitTarget::Domain(_)) => false,
             (Fit::Wrap | Fit::Remap(_), FitTarget::Domain(domain)) => domain.is_bounded(),
-            (Fit::Wrap | Fit::Remap(_), FitTarget::PercentageRange(_)) => true,
+            (Fit::Wrap | Fit::Remap(_), FitTarget::FractionRange(_)) => true,
         }
     }
 
@@ -96,7 +96,7 @@ impl FitTarget {
     pub fn default_fit(&self) -> Fit {
         match self {
             FitTarget::Domain(domain) => Fit::default_for(domain),
-            FitTarget::PercentageRange(_) => Fit::AsIs,
+            FitTarget::FractionRange(_) => Fit::AsIs,
         }
     }
 
@@ -104,7 +104,7 @@ impl FitTarget {
     pub fn range(&self) -> Option<ValueRange> {
         match self {
             FitTarget::Domain(domain) => domain.range(),
-            FitTarget::PercentageRange(range) => Some(*range),
+            FitTarget::FractionRange(range) => Some(*range),
         }
     }
 
@@ -113,8 +113,8 @@ impl FitTarget {
     pub fn resolved(&self, fit: Fit, value_type: ValueType) -> Result<Option<ResolvedFit>> {
         let domain = match self {
             FitTarget::Domain(domain) => *domain,
-            FitTarget::PercentageRange(_) if fit == Fit::AsIs => return Ok(None),
-            FitTarget::PercentageRange(range) => range.as_domain()?,
+            FitTarget::FractionRange(_) if fit == Fit::AsIs => return Ok(None),
+            FitTarget::FractionRange(range) => range.as_domain()?,
         };
         ResolvedFit::new(fit, &domain, value_type).map(Some)
     }

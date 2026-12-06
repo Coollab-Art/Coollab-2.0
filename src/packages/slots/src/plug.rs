@@ -229,8 +229,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
             },
         ));
     }
-    // TODO(Slots) a column, a volume or another function whose values need
-    // a conversion, value by value.
+    // TODO(Slots) a column whose values need a conversion, value by value.
     let Some(converted_into) = ConvertedInto::of(to_type.form()) else {
         return connect_as_is(from.slot_type, to.end.slot_type);
     };
@@ -364,9 +363,9 @@ fn fit_into(
     (to_type.value_type().fraction_range())
         .filter(|_| from_type.value_type().fraction_range().is_none())
         .filter(|range| {
-            (range.as_domain()).is_ok_and(|percentage_domain| !percentage_domain.contains(&source))
+            (range.as_domain()).is_ok_and(|fraction_domain| !fraction_domain.contains(&source))
         })
-        .map(FitTarget::PercentageRange)
+        .map(FitTarget::FractionRange)
 }
 
 /// The values a source can send: the domain it declares, or its ValueType's. A
@@ -507,7 +506,7 @@ mod tests {
     fn into_percentage_range() -> Option<FitTarget> {
         ValueType::Percentage
             .percentage_range()
-            .map(FitTarget::PercentageRange)
+            .map(FitTarget::FractionRange)
     }
 
     #[test]
@@ -624,7 +623,7 @@ mod tests {
         assert_eq!(kind_of(from_number.clone()), Some(ValueTypeStep::Relabel));
         assert_eq!(
             fit_of(from_number),
-            Some(FitTarget::PercentageRange(ValueRange::new(0.0, 1.0)))
+            Some(FitTarget::FractionRange(ValueRange::new(0.0, 1.0)))
         );
         let from_percentage = allowed(plugged(ValueType::Percentage, ValueType::Opacity));
         assert_eq!(
@@ -633,6 +632,40 @@ mod tests {
         );
         assert_eq!(from_percentage.fit_into(), None);
         assert!(!from_percentage.has_choice());
+    }
+
+    /// A function's values are converted value by value, as a single value's are: a curve of a
+    /// number into a function of the age computing an opacity reads each number as one, its
+    /// percentage argument passed as the number it reads as is.
+    #[test]
+    fn a_function_plugs_into_a_function_of_another_value_type_converted() {
+        let function_of = |parameter, value_type| {
+            let parameters = vec![crate::Parameter {
+                id: "x".into(),
+                value_type: parameter,
+            }];
+            SlotType::Leaf(LeafType::of(
+                value_type,
+                Form::Function {
+                    parameters: crate::Parameters::new(parameters).unwrap(),
+                },
+            ))
+        };
+        let curve = function_of(ValueType::Number, ValueType::Number);
+        let fade = function_of(ValueType::Percentage, ValueType::Opacity);
+        let offer = allowed(plug(PlugEnd::new(&curve), PlugTo::new(&fade)));
+        assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Relabel));
+        assert!(!offer.is_implicit(&offer.default_choice()));
+        let same_values = function_of(ValueType::Percentage, ValueType::Number);
+        let offer = allowed(plug(PlugEnd::new(&curve), PlugTo::new(&same_values)));
+        assert!(offer.is_implicit(&offer.default_choice()));
+        assert_eq!(
+            plug(
+                PlugEnd::new(&function_of(ValueType::Number, ValueType::Text)),
+                PlugTo::new(&fade)
+            ),
+            Plug::Refused(Refusal::Types(vec![]))
+        );
     }
 
     #[test]

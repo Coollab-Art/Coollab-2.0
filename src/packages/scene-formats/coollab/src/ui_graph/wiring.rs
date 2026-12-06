@@ -16,7 +16,7 @@ use runtime::{NodeId, TableCellsSource, TableId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::{ColorValue, Value};
 use slots::{
-    Accepts, Bundle, Carrier, Conversion, ConvertedInto, Encoding, Form, InputSlotContract,
+    Accepts, Bundle, Carrier, Conversion, ConvertedInto, Encoding, InputSlotContract,
     Interface, LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd,
     PlugTo, SlotId, SlotPath, SlotType, TableRows, plug, refusal_error,
 };
@@ -465,9 +465,6 @@ pub(super) fn converted_producer(
             ));
         }
     };
-    if !plugged.is_converted {
-        return unchanged;
-    }
     let applied = offer.applied(wire.conversion.as_ref());
     let warning = applied.fell_back().then(|| {
         user_error!("the conversion chosen on the wire into '{path}' no longer fits its types, and is back to its default")
@@ -495,8 +492,6 @@ struct PluggedTypes {
     /// What the target declares it takes: one value of it for an input of code, whatever function
     /// its placement applies to it.
     into: SlotType,
-    /// Whether what it takes is converted value by value: no column, which plugs only as it is.
-    is_converted: bool,
 }
 
 /// The types `wire` is plugged between into `target`; `None` where `slots::plug` has nothing to
@@ -526,15 +521,8 @@ fn plugged_types(wire: &Wire, target: &Target) -> Option<PluggedTypes> {
         ))
     });
     let into = declared_by_code.unwrap_or(pin_type);
-    let into_form = into.as_leaf()?.form();
-    let is_converted = ConvertedInto::of(into_form).is_some();
-    // A function read as a function of another type, as its reader's code calls it.
-    let is_function_read = matches!(into_form, Form::Function { .. });
-    (is_converted || is_function_read).then_some(PluggedTypes {
-        from,
-        into,
-        is_converted,
-    })
+    // Converted value by value: no column, which plugs only as it is.
+    ConvertedInto::of(into.as_leaf()?.form()).is_some().then_some(PluggedTypes { from, into })
 }
 
 /// The encoding an image converted into `target`, of `leaf`, is stored in: the one `target`

@@ -842,6 +842,45 @@ fn a_role_input_default_is_passed_as_the_function_of_its_role_input() {
     assert_eq!(constant_rows(reads[0]), 2);
 }
 
+const FADED_ID: SceneId = SceneId::from_raw(46);
+
+/// A disk whose radius is an opacity of a percentage, read halfway, defaulting to a keyed curve
+/// computing a number - as Opacity over Life defaults to a Keyframes.
+const FADED: &str = r#"
+```json5
+{
+    inputs: [
+        {
+            id: "fade",
+            type: {parameters: [{id: "age", type: "Percentage"}], returns: "Opacity"},
+            default: {function: "coollab::KeyedCurve", inputs: {keys: [{position: 0, value: 1}, {position: 1, value: 0}]}},
+        },
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - fade(0.5);
+}
+```
+"#;
+
+/// A default function computing another ValueType than its input's function - a curve of numbers
+/// into a function computing an opacity - is converted value by value where its reader calls it.
+#[test]
+fn a_default_function_of_another_value_type_is_converted() {
+    let previewed = shown_last(vec![ui_node(FADED_ID, "faded")], vec![]);
+    let mut scenes = scenes();
+    scenes.insert_keeping_compiles(brick_scene(KEYED_CURVE_ID, "Keyed Curve", KEYED_CURVE));
+    let defaults = BTreeMap::from([(SlotId::new("fade").unwrap(), KEYED_CURVE_ID)]);
+    scenes.insert_keeping_compiles(
+        brick_scene(FADED_ID, "Faded", FADED).resolving_defaults_to(defaults),
+    );
+    compile_against(&previewed, &scenes).unwrap();
+}
+
 /// A value set on an input of a default function that nothing plugs - its role input, the
 /// function's parameter - is an error, not silently dropped.
 #[test]

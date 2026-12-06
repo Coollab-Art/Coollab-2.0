@@ -498,7 +498,10 @@ fn verify_not_empty<Slot>(bundle: &BundleContract<Slot>) -> Result<()> {
 /// an image, accepting colours part by part, of either ValueType.
 fn verify_any_colour(input: &LeafInput) -> Result<()> {
     if *input.slot_type.value_type() != ValueType::Radiance
-        || ConvertedInto::of(input.slot_type.form()).is_none()
+        || !matches!(
+            ConvertedInto::of(input.slot_type.form()),
+            Some(ConvertedInto::Value | ConvertedInto::Image)
+        )
     {
         return Err(user_error!(
             "a generic input is a Bundle, or any colour, but it is declared a {}",
