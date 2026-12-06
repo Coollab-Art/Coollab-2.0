@@ -1130,6 +1130,19 @@ fn compiled_with_wired(
     lifted: Option<Form>,
     wired: impl FnOnce(&mut HirGraph) -> OutputPin<TypedAtConstruction>,
 ) -> Result<Executable> {
+    let lifted: Vec<_> = lifted.into_iter().map(|form| (slot, form)).collect();
+    compiled_with_each_wired(rule, inputs, &lifted, |graph| vec![(slot, wired(graph))])
+}
+
+/// A system of one rule `rule` declaring `inputs`, over a population, each input `wired` names
+/// wired to what it adds to the graph - lifted, as a function of a form, where `lifted` names
+/// it - compiled.
+fn compiled_with_each_wired<'a>(
+    rule: TestRule,
+    inputs: &[&str],
+    lifted: &[(&str, Form)],
+    wired: impl FnOnce(&mut HirGraph) -> Vec<(&'a str, OutputPin<TypedAtConstruction>)>,
+) -> Result<Executable> {
     let mut graph = HirGraph::new();
     let table = words();
     let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
@@ -1139,8 +1152,8 @@ fn compiled_with_wired(
         Dimension::Two,
     )
     .unwrap();
-    if let Some(form) = lifted {
-        rule.lift_into(&SlotId::new(slot).unwrap(), form).unwrap();
+    for (slot, form) in lifted {
+        rule.lift_into(&SlotId::new(*slot).unwrap(), form.clone()).unwrap();
     }
     let mut system = HirParticleSystem::new(
         Dimension::Two,
@@ -1156,12 +1169,13 @@ fn compiled_with_wired(
     )
     .unwrap();
     system.population().unwrap().connect(population).unwrap();
-    let producer = wired(&mut graph);
-    system
-        .rule_input(&ui_node_path(0, 1), &SlotId::new(slot).unwrap())
-        .unwrap()
-        .connect(producer)
-        .unwrap();
+    for (slot, producer) in wired(&mut graph) {
+        system
+            .rule_input(&ui_node_path(0, 1), &SlotId::new(slot).unwrap())
+            .unwrap()
+            .connect(producer)
+            .unwrap();
+    }
     crate::plug_unwired_value_inputs_with_constants(&mut graph, &mut system).unwrap();
     let particles = graph
         .add_node(system)
@@ -1248,6 +1262,64 @@ fn a_function_calling_a_derivative_wired_into_a_rule_is_baked() {
         baked.is_some_and(|(_, code)| code.contains("dpdx")),
         "{modules:?}"
     );
+}
+
+/// A rule reading its image around the particle, as far as its `reach` says - a Length or a
+/// Number, `reach_type`.
+fn reading_around(reach_type: &str) -> [String; 2] {
+    [
+        r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear", "alpha": "Straight"}}, "bounds": {"dilate": "{reach}"}}"#.to_owned(),
+        format!(r#"{{"id": "reach", "type": {{"value_type": "{reach_type}"}}, "default": 0.1}}"#),
+    ]
+}
+
+const READING_AROUND: TestRule = TestRule {
+    wgsl: r"
+fn evolve(position: Vector) -> vec4<f32> { return image(position + Vector(reach(), 0.0)); }
+",
+    declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}], "returns": {"role": "color", "transfer": "Linear", "alpha": "Straight"}}}]}"#,
+};
+
+/// A function needing the fragment stage, of a 2D position.
+fn calling_a_derivative(graph: &mut HirGraph) -> OutputPin<TypedAtConstruction> {
+    function(
+        graph,
+        "fn main(position: vec2f) -> vec4f { return vec4f(dpdx(position.x)); }",
+        Encoding::linear_color(slots::AlphaEncoding::Premultiplied),
+        Form::IMAGE,
+    )
+}
+
+/// A baked function input read as far as a Length says is baked that much wider: the Length
+/// read as its number of scene units.
+#[test]
+fn a_bake_read_as_far_as_a_length_says_compiles() {
+    let inputs = reading_around("Length");
+    let inputs: Vec<_> = inputs.iter().map(String::as_str).collect();
+    compiled_with_wired(READING_AROUND, &inputs, "image", None, calling_a_derivative).unwrap();
+}
+
+/// How far a baked function input is read is one number per frame: a function lifted into the
+/// input its `dilate` names is the user's to fix.
+#[test]
+fn a_function_lifted_into_what_a_dilation_reads_is_the_users_error() {
+    let inputs = reading_around("Number");
+    let inputs: Vec<_> = inputs.iter().map(String::as_str).collect();
+    let compiled = compiled_with_each_wired(
+        READING_AROUND,
+        &inputs,
+        &[("reach", Form::IMAGE)],
+        |graph| {
+            let reach = function(
+                graph,
+                "fn main(position: vec2f) -> f32 { return position.x; }",
+                Encoding::Number,
+                Form::IMAGE,
+            );
+            vec![("image", calling_a_derivative(graph)), ("reach", reach)]
+        },
+    );
+    assert_eq!(compiled.map_err(|error| error.kind()).err(), Some(ErrorKind::User));
 }
 
 /// A function needing the fragment stage that nothing bakes - of a Number - is refused, naming

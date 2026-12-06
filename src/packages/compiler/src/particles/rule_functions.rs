@@ -10,14 +10,14 @@ use crate::gpu_helpers::{
     reference_footprint,
 };
 use crate::ir::*;
-use crate::pin::{InputPin, InputPinGroup, OutputPin, TypedAtConstruction};
+use crate::pin::{InputPin, InputPinGroup, OutputPin, PinType, TypedAtConstruction};
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::prelude::NumberValue;
 use slots::{
     AcceptedEncodings, Bounds, BundleContract, Dilation, FOOTPRINT_PLACEHOLDER, InputSlot,
     InputSlotContract, ResolutionSource, SampleType, SlotId, SlotType, StorageFormats,
-    StorageRequirement,
+    StorageRequirement, ValueType,
 };
 use utils::{OptionExt, Result, internal_error};
 
@@ -156,7 +156,8 @@ pub(super) fn resolve_function(
 }
 
 /// Adds the distance `expression` gives, in the scene's units: a math expression of the rule's
-/// single values (`value_of` gives each) and of the footprint of its kernels.
+/// single values (`value_of` gives each, a Length read as its number of scene units) and of the
+/// footprint of its kernels.
 fn add_dilation_expression(
     graph: &mut IrGraph,
     expression: &str,
@@ -167,8 +168,21 @@ fn add_dilation_expression(
     for pin in dilation.input_pins_mut() {
         if pin.name() == FOOTPRINT_PLACEHOLDER {
             pin.connect(graph.add_node(HirConstant::new(NumberValue(reference_footprint()))))?;
+            continue;
+        }
+        let value = value_of(pin.name())?;
+        let PinType::Data(data_type) = value.pin_type() else {
+            return Err(internal_error!(
+                "a dilation reads `{}`, which is no single value",
+                pin.name()
+            ));
+        };
+        if data_type.as_slot().and_then(SlotType::single_value_type) == Some(&ValueType::Length) {
+            let mut as_number = HirConvertTo::<DtyNumber>::new_from(data_type);
+            as_number.input.connect(value)?;
+            pin.connect(graph.add_node(as_number))?;
         } else {
-            pin.connect(value_of(pin.name())?)?;
+            pin.connect(value)?;
         }
     }
     Ok(graph.add_node(dilation))

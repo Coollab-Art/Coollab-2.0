@@ -272,6 +272,7 @@ pub(super) fn parameter_stored_as(
         Value::Percentage(_) => Encoding::Percentage,
         Value::Opacity(_) => Encoding::Opacity,
         Value::Frequency(_) => Encoding::Frequency,
+        Value::Length(_) => Encoding::Length,
         Value::Enum(_) => Encoding::Integer,
         _ if default.value_type().has_encoding_choice() => read_encoding(input)?,
         _ => return Ok(None),
@@ -344,6 +345,8 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
         Value::Number(number) => ("f32", float(number.0)?),
         Value::Percentage(number) => ("f32", float(number.0)?),
         Value::Opacity(number) => ("f32", float(number.0)?),
+        // In the one unit of its dimension (`slots`'s `frame.rs`).
+        Value::Length(length) => ("f32", float(length.0)?),
         Value::Integer(integer) => {
             let narrowed = i32::try_from(integer.0)
                 .with_context(|| format!("its default {} does not fit in 32 bits", integer.0))?;

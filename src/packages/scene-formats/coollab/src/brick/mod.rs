@@ -74,7 +74,7 @@ use scene_format::{
 use serde::{Deserialize, Serialize};
 use slots::{
     Bounds, ByDimension, DeclaredInput, FOOTPRINT_PLACEHOLDER, InputSlot, Interface,
-    LibraryEntryId, OutputSlot, Role, SlotType, ValueType, ValueTypeStep, error_in_both_dimensions,
+    LibraryEntryId, OutputSlot, Role, SlotType, ValueType, error_in_both_dimensions,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -548,10 +548,9 @@ fn parse_brick(text: &str) -> Result<Arc<ParsedBrick>> {
 }
 
 /// Verifies the expression of each of `inputs` declaring `dilate` bounds is a math expression
-/// reading inputs among them holding one number - a value its placement gives each frame, a
-/// Number or what is one by a subtype (an Integer) - or the footprint (`FOOTPRINT_PLACEHOLDER`).
+/// reading inputs among them holding one distance-like number - a value its placement gives each
+/// frame, a Number, a Length or an Integer - or the footprint (`FOOTPRINT_PLACEHOLDER`).
 fn verify_dilation_expressions(inputs: &[DeclaredInput]) -> Result<()> {
-    let number = SlotType::single(ValueType::Number);
     for input in inputs {
         let Some(Bounds::Dilate(expression)) = &input.bounds else {
             continue;
@@ -563,22 +562,29 @@ fn verify_dilation_expressions(inputs: &[DeclaredInput]) -> Result<()> {
                 continue;
             }
             // Its type in 2D: a value holding one number holds one in every dimension.
-            let holds_a_number = (inputs.iter())
+            let holds_a_distance = (inputs.iter())
                 .find(|other| other.id.as_str() == name)
                 .and_then(|other| other.slot_type(Dimension::Two).ok())
                 .is_some_and(|slot_type| {
-                    ValueTypeStep::implicit_between(&slot_type.into(), &number).is_some()
+                    SlotType::from(slot_type).single_value_type().is_some_and(|value_type| {
+                        DILATION_VALUE_TYPES.contains(value_type)
+                    })
                 });
-            if !holds_a_number {
+            if !holds_a_distance {
                 return Err(user_error!(
-                    "the bounds of the input `{}` read `{{{name}}}`, which is no input holding one number",
+                    "the bounds of the input `{}` read `{{{name}}}`, which is no input holding one distance",
                     input.id
                 )
                 .fix(format!(
-                    "read an input of the Brick holding one number - a Number, an Integer -, or `{{{FOOTPRINT_PLACEHOLDER}}}`"
+                    "read an input of the Brick holding one number - a Number, a Length, an Integer -, or `{{{FOOTPRINT_PLACEHOLDER}}}`"
                 )));
             }
         }
     }
     Ok(())
 }
+
+/// What a `dilate` reads a distance from, which the compiler reads as a number of scene units
+/// (`compiler::particles`' dilation expression).
+const DILATION_VALUE_TYPES: [ValueType; 3] =
+    [ValueType::Number, ValueType::Length, ValueType::Integer];

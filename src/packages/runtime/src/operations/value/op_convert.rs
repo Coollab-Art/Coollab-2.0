@@ -425,6 +425,12 @@ fn shader_storage(from: ValueType, to: ValueType) -> Option<StorageConversion> {
             Value::Enum(value) => Some(Value::Integer(IntegerValue(enum_as_int(value)))),
             _ => None,
         },
+        // A distance, which code - a shader, a math expression - computes with as its number of
+        // scene units.
+        (ValueType::Length, ValueType::Number) => |value| match value {
+            Value::Length(LengthValue(length)) => Some(Value::Number(NumberValue(*length))),
+            _ => None,
+        },
         (ValueType::Enum, ValueType::Number) => |value| match value {
             Value::Enum(value) => Some(Value::Number(NumberValue(enum_as_int(value) as f64))),
             _ => None,
