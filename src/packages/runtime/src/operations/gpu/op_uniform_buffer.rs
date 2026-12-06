@@ -16,7 +16,7 @@ pub struct Uniform {
     /// What the shader declared this field as - the encoding the resolved value
     /// is converted into, and the format it is narrowed into. Reflected off the
     /// shader, not inferred from the value.
-    pub stored: Stored,
+    pub field: EncodedField,
     /// How an integer that does not fit the field narrows into it.
     pub narrowing: Narrowing,
 }
@@ -87,7 +87,7 @@ impl Uniform {
     fn write_bytes(&self, ctx: &GpuContext, out: &mut Vec<u8>) -> Result<Option<Narrowed>> {
         out.clear();
         let value = ctx.resolve_value(self.value.from)?;
-        write_encoded_bytes((&value).into(), &self.stored, self.narrowing, out)
+        write_encoded_bytes((&value).into(), &self.field, self.narrowing, out)
     }
 }
 
@@ -108,18 +108,18 @@ impl Narrowed {
             format,
             narrowing,
         } = *self;
-        let (min, max) = match format {
-            Format::I32 => (i64::from(i32::MIN), i64::from(i32::MAX)),
-            Format::U32 => (0, i64::from(u32::MAX)),
-            _ => (i64::MIN, i64::MAX),
-        };
         let altered = match narrowing {
             Narrowing::Wrap => "wrapped",
             Narrowing::Fold => "folded",
             Narrowing::Clamp => "clamped",
         };
-        user_error!("the shader's `{field_name}` cannot hold {value}: it is {altered} to {written}")
-            .fix(format!("keep it between {min} and {max}"))
+        let error = user_error!(
+            "the shader's `{field_name}` cannot hold {value}: it is {altered} to {written}"
+        );
+        match format.integer_range() {
+            Some((min, max)) => error.fix(format!("keep it between {min} and {max}")),
+            None => error,
+        }
     }
 }
 
@@ -133,10 +133,11 @@ impl Narrowed {
 /// `118-UBO Field Type Checking.md` and `254-Encodings as Contracts.md`.
 pub(crate) fn write_encoded_bytes(
     value: ValueRef,
-    field: &Stored,
+    encoded: &EncodedField,
     narrowing: Narrowing,
     buffer: &mut Vec<u8>,
 ) -> Result<Option<Narrowed>> {
+    let field = &encoded.stored;
     let variant_name = value.variant_name();
     let mismatch = || -> Error {
         internal_error!(
@@ -226,20 +227,18 @@ pub(crate) fn write_encoded_bytes(
         }
         // In another transfer, alpha, range or unit: converted as an image's
         // texels are, so a value and an image read alike.
-        (encoding @ Encoding::Color { .. }, ValueRef::Color(color)) => floats(
-            buffer,
-            &channels_in(color.channels(), &ColorValue::ENCODING, &encoding)?,
-        )?,
-        (encoding @ Encoding::Radiance { .. }, ValueRef::Radiance(light)) => floats(
-            buffer,
-            &channels_in(light.channels(), &RadianceValue::ENCODING, &encoding)?,
-        )?,
-        // GLSL forbids `bool` in a uniform block: it is stored as a `uint`.
-        (Encoding::Bool, ValueRef::Bool(value)) if format == Format::U32 => {
-            buffer.extend_from_slice(bytemuck::bytes_of(&u32::from(value.0)));
+        (Encoding::Color { .. }, ValueRef::Color(color)) => {
+            floats(buffer, &encoded.channels_in(color.channels())?)?;
         }
-        (Encoding::Event, ValueRef::Event(value)) if format == Format::U32 => {
-            buffer.extend_from_slice(bytemuck::bytes_of(&u32::from(value.triggered())));
+        (Encoding::Radiance { .. }, ValueRef::Radiance(light)) => {
+            floats(buffer, &encoded.channels_in(light.channels())?)?;
+        }
+        // GLSL forbids `bool` in a uniform block: it is stored as a `uint`.
+        (Encoding::Bool, ValueRef::Bool(value)) => {
+            write_truth(buffer, value.0, &format)?;
+        }
+        (Encoding::Event, ValueRef::Event(value)) => {
+            write_truth(buffer, value.triggered(), &format)?;
         }
         (Encoding::Vector2, ValueRef::Vector2(value)) => floats(buffer, &value.0.to_array())?,
         (Encoding::Vector3, ValueRef::Vector3(value)) => floats(buffer, &value.0.to_array())?,
@@ -270,10 +269,67 @@ pub(crate) fn write_encoded_bytes(
     Ok(None)
 }
 
-/// `channels`, of a value held in `held_in`, as a field of `field` holds
-/// them.
-fn channels_in(channels: [f32; 4], held_in: &Encoding, field: &Encoding) -> Result<[f64; 4]> {
-    EncodingConversion::between(held_in, field)?.applied_to(&channels.map(f64::from))
+/// Writes a truth value as the `u32` a shader's field holds it in: our bug in any other format.
+fn write_truth(buffer: &mut Vec<u8>, value: bool, format: &Format) -> Result<()> {
+    if *format != Format::U32 {
+        return Err(internal_error!(
+            "a truth value written into a shader's field of {format}, which holds it as a `u32` only"
+        ));
+    }
+    buffer.extend_from_slice(bytemuck::bytes_of(&u32::from(value)));
+    Ok(())
+}
+
+/// A shader's field as a value is written into it: its stored description, and for a colour the
+/// conversion of the colour value it arrives as into it, resolved once when built rather than on
+/// each write. Compared and hashed by its description, which decides its conversion.
+#[derive(Debug, Clone)]
+pub struct EncodedField {
+    stored: Stored,
+    color_conversion: Option<EncodingConversion>,
+}
+
+impl EncodedField {
+    pub fn new(stored: Stored) -> Result<Self> {
+        let arrives_as = match stored.encoding() {
+            Encoding::Color { .. } => Some(ColorValue::ENCODING),
+            Encoding::Radiance { .. } => Some(RadianceValue::ENCODING),
+            _ => None,
+        };
+        let color_conversion = arrives_as
+            .map(|arrives_as| EncodingConversion::between(&arrives_as, &stored.encoding()))
+            .transpose()?;
+        Ok(Self {
+            stored,
+            color_conversion,
+        })
+    }
+
+    pub fn stored(&self) -> Stored {
+        self.stored
+    }
+
+    /// `channels`, of a colour value, as the field holds them.
+    fn channels_in(&self, channels: [f32; 4]) -> Result<[f64; 4]> {
+        let conversion = (self.color_conversion.as_ref()).with_internal_context(|| {
+            format!("a colour written into a field of {:?}", self.stored)
+        })?;
+        conversion.applied_to(&channels.map(f64::from))
+    }
+}
+
+impl PartialEq for EncodedField {
+    fn eq(&self, other: &Self) -> bool {
+        self.stored == other.stored
+    }
+}
+
+impl Eq for EncodedField {}
+
+impl std::hash::Hash for EncodedField {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.stored.hash(state);
+    }
 }
 
 /// Writes each component as the float `format` holds: a value's 64 bits narrowed to a shader's
@@ -354,7 +410,7 @@ mod tests {
 
     fn bytes_of(value: &Value, encoding: Encoding, format: Format) -> Result<Vec<u8>> {
         let mut buffer = Vec::new();
-        let field = Stored::new(encoding, format)?;
+        let field = EncodedField::new(Stored::new(encoding, format)?)?;
         write_encoded_bytes(value.into(), &field, Narrowing::Clamp, &mut buffer)?;
         Ok(buffer)
     }
@@ -424,7 +480,7 @@ mod tests {
             let mut buffer = Vec::new();
             write_encoded_bytes(
                 (&Value::IntVector2(IntVector2Value(glam::I64Vec2::new(1, value)))).into(),
-                &Stored::INT_VECTOR2_I32,
+                &EncodedField::new(Stored::INT_VECTOR2_I32).unwrap(),
                 narrowing,
                 &mut buffer,
             )

@@ -12,7 +12,7 @@ pub use crate::operations::function::{
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
     BindGroupLayoutDesc, Binding, BindingAccess, BindingLocation, BindingResource, BufferLength,
-    ColorTargetDesc, DtyMipmapMode, DtySamplerAddressMode, DtySamplerFilter, EncodingSource,
+    ColorTargetDesc, DtyMipmapMode, EncodedField, DtySamplerAddressMode, DtySamplerFilter, EncodingSource,
     FixedOrFromPin, IndexData, MipmapMode, OpBindGroupLayout, OpColorAttachment, OpComputePass,
     OpComputePipeline, OpDepthStencilAttachment, OpGrowBuffer, OpIndexBuffer, OpPoolSnapshot,
     OpPresizePool, OpReadBack, OpRenderPass, OpRenderPipeline, OpSampler, OpShaderModule,

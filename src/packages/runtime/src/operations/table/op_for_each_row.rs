@@ -82,7 +82,9 @@ impl OpForEachRow {
         for argument in &self.arguments {
             sources.push(match argument {
                 RowArgument::Shared(_) => None,
-                RowArgument::Row { table, column } => Some((*table, ctx.resolve(column)?)),
+                RowArgument::Row { table, column } => {
+                    Some((*table, ctx.resolve(column)?.element_values()?))
+                }
             });
         }
         let mut shared_index = vec![None; self.arguments.len()];
@@ -114,7 +116,7 @@ impl OpForEachRow {
 /// `sources`, the element of its table's row.
 fn row_arguments(
     rows: &[usize],
-    sources: &[Option<(usize, BufferData)>],
+    sources: &[Option<(usize, Vec<Value>)>],
     shared_index: &[Option<usize>],
 ) -> Result<Vec<PlannedArgument>> {
     sources
@@ -126,9 +128,10 @@ fn row_arguments(
                 let row = *rows
                     .get(*table)
                     .with_internal_context(|| format!("no table {table} is paired"))?;
-                Ok(PlannedArgument::Data(KeyedData::of_value(
-                    column.element_value(row)?,
-                )))
+                let value = column
+                    .get(row)
+                    .with_internal_context(|| format!("no row {row} in its column"))?;
+                Ok(PlannedArgument::Data(KeyedData::of_value(value.clone())))
             }
             (None, None) | (Some(_), Some(_)) => Err(internal_error!(
                 "an argument both shared and reading rows, or neither"

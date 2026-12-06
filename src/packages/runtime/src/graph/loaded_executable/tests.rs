@@ -9,7 +9,7 @@ use crate::operations::{
     StateDeclaration, StateId,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
-use crate::operations::{OpUniformBuffer, Uniform};
+use crate::operations::{EncodedField, OpUniformBuffer, Uniform};
 use crate::{
     EntryDeclaration, EntryParameter, NodeId, OpProfiler, OpSample, Runtime, SceneId, SetOutcome,
     Simulation, StoredRead, ValueKey, WriteOrigin, roles_only,
@@ -2043,7 +2043,7 @@ fn a_clamped_uniform_integer_warns_once_while_it_lasts() {
                 name: "count".to_owned(),
                 offset_in_bytes: 0,
                 value: UntypedInputPin { from: count },
-                stored: Stored::INTEGER_I32,
+                field: EncodedField::new(Stored::INTEGER_I32).unwrap(),
                 narrowing: slots::Narrowing::Clamp,
             }],
         })],

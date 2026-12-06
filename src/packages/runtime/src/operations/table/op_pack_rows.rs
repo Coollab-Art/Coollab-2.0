@@ -1,4 +1,4 @@
-use crate::operations::gpu::write_encoded_bytes;
+use crate::operations::gpu::{EncodedField, write_encoded_bytes};
 use crate::prelude::*;
 use slots::Narrowing;
 
@@ -19,13 +19,13 @@ pub struct OpPackRows {
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct PackedColumn {
     pub column: InputPin<DtyAnyBuffer>,
-    pub stored: Stored,
+    pub packed: EncodedField,
 }
 
 impl Execute for OpPackRows {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let columns = (self.columns.iter())
-            .map(|packed| Ok((ctx.resolve(&packed.column)?, packed.stored)))
+            .map(|packed| Ok((ctx.resolve(&packed.column)?, packed.packed.clone())))
             .collect::<Result<Vec<_>>>()?;
         let packed = pack_rows(&columns)?;
         Ok(ExecuteOutcome::Ready(vec![Data::Buffer(
@@ -36,7 +36,7 @@ impl Execute for OpPackRows {
 
 /// [`OpPackRows`]'s words: the row count, then each row. An internal error on columns of different
 /// lengths.
-fn pack_rows(columns: &[(BufferData, Stored)]) -> Result<Vec<u32>> {
+fn pack_rows(columns: &[(BufferData, EncodedField)]) -> Result<Vec<u32>> {
     let row_count = columns.first().map_or(0, |(column, _)| column.capacity());
     if let Some((column, _)) = (columns.iter()).find(|(column, _)| column.capacity() != row_count) {
         return Err(internal_error!(
@@ -46,11 +46,16 @@ fn pack_rows(columns: &[(BufferData, Stored)]) -> Result<Vec<u32>> {
     }
     let count = u32::try_from(row_count)
         .with_internal_context(|| format!("a Table of {row_count} rows packed for a shader"))?;
+    let values = (columns.iter())
+        .map(|(column, _)| column.element_values())
+        .collect::<Result<Vec<_>>>()?;
     let mut bytes = Vec::from(bytemuck::bytes_of(&count));
     for row in 0..row_count {
-        for (column, stored) in columns {
-            let value = column.element_value(row)?;
-            write_encoded_bytes((&value).into(), stored, Narrowing::Clamp, &mut bytes)?;
+        for ((_, packed), values) in columns.iter().zip(&values) {
+            let value = values
+                .get(row)
+                .with_internal_context(|| format!("row {row} of {row_count}"))?;
+            write_encoded_bytes(value.into(), packed, Narrowing::Clamp, &mut bytes)?;
         }
     }
     Ok(bytemuck::pod_collect_to_vec(&bytes))
@@ -81,8 +86,8 @@ mod tests {
         let positions = BufferData::from_cpu(Key::of(&0), vec![0.0_f64, 1.0]);
         let options = BufferData::from_cpu(Key::of(&1), vec![2_i64, 0]);
         let packed = pack_rows(&[
-            (positions, Stored::NUMBER_F32),
-            (options, Stored::INTEGER_I32),
+            (positions, EncodedField::new(Stored::NUMBER_F32).unwrap()),
+            (options, EncodedField::new(Stored::INTEGER_I32).unwrap()),
         ])
         .unwrap();
         assert_eq!(
@@ -107,10 +112,9 @@ mod tests {
             vec![crate::buffer_data::StraightSrgbF64([0.5, 1.0, 0.0, 0.5])],
         );
         let shader_encoding = slots::working_shader_encoding(&leaf).unwrap();
-        let shader_format = Format::of_shader_value(slots::ValueType::Color).unwrap();
         let packed = pack_rows(&[(
             colours,
-            Stored::new(shader_encoding, shader_format).unwrap(),
+            EncodedField::new(Stored::of_shader_encoding(shader_encoding).unwrap()).unwrap(),
         )])
         .unwrap();
         assert_eq!(packed[0], 1);
