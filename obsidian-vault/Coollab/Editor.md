@@ -84,4 +84,5 @@ The shape the UI is heading for. A current best guess - expect it to evolve.
 
 ## Inspector widgets
 
-- Open, raised with the user: keep the render of a widget no longer shown ([[Color Ramp]], [[Keyframes + Bezier]])? `editor_state::widget_renders` drops it once its widget is hidden, so selecting another UiNode and back recompiles it. Kept for a while, or kept for every UiNode with a table, it would show at once, at the cost of the executables' memory.
+- Keep the renders of the last few widgets no longer shown ([[Color Ramp]], [[Keyframes + Bezier]]), only if selecting another UiNode and back is measured to recompile visibly slowly? `editor_state::widget_renders` drops a render once its widget is hidden, which the user kept (2026-12-06): no memory held for widgets nobody sees.
+	- => NO, keeping a render for every UiNode with a table: the executables' memory grows with the project, for widgets mostly never shown again.
