@@ -20,7 +20,7 @@ use slots::prelude::{NumberValue, Value};
 use slots::{NamedTable, SlotId, SlotPath, SlotType, TableRows, ValueType};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use table::{AuthoredTable, RowId};
+use table::AuthoredTable;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const PARTICLES: SceneId = SceneId::from_raw(1);
@@ -69,11 +69,7 @@ pub fn test() -> Result<Project> {
             {"position": 0.25, "value": 0.4, "interpolation": "Constant"},
         ]),
     )?;
-    let mut next_row = 0;
-    let keys = AuthoredTable::of_named(&named, &keys, || {
-        next_row += 1;
-        Ok(RowId::from_raw(next_row))
-    })?;
+    let keys = AuthoredTable::of_declared(&named, &keys)?;
     let mut tables = AuthoredTables::new();
     tables.set(
         TableId::of_unwired_input(

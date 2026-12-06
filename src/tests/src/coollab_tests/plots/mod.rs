@@ -16,7 +16,7 @@ use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, Value};
 use slots::{NamedTable, SlotId, SlotPath, TableRows, ValueType};
 use std::path::Path;
-use table::{AuthoredTable, RowId};
+use table::AuthoredTable;
 
 coollab_tests!(
     color_gradient_ramp,
@@ -91,11 +91,7 @@ fn shipped_alone(
     let at = |input: &str| -> Result<SlotPath> { Ok(SlotPath::of_slot(SlotId::new(input)?)) };
     let mut tables = AuthoredTables::new();
     if let Some((named, written)) = keys {
-        let mut next_row = 0;
-        let table = AuthoredTable::of_named(&named, &TableRows::read(&named, &written)?, || {
-            next_row += 1;
-            Ok(RowId::from_raw(next_row))
-        })?;
+        let table = AuthoredTable::of_declared(&named, &TableRows::read(&named, &written)?)?;
         tables.set(
             TableId::of_unwired_input(ROOT, node.id, &at("keys")?),
             table.cells()?,

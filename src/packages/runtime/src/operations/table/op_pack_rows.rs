@@ -5,8 +5,8 @@ use slots::prelude::{NumberValue, Value};
 
 /// The rows of a Table's columns packed into one buffer of 32-bit floats, as a shader reads a
 /// Table through a single storage binding: the row count first, then each row's members one after
-/// the other, each in its encoding of `encodings` (a colour linear and premultiplied, an option
-/// its index), `columns[i]` in `encodings[i]`. The rows are sorted by `columns[sorted_by]` when it
+/// the other, each in its encoding of `encodings` (a colour converted from the colour value
+/// its cell holds into the encoding it is packed in, an option as its number), `columns[i]` in `encodings[i]`. The rows are sorted by `columns[sorted_by]` when it
 /// is set, stably - a KeyframeTable's keys by their position, whatever order the user wrote them
 /// in. Recomputed only when a column changes - for an authored table, when its version does.
 #[derive(Debug, Clone, Hash, InputPins)]
@@ -126,6 +126,25 @@ mod tests {
         .unwrap();
         assert_eq!(packed, [2.0, 0.0, 2.0, 1.0, 0.0]);
         assert_eq!(pack_rows(&[], &[], None, 0).unwrap(), [0.0]);
+    }
+
+    /// A colour key's cell is sRGB, straight, in [0, 1] (`LeafType::column_encoding`); it is packed
+    /// as a shader reads it (`slots::table_member_shader_encoding`): linear, premultiplied.
+    #[test]
+    fn a_colour_key_packs_from_its_cell_s_srgb_into_linear_light() {
+        let leaf = slots::LeafType::single(slots::ValueType::Color).with_alpha_if(true);
+        assert_eq!(leaf.column_encoding().unwrap(), Encoding::SRGB_F64_STRAIGHT);
+        let colours = BufferData::from_cpu(
+            Key::of(&0),
+            vec![crate::buffer_data::StraightSrgbF64([0.5, 1.0, 0.0, 0.5])],
+        );
+        let shader_encoding = slots::table_member_shader_encoding(&leaf).unwrap();
+        let packed = pack_rows(&[colours], &[shader_encoding], None, 1).unwrap();
+        let linear = slots::ColorSpace::Srgb.channel_to_linear(0.5);
+        let expected = [1.0, linear * 0.5, 0.5, 0.0, 0.5];
+        for (packed, expected) in packed.iter().zip(expected) {
+            assert!((packed - expected).abs() < 1e-6, "{packed} != {expected}");
+        }
     }
 
     /// Keys written in any order are packed sorted by their position, two at one position in the

@@ -10,11 +10,13 @@
 //! are read.
 
 mod authored;
+mod cell_values;
 mod cells;
 mod named;
 mod proposal;
 
 pub use authored::{AuthoredTable, Column, Row, RowId};
+pub use cell_values::{cell_text, cell_value};
 pub use cells::CsvCells;
 pub use named::*;
 

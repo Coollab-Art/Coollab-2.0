@@ -2,13 +2,12 @@
 //! table scene's, cell by cell, its columns its type's members, and read from the tables store
 //! under an id the input gives it - or, while the store lacks it, as the rows the input declares.
 
-use crate::{AuthoredTable, Column, ColumnAlpha, Row, RowId};
+use crate::{AuthoredTable, Column, ColumnAlpha, Row, RowId, cell_text};
 use compiler::ir::HirReadTable;
 use runtime::{ColumnId, TableCells, TableCellsSource};
-use slots::prelude::Value;
 use slots::{NamedTable, SlotId, TableRows};
 use std::collections::BTreeMap;
-use utils::{Clamped, OptionExt, Result, stable_hash, unsupported_error};
+use utils::{OptionExt, Result, stable_hash};
 
 /// The id of the column holding the member `member` of a named Table: the same in every table of
 /// that name, so what one executable reads is found in any table its UiNode holds.
@@ -17,12 +16,10 @@ pub fn named_column_id(member: &SlotId) -> ColumnId {
 }
 
 impl AuthoredTable {
-    /// A table of the named Table `named` holding `rows`, each under an id `new_row_id` draws.
-    pub fn of_named(
-        named: &NamedTable,
-        rows: &TableRows,
-        mut new_row_id: impl FnMut() -> Result<RowId>,
-    ) -> Result<Self> {
+    /// A table of the named Table `named` holding `rows`, the rows a declaration gives, the row
+    /// `i` (from 1) under the id `i`: the same whatever reads them, so a row keeps its id once a
+    /// UiNode holds them, and two people holding them at once hold the same rows.
+    pub fn of_declared(named: &NamedTable, rows: &TableRows) -> Result<Self> {
         let columns: Vec<Column> = (named.columns()?.into_iter().enumerate())
             .map(|(rank, (id, leaf, _))| Column {
                 id: named_column_id(&id),
@@ -37,8 +34,8 @@ impl AuthoredTable {
                 creation_rank: rank as u64,
             })
             .collect();
-        let rows = (rows.rows.iter())
-            .map(|cells| {
+        let rows = (rows.rows.iter().zip(1..))
+            .map(|(cells, id)| {
                 let cells = (cells.iter())
                     .map(|(member, value)| {
                         let column = (columns.iter())
@@ -46,11 +43,12 @@ impl AuthoredTable {
                             .with_internal_context(|| {
                                 format!("the {} has no member `{member}`", named.label())
                             })?;
-                        Ok((column.id, cell_text(value)?))
+                        let encoding = column.column_type().column_encoding()?;
+                        Ok((column.id, cell_text(value, &encoding)?))
                     })
                     .collect::<Result<BTreeMap<_, _>>>()?;
                 Ok(Row {
-                    id: new_row_id()?,
+                    id: RowId::from_raw(id),
                     cells,
                 })
             })
@@ -71,47 +69,5 @@ pub fn named_table_read(source: TableCellsSource, named: &NamedTable) -> Result<
 
 /// `rows` as the tables store holds a table of `named`.
 pub fn cells_of_rows(named: &NamedTable, rows: &TableRows) -> Result<TableCells> {
-    // Never written to a document: its rows need no lasting id.
-    let mut next = 0;
-    let table = AuthoredTable::of_named(named, rows, || {
-        next += 1;
-        Ok(RowId::from_raw(next))
-    })?;
-    table.cells()
-}
-
-/// `value` as a cell holds it: a vector's or a colour's components separated by spaces, an option
-/// by its index.
-fn cell_text(value: &Value) -> Result<String> {
-    let joined = |components: &[f64]| {
-        (components.iter())
-            .map(|component| format!("{component}"))
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    Ok(match value {
-        Value::Number(number) => format!("{}", number.0),
-        Value::Integer(integer) => format!("{}", integer.0),
-        Value::Vector2(vector) => joined(&vector.0.to_array()),
-        Value::Vector3(vector) => joined(&vector.0.to_array()),
-        Value::Vector4(vector) => joined(&vector.0.to_array()),
-        // A column holds a colour within [0, 1], straight, as a CSV writes it.
-        Value::Color(color) => joined(
-            &color
-                .channels()
-                .map(|channel| f64::from(channel.clamped(0.0, 1.0))),
-        ),
-        Value::Enum(option) => format!(
-            "{}",
-            option
-                .as_int()
-                .internal_context("an option set by its label alone")?
-        ),
-        value => {
-            return Err(unsupported_error!(
-                "a Table's cell holding a {:?}",
-                value.value_type()
-            ));
-        }
-    })
+    AuthoredTable::of_declared(named, rows)?.cells()
 }

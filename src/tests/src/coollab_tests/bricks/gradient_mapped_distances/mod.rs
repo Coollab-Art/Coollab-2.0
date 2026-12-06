@@ -17,7 +17,7 @@ use runtime::{AuthoredTables, NodeId, TableId};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{LeafType, NamedTable, SlotId, SlotPath, SlotType, TableRows, ValueType};
 use std::path::{Path, PathBuf};
-use table::{AuthoredTable, RowId};
+use table::AuthoredTable;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const DISTANCE: SceneId = SceneId::from_raw(1);
@@ -63,11 +63,7 @@ fn out_of_order_keys() -> Result<AuthoredTable> {
             {"position": 0.5, "value": {"r": 1, "g": 0.8, "b": 0, "a": 1}, "interpolation": "Constant"},
         ]),
     )?;
-    let mut next_row = 0;
-    AuthoredTable::of_named(&named, &rows, || {
-        next_row += 1;
-        Ok(RowId::from_raw(next_row))
-    })
+    AuthoredTable::of_declared(&named, &rows)
 }
 
 /// The distance beside the test and the shipped Color Gradient, read as a project copies them.

@@ -27,6 +27,9 @@ pub struct KeyframeTable;
 
 impl KeyframeTable {
     pub const POSITION: &str = "position";
+    /// The key's value: a colour's cell sRGB, straight, in [0, 1] (`LeafType::column_encoding`),
+    /// packed for a shader linear and premultiplied ([`table_member_shader_encoding`]).
+    // TODO(Tables) a colour key past 1 (HDR): `Color Ramp.md`.
     pub const VALUE: &str = "value";
     /// How the segment the key starts goes to the next key ([`Interpolation`]).
     pub const INTERPOLATION: &str = "interpolation";
@@ -278,7 +281,8 @@ impl SlotType {
 }
 
 /// The encoding a shader reads a member of a named Table in, packed into floats: as it works on its
-/// ValueType ([`working_shader_encoding`]), an option as its number.
+/// ValueType ([`working_shader_encoding`]) - a colour converted from its cell's sRGB, straight, into
+/// linear light, premultiplied - an option as its number.
 pub fn table_member_shader_encoding(leaf: &LeafType) -> Result<Encoding> {
     match leaf.value_type() {
         ValueType::Enum => Ok(Encoding::Number(crate::FloatWidth::F32)),
