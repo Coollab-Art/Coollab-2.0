@@ -18,7 +18,7 @@ use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
 use runtime::Data;
 use slots::prelude::{BoolValue, IntegerValue, TextValue, Value};
-use slots::{ElementRole, Role, SlotId, SlotType, ValueType};
+use slots::{ElementRole, Role, SlotId, SlotPath, SlotType, ValueType};
 use std::collections::BTreeSet;
 use utils::AlreadyExists;
 
@@ -659,7 +659,7 @@ fn pin_columns(editor: &TestEditor, node: NodeId, side: slots::Side, path: &str)
         .node(node)
         .unwrap()
         .payload
-        .pin_type_at(side, &slots::SlotPath::parse(path).unwrap())
+        .pin_type_at(side, &SlotPath::parse(path).unwrap())
         .unwrap();
     let SlotType::Bundle { bundle, .. } = pin_type else {
         panic!("a Table is a Bundle");
@@ -894,9 +894,9 @@ fn a_table_into_an_input_of_a_table_draws_its_wire_single() {
     assert_eq!(line, egui_noodle::WireLine::Single);
 }
 
-/// A UiNode of keys (a Keyframes) holds none of its own until the first edit of one, which makes it hold the
-/// keys its input declares, that one edited, in one undo entry: undoing it gives back the
-/// declared keys.
+/// A UiNode of keys (a Keyframes) holds none of its own until the first edit of one, which makes
+/// it hold the keys its input declares, that one edited, in one undo entry: undoing it gives back
+/// the declared keys.
 #[test]
 fn a_ui_node_holds_its_keys_once_one_is_edited() {
     let mut editor = TestEditor::new();
@@ -931,6 +931,6 @@ fn a_ui_node_holds_its_keys_once_one_is_edited() {
 pub(super) fn keys_of(node: NodeId) -> TableAt {
     TableAt::NodeInput {
         node,
-        slot: slots::SlotPath::of_slot(SlotId::new("keys").unwrap()),
+        slot: SlotPath::of_slot(SlotId::new("keys").unwrap()),
     }
 }

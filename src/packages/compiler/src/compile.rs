@@ -26,11 +26,11 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_err
 /// its leaf image outputs fitted, letterboxed, to the render size the
 /// driver gives and converted to the encoding it asks
 /// (`InheritedRole::OutputEncoding`), in one op (`HirConvertImage::fitted`).
-/// A ValueFunction image it outputs is baked first, at the render size
-/// (`HirBake`). Only the root is sized: a scene placed
-/// in it keeps its own size (`253-Root Fitted to the Render Size.md`).
-/// Errors on a Bundle output holding an image, which is not fitted yet, and
-/// on a ValueFunction output of anything but one position.
+/// A ValueFunction it outputs is drawn first, at the render size: a function of one number
+/// plotted (`HirPlot`), or shown as a ramp where it computes a colour (`HirRamp`), any other
+/// baked (`HirBake`). Only the root is sized: a scene placed in it keeps its own size
+/// (`253-Root Fitted to the Render Size.md`). Errors on a Bundle output holding an image, which
+/// is not fitted yet, and on a ValueFunction output no image shows ([`NotShownAsAnImage`]).
 pub async fn compile_root(
     root: Box<dyn ErasedHirNode>,
     task: &TaskContext,
@@ -123,9 +123,8 @@ pub(crate) async fn compile_expanded(
     Ok((executable, warnings))
 }
 
-/// `root`, each image it outputs fitted to the render size - baked first
-/// where it is a ValueFunction - its own inputs still the first parameters,
-/// in order.
+/// `root`, each image it outputs fitted to the render size - drawn first where it is a
+/// ValueFunction ([`Rendered`]) - its own inputs still the first parameters, in order.
 fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn ErasedHirNode>> {
     let rendered = (root.output_pin_specs().iter())
         .map(|spec| Rendered::of(&spec.name, &spec.pin_type))
@@ -175,8 +174,8 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
 }
 
 /// The data type the root's output `spec` has once rendered, before it is fitted to the render
-/// size: a ValueFunction image baked. Errors as [`compile_root`] does on what the root cannot
-/// render.
+/// size: a ValueFunction drawn, plotted, as a ramp or baked. Errors as [`compile_root`] does on
+/// what the root cannot render.
 pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
     match Rendered::of(&spec.name, &spec.pin_type)? {
         Rendered::Baked(bake) => Ok(bake.data_type()),
@@ -187,7 +186,7 @@ pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
 }
 
 /// The attachment of the error refusing to render a function of a value no image shows yet (a
-/// number, a vector field): a gap of the root, not of what it computes.
+/// vector field, a position): a gap of the root, not of what it computes.
 #[derive(Debug)]
 pub struct NotShownAsAnImage;
 
@@ -205,8 +204,8 @@ enum Rendered {
 }
 
 impl Rendered {
-    /// Errors on what the root cannot render: a ValueFunction of anything but one position, or of
-    /// a value no image shows, and a Bundle holding an image.
+    /// Errors on what the root cannot render: a ValueFunction of a value no image shows, unless it
+    /// is plotted or shown as a ramp, and a Bundle holding an image.
     fn of(name: &str, pin_type: &PinType) -> Result<Self> {
         match pin_type {
             PinType::ValueFunction(function_type) if is_shown_as_a_plot(function_type) => Ok(
@@ -246,9 +245,9 @@ impl Rendered {
     }
 }
 
-/// Whether the root shows a ValueFunction of `function` along the arguments its driver gives:
-/// plotted, or as a ramp of colours. What a previewed UiNode passable as the function of its role
-/// inputs is shown as.
+/// Whether the root shows a ValueFunction of `function` along the arguments its driver gives
+/// (`InheritedRole::ViewedArguments`): plotted, or as a ramp of colours. A UiNode passable as the
+/// function of its role inputs is previewed as that function where this holds.
 pub fn is_shown_as_a_plot_or_ramp(function: &ValueFunctionType) -> bool {
     is_shown_as_a_plot(function) || is_shown_as_a_ramp(function)
 }

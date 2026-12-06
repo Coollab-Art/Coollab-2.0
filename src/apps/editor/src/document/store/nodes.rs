@@ -37,7 +37,7 @@ impl StoredNode {
             .collect()
     }
 
-    /// The tables it holds for its unwired Table inputs, by input.
+    /// The tables it holds for its unwired Table inputs, by input, leaving it none.
     pub fn take_tables(&mut self) -> Result<BTreeMap<SlotPath, AuthoredTable>> {
         std::mem::take(&mut self.tables)
             .into_iter()

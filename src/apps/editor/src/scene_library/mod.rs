@@ -367,8 +367,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     };
                     match compiled {
                         // The preview showing no function of a value no image shows yet (a
-                        // vector field, a position): the
-                        // `TODO(Editor)` of `Rendered::of`.
+                        // vector field, a position): the `TODO(Editor)` of `Rendered::of`.
                         Err(error) if error.find::<NotShownAsAnImage>().is_some() => {}
                         Err(error) => failures.push(format!("{entry}: {error}")),
                         Ok(_) => {}

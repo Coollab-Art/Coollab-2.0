@@ -110,7 +110,7 @@ impl Form {
     /// Whether a function of it is called as a function of `other` with no code between them:
     /// each argument a caller of `other` passes its own parameter as it is - of its type, or a
     /// percentage its Number reads as is. Any other form, only as the same form.
-    pub fn takes_arguments_of_as_is(&self, other: &Form) -> bool {
+    pub fn calls_unconverted_as(&self, other: &Form) -> bool {
         match (self, other) {
             (Form::Function { parameters }, Form::Function { parameters: others }) => {
                 let (own, passed) = (parameters.as_slice(), others.as_slice());

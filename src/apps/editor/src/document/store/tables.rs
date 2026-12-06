@@ -98,9 +98,7 @@ pub(in crate::document) fn insert_node_table(
     slot: &SlotPath,
     table: &AuthoredTable,
 ) -> Result<()> {
-    let tables = child_map(&node_map(doc, scene, node)?, TABLES)
-        .with_internal_context(|| format!("node {node} in the document holds no tables"))?;
-    let map = tables
+    let map = node_tables(doc, scene, node)?
         .insert_container(&slot.to_string(), LoroMap::new())
         .internal_context("could not write a node's table")?;
     write_table_parts(&map, table)
@@ -109,6 +107,12 @@ pub(in crate::document) fn insert_node_table(
 fn node_map(doc: &LoroDoc, scene: SceneId, node: NodeId) -> Result<LoroMap> {
     child_map(&scene_child(doc, scene, NODES)?, &node.to_string())
         .with_internal_context(|| format!("node {node} is not in scene {scene}"))
+}
+
+/// The map of the tables the UiNode `node` of the scene `scene` holds, by input.
+fn node_tables(doc: &LoroDoc, scene: SceneId, node: NodeId) -> Result<LoroMap> {
+    child_map(&node_map(doc, scene, node)?, TABLES)
+        .with_internal_context(|| format!("node {node} in the document holds no tables"))
 }
 
 /// Its columns and rows, each in its order, into `map`.
@@ -273,9 +277,7 @@ fn table_part(
     let table_map = match table {
         TableAt::Scene(_) => self::scene(doc, scene)?,
         TableAt::NodeInput { node, slot } => {
-            let tables = child_map(&node_map(doc, scene, *node)?, TABLES)
-                .with_internal_context(|| format!("node {node} in the document holds no tables"))?;
-            child_map(&tables, &slot.to_string())
+            child_map(&node_tables(doc, scene, *node)?, &slot.to_string())
                 .with_internal_context(|| format!("node {node} holds no table for '{slot}'"))?
         }
     };

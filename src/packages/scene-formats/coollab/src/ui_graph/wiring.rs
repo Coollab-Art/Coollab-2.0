@@ -69,9 +69,9 @@ fn plug_unwired_values(
             })
         }
         // Nothing edits them: no UiNode shows a default function (`309-Default Functions.md`).
-        UnwiredValues::Defaults { set } => {
-            let values_set = plug_values_set(graph, node, wiring.interface, set, path)?;
-            if let Some(unread) = (set.keys())
+        UnwiredValues::Defaults { set_inputs } => {
+            let values_set = plug_inputs_set(graph, node, wiring.interface, set_inputs, path)?;
+            if let Some(unread) = (set_inputs.keys())
                 .find(|input| !tables_set.contains(*input) && !values_set.contains(*input))
             {
                 return Err(user_error!(
@@ -114,8 +114,8 @@ fn plug_unwired_tables(
                 table: TableId::of_unwired_input(scene, node, &slot),
                 cells_while_absent: Arc::new(cells_of_rows(&named, &declared.unwrap_or_default())?),
             },
-            UnwiredValues::Defaults { set } => {
-                let rows = match set.get(&slot.slot) {
+            UnwiredValues::Defaults { set_inputs } => {
+                let rows = match set_inputs.get(&slot.slot) {
                     Some(written) => {
                         read_set.insert(slot.slot.clone());
                         TableRows::read(&named, written)
@@ -135,7 +135,7 @@ fn plug_unwired_tables(
 
 /// Plugs each value input of `node` its holder `set`s, by the input of `interface` `path` gives
 /// for its pin's id, with a constant of what it sets; returns the inputs it plugged.
-fn plug_values_set(
+fn plug_inputs_set(
     graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
     interface: &Interface,
@@ -379,9 +379,9 @@ enum UnwiredValues<'a> {
     /// the app edits - or for a Table, the table the UiNode holds of it.
     Stored { scene: SceneId, node: NodeId },
     /// Its default, a constant: a default function's, which no UiNode shows - or what its holder
-    /// `set`s, by input (`slots::DefaultFunction::inputs`).
+    /// sets on it, by input (`slots::DefaultFunction::inputs`).
     Defaults {
-        set: &'a BTreeMap<SlotId, serde_json::Value>,
+        set_inputs: &'a BTreeMap<SlotId, serde_json::Value>,
     },
 }
 
@@ -416,7 +416,7 @@ impl<'a> NodeWires<'a> {
         set: &'a BTreeMap<SlotId, serde_json::Value>,
     ) -> Self {
         Self {
-            unwired: UnwiredValues::Defaults { set },
+            unwired: UnwiredValues::Defaults { set_inputs: set },
             interface,
             wired,
             composed: wired.keys().flat_map(ancestors).collect(),

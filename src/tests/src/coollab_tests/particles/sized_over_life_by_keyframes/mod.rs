@@ -1,8 +1,9 @@
 //! A Spray of particles living two seconds (Init Lifetime), born large (Init Size), shrunk over
-//! their life by the shipped Size over Life, a Keyframes wired into its size - its keys a table its UiNode holds, as the
-//! editor's document would: 1 until a quarter of their life, then 0.4, a constant key each. The
-//! jump stays sharp: frame 60, a second in, shows the young particles near the Spray's origin at
-//! their full size, and the older ones higher up all at 0.4 of it, none in between.
+//! their life by the shipped Size over Life, a Keyframes wired into its size - its keys a table
+//! its UiNode holds, as the editor's document would: 1 until a quarter of their life, then 0.4, a
+//! constant key each. The jump stays sharp: frame 60, a second in, shows the young particles near
+//! the Spray's origin at their full size, and the older ones higher up all at 0.4 of it, none in
+//! between.
 
 use crate::Result;
 use crate::coollab_tests::Project;

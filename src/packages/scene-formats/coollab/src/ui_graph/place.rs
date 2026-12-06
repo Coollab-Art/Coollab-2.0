@@ -40,9 +40,9 @@ pub(super) struct SceneLowering<'a> {
     enclosing: Vec<NodeId>,
     inputs: InputsFrom,
     producers: HashMap<UiNodeIndex, Placed>,
-    /// The UiNode the root shows as the function of its role inputs where it is passable as one
-    /// the root shows (`compiler::is_shown_as_a_plot_or_ramp`): a Sine previewed plots
-    /// its wave.
+    /// The UiNode previewed, which the root shows as the function of its role inputs where that
+    /// function is plotted or shown as a ramp (`compiler::is_shown_as_a_plot_or_ramp`): a Sine
+    /// previewed plots its wave.
     pub(super) previewed: Option<UiNodeIndex>,
 }
 
