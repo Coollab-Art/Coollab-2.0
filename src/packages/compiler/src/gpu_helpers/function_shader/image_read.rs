@@ -1,5 +1,4 @@
 use super::{ImageFilter, sampler_name};
-use crate::image::uv_of_position_wgsl;
 use crate::ir::argument_name;
 use crate::uniform_field::shader_type_of;
 use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
@@ -32,7 +31,8 @@ pub(super) fn premultiplied(encoding: Encoding) -> Encoding {
 }
 
 /// The body of a function of the position `argument_0` reading the texture `texture` there,
-/// placed as `HirImagePixels` places its pixels (`compiler::image::uv_of_position_wgsl`),
+/// the image spanning the scene frame as the image being rendered does (`uv_from_scene`, as
+/// `HirImagePixels` places its pixels),
 /// filtered as `filter` says, clamped to its edges, in premultiplied light, and returning it in
 /// `encoding`: what the texture holds, premultiplied for a hardware sampler (`ImageFilter`).
 pub(super) fn image_read_body_wgsl(
@@ -41,9 +41,8 @@ pub(super) fn image_read_body_wgsl(
     encoding: &Encoding,
 ) -> Result<String> {
     let position = argument_name(0);
-    let uv = uv_of_position_wgsl(&position, "size");
-    // The texture's rows go down, the 2D space's y up.
-    let texture_uv = "vec2<f32>(uv.x, 1.0 - uv.y)";
+    // The texture's uv, `let` below.
+    let texture_uv = "uv";
     let shader_type = shader_type_of(encoding)?;
     let is_straight_colour =
         shader_type == ShaderType::Vec4F32 && encoding.alpha() == Some(AlphaEncoding::Straight);
@@ -72,7 +71,7 @@ pub(super) fn image_read_body_wgsl(
         format!("filtered{components}")
     };
     Ok(format!(
-        "let size = vec2<f32>(textureDimensions({texture}));\n    let uv = {uv};\n{filtered}    return {result};"
+        "let size = vec2<f32>(textureDimensions({texture}));\n    let uv = uv_from_scene({position}, size);\n{filtered}    return {result};"
     ))
 }
 

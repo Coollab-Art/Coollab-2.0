@@ -4,6 +4,7 @@
 //! a placeholder where nothing calls it. What it calls besides them it imports
 //! (`coollab::random`, `coollab::dimension`), or the kernel declares (`rule_prelude_wgsl`).
 
+use crate::FRAME_WGSL;
 use crate::gpu_helpers::{conversions_wgsl, footprint_wgsl};
 use crate::ir::ValueFunctionType;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
@@ -42,16 +43,18 @@ pub(super) fn random_mix_wgsl() -> &'static str {
 /// What a rule's text is reflected with, after its inputs' functions: what a kernel declares
 /// besides its bindings - `random_mix`, the footprint (`footprint()`, one pixel of the reference
 /// frame: no kernel sets it, so every invocation evaluates at the same scale), and what a
-/// ValueFunction composed into it calls, the conversions between encodings and `luminance(rgb)`,
-/// the luminance of a linear colour, Rec. 709's, as the runtime reads it - so a rule naming
+/// ValueFunction composed into it calls, the conversions between encodings, `luminance(rgb)`,
+/// the luminance of a linear colour, Rec. 709's, as the runtime reads it, and the frame's
+/// functions (`FRAME_WGSL`) - so a rule naming
 /// something of its own like one of them is refused where it wrote it.
 pub(super) fn rule_prelude_wgsl() -> &'static str {
     static WGSL: LazyLock<String> = LazyLock::new(|| {
         format!(
-            "{}{}{}",
+            "{}{}{}{}",
             random_mix_wgsl(),
             footprint_wgsl(),
-            conversions_wgsl()
+            conversions_wgsl(),
+            FRAME_WGSL
         )
     });
     &WGSL

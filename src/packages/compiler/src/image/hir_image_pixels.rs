@@ -1,4 +1,4 @@
-use super::position_of_texel_wgsl;
+use crate::FRAME_WGSL;
 use crate::gpu_helpers::{
     HirAllInOneComputePass, TextureReads, UniformFields, enum_position_constants_wgsl,
     enum_position_pin,
@@ -30,9 +30,8 @@ pub enum KeepPixelsBy {
 
 /// The Table of an image's pixels: a row per pixel it keeps (`keep_by`, above `threshold`),
 /// every `stride`th of each row and of each column, in reading order - left to right, top to
-/// bottom. Its `position` is the pixel's centre in the 2D HirNodes' space, `y` going up from -1
-/// at the image's bottom to 1 at its top, `x` as far as its aspect ratio takes it
-/// (`position_of_texel_wgsl`); its `color` the pixel's, linear, its alpha straight - the
+/// bottom. Its `position` is the pixel's centre in the scene frame (`slots::scene_from_pixel`),
+/// the image spanning it as the image being rendered does; its `color` the pixel's, linear, its alpha straight - the
 /// components a particle's colour holds. A Table of particles, a point cloud.
 ///
 /// Made on the GPU, its rows counted there: a kernel counts each row's kept pixels, another
@@ -298,9 +297,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 }
 
 fn write_wgsl() -> String {
-    let position = position_of_texel_wgsl("centre", "size");
     format!(
         r"{shared}
+{FRAME_WGSL}
 @group(0) @binding(2) var<storage, read> row_counts: array<u32>;
 @group(0) @binding(3) var<storage, read_write> positions: array<vec2<f32>>;
 @group(0) @binding(4) var<storage, read_write> colors: array<vec4<f32>>;
@@ -324,7 +323,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             continue;
         }}
         let centre = vec2<f32>(texel) + 0.5;
-        positions[out_row] = {position};
+        positions[out_row] = scene_from_pixel(centre, size);
         colors[out_row] = color;
         out_row += 1u;
     }}

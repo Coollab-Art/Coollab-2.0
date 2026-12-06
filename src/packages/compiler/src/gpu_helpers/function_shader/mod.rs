@@ -25,6 +25,7 @@ use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
 };
 use crate::table::HirPackTable;
+use crate::FRAME_WGSL;
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
     CodeEnvironment, ComposedShader, PartFunction, PartItem, WgslComposer, WrittenNames,
@@ -289,7 +290,8 @@ impl FunctionShader {
     }
 
     /// Its root's function, its parts added to `composer`, whose prelude declares its leaves as
-    /// `names` says, [`footprint_wgsl`] and [`conversions_wgsl`].
+    /// `names` says, [`footprint_wgsl`], [`conversions_wgsl`] and the frame's functions
+    /// ([`FRAME_WGSL`]), which an image read calls.
     pub(crate) fn add_to(
         &self,
         composer: &mut WgslComposer,
@@ -502,7 +504,7 @@ impl FunctionShader {
             prelude += &format!("@group(0) @binding({binding}) {declaration}\n");
             binding += 1;
         }
-        Ok(prelude + footprint_wgsl() + conversions_wgsl())
+        Ok(prelude + footprint_wgsl() + conversions_wgsl() + FRAME_WGSL)
     }
 }
 

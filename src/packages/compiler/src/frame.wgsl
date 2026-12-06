@@ -1,0 +1,54 @@
+// The units and axes, defined once (`slots::scene_from_pixel`): the twin of `slots`'s `frame.rs`,
+// which a unit test holds it to. A pixel is addressed from the image's top-left corner, `y` down,
+// its centre at half-integers, as `@builtin(position)` is; `size` is the image's, in pixels.
+
+// The point of the scene frame at `pixel`: the image's centre at the origin, `y` up, 1 half the
+// image's height.
+fn scene_from_pixel(pixel: vec2f, size: vec2f) -> vec2f {
+    return vec2f(2.0 * pixel.x - size.x, size.y - 2.0 * pixel.y) / size.y;
+}
+
+// The pixel at `position`, a point of the scene frame.
+fn pixel_from_scene(position: vec2f, size: vec2f) -> vec2f {
+    return vec2f(position.x * size.y + size.x, size.y - position.y * size.y) / 2.0;
+}
+
+// How many pixels a length of 1 spans.
+fn pixels_per_unit(size: vec2f) -> f32 {
+    return 0.5 * size.y;
+}
+
+// The texture uv, `(0, 0)` at the image's top-left corner, of `position`.
+fn uv_from_scene(position: vec2f, size: vec2f) -> vec2f {
+    return pixel_from_scene(position, size) / size;
+}
+
+// The point of the scene frame at the texture uv `uv`.
+fn scene_from_uv(uv: vec2f, size: vec2f) -> vec2f {
+    return scene_from_pixel(uv * size, size);
+}
+
+// The clip-space `xy` of `position`, what a vertex stage outputs: `y` up, `±1` at the edges.
+fn clip_from_scene(position: vec2f, size: vec2f) -> vec2f {
+    return vec2f(position.x * size.y / size.x, position.y);
+}
+
+// The texture uv of an equirectangular image `direction` looks at, around `Z` (up the top row).
+fn equirectangular_uv_from_direction(direction: vec3f) -> vec2f {
+    let unit = normalize(direction);
+    return vec2f(
+        atan2(-unit.y, unit.x) / 6.283185307179586 + 0.5,
+        0.5 - asin(clamp(unit.z, -1.0, 1.0)) / 3.141592653589793,
+    );
+}
+
+// The unit direction an equirectangular image shows at the texture uv `uv`.
+fn direction_from_equirectangular_uv(uv: vec2f) -> vec3f {
+    let longitude = (uv.x - 0.5) * 6.283185307179586;
+    let latitude = (0.5 - uv.y) * 3.141592653589793;
+    return vec3f(
+        cos(latitude) * cos(longitude),
+        -cos(latitude) * sin(longitude),
+        sin(latitude),
+    );
+}

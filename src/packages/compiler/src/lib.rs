@@ -77,6 +77,7 @@ mod callee;
 mod compile;
 mod convert;
 mod encodings;
+mod frame;
 mod glsl_uniform_block;
 mod load_file;
 mod parse_wgsl;
@@ -104,6 +105,7 @@ pub use compile::{
     NotShownAsAnImage, compile_root, compile_unit, expand, is_shown_as_a_plot_or_ramp,
     rendered_output_type,
 };
+pub use frame::FRAME_WGSL;
 pub use convert::{
     convert, convert_function_with, convert_image_with, convert_implicitly, convert_with,
 };

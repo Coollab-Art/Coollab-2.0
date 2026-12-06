@@ -225,6 +225,9 @@ fn vertex_wgsl(written: &WrittenNames, read: &[(ElementRole, SlotId, Encoding)])
     let uniforms = written.prelude_item(UNIFORM_VARIABLE)?;
     let width = written.prelude_member(UNIFORM_STRUCT, WIDTH_FIELD)?;
     let height = written.prelude_member(UNIFORM_STRUCT, HEIGHT_FIELD)?;
+    let clip_from_scene = written.prelude_item("clip_from_scene")?;
+    let pixel_from_scene = written.prelude_item("pixel_from_scene")?;
+    let pixels_per_unit = written.prelude_item("pixels_per_unit")?;
     Ok(format!(
         r"
 struct Sprite {{
@@ -241,8 +244,6 @@ fn main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
         vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
     );
     let size = vec2f({uniforms}.{width}, {uniforms}.{height});
-    // A unit of the 2D space spans half the image's height.
-    let pixels_per_unit = 0.5 * size.y;
     // A negative side draws as its positive one.
     let half_size = 0.5 * abs(particle_size);
     let alpha = particle_color.a * particle_opacity;
@@ -250,10 +251,9 @@ fn main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     // exactly 0: a negative opacity takes light away.
     let corner = particle_position + select(corners[vertex] * half_size, vec2f(0.0), alpha == 0.0);
     var sprite: Sprite;
-    sprite.clip_position = vec4f(corner * pixels_per_unit / (0.5 * size), 0.0, 1.0);
-    // Pixels count down from the image's top.
-    sprite.center_in_pixels = 0.5 * size + vec2f(1.0, -1.0) * particle_position * pixels_per_unit;
-    sprite.half_size_in_pixels = half_size * pixels_per_unit;
+    sprite.clip_position = vec4f({clip_from_scene}(corner, size), 0.0, 1.0);
+    sprite.center_in_pixels = {pixel_from_scene}(particle_position, size);
+    sprite.half_size_in_pixels = half_size * {pixels_per_unit}(size);
     sprite.tint = vec4f(particle_color.rgb * alpha, alpha);
     return sprite;
 }}

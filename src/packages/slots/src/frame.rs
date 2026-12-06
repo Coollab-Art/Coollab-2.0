@@ -28,6 +28,11 @@ pub fn pixel_from_scene(position: DVec2, size: DVec2) -> DVec2 {
     DVec2::new(position.x * size.y + size.x, size.y - position.y * size.y) / 2.
 }
 
+/// How many pixels a length of 1 spans in an image `size` pixels large.
+pub fn pixels_per_unit(size: DVec2) -> f64 {
+    0.5 * size.y
+}
+
 /// The texture uv, from `(0, 0)` at the image's top-left corner to `(1, 1)` at its bottom-right,
 /// of `position`, a point of the scene frame over an image `size` pixels large.
 pub fn uv_from_scene(position: DVec2, size: DVec2) -> DVec2 {
@@ -38,6 +43,12 @@ pub fn uv_from_scene(position: DVec2, size: DVec2) -> DVec2 {
 /// inverse of [`uv_from_scene`].
 pub fn scene_from_uv(uv: DVec2, size: DVec2) -> DVec2 {
     scene_from_pixel(uv * size, size)
+}
+
+/// The clip-space `xy` of `position`, a point of the scene frame over an image `size` pixels
+/// large: `y` up, `±1` at the image's edges.
+pub fn clip_from_scene(position: DVec2, size: DVec2) -> DVec2 {
+    DVec2::new(position.x * size.y / size.x, position.y)
 }
 
 /// The texture uv of an equirectangular image `direction` looks at: its longitude across - `-x`

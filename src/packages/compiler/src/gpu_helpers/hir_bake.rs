@@ -101,6 +101,7 @@ impl TypedHirNode for HirBake {
         pass.add_to(graph, |names| {
             fragment_wgsl(
                 &names.size,
+                names.frame_function("scene_from_pixel")?,
                 &fragment_footprint_wgsl(names.written, "position")?,
                 names.root,
                 &encoding,
@@ -109,10 +110,11 @@ impl TypedHirNode for HirBake {
     }
 }
 
-/// The fragment stage: `root` evaluated at the pixel's position, the image `size` in pixels, the
-/// footprint set by `set_footprint` from that position first.
+/// The fragment stage: `root` evaluated at the pixel's point of the scene frame, the image `size`
+/// in pixels, the footprint set by `set_footprint` from that position first.
 fn fragment_wgsl(
     size: &str,
+    scene_from_pixel: &str,
     set_footprint: &str,
     root: &str,
     encoding: &Encoding,
@@ -123,7 +125,7 @@ fn fragment_wgsl(
 @fragment
 fn main(@builtin(position) pixel: vec4f) -> @location(0) {output} {{
     let size = {size};
-    let position = vec2f(2.0 * pixel.x - size.x, size.y - 2.0 * pixel.y) / size.y;
+    let position = {scene_from_pixel}(pixel.xy, size);
     {set_footprint}
     return {root}(position);
 }}
