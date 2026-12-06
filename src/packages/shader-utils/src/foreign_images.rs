@@ -36,7 +36,9 @@ pub fn foreign_image_accepts() -> AcceptedEncodings {
 /// into it is baked, at the render size.
 pub fn foreign_image_input(id: SlotId) -> InputSlotContract {
     InputSlotContract::new(id, LeafType::COLOR_IMAGE, foreign_image_accepts()).with_storage(
-        StorageRequirement::native(StorageFormats::Sampled(SampleType::Float { filterable: true })),
+        StorageRequirement::native(StorageFormats::Sampled(SampleType::Float {
+            filterable: true,
+        })),
     )
 }
 

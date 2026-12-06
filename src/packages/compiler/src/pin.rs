@@ -18,9 +18,9 @@
 //! `116-Ir Prefix and Pin Type Naming.md`, `117-Typed Producers.md`, and
 //! `119-Unified Pin Connect.md`.
 
-use crate::ir::reads_images_of;
 use crate::hir_graph::HirNode;
 use crate::ir::ValueFunctionType;
+use crate::ir::reads_images_of;
 use derivative::Derivative;
 pub use runtime::operations::prelude::StaticPinKind;
 use runtime::operations::prelude::{
@@ -30,8 +30,8 @@ use runtime::operations::prelude::{
 use slots::prelude::Value;
 use slots::{
     AcceptedEncodings, EditingSpec, Encoding, Form, Held, InheritedRole, LeafAcceptance,
-    LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding,
-    Role, SlotId, SlotType, StorageRequirement, Stored, SubtypeReading, ValueType, ValueTypeStep, plug,
+    LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding, Role, SlotId,
+    SlotType, StorageRequirement, Stored, SubtypeReading, ValueType, ValueTypeStep, plug,
 };
 use std::fmt;
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
@@ -694,7 +694,9 @@ impl<K: PinKind> InputPin<K> {
     pub fn with_storage(mut self, storage: StorageRequirement) -> Self {
         match self.accepts.iter_mut().find(|(path, ..)| path.is_root()) {
             Some((_, _, required)) => *required = Some(storage),
-            None => (self.accepts).push((MemberPath::root(), AcceptedEncodings::Any, Some(storage))),
+            None => {
+                (self.accepts).push((MemberPath::root(), AcceptedEncodings::Any, Some(storage)))
+            }
         }
         self
     }

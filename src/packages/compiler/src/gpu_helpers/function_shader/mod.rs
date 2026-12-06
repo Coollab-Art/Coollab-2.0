@@ -769,14 +769,21 @@ fn add_part(
         Called::Constant { leaf, read } => {
             let leaf =
                 (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
-            let body = format!("return {}.{};", names.uniform_variable, names.binding(&leaf.name));
+            let body = format!(
+                "return {}.{};",
+                names.uniform_variable,
+                names.binding(&leaf.name)
+            );
             add_leaf_function(composer, read, "constant", &body)
         }
         Called::Sample { leaf, read, grid } => {
             let leaf =
                 (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
             let LeafKind::Image { filter, .. } = &leaf.kind else {
-                return Err(internal_error!("sampling the leaf `{}`, no image", leaf.name));
+                return Err(internal_error!(
+                    "sampling the leaf `{}`, no image",
+                    leaf.name
+                ));
             };
             let body =
                 sample_body_wgsl(&names.binding(&leaf.name), *filter, *grid, &read.encoding)?;

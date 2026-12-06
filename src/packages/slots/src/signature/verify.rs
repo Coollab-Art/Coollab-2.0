@@ -5,7 +5,8 @@ use super::{
 use crate::{
     AcceptedEncodings, AlphaEncoding, AlphaRemoval, ByDimension, ConvertedInto, Domain, Encoding,
     Form, Format, Generic, GenericBound, Genericity, Held, InheritedRole, LeafType, OptionId,
-    ProducedEncoding, ResolutionSource, Role, Side, SlotId, SlotType, StorageRequirement, ValueType,
+    ProducedEncoding, ResolutionSource, Role, Side, SlotId, SlotType, StorageRequirement,
+    ValueType,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -640,8 +641,8 @@ fn verify_required_format_admits(
     let Some(listed) = accepts.listed(value_type) else {
         return Ok(());
     };
-    let admitted = (listed.iter())
-        .any(|encoding| formats.iter().any(|format| encoding.admits(format)));
+    let admitted =
+        (listed.iter()).any(|encoding| formats.iter().any(|format| encoding.admits(format)));
     if admitted || listed.is_empty() {
         return Ok(());
     }
@@ -1040,23 +1041,27 @@ mod tests {
     #[test]
     fn a_resolution_comes_from_an_input_of_an_image_size() {
         let image = |resolution: &str| {
-            InputSlotContract::new(
-                id("picture"),
-                LeafType::COLOR_IMAGE,
-                AcceptedEncodings::Any,
-            )
-            .with_storage(StorageRequirement {
-                formats: StorageFormats::Sampled(crate::SampleType::Float { filterable: true }),
-                resolution: ResolutionSource::FromInput(id(resolution)),
-            })
+            InputSlotContract::new(id("picture"), LeafType::COLOR_IMAGE, AcceptedEncodings::Any)
+                .with_storage(StorageRequirement {
+                    formats: StorageFormats::Sampled(crate::SampleType::Float { filterable: true }),
+                    resolution: ResolutionSource::FromInput(id(resolution)),
+                })
         };
         let size = InputSlotContract::new(
             id("resolution"),
             LeafType::single(ValueType::ImageSize),
             AcceptedEncodings::Any,
         );
-        assert!(signature(vec![image("resolution"), size.clone()]).verify().is_ok());
-        assert!(signature(vec![image("amount"), number("amount")]).verify().is_err());
+        assert!(
+            signature(vec![image("resolution"), size.clone()])
+                .verify()
+                .is_ok()
+        );
+        assert!(
+            signature(vec![image("amount"), number("amount")])
+                .verify()
+                .is_err()
+        );
         assert!(signature(vec![image("missing"), size]).verify().is_err());
     }
 

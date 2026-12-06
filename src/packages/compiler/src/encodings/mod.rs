@@ -360,8 +360,8 @@ mod tests {
         AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract,
         ClampReason, ColorAccepts, ColorParts, ColorRange, Encoding, Format, InputSlot,
         InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Part,
-        ProducedEncoding, RadianceToColor, ResolvedConversion, StorageFormats, StorageRequirement,
-        ResolvedValueConversion, SlotId, SlotType, Stored, Transfer, ValueType, WireReading,
+        ProducedEncoding, RadianceToColor, ResolvedConversion, ResolvedValueConversion, SlotId,
+        SlotType, StorageFormats, StorageRequirement, Stored, Transfer, ValueType, WireReading,
     };
 
     /// What an input reads: the encodings it accepts, and the storage it requires.
@@ -602,7 +602,10 @@ mod tests {
             alpha_removal: AlphaRemoval::default(),
             radiance_to_color: RadianceToColor::default(),
         });
-        (accepts, Some(StorageRequirement::native(StorageFormats::One(format))))
+        (
+            accepts,
+            Some(StorageRequirement::native(StorageFormats::One(format))),
+        )
     }
 
     /// An overshoot clamped into a reader in [0, 1] only by its storage
@@ -627,7 +630,9 @@ mod tests {
                 overshoot,
                 (
                     AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
-                    Some(StorageRequirement::native(StorageFormats::One(Format::UNORM8)))
+                    Some(StorageRequirement::native(StorageFormats::One(
+                        Format::UNORM8
+                    )))
                 )
             )
             .len(),

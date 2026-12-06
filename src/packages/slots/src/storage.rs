@@ -224,7 +224,11 @@ mod tests {
             ValueType::Position2D.grid_shape().unwrap(),
             GridShape::Texture2D
         );
-        for number_like in [ValueType::Number, ValueType::Percentage, ValueType::Duration] {
+        for number_like in [
+            ValueType::Number,
+            ValueType::Percentage,
+            ValueType::Duration,
+        ] {
             assert_eq!(number_like.grid_shape().unwrap(), GridShape::Texture1D);
         }
         assert!(ValueType::Color.grid_shape().is_err());

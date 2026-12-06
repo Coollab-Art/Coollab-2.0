@@ -38,7 +38,9 @@ impl HirSampleImage {
         let image = image.into_output_pin();
         let image_type = image.pin_type();
         if !image_type.as_data().is_some_and(|data| data.is_image()) {
-            return Err(internal_error!("sampling a {image_type}, which is no image"));
+            return Err(internal_error!(
+                "sampling a {image_type}, which is no image"
+            ));
         }
         // What it reads is converted where its consumer binds the image, to what its sample
         // reads (`FunctionShader`).
@@ -252,13 +254,18 @@ mod tests {
                 bake.function.connect(gradient).unwrap();
                 graph.add_node(bake).image
             };
-            let sampled = graph.add_node(HirSampleImage::new(image, gradient_type(), filter).unwrap());
+            let sampled =
+                graph.add_node(HirSampleImage::new(image, gradient_type(), filter).unwrap());
             let darkened = {
                 let mut darken = HirValueFunction::new(
                     "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
                     "main",
                     gradient_type(),
-                    vec![(SlotId::new("color").unwrap(), gradient_type(), InputKind::Ordinary)],
+                    vec![(
+                        SlotId::new("color").unwrap(),
+                        gradient_type(),
+                        InputKind::Ordinary,
+                    )],
                     CodeEnvironment::none(),
                 )
                 .unwrap();

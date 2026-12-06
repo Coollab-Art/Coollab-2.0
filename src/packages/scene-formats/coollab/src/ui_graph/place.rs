@@ -1,5 +1,4 @@
 use super::particles::carried_shape_drawings;
-use compiler::gpu_helpers::HirBake;
 use super::wiring::{
     NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image, wired_slot_type,
 };
@@ -12,6 +11,7 @@ use crate::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene,
     UiNodeKind, VALUE_INPUT, own_ui_node_value_key,
 };
+use compiler::gpu_helpers::HirBake;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::UpdateRate;
 use compiler::ir::{HirConstant, HirForEachRow};

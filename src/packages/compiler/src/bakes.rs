@@ -42,7 +42,14 @@ pub(crate) fn insert_bakes(graph: &mut IrGraph) -> Result<()> {
             ),
         };
         let baked = bakes
-            .baked(graph, &reader, function, &function_type, &read, storage.as_ref())
+            .baked(
+                graph,
+                &reader,
+                function,
+                &function_type,
+                &read,
+                storage.as_ref(),
+            )
             .with_context(|| what)?;
         match reader {
             Reader::Pin { node, pin } => {
@@ -265,8 +272,8 @@ mod tests {
     use crate::wgsl_composer::CodeEnvironment;
     use slots::prelude::ColorValue;
     use slots::{
-        AcceptedEncodings, AlphaEncoding, Encoding, Form, InputKind, Parameter, Parameters,
-        SlotId, Stored, ValueType,
+        AcceptedEncodings, AlphaEncoding, Encoding, Form, InputKind, Parameter, Parameters, SlotId,
+        Stored, ValueType,
     };
 
     const COLOR: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
@@ -313,10 +320,8 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
                 .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)
         };
-        let reads = TextureReads::ByName(vec![(
-            "picture".to_owned(),
-            AcceptedEncodings::only(COLOR),
-        )]);
+        let reads =
+            TextureReads::ByName(vec![("picture".to_owned(), AcceptedEncodings::only(COLOR))]);
         let mut pass = HirFullscreenPass::new(READS_A_TEXTURE, stored, reads).unwrap();
         pass.color_attachment.connect(attachment);
         connect(&mut pass);
@@ -362,13 +367,20 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
         let mut graph = HirGraph::new();
         let red = graph.add_node(red());
         let image = pass_reading(&mut graph, |pass| {
-            pass.input_pin("picture").unwrap().connect(red.clone()).unwrap();
+            pass.input_pin("picture")
+                .unwrap()
+                .connect(red.clone())
+                .unwrap();
         });
         let mut composing = HirValueFunction::new(
             "fn main(position: vec2f) -> vec4f { return color(position) * 0.5; }",
             "main",
             of_a_position(),
-            vec![(SlotId::new("color").unwrap(), of_a_position(), InputKind::Ordinary)],
+            vec![(
+                SlotId::new("color").unwrap(),
+                of_a_position(),
+                InputKind::Ordinary,
+            )],
             CodeEnvironment::none(),
         )
         .unwrap();
