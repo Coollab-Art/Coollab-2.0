@@ -1174,7 +1174,9 @@ mod tests {
             fit: None,
         };
         let radiance = light(RadianceUnit::Relative, AlphaEncoding::Straight);
-        assert!(TexelValueConversion::new(&value_conversion, &radiance, &ColorValue::ENCODING).is_err());
+        assert!(
+            TexelValueConversion::new(&value_conversion, &radiance, &ColorValue::ENCODING).is_err()
+        );
     }
 
     const OVER_BLACK: ColorLosses = ColorLosses {

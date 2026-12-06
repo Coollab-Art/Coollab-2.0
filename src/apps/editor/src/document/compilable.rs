@@ -70,9 +70,7 @@ fn derive_scene(
             Scene::from_source(id, name, SceneHashes::of_whole_source(source_hash), on_disk);
         let default_functions = (scene.interface().ready_or_error()?.inputs.iter())
             .filter_map(|input| {
-                let copy = dependencies
-                    .default_functions
-                    .get(input.default_entry()?)?;
+                let copy = dependencies.default_functions.get(input.default_entry()?)?;
                 Some((input.contract.id.clone(), *copy))
             })
             .collect();

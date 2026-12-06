@@ -4,8 +4,7 @@ use slots::prelude::*;
 use slots::{
     ColorToNumber, FrequencyUnit, REC_709_LUMINANCE_WEIGHTS, RadianceToColor, ResolvedConversion,
     ResolvedFit, Rounding, SlotType, SubtypeReading, TimeUnit, ValueType, ValueTypeStep,
-    WireReading,
-    bool_as_number, number_as_bool,
+    WireReading, bool_as_number, number_as_bool,
 };
 use utils::Clamped;
 use utils::ImageSize;
@@ -321,10 +320,7 @@ fn widened(value: Value, value_type: ValueType) -> Option<Value> {
 
 /// `value` as a value of `supertype`, one of its ValueType's supertypes, read as `reading` says
 /// (`ValueType::supertypes`, which a test keeps in step with it): `None` for any other.
-fn subtype_step(
-    value: &Value,
-    (supertype, reading): (ValueType, SubtypeReading),
-) -> Option<Value> {
+fn subtype_step(value: &Value, (supertype, reading): (ValueType, SubtypeReading)) -> Option<Value> {
     let converted = match (reading, value, supertype) {
         // A level of linear light, as a pixel read as a grey is (`PixelValueTypeStep::Grey`),
         // encoded as a colour value holds it.

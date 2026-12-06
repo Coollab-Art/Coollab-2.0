@@ -615,7 +615,11 @@ mod tests {
             (ValueType::Number, SubtypeReading::Kept),
         ] {
             let offer = allowed(plugged(ValueType::Opacity, to));
-            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Subtype), "{to:?}");
+            assert_eq!(
+                offer.value_type_step(),
+                Some(ValueTypeStep::Subtype),
+                "{to:?}"
+            );
             assert!(offer.is_implicit(&offer.default_choice()));
             assert_eq!(
                 ValueType::Opacity.subtype_reading(to),

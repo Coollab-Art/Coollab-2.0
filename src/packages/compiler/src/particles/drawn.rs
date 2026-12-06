@@ -184,9 +184,11 @@ pub(super) fn drawn_particles(
                 .connect(drawn.output_pin_named(kernel.binding(&drawn_binding(&id))?)?)?;
         }
         // The particle Table's shape, which every Table drawn of it carries.
-        let shape =
-            carried_shape(graph, &particles).internal_context("a particle Table with no shape")??;
-        bundle.input_pin(shape_member()?.id.as_str())?.connect(shape)?;
+        let shape = carried_shape(graph, &particles)
+            .internal_context("a particle Table with no shape")??;
+        bundle
+            .input_pin(shape_member()?.id.as_str())?
+            .connect(shape)?;
         graph.add_node(bundle)
     };
     Ok(bundle.into_output_pin())

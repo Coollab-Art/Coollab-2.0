@@ -446,8 +446,8 @@ pub enum SubtypeReading {
     Kept,
     /// A level shown as the opaque grey of that linear light.
     Grey,
-    /// An `Opacity` shown as white at that alpha, never a grey. See `324-Sprites Draw Any
-    /// Image.md`.
+    /// An `Opacity` shown as white at that alpha, never a grey.
+    /// See `324-Sprites Draw Any Image.md`.
     WhiteAtAlpha,
 }
 

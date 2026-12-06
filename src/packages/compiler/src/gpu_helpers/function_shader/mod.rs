@@ -12,15 +12,15 @@ mod value_read;
 pub(crate) use image_read::reads_images_of;
 use image_read::{image_read_body_wgsl, premultiplied};
 use placed::add_placed_function;
-pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 use value_read::read_as;
+pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
 use super::hir_constant_sampler::NO_ANISOTROPY;
+use super::{TextureReads, UniformFields};
 use crate::ir::{
     HirValueFunction, IrGraph, IrNode, RowLayout, ValueFunctionTable, ValueFunctionType,
     output_spec,
 };
-use super::{TextureReads, UniformFields};
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
 };
