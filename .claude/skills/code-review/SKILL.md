@@ -2,7 +2,7 @@
 description: Review the code we just wrote. Run after a feature works and tests pass.
 ---
 
-The author is the worst judge of how their code reads: they fill in what they meant. So three reviewers who never saw this conversation judge the code first, then the author triages, simplifies and sweeps it.
+The author is the worst judge of how their code reads: they fill in what they meant. So reviewers who never saw this conversation judge the code first - three reviewers and `/simplify`'s four angles, in one wave - then the author triages all their findings at once and sweeps.
 
 ## 0. Load the guidelines
 
@@ -16,30 +16,29 @@ Run `cargo clippy --all-targets -p <each crate the diff touched>` from `src/` an
 
 Some lints are judgment calls - if the "fix" obscures intent, keep the original and `#[expect(clippy::<lint>, reason = "..")]`. Common offenders: `needless_range_loop`, `too_many_arguments` (don't bundle independent handles into a fake config struct), `derivable_impls` (settings structs keep explicit `Default` - see `guidelines/GENERAL.md`).
 
-## 2. Fresh reviews
+## 2. Fresh reviews, with `/simplify`'s angles
 
-Spawn the three reviewers in parallel, in one message, with the Agent tool (`general-purpose`, never a fork - a fork inherits our context, which is what the review must not have). Each prompt is its file's content followed by the scope: the files changed this session and how to see the diff (a commit range, or "the uncommitted changes in these files" - other agents may be editing the same tree, so always name the files).
+Spawn the three reviewers and `/simplify`'s four angles (reuse, simplification, efficiency, altitude, each an agent briefed with its angle as `/simplify` describes it) in parallel, in one message: seven agents, one round. Running `/simplify` after the triage instead costs a second round of agents and a second build-and-test cycle for its fixes. All with the Agent tool (`general-purpose`, never a fork - a fork inherits our context, which is what the review must not have). A reviewer's prompt is its file's content, an angle's its brief, each followed by the scope: the files changed this session and how to see the diff (a commit range, or "the uncommitted changes in these files" - other agents may be editing the same tree, so always name the files).
 
 - [readability-reviewer.md](readability-reviewer.md) - names, what a newcomer misreads, comments, function size. Gets no post-mortems or plan on purpose.
 - [guidelines-reviewer.md](guidelines-reviewer.md) - every rule and gotcha of `GENERAL.md` and the matching area files, one at a time, and what the change left stale.
 - [design-reviewer.md](design-reviewer.md) - reuse across the workspace, a better shape, and the check that would prevent a recurring mistake.
 
-They report and edit nothing.
+All seven report and edit nothing. `/simplify` always runs, even where the reviewers cover reuse and simplification: its angles catch what they miss.
 
 ## 3. Triage
 
-For each finding, apply it or reject it with a one-line reason:
+Triage the seven agents' findings together, deduplicated. For each finding, apply it or reject it with a one-line reason:
 
 - A finding born of a misunderstanding is fixed in the code or in a comment, not dismissed: the next reader will misread it the same way.
-- Findings reaching outside the diff are applied too (`guidelines/GENERAL.md`, Code Quality).
+- Findings reaching outside the diff are applied too (`guidelines/GENERAL.md`, Code Quality): `/simplify`'s own default of skipping them does not apply here.
 - A finding that is a pattern - it could recur anywhere, not a one-off - is fixed with the check that prevents it next time, following the ladder in `/learnings` ("First: can a check enforce it?").
 - A finding that changes behaviour someone may have chosen deliberately is raised with the user instead of made.
 
 Then make the check only the author can: does the code do what was decided in this session - every design point agreed on, nothing silently dropped or reinterpreted?
+## 4. Apply, once
 
-## 4. Simplify
-
-Always run `/simplify`, even when the reviewers of step 2 already covered reuse and simplification: its four angles catch what they missed. Apply every finding it returns, including the ones whose fix reaches outside the diff under review (another crate, a new API, code nobody touched this session): `/simplify`'s own default of skipping those does not apply here (`guidelines/GENERAL.md`, Code Quality). Only a finding that is a design decision is raised with the user instead of made.
+Apply every finding kept in one pass - one fix agent when the fixes are many - followed by a single build and run of the targeted tests, never one per source of findings.
 
 ## 5. Final sweep
 
