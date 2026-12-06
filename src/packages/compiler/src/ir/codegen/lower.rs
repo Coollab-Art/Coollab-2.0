@@ -272,6 +272,16 @@ impl Lower for HirTextTemplate {
     }
 }
 
+/// What it is given: nothing runs.
+impl Lower for HirStoredImage {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operand
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        Ok(GeneratedNode::Operand(codegen.resolve_pin(&self.image)?))
+    }
+}
+
 impl Lower for HirImageSize {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation

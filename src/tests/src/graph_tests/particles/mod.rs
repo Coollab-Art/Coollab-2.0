@@ -125,6 +125,7 @@ graph_tests!(
         test_first_run,
         test_second_run
     },
+    pixels_of_a_procedural_image,
     pile {
         test_first_run,
         test_second_run

@@ -8,13 +8,13 @@ use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use runtime::operations::prelude::*;
-use slots::prelude::{IntegerValue, NumberValue, Value};
+use slots::prelude::{ImageSizeValue, IntegerValue, NumberValue, Value};
 use slots::{
     AcceptedEncodings, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding,
     EnumValueBridge, Form, LeafType, Member, OutputSlotContract, ResolvedConversion, Role,
-    Rounding, SlotId, SlotType, Stored, Table, WireReading,
+    Rounding, SampleType, SlotId, SlotType, StorageFormats, Stored, Table, WireReading,
 };
-use utils::{OptionExt, Result};
+use utils::{ImageSize, OptionExt, Result};
 
 /// Which pixels of an image [`HirImagePixels`] keeps, each above its threshold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumValueBridge, EnumDataType)]
@@ -46,6 +46,9 @@ pub struct HirImagePixels {
     pub threshold: InputPin<DtyNumber>,
     /// A stride below 1 counts as 1.
     pub stride: InputPin<DtyInteger>,
+    /// The size a function wired into `image` is baked at (`HirStoredImage`); unplugged, the
+    /// render size. An image keeps its own.
+    pub resolution: InputPin<DtyImageSize>,
     /// What it gives (`Self::table`).
     table: Table,
 }
@@ -65,6 +68,10 @@ impl HirImagePixels {
     /// Every pixel with any opacity.
     pub const DEFAULT_THRESHOLD: NumberValue = NumberValue(0.0);
     pub const DEFAULT_STRIDE: IntegerValue = IntegerValue(1);
+    /// What a function wired into it is baked at by default: a few thousand pixels.
+    pub fn default_resolution() -> ImageSize {
+        ImageSize::new_clamped(64, 64)
+    }
 
     pub fn new() -> Result<Self> {
         Ok(Self {
@@ -74,6 +81,8 @@ impl HirImagePixels {
             threshold: InputPin::new("threshold")
                 .with_default(Value::Number(Self::DEFAULT_THRESHOLD)),
             stride: InputPin::new("stride").with_default(Value::Integer(Self::DEFAULT_STRIDE)),
+            resolution: InputPin::new("resolution")
+                .with_default(Value::ImageSize(ImageSizeValue(Self::default_resolution()))),
             table: Self::table()?,
         })
     }
@@ -129,7 +138,16 @@ impl TypedHirNode for HirImagePixels {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let label = self.label.as_deref().unwrap_or("image pixels").to_owned();
-        let image = self.image.require_producer()?;
+        let image = {
+            let image = HirStoredImage::new(
+                self.image.require_producer()?,
+                DataType::COLOR_IMAGE,
+                Self::image_accepts(),
+                StorageFormats::Sampled(SampleType::Float { filterable: false }),
+                self.resolution.producer(),
+            )?;
+            graph.add_node(image)
+        };
         let stride = self.stride.require_producer()?;
         let size = {
             let mut size = HirSplitImageSize::new();

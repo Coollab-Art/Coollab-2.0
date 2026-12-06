@@ -120,6 +120,8 @@ pub enum IrNode {
     Mipmapped(Box<HirMipmapped>),
     JoinImageStorage(HirJoinImageStorage),
     ImageSize(HirImageSize),
+    // Boxed: its pin's storage requirement.
+    StoredImage(Box<HirStoredImage>),
     SplitImageSize(HirSplitImageSize),
     ImageSizeFromComponents(HirImageSizeFromComponents),
     ColumnsToImage(HirColumnsToImage),
@@ -220,6 +222,7 @@ macro_rules! with_node {
             IrNode::Mipmapped($node) => $body,
             IrNode::JoinImageStorage($node) => $body,
             IrNode::ImageSize($node) => $body,
+            IrNode::StoredImage($node) => $body,
             IrNode::SplitImageSize($node) => $body,
             IrNode::ImageSizeFromComponents($node) => $body,
             IrNode::ColumnsToImage($node) => $body,
@@ -328,6 +331,7 @@ impl IrNode {
             | IrNode::Mipmapped(_)
             | IrNode::JoinImageStorage(_)
             | IrNode::ImageSize(_)
+            | IrNode::StoredImage(_)
             | IrNode::SplitImageSize(_)
             | IrNode::ImageSizeFromComponents(_)
             | IrNode::ColumnsToImage(_)

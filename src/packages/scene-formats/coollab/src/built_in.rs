@@ -26,11 +26,12 @@ use compiler::particles::HirParticleSprites;
 use compiler::table::{HirAddColumns, HirFilterRows, HirKeepFirstRows, HirSortRows};
 use scene_format::{EntryDeclaration, EntryMetadata, InlinedGraph, Linkage, Loaded, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::prelude::{BoolValue, TextValue, Value};
+use slots::prelude::{BoolValue, ImageSizeValue, TextValue, Value};
 use slots::{
     AcceptedEncodings, ArchetypePart, BundleContract, Carrier, DefaultFunction, Encoding,
     EnumValueBridge, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract, Interface,
-    LeafType, OutputSlot, OutputSlotContract, QuickFix, Role, SlotId, Table, ValueType,
+    LeafType, OutputSlot, OutputSlotContract, QuickFix, ResolutionSource, Role, SampleType, SlotId,
+    StorageFormats, StorageRequirement, Table, ValueType,
 };
 use slots::{EditingSpec, EntryId, LibraryEntryId};
 use tasks::TaskContext;
@@ -458,11 +459,28 @@ fn add_columns_interface() -> Result<Interface> {
 /// An image, which of its pixels to keep - by what, above which threshold - and
 /// every how many; the Table of those pixels out, their `position` and `color`.
 fn image_pixels_interface() -> Result<Interface> {
-    let image = InputSlot::new(InputSlotContract::new(
-        SlotId::new("image")?,
-        LeafType::COLOR_IMAGE,
-        HirImagePixels::image_accepts(),
-    ));
+    // A procedural image is baked straight at `resolution`, never resampled; an image file keeps
+    // its own size.
+    let image = InputSlot::new(
+        InputSlotContract::new(
+            SlotId::new("image")?,
+            LeafType::COLOR_IMAGE,
+            HirImagePixels::image_accepts(),
+        )
+        .with_storage(StorageRequirement {
+            formats: StorageFormats::Sampled(SampleType::Float { filterable: false }),
+            resolution: ResolutionSource::FromInput(SlotId::new("resolution")?),
+        }),
+    );
+    let resolution = InputSlot::new(InputSlotContract::new(
+        SlotId::new("resolution")?,
+        LeafType::single(ValueType::ImageSize),
+        AcceptedEncodings::only(Encoding::ImageSize),
+    ))
+    .with_default(
+        Value::ImageSize(ImageSizeValue(HirImagePixels::default_resolution())),
+        EditingSpec::default(),
+    );
     let keep_by = InputSlot::new(InputSlotContract::new(
         SlotId::new("keep_by")?,
         LeafType::single(ValueType::Enum),
@@ -492,7 +510,7 @@ fn image_pixels_interface() -> Result<Interface> {
         EditingSpec::default(),
     );
     Ok(Interface {
-        inputs: vec![image, keep_by, threshold, stride],
+        inputs: vec![image, keep_by, threshold, stride, resolution],
         outputs: vec![OutputSlot::new(HirImagePixels::output_contract()?)],
         functions: Vec::new(),
     })
