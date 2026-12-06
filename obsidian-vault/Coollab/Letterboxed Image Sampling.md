@@ -1,6 +1,4 @@
-Opt-in mechanism for letterboxing IMPORTED images in [[ISF]] shaders, instead of the default 1:1 UV sampling. Decision to keep the letterbox helper dead-coded for now in `73-IMPORTED Image Sampling.md`; this note tracks the design space for the opt-in if a real use case lands.
-
-The helper lives in `src/packages/compiler/src/isf/compile.rs` as `add_texture_2d_letterboxed` (under `#[allow(dead_code)]`) and emits `_coollab_letterbox_uv_{name}` GLSL.
+Opt-in mechanism for letterboxing IMPORTED images in [[ISF]] shaders, instead of the default 1:1 UV sampling. The dead letterbox helper (`add_texture_2d_letterboxed`, `73-IMPORTED Image Sampling.md`) was removed when an ISF's image reads became function reads (`330-ISF Reads as Functions.md`): placing an image is its source's choice now, so a letterbox would be a placement of the image, not an ISF option. This note tracks the design space for the opt-in if a real use case lands.
 
 ## Design sketches
 
