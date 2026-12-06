@@ -94,12 +94,7 @@ impl Form {
         match (self, other) {
             (Form::Value, Form::Value | Form::Function { .. }) | (Form::List, Form::List) => true,
             (Form::Function { parameters }, Form::Function { parameters: others }) => {
-                let (own, passed) = (parameters.as_slice(), others.as_slice());
-                own.len() == passed.len()
-                    && own.iter().zip(passed).all(|(own, passed)| {
-                        passed.value_type.is_subtype_of(&own.value_type)
-                            || reads_as_is(own.value_type, passed.value_type)
-                    })
+                parameters.each_reads(others, |own, passed| passed.is_subtype_of(&own))
             }
             (Form::Value | Form::Function { .. }, Form::List)
             | (Form::Function { .. } | Form::List, Form::Value)
@@ -113,14 +108,9 @@ impl Form {
     pub fn calls_unconverted_as(&self, other: &Form) -> bool {
         match (self, other) {
             (Form::Function { parameters }, Form::Function { parameters: others }) => {
-                let (own, passed) = (parameters.as_slice(), others.as_slice());
-                own.len() == passed.len()
-                    && own.iter().zip(passed).all(|(own, passed)| {
-                        own.value_type == passed.value_type
-                            || reads_as_is(own.value_type, passed.value_type)
-                    })
+                parameters.each_reads(others, |own, passed| own == passed)
             }
-            (own, other) => own.fits_into(other) && other.fits_into(own),
+            (own, other) => own == other,
         }
     }
 }
@@ -132,6 +122,21 @@ fn reads_as_is(own: ValueType, passed: ValueType) -> bool {
 }
 
 impl Parameters {
+    /// Whether they are as many as `passed`, each reading the argument a caller of `passed`
+    /// passes it: as `accepts` accepts it, or as it is ([`reads_as_is`]).
+    fn each_reads(
+        &self,
+        passed: &Parameters,
+        accepts: impl Fn(ValueType, ValueType) -> bool,
+    ) -> bool {
+        let (own, passed) = (self.as_slice(), passed.as_slice());
+        own.len() == passed.len()
+            && own.iter().zip(passed).all(|(own, passed)| {
+                accepts(own.value_type, passed.value_type)
+                    || reads_as_is(own.value_type, passed.value_type)
+            })
+    }
+
     /// Errors on none, an id breaking the [`SlotId`] convention, or two
     /// sharing one id.
     pub fn new(parameters: Vec<Parameter>) -> Result<Self> {
