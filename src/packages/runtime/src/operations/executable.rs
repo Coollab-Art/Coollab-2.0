@@ -24,6 +24,18 @@ pub struct Executable {
     functions: HashMap<DataFunctionId, Arc<DataFunction>>,
     /// In `functions`: `ExecutableBuilder::finish`, the only constructor, adds it.
     entry: DataFunctionId,
+    kept_alive: KeptAlive,
+}
+
+/// What a caller keeps alive as long as an executable lives: the units it links, which their
+/// holder keeps by weak reference, so it compiles each once for as long as one is in use.
+#[derive(Clone, Default)]
+struct KeptAlive(Vec<Arc<dyn std::any::Any + Send + Sync>>);
+
+impl std::fmt::Debug for KeptAlive {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} kept alive", self.0.len())
+    }
 }
 
 impl Executable {
@@ -113,6 +125,7 @@ impl Executable {
 #[derive(Debug, Default)]
 pub struct ExecutableBuilder {
     functions: HashMap<DataFunctionId, Arc<DataFunction>>,
+    kept_alive: KeptAlive,
 }
 
 impl ExecutableBuilder {
@@ -133,6 +146,7 @@ impl ExecutableBuilder {
         Ok(Executable {
             functions: self.functions,
             entry,
+            kept_alive: self.kept_alive,
         })
     }
 
@@ -144,7 +158,14 @@ impl ExecutableBuilder {
         for (id, function) in executable.functions() {
             self.functions.entry(id).or_insert_with(|| function.clone());
         }
+        (self.kept_alive.0).extend(executable.kept_alive.0.iter().cloned());
         executable.entry()
+    }
+
+    /// Keeps `holder` alive as long as the executable lives: what it links, held elsewhere by weak
+    /// reference.
+    pub fn keep_alive(&mut self, holder: Arc<dyn std::any::Any + Send + Sync>) {
+        self.kept_alive.0.push(holder);
     }
 
     /// Adds `function`, by its code: adding the same code twice adds it

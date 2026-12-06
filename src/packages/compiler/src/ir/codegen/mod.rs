@@ -36,7 +36,8 @@ use utils::{Error, OptionExt, Result, internal_error};
 /// conversions and mip chains are already in (`insert_conversions`, which
 /// `compile_unit` runs first). Every callee the graph holds starts
 /// compiling, each in a child task of `task`, before any is awaited; the
-/// graph is lowered once they all have, linking each.
+/// graph is lowered once they all have, linking each, and keeping each alive as long as the
+/// executable lives.
 #[tracing::instrument(skip_all)]
 pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Executable, Vec<Error>)> {
     let root = &root;
@@ -52,6 +53,9 @@ pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Executable, V
         compile.await?;
     }
     let mut builder = ExecutableBuilder::new();
+    for callee in callees {
+        builder.keep_alive(callee.kept_alive());
+    }
     let (entry, warnings) = codegen_function(root, &mut builder)?;
     Ok((builder.finish(entry)?, warnings))
 }

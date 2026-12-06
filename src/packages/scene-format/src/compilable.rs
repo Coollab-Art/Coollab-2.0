@@ -2,10 +2,10 @@ use crate::{InlinedGraph, InlinedOutput, InterfaceState, Linkage, Loaded, SceneF
 use compiler::hir_graph::{ErasedHirNode, HirGraph};
 use compiler::ir::HirCall;
 use compiler::ir::UpdateRate;
-use compiler::{BoundSlots, Callee};
+use compiler::{BoundSlots, Callee, WeakCallee};
 use derivative::Derivative;
 use slots::{BoundTypes, Interface, SlotId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result, session_hash, unsupported_error};
 
@@ -46,10 +46,10 @@ pub struct Scene {
 #[derivative(Debug)]
 struct Callees {
     /// By what they are compiled for, each made on the first placement
-    /// binding it, the least recently placed first. Keyed by the scene's
-    /// id, compile hash and bound slots, so two scenes of the same content
+    /// binding it, and held as long as a graph placing it or an executable linking it lives.
+    /// Keyed by the scene's id, compile hash and bound slots, so two scenes of the same content
     /// share one compile in flight. See `230-Scene Compiles as Tasks.md`.
-    compiled: Arc<Mutex<Vec<(BoundSlots, Callee)>>>,
+    compiled: Arc<Mutex<HashMap<BoundSlots, WeakCallee>>>,
     #[derivative(Debug = "ignore")]
     new_callee: Arc<NewCallee>,
 }
@@ -67,11 +67,6 @@ impl Linkage<HirCall> {
         }
     }
 }
-
-/// How many callees a scene keeps, the least recently placed dropped first:
-/// a generic scene would otherwise keep a compile for every type it was ever
-/// bound to (`Scene::callee_for`).
-const KEPT_CALLEES: usize = 16;
 
 /// Makes the callee compiling a scene for what a placement binds.
 type NewCallee = dyn Fn(&BoundSlots) -> Callee + Send + Sync;
@@ -292,9 +287,8 @@ impl Scene {
     }
 
     /// Its compile for `bound`, which every UiNode placing it so shares.
-    /// It keeps those of its [`KEPT_CALLEES`] latest placements only: a
-    /// placement whose callee it dropped gets a new one, which compiles
-    /// again (`260-Generic Interfaces.md`). Errs on a scene inlined, which compiles in the graph
+    /// Compiled once for as long as something placing or linking it lives: a placement after
+    /// the last of them gets a new one, which compiles again (`260-Generic Interfaces.md`). Errs on a scene inlined, which compiles in the graph
     /// placing it only.
     pub fn callee_for(&self, bound: &BoundSlots) -> Result<Callee> {
         let Linkage::Called(Callees {
@@ -308,14 +302,12 @@ impl Scene {
             ));
         };
         let mut callees = utils::lock(callees);
-        let callee = match callees.iter().position(|(of, _)| of == bound) {
-            Some(index) => callees.remove(index).1,
-            None => new_callee(bound),
-        };
-        callees.push((bound.clone(), callee.clone()));
-        if callees.len() > KEPT_CALLEES {
-            callees.remove(0);
+        if let Some(callee) = callees.get(bound).and_then(WeakCallee::upgrade) {
+            return Ok(callee);
         }
+        callees.retain(|_, callee| callee.upgrade().is_some());
+        let callee = new_callee(bound);
+        callees.insert(bound.clone(), callee.downgrade());
         Ok(callee)
     }
 
@@ -465,6 +457,7 @@ mod tests {
     use compiler::ir::HirConstant;
     use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
     use compiler::table::{HirKeepFirstRows, HirLoadCsv};
+    use runtime::operations::Executable;
     use runtime::operations::prelude::DtyInteger;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
@@ -559,8 +552,8 @@ mod tests {
 
     /// One worker, busy with the task compiling a graph placing both:
     /// neither scene's compile can start, let alone end, before both are
-    /// asked for.
-    fn compile_both_at_once(first: &Scene, second: &Scene) {
+    /// asked for. The executable keeps their callees alive.
+    fn compile_both_at_once(first: &Scene, second: &Scene) -> Executable {
         let tasks = Tasks::new(Config {
             cpu_workers: 1,
             blocking_workers: 0,
@@ -585,12 +578,13 @@ mod tests {
                 .unwrap(),
         );
         graph.set_output(first.output_pin().unwrap());
-        tasks
+        let (executable, _) = tasks
             .run_and_wait("build", move |task| async move {
                 compiler::compile_root(Box::new(graph), &task).await
             })
             .unwrap();
         tasks.shutdown();
+        executable
     }
 
     #[test]
@@ -598,7 +592,7 @@ mod tests {
         let source = Counted::default();
         let first = Scene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
         let second = Scene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
-        compile_both_at_once(&first, &second);
+        let _executable = compile_both_at_once(&first, &second);
         assert_eq!(source.compiles.load(Ordering::Relaxed), 1);
         assert!(
             first
@@ -698,7 +692,7 @@ mod tests {
             worker_stack_size: None,
         })
         .unwrap();
-        tasks
+        let _executable = tasks
             .run_and_wait("build", move |task| async move {
                 compiler::compile_root(Box::new(graph), &task).await
             })
@@ -710,17 +704,38 @@ mod tests {
         }
     }
 
-    /// A generic scene placed on more types than it keeps callees for drops
-    /// the least recently placed: placing it so again makes a new one.
+    /// A scene keeps its callee while something holds it - a graph placing it, an executable
+    /// linking it - and compiles anew once the last of them is gone.
     #[test]
-    fn a_scene_keeps_the_callees_of_its_latest_placements_only() {
+    fn a_scene_keeps_a_callee_while_something_holds_it() {
+        let source = Counted::default();
+        let scene = Scene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
+        let other = Scene::from_source(SceneId::from_raw(2), "b", SceneHashes::of_whole_source(8), source.clone());
+        let executable = compile_both_at_once(&scene, &other);
+        assert_eq!(source.compiles.load(Ordering::Relaxed), 2);
+        let held = scene.callee_for(&BoundSlots::default()).unwrap();
+        assert!(held.compiled().is_ok());
+        drop((held, executable));
+        assert!(
+            scene
+                .callee_for(&BoundSlots::default())
+                .unwrap()
+                .compiled()
+                .is_err()
+        );
+    }
+
+    /// However many types a generic scene is placed on at once, none of its live placements
+    /// compiles again at the next build.
+    #[test]
+    fn a_scene_never_drops_the_callee_of_a_live_placement() {
         let source = Counted {
             keeps_first_rows: true,
             ..Counted::default()
         };
         let scene = Scene::from_source(ID, "first rows", SceneHashes::of_whole_source(7), source);
         let interface = scene.interface().ready().unwrap().clone();
-        let bound: Vec<BoundSlots> = (0..=KEPT_CALLEES)
+        let callees: Vec<(BoundSlots, Callee)> = (0..20)
             .map(|index| {
                 let column = Member {
                     id: SlotId::new(format!("x{index}")).unwrap(),
@@ -728,22 +743,15 @@ mod tests {
                     role: None,
                 };
                 let table = Table::new(vec![column], vec![]).unwrap().slot_type();
-                BoundSlots::of_types(interface.bind(None, |_| Some(table.clone())).unwrap())
+                let bound =
+                    BoundSlots::of_types(interface.bind(None, |_| Some(table.clone())).unwrap());
+                let callee = scene.callee_for(&bound).unwrap();
+                (bound, callee)
             })
             .collect();
-        let first = scene.callee_for(&bound[0]).unwrap();
-        let latest: Vec<Callee> = bound[1..]
-            .iter()
-            .map(|bound| scene.callee_for(bound).unwrap())
-            .collect();
-        assert!(!scene.callee_for(&bound[0]).unwrap().is_same(&first));
-        let last = bound.last().unwrap();
-        assert!(
-            scene
-                .callee_for(last)
-                .unwrap()
-                .is_same(latest.last().unwrap())
-        );
+        for (bound, callee) in &callees {
+            assert!(scene.callee_for(bound).unwrap().is_same(callee));
+        }
     }
 
     /// A format placing its scenes inlined: a constant, read once, when the scene is made, its
