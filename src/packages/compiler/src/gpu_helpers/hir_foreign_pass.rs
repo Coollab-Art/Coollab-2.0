@@ -334,16 +334,16 @@ fn read_functions_wgsl(
         written.prelude_member(UNIFORM_STRUCT, SIZE_FIELD)?
     );
     let footprint = written.prelude_item(FOOTPRINT_VARIABLE)?;
-    let scene_from_uv = written.prelude_item("scene_from_uv")?;
-    let clamped_uv = "clamp(vec2f(uv.x, 1.0 - uv.y), 0.5 / size, 1.0 - 0.5 / size)";
-    let (texture_uv, levels) = match (sampled, levels) {
+    let scene_from_gl_uv = written.prelude_item("scene_from_gl_uv")?;
+    let clamped_uv = "clamp(uv, 0.5 / size, 1.0 - 0.5 / size)";
+    let (read_uv, levels) = match (sampled, levels) {
         (Some(texture), ReadLevels::Explicit) => (
             clamped_uv,
             format!("i32(textureNumLevels({}))", written.prelude_item(texture)?),
         ),
         (Some(_), ReadLevels::Implicit) => (clamped_uv, "1".to_owned()),
         (None, ReadLevels::Explicit | ReadLevels::Implicit) => (
-            "vec2f(uv.x, 1.0 - uv.y)",
+            "uv",
             format!("i32(floor(log2(max({size}.x, {size}.y)))) + 1"),
         ),
     };
@@ -353,7 +353,7 @@ fn foreign_read_at(uv: vec2f, footprint_uv: vec2f) -> vec4f {{
     let size = {size};
     // A uv spans the frame's width and its height, 2 units high.
     {footprint} = footprint_uv * vec2f(2.0 * size.x / size.y, 2.0);
-    return {root}({scene_from_uv}({texture_uv}, size));
+    return {root}({scene_from_gl_uv}({read_uv}, size));
 }}
 
 fn foreign_read(uv: vec2f, footprint_scale: f32) -> vec4f {{

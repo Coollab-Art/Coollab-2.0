@@ -47,6 +47,20 @@ pub fn scene_from_uv(uv: DVec2, size: DVec2) -> DVec2 {
     scene_from_pixel(uv * size, size)
 }
 
+/// The GL normalized coordinate, from `(0, 0)` at the image's bottom-left corner to `(1, 1)` at
+/// its top-right - what foreign code (an ISF, a Shadertoy) shades a point at - of `position`, a
+/// point of the scene frame over an image `size` pixels large.
+pub fn gl_uv_from_scene(position: DVec2, size: DVec2) -> DVec2 {
+    let uv = uv_from_scene(position, size);
+    DVec2::new(uv.x, 1. - uv.y)
+}
+
+/// The point of the scene frame at the GL normalized coordinate `gl_uv` of an image `size` pixels
+/// large: the inverse of [`gl_uv_from_scene`].
+pub fn scene_from_gl_uv(gl_uv: DVec2, size: DVec2) -> DVec2 {
+    scene_from_uv(DVec2::new(gl_uv.x, 1. - gl_uv.y), size)
+}
+
 /// The texture uv of `position`, a point of the scene frame, over an image spanning `region` of
 /// it rather than the frame its size gives.
 pub fn uv_from_scene_in_region(position: DVec2, region: Region2D) -> DVec2 {

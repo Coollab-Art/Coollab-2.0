@@ -3,10 +3,11 @@
 //! matches ISF names. See `248-Scenes Declare Slots.md`.
 
 use super::compile::{ParsedStages, PassTarget, determine_passes, output_target};
-use super::function::{function_type, is_a_function};
+use super::function::is_a_function;
 use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
+use compiler::gpu_helpers::foreign_read_type;
 use shader_utils::{foreign_color_convention, foreign_function_input, foreign_image_input};
 use slots::prelude::ColorValue;
 use slots::{
@@ -65,7 +66,7 @@ pub(crate) fn interface_of(
         let output = match target {
             // A function of a position returns its code, which its reader composes.
             _ if is_a_function(isf, stages) => {
-                let function = function_type();
+                let function = foreign_read_type();
                 OutputSlotContract::computed_by_code(
                     output_id,
                     function.leaf_type(),

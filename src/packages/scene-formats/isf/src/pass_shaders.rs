@@ -60,19 +60,10 @@ impl Passes<ShaderCompile> {
         let per_pass = |code: &str, stage: naga::ShaderStage| {
             let code: Arc<str> = code.into();
             (0..pass_count)
-                .map(|pass_index| {
-                    let mut defines = naga::FastHashMap::default();
-                    defines.insert("PASSINDEX".to_owned(), pass_index.to_string());
-                    defines.insert("__VERSION__".to_owned(), GLSL_VERSION.to_string());
-                    defines.insert(
-                        "RENDERSIZE".to_owned(),
-                        per_pass_render_size_field[pass_index].clone(),
-                    );
-                    ShaderCompile {
-                        code: code.clone(),
-                        stage,
-                        defines,
-                    }
+                .map(|pass_index| ShaderCompile {
+                    code: code.clone(),
+                    stage,
+                    defines: isf_defines(pass_index, &per_pass_render_size_field[pass_index]),
                 })
                 .collect()
         };
@@ -111,4 +102,17 @@ impl Passes<ShaderCompile> {
         };
         Ok(Passes { fragment, vertex })
     }
+}
+
+/// The macros an ISF's code is compiled with, in its pass `pass_index`: `RENDERSIZE` reads the
+/// uniform field `render_size_field`.
+pub(super) fn isf_defines(
+    pass_index: usize,
+    render_size_field: &str,
+) -> naga::FastHashMap<String, String> {
+    naga::FastHashMap::from_iter([
+        ("PASSINDEX".to_owned(), pass_index.to_string()),
+        ("__VERSION__".to_owned(), GLSL_VERSION.to_string()),
+        ("RENDERSIZE".to_owned(), render_size_field.to_owned()),
+    ])
 }

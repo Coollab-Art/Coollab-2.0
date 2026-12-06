@@ -1,5 +1,6 @@
 use super::RowLayout;
 use crate::gpu_helpers::{FOOTPRINT_VARIABLE, footprint_wgsl, option_constants_wgsl};
+use crate::FRAME_WGSL;
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
@@ -545,7 +546,7 @@ impl HirValueFunction {
 
     /// Its code composed alone, each input bound to a stub of its type.
     fn composed_alone(&self) -> Result<ComposedAlone> {
-        let mut composer = WgslComposer::new(footprint_wgsl())?;
+        let mut composer = WgslComposer::new(&format!("{}{FRAME_WGSL}", footprint_wgsl()))?;
         let reads = (self.inputs.iter())
             .map(|input| (input.id.as_str(), &input.reads))
             .chain(

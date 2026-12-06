@@ -3,18 +3,17 @@
 //! requires a bake.
 
 use super::compile::{IsfParameters, ParsedStages, determine_passes};
-use super::glsl_transforms::apply_image_passes;
 use super::inputs::{ISF_BUILTINS, add_isf_variable_inputs};
 use super::parse as isf;
+use super::pass_shaders::isf_defines;
 use super::shader_code::ShaderCodeBuilder;
 use compiler::hir_graph::HirGraph;
+use compiler::gpu_helpers::foreign_read_type;
 use compiler::ir::{HirValueFunction, ValueFunctionType};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use compiler::{CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding};
 use runtime::operations::prelude::{DataType, DtyImageSize};
-use shader_utils::{
-    GLSL_VERSION, ast, foreign_read_encoding, glsl_to_naga_module, naga_module_to_wgsl,
-};
+use shader_utils::{ast, glsl_to_naga_module, naga_module_to_wgsl};
 use slots::{Encoding, Form, InheritedRole, InputKind, LeafType, SlotId, SlotType};
 use tasks::TaskContext;
 use utils::{OptionExt, Result};
@@ -27,15 +26,6 @@ const SHADE_FUNCTION: &str = "coollab_isf_shade";
 /// The WGSL function of a position its ValueFunction is.
 const FUNCTION: &str = "coollab_isf";
 const USER_MAIN: &str = "_isf_user_main";
-
-/// What a function an ISF is computes: a colour as it writes `gl_FragColor`, in sRGB with
-/// straight alpha, an overshoot kept.
-pub(crate) fn function_type() -> ValueFunctionType {
-    ValueFunctionType {
-        encoding: foreign_read_encoding(),
-        form: Form::IMAGE,
-    }
-}
 
 /// Whether `isf`, of `stages`, is a function of a position: one pass, rendering into no buffer,
 /// with no vertex shader of its own, reading no image - what it reads is all values, which the
@@ -70,7 +60,6 @@ pub(crate) async fn add_isf_function(
     uniforms.add_field(Encoding::Vector2, RENDER_SIZE_FIELD, render_size, None)?;
 
     let mut fragment = stages.fragment;
-    apply_image_passes(&mut fragment, &[])?;
     ast::rename_identifiers(&mut fragment, &[("main", USER_MAIN)]);
     let global_initializations = take_global_initializers(&mut fragment)?;
     let glsl = shade_glsl(
@@ -81,10 +70,7 @@ pub(crate) async fn add_isf_function(
     )?;
     let shade_wgsl = task
         .cpu(move || {
-            let mut defines = naga::FastHashMap::default();
-            defines.insert("PASSINDEX".to_owned(), "0".to_owned());
-            defines.insert("__VERSION__".to_owned(), GLSL_VERSION.to_string());
-            defines.insert("RENDERSIZE".to_owned(), RENDER_SIZE_FIELD.to_owned());
+            let defines = isf_defines(0, RENDER_SIZE_FIELD);
             let mut module = glsl_to_naga_module(&glsl, naga::ShaderStage::Fragment, defines)?;
             // A function declares no entry point: the shader composing it does.
             module.entry_points.clear();
@@ -106,18 +92,15 @@ pub(crate) async fn add_isf_function(
     let wgsl = format!(
         r"{shade_wgsl}
 fn {FUNCTION}(position: vec2f) -> vec4f {{
-    // The frame spans y in [-1, 1], and x as the render size's aspect says; GL coordinates
-    // span [0, 1] on both, (0, 0) bottom-left.
-    let size = {render_size_capture}();
-    let uv = vec2f(position.x * size.y / size.x + 1.0, position.y + 1.0) * 0.5;
-    return {SHADE_FUNCTION}(uv{arguments});
+    return {SHADE_FUNCTION}(gl_uv_from_scene(position, {render_size_capture}()){arguments});
 }}
 "
     );
     let mut function = HirValueFunction::new(
         wgsl,
         FUNCTION,
-        function_type(),
+        // A colour as it writes `gl_FragColor`: what a foreign shader reads.
+        foreign_read_type(),
         (captures.iter())
             .map(|(id, encoding)| {
                 let reads = ValueFunctionType {

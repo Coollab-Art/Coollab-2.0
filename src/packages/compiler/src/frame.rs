@@ -1,6 +1,6 @@
 //! The units and axes as WGSL (`frame.wgsl`): the twin of `slots`'s `frame.rs`, the one place a
-//! shader converts between pixels, texture uvs, clip space, the scene frame and an
-//! equirectangular image's directions. A shader declaring it calls them, never restates their
+//! shader converts between pixels, texture uvs, GL normalized coordinates, clip space, the scene
+//! frame and an equirectangular image's directions. A shader declaring it calls them, never restates their
 //! arithmetic.
 
 /// Each function of `slots`'s `frame.rs`, named and computed as its namesake.
@@ -98,6 +98,16 @@ mod tests {
                         "scene_from_uv",
                         arguments,
                         &slots::scene_from_uv(point, size).to_array(),
+                    ),
+                    call(
+                        "gl_uv_from_scene",
+                        arguments,
+                        &slots::gl_uv_from_scene(point, size).to_array(),
+                    ),
+                    call(
+                        "scene_from_gl_uv",
+                        arguments,
+                        &slots::scene_from_gl_uv(point, size).to_array(),
                     ),
                     call(
                         "clip_from_scene",
