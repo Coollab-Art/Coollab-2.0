@@ -26,7 +26,7 @@ impl Execute for OpOrbitCamera {
 
         let aspect = render_size.0.width() as f64 / render_size.0.height() as f64;
         let fov_y = 45.0_f64.to_radians();
-        let view = rh::view::look_at_mat4(eye, target, glam::DVec3::Z);
+        let view = rh::view::look_at_mat4(eye, target, orbit_up(azimuth, elevation));
         // wgpu's NDC convention is DirectX's: Z in [0, 1], Y up.
         let proj = rh::proj::directx::perspective(fov_y, aspect, 0.001, 10000.0);
         let view_proj = proj * view;
@@ -55,6 +55,16 @@ fn orbit_eye(distance: f64, azimuth: f64, elevation: f64, target: glam::DVec3) -
             -horizontal * azimuth.cos(),
             radius * elevation.sin(),
         )
+}
+
+/// The camera's up, its angles in radians: `Z` tilted back as the camera rises, so it stays
+/// across the view straight above or below the target, where `Z` would be along it.
+fn orbit_up(azimuth: f64, elevation: f64) -> glam::DVec3 {
+    glam::DVec3::new(
+        -elevation.sin() * azimuth.sin(),
+        elevation.sin() * azimuth.cos(),
+        elevation.cos(),
+    )
 }
 
 impl OpTraits for OpOrbitCamera {
@@ -86,5 +96,31 @@ mod tests {
         assert!(side.abs_diff_eq(target + glam::DVec3::new(2., 0., 0.), 1e-9));
         let above = orbit_eye(2., 30f64.to_radians(), 90f64.to_radians(), target);
         assert!(above.abs_diff_eq(target + glam::DVec3::new(0., 0., 2.), 1e-9));
+    }
+
+    /// Straight above its target, the camera still looks at it, the way it came from (north, at
+    /// an azimuth of 0) up the image; below the horizon as above it, `Z` is up the image.
+    #[test]
+    fn the_camera_looks_at_its_target_from_straight_above() {
+        let target = glam::DVec3::new(1., 2., 3.);
+        for (azimuth, elevation) in [(0., 90.), (40., 90.), (0., -90.), (0., 30.), (120., -45.)] {
+            let (azimuth, elevation) = (f64::to_radians(azimuth), f64::to_radians(elevation));
+            let eye = orbit_eye(2., azimuth, elevation, target);
+            let view = rh::view::look_at_mat4(eye, target, orbit_up(azimuth, elevation));
+            assert!(view.is_finite(), "{view}");
+            // In view space, the camera looks down `-Z`.
+            let seen = view.transform_point3(target);
+            assert!(seen.abs_diff_eq(glam::DVec3::new(0., 0., -2.), 1e-9), "{seen}");
+        }
+        let (azimuth, elevation) = (0., 90f64.to_radians());
+        let eye = orbit_eye(2., azimuth, elevation, target);
+        let view = rh::view::look_at_mat4(eye, target, orbit_up(azimuth, elevation));
+        let north = view.transform_point3(target + glam::DVec3::Y);
+        assert!(north.y > 0.9, "{north}");
+        let (azimuth, elevation) = (0., 30f64.to_radians());
+        let eye = orbit_eye(2., azimuth, elevation, target);
+        let view = rh::view::look_at_mat4(eye, target, orbit_up(azimuth, elevation));
+        let up = view.transform_vector3(glam::DVec3::Z);
+        assert!(up.y > 0. && up.x.abs() < 1e-9, "{up}");
     }
 }
