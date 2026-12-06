@@ -6,8 +6,9 @@
 
 use crate::Result;
 use runtime::{BufferData, Data};
+use slots::Encoding;
 use table::{CsvCells, cell_text};
-use utils::internal_error;
+use utils::{OptionExt, internal_error};
 
 /// `outputs`, a Table's columns in the order of its members, headed by
 /// `header`.
@@ -45,7 +46,17 @@ pub(super) fn table_csv(header: &[String], outputs: Vec<Data>) -> Result<String>
         .map(|row| {
             columns
                 .iter()
-                .map(|column| cell_text(&column.element_value(row)?, &column.held().encoding()))
+                .map(|column| {
+                    // Read back as a value of its ValueType holds it, whatever the column stores
+                    // (a pixel's colour, linear), so spelled in that value's encoding.
+                    let value = column.element_value(row)?;
+                    let value_type = value.value_type();
+                    let encoding =
+                        (Encoding::of_cpu_value(value_type)).with_internal_context(|| {
+                            format!("a {value_type:?} read back held no way on the CPU")
+                        })?;
+                    cell_text(&value, &encoding)
+                })
                 .collect::<Result<Vec<String>>>()
         })
         .collect::<Result<Vec<_>>>()?;
