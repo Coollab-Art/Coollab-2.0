@@ -7,11 +7,9 @@ use crate::Result;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{HirInitialColorAttachment, HirMeshPass};
 use compiler::hir_graph::*;
-use compiler::ir::*;
 use runtime::operations::prelude::IndexData;
 use runtime::operations::wgpu;
 use slots::Stored;
-use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -19,11 +17,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let render_size = graph.render_size();
 
     let color_attachment = {
-        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
-        attachment.size.connect(render_size);
-        attachment
-            .clear_color
-            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+        let attachment = HirInitialColorAttachment::transparent(&mut graph, Stored::SRGB_U8_STRAIGHT, render_size);
         graph.add_node(attachment)
     };
 

@@ -122,13 +122,9 @@ fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
         graph.add_node(pipeline)
     };
     let color_attachment = {
-        let mut attachment = HirInitialColorAttachment::new(
-            ColorTarget::from_pin(LeafType::COLOR_IMAGE, join).unwrap(),
-        );
-        attachment.size.connect(graph.test_render_size_parameter());
-        attachment
-            .clear_color
-            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+        let size = graph.test_render_size_parameter();
+        let target = ColorTarget::from_pin(LeafType::COLOR_IMAGE, join).unwrap();
+        let attachment = HirInitialColorAttachment::transparent(&mut graph, target, size);
         graph.add_node(attachment).unwrap()
     };
     let mut render_pass = HirRenderPass::new();

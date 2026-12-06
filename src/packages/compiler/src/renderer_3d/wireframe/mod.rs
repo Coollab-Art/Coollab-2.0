@@ -1,6 +1,6 @@
 use crate::gpu_helpers::{HirInitialColorAttachment, HirMeshPass, TextureReads};
 use crate::hir_graph::{HirNode, TypedHirNode};
-use crate::ir::{HirColorAttachment, HirConstant, IrGraph};
+use crate::ir::{HirColorAttachment, IrGraph};
 use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins};
 use crate::renderer_3d::connect_eye_pos;
 use crate::renderer_3d::model_parsing::MeshData;
@@ -10,7 +10,6 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use slots::InheritedRole;
 use slots::Stored;
-use slots::prelude::ColorValue;
 use utils::OptionExt;
 use utils::Result;
 
@@ -100,10 +99,6 @@ fn initial_color_attachment(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPin<DtyColorAttachment>> {
-    let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
-    attachment.size.connect(render_size);
-    attachment
-        .clear_color
-        .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+    let attachment = HirInitialColorAttachment::transparent(graph, Stored::SRGB_U8_STRAIGHT, render_size);
     graph.add_node(attachment)
 }

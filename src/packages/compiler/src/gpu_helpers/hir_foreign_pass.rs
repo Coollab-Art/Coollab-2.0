@@ -20,7 +20,6 @@ use runtime::operations::wgpu;
 use shader_utils::{
     ImageReadFunction, ReadLevels, foreign_read_encoding, naga_module_to_wgsl,
 };
-use slots::prelude::ColorValue;
 use slots::{
     AcceptedEncodings, AlphaEncoding, Encoding, Form, ResolutionSource, Role, SampleType,
     StorageFormats, StorageRequirement, ValueType,
@@ -216,11 +215,7 @@ impl TypedHirNode for HirForeignPass {
         let target = self.target.clone();
         let mut pass = self.mesh_pass(graph, &functions, &names, &fragment_wgsl)?;
         let attachment = {
-            let mut attachment = HirInitialColorAttachment::new(target.clone());
-            attachment.size.connect(pass_size);
-            attachment
-                .clear_color
-                .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+            let attachment = HirInitialColorAttachment::transparent(graph, target.clone(), pass_size);
             graph.add_node(attachment)?
         };
         let output = pass.sole_color_output("color")?;

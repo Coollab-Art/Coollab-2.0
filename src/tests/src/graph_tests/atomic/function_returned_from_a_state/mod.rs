@@ -52,11 +52,9 @@ fn stateful_scene() -> Result<(HirGraph, Interface)> {
     let mut scene = HirGraph::new();
     let image = {
         let attachment = {
-            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
-            attachment.size.connect(scene.render_size());
-            attachment
-                .clear_color
-                .connect(scene.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+            let size = scene.render_size();
+            let attachment =
+                HirInitialColorAttachment::transparent(&mut scene, Stored::SRGB_U8_STRAIGHT, size);
             scene.add_node(attachment)
         };
         let mut pass =

@@ -298,7 +298,7 @@ mod tests {
     use crate::pin::InputPinView;
     use crate::test_utils::{function_of_one, image_function, image_function_type};
     use crate::wgsl_composer::CodeEnvironment;
-    use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
+    use slots::prelude::{ImageSizeValue, NumberValue};
     use slots::{
         AcceptedEncodings, AlphaEncoding, Encoding, InputKind, SampleType, SlotId, StorageFormats,
         Stored, ValueType,
@@ -332,15 +332,10 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
         let stored = Stored::of_shader_encoding(COLOR).unwrap();
         let attachment =
             {
-                let mut attachment = HirInitialColorAttachment::new(stored);
-                attachment
-                    .size
-                    .connect(graph.add_node(HirConstant::new(ImageSizeValue(
-                        ImageSize::new_clamped(8, 8),
-                    ))));
-                attachment
-                    .clear_color
-                    .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+                let size = graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new_clamped(
+                    8, 8,
+                ))));
+                let attachment = HirInitialColorAttachment::transparent(graph, stored, size);
                 graph.add_node(attachment)
             };
         let reads =

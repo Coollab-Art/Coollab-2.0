@@ -833,11 +833,7 @@ fn skybox_pass(
     pass.input_pin("render_skybox")?.connect(render_skybox)?;
 
     let composite = {
-        let mut initial = HirInitialColorAttachment::new(COMPOSITE);
-        initial.size.connect(render_size);
-        initial
-            .clear_color
-            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+        let initial = HirInitialColorAttachment::transparent(graph, COMPOSITE, render_size);
         graph.add_node(initial)?
     };
     pass.color_attachment.connect(composite);

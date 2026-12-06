@@ -24,7 +24,6 @@ use runtime::operations::prelude::{
     DtyColorImage, DtyImageSize, IndexData, MipmapMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
-use slots::prelude::*;
 use slots::{AcceptedEncodings, CoordinateFrame, DirectionRemap, Encoding, Format, Stored};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -66,11 +65,7 @@ fn gbuffer_pass(graph: &mut HirGraph, render_size: OutputPin<DtyImageSize>) -> R
     };
 
     let make_transparent_color_attachment = |graph: &mut HirGraph, stored| {
-        let mut attachment = HirInitialColorAttachment::new(stored);
-        attachment.size.connect(render_size);
-        attachment
-            .clear_color
-            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+        let attachment = HirInitialColorAttachment::transparent(graph, stored, render_size);
         graph.add_node(attachment)
     };
     let albedo_color_attachment =
@@ -131,11 +126,7 @@ fn lighting_pass(
         ]),
     )?;
     pass.label = Some("Lighting Pass".into());
-    let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
-    attachment.size.connect(render_size);
-    attachment
-        .clear_color
-        .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+    let attachment = HirInitialColorAttachment::transparent(graph, Stored::SRGB_U8_STRAIGHT, render_size);
     pass.color_attachment.connect(graph.add_node(attachment));
     pass.input_pin("t_albedo")?
         .connect(gbuffer_pass.output_pin_named("albedo")?)?;
@@ -167,11 +158,7 @@ fn normal_view(
         ]),
     )?;
     pass.label = Some("Normal View".into());
-    let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
-    attachment.size.connect(render_size);
-    attachment
-        .clear_color
-        .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+    let attachment = HirInitialColorAttachment::transparent(graph, Stored::SRGB_U8_STRAIGHT, render_size);
     pass.color_attachment.connect(graph.add_node(attachment));
     pass.input_pin("t_albedo")?
         .connect(gbuffer_pass.output_pin_named("albedo")?)?;

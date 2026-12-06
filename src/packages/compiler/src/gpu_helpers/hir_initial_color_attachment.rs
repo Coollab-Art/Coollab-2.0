@@ -2,6 +2,7 @@ use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyColor, DtyColorAttachment, DtyImageSize};
+use slots::prelude::ColorValue;
 use utils::Result;
 
 /// A fresh image of `size`, stored as `stored`, wrapped in a color attachment that clears to
@@ -26,6 +27,21 @@ impl HirInitialColorAttachment {
             label: None,
             stored: target.into(),
         })
+    }
+
+    /// Of an image of `size`, stored as `target` says, cleared to transparent: what a pass owning
+    /// its image renders onto (every scene renders onto a transparent background).
+    pub fn transparent(
+        graph: &mut impl GraphBuilder,
+        target: impl Into<ColorTarget>,
+        size: impl ConnectInto<DtyImageSize, Output = ()>,
+    ) -> Self {
+        let mut attachment = Self::new(target);
+        attachment.size.connect(size);
+        attachment
+            .clear_color
+            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+        attachment
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.

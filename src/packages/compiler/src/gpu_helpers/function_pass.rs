@@ -11,7 +11,6 @@ use crate::pin::*;
 use crate::wgsl_composer::WrittenNames;
 use runtime::operations::prelude::{DtyImageSize, DtyVector2};
 use slots::Stored;
-use slots::prelude::ColorValue;
 use utils::Result;
 
 /// A fullscreen pass writing, at each pixel of an image of `image_size`, what the entry point
@@ -93,11 +92,7 @@ impl FunctionPass<'_> {
             graph.add_node(split)
         };
         let color_attachment = {
-            let mut attachment = HirInitialColorAttachment::new(stored);
-            attachment.size.connect(image_size);
-            attachment
-                .clear_color
-                .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+            let attachment = HirInitialColorAttachment::transparent(graph, stored, image_size);
             graph.add_node(attachment)?
         };
         // The pass's pins are named after the fields and bindings as the shader writes them.

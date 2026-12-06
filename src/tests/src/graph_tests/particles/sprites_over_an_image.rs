@@ -13,7 +13,6 @@ use compiler::ir::*;
 use compiler::particles::{HirParticleSprites, ParticleShape, add_shape_drawing};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::prelude::*;
 use slots::{AcceptedEncodings, ElementRole, Member, Role, SlotType, Table, ValueType};
 use std::sync::Arc;
 
@@ -41,11 +40,8 @@ fn over(
     below: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let attachment = {
-        let mut attachment = HirInitialColorAttachment::new(ADDED_LIGHT);
-        attachment.size.connect(graph.render_size());
-        attachment
-            .clear_color
-            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+        let size = graph.render_size();
+        let attachment = HirInitialColorAttachment::transparent(graph, ADDED_LIGHT, size);
         graph.add_node(attachment)
     };
     let accepts = || AcceptedEncodings::only(ADDED_LIGHT.encoding());

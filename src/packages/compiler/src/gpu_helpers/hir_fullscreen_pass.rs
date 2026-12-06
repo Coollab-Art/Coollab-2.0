@@ -413,11 +413,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
                 TextureReads::All(srgb()),
             )
             .unwrap();
-            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
-            attachment.size.connect(render_size);
-            attachment
-                .clear_color
-                .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+            let attachment = HirInitialColorAttachment::transparent(&mut graph, Stored::SRGB_U8_STRAIGHT, render_size);
             pass.color_attachment
                 .connect(graph.add_node(attachment).unwrap());
             pass.input_pin("t_diffuse").unwrap().connect(image).unwrap();
@@ -475,11 +471,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                     .connect(graph.add_node(HirConstant::new(*mode)));
                 graph.add_node(sampler)
             };
-            let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
-            attachment.size.connect(render_size);
-            attachment
-                .clear_color
-                .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+            let attachment = HirInitialColorAttachment::transparent(&mut graph, Stored::SRGB_U8_STRAIGHT, render_size);
             let attachment = graph.add_node(attachment);
             let mut pass = HirFullscreenPass::new(
                 &fragment,
@@ -543,11 +535,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             TextureReads::All(srgb()),
         )
         .unwrap();
-        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
-        attachment.size.connect(render_size);
-        attachment
-            .clear_color
-            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+        let attachment = HirInitialColorAttachment::transparent(&mut graph, Stored::SRGB_U8_STRAIGHT, render_size);
         pass.color_attachment
             .connect(graph.add_node(attachment).unwrap());
         assert!(graph.add_node(pass).is_err());
@@ -745,11 +733,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
         let image = image(&mut graph, render_size);
-        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
-        attachment.size.connect(render_size);
-        attachment
-            .clear_color
-            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+        let attachment = HirInitialColorAttachment::transparent(&mut graph, Stored::SRGB_U8_STRAIGHT, render_size);
         let mut pass = HirFullscreenPass::new(
             FRAGMENT_WITH_UBO,
             Stored::SRGB_U8_STRAIGHT,

@@ -16,7 +16,7 @@ use crate::table::HirRowCount;
 use crate::wgsl_composer::{CodeEnvironment, WrittenNames};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use slots::prelude::{ColorValue, IntegerValue, PercentageValue};
+use slots::prelude::{IntegerValue, PercentageValue};
 use slots::{
     AlphaEncoding, Bundle, ElementRole, Encoding, EnumValueBridge, Form, InheritedRole, InputKind,
     Role, SlotId, Stored, Table,
@@ -150,11 +150,7 @@ impl TypedHirNode for HirParticleSprites {
             graph.add_node(split)
         };
         let color_attachment = {
-            let mut attachment = HirInitialColorAttachment::new(Self::IMAGE);
-            attachment.size.connect(render_size);
-            attachment
-                .clear_color
-                .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
+            let attachment = HirInitialColorAttachment::transparent(graph, Self::IMAGE, render_size);
             graph.add_node(attachment)?
         };
         let mesh_pass = {
@@ -421,6 +417,7 @@ mod tests {
     use crate::plug_unwired_value_inputs_with_constants;
     use crate::test_utils::compile_blocking;
     use slots::{Member, SlotType, ValueType};
+    use slots::prelude::ColorValue;
 
     /// The columns it finds by role reach its vertex stage, the roles it lacks reading their
     /// default: it codegens with a position and no colour, opacity or size.
