@@ -6,7 +6,7 @@
 
 use super::keys::{
     AxisMapping, Key, KeyEdits, interpolation_before, key_before, key_menu_head, key_of, menu_key,
-    nearest_within, read_keys, span_of, widget_size,
+    cached_keys, nearest_within, span_of, widget_size,
 };
 use super::value_widgets::color_picker;
 use crate::command::CommandQueue;
@@ -40,10 +40,11 @@ pub(super) fn color_ramp(
     ui: &mut Ui,
     at: &TableAt,
     table: &AuthoredTable,
+    revision: u64,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> Result<()> {
-    let keys = read_keys(table)?;
+    let keys = cached_keys(ui, at, revision, table)?;
     let edits = KeyEdits { at, table };
     let id = egui::Id::new(("color_ramp", at));
     let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();

@@ -44,8 +44,10 @@ pub(super) fn table_inputs(
             node: id,
             slot: SlotPath::of_slot(slot.contract.id.clone()),
         };
-        let shown_table = table_at_or_declared(document, &at)
-            .and_then(|table| table_widget(ui, &at, named, &table, widget_renders, commands));
+        let revision = document.revision();
+        let shown_table = table_at_or_declared(document, &at).and_then(|table| {
+            table_widget(ui, &at, named, &table, revision, widget_renders, commands)
+        });
         if let Err(error) = shown_table {
             ui.vertical(|ui| show_error_body(ui, &error));
         }
@@ -58,12 +60,13 @@ fn table_widget(
     at: &TableAt,
     named: NamedTable,
     table: &AuthoredTable,
+    revision: u64,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> Result<()> {
     let NamedTable::KeyframeTable(value_type) = named;
     if KeyframeTable::has_handles(value_type) {
-        keyframe_editor(ui, at, table, widget_renders, commands)?;
+        keyframe_editor(ui, at, table, revision, widget_renders, commands)?;
         hint(
             ui,
             "Drag a key or a handle; double-click to add a key, right-click one for its menu. Drag the background to pan, Ctrl + scroll to zoom.",
@@ -71,7 +74,7 @@ fn table_widget(
         return Ok(());
     }
     if value_type == ValueType::Color {
-        color_ramp(ui, at, table, widget_renders, commands)?;
+        color_ramp(ui, at, table, revision, widget_renders, commands)?;
         hint(
             ui,
             "Drag a mark, click one to edit its colour, right-click it for its menu; double-click the ramp to add a key.",

@@ -11,6 +11,7 @@ use egui::{Pos2, Rangef, Rect, Response, Ui};
 use slots::prelude::glam::DVec2;
 use slots::prelude::{EnumValue, NumberValue, Value, Vector2Value};
 use slots::{Interpolation, KeyframeTable, SlotId};
+use std::sync::Arc;
 use table::{AuthoredTable, Column, RowId, cell_text, cell_value};
 use utils::{ImageSize, OptionExt, Result, ResultExt, user_error};
 
@@ -41,7 +42,7 @@ impl Key {
 
 /// The keys of `table`, sorted by position - two at one position as the user ordered them - as
 /// the code reading them packs them.
-pub(super) fn read_keys(table: &AuthoredTable) -> Result<Vec<Key>> {
+fn read_keys(table: &AuthoredTable) -> Result<Vec<Key>> {
     let columns = table.columns_by_slot_id();
     let mut keys = (table.rows.iter())
         .map(|row| -> Result<Key> {
@@ -83,6 +84,26 @@ pub(super) fn read_keys(table: &AuthoredTable) -> Result<Vec<Key>> {
         .collect::<Result<Vec<_>>>()
         .context("reading the keys")?;
     keys.sort_by(|a, b| a.position.total_cmp(&b.position));
+    Ok(keys)
+}
+
+/// The keys of `table`, read out of its cells only when the document moved past `revision`
+/// (`Document::revision`) since they were last read for `at`: a widget asks for them every frame.
+pub(super) fn cached_keys(
+    ui: &Ui,
+    at: &TableAt,
+    revision: u64,
+    table: &AuthoredTable,
+) -> Result<Arc<Vec<Key>>> {
+    let id = egui::Id::new(("keys", at));
+    let cached: Option<(u64, Arc<Vec<Key>>)> = ui.data(|data| data.get_temp(id));
+    if let Some((read_at, keys)) = cached
+        && read_at == revision
+    {
+        return Ok(keys);
+    }
+    let keys = Arc::new(read_keys(table)?);
+    ui.data_mut(|data| data.insert_temp(id, (revision, keys.clone())));
     Ok(keys)
 }
 

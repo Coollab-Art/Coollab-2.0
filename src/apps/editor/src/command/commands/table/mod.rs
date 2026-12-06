@@ -41,7 +41,7 @@ use crate::random::random_u64;
 use coollab_scenes::{CopySource, SceneCopySource};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::{SlotId, SlotPath, ValueType};
+use slots::{SlotId, SlotPath, TableRows, ValueType};
 use std::borrow::Cow;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -154,7 +154,10 @@ fn declared_table(document: &Document, node: NodeId, slot: &SlotPath) -> Result<
         user_error!("the input '{slot}' of node {node} takes no table of its own")
             .fix("pick an input taking keys, as a Keyframes' `keys`")
     })?;
-    AuthoredTable::of_declared(&named, &input.default_rows.clone().unwrap_or_default())
+    match &input.default_rows {
+        Some(rows) => AuthoredTable::of_declared(&named, rows),
+        None => AuthoredTable::of_declared(&named, &TableRows::default()),
+    }
 }
 
 /// Makes the UiNode's input `at` hold the table it reads, its declared rows, where it holds none

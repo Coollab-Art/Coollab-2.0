@@ -6,7 +6,7 @@
 
 use super::keys::{
     AxisMapping, Key, KeyEdits, interpolation_before, key_menu_head, key_of, menu_key,
-    nearest_within, read_keys, span_of, widget_size,
+    cached_keys, nearest_within, span_of, widget_size,
 };
 use crate::command::CommandQueue;
 use crate::command::commands::history::Batch;
@@ -75,10 +75,11 @@ pub(super) fn keyframe_editor(
     ui: &mut Ui,
     at: &TableAt,
     table: &AuthoredTable,
+    revision: u64,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> Result<()> {
-    let keys = read_keys(table)?;
+    let keys = cached_keys(ui, at, revision, table)?;
     let edits = KeyEdits { at, table };
     let id = egui::Id::new(("keyframe_editor", at));
     let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
