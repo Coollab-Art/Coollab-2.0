@@ -193,7 +193,6 @@ impl FileFormat for BrickText {
 /// places, its interface and its rule. Each output is told a plain one or one playing a
 /// simulation role as it is parsed, so a misspelt role fails the parse. Its slots naming a
 /// generic parameter are read once bound ([`Self::brick`]).
-#[derive(Clone)]
 pub struct ParsedBrick {
     code: DeclaredCode<BrickDeclaration>,
     /// The ```wgsl block, shared by its rule and every function a graph places.
@@ -224,7 +223,7 @@ impl ParsedBrick {
     /// import resolved. A Brick none of whose outputs a graph wires lists its inputs' too: they
     /// are the rule's, which places them.
     pub fn default_functions(&self) -> Result<Vec<LibraryEntryId>> {
-        let inputs = graph_inputs(&self.bound_inputs(&self.bindings(&Bindings::new())?)?)?;
+        let inputs = graph_inputs(&self.unbound_inputs()?)?;
         Ok((inputs.into_iter())
             .filter_map(|input| input.default_function.map(|default| default.entry))
             .collect())
@@ -234,7 +233,7 @@ impl ParsedBrick {
     /// through `modules`, its holder's; and the rule its outputs playing simulation roles make,
     /// reflected in each dimension - naga validates its code - `None` for a Brick playing none.
     pub fn interface_and_rule_with(
-        &self,
+        self: &Arc<Self>,
         modules: &SharedModuleResolver,
     ) -> Result<(Interface, Option<ParticleRule>)> {
         let brick = self.brick(modules)?;
@@ -250,13 +249,17 @@ impl ParsedBrick {
 
     /// The Brick a graph places, its code unverified, its imports resolved through `modules`, its
     /// generic parameters bound to their bounds' unbound ValueTypes.
-    pub fn brick(&self, modules: &SharedModuleResolver) -> Result<Brick> {
+    pub fn brick(self: &Arc<Self>, modules: &SharedModuleResolver) -> Result<Brick> {
         self.brick_bound(modules, &Bindings::new())
     }
 
     /// [`Self::brick`], its generic parameters bound as `placed` binds them, those it leaves out
     /// to their bounds' unbound ValueTypes.
-    fn brick_bound(&self, modules: &SharedModuleResolver, placed: &Bindings) -> Result<Brick> {
+    fn brick_bound(
+        self: &Arc<Self>,
+        modules: &SharedModuleResolver,
+        placed: &Bindings,
+    ) -> Result<Brick> {
         let bindings = self.bindings(placed)?;
         let generics = &self.code.declaration.generics;
         let declared = self.bound_inputs(&bindings)?;
@@ -295,7 +298,7 @@ impl ParsedBrick {
         }
         let generic_reading = (!bindings.is_empty()).then(|| GenericReading {
             bindings: bindings.clone(),
-            parsed: Arc::new(self.clone()),
+            parsed: Arc::clone(self),
             modules: modules.clone(),
         });
         // A Brick none of whose outputs a graph wires keeps its inputs too: they are its rule's,
@@ -325,6 +328,11 @@ impl ParsedBrick {
             .context("in the json5 block")
     }
 
+    /// Its inputs, the generic parameters they name bound to their bounds' unbound ValueTypes.
+    fn unbound_inputs(&self) -> Result<Vec<DeclaredInput>> {
+        self.bound_inputs(&self.bindings(&Bindings::new())?)
+    }
+
     /// The rule its outputs playing simulation roles make, their code's imports resolved through
     /// `modules`, unverified: reflecting it verifies it (`reflect_rule`). `None` for a Brick
     /// playing none.
@@ -340,7 +348,7 @@ impl ParsedBrick {
         }
         let source = ParticleRuleSource {
             wgsl: self.wgsl.clone(),
-            declared_inputs: self.bound_inputs(&self.bindings(&Bindings::new())?)?,
+            declared_inputs: self.unbound_inputs()?,
             attributes: self.attributes.clone(),
             outputs,
             modules: modules.clone(),
@@ -385,7 +393,7 @@ impl BrickText {
     }
 
     /// Its blocks parsed: no naga parse, no import resolved.
-    pub fn parse(&self) -> Result<ParsedBrick> {
+    pub fn parse(&self) -> Result<Arc<ParsedBrick>> {
         parse_brick(&self.text)
     }
 
@@ -504,7 +512,7 @@ fn read_unverified_brick(text: &str, modules: &SharedModuleResolver) -> Result<B
 }
 
 /// The blocks of the Brick `text`, each output told plain or playing a simulation role.
-fn parse_brick(text: &str) -> Result<ParsedBrick> {
+fn parse_brick(text: &str) -> Result<Arc<ParsedBrick>> {
     let mut code = read_declared_code::<BrickDeclaration>(text)?;
     let outputs = (std::mem::take(&mut code.declaration.outputs).into_iter())
         .map(|output| {
@@ -534,5 +542,5 @@ fn parse_brick(text: &str) -> Result<ParsedBrick> {
         .fix("remove them: they are what its outputs playing simulation roles read and write"))
         .context("in the json5 block");
     }
-    Ok(parsed)
+    Ok(Arc::new(parsed))
 }

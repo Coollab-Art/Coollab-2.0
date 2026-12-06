@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use slots::{Interface, LibraryEntryId};
 use std::convert::Infallible;
 use std::path::Path;
+use std::sync::Arc;
 use strum::{EnumIter, IntoEnumIterator};
 use table::TableSource;
 use tasks::TaskContext;
@@ -149,7 +150,7 @@ impl CopySource<FileOnDisk> {
     pub fn parsed(&self) -> Result<ParsedSource<'_>> {
         Ok(match self {
             CopySource::Scene(SceneCopySource::Brick(brick)) => {
-                ParsedSource::Brick(Box::new(brick.parse()?))
+                ParsedSource::Brick(brick.parse()?)
             }
             CopySource::Scene(
                 SceneCopySource::Isf(_)
@@ -171,7 +172,7 @@ impl CopySource<FileOnDisk> {
 /// A source, its code parsed once ([`CopySource::parsed`]).
 pub enum ParsedSource<'a> {
     /// A Brick's blocks.
-    Brick(Box<ParsedBrick>),
+    Brick(Arc<ParsedBrick>),
     /// A source of any other format, which parses nothing ahead of what is asked of it.
     Unparsed(&'a CopySource<FileOnDisk>),
 }

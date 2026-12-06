@@ -8,7 +8,6 @@ use serde::de::DeserializeOwned;
 use slots::EntryId;
 use utils::{Result, ResultExt, parse_code_file};
 
-#[derive(Clone)]
 pub(crate) struct DeclaredCode<Declaration> {
     pub declaration: Declaration,
     /// The ```md block: what it does, for whoever places it.

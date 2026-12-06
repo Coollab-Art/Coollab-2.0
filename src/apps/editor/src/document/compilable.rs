@@ -17,7 +17,7 @@ use compiler::SharedModuleResolver;
 use compiler::particles::{ParticleRule, RuleDeclaration};
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
-    HeldRule, ParsedBrick, ParticleRules, ParticleScene, ParticleScenes, RuleId, RuleReflection,
+    HeldRule, ParticleRules, ParticleScene, ParticleScenes, RuleId, RuleReflection,
     UiNodeKind,
 };
 use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
@@ -387,7 +387,7 @@ fn want_rule_reflected<Location>(
     modules: impl FnOnce() -> SharedModuleResolver,
 ) {
     let parsed = match scene {
-        SceneCopySource::Brick(brick) => brick.parse().ok().filter(ParsedBrick::is_rule),
+        SceneCopySource::Brick(brick) => brick.parse().ok().filter(|parsed| parsed.is_rule()),
         SceneCopySource::Isf(_)
         | SceneCopySource::Image(_)
         | SceneCopySource::Table(_)

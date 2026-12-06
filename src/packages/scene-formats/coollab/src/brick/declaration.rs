@@ -73,7 +73,7 @@ impl DeclaredOutputKind {
 }
 
 /// The json5 block. Unknown keys are refused, so a misspelt key errors rather than being ignored.
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct BrickDeclaration {
     /// Its [`EntryDeclaration::id`].
@@ -115,7 +115,7 @@ impl DeclaresEntry for BrickDeclaration {
 /// An output as the json5 block writes it, which its role tells a plain one - a
 /// [`DeclaredOutput`] - or one playing a simulation role - a [`DeclaredRuleOutput`]:
 /// `{role: "force", type: {parameters: [{role: "velocity"}]}, force: {min_rate_hz: 60}}`.
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct OutputShape {
     /// The name of its WGSL function; for one playing a simulation role, its role's when it
@@ -309,7 +309,7 @@ pub(super) struct DeclaredRuleOutput {
 }
 
 /// What a `force` declares of itself.
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ForceDeclaration {
     /// The rate below which it misbehaves (a stiff spring exploding), in steps per second.
@@ -318,7 +318,7 @@ struct ForceDeclaration {
 }
 
 /// What a `constraint` declares of itself ([`ConstraintOptions`]).
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConstraintDeclaration {
     #[serde(default)]
@@ -331,20 +331,20 @@ struct ConstraintDeclaration {
 }
 
 /// What an `interact` declares of itself: the neighbours it reads.
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct InteractDeclaration {
     needs: NeedDeclaration,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum NeedDeclaration {
     Neighbors { reach: ReachDeclaration },
 }
 
 /// [`NeighborReach`]: `{radius: "<the id of an input>"}` or `"touching"`.
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum ReachDeclaration {
     Radius(SlotId),
@@ -353,7 +353,7 @@ enum ReachDeclaration {
 
 /// A custom attribute, as the json5 block declares it in its `attributes`:
 /// `{id: "phase", type: "Number"}`, its outputs naming it `{attribute: "phase"}`.
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct AttributeShape {
     id: SlotId,
