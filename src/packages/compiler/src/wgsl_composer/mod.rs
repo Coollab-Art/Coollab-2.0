@@ -19,7 +19,7 @@ mod tests;
 
 use crate::parse_wgsl::parse_validated_wgsl;
 use crate::uniform_field::wgsl_type_of;
-use copy::{Item, PreludeItems, copy_items};
+use copy::{Item, MemberNames, PreludeItems, copy_items};
 use imports::read_imports;
 pub use imports::{ModulePath, imported_modules};
 use modules::Modules;
@@ -159,7 +159,7 @@ impl WgslComposer {
             .collect();
         let prefix = format!("p{}_", self.part_count);
         self.part_count += 1;
-        let items = copy_items(&part, &mut self.composed, &bound, &prefix)?;
+        let items = copy_items(&part, &mut self.composed, &bound, &prefix, MemberNames::Kept)?;
         let names = PartNames { items, prefix };
         let holds_state = (names.items.values()).any(|item| matches!(item, Item::Global(_)));
         if !holds_state {
@@ -376,7 +376,7 @@ impl ComposedShader {
                 error.emit_to_string(&self.wgsl)
             )
         })?;
-        let items = copy_items(&module, target, &HashMap::new(), prefix)?;
+        let items = copy_items(&module, target, &HashMap::new(), prefix, MemberNames::Prefixed)?;
         let mut copied: Vec<Handle<naga::GlobalVariable>> = (items.values())
             .filter_map(|item| match item {
                 Item::Global(handle) => Some(*handle),

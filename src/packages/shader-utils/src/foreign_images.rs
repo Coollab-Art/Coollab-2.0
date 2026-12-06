@@ -5,8 +5,8 @@
 use crate::ast;
 use crate::{InitializerScope, rewrite_unshadowed_variables};
 use slots::{
-    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
-    ColorRange, Encoding, Format, Held, InputSlotContract, LeafType, Part, ProducedEncoding,
+    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, Carrier, ColorAccepts,
+    ColorParts, ColorRange, Encoding, Format, Held, InputSlotContract, LeafType, Part, ProducedEncoding,
     RadianceToColor, SampleType, SlotId, StorageFormats, StorageRequirement, Stored, Transfer,
 };
 use utils::{Result, ResultExt, internal_error};
@@ -40,6 +40,28 @@ pub fn foreign_image_input(id: SlotId) -> InputSlotContract {
             filterable: true,
         })),
     )
+}
+
+/// What a foreign shader reads of an image input read through its read functions
+/// (`rewrite_image_reads`): a colour in sRGB with straight alpha, an overshoot kept, as its host
+/// uploads one ([`foreign_image_accepts`]).
+pub fn foreign_read_encoding() -> Encoding {
+    Encoding::color(Transfer::Srgb, AlphaEncoding::Straight, ColorRange::Overshoot)
+}
+
+/// An input `id` of a foreign shader reading an image through its read functions: the function
+/// of a position wired into it ([`foreign_read_encoding`]) composed where the code reads it, an
+/// image sampled there.
+pub fn foreign_function_input(id: SlotId) -> InputSlotContract {
+    let mut contract = InputSlotContract::new(
+        id,
+        LeafType::COLOR_IMAGE,
+        AcceptedEncodings::only(foreign_read_encoding()),
+    );
+    for leaf in contract.leaves_mut() {
+        leaf.carrier = Carrier::Code;
+    }
+    contract
 }
 
 /// What a foreign shader writes into a target of `format`, by its host's

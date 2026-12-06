@@ -16,25 +16,23 @@ use crate::wgsl_composer::{WrittenNames, link_foreign_shader};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use shader_utils::{
-    ReadLevels, image_levels_function_name, image_read_at_function_name, image_read_function_name,
+    ReadLevels, foreign_read_encoding, image_levels_function_name, image_read_at_function_name, image_read_function_name,
     image_size_function_name, naga_module_to_wgsl,
 };
 use slots::prelude::ColorValue;
 use slots::{
-    AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, Form, Role, Transfer, ValueType,
+    AcceptedEncodings, AlphaEncoding, Encoding, Form, Role, ValueType,
 };
 use utils::{Result, ResultExt};
 
 /// The uniform field of a read's shader holding the resolution of what it reads, in pixels.
 const SIZE_FIELD: &str = "read_size";
-/// The uniform field of a read's shader holding the size of the pass, in pixels.
-const PASS_SIZE_FIELD: &str = "pass_size";
 
 /// What a foreign shader reads of an image input: a colour in sRGB with straight alpha, an
 /// overshoot kept, as its host uploads one (`shader_utils::foreign_image_accepts`).
 pub fn foreign_read_type() -> ValueFunctionType {
     ValueFunctionType {
-        encoding: Encoding::color(Transfer::Srgb, AlphaEncoding::Straight, ColorRange::Overshoot),
+        encoding: foreign_read_encoding(),
         form: Form::IMAGE,
     }
 }
@@ -96,10 +94,18 @@ impl HirForeignPass {
         target: ColorTarget,
     ) -> Result<Self> {
         let vertex = crate::parse_wgsl::parse_wgsl_we_wrote(vertex_wgsl, "the vertex shader")?;
+        // Reflected as the WGSL its expansion writes, which names what the foreign code leaves
+        // unnamed (a uniform block with no instance name) as the vertex stage's WGSL does: the
+        // pins are those of the pass it expands into.
+        let fragment_as_written = crate::parse_wgsl::parse_wgsl_we_wrote(
+            &naga_module_to_wgsl(&fragment)
+                .internal_context("writing a foreign fragment shader")?,
+            "the fragment shader",
+        )?;
         let (interface, inputs) = ShaderInterface::reflect(
             &[
                 (&vertex, wgpu::ShaderStages::VERTEX),
-                (&fragment, wgpu::ShaderStages::FRAGMENT),
+                (&fragment_as_written, wgpu::ShaderStages::FRAGMENT),
             ],
             Self::DECLARED_PIN_NAMES,
             TextureReads::ByName(texture_reads.clone()),
@@ -210,7 +216,7 @@ impl TypedHirNode for HirForeignPass {
         for ((function, _), read) in functions.iter().zip(&self.reads) {
             let clamps_to_its_edge = function.sampled_image().is_some();
             let shader = function.compose(
-                &[(SIZE_FIELD, "vec2f"), (PASS_SIZE_FIELD, "vec2f")],
+                &[(SIZE_FIELD, "vec2f")],
                 |written, root| adapters_wgsl(written, root, clamps_to_its_edge),
             )?;
             let implemented = vec![
@@ -262,11 +268,9 @@ impl TypedHirNode for HirForeignPass {
         }
         for ((function, size), names) in functions.iter().zip(&names) {
             function.plug_bindings(&mut pass, graph, names, names)?;
-            for (field, producer) in [(SIZE_FIELD, *size), (PASS_SIZE_FIELD, pass_size)] {
-                let field = names.member(UNIFORM_STRUCT, field)?;
-                pass.declare_uniform_field(field, Encoding::Vector2, None)?;
-                pass.input_pin(field)?.connect(producer.into_output_pin())?;
-            }
+            let field = names.member(UNIFORM_STRUCT, SIZE_FIELD)?;
+            pass.declare_uniform_field(field, Encoding::Vector2, None)?;
+            pass.input_pin(field)?.connect(size.into_output_pin())?;
         }
         pass.set_vertex_end(self.vertex_end.require_producer()?);
         let attachment = {
@@ -308,10 +312,6 @@ fn bake_with_levels(
 fn adapters_wgsl(written: &WrittenNames, root: &str, clamps_to_its_edge: bool) -> Result<String> {
     let inputs = written.prelude_item(UNIFORM_VARIABLE)?;
     let size = format!("{inputs}.{}", written.prelude_member(UNIFORM_STRUCT, SIZE_FIELD)?);
-    let pass_size = format!(
-        "{inputs}.{}",
-        written.prelude_member(UNIFORM_STRUCT, PASS_SIZE_FIELD)?
-    );
     let footprint = written.prelude_item(FOOTPRINT_VARIABLE)?;
     let scene_from_uv = written.prelude_item("scene_from_uv")?;
     let texture_uv = match clamps_to_its_edge {
@@ -328,7 +328,11 @@ fn foreign_read_at(uv: vec2f, footprint_uv: vec2f) -> vec4f {{
 }}
 
 fn foreign_read(uv: vec2f, footprint_scale: f32) -> vec4f {{
-    return foreign_read_at(uv, footprint_scale / {pass_size});
+    // As a GPU picks a level: by how much the uv changes between neighbouring fragments. The
+    // scale is capped, so a huge bias where the uv does not change reads the finest level, as
+    // a GPU does, rather than NaN.
+    let change = max(abs(dpdx(uv)), abs(dpdy(uv)));
+    return foreign_read_at(uv, change * min(footprint_scale, 1e30));
 }}
 
 fn foreign_size(level: i32) -> vec2<i32> {{
@@ -452,5 +456,47 @@ void main() {{
     fn a_foreign_shader_reads_an_image_wired_in_at_the_levels_it_picks() {
         assert_eq!(mip_chains_reading(image, ReadLevels::Implicit), 0);
         assert_eq!(mip_chains_reading(image, ReadLevels::Explicit), 1);
+    }
+
+    /// Each read composes a shader of its own, uniforms of the same names included: linked into
+    /// one pass, they stay apart.
+    #[test]
+    fn a_foreign_shader_reads_two_functions() {
+        let glsl = format!(
+            r"#version 450
+layout(location = 0) out vec4 color;
+{}
+{}
+void main() {{
+    vec2 uv = gl_FragCoord.xy / vec2(_coollab_size_a(0));
+    color = _coollab_read_a(uv, 1.0) + _coollab_read_b(uv / vec2(_coollab_size_b(0)), 1.0);
+}}",
+            shader_utils::image_read_stubs_glsl("a"),
+            shader_utils::image_read_stubs_glsl("b"),
+        );
+        let fragment = shader_utils::glsl_to_naga_module(
+            &glsl,
+            naga::ShaderStage::Fragment,
+            naga::FastHashMap::default(),
+        )
+        .unwrap();
+        let mut graph = HirGraph::new();
+        let render_size = graph.render_size();
+        let mut pass =
+            HirForeignPass::new(VERTEX, fragment, Vec::new(), Stored::SRGB_U8_STRAIGHT.into())
+                .unwrap();
+        pass.add_read("a", ReadLevels::Implicit);
+        pass.add_read("b", ReadLevels::Implicit);
+        pass.size.connect(render_size);
+        pass.render_size.connect(render_size);
+        pass.vertex_end
+            .connect(graph.add_node(HirConstant::new(IntegerValue(3))));
+        let a = disk(&mut graph, SHARP_DISK);
+        let b = image(&mut graph);
+        pass.input_pin("a").unwrap().connect(a).unwrap();
+        pass.input_pin("b").unwrap().connect(b).unwrap();
+        let output = graph.add_node(pass);
+        graph.set_output(output);
+        compile_blocking(Box::new(graph)).unwrap();
     }
 }

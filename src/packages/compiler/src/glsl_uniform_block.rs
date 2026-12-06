@@ -70,8 +70,13 @@ pub fn builtin_roles_read(
     roles
 }
 
+/// The GLSL type a uniform field storing `encoding` is declared as.
+pub fn glsl_type_of_encoding(encoding: Encoding) -> Result<&'static str> {
+    glsl_type_of(&Stored::of_shader_encoding(encoding)?)
+}
+
 /// The fields of a uniform block, as GLSL declarations, and what each holds.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct GlslUniformBlock {
     /// One `{type} {name};` line per field.
     pub declarations: String,
@@ -80,6 +85,7 @@ pub struct GlslUniformBlock {
 
 /// A field of a uniform block: the value it takes, what it stores, as the
 /// code declaring it encodes it, and the producer feeding it.
+#[derive(Clone)]
 pub struct GlslUniformField {
     pub name: String,
     /// What `producer` makes, which the compiler converts to `encoding`'s
@@ -116,8 +122,7 @@ impl GlslUniformBlock {
                     "the uniform field '{name}' is fed a {data_type:?}, which is no single value"
                 )
             })?;
-        let stored = Stored::of_shader_encoding(encoding)?;
-        self.declarations += &format!("{} {name};\n", glsl_type_of(&stored)?);
+        self.declarations += &format!("{} {name};\n", glsl_type_of_encoding(encoding)?);
         self.fields.push(GlslUniformField {
             name: name.to_owned(),
             taken_value_type,

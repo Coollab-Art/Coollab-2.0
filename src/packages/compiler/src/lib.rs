@@ -122,7 +122,7 @@ pub use convert::{
 };
 pub use frame::FRAME_WGSL;
 pub use glsl_uniform_block::{
-    BuiltinUniform, GlslUniformBlock, GlslUniformField, builtin_roles_read,
+    BuiltinUniform, GlslUniformBlock, GlslUniformField, builtin_roles_read, glsl_type_of_encoding,
 };
 pub use plug_inputs::*;
 pub use roles::{RoleProducers, connect_role_inputs, role_input};
