@@ -27,7 +27,7 @@ pub struct KeyframeTable;
 
 impl KeyframeTable {
     pub const POSITION: &str = "position";
-    /// The key's value: a colour's cell sRGB, straight, in [0, 1] (`LeafType::column_encoding`),
+    /// The key's value: a colour's cell sRGB, straight, in [0, 1] (`LeafType::column_storage`),
     /// packed for a shader linear and premultiplied (`working_shader_encoding`).
     // TODO(Tables) a colour key past 1 (HDR): `Color Ramp.md`.
     pub const VALUE: &str = "value";

@@ -17,33 +17,33 @@ pub(super) fn upload_cpu_pixels(
 }
 
 /// The four channels a texel of `encoding` holding `value` stores, before
-/// its format narrows them: a direction mapped into [0, 1] where its storage
-/// is, a number in the first channel, a `Radiance` as it is.
+/// its format narrows them: a direction mapped into [0, 1] where its encoding
+/// remaps it, a number in the first channel, a `Radiance` as it is.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "a texel holds f32 at most: its format narrows it further"
 )]
 pub(super) fn stored_texel(value: &Value, encoding: &Encoding) -> Result<[f32; 4]> {
-    use slots::DirectionStorage;
+    use slots::DirectionRemap;
     use slots::prelude::{
         Direction3DValue, NumberValue, OpacityValue, PercentageValue, RadianceValue, Vector4Value,
     };
     Ok(match (value, encoding) {
         (
             Value::Direction3D(Direction3DValue(direction)),
-            Encoding::Direction3D { storage, .. },
+            Encoding::Direction3D { remap, .. },
         ) => {
             let direction = direction.as_vec3();
-            let stored = match storage {
-                DirectionStorage::Float(_) => direction,
-                DirectionStorage::Mapped(_) => direction * 0.5 + 0.5,
+            let stored = match remap {
+                DirectionRemap::None => direction,
+                DirectionRemap::HalfOffset => direction * 0.5 + 0.5,
             };
             [stored.x, stored.y, stored.z, 1.]
         }
-        (Value::Percentage(PercentageValue(number)), Encoding::Percentage(_))
-        | (Value::Opacity(OpacityValue(number)), Encoding::Opacity(_))
-        | (Value::Number(NumberValue(number)), Encoding::Number(_)) => [*number as f32, 0., 0., 1.],
-        (Value::Vector4(Vector4Value(vector)), Encoding::Vector4(_)) => vector.as_vec4().to_array(),
+        (Value::Percentage(PercentageValue(number)), Encoding::Percentage)
+        | (Value::Opacity(OpacityValue(number)), Encoding::Opacity)
+        | (Value::Number(NumberValue(number)), Encoding::Number) => [*number as f32, 0., 0., 1.],
+        (Value::Vector4(Vector4Value(vector)), Encoding::Vector4) => vector.as_vec4().to_array(),
         // Linear, as `Radiance` always is; the alpha straight, as a value
         // holds it.
         (

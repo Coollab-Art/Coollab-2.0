@@ -5,7 +5,7 @@ use std::hash::Hash;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUninitializedImage {
-    /// What its pixels hold; its texture's format follows it
+    /// What its pixels hold and how; its texture's format follows it
     /// (`texture_format_of`).
     #[input_pins]
     pub encoding: EncodingSource,
@@ -16,53 +16,54 @@ pub struct OpUninitializedImage {
 }
 
 /// What an op takes known when compiling, or only at runtime from the
-/// encoding a pin gives.
+/// stored encoding a pin gives.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub enum FixedOrFromPin<T: Hash> {
     Fixed(T),
     FromPin(InputPin<DtyImageEncoding>),
 }
 
-/// An image's encoding, as an op takes it.
-pub type EncodingSource = FixedOrFromPin<Encoding>;
+/// An image's encoding and format, as an op takes it.
+pub type EncodingSource = FixedOrFromPin<Stored>;
 
 impl<T: Hash + Copy> FixedOrFromPin<T> {
-    /// Its value, the encoding its pin gives made one by `from_encoding`.
+    /// Its value, the stored encoding its pin gives made one by
+    /// `from_stored`.
     #[track_caller]
     pub fn resolve(
         &self,
         ctx: &mut GpuContext,
-        from_encoding: impl FnOnce(Encoding) -> Result<T>,
+        from_stored: impl FnOnce(Stored) -> Result<T>,
     ) -> Result<T> {
         match self {
             FixedOrFromPin::Fixed(value) => Ok(*value),
-            FixedOrFromPin::FromPin(pin) => from_encoding(encoding_from_pin(pin, ctx)?),
+            FixedOrFromPin::FromPin(pin) => from_stored(stored_from_pin(pin, ctx)?),
         }
     }
 }
 
-/// The encoding `pin` gives.
+/// The stored encoding `pin` gives.
 #[track_caller]
-pub(crate) fn encoding_from_pin(
+pub(crate) fn stored_from_pin(
     pin: &InputPin<DtyImageEncoding>,
     ctx: &mut GpuContext,
-) -> Result<Encoding> {
-    let ImageEncodingValue(encoding) = ctx.resolve(pin)?;
-    Ok(encoding)
+) -> Result<Stored> {
+    let ImageEncodingValue(stored) = ctx.resolve(pin)?;
+    Ok(stored)
 }
 
 impl Execute for OpUninitializedImage {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let size = ctx.resolve(&self.size)?.0;
-        let encoding = self.encoding.resolve(ctx, Ok)?;
+        let stored = self.encoding.resolve(ctx, Ok)?;
         let texture = ctx.acquire_texture(&uninitialized_image_spec(
             size,
-            texture_format_of(&encoding)?,
+            texture_format_of(stored.value_type(), &stored.format())?,
             self.extra_usage,
             ctx.shared.gpu.device.features(),
         ))?;
         Ok(ExecuteOutcome::Ready(vec![Data::Image(
-            ImageData::from_gpu(ctx.output_key(0), texture, encoding),
+            ImageData::from_gpu(ctx.output_key(0), texture, stored),
         )]))
     }
 }

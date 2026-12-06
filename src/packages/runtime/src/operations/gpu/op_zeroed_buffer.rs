@@ -6,7 +6,7 @@ use crate::prelude::*;
 /// needs a known start. Cleared in the frame's encoder.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpZeroedBuffer {
-    pub element: Encoding,
+    pub element: Stored,
     #[input_pins]
     pub length: BufferLength,
 }

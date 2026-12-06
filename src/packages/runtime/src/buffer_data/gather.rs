@@ -6,7 +6,6 @@
 use super::{BufferContent, BufferData, TextColumn, elements_at, storage_buffer_spec};
 use crate::gpu::buffer_pipeline::{PerElementPipeline, StorageAccess};
 use crate::prelude::*;
-use slots::IntWidth;
 
 impl BufferData {
     /// Its elements at `indices` - a column of integers, each one of its
@@ -57,7 +56,7 @@ impl BufferData {
                     (buffer, *size_in_bytes),
                     indices,
                     picked.len(),
-                    self.encoding,
+                    self.stored()?,
                     ctx,
                 )?;
                 BufferContent::Gpu {
@@ -70,27 +69,27 @@ impl BufferData {
         };
         Ok(BufferData {
             key,
-            encoding: self.encoding,
+            held: self.held,
             content,
         })
     }
 }
 
-/// The `count` elements of `encoding` of `source` (the buffer and the size
+/// The `count` elements stored as `stored` of `source` (the buffer and the size
 /// of its elements) at `indices`, gathered into a buffer on the GPU, the
 /// indices uploaded once per key. An element is gathered word by word: every
-/// encoding a shader's array holds is made of 32-bit components.
+/// format a shader's array holds is made of 32-bit components.
 fn gathered_on_gpu(
     source: (&PooledBuffer, u64),
     indices: &BufferData,
     count: usize,
-    encoding: Encoding,
+    stored: Stored,
     ctx: &mut FrameContext<'_>,
 ) -> Result<(PooledBuffer, u64)> {
-    let element_size = super::buffer_element_size_in_bytes(&encoding)?;
+    let element_size = super::buffer_element_size_in_bytes(&stored)?;
     if !element_size.is_multiple_of(4) {
         return Err(internal_error!(
-            "a buffer of {encoding:?} on the GPU is not made of 32-bit words"
+            "a buffer of {stored:?} on the GPU is not made of 32-bit words"
         ));
     }
     let words_per_element = element_size / 4;
@@ -101,7 +100,7 @@ fn gathered_on_gpu(
     if count == 0 {
         return Ok((destination, 0));
     }
-    let (indices, indices_size) = indices.to_gpu_buffer(Encoding::Integer(IntWidth::U32), ctx)?;
+    let (indices, indices_size) = indices.to_gpu_buffer(Stored::INTEGER_U32, ctx)?;
     // Built once per element size.
     let gather = ctx
         .store
@@ -218,7 +217,7 @@ mod tests {
             BufferData::from_cpu(Key::of(&0u8), vec![[1.0f32, 2.0], [3.0, 4.0], [5.0, 6.0]]);
         let gathered = in_frame(&runtime, &store, 1, |ctx| {
             let on_the_gpu = column
-                .into_writable(Key::of(&1u8), Encoding::Vector2(FloatWidth::F32), ctx)
+                .into_writable(Key::of(&1u8), Stored::VECTOR2_F32, ctx)
                 .unwrap();
             let gathered = on_the_gpu
                 .gathered(Key::of(&2u8), &indices(&[1, 2, 1, 0]), ctx)

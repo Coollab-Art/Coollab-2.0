@@ -1,4 +1,4 @@
-use crate::operations::gpu::encoding_from_pin;
+use crate::operations::gpu::stored_from_pin;
 use crate::operations::image::op_convert_image::warn_of_a_runtime_clamp;
 use crate::prelude::*;
 use slots::ColorLosses;
@@ -14,7 +14,7 @@ pub struct OpMipmapped {
     pub target: InputPin<DtyImageEncoding>,
     /// What else its reader accepts: an image already in one of them keeps
     /// its own encoding, its chain built in it.
-    pub also_accepted: Vec<Encoding>,
+    pub also_accepted: Vec<Stored>,
     /// How an image loses what `target` can't hold: its alpha, its
     /// `Radiance` shown as a `Color`.
     pub losses: ColorLosses,
@@ -27,13 +27,13 @@ pub struct OpMipmapped {
 impl Execute for OpMipmapped {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let image = ctx.resolve(&self.image)?;
-        let target = encoding_from_pin(&self.target, ctx)?;
+        let target = stored_from_pin(&self.target, ctx)?;
         let target = if self
             .also_accepted
             .iter()
-            .any(|accepted| image.encoding().holds_as(accepted))
+            .any(|accepted| image.stored().holds_as(accepted))
         {
-            *image.encoding()
+            *image.stored()
         } else {
             target
         };

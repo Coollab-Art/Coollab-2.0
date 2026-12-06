@@ -35,7 +35,7 @@ pub trait Output: Send + Sync + std::fmt::Debug {
     /// What the driver presenting to it gives `InheritedRole::OutputEncoding`
     /// at each render: what it holds, so the compiler converts the frame and
     /// `present` converts nothing.
-    fn output_encoding(&self) -> Result<Encoding>;
+    fn output_encoding(&self) -> Result<Stored>;
 
     /// Copies the frame, rendered in [`Self::output_encoding`], out.
     fn present(
@@ -97,7 +97,7 @@ impl WindowOutput {
 }
 
 impl Output for WindowOutput {
-    fn output_encoding(&self) -> Result<Encoding> {
+    fn output_encoding(&self) -> Result<Stored> {
         surface_encoding(self.surface_format, self.alpha_mode)
     }
 
@@ -194,7 +194,7 @@ impl Output for WindowOutput {
 fn surface_encoding(
     format: wgpu::TextureFormat,
     alpha_mode: wgpu::CompositeAlphaMode,
-) -> Result<Encoding> {
+) -> Result<Stored> {
     use wgpu::TextureFormat;
     let alpha = match alpha_mode {
         wgpu::CompositeAlphaMode::Opaque => AlphaEncoding::Opaque,
@@ -203,36 +203,32 @@ fn surface_encoding(
         | wgpu::CompositeAlphaMode::PreMultiplied
         | wgpu::CompositeAlphaMode::Inherit => AlphaEncoding::Premultiplied,
     };
-    let in_range = |width, space| Encoding::Color {
-        storage: ColorStorage::new(width, ColorRange::InRange),
-        space,
+    let in_range = |transfer| Encoding::Color {
+        transfer,
         alpha,
+        range: ColorRange::InRange,
     };
-    let halves = ChannelWidth::F16;
-    Ok(match format {
+    let (encoding, format) = match format {
         TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm => {
-            in_range(ChannelWidth::U8, ColorSpace::Srgb)
+            (in_range(Transfer::Srgb), Format::UNORM8)
         }
         // More than 8 bits: rendered in halves, narrowed by the copy.
-        TextureFormat::Rgb10a2Unorm => in_range(halves, ColorSpace::Srgb),
+        TextureFormat::Rgb10a2Unorm => (in_range(Transfer::Srgb), Format::F16),
         TextureFormat::Rgba8UnormSrgb | TextureFormat::Bgra8UnormSrgb => {
-            in_range(halves, ColorSpace::LinearSrgb)
+            (in_range(Transfer::Linear), Format::F16)
         }
         // TODO(Color) what 1 is on an extended-range surface depends on the
         // platform (the SDR white on macOS, 80 nits in Windows' scRGB): nits,
         // with a reference white setting, once a window presents to one
         // (`271-Color and Radiance.md`).
-        TextureFormat::Rgba16Float => Encoding::Radiance {
-            width: FloatWidth::F16,
-            unit: RadianceUnit::Relative,
-            alpha,
-        },
+        TextureFormat::Rgba16Float => (Encoding::relative_radiance(alpha), Format::F16),
         format => {
             return Err(unsupported_error!(
                 "presenting to a surface of format {format:?}"
             ));
         }
-    })
+    };
+    Stored::new(encoding, format)
 }
 
 #[cfg(test)]
@@ -243,11 +239,11 @@ mod tests {
     /// composited over black by default.
     #[test]
     fn an_opaque_surface_asks_colours_without_alpha() {
-        let encoding = surface_encoding(
+        let stored = surface_encoding(
             wgpu::TextureFormat::Bgra8UnormSrgb,
             wgpu::CompositeAlphaMode::Opaque,
         )
         .unwrap();
-        assert_eq!(encoding.alpha(), Some(AlphaEncoding::Opaque));
+        assert_eq!(stored.encoding().alpha(), Some(AlphaEncoding::Opaque));
     }
 }

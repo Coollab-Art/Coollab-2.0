@@ -22,8 +22,8 @@ pub struct OpParseCsv {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CsvColumn {
     pub id: SlotId,
-    /// One that `LeafType::column_encoding` gives.
-    pub encoding: Encoding,
+    /// One that `LeafType::column_storage` gives.
+    pub held: Held,
 }
 
 /// A CSV of `schema`'s columns and no row: its header alone, each column's
@@ -31,7 +31,7 @@ pub struct CsvColumn {
 pub fn csv_header(schema: &[CsvColumn]) -> Result<String> {
     let mut header = schema
         .iter()
-        .map(|column| csv_column_ids(&column.id, &column.encoding))
+        .map(|column| csv_column_ids(&column.id, &column.held.encoding()))
         .collect::<Result<Vec<_>>>()?
         .concat()
         .iter()
@@ -88,7 +88,7 @@ fn parse_csv(bytes: &[u8], schema: &[CsvColumn], keys: Vec<Key>) -> Result<Vec<B
     let mut columns = schema
         .iter()
         .map(|column| {
-            let csv_positions = csv_column_ids(&column.id, &column.encoding)?
+            let csv_positions = csv_column_ids(&column.id, &column.held.encoding())?
                 .into_iter()
                 .map(|csv_id| {
                     csv.ids()
@@ -98,7 +98,7 @@ fn parse_csv(bytes: &[u8], schema: &[CsvColumn], keys: Vec<Key>) -> Result<Vec<B
                         .fix(format!("add a column whose header is `{csv_id}`"))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            Ok((csv_positions, column, ParsedCells::of(column.encoding)?))
+            Ok((csv_positions, column, ParsedCells::of(column.held)?))
         })
         .collect::<Result<Vec<_>>>()?;
     while let Some((row, record)) = csv.next_row()? {
@@ -133,7 +133,7 @@ mod tests {
     fn column(id: &str, value_type: ValueType) -> CsvColumn {
         CsvColumn {
             id: SlotId::new(id).unwrap(),
-            encoding: LeafType::single(value_type).column_encoding().unwrap(),
+            held: LeafType::single(value_type).column_storage().unwrap(),
         }
     }
 
@@ -267,9 +267,9 @@ mod tests {
         let csv = "color r,color g,color b,color a\n1,0.5,0,0.25\n";
         let opaque = column("color", ValueType::Color);
         let straight = CsvColumn {
-            encoding: LeafType::single(ValueType::Color)
+            held: LeafType::single(ValueType::Color)
                 .with_alpha()
-                .column_encoding()
+                .column_storage()
                 .unwrap(),
             ..opaque.clone()
         };

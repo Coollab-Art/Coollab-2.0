@@ -16,7 +16,7 @@ fn read_back_zeros() -> Arc<Executable> {
                 fed_pin: "count".to_owned(),
             }),
             Operation::ZeroedBuffer(OpZeroedBuffer {
-                element: Encoding::Number(FloatWidth::F32),
+                element: Stored::NUMBER_F32,
                 length: BufferLength::Count(InputPin::new(output_of(0))),
             }),
             Operation::ReadBack(OpReadBack {
@@ -120,7 +120,7 @@ fn zeros_seed(functions: &mut ExecutableBuilder) -> DataFunctionId {
                     fed_pin: "count".to_owned(),
                 }),
                 Operation::ZeroedBuffer(OpZeroedBuffer {
-                    element: Encoding::Number(FloatWidth::F32),
+                    element: Stored::NUMBER_F32,
                     length: BufferLength::Count(InputPin::new(output_of(0))),
                 }),
             ],

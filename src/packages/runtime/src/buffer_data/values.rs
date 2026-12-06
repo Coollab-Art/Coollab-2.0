@@ -8,122 +8,120 @@ use slots::prelude::{
     AngleValue, BoolValue, ColorValue, DurationValue, IntegerValue, NumberValue, OpacityValue,
     PercentageValue, Rotation2DValue, TextValue, Value, Vector2Value, Vector3Value, Vector4Value,
 };
-use slots::{BoolWidth, IntWidth, TimeEncoding};
+use slots::TimeEncodingUnit;
 
 impl BufferData {
     /// Its element at `index`, as the value a single slot of its ValueType holds.
-    /// Errs on an index past its end, or an encoding no value is read from
+    /// Errs on an index past its end, or a description no value is read from
     /// yet.
     pub fn element_value(&self, index: usize) -> Result<Value> {
         let srgb = |[r, g, b, a]: [f64; 4]| {
             Value::Color(ColorValue::new(r as f32, g as f32, b as f32, a as f32))
         };
-        Ok(match self.encoding {
-            Encoding::Number(FloatWidth::F64) => Value::Number(NumberValue(self.at(index)?)),
-            Encoding::Number(FloatWidth::F32) => {
-                Value::Number(NumberValue(self.at::<f32>(index)?.into()))
+        let stored = match self.held {
+            Held::Value(Encoding::Text) => {
+                return Ok(Value::Text(TextValue(
+                    self.texts()?
+                        .get(index)
+                        .with_internal_context(|| self.past_its_end(index))?
+                        .to_owned(),
+                )));
             }
-            Encoding::Integer(IntWidth::I64) => Value::Integer(IntegerValue(self.at(index)?)),
-            Encoding::Integer(IntWidth::I32) => {
-                Value::Integer(IntegerValue(self.at::<i32>(index)?.into()))
+            Held::Value(encoding) => {
+                return Err(internal_error!(
+                    "a column of {encoding:?} holds no elements to read"
+                ));
             }
-            Encoding::Integer(IntWidth::U32) => {
-                Value::Integer(IntegerValue(self.at::<u32>(index)?.into()))
-            }
-            Encoding::Bool(BoolWidth::Native) => {
-                Value::Bool(BoolValue(self.at::<BoolByte>(index)?.get()))
-            }
-            Encoding::Text => Value::Text(TextValue(
-                self.texts()?
-                    .get(index)
-                    .with_internal_context(|| self.past_its_end(index))?
-                    .to_owned(),
-            )),
-            Encoding::Vector2(FloatWidth::F64) => {
-                Value::Vector2(Vector2Value(self.at::<[f64; 2]>(index)?.into()))
-            }
-            Encoding::Vector3(FloatWidth::F64) => {
-                Value::Vector3(Vector3Value(self.at::<[f64; 3]>(index)?.into()))
-            }
-            Encoding::Vector4(FloatWidth::F64) => {
-                Value::Vector4(Vector4Value(self.at::<[f64; 4]>(index)?.into()))
-            }
-            // What a shader's array holds, read back.
-            Encoding::Vector2(FloatWidth::F32) => Value::Vector2(Vector2Value(
-                self.at::<[f32; 2]>(index)?.map(f64::from).into(),
-            )),
-            Encoding::Vector4(FloatWidth::F32) => Value::Vector4(Vector4Value(
-                self.at::<[f32; 4]>(index)?.map(f64::from).into(),
-            )),
-            Encoding::SRGB_F64_OPAQUE => {
+            Held::Stored(stored) => stored,
+        };
+        let seconds = TimeEncodingUnit::Seconds;
+        Ok(match (stored.encoding(), stored.format()) {
+            _ if stored == Stored::SRGB_F64_OPAQUE => {
                 let OpaqueSrgbF64([r, g, b]) = self.at(index)?;
                 srgb([r, g, b, 1.0])
             }
-            Encoding::SRGB_F64_STRAIGHT => {
+            _ if stored == Stored::SRGB_F64_STRAIGHT => {
                 let StraightSrgbF64(rgba) = self.at(index)?;
                 srgb(rgba)
             }
+            (Encoding::Number, Format::F64) => Value::Number(NumberValue(self.at(index)?)),
+            (Encoding::Number, Format::F32) => {
+                Value::Number(NumberValue(self.at::<f32>(index)?.into()))
+            }
+            (Encoding::Integer, Format::I64) => Value::Integer(IntegerValue(self.at(index)?)),
+            (Encoding::Integer, Format::I32) => {
+                Value::Integer(IntegerValue(self.at::<i32>(index)?.into()))
+            }
+            (Encoding::Integer, Format::U32) => {
+                Value::Integer(IntegerValue(self.at::<u32>(index)?.into()))
+            }
+            (Encoding::Bool, Format::U8) => {
+                Value::Bool(BoolValue(self.at::<BoolByte>(index)?.get()))
+            }
+            (Encoding::Vector2, Format::F64) => {
+                Value::Vector2(Vector2Value(self.at::<[f64; 2]>(index)?.into()))
+            }
+            (Encoding::Vector3, Format::F64) => {
+                Value::Vector3(Vector3Value(self.at::<[f64; 3]>(index)?.into()))
+            }
+            (Encoding::Vector4, Format::F64) => {
+                Value::Vector4(Vector4Value(self.at::<[f64; 4]>(index)?.into()))
+            }
+            // What a shader's array holds, read back.
+            (Encoding::Vector2, Format::F32) => Value::Vector2(Vector2Value(
+                self.at::<[f32; 2]>(index)?.map(f64::from).into(),
+            )),
+            (Encoding::Vector4, Format::F32) => Value::Vector4(Vector4Value(
+                self.at::<[f32; 4]>(index)?.map(f64::from).into(),
+            )),
             // Each read back as the value of its ValueType holds it.
-            Encoding::Percentage(ChannelWidth::F32) => {
+            (Encoding::Percentage, Format::F32) => {
                 Value::Percentage(PercentageValue(self.at::<f32>(index)?.into()))
             }
-            Encoding::Opacity(ChannelWidth::F32) => {
+            (Encoding::Opacity, Format::F32) => {
                 Value::Opacity(OpacityValue(self.at::<f32>(index)?.into()))
             }
-            Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)) => Value::Duration(
+            (Encoding::Duration { unit }, Format::F32) if unit == seconds => Value::Duration(
                 DurationValue::from_seconds_f64(self.at::<f32>(index)?.into()),
             ),
-            // In the unit or the space and alpha a value of its ValueType holds.
-            Encoding::Angle {
-                width: FloatWidth::F32,
-                ..
-            } => Value::Angle(AngleValue(
-                self.as_a_value_holds(&[self.at::<f32>(index)?.into()])?[0],
+            // In the unit or the transfer and alpha a value of its ValueType holds.
+            (Encoding::Angle { .. }, Format::F32) => Value::Angle(AngleValue(
+                self.as_a_value_holds(&stored, &[self.at::<f32>(index)?.into()])?[0],
             )),
-            Encoding::Rotation2D {
-                width: FloatWidth::F32,
-                ..
-            } => Value::Rotation2D(Rotation2DValue(
-                self.as_a_value_holds(&[self.at::<f32>(index)?.into()])?[0],
+            (Encoding::Rotation2D { .. }, Format::F32) => Value::Rotation2D(Rotation2DValue(
+                self.as_a_value_holds(&stored, &[self.at::<f32>(index)?.into()])?[0],
             )),
-            Encoding::Color {
-                storage:
-                    ColorStorage::Float {
-                        width: FloatWidth::F32,
-                        ..
-                    },
-                ..
-            } => {
+            (Encoding::Color { .. }, Format::F32) => {
                 let [r, g, b, a] = self
-                    .as_a_value_holds(&self.at::<[f32; 4]>(index)?.map(f64::from))?
+                    .as_a_value_holds(&stored, &self.at::<[f32; 4]>(index)?.map(f64::from))?
                     .map(|channel| channel as f32);
                 Value::Color(ColorValue::new(r, g, b, a))
             }
-            encoding => {
+            _ => {
                 return Err(unsupported_error!(
-                    "reading a column stored as {encoding:?} one row at a time"
+                    "reading a column stored as {stored:?} one row at a time"
                 ));
             }
         })
     }
 
-    /// `components`, of an element of its encoding, in the encoding a value
-    /// of its ValueType holds.
-    fn as_a_value_holds(&self, components: &[f64]) -> Result<[f64; 4]> {
-        let value_type = self.encoding.value_type();
+    /// `components`, of an element stored as `stored`, in the encoding a value of its ValueType
+    /// holds.
+    fn as_a_value_holds(&self, stored: &Stored, components: &[f64]) -> Result<[f64; 4]> {
+        let value_type = stored.value_type();
         let held = Encoding::of_cpu_value(value_type)
             .with_internal_context(|| format!("no value holds a {value_type:?}"))?;
-        EncodingConversion::between(&self.encoding, &held)?.applied_to(components)
+        EncodingConversion::between(&stored.encoding(), &held)?.applied_to(components)
     }
 
-    /// A column of `values`, each stored as `encoding`, a Table's column's
-    /// (`LeafType::column_encoding`). Errs on a value of another ValueType than
-    /// `encoding` stores: our bug, a column being typed by the slot whose
+    /// A column of `values`, each held as `held`, a Table's column's
+    /// (`LeafType::column_storage`). Errs on a value of another ValueType than
+    /// `held` holds: our bug, a column being typed by the slot whose
     /// values fill it.
-    pub fn from_values(key: Key, encoding: Encoding, values: &[Value]) -> Result<Self> {
+    pub fn from_values(key: Key, held: Held, values: &[Value]) -> Result<Self> {
         let other = |value: &Value| {
             internal_error!(
-                "a {} is gathered into a column of {encoding:?}",
+                "a {} is gathered into a column of {held:?}",
                 DataType::of_value(value)
             )
         };
@@ -153,17 +151,17 @@ impl BufferData {
                 )
             };
         }
-        Ok(match encoding {
-            Encoding::Number(FloatWidth::F64) => {
+        Ok(match held {
+            Held::Stored(Stored::NUMBER_F64) => {
                 column!(Value::Number(NumberValue(number)) => *number)
             }
-            Encoding::Integer(IntWidth::I64) => {
+            Held::Stored(Stored::INTEGER_I64) => {
                 column!(Value::Integer(IntegerValue(integer)) => *integer)
             }
-            Encoding::Bool(BoolWidth::Native) => {
+            Held::Stored(Stored::BOOL_U8) => {
                 column!(Value::Bool(BoolValue(value)) => BoolByte::from(*value))
             }
-            Encoding::Text => {
+            Held::Value(Encoding::Text) => {
                 let texts = each(
                     values,
                     |value| match value {
@@ -174,35 +172,35 @@ impl BufferData {
                 )?;
                 BufferData::from_texts(key, texts.into_iter().collect::<TextColumn>())
             }
-            Encoding::Vector2(FloatWidth::F64) => {
+            Held::Stored(Stored::VECTOR2_F64) => {
                 column!(Value::Vector2(Vector2Value(vector)) => vector.to_array())
             }
-            Encoding::Vector3(FloatWidth::F64) => {
+            Held::Stored(Stored::VECTOR3_F64) => {
                 column!(Value::Vector3(Vector3Value(vector)) => vector.to_array())
             }
-            Encoding::Vector4(FloatWidth::F64) => {
+            Held::Stored(Stored::VECTOR4_F64) => {
                 column!(Value::Vector4(Vector4Value(vector)) => vector.to_array())
             }
-            Encoding::SRGB_F64_OPAQUE => column!(Value::Color(color) => OpaqueSrgbF64([
+            Held::Stored(Stored::SRGB_F64_OPAQUE) => column!(Value::Color(color) => OpaqueSrgbF64([
                 color.r.into(),
                 color.g.into(),
                 color.b.into(),
             ])),
-            Encoding::SRGB_F64_STRAIGHT => column!(Value::Color(color) => StraightSrgbF64([
+            Held::Stored(Stored::SRGB_F64_STRAIGHT) => column!(Value::Color(color) => StraightSrgbF64([
                 color.r.into(),
                 color.g.into(),
                 color.b.into(),
                 color.a.into(),
             ])),
-            encoding => {
+            held => {
                 return Err(internal_error!(
-                    "values are gathered into a column of {encoding:?}, which no Table holds"
+                    "values are gathered into a column of {held:?}, which no Table holds"
                 ));
             }
         })
     }
 
-    /// Its element at `index`, of the type its encoding is stored as.
+    /// Its element at `index`, of the type it is laid out as.
     fn at<T: BufferElement + Copy>(&self, index: usize) -> Result<T> {
         self.elements::<T>()?
             .get(index)
@@ -239,11 +237,11 @@ mod tests {
                 .map(|index| column.element_value(index).unwrap())
                 .collect();
             let gathered =
-                BufferData::from_values(Key::of(&9), column.encoding(), &values).unwrap();
+                BufferData::from_values(Key::of(&9), column.held(), &values).unwrap();
             let read_again: Vec<Value> = (0..gathered.known_len().unwrap())
                 .map(|index| gathered.element_value(index).unwrap())
                 .collect();
-            assert_eq!(read_again, values, "{:?}", column.encoding());
+            assert_eq!(read_again, values, "{:?}", column.held());
         }
     }
 
@@ -257,7 +255,7 @@ mod tests {
     fn a_value_of_another_kind_is_not_gathered() {
         let values = [Value::Integer(IntegerValue(1))];
         assert!(
-            BufferData::from_values(Key::of(&0), Encoding::Number(FloatWidth::F64), &values)
+            BufferData::from_values(Key::of(&0), Held::Stored(Stored::NUMBER_F64), &values)
                 .is_err()
         );
     }

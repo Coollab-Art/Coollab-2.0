@@ -13,7 +13,6 @@ use super::{BufferData, storage_buffer_spec};
 use crate::gpu::buffer_pipeline::{BufferAccess, BufferPipeline};
 use crate::gpu::dispatch::Dispatch;
 use crate::prelude::*;
-use slots::IntWidth;
 use workgroup_layout::WorkgroupLayout;
 
 mod workgroup_layout;
@@ -34,7 +33,7 @@ const _: () = assert!(MAX_WORKGROUP_SIZE * KEYS_PER_INVOCATION < 1 << 16);
 /// The most tiles a sort sums the offsets of in its scatter, rather than
 /// scanning them in a dispatch of their own.
 const MAX_TILES_SUMMED_IN_SCATTER: u64 = 32;
-const U32: Encoding = Encoding::Integer(IntWidth::U32);
+const U32: Stored = Stored::INTEGER_U32;
 const WORD_SIZE_IN_BYTES: u64 = size_of::<u32>() as u64;
 
 /// The bits of a key word its keys use, which says how many passes sort by
@@ -87,10 +86,10 @@ pub fn sorted_by_keys(
         return Err(internal_error!("a sort by no key word"));
     }
     for buffer in keys.iter().map(|word| &word.buffer).chain([&values]) {
-        if buffer.encoding() != U32 {
+        if buffer.held() != Held::Stored(U32) {
             return Err(internal_error!(
                 "a buffer of {:?} sorted by keys, which sorts u32s alone: a signed key would sort its negatives after its positives",
-                buffer.encoding()
+                buffer.held()
             ));
         }
     }

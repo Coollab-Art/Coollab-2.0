@@ -8,7 +8,7 @@ use crate::prelude::*;
 pub struct OpFlatImage {
     pub value: UntypedInputPin,
     pub size: InputPin<DtyImageSize>,
-    pub encoding: Encoding,
+    pub encoding: Stored,
 }
 
 impl Execute for OpFlatImage {

@@ -2043,7 +2043,7 @@ fn a_clamped_uniform_integer_warns_once_while_it_lasts() {
                 name: "count".to_owned(),
                 offset_in_bytes: 0,
                 value: UntypedInputPin { from: count },
-                encoding: slots::Encoding::Integer(slots::IntWidth::I32),
+                stored: Stored::INTEGER_I32,
                 narrowing: slots::Narrowing::Clamp,
             }],
         })],

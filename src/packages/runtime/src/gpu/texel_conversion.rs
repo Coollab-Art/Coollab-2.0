@@ -1,10 +1,10 @@
 use crate::gpu::shader_module::create_shader_module;
 use crate::operations::aces_fitted;
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
-    ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, REC_709_LUMINANCE_WEIGHTS,
-    REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, ResolvedFit, ResolvedValueConversion,
-    Rounding, SubtypeReading, ValueType, ValueTypeStep, WireReading,
+    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorToNumber,
+    DirectionRemap, Encoding, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS,
+    RadianceToColor, RadianceUnit, ResolvedFit, ResolvedValueConversion, Rounding,
+    SubtypeReading, Transfer, ValueType, ValueTypeStep, WireReading,
 };
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;
@@ -86,7 +86,7 @@ impl TexelConversion {
     ) -> Result<Self> {
         // A number read as a grey is a level of linear light, which the
         // value conversion copies from its first channel into the others.
-        let grey_source = Encoding::linear_float_color(AlphaEncoding::Opaque);
+        let grey_source = Encoding::linear_color(AlphaEncoding::Opaque);
         let from = match value_conversion.value_type_step {
             Some(PixelValueTypeStep::Grey) => &grey_source,
             Some(
@@ -361,8 +361,8 @@ pub(crate) struct TexelParams {
 /// averaging what its pixels emit without the colour of transparent ones
 /// bleeding in - one without alpha, or whose alpha is dropped, plainly, its
 /// alpha never hiding its colour; a direction unmapped, to be renormalised
-/// once averaged (`TexelSteps::between`); plain numbers as they are. Its
-/// width is the formats'. A colour composited over its backdrop is too, its
+/// once averaged (`TexelSteps::between`); plain numbers as they are. A
+/// colour composited over its backdrop is too, its
 /// alpha set to 1 once there. `Radiance` is filtered as `Radiance`, relative
 /// to the reference white, with all it holds, and shown as a `Color` once
 /// filtered. A `Color`'s range is `from`'s: filtering colours in [0, 1]
@@ -378,23 +378,20 @@ fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> E
         Encoding::Color { .. } | Encoding::Radiance { .. }
             if from.value_type() == ValueType::Radiance =>
         {
-            Encoding::radiance(FloatWidth::F32, RadianceUnit::Relative, alpha)
+            Encoding::relative_radiance(alpha)
         }
         Encoding::Color { .. } | Encoding::Radiance { .. } => Encoding::Color {
-            storage: ColorStorage::float(
-                FloatWidth::F32,
-                if from.is_in_range() {
-                    ColorRange::InRange
-                } else {
-                    ColorRange::Overshoot
-                },
-            ),
-            space: ColorSpace::LinearSrgb,
+            transfer: Transfer::Linear,
             alpha,
+            range: if from.is_in_range() {
+                ColorRange::InRange
+            } else {
+                ColorRange::Overshoot
+            },
         },
-        Encoding::Direction3D { space, .. } => Encoding::Direction3D {
-            storage: DirectionStorage::Float(FloatWidth::F32),
-            space: *space,
+        Encoding::Direction3D { frame, .. } => Encoding::Direction3D {
+            frame: *frame,
+            remap: DirectionRemap::None,
         },
         other => *other,
     }
@@ -467,12 +464,12 @@ pub enum Unpremultiply {
 const MAX_UNBOUNDED_STRAIGHT_CHANNEL: f32 = 65504.;
 
 impl TexelSteps {
-    /// From a texel encoded as `from` to one encoded as `to`, their widths
-    /// left to the formats: a colour's space and alpha, a direction's
+    /// From a texel encoded as `from` to one encoded as `to`, their formats
+    /// aside: a colour's transfer and alpha, a direction's
     /// mapping - renormalised on the way, since a quantised or an averaged
     /// one is no longer of unit length. A colour losing its alpha loses it as
     /// `alpha_removal` says. Errs between two ValueTypes, and where another part
-    /// differs (a direction's space), and where a colour composited over its
+    /// differs (a direction's frame), and where a colour composited over its
     /// backdrop is not in linear premultiplied light already
     /// (`TexelConversion::between` goes through it). `Radiance` into a
     /// `Color` is shown as `losses` says: tonemapped, or clamped.
@@ -484,29 +481,28 @@ impl TexelSteps {
             ) => Self::between_colors(from, to, losses),
             (
                 Encoding::Direction3D {
-                    storage: from_storage,
-                    space: from_space,
+                    frame: from_frame,
+                    remap: from_remap,
                 },
                 Encoding::Direction3D {
-                    storage: to_storage,
-                    space: to_space,
+                    frame: to_frame,
+                    remap: to_remap,
                 },
             ) => {
-                if from_space != to_space {
+                if from_frame != to_frame {
                     return Err(unsupported_error!(
-                        "converting directions from {from_space:?} space to {to_space:?} space"
+                        "converting directions from the {from_frame:?} frame to the {to_frame:?} frame"
                     ));
                 }
-                let is_mapped =
-                    |storage: &DirectionStorage| matches!(storage, DirectionStorage::Mapped(_));
+                let is_mapped = |remap: &DirectionRemap| *remap == DirectionRemap::HalfOffset;
                 Ok(Self {
-                    unmap_direction: is_mapped(from_storage),
+                    unmap_direction: is_mapped(from_remap),
                     normalize: true,
-                    map_direction: is_mapped(to_storage),
+                    map_direction: is_mapped(to_remap),
                     ..Self::default()
                 })
             }
-            _ if from.differs_only_in_storage(to) => Ok(Self::default()),
+            _ if from == to => Ok(Self::default()),
             _ if from.value_type() == to.value_type() => Err(unsupported_error!(
                 "converting an image from {from:?} to {to:?}"
             )),
@@ -519,20 +515,20 @@ impl TexelSteps {
     }
 
     fn between_colors(from: &Encoding, to: &Encoding, losses: ColorLosses) -> Result<Self> {
-        let parts = |encoding: &Encoding| match (encoding.color_space(), encoding.alpha()) {
-            (Some(space), Some(alpha)) => Ok((space, alpha)),
+        let parts = |encoding: &Encoding| match (encoding.transfer(), encoding.alpha()) {
+            (Some(transfer), Some(alpha)) => Ok((transfer, alpha)),
             _ => Err(internal_error!("{encoding:?} is not a colour to convert")),
         };
-        let ((from_space, from_alpha), (to_space, to_alpha)) = (parts(from)?, parts(to)?);
+        let ((from_transfer, from_alpha), (to_transfer, to_alpha)) = (parts(from)?, parts(to)?);
         let premultiplied = |alpha| alpha == AlphaEncoding::Premultiplied;
-        let space_changes = from_space != to_space;
+        let transfer_changes = from_transfer != to_transfer;
         let alpha_changes = from_alpha != to_alpha;
         // A colour in linear premultiplied light is its light times its
         // alpha: compositing it adds the backdrop where alpha leaves room,
         // and sets its alpha to 1.
         let composites = is_composited_into(from, to, losses.alpha);
         let is_linear_premultiplied =
-            (from_space, from_alpha) == (ColorSpace::LinearSrgb, AlphaEncoding::Premultiplied);
+            (from_transfer, from_alpha) == (Transfer::Linear, AlphaEncoding::Premultiplied);
         if composites && !is_linear_premultiplied {
             return Err(internal_error!(
                 "{from:?} composited over its backdrop into {to:?} without going through linear premultiplied light"
@@ -550,11 +546,11 @@ impl TexelSteps {
         let tonemaps = losses.radiance == Some(RadianceToColor::Tonemap)
             && to.value_type() == ValueType::Color;
         let is_nits = |encoding: &Encoding| encoding.radiance_unit() == Some(RadianceUnit::Nits);
-        // Premultiplied colours are multiplied in their own space: one
-        // changing space, clamped or tonemapped, is unpremultiplied first,
+        // Premultiplied colours are multiplied in their own transfer: one
+        // changing transfer, clamped or tonemapped, is unpremultiplied first,
         // and premultiplied after. Dropping an alpha keeps the straight
         // colour. A scale is the same premultiplied or not.
-        let changes_straight = alpha_changes || space_changes || clamps || tonemaps;
+        let changes_straight = alpha_changes || transfer_changes || clamps || tonemaps;
         // Into straight alpha, light beyond the alpha is kept by raising it:
         // into [0, 1] up to the brightest channel, unless a tonemap is what
         // brings the light there.
@@ -570,12 +566,12 @@ impl TexelSteps {
                 .then_some(unpremultiply),
             make_opaque: alpha_changes && !(from_alpha.has_alpha() && to_alpha.has_alpha()),
             composite: composites,
-            decode_srgb: space_changes && from_space == ColorSpace::Srgb,
+            decode_srgb: transfer_changes && from_transfer == Transfer::Srgb,
             from_nits: is_nits(from) && !is_nits(to),
             tonemap: tonemaps,
             to_nits: is_nits(to) && !is_nits(from),
             clamp_into_range: clamps,
-            encode_srgb: space_changes && to_space == ColorSpace::Srgb,
+            encode_srgb: transfer_changes && to_transfer == Transfer::Srgb,
             premultiply: premultiplied(to_alpha) && changes_straight,
             ..Self::default()
         })
@@ -753,7 +749,7 @@ impl TexelStep {
             }
             TexelStep::MakeOpaque => [red, green, blue, 1.],
             TexelStep::DecodeSrgb => {
-                with_rgb(rgb.map(|channel| ColorSpace::Srgb.channel_to_linear(channel)))
+                with_rgb(rgb.map(|channel| Transfer::Srgb.channel_to_linear(channel)))
             }
             TexelStep::UnmapDirection => with_rgb(rgb.map(|component| component * 2. - 1.)),
             TexelStep::Normalize => {
@@ -770,7 +766,7 @@ impl TexelStep {
             TexelStep::ToNits => with_rgb(rgb.map(|channel| channel * REFERENCE_WHITE_IN_NITS)),
             TexelStep::ClampIntoRange => with_rgb(rgb.map(|channel| channel.clamped(0., 1.))),
             TexelStep::EncodeSrgb => {
-                with_rgb(rgb.map(|channel| ColorSpace::Srgb.channel_from_linear(channel)))
+                with_rgb(rgb.map(|channel| Transfer::Srgb.channel_from_linear(channel)))
             }
             TexelStep::MapDirection => with_rgb(rgb.map(|component| component * 0.5 + 0.5)),
             TexelStep::Premultiply => with_rgb(rgb.map(|channel| channel * alpha)),
@@ -937,7 +933,7 @@ pub fn luminance_wgsl() -> String {
 mod tests {
     use super::*;
     use slots::prelude::ColorValue;
-    use slots::{ChannelWidth, CoordinateSpace};
+    use slots::CoordinateFrame;
     use utils::FloatBits;
 
     /// Each fit a ValueFunction's conversion writes fits a number on the GPU as
@@ -1035,18 +1031,15 @@ mod tests {
         }
     }
 
-    fn directions(storage: DirectionStorage, space: CoordinateSpace) -> Encoding {
-        Encoding::Direction3D { storage, space }
+    fn directions(remap: DirectionRemap, frame: CoordinateFrame) -> Encoding {
+        Encoding::Direction3D { frame, remap }
     }
 
-    /// A direction is unmapped out of its 8 bits before it is filtered, and
+    /// A direction is unmapped out of [0, 1] before it is filtered, and
     /// renormalised then mapped back after.
     #[test]
     fn a_mapped_direction_is_filtered_unmapped() {
-        let mapped = directions(
-            DirectionStorage::Mapped(ChannelWidth::U8),
-            CoordinateSpace::Tangent,
-        );
+        let mapped = directions(DirectionRemap::HalfOffset, CoordinateFrame::Tangent);
         let conversion =
             TexelConversion::through_filtering(&mapped, &mapped, ColorLosses::default()).unwrap();
         assert!(conversion.per_texel.unmap_direction);
@@ -1054,28 +1047,24 @@ mod tests {
         assert!(conversion.after_filtering.map_direction);
     }
 
-    fn srgb_u8(alpha: AlphaEncoding) -> Encoding {
+    fn srgb_in_range(alpha: AlphaEncoding) -> Encoding {
         Encoding::Color {
-            storage: ColorStorage::U8,
-            space: ColorSpace::Srgb,
+            transfer: Transfer::Srgb,
             alpha,
+            range: ColorRange::InRange,
         }
     }
 
-    fn linear_f16(alpha: AlphaEncoding) -> Encoding {
+    fn linear_in_range(alpha: AlphaEncoding) -> Encoding {
         Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
-            space: ColorSpace::LinearSrgb,
+            transfer: Transfer::Linear,
             alpha,
+            range: ColorRange::InRange,
         }
     }
 
     fn light(unit: RadianceUnit, alpha: AlphaEncoding) -> Encoding {
-        Encoding::Radiance {
-            width: FloatWidth::F16,
-            unit,
-            alpha,
-        }
+        Encoding::Radiance { unit, alpha }
     }
 
     /// An overshoot read where only [0, 1] is is clamped, in straight light:
@@ -1084,25 +1073,21 @@ mod tests {
     #[test]
     fn an_overshoot_into_an_encoding_in_range_gets_a_clamp_step() {
         let premultiplied = AlphaEncoding::Premultiplied;
-        let overshoot = Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
-            space: ColorSpace::LinearSrgb,
-            alpha: premultiplied,
-        };
+        let overshoot = Encoding::linear_color(premultiplied);
         let steps =
-            TexelSteps::between(&overshoot, &linear_f16(premultiplied), OVER_BLACK).unwrap();
+            TexelSteps::between(&overshoot, &linear_in_range(premultiplied), OVER_BLACK).unwrap();
         assert_eq!(steps.unpremultiply, Some(Unpremultiply::Plainly));
         assert!(steps.clamp_into_range && steps.premultiply);
         let in_range =
-            TexelSteps::between(&linear_f16(premultiplied), &overshoot, OVER_BLACK).unwrap();
+            TexelSteps::between(&linear_in_range(premultiplied), &overshoot, OVER_BLACK).unwrap();
         assert_eq!(in_range, TexelSteps::default());
-        let into_8_bits = TexelSteps::between(
+        let into_range = TexelSteps::between(
             &light(RadianceUnit::Relative, premultiplied),
-            &srgb_u8(premultiplied),
+            &srgb_in_range(premultiplied),
             OVER_BLACK,
         )
         .unwrap();
-        assert!(into_8_bits.clamp_into_range && into_8_bits.encode_srgb);
+        assert!(into_range.clamp_into_range && into_range.encode_srgb);
     }
 
     /// `Radiance` changing unit is scaled by the reference white, either
@@ -1140,15 +1125,11 @@ mod tests {
         };
         let premultiplied = AlphaEncoding::Premultiplied;
         let radiance = light(RadianceUnit::Relative, premultiplied);
-        let color = srgb_u8(premultiplied);
+        let color = srgb_in_range(premultiplied);
         assert!(tonemaps(&radiance, &color, RadianceToColor::Tonemap));
         assert!(!tonemaps(&radiance, &color, RadianceToColor::Clamp));
         assert!(!tonemaps(&radiance, &radiance, RadianceToColor::Tonemap));
-        let overshoot = Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
-            space: ColorSpace::LinearSrgb,
-            alpha: premultiplied,
-        };
+        let overshoot = Encoding::linear_color(premultiplied);
         assert!(
             TexelConversion::through_filtering(
                 &overshoot,
@@ -1198,8 +1179,8 @@ mod tests {
         let composited = |from: &Encoding, to: &Encoding| {
             TexelConversion::between(from, to, OVER_BLACK).unwrap()
         };
-        let opaque = srgb_u8(AlphaEncoding::Opaque);
-        let from_straight = composited(&Encoding::SRGB_U8_STRAIGHT, &opaque);
+        let opaque = srgb_in_range(AlphaEncoding::Opaque);
+        let from_straight = composited(&Encoding::SRGB_STRAIGHT_IN_RANGE, &opaque);
         assert_eq!(
             from_straight.per_texel,
             TexelSteps {
@@ -1217,13 +1198,13 @@ mod tests {
                 ..TexelSteps::default()
             }
         );
-        let from_premultiplied = composited(&Encoding::SRGB_U8_PREMULTIPLIED, &opaque);
+        let from_premultiplied = composited(&srgb_in_range(AlphaEncoding::Premultiplied), &opaque);
         assert!(from_premultiplied.per_texel.unpremultiply.is_some());
         let per_texel = from_premultiplied.per_texel;
         assert!(per_texel.decode_srgb && per_texel.premultiply);
         let from_linear = composited(
-            &linear_f16(AlphaEncoding::Premultiplied),
-            &linear_f16(AlphaEncoding::Opaque),
+            &linear_in_range(AlphaEncoding::Premultiplied),
+            &linear_in_range(AlphaEncoding::Opaque),
         );
         assert_eq!(
             from_linear.after_filtering,
@@ -1239,8 +1220,8 @@ mod tests {
     /// composite in linear light what isn't there already.
     #[test]
     fn compositing_outside_linear_premultiplied_light_is_refused() {
-        let opaque = srgb_u8(AlphaEncoding::Opaque);
-        let steps = TexelSteps::between(&Encoding::SRGB_U8_STRAIGHT, &opaque, OVER_BLACK);
+        let opaque = srgb_in_range(AlphaEncoding::Opaque);
+        let steps = TexelSteps::between(&Encoding::SRGB_STRAIGHT_IN_RANGE, &opaque, OVER_BLACK);
         assert!(steps.is_err());
     }
 
@@ -1250,15 +1231,15 @@ mod tests {
     fn dropping_alpha_keeps_the_straight_colour() {
         let dropped =
             |from: &Encoding, to: &Encoding| TexelSteps::between(from, to, DROPPING).unwrap();
-        let opaque = srgb_u8(AlphaEncoding::Opaque);
+        let opaque = srgb_in_range(AlphaEncoding::Opaque);
         assert_eq!(
-            dropped(&Encoding::SRGB_U8_STRAIGHT, &opaque),
+            dropped(&Encoding::SRGB_STRAIGHT_IN_RANGE, &opaque),
             TexelSteps {
                 make_opaque: true,
                 ..TexelSteps::default()
             }
         );
-        let from_premultiplied = dropped(&Encoding::SRGB_U8_PREMULTIPLIED, &opaque);
+        let from_premultiplied = dropped(&srgb_in_range(AlphaEncoding::Premultiplied), &opaque);
         assert_eq!(
             from_premultiplied.unpremultiply,
             Some(Unpremultiply::Plainly)
@@ -1271,10 +1252,10 @@ mod tests {
     /// channel held.
     #[test]
     fn a_colour_without_alpha_gains_an_alpha_of_one() {
-        let opaque = srgb_u8(AlphaEncoding::Opaque);
+        let opaque = srgb_in_range(AlphaEncoding::Opaque);
         for losses in [OVER_BLACK, DROPPING] {
             let into_straight =
-                TexelSteps::between(&opaque, &Encoding::SRGB_U8_STRAIGHT, losses).unwrap();
+                TexelSteps::between(&opaque, &Encoding::SRGB_STRAIGHT_IN_RANGE, losses).unwrap();
             assert!(into_straight.make_opaque && !into_straight.premultiply);
         }
     }
@@ -1283,7 +1264,7 @@ mod tests {
     /// alpha it does not have would blacken it.
     #[test]
     fn a_colour_without_alpha_is_filtered_unpremultiplied() {
-        let opaque = srgb_u8(AlphaEncoding::Opaque);
+        let opaque = srgb_in_range(AlphaEncoding::Opaque);
         let conversion = TexelConversion::through_filtering(&opaque, &opaque, OVER_BLACK).unwrap();
         assert!(!conversion.per_texel.premultiply);
         assert!(conversion.after_filtering.unpremultiply.is_none());
@@ -1296,17 +1277,17 @@ mod tests {
     /// without it.
     #[test]
     fn a_colour_losing_its_alpha_is_filtered_as_its_removal_wants() {
-        let opaque = srgb_u8(AlphaEncoding::Opaque);
+        let opaque = srgb_in_range(AlphaEncoding::Opaque);
         let composited =
-            TexelConversion::through_filtering(&Encoding::SRGB_U8_STRAIGHT, &opaque, OVER_BLACK)
+            TexelConversion::through_filtering(&Encoding::SRGB_STRAIGHT_IN_RANGE, &opaque, OVER_BLACK)
                 .unwrap();
         assert!(composited.per_texel.premultiply);
         assert_eq!(
             composited,
-            TexelConversion::between(&Encoding::SRGB_U8_STRAIGHT, &opaque, OVER_BLACK).unwrap()
+            TexelConversion::between(&Encoding::SRGB_STRAIGHT_IN_RANGE, &opaque, OVER_BLACK).unwrap()
         );
         let dropped =
-            TexelConversion::through_filtering(&Encoding::SRGB_U8_STRAIGHT, &opaque, DROPPING)
+            TexelConversion::through_filtering(&Encoding::SRGB_STRAIGHT_IN_RANGE, &opaque, DROPPING)
                 .unwrap();
         assert!(dropped.per_texel.make_opaque && !dropped.per_texel.premultiply);
     }
@@ -1315,24 +1296,10 @@ mod tests {
     /// another: that takes more than the texel (a tangent frame).
     #[test]
     fn what_no_texel_step_can_do_is_refused() {
-        let tangent = directions(
-            DirectionStorage::Float(FloatWidth::F16),
-            CoordinateSpace::Tangent,
-        );
-        let world = directions(
-            DirectionStorage::Float(FloatWidth::F16),
-            CoordinateSpace::World,
-        );
+        let tangent = directions(DirectionRemap::None, CoordinateFrame::Tangent);
+        let world = directions(DirectionRemap::None, CoordinateFrame::World);
         let between = |from: &Encoding, to: &Encoding| TexelSteps::between(from, to, OVER_BLACK);
         assert!(between(&tangent, &world).is_err());
-        assert!(between(&tangent, &Encoding::SRGB_U8_STRAIGHT).is_err());
-        assert_eq!(
-            between(
-                &Encoding::Percentage(ChannelWidth::U8),
-                &Encoding::Percentage(ChannelWidth::F16)
-            )
-            .unwrap(),
-            TexelSteps::default()
-        );
+        assert!(between(&tangent, &Encoding::SRGB_STRAIGHT_IN_RANGE).is_err());
     }
 }

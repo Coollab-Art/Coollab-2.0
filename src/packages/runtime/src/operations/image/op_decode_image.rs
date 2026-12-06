@@ -1,6 +1,6 @@
 use crate::jobs::{Job, JobLane, JobSuccession, JobWork, Placeholder};
 use crate::prelude::*;
-use slots::{CoordinateSpace, DirectionStorage, Form, LeafType};
+use slots::{CoordinateFrame, DirectionRemap, Form, LeafType};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpDecodeImage {
@@ -20,9 +20,10 @@ pub enum FilePixels {
     Color,
     /// Relative to the reference white, linear: an HDR or EXR file.
     Radiance,
-    /// Directions in `space`, mapped into [0, 1] (`v * 0.5 + 0.5`): a normal
-    /// map.
-    MappedDirections(CoordinateSpace),
+    /// Directions in `frame`, mapped into [0, 1] (`v * 0.5 + 0.5`): a normal
+    /// map. Kept mapped in 8 bits; unmapped from a deeper file, whose floats
+    /// hold them as they are (`Encoding::admits`).
+    MappedDirections(CoordinateFrame),
     /// A number in [0, 1], the first channel: an occlusion map.
     Normalized,
     /// Four numbers, one per channel, that the file packs together and
@@ -35,43 +36,53 @@ pub enum FilePixels {
 }
 
 impl FilePixels {
-    /// The encoding of these pixels in a file of `depth`.
-    pub fn encoding(self, depth: FileDepth) -> Encoding {
-        let normalized_width = match depth {
-            FileDepth::Bits8 => ChannelWidth::U8,
-            // TODO(Image) U16 where the device has `TEXTURE_FORMAT_16BIT_NORM`:
-            // F16 keeps 11 bits near 1, and works everywhere, the browser included.
-            FileDepth::Bits16 => ChannelWidth::F16,
-            FileDepth::Float => ChannelWidth::F32,
-        };
-        let float_width = match depth {
-            FileDepth::Bits8 | FileDepth::Bits16 => FloatWidth::F16,
-            FileDepth::Float => FloatWidth::F32,
-        };
+    /// The encoding and format of these pixels in a file of `depth`.
+    pub fn stored(self, depth: FileDepth) -> Result<Stored> {
+        Stored::new(self.encoding(depth), self.format(depth))
+    }
+
+    /// What these pixels mean in a file of `depth`.
+    fn encoding(self, depth: FileDepth) -> Encoding {
         match self {
             // A float file holds linear values, which may go past 1.
             FilePixels::Color if depth == FileDepth::Float => {
-                Encoding::linear_float_color(AlphaEncoding::Straight)
+                Encoding::linear_color(AlphaEncoding::Straight)
             }
             // In range even as floats: a 16-bit file holds [0, 1].
-            FilePixels::Color => Encoding::Color {
-                storage: ColorStorage::new(normalized_width, ColorRange::InRange),
-                space: ColorSpace::Srgb,
-                alpha: AlphaEncoding::Straight,
-            },
+            FilePixels::Color => Encoding::SRGB_STRAIGHT_IN_RANGE,
             // Linear, relative to the reference white: an 8 or 16-bit file
             // decoded into it from sRGB (`as_declared`).
-            FilePixels::Radiance => Encoding::Radiance {
-                width: float_width,
-                unit: RadianceUnit::Relative,
-                alpha: AlphaEncoding::Straight,
+            FilePixels::Radiance => Encoding::relative_radiance(AlphaEncoding::Straight),
+            FilePixels::MappedDirections(frame) => Encoding::Direction3D {
+                frame,
+                remap: match depth {
+                    FileDepth::Bits8 => DirectionRemap::HalfOffset,
+                    FileDepth::Bits16 | FileDepth::Float => DirectionRemap::None,
+                },
             },
-            FilePixels::MappedDirections(space) => Encoding::Direction3D {
-                storage: DirectionStorage::Mapped(normalized_width),
-                space,
-            },
-            FilePixels::Normalized => Encoding::Percentage(normalized_width),
-            FilePixels::Vector4 => Encoding::Vector4(float_width),
+            FilePixels::Normalized => Encoding::Percentage,
+            FilePixels::Vector4 => Encoding::Vector4,
+        }
+    }
+
+    /// How these pixels are stored once decoded from a file of `depth`.
+    fn format(self, depth: FileDepth) -> Format {
+        let normalized_format = match depth {
+            FileDepth::Bits8 => Format::UNORM8,
+            // TODO(Image) UNORM16 where the device has `TEXTURE_FORMAT_16BIT_NORM`:
+            // F16 keeps 11 bits near 1, and works everywhere, the browser included.
+            FileDepth::Bits16 => Format::F16,
+            FileDepth::Float => Format::F32,
+        };
+        let float_format = match depth {
+            FileDepth::Bits8 | FileDepth::Bits16 => Format::F16,
+            FileDepth::Float => Format::F32,
+        };
+        match self {
+            FilePixels::Color | FilePixels::MappedDirections(_) | FilePixels::Normalized => {
+                normalized_format
+            }
+            FilePixels::Radiance | FilePixels::Vector4 => float_format,
         }
     }
 
@@ -81,30 +92,42 @@ impl FilePixels {
         LeafType::holding(&self.encoding(FileDepth::Bits8), Form::IMAGE)
     }
 
-    /// What stands in for these pixels while the file is decoded.
-    fn placeholder(self) -> Placeholder {
+    /// What stands in for these pixels while the file is decoded. `None`
+    /// only were their encoding not to admit their format, which
+    /// `every_file_pixels_are_admitted` rules out.
+    fn placeholder(self) -> Option<Placeholder> {
         match self {
-            FilePixels::Color => Placeholder::TransparentImage,
+            FilePixels::Color => Some(Placeholder::TransparentImage),
             FilePixels::Radiance
             | FilePixels::MappedDirections(_)
             | FilePixels::Normalized
-            | FilePixels::Vector4 => Placeholder::BlankImage(self.encoding(FileDepth::Bits8)),
+            | FilePixels::Vector4 => self.stored(FileDepth::Bits8).ok().map(Placeholder::BlankImage),
         }
     }
 
     /// `image`, of `depth`, as these pixels hold it: an 8 or 16-bit file read
-    /// as `Radiance` decoded from sRGB into linear floats, which is what
-    /// `encoding` says it holds. Any other as it is: its upload narrows it.
+    /// as `Radiance` decoded from sRGB into linear floats, and directions
+    /// deeper than 8 bits unmapped, which is what `stored` says it holds. Any
+    /// other as it is: its upload narrows it.
     fn as_declared(self, image: image::DynamicImage, depth: FileDepth) -> image::DynamicImage {
         match (self, depth) {
             (FilePixels::Radiance, FileDepth::Bits8 | FileDepth::Bits16) => {
                 let mut linear = image.into_rgba32f();
                 for pixel in linear.pixels_mut() {
                     for channel in &mut pixel.0[..3] {
-                        *channel = ColorSpace::Srgb.channel_to_linear(*channel);
+                        *channel = Transfer::Srgb.channel_to_linear(*channel);
                     }
                 }
                 image::DynamicImage::ImageRgba32F(linear)
+            }
+            (FilePixels::MappedDirections(_), FileDepth::Bits16 | FileDepth::Float) => {
+                let mut unmapped = image.into_rgba32f();
+                for pixel in unmapped.pixels_mut() {
+                    for channel in &mut pixel.0[..3] {
+                        *channel = *channel * 2. - 1.;
+                    }
+                }
+                image::DynamicImage::ImageRgba32F(unmapped)
             }
             (
                 FilePixels::Radiance
@@ -161,7 +184,7 @@ impl OpTraits for OpDecodeImage {
         makes_device_objects: false,
         warmable: true,
         reads_files: false,
-        placeholder_while_pending: |op| Some(op.pixels.placeholder()),
+        placeholder_while_pending: |op| op.pixels.placeholder(),
         keying: Keying::Kind(|_| KeyKind::Pure),
         audio_input_duration: |_| None,
         unsupported: || None,
@@ -186,7 +209,7 @@ fn decode(bytes: &[u8], pixels: FilePixels, key: Key) -> Result<ImageData> {
     Ok(ImageData::from_cpu(
         key,
         CpuImage(Arc::new(pixels.as_declared(image, depth))),
-        pixels.encoding(depth),
+        pixels.stored(depth)?,
     ))
 }
 
@@ -214,8 +237,25 @@ mod tests {
             Key::of(&()),
         )
         .unwrap();
-        assert_eq!(image.encoding().value_type(), ValueType::Color);
-        assert!(!image.encoding().is_in_range());
+        assert_eq!(image.stored().value_type(), ValueType::Color);
+        assert!(!image.stored().encoding().is_in_range());
+    }
+
+    #[test]
+    fn every_file_pixels_are_admitted() {
+        let every_pixels = [
+            FilePixels::Color,
+            FilePixels::Radiance,
+            FilePixels::MappedDirections(CoordinateFrame::Tangent),
+            FilePixels::Normalized,
+            FilePixels::Vector4,
+        ];
+        for pixels in every_pixels {
+            for depth in [FileDepth::Bits8, FileDepth::Bits16, FileDepth::Float] {
+                assert!(pixels.stored(depth).is_ok(), "{pixels:?} in {depth:?}");
+                assert!(pixels.placeholder().is_some());
+            }
+        }
     }
 
     /// An 8-bit file read as `Radiance` is: linear, its sRGB decoded.
@@ -224,7 +264,7 @@ mod tests {
         let srgb = DynamicImage::ImageRgba8(RgbaImage::from_pixel(1, 1, Rgba([188, 0, 255, 255])));
         let depth = FileDepth::Bits8;
         assert_eq!(
-            FilePixels::Radiance.encoding(depth).value_type(),
+            FilePixels::Radiance.stored(depth).unwrap().value_type(),
             ValueType::Radiance
         );
         let linear = FilePixels::Radiance.as_declared(srgb, depth).into_rgba32f();

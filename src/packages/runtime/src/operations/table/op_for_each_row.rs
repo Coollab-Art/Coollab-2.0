@@ -25,9 +25,9 @@ pub struct OpForEachRow {
     /// The tables the arguments read rows of.
     #[input_pins]
     pub tables: Vec<RowTable>,
-    /// How each output of `body` is gathered, in its order: a column of
-    /// this encoding, a Table's (`LeafType::column_encoding`).
-    pub columns: Vec<Encoding>,
+    /// How each output of `body` is gathered, in its order: a column held
+    /// so, a Table's (`LeafType::column_storage`).
+    pub columns: Vec<Held>,
     /// The call site of the UiNode applied to every row, if one is: its
     /// identity across recompiles and what its errors and costs are attributed
     /// to, as a call's; not keyed, as a call's (`OpCall::call_site`).
@@ -166,8 +166,8 @@ impl Execute for OpForEachRow {
             .iter()
             .zip(&gathered)
             .enumerate()
-            .map(|(index, (encoding, values))| {
-                BufferData::from_values(ctx.output_key(index), *encoding, values).map(Data::Buffer)
+            .map(|(index, (held, values))| {
+                BufferData::from_values(ctx.output_key(index), *held, values).map(Data::Buffer)
             })
             .collect::<Result<_>>()?;
         Ok(ExecuteOutcome::Ready(columns))

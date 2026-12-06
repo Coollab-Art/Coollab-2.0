@@ -17,8 +17,8 @@ fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Executable> {
         .map(|(id, value_type)| TableColumn {
             id: *id,
             name: id.to_string(),
-            encoding: slots::LeafType::single(*value_type)
-                .column_encoding()
+            held: slots::LeafType::single(*value_type)
+                .column_storage()
                 .unwrap(),
         })
         .collect();
@@ -46,8 +46,8 @@ fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Executable> {
 /// Its cells, of a column `X` of numbers and a column `WORD` of text.
 fn cells(x: &[&str], words: &[&str]) -> TableCells {
     let column = |value_type, cells: &[&str]| ColumnCells {
-        encoding: slots::LeafType::single(value_type)
-            .column_encoding()
+        held: slots::LeafType::single(value_type)
+            .column_storage()
             .unwrap(),
         texts: cells.iter().map(|cell| (*cell).to_owned()).collect(),
     };

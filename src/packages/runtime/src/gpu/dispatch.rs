@@ -326,7 +326,6 @@ mod tests {
     use super::*;
     use crate::Runtime;
     use crate::graph::in_frame;
-    use slots::IntWidth;
 
     /// What `arguments` hold once the GPU completed them.
     fn read_back(arguments: PooledBuffer, ctx: &mut FrameContext<'_>) -> Vec<u32> {
@@ -335,7 +334,7 @@ mod tests {
             Key::of(&"arguments"),
             arguments,
             size_in_bytes,
-            Encoding::Integer(IntWidth::U32),
+            Stored::INTEGER_U32,
         )
         .unwrap()
         .to_cpu(ctx)

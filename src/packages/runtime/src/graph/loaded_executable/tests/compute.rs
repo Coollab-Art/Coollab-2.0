@@ -56,7 +56,7 @@ fn accumulating_executable() -> Arc<Executable> {
         pipeline(0, 1),                      // 2
         count_of(value_count),               // 3
         Operation::ZeroedBuffer(OpZeroedBuffer {
-            element: Encoding::Number(FloatWidth::F32),
+            element: Stored::NUMBER_F32,
             length: BufferLength::Count(InputPin::new(output_of(3))),
         }), // 4
         count_of(count),                     // 5
@@ -112,7 +112,7 @@ fn draw(
         ]), // first + 1
         pipeline(first, first + 1), // first + 2
         Operation::UninitializedImage(OpUninitializedImage {
-            encoding: EncodingSource::Fixed(Encoding::SRGB_U8_STRAIGHT),
+            encoding: EncodingSource::Fixed(Stored::SRGB_U8_STRAIGHT),
             extra_usage: wgpu::TextureUsages::STORAGE_BINDING,
             size: InputPin::new(render_size),
         }), // first + 3
@@ -123,7 +123,7 @@ fn draw(
                     location: location(0),
                     resource: BindingResource::StorageBuffer {
                         buffer: InputPin::new(values),
-                        element: Encoding::Number(FloatWidth::F32),
+                        element: Stored::NUMBER_F32,
                         access: BindingAccess::Read,
                         counted_by: None,
                         length_read: false,
@@ -224,7 +224,7 @@ fn buffer_state_executable() -> Arc<Executable> {
                 operations: vec![
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
-                        element: Encoding::Number(FloatWidth::F32),
+                        element: Stored::NUMBER_F32,
                         length: BufferLength::Count(InputPin::new(output_of(0))),
                     }),
                 ],
@@ -353,7 +353,7 @@ fn add_one_with(pipeline: Operand, values: Operand, count: Operand) -> Operation
             location: location(0),
             resource: BindingResource::StorageBuffer {
                 buffer: InputPin::new(values),
-                element: Encoding::Number(FloatWidth::F32),
+                element: Stored::NUMBER_F32,
                 access: BindingAccess::Write(WriteMode::Update),
                 counted_by: None,
                 length_read: false,
@@ -420,7 +420,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
         }]), // 1
         pipeline(0, 1),                   // 2
         Operation::UninitializedImage(OpUninitializedImage {
-            encoding: EncodingSource::Fixed(Encoding::SRGB_U8_STRAIGHT),
+            encoding: EncodingSource::Fixed(Stored::SRGB_U8_STRAIGHT),
             extra_usage: wgpu::TextureUsages::STORAGE_BINDING,
             size: InputPin::new(render_size),
         }), // 3
@@ -627,7 +627,7 @@ fn counted_dispatch_executable(appended: i64) -> Arc<Executable> {
         count_of(appended),                                         // 4
         count_of(eight),                                            // 5
         Operation::ZeroedBuffer(OpZeroedBuffer {
-            element: Encoding::Number(FloatWidth::F32),
+            element: Stored::NUMBER_F32,
             length: BufferLength::Count(InputPin::new(output_of(5))),
         }), // 6
         Operation::ComputePass(Box::new(OpComputePass {
@@ -638,7 +638,7 @@ fn counted_dispatch_executable(appended: i64) -> Arc<Executable> {
                     location: location(1),
                     resource: BindingResource::StorageBuffer {
                         buffer: InputPin::new(output_of(6)),
-                        element: Encoding::Number(FloatWidth::F32),
+                        element: Stored::NUMBER_F32,
                         access: WRITTEN,
                         counted_by: Some(location(0)),
                         length_read: false,
@@ -736,7 +736,7 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
         count_of(five),                                            // 4
         count_of(eight),                                           // 5
         Operation::ZeroedBuffer(OpZeroedBuffer {
-            element: Encoding::Number(FloatWidth::F32),
+            element: Stored::NUMBER_F32,
             length: BufferLength::Count(InputPin::new(output_of(5))),
         }), // 6
         Operation::ComputePass(Box::new(OpComputePass {
@@ -817,7 +817,7 @@ fn values_binding(
         location: location(binding_index),
         resource: BindingResource::StorageBuffer {
             buffer: InputPin::new(buffer),
-            element: Encoding::Number(FloatWidth::F32),
+            element: Stored::NUMBER_F32,
             access,
             counted_by,
             length_read,
@@ -895,7 +895,7 @@ fn length_reading_executable(invocations: i64) -> Arc<Executable> {
         count_of(zero),                      // 3
         count_of(invocations),               // 4
         Operation::ZeroedBuffer(OpZeroedBuffer {
-            element: Encoding::Number(FloatWidth::F32),
+            element: Stored::NUMBER_F32,
             length: BufferLength::Count(InputPin::new(output_of(3))),
         }), // 5
         Operation::ComputePass(Box::new(OpComputePass {
@@ -981,7 +981,7 @@ fn dispatched_by_zero_executable() -> Arc<Executable> {
         pipeline(0, 1),                      // 2
         count_of(value_count),               // 3
         Operation::ZeroedBuffer(OpZeroedBuffer {
-            element: Encoding::Number(FloatWidth::F32),
+            element: Stored::NUMBER_F32,
             length: BufferLength::Count(InputPin::new(output_of(3))),
         }), // 4
         count_of(zero),                      // 5
@@ -1063,7 +1063,7 @@ fn lending_chain_executable() -> Arc<Executable> {
                 operations: vec![
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
-                        element: Encoding::Number(FloatWidth::F32),
+                        element: Stored::NUMBER_F32,
                         length: BufferLength::Count(InputPin::new(output_of(0))),
                     }),
                 ],
@@ -1225,7 +1225,7 @@ fn filled_fresh_executable() -> Arc<Executable> {
                 operations: vec![
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
-                        element: Encoding::Number(FloatWidth::F32),
+                        element: Stored::NUMBER_F32,
                         length: BufferLength::Count(InputPin::new(output_of(0))),
                     }),
                 ],
@@ -1248,7 +1248,7 @@ fn filled_fresh_executable() -> Arc<Executable> {
         pipeline(3, 4),                      // 5
         count_of(value_count),               // 6
         Operation::UninitializedBuffer(OpUninitializedBuffer {
-            element: Encoding::Number(FloatWidth::F32),
+            element: Stored::NUMBER_F32,
             length: BufferLength::Count(InputPin::new(output_of(6))),
         }), // 7
         add_one_with(output_of(5), output_of(7), output_of(6)), // 8
@@ -1315,7 +1315,7 @@ fn fresh_copy_executable() -> Arc<Executable> {
                 operations: vec![
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
-                        element: Encoding::Number(FloatWidth::F32),
+                        element: Stored::NUMBER_F32,
                         length: BufferLength::Count(InputPin::new(output_of(0))),
                     }),
                 ],
@@ -1342,11 +1342,11 @@ fn fresh_copy_executable() -> Arc<Executable> {
         read(&mut pool, 1),                                        // 3
         count_of(value_count),                                     // 4
         Operation::ZeroedBuffer(OpZeroedBuffer {
-            element: Encoding::Number(FloatWidth::F32),
+            element: Stored::NUMBER_F32,
             length: BufferLength::Count(InputPin::new(output_of(4))),
         }), // 5
         Operation::UninitializedBuffer(OpUninitializedBuffer {
-            element: Encoding::Number(FloatWidth::F32),
+            element: Stored::NUMBER_F32,
             length: BufferLength::Like(InputPin::new(output_of(5))),
         }), // 6
         Operation::ComputePass(Box::new(OpComputePass {

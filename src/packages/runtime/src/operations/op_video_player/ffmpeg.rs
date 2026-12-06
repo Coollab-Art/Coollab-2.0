@@ -97,7 +97,7 @@ impl OpVideoPlayer {
         let image_data = ImageData::from_cpu(
             ctx.output_key(0),
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(image))),
-            Encoding::SRGB_U8_STRAIGHT,
+            Stored::SRGB_U8_STRAIGHT,
         );
 
         playback.cached_frame = Some(CachedFrame {

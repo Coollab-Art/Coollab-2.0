@@ -56,13 +56,13 @@ pub struct TableCells {
     pub columns: BTreeMap<ColumnId, ColumnCells>,
 }
 
-/// A column's cells as text, and the encoding they are written for: a
+/// A column's cells as text, and the description they are written for: a
 /// executable compiled for another one of the column - retyped since - reads
 /// them as cells nobody wrote (`OpReadTable`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ColumnCells {
-    /// One that `LeafType::column_encoding` gives.
-    pub encoding: Encoding,
+    /// One that `LeafType::column_storage` gives.
+    pub held: Held,
     pub texts: Vec<String>,
 }
 

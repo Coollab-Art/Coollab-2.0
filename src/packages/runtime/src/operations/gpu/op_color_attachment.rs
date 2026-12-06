@@ -12,7 +12,7 @@ impl Execute for OpColorAttachment {
         let image = ctx.resolve(&self.image)?;
         let load = match &self.clear_color {
             Some(clear_color) => {
-                let [r, g, b, a] = cleared_to(ctx.resolve(clear_color)?, image.encoding())?;
+                let [r, g, b, a] = cleared_to(ctx.resolve(clear_color)?, &image.stored().encoding())?;
                 wgpu::LoadOp::Clear(wgpu::Color {
                     r: r as f64,
                     g: g as f64,
@@ -69,13 +69,13 @@ mod tests {
     #[test]
     fn a_clear_colour_is_converted_into_its_attachments_encoding() {
         let linear_premultiplied = Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
-            space: ColorSpace::LinearSrgb,
+            transfer: Transfer::Linear,
             alpha: AlphaEncoding::Premultiplied,
+            range: ColorRange::InRange,
         };
         let [r, g, b, a] =
             cleared_to(ColorValue::new(0.5, 0.5, 0.5, 0.5), &linear_premultiplied).unwrap();
-        let linear_half = ColorSpace::Srgb.channel_to_linear(0.5);
+        let linear_half = Transfer::Srgb.channel_to_linear(0.5);
         for channel in [r, g, b] {
             assert!((channel - linear_half * 0.5).abs() < 1e-4, "{channel}");
         }

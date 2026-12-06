@@ -12,7 +12,7 @@ use crate::tables::{ColumnId, TableCells, TableCellsSource};
 ///
 /// The schema is the executable's and the cells the store's, which may be newer:
 /// a schema edit is read before the recompile it starts lands. A column the
-/// store lacks - removed since - or holds for another encoding - retyped
+/// store lacks - removed since - or holds for another description - retyped
 /// since - is read as cells nobody wrote, rather than failing the frames until
 /// the recompile.
 #[derive(Debug, Clone, Hash, InputPins)]
@@ -22,14 +22,14 @@ pub struct OpReadTable {
     pub schema: Vec<TableColumn>,
 }
 
-/// Keys `schema` by what reads the cells, each column's id and encoding:
+/// Keys `schema` by what reads the cells, each column's id and description:
 /// its name only says which column an error is about, so renaming a column
 /// keeps the key of what reads it, and the states seeded from it.
 fn hash_schema<H: std::hash::Hasher>(schema: &[TableColumn], hasher: &mut H) {
     use std::hash::Hash;
     for column in schema {
         column.id.hash(hasher);
-        column.encoding.hash(hasher);
+        column.held.hash(hasher);
     }
 }
 
@@ -40,8 +40,8 @@ pub struct TableColumn {
     pub id: ColumnId,
     /// What the user calls it: what an error names.
     pub name: String,
-    /// One that `LeafType::column_encoding` gives.
-    pub encoding: Encoding,
+    /// One that `LeafType::column_storage` gives.
+    pub held: Held,
 }
 
 impl ExecuteJob for OpReadTable {
@@ -105,9 +105,9 @@ fn read_table(
         .iter()
         .zip(keys)
         .map(|(column, key)| {
-            let mut parsed = ParsedCells::of(column.encoding)?;
+            let mut parsed = ParsedCells::of(column.held)?;
             match cells.columns.get(&column.id) {
-                Some(cells) if cells.encoding == column.encoding => {
+                Some(cells) if cells.held == column.held => {
                     for (row, text) in cells.texts.iter().enumerate() {
                         parsed.push(text).with_context(|| {
                             format!("row {}, column `{}`", row + 1, column.name)
@@ -134,7 +134,7 @@ mod tests {
         TableColumn {
             id,
             name: id.to_string(),
-            encoding: LeafType::single(value_type).column_encoding().unwrap(),
+            held: LeafType::single(value_type).column_storage().unwrap(),
         }
     }
 
@@ -145,7 +145,7 @@ mod tests {
             columns: (columns.iter())
                 .map(|(id, value_type, texts)| {
                     let cells = ColumnCells {
-                        encoding: column(*id, *value_type).encoding,
+                        held: column(*id, *value_type).held,
                         texts: texts.iter().map(|text| (*text).to_owned()).collect(),
                     };
                     (*id, cells)
@@ -248,9 +248,9 @@ mod tests {
     fn a_colour_nobody_wrote_has_an_alpha_of_1() {
         let cells = cells(&[(WORD, ValueType::Text, &["star"])]);
         let straight = TableColumn {
-            encoding: LeafType::single(ValueType::Color)
+            held: LeafType::single(ValueType::Color)
                 .with_alpha()
-                .column_encoding()
+                .column_storage()
                 .unwrap(),
             ..column(WEIGHT, ValueType::Color)
         };

@@ -15,17 +15,17 @@ pub struct OpPackRows {
     pub columns: Vec<PackedColumn>,
 }
 
-/// A column of a Table, and the encoding it is packed in.
+/// A column of a Table, and the encoding and format it is packed in.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct PackedColumn {
     pub column: InputPin<DtyAnyBuffer>,
-    pub encoding: Encoding,
+    pub stored: Stored,
 }
 
 impl Execute for OpPackRows {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let columns = (self.columns.iter())
-            .map(|packed| Ok((ctx.resolve(&packed.column)?, packed.encoding)))
+            .map(|packed| Ok((ctx.resolve(&packed.column)?, packed.stored)))
             .collect::<Result<Vec<_>>>()?;
         let packed = pack_rows(&columns)?;
         Ok(ExecuteOutcome::Ready(vec![Data::Buffer(
@@ -36,7 +36,7 @@ impl Execute for OpPackRows {
 
 /// [`OpPackRows`]'s words: the row count, then each row. An internal error on columns of different
 /// lengths.
-fn pack_rows(columns: &[(BufferData, Encoding)]) -> Result<Vec<u32>> {
+fn pack_rows(columns: &[(BufferData, Stored)]) -> Result<Vec<u32>> {
     let row_count = columns.first().map_or(0, |(column, _)| column.capacity());
     if let Some((column, _)) = (columns.iter()).find(|(column, _)| column.capacity() != row_count) {
         return Err(internal_error!(
@@ -48,9 +48,9 @@ fn pack_rows(columns: &[(BufferData, Encoding)]) -> Result<Vec<u32>> {
         .with_internal_context(|| format!("a Table of {row_count} rows packed for a shader"))?;
     let mut bytes = Vec::from(bytemuck::bytes_of(&count));
     for row in 0..row_count {
-        for (column, encoding) in columns {
+        for (column, stored) in columns {
             let value = column.element_value(row)?;
-            write_encoded_bytes((&value).into(), encoding, Narrowing::Clamp, &mut bytes)?;
+            write_encoded_bytes((&value).into(), stored, Narrowing::Clamp, &mut bytes)?;
         }
     }
     Ok(bytemuck::pod_collect_to_vec(&bytes))
@@ -81,8 +81,8 @@ mod tests {
         let positions = BufferData::from_cpu(Key::of(&0), vec![0.0_f64, 1.0]);
         let options = BufferData::from_cpu(Key::of(&1), vec![2_i64, 0]);
         let packed = pack_rows(&[
-            (positions, Encoding::Number(FloatWidth::F32)),
-            (options, Encoding::Integer(slots::IntWidth::I32)),
+            (positions, Stored::NUMBER_F32),
+            (options, Stored::INTEGER_I32),
         ])
         .unwrap();
         assert_eq!(
@@ -93,20 +93,25 @@ mod tests {
         assert_eq!(pack_rows(&[]).unwrap(), [0]);
     }
 
-    /// A colour key's cell is sRGB, straight, in [0, 1] (`LeafType::column_encoding`); it is packed
+    /// A colour key's cell is sRGB, straight, in [0, 1] (`LeafType::column_storage`); it is packed
     /// as a shader reads it (`slots::working_shader_encoding`): linear, premultiplied.
     #[test]
     fn a_colour_key_packs_from_its_cell_s_srgb_into_linear_light() {
         let leaf = slots::LeafType::single(slots::ValueType::Color).with_alpha_if(true);
-        assert_eq!(leaf.column_encoding().unwrap(), Encoding::SRGB_F64_STRAIGHT);
+        assert_eq!(
+            leaf.column_storage().unwrap(),
+            Held::Stored(Stored::SRGB_F64_STRAIGHT)
+        );
         let colours = BufferData::from_cpu(
             Key::of(&0),
             vec![crate::buffer_data::StraightSrgbF64([0.5, 1.0, 0.0, 0.5])],
         );
         let shader_encoding = slots::working_shader_encoding(&leaf).unwrap();
-        let packed = pack_rows(&[(colours, shader_encoding)]).unwrap();
+        let shader_format = Format::of_shader_value(slots::ValueType::Color).unwrap();
+        let packed = pack_rows(&[(colours, Stored::new(shader_encoding, shader_format).unwrap())])
+            .unwrap();
         assert_eq!(packed[0], 1);
-        let linear = slots::ColorSpace::Srgb.channel_to_linear(0.5);
+        let linear = slots::Transfer::Srgb.channel_to_linear(0.5);
         let expected = [linear * 0.5, 0.5, 0.0, 0.5];
         for (packed, expected) in packed[1..].iter().zip(expected) {
             let packed = f32::from_bits(*packed);

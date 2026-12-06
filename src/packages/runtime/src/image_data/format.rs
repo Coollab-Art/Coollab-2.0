@@ -1,86 +1,60 @@
 use crate::prelude::*;
+use slots::Format;
 
-/// The texture format an image of `encoding` is stored in, which its type
-/// picks the channels of: four for a colour, a direction, a position or a
-/// `Vector4`, one for a number. An sRGB colour stays raw in unorm bytes,
-/// never in an `*Srgb` format that sampling would decode: a reader wanting
-/// linear light gets a conversion (`59-Surface Color Space Handling.md`).
-/// Errs for an encoding no texture stores: a width no format has, a ValueType no
-/// image holds.
-pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
-    use slots::{ChannelWidth, DepthWidth, DirectionStorage, FloatWidth};
+/// The texture format an image of `value_type` stored in `format` is, which the type picks the
+/// channels of: four for a colour, a direction, a position or a `Vector4`, one for a number or a
+/// depth. An sRGB colour stays raw in unorm bytes, never in an `*Srgb` format that sampling would
+/// decode: a reader wanting linear light gets a conversion (`59-Surface Color Space Handling.md`).
+/// Exact both ways with [`format_of_texture`]. Errs for a pair no texture stores: a format no
+/// texture has, a ValueType no image holds.
+pub fn texture_format_of(value_type: ValueType, format: &Format) -> Result<wgpu::TextureFormat> {
     use wgpu::TextureFormat;
-    let four_channels = |width: ChannelWidth| match width {
-        ChannelWidth::U8 => Some(TextureFormat::Rgba8Unorm),
-        ChannelWidth::U16 => Some(TextureFormat::Rgba16Unorm),
-        ChannelWidth::F16 => Some(TextureFormat::Rgba16Float),
-        ChannelWidth::F32 => Some(TextureFormat::Rgba32Float),
-        ChannelWidth::F64 => None,
-    };
-    let four_floats = |width: FloatWidth| match width {
-        FloatWidth::F16 => Some(TextureFormat::Rgba16Float),
-        FloatWidth::F32 => Some(TextureFormat::Rgba32Float),
-        FloatWidth::F64 => None,
-    };
-    let format = match encoding {
-        // A linear colour in 8 bits would band: `Encoding::color` refuses it.
-        Encoding::Color {
-            storage: ColorStorage::U8,
-            space: ColorSpace::LinearSrgb,
-            ..
-        } => None,
-        Encoding::Color { storage, .. } => four_channels(storage.width()),
-        Encoding::Radiance { width, .. } | Encoding::Vector4(width) => four_floats(*width),
-        Encoding::Direction3D { storage, .. } => match storage {
-            DirectionStorage::Mapped(width) => four_channels(*width),
-            DirectionStorage::Float(width) => four_floats(*width),
+    let texture_format = match value_type {
+        ValueType::Color
+        | ValueType::Radiance
+        | ValueType::Vector4
+        | ValueType::Direction3D
+        | ValueType::Position3D => match *format {
+            Format::UNORM8 => Some(TextureFormat::Rgba8Unorm),
+            Format::UNORM16 => Some(TextureFormat::Rgba16Unorm),
+            Format::F16 => Some(TextureFormat::Rgba16Float),
+            Format::F32 => Some(TextureFormat::Rgba32Float),
+            _ => None,
         },
-        Encoding::Position3D { width, .. } => four_floats(*width),
-        Encoding::Percentage(ChannelWidth::U8) | Encoding::Opacity(ChannelWidth::U8) => {
-            Some(TextureFormat::R8Unorm)
-        }
-        Encoding::Percentage(ChannelWidth::U16) | Encoding::Opacity(ChannelWidth::U16) => {
-            Some(TextureFormat::R16Unorm)
-        }
-        Encoding::Percentage(ChannelWidth::F16)
-        | Encoding::Opacity(ChannelWidth::F16)
-        | Encoding::Number(FloatWidth::F16) => Some(TextureFormat::R16Float),
-        Encoding::Percentage(ChannelWidth::F32)
-        | Encoding::Opacity(ChannelWidth::F32)
-        | Encoding::Number(FloatWidth::F32) => Some(TextureFormat::R32Float),
-        Encoding::Depth(DepthWidth::U16) => Some(TextureFormat::Depth16Unorm),
-        Encoding::Depth(DepthWidth::F32) => Some(TextureFormat::Depth32Float),
+        ValueType::Number | ValueType::Percentage | ValueType::Opacity => match *format {
+            Format::UNORM8 => Some(TextureFormat::R8Unorm),
+            Format::UNORM16 => Some(TextureFormat::R16Unorm),
+            Format::F16 => Some(TextureFormat::R16Float),
+            Format::F32 => Some(TextureFormat::R32Float),
+            _ => None,
+        },
+        ValueType::Depth => match *format {
+            Format::UNORM16 => Some(TextureFormat::Depth16Unorm),
+            Format::F32 => Some(TextureFormat::Depth32Float),
+            _ => None,
+        },
         _ => None,
     };
-    format.ok_or_else(|| unsupported_error!("an image whose pixels are stored as {encoding:?}"))
+    texture_format.ok_or_else(|| {
+        unsupported_error!("an image of {value_type:?} whose pixels are stored as {format:?}")
+    })
 }
 
-/// What a texture of `format` holds when its maker declares no more: a
-/// storage texture reflected from a shader, an ISF pass's target. A
-/// four-channel format is taken as a colour, the display values a shader
-/// writes - sRGB with straight alpha, past 1 in a float format - and a
-/// one-channel one as numbers: a maker writing anything else (a direction, a
-/// position) declares it.
-pub fn encoding_of_format(format: wgpu::TextureFormat) -> Result<Encoding> {
+/// The format of the channels of a texture of `texture_format`: what [`texture_format_of`]
+/// stores a format as, read back. Errs for a texture format no image is stored in.
+pub fn format_of_texture(texture_format: wgpu::TextureFormat) -> Result<Format> {
     use wgpu::TextureFormat;
-    let srgb = |width| Encoding::Color {
-        storage: ColorStorage::float(width, ColorRange::Overshoot),
-        space: ColorSpace::Srgb,
-        alpha: AlphaEncoding::Straight,
-    };
-    Ok(match format {
-        TextureFormat::Rgba8Unorm => Encoding::SRGB_U8_STRAIGHT,
-        TextureFormat::Rgba16Float => srgb(FloatWidth::F16),
-        TextureFormat::Rgba32Float => srgb(FloatWidth::F32),
-        TextureFormat::R8Unorm => Encoding::Percentage(ChannelWidth::U8),
-        TextureFormat::R16Float => Encoding::Number(FloatWidth::F16),
-        TextureFormat::R32Float => Encoding::Number(FloatWidth::F32),
-        TextureFormat::Depth16Unorm => Encoding::Depth(DepthWidth::U16),
-        TextureFormat::Depth32Float | TextureFormat::Depth32FloatStencil8 => {
-            Encoding::Depth(DepthWidth::F32)
+    Ok(match texture_format {
+        TextureFormat::Rgba8Unorm | TextureFormat::R8Unorm => Format::UNORM8,
+        TextureFormat::Rgba16Unorm | TextureFormat::R16Unorm | TextureFormat::Depth16Unorm => {
+            Format::UNORM16
         }
-        format => {
-            return Err(unsupported_error!("an image stored as {format:?}"));
+        TextureFormat::Rgba16Float | TextureFormat::R16Float => Format::F16,
+        TextureFormat::Rgba32Float | TextureFormat::R32Float | TextureFormat::Depth32Float => {
+            Format::F32
+        }
+        texture_format => {
+            return Err(unsupported_error!("an image stored as {texture_format:?}"));
         }
     })
 }
@@ -175,4 +149,58 @@ pub(crate) fn warn_if_narrowing(
         ctx.warn(warning.context(doing()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wgpu::TextureFormat;
+
+    /// Every texture format an image is stored in gives back the format it stores, and that format
+    /// the same texture format, for each ValueType stored in it.
+    #[test]
+    fn a_texture_format_and_the_format_it_stores_round_trip() {
+        let four_channels = [
+            TextureFormat::Rgba8Unorm,
+            TextureFormat::Rgba16Unorm,
+            TextureFormat::Rgba16Float,
+            TextureFormat::Rgba32Float,
+        ];
+        let one_channel = [
+            TextureFormat::R8Unorm,
+            TextureFormat::R16Unorm,
+            TextureFormat::R16Float,
+            TextureFormat::R32Float,
+        ];
+        let depth = [TextureFormat::Depth16Unorm, TextureFormat::Depth32Float];
+        let stored_in = [
+            (ValueType::Color, &four_channels[..]),
+            (ValueType::Radiance, &four_channels),
+            (ValueType::Vector4, &four_channels),
+            (ValueType::Direction3D, &four_channels),
+            (ValueType::Position3D, &four_channels),
+            (ValueType::Number, &one_channel),
+            (ValueType::Percentage, &one_channel),
+            (ValueType::Opacity, &one_channel),
+            (ValueType::Depth, &depth),
+        ];
+        for (value_type, texture_formats) in stored_in {
+            for &texture_format in texture_formats {
+                let format = format_of_texture(texture_format).unwrap();
+                assert_eq!(
+                    texture_format_of(value_type, &format).unwrap(),
+                    texture_format,
+                    "{value_type:?} in {format:?}"
+                );
+            }
+        }
+    }
+
+    /// A format no texture has is refused rather than widened.
+    #[test]
+    fn a_format_no_texture_has_is_refused() {
+        assert!(texture_format_of(ValueType::Color, &Format::F64).is_err());
+        assert!(texture_format_of(ValueType::Depth, &Format::UNORM8).is_err());
+        assert!(format_of_texture(TextureFormat::Bgra8UnormSrgb).is_err());
+    }
 }

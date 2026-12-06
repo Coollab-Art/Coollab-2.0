@@ -1,7 +1,9 @@
 //! A value from one encoding of its ValueType into another, on the CPU and in a
 //! shader: the one conversion a uniform write, a buffer's elements, a
 //! particle kernel and a cleared attachment share, so a value and an image
-//! read alike. See `254-Encodings as Contracts.md`.
+//! read alike. What its numbers mean alone: a change of format - a width, a
+//! signedness - is its writer's, which knows the formats on both sides. See
+//! `254-Encodings as Contracts.md`.
 
 use crate::gpu::texel_conversion::TexelConversion;
 use slots::{AngleUnit, ColorLosses, Encoding};
@@ -10,12 +12,9 @@ use utils::{Result, internal_error, unsupported_error};
 /// What turns a value of one encoding into one of another of its ValueType.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum EncodingConversion {
-    /// The same encoding: nothing to do.
+    /// The same encoding: nothing to do to its numbers.
     Unchanged,
-    /// Only a width or a signedness changes: its components as they are,
-    /// which their writer narrows.
-    Components,
-    /// A colour or `Radiance`, as a texel of an image is: its space, alpha,
+    /// A colour or `Radiance`, as a texel of an image is: its transfer, alpha,
     /// unit and range. What it loses of its alpha is composited over black,
     /// the default removal.
     Texel(TexelConversion),
@@ -52,7 +51,6 @@ impl EncodingConversion {
                 from: *from,
                 to: *to,
             },
-            _ if from.differs_only_in_storage(to) => EncodingConversion::Components,
             _ => {
                 return Err(unsupported_error!(
                     "converting a value of {from:?} into {to:?}"
@@ -76,7 +74,7 @@ impl EncodingConversion {
             *padded = *component;
         }
         Ok(match self {
-            EncodingConversion::Unchanged | EncodingConversion::Components => padded,
+            EncodingConversion::Unchanged => padded,
             EncodingConversion::Texel(conversion) => conversion
                 .applied_to(padded.map(|component| component as f32))?
                 .map(f64::from),
@@ -95,14 +93,10 @@ impl EncodingConversion {
 
     /// The WGSL converting `expression`, a value of its source, into its
     /// target, calling the functions of `encoding_conversion_wgsl` its
-    /// steps take. Errs on a change of width or signedness, which only the
-    /// caller, knowing the shader types on both sides, can write.
+    /// steps take.
     pub fn wgsl(&self, expression: &str) -> Result<String> {
         match self {
             EncodingConversion::Unchanged => Ok(expression.to_owned()),
-            EncodingConversion::Components => Err(unsupported_error!(
-                "changing a value's width or signedness in a shader"
-            )),
             EncodingConversion::Texel(conversion) => conversion.wgsl_applied_to(expression),
             EncodingConversion::Angle { from, to } => Ok(if from == to {
                 expression.to_owned()
@@ -116,7 +110,6 @@ impl EncodingConversion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::FloatWidth;
     use slots::prelude::{ColorValue, RadianceValue};
 
     /// A colour is shown as `Radiance` and back, as an image's texels are:
@@ -131,9 +124,8 @@ mod tests {
     #[test]
     fn two_other_kinds_never_convert() {
         let angle = Encoding::Angle {
-            width: FloatWidth::F32,
             unit: AngleUnit::Radians,
         };
-        assert!(EncodingConversion::between(&Encoding::Number(FloatWidth::F32), &angle).is_err());
+        assert!(EncodingConversion::between(&Encoding::Number, &angle).is_err());
     }
 }

@@ -7,9 +7,9 @@ use std::ops::RangeInclusive;
 /// for a cell of one value, read from one CSV column.
 pub fn csv_components(encoding: &Encoding) -> Option<&'static [&'static str]> {
     match encoding {
-        Encoding::Vector2(_) => Some(&["x", "y"]),
-        Encoding::Vector3(_) => Some(&["x", "y", "z"]),
-        Encoding::Vector4(_) => Some(&["x", "y", "z", "w"]),
+        Encoding::Vector2 => Some(&["x", "y"]),
+        Encoding::Vector3 => Some(&["x", "y", "z"]),
+        Encoding::Vector4 => Some(&["x", "y", "z", "w"]),
         Encoding::Color { alpha, .. } => {
             if alpha.has_alpha() {
                 Some(&["r", "g", "b", "a"])
@@ -40,11 +40,11 @@ pub fn csv_column_ids(id: &SlotId, encoding: &Encoding) -> Result<Vec<SlotId>> {
 /// text otherwise.
 pub fn initial_cell_text(encoding: &Encoding) -> &'static str {
     match encoding {
-        Encoding::Bool(_) => bool_cell_text(false),
-        Encoding::Number(_) | Encoding::Integer(_) => "0",
-        Encoding::Vector2(_) => "0 0",
-        Encoding::Vector3(_) => "0 0 0",
-        Encoding::Vector4(_) => "0 0 0 0",
+        Encoding::Bool => bool_cell_text(false),
+        Encoding::Number | Encoding::Integer => "0",
+        Encoding::Vector2 => "0 0",
+        Encoding::Vector3 => "0 0 0",
+        Encoding::Vector4 => "0 0 0 0",
         Encoding::Color { alpha, .. } => {
             if alpha.has_alpha() {
                 "0 0 0 1"
@@ -127,8 +127,8 @@ pub fn bool_cell_text(value: bool) -> &'static str {
 /// in when it has one; `None` for a cell of no float.
 pub fn float_cell_layout(encoding: &Encoding) -> Option<(usize, Option<RangeInclusive<f64>>)> {
     match encoding {
-        Encoding::Number(_) => Some((1, None)),
-        Encoding::Vector2(_) | Encoding::Vector3(_) | Encoding::Vector4(_) => {
+        Encoding::Number => Some((1, None)),
+        Encoding::Vector2 | Encoding::Vector3 | Encoding::Vector4 => {
             Some((csv_components(encoding)?.len(), None))
         }
         Encoding::Color { .. } => Some((

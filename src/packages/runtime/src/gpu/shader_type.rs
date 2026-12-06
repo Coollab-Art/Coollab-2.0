@@ -1,14 +1,11 @@
-//! The 32-bit type a shader holds a value in, of each encoding: the one map
-//! a uniform field's GLSL, a storage array's WGSL, a buffer's elements and
-//! the compiler's reflection read.
+//! The 32-bit type a shader holds a value in, of each ValueType and format: the one map a
+//! uniform field's GLSL, a storage array's WGSL, a buffer's elements and the compiler's
+//! reflection read.
 
-use slots::{
-    BoolWidth, ChannelWidth, ColorStorage, DirectionStorage, Encoding, FloatWidth, IntWidth,
-    SignedPercentageWidth, TimeEncoding,
-};
+use slots::{Bits, Format, Normalisation, Packing, Scalar, ValueType};
 
 /// A shader's type for one value, the meaning of its numbers aside (a
-/// colour's space, an angle's unit).
+/// colour's transfer, an angle's unit).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, strum::EnumIter)]
 pub enum ShaderType {
     F32,
@@ -28,88 +25,52 @@ pub enum ShaderType {
 }
 
 impl ShaderType {
-    /// The type a shader holds a value of `encoding` in, `None` for an
-    /// encoding no 32-bit shader type holds: a 64-bit or a 16-bit width, a
-    /// text. A truth value is a `u32`, since a uniform block forbids `bool`;
-    /// a colour without alpha a `vec4<f32>` whose alpha holds 1, as a
-    /// texture's fourth channel does.
-    pub fn of(encoding: &Encoding) -> Option<ShaderType> {
-        use FloatWidth::F32;
-        let float = |width: &FloatWidth, shader_type: ShaderType| match width {
-            F32 => Some(shader_type),
-            FloatWidth::F16 | FloatWidth::F64 => None,
-        };
-        let int = |width: &IntWidth, signed: ShaderType, unsigned: ShaderType| match width {
-            IntWidth::I32 => Some(signed),
-            IntWidth::U32 => Some(unsigned),
-            IntWidth::I64 => None,
-        };
-        let seconds = |time: &TimeEncoding| match time {
-            TimeEncoding::Seconds(width) => float(width, ShaderType::F32),
-            TimeEncoding::NanosecondsI64 => None,
-        };
-        let truth = |width: &BoolWidth| match width {
-            BoolWidth::U32 => Some(ShaderType::U32),
-            BoolWidth::Native => None,
-        };
-        match encoding {
-            Encoding::Number(width)
-            | Encoding::Frequency(width)
-            | Encoding::RelativeDepth(width)
-            | Encoding::Angle { width, .. }
-            | Encoding::Rotation2D { width, .. }
-            | Encoding::Length { width, .. }
-            | Encoding::SignedDistance(width) => float(width, ShaderType::F32),
-            Encoding::Percentage(width) | Encoding::Opacity(width) => match width {
-                ChannelWidth::F32 => Some(ShaderType::F32),
-                ChannelWidth::U8 | ChannelWidth::U16 | ChannelWidth::F16 | ChannelWidth::F64 => {
-                    None
-                }
-            },
-            Encoding::SignedPercentage(width) => match width {
-                SignedPercentageWidth::F32 => Some(ShaderType::F32),
-                SignedPercentageWidth::I8
-                | SignedPercentageWidth::I16
-                | SignedPercentageWidth::F16
-                | SignedPercentageWidth::F64 => None,
-            },
-            Encoding::TimePoint(time) | Encoding::Duration(time) => seconds(time),
-            Encoding::Integer(width) => int(width, ShaderType::I32, ShaderType::U32),
-            Encoding::Bool(width) | Encoding::Event(width) => truth(width),
-            Encoding::Color { storage, .. } => match storage {
-                ColorStorage::Float { width, .. } => float(width, ShaderType::Vec4F32),
-                ColorStorage::U8 | ColorStorage::U16 => None,
-            },
-            Encoding::Radiance { width, .. } => float(width, ShaderType::Vec4F32),
-            Encoding::Vector2(width)
-            | Encoding::Direction2D(width)
-            | Encoding::Position2D { width, .. }
-            | Encoding::Displacement2D { width, .. }
-            | Encoding::Size2D { width, .. } => float(width, ShaderType::Vec2F32),
-            Encoding::Vector3(width)
-            | Encoding::Position3D { width, .. }
-            | Encoding::Displacement3D { width, .. } => float(width, ShaderType::Vec3F32),
-            Encoding::Direction3D { storage, .. } => match storage {
-                DirectionStorage::Float(width) => float(width, ShaderType::Vec3F32),
-                DirectionStorage::Mapped(_) => None,
-            },
-            Encoding::Vector4(width) | Encoding::Rotation3D(width) => {
-                float(width, ShaderType::Vec4F32)
-            }
-            Encoding::IntVector2(width) => int(width, ShaderType::Vec2I32, ShaderType::Vec2U32),
-            Encoding::IntVector3(width) => int(width, ShaderType::Vec3I32, ShaderType::Vec3U32),
-            Encoding::IntVector4(width) => int(width, ShaderType::Vec4I32, ShaderType::Vec4U32),
-            Encoding::Matrix3(width) => float(width, ShaderType::Mat3F32),
-            Encoding::Matrix4(width) => float(width, ShaderType::Mat4F32),
+    /// The type a shader holds a value of `value_type` stored in `format` in, `None` for a pair
+    /// no 32-bit shader type holds: a 64-bit, a 16-bit or a normalised format, a text. A truth
+    /// value is a `u32`, since a uniform block forbids `bool`; a colour without alpha a
+    /// `vec4<f32>` whose alpha holds 1, as a texture's fourth channel does.
+    pub fn of(value_type: ValueType, format: &Format) -> Option<ShaderType> {
+        let plain_32_bits = format.bits == Bits::ThirtyTwo
+            && format.normalised == Normalisation::None
+            && format.packing == Packing::None;
+        if !plain_32_bits {
+            return None;
+        }
+        let components = match value_type {
             // A depth is a texture's alone, read through a depth sampler.
-            Encoding::Depth(_)
-            | Encoding::Text
-            | Encoding::RichText
-            | Encoding::Path
-            | Encoding::Enum
-            | Encoding::ImageSize(_)
-            | Encoding::Date
-            | Encoding::ImageEncoding => None,
+            ValueType::Depth
+            | ValueType::Text
+            | ValueType::RichText
+            | ValueType::Path
+            | ValueType::Enum
+            | ValueType::ImageSize
+            | ValueType::Date
+            | ValueType::ImageEncoding => return None,
+            ValueType::Bool | ValueType::Event => {
+                return (format.scalar == Scalar::Uint).then_some(ShaderType::U32);
+            }
+            value_type => value_type.component_count()?,
+        };
+        let scalar = match (format.scalar, value_type.is_integer()) {
+            (Scalar::Float, false) | (Scalar::Int | Scalar::Uint, true) => format.scalar,
+            (Scalar::Float, true) | (Scalar::Int | Scalar::Uint, false) => return None,
+        };
+        match (scalar, components) {
+            (Scalar::Float, 1) => Some(ShaderType::F32),
+            (Scalar::Float, 2) => Some(ShaderType::Vec2F32),
+            (Scalar::Float, 3) => Some(ShaderType::Vec3F32),
+            (Scalar::Float, 4) => Some(ShaderType::Vec4F32),
+            (Scalar::Float, 9) => Some(ShaderType::Mat3F32),
+            (Scalar::Float, 16) => Some(ShaderType::Mat4F32),
+            (Scalar::Int, 1) => Some(ShaderType::I32),
+            (Scalar::Int, 2) => Some(ShaderType::Vec2I32),
+            (Scalar::Int, 3) => Some(ShaderType::Vec3I32),
+            (Scalar::Int, 4) => Some(ShaderType::Vec4I32),
+            (Scalar::Uint, 1) => Some(ShaderType::U32),
+            (Scalar::Uint, 2) => Some(ShaderType::Vec2U32),
+            (Scalar::Uint, 3) => Some(ShaderType::Vec3U32),
+            (Scalar::Uint, 4) => Some(ShaderType::Vec4U32),
+            (Scalar::Float | Scalar::Int | Scalar::Uint, _) => None,
         }
     }
 
@@ -151,25 +112,24 @@ impl ShaderType {
         }
     }
 
-    /// The encoding of plain numbers it holds: what reflecting a shader
+    /// The ValueType of plain numbers it holds, and their format: what reflecting a shader
     /// declaring it finds.
-    pub fn layout(self) -> Encoding {
-        use FloatWidth::F32;
+    pub fn layout(self) -> (ValueType, Format) {
         match self {
-            ShaderType::F32 => Encoding::Number(F32),
-            ShaderType::I32 => Encoding::Integer(IntWidth::I32),
-            ShaderType::U32 => Encoding::Integer(IntWidth::U32),
-            ShaderType::Vec2F32 => Encoding::Vector2(F32),
-            ShaderType::Vec3F32 => Encoding::Vector3(F32),
-            ShaderType::Vec4F32 => Encoding::Vector4(F32),
-            ShaderType::Vec2I32 => Encoding::IntVector2(IntWidth::I32),
-            ShaderType::Vec3I32 => Encoding::IntVector3(IntWidth::I32),
-            ShaderType::Vec4I32 => Encoding::IntVector4(IntWidth::I32),
-            ShaderType::Vec2U32 => Encoding::IntVector2(IntWidth::U32),
-            ShaderType::Vec3U32 => Encoding::IntVector3(IntWidth::U32),
-            ShaderType::Vec4U32 => Encoding::IntVector4(IntWidth::U32),
-            ShaderType::Mat3F32 => Encoding::Matrix3(F32),
-            ShaderType::Mat4F32 => Encoding::Matrix4(F32),
+            ShaderType::F32 => (ValueType::Number, Format::F32),
+            ShaderType::I32 => (ValueType::Integer, Format::I32),
+            ShaderType::U32 => (ValueType::Integer, Format::U32),
+            ShaderType::Vec2F32 => (ValueType::Vector2, Format::F32),
+            ShaderType::Vec3F32 => (ValueType::Vector3, Format::F32),
+            ShaderType::Vec4F32 => (ValueType::Vector4, Format::F32),
+            ShaderType::Vec2I32 => (ValueType::IntVector2, Format::I32),
+            ShaderType::Vec3I32 => (ValueType::IntVector3, Format::I32),
+            ShaderType::Vec4I32 => (ValueType::IntVector4, Format::I32),
+            ShaderType::Vec2U32 => (ValueType::IntVector2, Format::U32),
+            ShaderType::Vec3U32 => (ValueType::IntVector3, Format::U32),
+            ShaderType::Vec4U32 => (ValueType::IntVector4, Format::U32),
+            ShaderType::Mat3F32 => (ValueType::Matrix3, Format::F32),
+            ShaderType::Mat4F32 => (ValueType::Matrix4, Format::F32),
         }
     }
 
@@ -191,12 +151,13 @@ mod tests {
     use super::*;
     use strum::IntoEnumIterator;
 
-    /// Each type's layout is held in that type: the map from an encoding to
-    /// its type, applied to the layout, comes back to the type.
+    /// Each type's layout is held in that type: the map from a ValueType and a format to its
+    /// type, applied to the layout, comes back to the type.
     #[test]
     fn every_layout_is_held_in_its_own_type() {
         for shader_type in ShaderType::iter() {
-            assert_eq!(ShaderType::of(&shader_type.layout()), Some(shader_type));
+            let (value_type, format) = shader_type.layout();
+            assert_eq!(ShaderType::of(value_type, &format), Some(shader_type));
         }
     }
 }

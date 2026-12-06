@@ -20,8 +20,8 @@ fn read_table(table: TableId, with_ids: bool) -> Operation {
     let column = |id: ColumnId, value_type| TableColumn {
         id,
         name: id.to_string(),
-        encoding: slots::LeafType::single(value_type)
-            .column_encoding()
+        held: slots::LeafType::single(value_type)
+            .column_storage()
             .unwrap(),
     };
     let mut schema = vec![column(VALUE, ValueType::Number)];
@@ -78,7 +78,7 @@ fn for_each_row(
         body,
         arguments,
         tables,
-        columns: vec![Encoding::Number(FloatWidth::F64); columns],
+        columns: vec![Held::Stored(Stored::NUMBER_F64); columns],
         call_site: None,
     }));
     let entry = DataFunctionCode {
@@ -111,8 +111,8 @@ fn returning_its_parameters(functions: &mut ExecutableBuilder, count: usize) -> 
 /// `values` as a table's cells, named by `ids` when there are some.
 fn cells(values: &[f64], ids: Option<&[i64]>) -> TableCells {
     let column = |value_type, texts| ColumnCells {
-        encoding: slots::LeafType::single(value_type)
-            .column_encoding()
+        held: slots::LeafType::single(value_type)
+            .column_storage()
             .unwrap(),
         texts,
     };

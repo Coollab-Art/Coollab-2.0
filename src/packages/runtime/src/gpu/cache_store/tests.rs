@@ -112,7 +112,7 @@ fn publish_texture_with(
             Data::Image(ImageData::from_gpu(
                 key,
                 texture,
-                Encoding::SRGB_U8_STRAIGHT,
+                Stored::SRGB_U8_STRAIGHT,
             )),
         )),
         retention,
@@ -266,7 +266,7 @@ fn trimming_for_the_gpu_cap_keeps_entries_that_free_no_pooled_memory() {
             Data::Image(ImageData::from_gpu(
                 shared,
                 texture.clone(),
-                Encoding::SRGB_U8_STRAIGHT,
+                Stored::SRGB_U8_STRAIGHT,
             )),
         )),
         Retention::UntilIdle,

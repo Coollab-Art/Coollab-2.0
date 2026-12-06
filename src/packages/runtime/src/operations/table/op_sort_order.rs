@@ -2,7 +2,6 @@ use super::row_pairing::row_index;
 use crate::jobs::{Job, JobLane, JobSuccession, JobWork};
 use crate::prelude::*;
 use slots::prelude::{BoolValue, TextValue};
-use slots::{BoolWidth, IntWidth};
 use std::cmp::Ordering;
 
 /// The order that sorts a Table's rows by its column named `key`, ascending
@@ -60,34 +59,34 @@ impl ExecuteJob for OpSortOrder {
 /// first first, `descending` or not, elements of equal keys in their order.
 /// A user error on a column of what has no order (a vector, a colour).
 pub fn sort_order(column: &BufferData, descending: bool) -> Result<Vec<i64>> {
-    match column.encoding() {
-        Encoding::Number(FloatWidth::F64) => {
+    match column.held() {
+        Held::Stored(Stored::NUMBER_F64) => {
             order_of(column.elements::<f64>()?, descending, f64::total_cmp)
         }
-        Encoding::Number(FloatWidth::F32) => {
+        Held::Stored(Stored::NUMBER_F32) => {
             order_of(column.elements::<f32>()?, descending, f32::total_cmp)
         }
-        Encoding::Integer(IntWidth::I64) => {
+        Held::Stored(Stored::INTEGER_I64) => {
             order_of(column.elements::<i64>()?, descending, Ord::cmp)
         }
-        Encoding::Integer(IntWidth::I32) => {
+        Held::Stored(Stored::INTEGER_I32) => {
             order_of(column.elements::<i32>()?, descending, Ord::cmp)
         }
-        Encoding::Integer(IntWidth::U32) => {
+        Held::Stored(Stored::INTEGER_U32) => {
             order_of(column.elements::<u32>()?, descending, Ord::cmp)
         }
-        Encoding::Bool(BoolWidth::Native) => {
+        Held::Stored(Stored::BOOL_U8) => {
             order_of(column.elements::<BoolByte>()?, descending, |a, b| {
                 a.get().cmp(&b.get())
             })
         }
-        Encoding::Text => {
+        Held::Value(Encoding::Text) => {
             let texts: Vec<&str> = column.texts()?.iter().collect();
             order_of(&texts, descending, Ord::cmp)
         }
-        encoding => Err(user_error!(
+        held => Err(user_error!(
             "a column of {:?} has no order to sort rows by",
-            encoding.value_type()
+            held.value_type()
         )
         .fix("sort by a column of numbers, whole numbers, texts or truth values")),
     }

@@ -2,7 +2,7 @@ use super::*;
 use crate::Runtime;
 use crate::gpu::cache_store::texture_bytes;
 use crate::graph::in_frame;
-use slots::DirectionStorage;
+use slots::{DirectionRemap, RadianceUnit};
 use std::future::Future;
 use std::pin::Pin;
 use std::task::Context;
@@ -138,7 +138,7 @@ fn a_cpu_image_also_read_later_is_uploaded_once() {
 fn an_image_is_converted_only_to_an_encoding_it_is_not_in() {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
-    let premultiplied = Encoding::SRGB_U8_PREMULTIPLIED;
+    let premultiplied = Stored::SRGB_U8_PREMULTIPLIED;
     in_frame(&runtime, &store, 1, |ctx| {
         let image = ImageData::flat_color(
             Key::of(&1u8),
@@ -147,7 +147,7 @@ fn an_image_is_converted_only_to_an_encoding_it_is_not_in() {
         );
         let same = image
             .converted_to(
-                &Encoding::SRGB_U8_STRAIGHT,
+                &Stored::SRGB_U8_STRAIGHT,
                 ColorLosses::default(),
                 Key::of(&2u8),
                 ctx,
@@ -159,7 +159,7 @@ fn an_image_is_converted_only_to_an_encoding_it_is_not_in() {
             .converted_to(&premultiplied, ColorLosses::default(), Key::of(&3u8), ctx)
             .unwrap()
             .image;
-        assert_eq!(converted.encoding(), &premultiplied);
+        assert_eq!(converted.stored(), &premultiplied);
         let [red, _, _, alpha] = converted.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0;
         assert_eq!(alpha, 128);
         assert!(red.abs_diff(alpha) <= 1);
@@ -180,7 +180,7 @@ fn an_image_is_resampled_in_linear_light() {
     let image = ImageData::from_cpu(
         Key::of(&1u8),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
-        Encoding::SRGB_U8_STRAIGHT,
+        Stored::SRGB_U8_STRAIGHT,
     );
     let stretched = ResizeBehaviour {
         placement: ResizePlacement::Stretch,
@@ -191,7 +191,7 @@ fn an_image_is_resampled_in_linear_light() {
             .resampled(
                 ImageSize::new(1, 1).unwrap(),
                 stretched,
-                &Encoding::SRGB_U8_PREMULTIPLIED,
+                &Stored::SRGB_U8_PREMULTIPLIED,
                 ColorLosses::default(),
                 Key::of(&2u8),
                 ctx,
@@ -206,14 +206,14 @@ fn an_image_is_resampled_in_linear_light() {
             .resampled(
                 ImageSize::new(4, 2).unwrap(),
                 stretched,
-                &Encoding::SRGB_U8_PREMULTIPLIED,
+                &Stored::SRGB_U8_PREMULTIPLIED,
                 ColorLosses::default(),
                 Key::of(&3u8),
                 ctx,
             )
             .unwrap()
             .image;
-        assert_eq!(same_size.encoding(), &Encoding::SRGB_U8_PREMULTIPLIED);
+        assert_eq!(same_size.stored(), &Stored::SRGB_U8_PREMULTIPLIED);
         let since = ctx.store.counters().snapshot().since(&before);
         assert_eq!(since.get(Counter::Resizes), 0);
     });
@@ -224,11 +224,7 @@ fn an_image_is_resampled_in_linear_light() {
 fn a_16_bit_image_is_uploaded_in_halves() {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
-    let halves = Encoding::Color {
-        storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
-        space: ColorSpace::Srgb,
-        alpha: AlphaEncoding::Straight,
-    };
+    let halves = Stored::new(Encoding::SRGB_STRAIGHT_IN_RANGE, Format::F16).unwrap();
     let pixels = image::ImageBuffer::from_pixel(2, 2, image::Rgba([65535u16, 32896, 0, 65535]));
     let image = ImageData::from_cpu(
         Key::of(&1u8),
@@ -242,7 +238,7 @@ fn a_16_bit_image_is_uploaded_in_halves() {
         );
         let bytes = image
             .converted_to(
-                &Encoding::SRGB_U8_STRAIGHT,
+                &Stored::SRGB_U8_STRAIGHT,
                 ColorLosses::default(),
                 Key::of(&2u8),
                 ctx,
@@ -266,7 +262,7 @@ fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
         let mipmapped = image
             .mipmapped(
                 Key::of(&2u8),
-                &Encoding::SRGB_U8_STRAIGHT,
+                &Stored::SRGB_U8_STRAIGHT,
                 ColorLosses::default(),
                 ctx,
             )
@@ -282,7 +278,7 @@ fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
         let again = mipmapped
             .mipmapped(
                 Key::of(&3u8),
-                &Encoding::SRGB_U8_STRAIGHT,
+                &Stored::SRGB_U8_STRAIGHT,
                 ColorLosses::default(),
                 ctx,
             )
@@ -295,7 +291,7 @@ fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
         let mipmapped = on_the_gpu
             .mipmapped(
                 Key::of(&4u8),
-                &Encoding::SRGB_U8_STRAIGHT,
+                &Stored::SRGB_U8_STRAIGHT,
                 ColorLosses::default(),
                 ctx,
             )
@@ -323,12 +319,12 @@ fn a_normal_map_is_converted_from_its_mapped_storage() {
     let image = ImageData::from_cpu(
         Key::of(&1u8),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
-        tangent_directions(DirectionStorage::Mapped(ChannelWidth::U8)),
+        tangent_directions(DirectionRemap::HalfOffset, Format::UNORM8),
     );
     in_frame(&runtime, &store, 1, |ctx| {
         let converted = image
             .converted_to(
-                &tangent_directions(DirectionStorage::Float(FloatWidth::F16)),
+                &tangent_directions(DirectionRemap::None, Format::F16),
                 ColorLosses::default(),
                 Key::of(&2u8),
                 ctx,
@@ -351,7 +347,7 @@ fn a_normal_map_is_converted_from_its_mapped_storage() {
 fn a_mip_level_of_directions_is_renormalised() {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
-    let mapped = tangent_directions(DirectionStorage::Mapped(ChannelWidth::U8));
+    let mapped = tangent_directions(DirectionRemap::HalfOffset, Format::UNORM8);
     let pixels =
         image::RgbaImage::from_vec(2, 1, vec![255, 128, 128, 255, 128, 255, 128, 255]).unwrap();
     let image = ImageData::from_cpu(
@@ -380,13 +376,13 @@ fn a_mip_level_of_colours_is_filtered_in_linear_light() {
     let image = ImageData::from_cpu(
         Key::of(&1u8),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
-        Encoding::SRGB_U8_STRAIGHT,
+        Stored::SRGB_U8_STRAIGHT,
     );
     in_frame(&runtime, &store, 1, |ctx| {
         let mipmapped = image
             .mipmapped(
                 Key::of(&2u8),
-                &Encoding::SRGB_U8_STRAIGHT,
+                &Stored::SRGB_U8_STRAIGHT,
                 ColorLosses::default(),
                 ctx,
             )
@@ -401,25 +397,26 @@ fn a_mip_level_of_colours_is_filtered_in_linear_light() {
 /// Red where alpha is 0 beside opaque black, as an opaque material's
 /// base colour holds it.
 fn red_hidden_beside_black() -> ImageData {
-    rgba8_image(vec![255, 0, 0, 0, 0, 0, 0, 255], Encoding::SRGB_U8_STRAIGHT)
+    rgba8_image(vec![255, 0, 0, 0, 0, 0, 0, 255], Stored::SRGB_U8_STRAIGHT)
 }
 
-fn rgba8_image(pixels: Vec<u8>, encoding: Encoding) -> ImageData {
+fn rgba8_image(pixels: Vec<u8>, stored: Stored) -> ImageData {
     let width = u32::try_from(pixels.len() / 4).unwrap();
     let pixels = image::RgbaImage::from_vec(width, 1, pixels).unwrap();
     ImageData::from_cpu(
         Key::of(&1u8),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
-        encoding,
+        stored,
     )
 }
 
-fn srgb_u8_opaque() -> Encoding {
-    Encoding::Color {
-        storage: ColorStorage::U8,
-        space: ColorSpace::Srgb,
+fn srgb_u8_opaque() -> Stored {
+    let encoding = Encoding::Color {
+        transfer: Transfer::Srgb,
         alpha: AlphaEncoding::Opaque,
-    }
+        range: ColorRange::InRange,
+    };
+    Stored::new(encoding, Format::UNORM8).unwrap()
 }
 
 /// The two pixels of `image` once its alpha is removed as `alpha_removal`
@@ -433,7 +430,7 @@ fn without_alpha(image: ImageData, alpha_removal: AlphaRemoval) -> [[u8; 4]; 2] 
 /// says, its numbers as they are stored, read back in 8 bits.
 fn converted_to_rgba8(
     image: &ImageData,
-    target: &Encoding,
+    target: &Stored,
     alpha_removal: AlphaRemoval,
 ) -> image::RgbaImage {
     let runtime = Runtime::new_headless().unwrap();
@@ -464,12 +461,12 @@ fn removing_alpha_over_black_shows_its_light() {
     let composited = [[188, 0, 0, 255], [0, 0, 0, 255]];
     let straight = rgba8_image(
         vec![255, 0, 0, 128, 255, 0, 0, 0],
-        Encoding::SRGB_U8_STRAIGHT,
+        Stored::SRGB_U8_STRAIGHT,
     );
     assert_eq!(without_alpha(straight, over_black), composited);
     let premultiplied = rgba8_image(
         vec![128, 0, 0, 128, 0, 0, 0, 0],
-        Encoding::SRGB_U8_PREMULTIPLIED,
+        Stored::SRGB_U8_PREMULTIPLIED,
     );
     assert_eq!(without_alpha(premultiplied, over_black), composited);
 }
@@ -484,15 +481,19 @@ fn compositing_over_a_backdrop_shows_it_where_alpha_leaves_room() {
     assert_eq!(black, [0, 0, 0, 255]);
 }
 
-const LIGHT_F32: Encoding = Encoding::Radiance {
-    width: FloatWidth::F32,
-    unit: RadianceUnit::Relative,
-    alpha: AlphaEncoding::Straight,
-};
+fn light_f32() -> Stored {
+    Stored::new(
+        Encoding::relative_radiance(AlphaEncoding::Straight),
+        Format::F32,
+    )
+    .unwrap()
+}
 
 /// Linear `Color`s, kept past 1: what a value conversion's result is read back
 /// in, a tonemap applying only into a `Color`.
-const LINEAR_COLOR_F32: Encoding = Encoding::linear_float_color(AlphaEncoding::Straight);
+fn linear_color_f32() -> Stored {
+    Stored::new(Encoding::linear_color(AlphaEncoding::Straight), Format::F32).unwrap()
+}
 
 /// A one-pixel-high HDR image of linear `pixels`, under `key`.
 fn hdr_image(key: u32, pixels: &[[f32; 3]]) -> ImageData {
@@ -506,7 +507,7 @@ fn hdr_image(key: u32, pixels: &[[f32; 3]]) -> ImageData {
         CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
             image::Rgba32FImage::from_vec(width, 1, channels).unwrap(),
         ))),
-        LIGHT_F32,
+        light_f32(),
     )
 }
 
@@ -518,7 +519,7 @@ fn read_as_rgba8(
     store: &CacheStore,
     pull: u64,
     image: &ImageData,
-    target: &Encoding,
+    target: &Stored,
     conversion: &slots::ResolvedConversion,
 ) -> Vec<[u8; 4]> {
     let radiance = conversion.radiance_to_color();
@@ -528,7 +529,12 @@ fn read_as_rgba8(
     };
     in_frame(runtime, store, pull, |ctx| {
         let texel_value_conversion =
-            TexelValueConversion::new(&value_conversion, image.encoding(), target).unwrap();
+            TexelValueConversion::new(
+            &value_conversion,
+            &image.stored().encoding(),
+            &target.encoding(),
+        )
+        .unwrap();
         let read = image
             .read_as(
                 target,
@@ -559,7 +565,7 @@ fn read_hdr(levels: [f32; 2], reading: slots::WireReading) -> Vec<[u8; 4]> {
         &store,
         1,
         &hdr,
-        &Encoding::SRGB_U8_STRAIGHT,
+        &Stored::SRGB_U8_STRAIGHT,
         &slots::ResolvedConversion::of_reading(reading),
     )
 }
@@ -605,7 +611,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
     let reading = |reading| Some(ValueTypeStep::Reading(reading));
     let srgb = |linear: [f32; 3]| {
         let [red, green, blue] =
-            linear.map(|channel| ColorSpace::Srgb.channel_from_linear(channel));
+            linear.map(|channel| Transfer::Srgb.channel_from_linear(channel));
         ColorValue::new(red, green, blue, 1.)
     };
     // Each pixel, the value it stands for, the value's target and the value conversion.
@@ -755,24 +761,24 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
         .zip([
             (
                 0.5,
-                Encoding::Number(FloatWidth::F32),
+                Stored::NUMBER_F32,
                 Value::Number(NumberValue(0.5)),
                 DataType::COLOR,
             ),
             (
                 0.25,
-                Encoding::Percentage(ChannelWidth::F32),
+                Stored::new(Encoding::Percentage, Format::F32).unwrap(),
                 Value::Percentage(PercentageValue(0.25)),
                 DataType::COLOR,
             ),
         ])
-        .map(|(key, (level, encoding, value, to))| {
+        .map(|(key, (level, stored, value, to))| {
             let image = ImageData::from_cpu(
                 Key::of(&key),
                 CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
                     image::Rgba32FImage::from_vec(1, 1, vec![level, 0., 0., 1.]).unwrap(),
                 ))),
-                encoding,
+                stored,
             );
             let subtype = ResolvedValueConversion {
                 value_type_step: Some(ValueTypeStep::Subtype),
@@ -785,7 +791,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
         .into_iter()
         .map(|linear| {
             let encoded = srgb(linear);
-            let image = float_pixel([encoded.r, encoded.g, encoded.b, 1.], ColorValue::ENCODING);
+            let image = float_pixel([encoded.r, encoded.g, encoded.b, 1.], Stored::COLOR_VALUE);
             let subtype = ResolvedValueConversion {
                 value_type_step: Some(ValueTypeStep::Subtype),
                 fit: None,
@@ -811,7 +817,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             }
             Value::Integer(IntegerValue(integer)) => [integer as f32; 3],
             Value::Color(color) => [color.r, color.g, color.b]
-                .map(|channel| ColorSpace::Srgb.channel_to_linear(channel)),
+                .map(|channel| Transfer::Srgb.channel_to_linear(channel)),
             Value::Radiance(light) => [light.r, light.g, light.b],
             other => panic!("case {index}: a {other:?} out"),
         };
@@ -821,7 +827,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             &store,
             pull,
             &image,
-            &LINEAR_COLOR_F32,
+            &linear_color_f32(),
             &op.conversion,
         )[0];
         for channel in 0..3 {
@@ -836,32 +842,32 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
 
 /// The first pixel of `image` converted to `target`, its numbers as they
 /// are stored, read back in 8 bits.
-fn stored_after_conversion(image: &ImageData, target: &Encoding) -> [u8; 4] {
+fn stored_after_conversion(image: &ImageData, target: &Stored) -> [u8; 4] {
     converted_to_rgba8(image, target, AlphaRemoval::default())
         .get_pixel(0, 0)
         .0
 }
 
-/// A one-pixel float image of `pixel`, held as `encoding`.
-fn float_pixel(pixel: [f32; 4], encoding: Encoding) -> ImageData {
+/// A one-pixel float image of `pixel`, held as `stored`.
+fn float_pixel(pixel: [f32; 4], stored: Stored) -> ImageData {
     ImageData::from_cpu(
         Key::of(&pixel.map(f32::to_bits)),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
             image::Rgba32FImage::from_vec(1, 1, pixel.to_vec()).unwrap(),
         ))),
-        encoding,
+        stored,
     )
 }
 
 /// `Radiance` converted to nits is scaled by the reference white.
 #[test]
 fn light_is_scaled_into_nits() {
-    let relative = float_pixel([0.002, 0.001, 0., 1.], LIGHT_F32);
+    let relative = float_pixel([0.002, 0.001, 0., 1.], light_f32());
     let nits = Encoding::Radiance {
-        width: FloatWidth::F32,
         unit: RadianceUnit::Nits,
         alpha: AlphaEncoding::Straight,
     };
+    let nits = Stored::new(nits, Format::F32).unwrap();
     let [red, green, ..] = stored_after_conversion(&relative, &nits);
     let expected = |relative: f32| relative * slots::REFERENCE_WHITE_IN_NITS * 255.;
     assert!((f32::from(red) - expected(0.002)).abs() <= 1., "{red}");
@@ -874,9 +880,9 @@ fn light_is_scaled_into_nits() {
 fn a_flat_colour_image_keeps_an_overshoot() {
     let size = ImageSize::ONE_PIXEL;
     let in_range = ImageData::flat_color(Key::of(&1u8), ColorValue::new(1., 0.5, 0., 1.), size);
-    assert_eq!(in_range.encoding(), &Encoding::SRGB_U8_STRAIGHT);
+    assert_eq!(in_range.stored(), &Stored::SRGB_U8_STRAIGHT);
     let overshooting = ImageData::flat_color(Key::of(&2u8), ColorValue::new(2., 0.5, 0., 1.), size);
-    assert_eq!(overshooting.encoding(), &ColorValue::ENCODING);
+    assert_eq!(overshooting.stored(), &Stored::COLOR_VALUE);
     let ImageContent::Cpu(cpu) = &overshooting.content else {
         panic!("a flat colour is made on the CPU");
     };
@@ -889,10 +895,13 @@ fn a_flat_colour_image_keeps_an_overshoot() {
 /// clamps a value the same way at a uniform's write.
 #[test]
 fn an_overshoot_is_clamped_into_an_encoding_in_range() {
-    let linear = |range, alpha| Encoding::Color {
-        storage: ColorStorage::float(FloatWidth::F32, range),
-        space: ColorSpace::LinearSrgb,
-        alpha,
+    let linear = |range, alpha| {
+        let encoding = Encoding::Color {
+            transfer: Transfer::Linear,
+            alpha,
+            range,
+        };
+        Stored::new(encoding, Format::F32).unwrap()
     };
     let overshooting = float_pixel(
         [2., 0.5, -1., 0.5],
@@ -915,19 +924,20 @@ fn an_overshoot_is_clamped_into_an_encoding_in_range() {
 #[test]
 fn light_beyond_its_alpha_is_kept_into_straight_alpha() {
     let premultiplied = Encoding::Color {
-        storage: ColorStorage::float(FloatWidth::F32, ColorRange::InRange),
-        space: ColorSpace::LinearSrgb,
+        transfer: Transfer::Linear,
         alpha: AlphaEncoding::Premultiplied,
+        range: ColorRange::InRange,
     };
+    let premultiplied = Stored::new(premultiplied, Format::F32).unwrap();
     let over_black_in_linear_light = |[red, green, blue, alpha]: [u8; 4]| {
         let shown = |channel: u8| {
-            ColorSpace::Srgb.channel_to_linear(f32::from(channel) / 255.) * f32::from(alpha) / 255.
+            Transfer::Srgb.channel_to_linear(f32::from(channel) / 255.) * f32::from(alpha) / 255.
         };
         [shown(red), shown(green), shown(blue)]
     };
     for [red, green, blue, alpha] in [[0.8, 0.2, 0., 0.1], [0.5, 0., 0., 0.]] {
         let glow = float_pixel([red, green, blue, alpha], premultiplied);
-        let straight = stored_after_conversion(&glow, &Encoding::SRGB_U8_STRAIGHT);
+        let straight = stored_after_conversion(&glow, &Stored::SRGB_U8_STRAIGHT);
         let shown = over_black_in_linear_light(straight);
         for (shown, expected) in shown.into_iter().zip([red, green, blue]) {
             // An 8-bit channel's step, at its brightest.
@@ -981,27 +991,29 @@ fn a_mipmapped_image_is_in_its_target_encoding() {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
     let linear = Encoding::Color {
-        storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
-        space: ColorSpace::LinearSrgb,
+        transfer: Transfer::Linear,
         alpha: AlphaEncoding::Premultiplied,
+        range: ColorRange::InRange,
     };
+    let linear = Stored::new(linear, Format::F16).unwrap();
     in_frame(&runtime, &store, 1, |ctx| {
         let mipmapped = red(1)
             .mipmapped(Key::of(&2u8), &linear, ColorLosses::default(), ctx)
             .unwrap()
             .image;
-        assert_eq!(mipmapped.encoding(), &linear);
+        assert_eq!(mipmapped.stored(), &linear);
         let texture = mipmapped.to_gpu_texture(ctx).unwrap();
         assert_eq!(texture.format(), wgpu::TextureFormat::Rgba16Float);
         assert!(texture.has_mip_chain());
     });
 }
 
-fn tangent_directions(storage: DirectionStorage) -> Encoding {
-    Encoding::Direction3D {
-        storage,
-        space: slots::CoordinateSpace::Tangent,
-    }
+fn tangent_directions(remap: DirectionRemap, format: Format) -> Stored {
+    let encoding = Encoding::Direction3D {
+        frame: slots::CoordinateFrame::Tangent,
+        remap,
+    };
+    Stored::new(encoding, format).unwrap()
 }
 
 /// The one pixel of level 1 of a 2x1 mipmapped image, as stored, read
@@ -1024,7 +1036,7 @@ fn level_one_pixel(mipmapped: &ImageData, ctx: &mut FrameContext<'_>) -> [u8; 4]
         BlitSettings::exact_copy(ImageSize::ONE_PIXEL),
     )
     .unwrap();
-    ImageData::from_gpu(Key::of(&"level one"), copy, *mipmapped.encoding())
+    ImageData::from_gpu(Key::of(&"level one"), copy, *mipmapped.stored())
         .to_cpu_image_rgba8(ctx)
         .unwrap()
         .get_pixel(0, 0)
@@ -1041,7 +1053,7 @@ fn a_mipmapped_image_is_not_written_in_place() {
         let mipmapped = red(1)
             .mipmapped(
                 Key::of(&2u8),
-                &Encoding::SRGB_U8_STRAIGHT,
+                &Stored::SRGB_U8_STRAIGHT,
                 ColorLosses::default(),
                 ctx,
             )
@@ -1280,7 +1292,7 @@ fn storage_image(ctx: &mut FrameContext<'_>) -> ImageData {
             depth_or_array_layers: 1,
         },
     );
-    ImageData::from_gpu(Key::of(&1u8), texture, Encoding::SRGB_U8_STRAIGHT)
+    ImageData::from_gpu(Key::of(&1u8), texture, Stored::SRGB_U8_STRAIGHT)
 }
 
 /// The uploads `images` get in one frame of pull `pull`.

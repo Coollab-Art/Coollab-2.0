@@ -58,7 +58,7 @@ impl Execute for OpRenderPipeline {
             .map(|target| {
                 target
                     .format
-                    .resolve(ctx, |encoding| texture_format_of(&encoding))
+                    .resolve(ctx, |stored| texture_format_of(stored.value_type(), &stored.format()))
             })
             .collect::<Result<Vec<_>>>()?;
         let pipeline = self.link_pipeline_data(ctx, &formats)?;

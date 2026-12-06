@@ -32,13 +32,13 @@ pub enum BindingResource {
         format: wgpu::TextureFormat,
         access: BindingAccess,
     },
-    /// A column, bound as an array of `element`, the encoding the shader
-    /// declares: a buffer in another one is bound converted
+    /// A column, bound as an array of `element`, the encoding and format the
+    /// shader declares: a buffer in another one is bound converted
     /// (`BufferData::to_gpu_buffer`). Never
     /// `Write(Overwrite)`: WGSL has no write-only storage buffer.
     StorageBuffer {
         buffer: InputPin<DtyAnyBuffer>,
-        element: Encoding,
+        element: Stored,
         access: BindingAccess,
         /// Where the count of a written buffer's elements is: a `Count`
         /// binding of the same pass, which makes the written buffer's length
@@ -238,7 +238,7 @@ impl BoundResource {
     /// the shader reads it (`length_read`).
     pub(crate) fn storage_buffer(
         buffer: &BufferData,
-        element: Encoding,
+        element: Stored,
         length_read: bool,
         ctx: &mut FrameContext<'_>,
     ) -> Result<Self> {

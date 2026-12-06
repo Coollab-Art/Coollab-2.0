@@ -15,7 +15,7 @@ use crate::image_data::ImageData;
 use crate::operations::default_font_system;
 use crate::operations::prelude::DataType;
 use crate::operations::prelude::OperationKind;
-use slots::Encoding;
+use slots::Stored;
 use slots::prelude::ColorValue;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -415,7 +415,7 @@ pub enum Placeholder {
     TransparentImage,
     /// One pixel storing zeros, in an encoding of a ValueType that is not a
     /// colour: what a decoder of normal maps shows meanwhile.
-    BlankImage(Encoding),
+    BlankImage(Stored),
     DefaultFont,
     /// What a readback of these many parts shows before its first is done:
     /// an option holding nothing, for each part. Explicit, so every reader
@@ -461,9 +461,9 @@ impl Placeholder {
                 ColorValue::TRANSPARENT,
                 ImageSize::ONE_PIXEL,
             ))],
-            Placeholder::BlankImage(encoding) => vec![Data::Image(ImageData::blank(
+            Placeholder::BlankImage(stored) => vec![Data::Image(ImageData::blank(
                 self.key().of_output(0),
-                *encoding,
+                *stored,
                 ImageSize::ONE_PIXEL,
             ))],
             Placeholder::DefaultFont => vec![Data::FontSystem(default_font_system())],

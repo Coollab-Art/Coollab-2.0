@@ -49,6 +49,34 @@ impl Stored {
     /// sRGB in [0, 1] as `f64`s, with straight alpha: a Table's colour column.
     pub const SRGB_F64_STRAIGHT: Stored =
         Stored::admitted(Encoding::SRGB_STRAIGHT_IN_RANGE, Format::F64);
+    /// A colour as a `ColorValue` holds it, in its `f32`s: sRGB with straight alpha, past 1
+    /// where it is.
+    pub const COLOR_VALUE: Stored = Stored::admitted(
+        Encoding::Color {
+            transfer: Transfer::Srgb,
+            alpha: AlphaEncoding::Straight,
+            range: ColorRange::Overshoot,
+        },
+        Format::F32,
+    );
+    /// Plain numbers in each format a buffer's elements are laid out in: a Table's 64-bit
+    /// columns, a shader's 32-bit arrays.
+    pub const NUMBER_F32: Stored = Stored::admitted(Encoding::Number, Format::F32);
+    pub const NUMBER_F64: Stored = Stored::admitted(Encoding::Number, Format::F64);
+    pub const INTEGER_I32: Stored = Stored::admitted(Encoding::Integer, Format::I32);
+    pub const INTEGER_I64: Stored = Stored::admitted(Encoding::Integer, Format::I64);
+    pub const INTEGER_U32: Stored = Stored::admitted(Encoding::Integer, Format::U32);
+    pub const VECTOR2_F32: Stored = Stored::admitted(Encoding::Vector2, Format::F32);
+    pub const VECTOR2_F64: Stored = Stored::admitted(Encoding::Vector2, Format::F64);
+    pub const VECTOR3_F64: Stored = Stored::admitted(Encoding::Vector3, Format::F64);
+    pub const VECTOR4_F32: Stored = Stored::admitted(Encoding::Vector4, Format::F32);
+    pub const VECTOR4_F64: Stored = Stored::admitted(Encoding::Vector4, Format::F64);
+    pub const INT_VECTOR2_I32: Stored = Stored::admitted(Encoding::IntVector2, Format::I32);
+    pub const INT_VECTOR2_U32: Stored = Stored::admitted(Encoding::IntVector2, Format::U32);
+    pub const INT_VECTOR4_I32: Stored = Stored::admitted(Encoding::IntVector4, Format::I32);
+    pub const INT_VECTOR4_U32: Stored = Stored::admitted(Encoding::IntVector4, Format::U32);
+    /// A truth value in a byte, a Table's.
+    pub const BOOL_U8: Stored = Stored::admitted(Encoding::Bool, Format::U8);
     /// The format images of `Color` and `Radiance` are worked on in.
     pub const WORKING_IMAGE_FORMAT: Format = Format::F16;
 
@@ -215,6 +243,15 @@ impl From<Stored> for StoredParts {
 }
 
 impl Held {
+    /// How the CPU holds one value of `value_type`: stored in the CPU's format where it has one
+    /// (`Stored::of_cpu_value`), by its encoding alone where it sits in no format, a text.
+    pub fn of_cpu_value(value_type: ValueType) -> Option<Held> {
+        match Stored::of_cpu_value(value_type) {
+            Some(stored) => Some(Held::Stored(stored)),
+            None => Encoding::of_cpu_value(value_type).map(Held::Value),
+        }
+    }
+
     pub fn encoding(&self) -> Encoding {
         match self {
             Held::Value(encoding) => *encoding,
@@ -278,6 +315,22 @@ mod tests {
             Stored::SRGB_U8_STRAIGHT,
             Stored::SRGB_F64_OPAQUE,
             Stored::SRGB_F64_STRAIGHT,
+            Stored::COLOR_VALUE,
+            Stored::NUMBER_F32,
+            Stored::NUMBER_F64,
+            Stored::INTEGER_I32,
+            Stored::INTEGER_I64,
+            Stored::INTEGER_U32,
+            Stored::VECTOR2_F32,
+            Stored::VECTOR2_F64,
+            Stored::VECTOR3_F64,
+            Stored::VECTOR4_F32,
+            Stored::VECTOR4_F64,
+            Stored::INT_VECTOR2_I32,
+            Stored::INT_VECTOR2_U32,
+            Stored::INT_VECTOR4_I32,
+            Stored::INT_VECTOR4_U32,
+            Stored::BOOL_U8,
             Stored::working_color(AlphaEncoding::Premultiplied),
             Stored::working_radiance(AlphaEncoding::Straight),
         ] {

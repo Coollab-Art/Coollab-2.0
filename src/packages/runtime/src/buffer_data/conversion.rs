@@ -1,9 +1,8 @@
-//! A buffer's elements in another encoding of their ValueType: what a shader's
-//! array declares, when a column arrives in another one (a Table's 64-bit
-//! numbers bound as `array<f32>`, its sRGB colours as linear ones, its
-//! angles in degrees as radians). On the CPU while uploading them, on the
-//! GPU by a dispatch of its own, each through the steps an image's texels
-//! take (`TexelConversion`).
+//! A buffer's elements stored another way: what a shader's array declares, when a column
+//! arrives stored otherwise (a Table's 64-bit numbers bound as `array<f32>`, its sRGB colours as
+//! linear ones, its angles in degrees as radians). On the CPU while uploading them, on the GPU by
+//! a dispatch of its own; their encoding through the steps an image's texels take
+//! (`EncodingConversion`), their format by their writer.
 
 use super::{
     BufferElement, ElementBytes, ElementComponents, array_element_type, storage_buffer_spec,
@@ -11,7 +10,7 @@ use super::{
 use crate::gpu::buffer_pipeline::{PerElementPipeline, StorageAccess};
 use crate::gpu::texel_conversion::encoding_conversion_wgsl;
 use crate::prelude::*;
-use slots::IntWidth;
+use slots::Scalar;
 
 /// What an element is made of: a number, or a vector's components.
 pub(super) trait Component: BufferElement + Copy {
@@ -87,15 +86,15 @@ impl Component for super::BoolByte {
     }
 }
 
-/// `elements`, of `from` laid out as `Source`, in `to`, laid out as
+/// `elements`, stored as `from` laid out as `Source`, stored as `to`, laid out as
 /// `Target`: one element of the same ValueType for each. A user error on an
 /// integer `to` cannot hold: what the user wrote in a Table.
 pub(super) fn converted<Source: ElementComponents, Target: ElementComponents>(
-    from: &Encoding,
+    from: &Stored,
     elements: &[u8],
-    to: &Encoding,
+    to: &Stored,
 ) -> Result<Box<dyn ElementBytes>> {
-    let conversion = EncodingConversion::between(from, to)?;
+    let conversion = EncodingConversion::between(&from.encoding(), &to.encoding())?;
     let components: Vec<Source::Component> = bytemuck::pod_collect_to_vec(elements);
     let (source_len, target_len) = (
         components_per_element::<Source>(),
@@ -103,14 +102,14 @@ pub(super) fn converted<Source: ElementComponents, Target: ElementComponents>(
     );
     let narrowed = |wide: Wide| {
         Target::Component::narrowed(wide).ok_or_else(|| {
-            let (min, max) = integer_range(to);
+            let (min, max) = integer_range(&to.format());
             user_error!("{wide} does not fit an array of {to:?}")
                 .fix(format!("keep the column's values between {min} and {max}"))
         })
     };
     let converted = match conversion {
-        // Component by component, integers among them.
-        EncodingConversion::Unchanged | EncodingConversion::Components => {
+        // Component by component, integers among them: only the format changes.
+        EncodingConversion::Unchanged => {
             if source_len != target_len {
                 return Err(internal_error!(
                     "an element of {source_len} components converted into one of {target_len}"
@@ -147,16 +146,16 @@ fn components_per_element<Element: ElementComponents>() -> usize {
     size_of::<Element>() / size_of::<Element::Component>()
 }
 
-/// The integers an encoding's components hold.
-fn integer_range(encoding: &Encoding) -> (i64, i64) {
-    match encoding.int_width() {
-        Some(IntWidth::I32) => (i64::from(i32::MIN), i64::from(i32::MAX)),
-        Some(IntWidth::U32) => (0, i64::from(u32::MAX)),
-        Some(IntWidth::I64) | None => (i64::MIN, i64::MAX),
+/// The integers a format's components hold.
+fn integer_range(format: &Format) -> (i64, i64) {
+    match *format {
+        Format::I32 => (i64::from(i32::MIN), i64::from(i32::MAX)),
+        Format::U32 => (0, i64::from(u32::MAX)),
+        _ => (i64::MIN, i64::MAX),
     }
 }
 
-/// `source`, `len` elements of `from` on the GPU, converted into a buffer of
+/// `source`, `len` elements stored as `from` on the GPU, converted into a buffer stored as
 /// `to`, recorded in the frame. A colour or an angle is converted as on the
 /// CPU; of an integer, only a signedness changes: a shader's arrays hold
 /// 32-bit components alone, so a float or an integer is always one width
@@ -166,8 +165,8 @@ fn integer_range(encoding: &Encoding) -> (i64, i64) {
 pub(super) fn converted_on_gpu(
     source: &PooledBuffer,
     len: usize,
-    from: Encoding,
-    to: Encoding,
+    from: Stored,
+    to: Stored,
     ctx: &mut FrameContext<'_>,
 ) -> Result<(PooledBuffer, u64)> {
     let element_size = super::buffer_element_size_in_bytes(&to)?;
@@ -175,7 +174,7 @@ pub(super) fn converted_on_gpu(
     let destination = ctx
         .store
         .acquire_buffer(ctx.gpu, &storage_buffer_spec(size_in_bytes))?;
-    // Built once per pair of encodings.
+    // Built once per pair of descriptions.
     let conversion = ctx
         .store
         .memo(Key::of(&("buffer conversion", from, to)), || {
@@ -194,23 +193,21 @@ pub(super) fn converted_on_gpu(
     Ok((destination, size_in_bytes))
 }
 
-/// The shader converting an array of `from` into one of `to`. Errs on a pair
-/// a shader's arrays never hold, or whose integers differ by more than
-/// signedness.
-fn conversion_wgsl(from: &Encoding, to: &Encoding) -> Result<String> {
+/// The shader converting an array stored as `from` into one stored as `to`. Errs on a pair a
+/// shader's arrays never hold, or whose integers differ by more than signedness.
+fn conversion_wgsl(from: &Stored, to: &Stored) -> Result<String> {
     let unsupported = || unsupported_error!("converting a buffer of {from:?} to {to:?} on the GPU");
     let (from_type, to_type) = (
         array_element_type(from).ok_or_else(unsupported)?.wgsl(),
         array_element_type(to).ok_or_else(unsupported)?.wgsl(),
     );
-    let converted = match EncodingConversion::between(from, to)? {
-        // A float or an integer is always one width in a shader's array.
-        EncodingConversion::Components => {
-            let clamped = match (from.int_width(), to.int_width()) {
-                (Some(IntWidth::I32), Some(IntWidth::U32)) => format!("max(value, {from_type}(0))"),
-                (Some(IntWidth::U32), Some(IntWidth::I32)) => {
-                    format!("min(value, {from_type}(2147483647u))")
-                }
+    let converted = match EncodingConversion::between(&from.encoding(), &to.encoding())? {
+        // A float or an integer is always one width in a shader's array: only a signedness
+        // changes.
+        EncodingConversion::Unchanged if from.format() != to.format() => {
+            let clamped = match (from.format().scalar, to.format().scalar) {
+                (Scalar::Int, Scalar::Uint) => format!("max(value, {from_type}(0))"),
+                (Scalar::Uint, Scalar::Int) => format!("min(value, {from_type}(2147483647u))"),
                 _ => return Err(unsupported()),
             };
             format!("{to_type}({clamped})")
@@ -242,7 +239,7 @@ pub(crate) fn mapped_on_gpu(
     expression: &str,
     elements: &[[f32; 4]],
 ) -> Vec<[f32; 4]> {
-    let encoding = Encoding::Vector4(FloatWidth::F32);
+    let stored = Stored::VECTOR4_F32;
     let wgsl = PerElementPipeline::wgsl(
         &format!(
             r"
@@ -255,7 +252,7 @@ pub(crate) fn mapped_on_gpu(
     let store = CacheStore::default();
     crate::graph::in_frame(runtime, &store, 1, |ctx| {
         let source = super::BufferData::from_cpu(Key::of(&"source"), elements.to_vec());
-        let (source, size_in_bytes) = source.to_gpu_buffer(encoding, ctx).unwrap();
+        let (source, size_in_bytes) = source.to_gpu_buffer(stored, ctx).unwrap();
         let destination = ctx
             .store
             .acquire_buffer(ctx.gpu, &storage_buffer_spec(size_in_bytes))
@@ -273,7 +270,7 @@ pub(crate) fn mapped_on_gpu(
             ctx,
         )
         .unwrap();
-        super::BufferData::from_gpu(Key::of(&"mapped"), destination, size_in_bytes, encoding)
+        super::BufferData::from_gpu(Key::of(&"mapped"), destination, size_in_bytes, stored)
             .unwrap()
             .to_cpu(ctx)
             .unwrap()

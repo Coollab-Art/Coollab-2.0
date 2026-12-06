@@ -338,7 +338,7 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 
 fn uninitialized_image(size: Operand) -> Operation {
     Operation::UninitializedImage(OpUninitializedImage {
-        encoding: EncodingSource::Fixed(Encoding::SRGB_U8_STRAIGHT),
+        encoding: EncodingSource::Fixed(Stored::SRGB_U8_STRAIGHT),
         extra_usage: wgpu::TextureUsages::empty(),
         size: InputPin::new(size),
     })

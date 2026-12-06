@@ -2,8 +2,7 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    AngleUnit, BoolWidth, ChannelWidth, CoordinateSpace, DirectionStorage, Encoding, FloatWidth,
-    IntWidth, LengthUnit, Narrowing, TimeEncoding,
+    AngleUnit, CoordinateFrame, DirectionRemap, Encoding, LengthUnit, Narrowing, TimeEncodingUnit,
 };
 
 /// One field of a uniform buffer: where its value comes from and the byte
@@ -15,8 +14,9 @@ pub struct Uniform {
     pub offset_in_bytes: u32,
     pub value: UntypedInputPin,
     /// What the shader declared this field as - the encoding the resolved value
-    /// is narrowed into. Reflected off the shader, not inferred from the value.
-    pub encoding: Encoding,
+    /// is converted into, and the format it is narrowed into. Reflected off the
+    /// shader, not inferred from the value.
+    pub stored: Stored,
     /// How an integer that does not fit the field narrows into it.
     pub narrowing: Narrowing,
 }
@@ -87,7 +87,7 @@ impl Uniform {
     fn write_bytes(&self, ctx: &GpuContext, out: &mut Vec<u8>) -> Result<Option<Narrowed>> {
         out.clear();
         let value = ctx.resolve_value(self.value.from)?;
-        write_encoded_bytes((&value).into(), &self.encoding, self.narrowing, out)
+        write_encoded_bytes((&value).into(), &self.stored, self.narrowing, out)
     }
 }
 
@@ -96,7 +96,7 @@ impl Uniform {
 pub(crate) struct Narrowed {
     value: i64,
     written: i64,
-    width: IntWidth,
+    format: Format,
     narrowing: Narrowing,
 }
 
@@ -105,13 +105,13 @@ impl Narrowed {
         let Narrowed {
             value,
             written,
-            width,
+            format,
             narrowing,
         } = *self;
-        let (min, max) = match width {
-            IntWidth::I32 => (i64::from(i32::MIN), i64::from(i32::MAX)),
-            IntWidth::U32 => (0, i64::from(u32::MAX)),
-            IntWidth::I64 => (i64::MIN, i64::MAX),
+        let (min, max) = match format {
+            Format::I32 => (i64::from(i32::MIN), i64::from(i32::MAX)),
+            Format::U32 => (0, i64::from(u32::MAX)),
+            _ => (i64::MIN, i64::MAX),
         };
         let altered = match narrowing {
             Narrowing::Wrap => "wrapped",
@@ -123,170 +123,146 @@ impl Narrowed {
     }
 }
 
-/// The one place a 64-bit value narrows to its 32-bit shader encoding: an
+/// The one place a 64-bit value narrows to the format of its shader field: an
 /// integer out of range narrows as `narrowing` says, a wrong ValueType is our bug.
 /// Returns the first integer that did not fit, unless the user does not see
-/// its narrowing (`is_seen`). Only narrows: a value of another ValueType than its
-/// field stores was converted before it (`convert_uniform_fields`, in the
+/// its narrowing (`is_seen`). Only narrows, and converts what its numbers mean
+/// as a value's encoding conversion does (`EncodingConversion`): a value of another
+/// ValueType than its field stores was converted before it (`convert_uniform_fields`, in the
 /// compiler). See `162-Value Widths and Shader Types.md`,
 /// `118-UBO Field Type Checking.md` and `254-Encodings as Contracts.md`.
 pub(crate) fn write_encoded_bytes(
     value: ValueRef,
-    encoding: &Encoding,
+    field: &Stored,
     narrowing: Narrowing,
     buffer: &mut Vec<u8>,
 ) -> Result<Option<Narrowed>> {
-    use FloatWidth::F32;
     let variant_name = value.variant_name();
     let mismatch = || -> Error {
         internal_error!(
-            "a {variant_name} value reached a uniform field declared {encoding:?} - a conversion was skipped"
+            "a {variant_name} value reached a uniform field declared {field:?} - a conversion was skipped"
         )
     };
-    match (encoding, value) {
-        (Encoding::Number(F32), ValueRef::Number(value)) => write_floats(buffer, [value.0]),
-        (Encoding::Percentage(ChannelWidth::F32), ValueRef::Percentage(value)) => {
-            write_floats(buffer, [value.0]);
+    let format = field.format();
+    let floats = |buffer: &mut Vec<u8>, components: &[f64]| write_floats(buffer, components, &format);
+    match (field.encoding(), value) {
+        (Encoding::Number, ValueRef::Number(value)) => floats(buffer, &[value.0])?,
+        (Encoding::Percentage, ValueRef::Percentage(value)) => floats(buffer, &[value.0])?,
+        (Encoding::Opacity, ValueRef::Opacity(value)) => floats(buffer, &[value.0])?,
+        (Encoding::Frequency, ValueRef::Frequency(value)) => floats(buffer, &[value.0])?,
+        (
+            Encoding::TimePoint {
+                unit: TimeEncodingUnit::Seconds,
+            },
+            ValueRef::TimePoint(time),
+        ) => floats(buffer, &[time.in_seconds_f64()])?,
+        (
+            Encoding::Duration {
+                unit: TimeEncodingUnit::Seconds,
+            },
+            ValueRef::Duration(duration),
+        ) => floats(buffer, &[duration.in_seconds_f64()])?,
+        (Encoding::Angle { unit }, ValueRef::Angle(angle)) => {
+            floats(buffer, &[AngleUnit::Radians.converted(angle.0, unit)])?;
         }
-        (Encoding::Opacity(ChannelWidth::F32), ValueRef::Opacity(value)) => {
-            write_floats(buffer, [value.0]);
+        (Encoding::Rotation2D { unit }, ValueRef::Rotation2D(rotation)) => {
+            floats(buffer, &[AngleUnit::Radians.converted(rotation.0, unit)])?;
         }
-        (Encoding::Frequency(F32), ValueRef::Frequency(value)) => write_floats(buffer, [value.0]),
-        (Encoding::TimePoint(TimeEncoding::Seconds(F32)), ValueRef::TimePoint(time)) => {
-            write_floats(buffer, [time.in_seconds_f64()]);
-        }
-        (Encoding::Duration(TimeEncoding::Seconds(F32)), ValueRef::Duration(duration)) => {
-            write_floats(buffer, [duration.in_seconds_f64()]);
-        }
-        (Encoding::Angle { width: F32, unit }, ValueRef::Angle(angle)) => {
-            write_floats(buffer, [AngleUnit::Radians.converted(angle.0, *unit)]);
-        }
-        (Encoding::Rotation2D { width: F32, unit }, ValueRef::Rotation2D(rotation)) => {
-            write_floats(buffer, [AngleUnit::Radians.converted(rotation.0, *unit)]);
-        }
-        (Encoding::Direction2D(F32), ValueRef::Direction2D(direction)) => {
-            write_floats(buffer, direction.0.to_array());
+        (Encoding::Direction2D, ValueRef::Direction2D(direction)) => {
+            floats(buffer, &direction.0.to_array())?;
         }
         // A value set on an input is in the scene's frame
         // (`Encoding::of_cpu_value`).
         (
             Encoding::Direction3D {
-                storage: DirectionStorage::Float(F32),
-                space: CoordinateSpace::World,
+                frame: CoordinateFrame::World,
+                remap: DirectionRemap::None,
             },
             ValueRef::Direction3D(direction),
-        ) => write_floats(buffer, direction.0.to_array()),
-        // TODO(Slots) a 2D length or position in the unit its field declares, once step 5b
+        ) => floats(buffer, &direction.0.to_array())?,
+        // TODO(Slots) a 2D length or position in the unit its field declares, once step 5b2
         // designs the length units: both the value and the field are in
-        // `LengthUnit::SceneUnits` until then, so only the width narrows.
+        // `LengthUnit::SceneUnits` until then, so only the format narrows.
         (
             Encoding::Length {
-                width: F32,
                 unit: LengthUnit::SceneUnits,
             },
             ValueRef::Length(length),
-        ) => {
-            write_floats(buffer, [length.0]);
-        }
+        ) => floats(buffer, &[length.0])?,
         (
             Encoding::Position2D {
-                width: F32,
                 unit: LengthUnit::SceneUnits,
             },
             ValueRef::Position2D(position),
-        ) => {
-            write_floats(buffer, position.0.to_array());
-        }
+        ) => floats(buffer, &position.0.to_array())?,
         (
             Encoding::Displacement2D {
-                width: F32,
                 unit: LengthUnit::SceneUnits,
             },
             ValueRef::Displacement2D(displacement),
-        ) => {
-            write_floats(buffer, displacement.0.to_array());
-        }
+        ) => floats(buffer, &displacement.0.to_array())?,
         (
             Encoding::Displacement3D {
-                width: F32,
                 unit: LengthUnit::SceneUnits,
             },
             ValueRef::Displacement3D(displacement),
-        ) => {
-            write_floats(buffer, displacement.0.to_array());
-        }
+        ) => floats(buffer, &displacement.0.to_array())?,
         (
             Encoding::Size2D {
-                width: F32,
                 unit: LengthUnit::SceneUnits,
             },
             ValueRef::Size2D(size),
-        ) => {
-            write_floats(buffer, size.0.to_array());
-        }
+        ) => floats(buffer, &size.0.to_array())?,
         (
             Encoding::Position3D {
-                width: F32,
-                space: CoordinateSpace::World,
+                frame: CoordinateFrame::World,
                 ..
             },
             ValueRef::Position3D(position),
-        ) => write_floats(buffer, position.0.to_array()),
-        (Encoding::Integer(width), ValueRef::Integer(value)) => {
-            return write_ints(buffer, [value.0], *width, narrowing);
+        ) => floats(buffer, &position.0.to_array())?,
+        (Encoding::Integer, ValueRef::Integer(value)) => {
+            return write_ints(buffer, [value.0], format, narrowing);
         }
-        // In another space, alpha, range or unit: converted as an image's
+        // In another transfer, alpha, range or unit: converted as an image's
         // texels are, so a value and an image read alike.
-        (
-            Encoding::Color {
-                storage: ColorStorage::Float { width: F32, .. },
-                ..
-            },
-            ValueRef::Color(color),
-        ) => write_floats(
+        (encoding @ Encoding::Color { .. }, ValueRef::Color(color)) => floats(
             buffer,
-            channels_in(color.channels(), &ColorValue::ENCODING, encoding)?,
-        ),
-        (Encoding::Radiance { width: F32, .. }, ValueRef::Radiance(light)) => write_floats(
+            &channels_in(color.channels(), &ColorValue::ENCODING, &encoding)?,
+        )?,
+        (encoding @ Encoding::Radiance { .. }, ValueRef::Radiance(light)) => floats(
             buffer,
-            channels_in(light.channels(), &RadianceValue::ENCODING, encoding)?,
-        ),
+            &channels_in(light.channels(), &RadianceValue::ENCODING, &encoding)?,
+        )?,
         // GLSL forbids `bool` in a uniform block: it is stored as a `uint`.
-        (Encoding::Bool(BoolWidth::U32), ValueRef::Bool(value)) => {
+        (Encoding::Bool, ValueRef::Bool(value)) if format == Format::U32 => {
             buffer.extend_from_slice(bytemuck::bytes_of(&u32::from(value.0)));
         }
-        (Encoding::Event(BoolWidth::U32), ValueRef::Event(value)) => {
+        (Encoding::Event, ValueRef::Event(value)) if format == Format::U32 => {
             buffer.extend_from_slice(bytemuck::bytes_of(&u32::from(value.triggered())));
         }
-        (Encoding::Vector2(F32), ValueRef::Vector2(value)) => {
-            write_floats(buffer, value.0.to_array())
+        (Encoding::Vector2, ValueRef::Vector2(value)) => floats(buffer, &value.0.to_array())?,
+        (Encoding::Vector3, ValueRef::Vector3(value)) => floats(buffer, &value.0.to_array())?,
+        (Encoding::Vector4, ValueRef::Vector4(value)) => floats(buffer, &value.0.to_array())?,
+        (Encoding::IntVector2, ValueRef::IntVector2(value)) => {
+            return write_ints(buffer, value.0.to_array(), format, narrowing);
         }
-        (Encoding::Vector3(F32), ValueRef::Vector3(value)) => {
-            write_floats(buffer, value.0.to_array())
+        (Encoding::IntVector3, ValueRef::IntVector3(value)) => {
+            return write_ints(buffer, value.0.to_array(), format, narrowing);
         }
-        (Encoding::Vector4(F32), ValueRef::Vector4(value)) => {
-            write_floats(buffer, value.0.to_array())
+        (Encoding::IntVector4, ValueRef::IntVector4(value)) => {
+            return write_ints(buffer, value.0.to_array(), format, narrowing);
         }
-        (Encoding::IntVector2(width), ValueRef::IntVector2(value)) => {
-            return write_ints(buffer, value.0.to_array(), *width, narrowing);
-        }
-        (Encoding::IntVector3(width), ValueRef::IntVector3(value)) => {
-            return write_ints(buffer, value.0.to_array(), *width, narrowing);
-        }
-        (Encoding::IntVector4(width), ValueRef::IntVector4(value)) => {
-            return write_ints(buffer, value.0.to_array(), *width, narrowing);
-        }
-        (Encoding::Matrix3(F32), ValueRef::Matrix3(value)) => {
+        (Encoding::Matrix3, ValueRef::Matrix3(value)) => {
             // std140 mat3: 3 columns, each a vec3 padded to a 16-byte boundary.
             // (glam packs a Mat3 as 3 tight vec3s, which is *not* the std140
             // layout, so pad each column explicitly.)
             for column in value.0.to_cols_array_2d() {
-                write_floats(buffer, column);
+                floats(buffer, &column)?;
                 buffer.extend_from_slice(&[0u8; 4]);
             }
         }
-        (Encoding::Matrix4(F32), ValueRef::Matrix4(value)) => {
-            write_floats(buffer, value.0.to_cols_array())
+        (Encoding::Matrix4, ValueRef::Matrix4(value)) => {
+            floats(buffer, &value.0.to_cols_array())?;
         }
         _ => return Err(mismatch()),
     }
@@ -299,10 +275,27 @@ fn channels_in(channels: [f32; 4], held_in: &Encoding, field: &Encoding) -> Resu
     EncodingConversion::between(held_in, field)?.applied_to(&channels.map(f64::from))
 }
 
-fn write_floats<const N: usize>(buffer: &mut Vec<u8>, components: [f64; N]) {
-    for component in components {
-        buffer.extend_from_slice(bytemuck::bytes_of(&(component as f32)));
+/// Writes each component as the float `format` holds: a value's 64 bits narrowed to a shader's
+/// 32. Our bug on a format no shader field has.
+fn write_floats(buffer: &mut Vec<u8>, components: &[f64], format: &Format) -> Result<()> {
+    match *format {
+        Format::F32 => {
+            for component in components {
+                buffer.extend_from_slice(bytemuck::bytes_of(&(*component as f32)));
+            }
+        }
+        Format::F64 => {
+            for component in components {
+                buffer.extend_from_slice(bytemuck::bytes_of(component));
+            }
+        }
+        format => {
+            return Err(internal_error!(
+                "a uniform field of floats stored as {format:?}"
+            ));
+        }
     }
+    Ok(())
 }
 
 /// Writes each component as the `i32` or the `u32` the shader declared.
@@ -310,31 +303,33 @@ fn write_floats<const N: usize>(buffer: &mut Vec<u8>, components: [f64; N]) {
 fn write_ints<const N: usize>(
     buffer: &mut Vec<u8>,
     components: [i64; N],
-    width: IntWidth,
+    format: Format,
     narrowing: Narrowing,
 ) -> Result<Option<Narrowed>> {
     let mut first_altered = None;
     for component in components {
-        let written = match width {
-            IntWidth::I32 => {
+        let written = match format {
+            Format::I32 => {
                 let written = narrowing.to_i32(component);
                 buffer.extend_from_slice(bytemuck::bytes_of(&written));
                 i64::from(written)
             }
-            IntWidth::U32 => {
+            Format::U32 => {
                 let written = narrowing.to_u32(component);
                 buffer.extend_from_slice(bytemuck::bytes_of(&written));
                 i64::from(written)
             }
-            IntWidth::I64 => {
-                return Err(internal_error!("no uniform field holds a 64-bit integer"));
+            format => {
+                return Err(internal_error!(
+                    "a uniform field of integers stored as {format:?}"
+                ));
             }
         };
         if written != component && first_altered.is_none() && is_seen(narrowing) {
             first_altered = Some(Narrowed {
                 value: component,
                 written,
-                width,
+                format,
                 narrowing,
             });
         }
@@ -356,10 +351,20 @@ fn is_seen(narrowing: Narrowing) -> bool {
 mod tests {
     use super::*;
 
-    fn bytes_of(value: &Value, encoding: Encoding) -> Result<Vec<u8>> {
+    fn bytes_of(value: &Value, encoding: Encoding, format: Format) -> Result<Vec<u8>> {
         let mut buffer = Vec::new();
-        write_encoded_bytes(value.into(), &encoding, Narrowing::Clamp, &mut buffer)?;
+        let field = Stored::new(encoding, format)?;
+        write_encoded_bytes(value.into(), &field, Narrowing::Clamp, &mut buffer)?;
         Ok(buffer)
+    }
+
+    fn floats_of(bytes: Vec<u8>) -> Vec<f32> {
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| f32::from_ne_bytes(*chunk))
+            .collect()
     }
 
     /// A 64-bit `Int` covers `u32` exactly.
@@ -367,8 +372,23 @@ mod tests {
     fn the_full_uint_range_reaches_an_unsigned_field() {
         let widest = Value::Integer(IntegerValue(u32::MAX.into()));
         assert_eq!(
-            bytes_of(&widest, Encoding::Integer(IntWidth::U32)).unwrap(),
+            bytes_of(&widest, Encoding::Integer, Format::U32).unwrap(),
             u32::MAX.to_ne_bytes()
+        );
+    }
+
+    /// A 64-bit number is narrowed to the 32-bit float its field's format holds, and written
+    /// whole into a 64-bit one.
+    #[test]
+    fn a_number_is_narrowed_by_its_fields_format() {
+        let third = Value::Number(NumberValue(1. / 3.));
+        assert_eq!(
+            bytes_of(&third, Encoding::Number, Format::F32).unwrap(),
+            (1f32 / 3.).to_ne_bytes()
+        );
+        assert_eq!(
+            bytes_of(&third, Encoding::Number, Format::F64).unwrap(),
+            (1f64 / 3.).to_ne_bytes()
         );
     }
 
@@ -376,20 +396,16 @@ mod tests {
     /// role says otherwise, `Narrowing::for_role`).
     #[test]
     fn an_out_of_range_int_is_clamped() {
-        let bytes = |value: i64, width| {
-            bytes_of(
-                &Value::Integer(IntegerValue(value)),
-                Encoding::Integer(width),
-            )
-            .unwrap()
+        let bytes = |value: i64, format| {
+            bytes_of(&Value::Integer(IntegerValue(value)), Encoding::Integer, format).unwrap()
         };
-        assert_eq!(bytes(-1, IntWidth::U32), 0u32.to_ne_bytes());
+        assert_eq!(bytes(-1, Format::U32), 0u32.to_ne_bytes());
         assert_eq!(
-            bytes(i64::from(u32::MAX) + 1, IntWidth::U32),
+            bytes(i64::from(u32::MAX) + 1, Format::U32),
             u32::MAX.to_ne_bytes()
         );
         assert_eq!(
-            bytes(i64::from(i32::MAX) + 1, IntWidth::I32),
+            bytes(i64::from(i32::MAX) + 1, Format::I32),
             i32::MAX.to_ne_bytes()
         );
     }
@@ -402,7 +418,7 @@ mod tests {
             let mut buffer = Vec::new();
             write_encoded_bytes(
                 (&Value::IntVector2(IntVector2Value(glam::I64Vec2::new(1, value)))).into(),
-                &Encoding::IntVector2(IntWidth::I32),
+                &Stored::INT_VECTOR2_I32,
                 narrowing,
                 &mut buffer,
             )
@@ -423,13 +439,10 @@ mod tests {
     #[test]
     fn an_angle_is_written_in_its_fields_unit() {
         let float_of = |value: &Value, encoding| {
-            let bytes = bytes_of(value, encoding).unwrap();
+            let bytes = bytes_of(value, encoding, Format::F32).unwrap();
             f32::from_ne_bytes(bytes.try_into().unwrap())
         };
-        let angle_in = |unit| Encoding::Angle {
-            width: FloatWidth::F32,
-            unit,
-        };
+        let angle_in = |unit| Encoding::Angle { unit };
         let half_turn = Value::Angle(AngleValue(std::f64::consts::PI));
         assert_eq!(
             float_of(&half_turn, angle_in(AngleUnit::Radians)),
@@ -439,7 +452,6 @@ mod tests {
         assert_eq!(float_of(&half_turn, angle_in(AngleUnit::Turns)), 0.5);
         let rotation = Value::Rotation2D(Rotation2DValue(std::f64::consts::PI));
         let degrees = Encoding::Rotation2D {
-            width: FloatWidth::F32,
             unit: AngleUnit::Degrees,
         };
         assert_eq!(float_of(&rotation, degrees), 180.);
@@ -449,44 +461,25 @@ mod tests {
     #[test]
     fn a_colour_fills_a_vec4() {
         let color = Value::Color(ColorValue::new(0.25, 0.5, 0.75, 1.));
-        let floats: Vec<f32> = bytes_of(&color, ColorValue::ENCODING)
-            .unwrap()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|chunk| f32::from_ne_bytes(*chunk))
-            .collect();
+        let floats = floats_of(bytes_of(&color, ColorValue::ENCODING, Format::F32).unwrap());
         assert_eq!(floats, vec![0.25, 0.5, 0.75, 1.]);
     }
 
     /// A field in linear light holds an sRGB value decoded, premultiplied
     /// where it declares so.
     #[test]
-    fn a_colour_is_written_in_its_fields_space_and_alpha() {
+    fn a_colour_is_written_in_its_fields_transfer_and_alpha() {
         let color = Value::Color(ColorValue::new(0.5, 1., 0., 0.5));
-        let linear = |alpha| Encoding::linear_float_color(alpha);
-        let floats = |encoding| -> Vec<f32> {
-            bytes_of(&color, encoding)
-                .unwrap()
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|chunk| f32::from_ne_bytes(*chunk))
-                .collect()
+        let floats = |alpha| {
+            floats_of(bytes_of(&color, Encoding::linear_color(alpha), Format::F32).unwrap())
         };
         let close = |actual: Vec<f32>, expected: [f32; 4]| {
             for (actual, expected) in actual.iter().zip(expected) {
                 assert!((actual - expected).abs() < 1e-3, "{actual} != {expected}");
             }
         };
-        close(
-            floats(linear(AlphaEncoding::Straight)),
-            [0.214, 1., 0., 0.5],
-        );
-        close(
-            floats(linear(AlphaEncoding::Premultiplied)),
-            [0.107, 0.5, 0., 0.5],
-        );
+        close(floats(AlphaEncoding::Straight), [0.214, 1., 0., 0.5]);
+        close(floats(AlphaEncoding::Premultiplied), [0.107, 0.5, 0., 0.5]);
     }
 
     /// A field without alpha holds the colour as it shows over black, its
@@ -495,17 +488,11 @@ mod tests {
     fn a_colour_without_alpha_is_written_composited_over_black() {
         let color = Value::Color(ColorValue::new(1., 0., 1., 0.5));
         let opaque = Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
-            space: ColorSpace::Srgb,
+            transfer: Transfer::Srgb,
             alpha: AlphaEncoding::Opaque,
+            range: ColorRange::Overshoot,
         };
-        let floats: Vec<f32> = bytes_of(&color, opaque)
-            .unwrap()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|chunk| f32::from_ne_bytes(*chunk))
-            .collect();
+        let floats = floats_of(bytes_of(&color, opaque, Format::F32).unwrap());
         let [red, green, blue, alpha] = floats[..] else {
             panic!("{floats:?}");
         };
@@ -520,18 +507,16 @@ mod tests {
         let matrix = glam::DMat3::from_cols_array(&[1., 2., 3., 4., 5., 6., 7., 8., 9.]);
         let bytes = bytes_of(
             &Value::Matrix3(Matrix3Value(matrix)),
-            Encoding::Matrix3(FloatWidth::F32),
+            Encoding::Matrix3,
+            Format::F32,
         )
         .unwrap();
         assert_eq!(bytes.len(), 48);
-        let floats: Vec<f32> = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|chunk| f32::from_ne_bytes(*chunk))
-            .collect();
         // Each column is 3 values then a zero pad.
-        assert_eq!(floats, vec![1., 2., 3., 0., 4., 5., 6., 0., 7., 8., 9., 0.]);
+        assert_eq!(
+            floats_of(bytes),
+            vec![1., 2., 3., 0., 4., 5., 6., 0., 7., 8., 9., 0.]
+        );
     }
 
     /// A value of the wrong ValueType is a compiler bug (`connect_uniforms`' pin type check
@@ -541,7 +526,8 @@ mod tests {
     fn a_wrong_kind_value_is_an_internal_error() {
         let error = bytes_of(
             &Value::Bool(BoolValue(true)),
-            Encoding::Matrix3(FloatWidth::F32),
+            Encoding::Matrix3,
+            Format::F32,
         )
         .unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::Internal);

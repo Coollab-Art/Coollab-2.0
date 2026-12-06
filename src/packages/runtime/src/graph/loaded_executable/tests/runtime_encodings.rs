@@ -11,20 +11,25 @@ use crate::operations::{
     OpUninitializedImage, TargetFormat,
 };
 use slots::{
-    AlphaEncoding, ColorLosses, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
-    ResolvedValueConversion, SlotType, ValueType,
+    AlphaEncoding, ColorLosses, ColorRange, Encoding, Format, ResolvedValueConversion, SlotType,
+    Stored, Transfer, ValueType,
 };
 
 fn image_encoding_type() -> DataType {
     DataType::Slot(SlotType::single(ValueType::ImageEncoding))
 }
 
-fn srgb_f16_overshoot() -> Encoding {
-    Encoding::Color {
-        storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
-        space: ColorSpace::Srgb,
+fn srgb_f16(range: ColorRange) -> Stored {
+    let encoding = Encoding::Color {
+        transfer: Transfer::Srgb,
         alpha: AlphaEncoding::Straight,
-    }
+        range,
+    };
+    Stored::new(encoding, Format::F16).unwrap()
+}
+
+fn srgb_f16_overshoot() -> Stored {
+    srgb_f16(ColorRange::Overshoot)
 }
 
 /// An image at the render size in the encoding `encoding` gives.
@@ -150,7 +155,7 @@ fn a_pipeline_whose_target_is_resolved_at_runtime_is_linked_again_only_when_its_
     let (changed, output) = counted(&mut runtime, |runtime| {
         step_and_render(runtime, &mut simulation)
     });
-    assert_eq!(*output.encoding(), srgb_f16_overshoot());
+    assert_eq!(*output.stored(), srgb_f16_overshoot());
     assert_eq!(changed.get(Counter::PipelinesLinked), 1);
 }
 
@@ -177,7 +182,7 @@ fn clamping_conversion(converting: fn(Operand, Operand) -> Operation) -> DataFun
     let encoding = stored(&mut pool, "encoding", image_encoding_type());
     let target = constant(
         &mut pool,
-        Value::ImageEncoding(ImageEncodingValue(Encoding::SRGB_U8_STRAIGHT)),
+        Value::ImageEncoding(ImageEncodingValue(Stored::SRGB_U8_STRAIGHT)),
     );
     DataFunctionCode {
         operations: vec![
@@ -223,11 +228,11 @@ fn a_clamp_known_only_at_runtime_warns_at_runtime() {
         let mut simulation = runtime
             .instantiate(executable_of(clamping_conversion(operation)))
             .unwrap();
-        let mut warnings_with = |encoding: Encoding| {
+        let mut warnings_with = |stored: Stored| {
             set(
                 &mut simulation,
                 "encoding",
-                Value::ImageEncoding(ImageEncodingValue(encoding)),
+                Value::ImageEncoding(ImageEncodingValue(stored)),
             );
             step(&mut runtime, &mut simulation);
             simulation.warnings()
@@ -235,12 +240,6 @@ fn a_clamp_known_only_at_runtime_warns_at_runtime() {
         let warnings = warnings_with(srgb_f16_overshoot());
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].find::<NodeId>(), Some(&reader()));
-        let in_range = Encoding::color(
-            ColorSpace::Srgb,
-            AlphaEncoding::Straight,
-            ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
-        )
-        .unwrap();
-        assert!(warnings_with(in_range).is_empty());
+        assert!(warnings_with(srgb_f16(ColorRange::InRange)).is_empty());
     }
 }

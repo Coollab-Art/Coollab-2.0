@@ -15,7 +15,7 @@ use crate::prelude::*;
 use image::GenericImageView;
 use slots::prelude::{ColorValue, Value};
 
-/// An image: what identifies its pixels, their encoding, and the one
+/// An image: what identifies its pixels, how they are stored, and the one
 /// representation it was made as - pixels on the CPU, or a texture. Its
 /// upload to the GPU and its readback to the CPU, when needed, are store
 /// entries keyed by its key and format, shared by every image of that key and
@@ -28,12 +28,12 @@ pub struct ImageData {
     /// one from what it was made from.
     key: Key,
     content: ImageContent,
-    /// What its pixels mean. How they are stored is its texture's format, or
-    /// `texture_format_of(encoding)` for CPU pixels.
-    // TODO(Image) refuse an encoding no texture stores when the image is
-    // made, and keep its format: `format` and `upload_key` would no longer
-    // fail, nor `existing_upload` turn that failure into `None`.
-    encoding: Encoding,
+    /// What its pixels mean and their format: its texture's, or the one its CPU pixels are
+    /// uploaded in (`texture_format_of`).
+    // TODO(Image) refuse a description no texture stores when the image is
+    // made: `format` and `upload_key` would no longer fail, nor
+    // `existing_upload` turn that failure into `None`.
+    stored: Stored,
 }
 
 #[derive(Clone, Debug)]
@@ -91,7 +91,7 @@ impl std::fmt::Debug for CpuImage {
     }
 }
 
-/// An image converted into another encoding (`ImageData::converted_to`,
+/// An image converted into another description (`ImageData::converted_to`,
 /// `resampled`, `read_as`, `mipmapped`), and whether the conversion clamped
 /// its colours into [0, 1].
 #[derive(Debug, Clone)]
@@ -101,24 +101,24 @@ pub struct Converted {
 }
 
 impl ImageData {
-    pub fn from_cpu(key: Key, image: CpuImage, encoding: Encoding) -> Self {
+    pub fn from_cpu(key: Key, image: CpuImage, stored: Stored) -> Self {
         Self {
             key,
             content: ImageContent::Cpu(image),
-            encoding,
+            stored,
         }
     }
 
     /// A `size`-sized image of one colour, built on the CPU and uploaded by
-    /// its first GPU reader, in an encoding holding it: 8 bits, sRGB with
+    /// its first GPU reader, stored so it holds it: 8 bits, sRGB with
     /// straight alpha, for a colour in [0, 1], and as the value holds it
-    /// (`ColorValue::ENCODING`, floats) for one past it, never clamped.
+    /// (`Stored::COLOR_VALUE`, floats) for one past it, never clamped.
     // TODO(Perf) for large uniforms, clear a GPU texture to the color instead of
     // allocating + uploading a full CPU image.
     pub fn flat_color(key: Key, color: ColorValue, size: ImageSize) -> Self {
         let channels = color.channels();
-        let encoding = Self::flat_color_encoding(color);
-        let image = if encoding == Encoding::SRGB_U8_STRAIGHT {
+        let stored = Self::flat_color_storage(color);
+        let image = if stored == Stored::SRGB_U8_STRAIGHT {
             let pixel = image::Rgba(channels.map(|channel| (channel * 255.).round() as u8));
             image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
                 size.width(),
@@ -132,52 +132,52 @@ impl ImageData {
                 image::Rgba(channels),
             ))
         };
-        Self::from_cpu(key, CpuImage(Arc::new(image)), encoding)
+        Self::from_cpu(key, CpuImage(Arc::new(image)), stored)
     }
 
-    /// The encoding `flat_color` holds `color` in.
-    pub fn flat_color_encoding(color: ColorValue) -> Encoding {
+    /// How `flat_color` stores `color`.
+    pub fn flat_color_storage(color: ColorValue) -> Stored {
         if color
             .channels()
             .iter()
             .all(|channel| (0. ..=1.).contains(channel))
         {
-            Encoding::SRGB_U8_STRAIGHT
+            Stored::SRGB_U8_STRAIGHT
         } else {
-            ColorValue::ENCODING
+            Stored::COLOR_VALUE
         }
     }
 
-    /// A `size`-sized image of one `value`, stored in `encoding`, of its
+    /// A `size`-sized image of one `value`, stored as `stored` says, of its
     /// ValueType: a constant texture of a direction or of numbers (a flat normal
     /// map points straight out of its surface). A colour's is `flat_color`.
-    pub fn flat(key: Key, value: &Value, encoding: Encoding, size: ImageSize) -> Result<Self> {
-        let texel = stored_texel(value, &encoding)?;
+    pub fn flat(key: Key, value: &Value, stored: Stored, size: ImageSize) -> Result<Self> {
+        let texel = stored_texel(value, &stored.encoding())?;
         Ok(Self::from_cpu(
             key,
             CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
                 image::Rgba32FImage::from_pixel(size.width(), size.height(), image::Rgba(texel)),
             ))),
-            encoding,
+            stored,
         ))
     }
 
-    /// A `size`-sized image in `encoding` whose every texel stores zeros.
-    pub fn blank(key: Key, encoding: Encoding, size: ImageSize) -> Self {
+    /// A `size`-sized image stored as `stored` says whose every texel stores zeros.
+    pub fn blank(key: Key, stored: Stored, size: ImageSize) -> Self {
         Self::from_cpu(
             key,
             CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
                 image::Rgba32FImage::new(size.width(), size.height()),
             ))),
-            encoding,
+            stored,
         )
     }
 
-    pub fn from_gpu(key: Key, texture: PooledTexture, encoding: Encoding) -> Self {
+    pub fn from_gpu(key: Key, texture: PooledTexture, stored: Stored) -> Self {
         Self {
             key,
             content: ImageContent::Gpu(texture),
-            encoding,
+            stored,
         }
     }
 
@@ -185,8 +185,8 @@ impl ImageData {
         self.key
     }
 
-    pub fn encoding(&self) -> &Encoding {
-        &self.encoding
+    pub fn stored(&self) -> &Stored {
+        &self.stored
     }
 
     pub fn size(&self) -> Result<ImageSize> {
@@ -201,7 +201,7 @@ impl ImageData {
 
     /// On the GPU, uploading a CPU image first - straight into its mip chain
     /// when a linear filter shrinks it; itself when already at `target_size`.
-    /// Filtered in linear premultiplied light, in its own encoding.
+    /// Filtered in linear premultiplied light, stored as it is.
     pub fn resized(
         &self,
         target_size: ImageSize,
@@ -209,12 +209,12 @@ impl ImageData {
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let key = Key::of(&(self.key, target_size, settings));
-        // In its own encoding, it loses nothing.
+        // Stored as it is, it loses nothing.
         Ok(self
             .resampled(
                 target_size,
                 settings,
-                &self.encoding,
+                &self.stored,
                 ColorLosses::default(),
                 key,
                 ctx,
@@ -222,8 +222,8 @@ impl ImageData {
             .image)
     }
 
-    /// The image at `target_size`, placed and filtered as `settings` say, in
-    /// `target`'s encoding, what it can't hold lost as `losses` says, under
+    /// The image at `target_size`, placed and filtered as `settings` say, stored
+    /// as `target`, what it can't hold lost as `losses` says, under
     /// `key`. Filtered as its type wants
     /// (`TexelConversion::through_filtering`); on the GPU, a CPU image
     /// uploaded first.
@@ -231,7 +231,7 @@ impl ImageData {
         &self,
         target_size: ImageSize,
         settings: ResizeBehaviour,
-        target: &Encoding,
+        target: &Stored,
         losses: ColorLosses,
         key: Key,
         ctx: &mut FrameContext<'_>,
@@ -240,7 +240,11 @@ impl ImageData {
         if source_size == target_size {
             return self.converted_to(target, losses, key, ctx);
         }
-        let conversion = TexelConversion::through_filtering(&self.encoding, target, losses)?;
+        let conversion = TexelConversion::through_filtering(
+            &self.stored.encoding(),
+            &target.encoding(),
+            losses,
+        )?;
         ctx.frame.count(Counter::Resizes);
         Ok(Converted {
             image: self.blitted(target_size, settings, target, conversion, key, ctx)?,
@@ -248,14 +252,14 @@ impl ImageData {
         })
     }
 
-    /// The image in `target`'s encoding, what it can't hold lost as `losses`
+    /// The image stored as `target`, what it can't hold lost as `losses`
     /// says, each pixel's value converted as `value_conversion` says (a
     /// wire's remap, a luminance), at `fitted`'s size, placed and filtered as
     /// it says, or at its own, under `key`. Never itself: even in `target`,
     /// its pixels change.
     pub fn read_as(
         &self,
-        target: &Encoding,
+        target: &Stored,
         losses: ColorLosses,
         value_conversion: TexelValueConversion,
         fitted: Option<(ImageSize, ResizeBehaviour)>,
@@ -263,8 +267,8 @@ impl ImageData {
         ctx: &mut FrameContext<'_>,
     ) -> Result<Converted> {
         let conversion = TexelConversion::with_value_conversion(
-            &self.encoding,
-            target,
+            &self.stored.encoding(),
+            &target.encoding(),
             losses,
             value_conversion,
         )?;
@@ -284,20 +288,20 @@ impl ImageData {
         })
     }
 
-    /// The image blitted into a texture of `target_size` in `target`'s
-    /// encoding, placed and filtered as `settings` say, its texels converted
+    /// The image blitted into a texture of `target_size` stored as `target`,
+    /// placed and filtered as `settings` say, its texels converted
     /// as `conversion` says.
     fn blitted(
         &self,
         target_size: ImageSize,
         settings: ResizeBehaviour,
-        target: &Encoding,
+        target: &Stored,
         conversion: TexelConversion,
         key: Key,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let source_size = self.size()?;
-        let format = texture_format_of(target)?;
+        let format = texture_format_of(target.value_type(), &target.format())?;
         let destination_rect = settings
             .placement
             .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
@@ -309,7 +313,7 @@ impl ImageData {
         let source = if shrinks && settings.filter == InterpolationFilter::Linear {
             self.mipmapped(
                 Key::of(&("mipmapped", self.key)),
-                &self.encoding,
+                &self.stored,
                 ColorLosses::default(),
                 ctx,
             )?
@@ -357,12 +361,12 @@ impl ImageData {
         required: TextureRequirement,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
-        let encoding = self.encoding;
+        let stored = self.stored;
         let taken = self.into_gpu_texture(mode, required, ctx)?;
         let written = ctx.reuse_or(taken, |shared, ctx| {
             written_instead(&shared, mode, required, ctx)
         })?;
-        Ok(ImageData::from_gpu(key, written, encoding))
+        Ok(ImageData::from_gpu(key, written, stored))
     }
 
     /// The image as a texture fitting `required`, as `bindable_texture` gives
@@ -385,7 +389,7 @@ impl ImageData {
             }
             ImageContent::Cpu(ref cpu) => cpu,
         };
-        let format = texture_format_of(&self.encoding)?;
+        let format = self.cpu_pixels_format()?;
         match mode {
             WriteMode::Overwrite => Ok(Taken::fresh(
                 ctx.acquire_texture(&self.cpu_writable_spec(required, ctx)?)?,
@@ -421,7 +425,7 @@ impl ImageData {
         copied(&texture, required, ctx)
     }
 
-    /// The image in `target`'s encoding with its whole mip chain, under
+    /// The image stored as `target` with its whole mip chain, under
     /// `key`, for a reader that samples above level 0: no other texture has
     /// levels (`240-Mipmaps Where Read.md`). What `target` can't hold is
     /// lost as `losses` says, on level 0, and each level filtered as its
@@ -431,11 +435,11 @@ impl ImageData {
     pub fn mipmapped(
         &self,
         key: Key,
-        target: &Encoding,
+        target: &Stored,
         losses: ColorLosses,
         ctx: &mut FrameContext<'_>,
     ) -> Result<Converted> {
-        let format = texture_format_of(target)?;
+        let format = texture_format_of(target.value_type(), &target.format())?;
         if !renders_as_float(format, ctx.gpu.device.features()) {
             let converted = self.converted_to(target, losses, key, ctx)?;
             return Ok(Converted {
@@ -446,7 +450,7 @@ impl ImageData {
                 ..converted
             });
         }
-        let is_in_target = self.encoding.holds_as(target);
+        let is_in_target = self.stored.holds_as(target);
         let mut clamp = ColorClamp::None;
         let destination = match &self.content {
             // A loaded file goes straight into the chain, with no upload beside it.
@@ -469,7 +473,11 @@ impl ImageData {
                 if is_in_target {
                     copy_level_zero(&source, &destination, ctx)?;
                 } else {
-                    let conversion = TexelConversion::between(&self.encoding, target, losses)?;
+                    let conversion = TexelConversion::between(
+                        &self.stored.encoding(),
+                        &target.encoding(),
+                        losses,
+                    )?;
                     clamp = conversion.clamp();
                     ctx.blit(
                         source.base_level_view(),
@@ -486,7 +494,11 @@ impl ImageData {
         // Level 0 is in `target` already: nothing is left to lose.
         ctx.generate_mipmaps(
             &destination,
-            TexelConversion::through_filtering(target, target, ColorLosses::default())?,
+            TexelConversion::through_filtering(
+                &target.encoding(),
+                &target.encoding(),
+                ColorLosses::default(),
+            )?,
         )?;
         Ok(Converted {
             image: ImageData::from_gpu(key, destination, *target),
@@ -494,27 +506,28 @@ impl ImageData {
         })
     }
 
-    /// The image in `target`'s encoding, under `key`: itself when its own
-    /// already is, otherwise copied into a texture of that encoding,
-    /// converted on the way, what `target` can't hold lost as `losses` says.
+    /// The image stored as `target`, under `key`: itself when it already
+    /// is, otherwise copied into a texture of that format, converted on the
+    /// way, what `target` can't hold lost as `losses` says.
     pub fn converted_to(
         &self,
-        target: &Encoding,
+        target: &Stored,
         losses: ColorLosses,
         key: Key,
         ctx: &mut FrameContext<'_>,
     ) -> Result<Converted> {
-        if self.encoding.holds_as(target) {
+        if self.stored.holds_as(target) {
             return Ok(Converted {
                 image: self.clone(),
                 clamp: ColorClamp::None,
             });
         }
-        let conversion = TexelConversion::between(&self.encoding, target, losses)?;
+        let conversion =
+            TexelConversion::between(&self.stored.encoding(), &target.encoding(), losses)?;
         let source = self.to_gpu_texture(ctx)?;
         let destination = ctx.acquire_texture(&TextureSpec {
             size: source.spec().size,
-            format: texture_format_of(target)?,
+            format: texture_format_of(target.value_type(), &target.format())?,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
@@ -539,8 +552,13 @@ impl ImageData {
     pub fn format(&self) -> Result<wgpu::TextureFormat> {
         match &self.content {
             ImageContent::Gpu(texture) => Ok(texture.format()),
-            ImageContent::Cpu(_) => texture_format_of(&self.encoding),
+            ImageContent::Cpu(_) => self.cpu_pixels_format(),
         }
+    }
+
+    /// The format its CPU pixels are uploaded in: its description's.
+    fn cpu_pixels_format(&self) -> Result<wgpu::TextureFormat> {
+        texture_format_of(self.stored.value_type(), &self.stored.format())
     }
 
     /// The texture a pass writes the image into as `required` when it is on
@@ -551,14 +569,14 @@ impl ImageData {
         ctx: &FrameContext<'_>,
     ) -> Result<TextureSpec> {
         Ok(writable_spec(
-            upload_spec(self.size()?, texture_format_of(&self.encoding)?),
+            upload_spec(self.size()?, self.cpu_pixels_format()?),
             required,
             ctx.gpu.device.features(),
         ))
     }
 
     /// The image as a texture: its own, or its pixels uploaded in its
-    /// encoding's format (`texture_format_of`) - once for every image of its
+    /// description's format (`texture_format_of`) - once for every image of its
     /// key, kept in the store when its key is asked for again in a later
     /// step.
     pub fn to_gpu_texture(&self, ctx: &mut FrameContext<'_>) -> Result<PooledTexture> {
@@ -569,14 +587,10 @@ impl ImageData {
         if let Some(texture) = self.existing_upload(ctx) {
             return Ok(texture);
         }
-        let texture = upload_cpu_pixels(ctx, cpu, texture_format_of(&self.encoding)?, upload_spec)?;
+        let texture = upload_cpu_pixels(ctx, cpu, self.cpu_pixels_format()?, upload_spec)?;
         ctx.keep_twin(
             self.upload_key()?,
-            Data::Image(ImageData::from_gpu(
-                self.key,
-                texture.clone(),
-                self.encoding,
-            )),
+            Data::Image(ImageData::from_gpu(self.key, texture.clone(), self.stored)),
         );
         Ok(texture)
     }
@@ -594,7 +608,7 @@ impl ImageData {
 
     /// What the upload of its pixels is kept under.
     fn upload_key(&self) -> Result<Key> {
-        Ok(Key::of(&(self.key, texture_format_of(&self.encoding)?)))
+        Ok(Key::of(&(self.key, self.cpu_pixels_format()?)))
     }
 
     /// What its pixels take in RAM, when they are there.

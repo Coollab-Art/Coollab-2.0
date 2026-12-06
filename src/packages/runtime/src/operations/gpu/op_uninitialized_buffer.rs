@@ -9,7 +9,7 @@ use crate::prelude::*;
 /// writer holds it alone and writes it in place (`KeyKind::Fresh`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUninitializedBuffer {
-    pub element: Encoding,
+    pub element: Stored,
     #[input_pins]
     pub length: BufferLength,
 }
@@ -35,7 +35,7 @@ impl BufferLength {
     pub(crate) fn acquire(
         &self,
         ctx: &mut GpuContext,
-        element: Encoding,
+        element: Stored,
         content: FreshContent,
     ) -> Result<BufferData> {
         let (length, gpu_count) = match self {

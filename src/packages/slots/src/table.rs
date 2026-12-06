@@ -1,7 +1,5 @@
 use crate::slot_type::MemberMatch;
-use crate::{
-    Bundle, ElementRole, Encoding, Format, LeafType, Member, Role, SlotType, Stored, ValueType,
-};
+use crate::{Bundle, ElementRole, Held, LeafType, Member, Role, SlotType, Stored, ValueType};
 use std::ops::Deref;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -153,25 +151,25 @@ impl SlotType {
 }
 
 impl LeafType {
-    /// How each value of a Table's column of this type is stored, its form
+    /// How each value of a Table's column of this type is held, its form
     /// aside: what a CSV is parsed into, a function applied to every row
     /// gathers into, and an authored table stores - its
-    /// [`Self::value_storage`], for the ValueTypes a column holds. Errs on a type
-    /// a column can't hold yet.
+    /// [`Self::value_storage`], for the ValueTypes a column holds: stored, but
+    /// for a text, which sits in no format. Errs on a type a column can't hold yet.
     // TODO(Tables) the ValueTypes a column does not hold yet, which a CSV would
     // need a text spelling of.
-    pub fn column_storage(&self) -> Result<Stored> {
+    pub fn column_storage(&self) -> Result<Held> {
         match self.value_type() {
             // sRGB in [0, 1], what a CSV's colours usually are: the parser
             // refuses a component outside it.
-            ValueType::Color => Ok(if self.wrappers().with_alpha {
+            ValueType::Color => Ok(Held::Stored(if self.wrappers().with_alpha {
                 Stored::SRGB_F64_STRAIGHT
             } else {
                 Stored::SRGB_F64_OPAQUE
-            }),
+            })),
             // An option, by its number (`EnumOption::as_int`): what a cell holds, which renaming
             // an option keeps, and what a shader compares it with.
-            ValueType::Enum => Stored::new(Encoding::Integer, Format::I64),
+            ValueType::Enum => Ok(Held::Stored(Stored::INTEGER_I64)),
             value_type @ (ValueType::Radiance
             | ValueType::Percentage
             | ValueType::TimePoint
@@ -184,15 +182,15 @@ impl LeafType {
         }
     }
 
-    /// How the CPU stores one value of this type, whatever its form (`Stored::of_cpu_value`).
+    /// How the CPU holds one value of this type, whatever its form (`Held::of_cpu_value`).
     /// Errs on a type not supported here yet.
-    // TODO(Slots) every ValueType `Stored::of_cpu_value` holds, once what asks
+    // TODO(Slots) every ValueType `Held::of_cpu_value` holds, once what asks
     // this (a Table's column, a CSV) supports it.
-    pub fn value_storage(&self) -> Result<Stored> {
+    pub fn value_storage(&self) -> Result<Held> {
         let value_type = *self.value_type();
         let held = || {
-            Stored::of_cpu_value(value_type)
-                .with_internal_context(|| format!("a value of {value_type:?} is stored no way"))
+            Held::of_cpu_value(value_type)
+                .with_internal_context(|| format!("a value of {value_type:?} is held no way"))
         };
         let encoding = match value_type {
             ValueType::Color | ValueType::Radiance => return held(),

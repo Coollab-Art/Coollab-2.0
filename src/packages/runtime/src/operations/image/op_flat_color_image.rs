@@ -7,7 +7,7 @@ pub struct OpFlatColorImage {
     /// The encoding its compiler declared it produces, a constant colour's
     /// (`ImageData::flat_color_encoding`); `None` for a colour known only at
     /// runtime.
-    pub declared_encoding: Option<Encoding>,
+    pub declared_encoding: Option<Stored>,
 }
 
 impl Execute for OpFlatColorImage {
@@ -16,11 +16,11 @@ impl Execute for OpFlatColorImage {
         let size = ctx.resolve(&self.size)?.0;
         let image = ImageData::flat_color(ctx.output_key(0), color, size);
         if let Some(declared) = &self.declared_encoding
-            && image.encoding() != declared
+            && image.stored() != declared
         {
             return Err(internal_error!(
                 "a flat colour declared {declared:?} holds {color:?}, which takes {:?}",
-                image.encoding()
+                image.stored()
             ));
         }
         Ok(ExecuteOutcome::Ready(vec![Data::Image(image)]))

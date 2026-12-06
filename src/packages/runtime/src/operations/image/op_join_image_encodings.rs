@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use slots::prelude::{ImageEncodingValue, Value};
 
-/// The join of its `Color` images' encodings (`Encoding::join`), keyed by
+/// The join of its `Color` images' stored encodings (`Stored::join`), keyed by
 /// the encoding it gives (`KeyKind::Output`): what reads it runs again only
 /// when the join changes, not each time its images do. See
 /// `294-Declared Image Kinds and the Encoding Join.md`.
@@ -12,11 +12,11 @@ pub struct OpJoinImageEncodings {
 
 impl Execute for OpJoinImageEncodings {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let encodings = (self.images.iter())
-            .map(|image| Ok(*ctx.resolve(image)?.encoding()))
+        let stored = (self.images.iter())
+            .map(|image| Ok(*ctx.resolve(image)?.stored()))
             .collect::<Result<Vec<_>>>()?;
         Ok(ExecuteOutcome::Ready(vec![Data::Value(
-            Value::ImageEncoding(ImageEncodingValue(Encoding::join(encodings)?)),
+            Value::ImageEncoding(ImageEncodingValue(Stored::join(stored)?)),
         )]))
     }
 }

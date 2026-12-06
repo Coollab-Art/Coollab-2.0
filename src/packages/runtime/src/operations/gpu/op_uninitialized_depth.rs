@@ -11,7 +11,11 @@ impl Execute for OpUninitializedDepth {
         let size = ctx.resolve(&self.size)?.0;
         let texture = ctx.acquire_texture(&uninitialized_depth_spec(size, self.format))?;
         Ok(ExecuteOutcome::Ready(vec![Data::Image(
-            ImageData::from_gpu(ctx.output_key(0), texture, encoding_of_format(self.format)?),
+            ImageData::from_gpu(
+                ctx.output_key(0),
+                texture,
+                Stored::new(Encoding::Depth, format_of_texture(self.format)?)?,
+            ),
         )]))
     }
 }

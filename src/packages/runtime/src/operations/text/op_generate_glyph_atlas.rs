@@ -113,7 +113,7 @@ impl Execute for OpGenerateGlyphAtlas {
         let atlas_image = ImageData::from_cpu(
             ctx.output_key(0),
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(atlas))),
-            Encoding::SRGB_U8_PREMULTIPLIED,
+            Stored::SRGB_U8_PREMULTIPLIED,
         );
 
         // In `GlyphAtlasOutputs` field order - the compiler-side struct is the

@@ -1,4 +1,4 @@
-use crate::operations::gpu::encoding_from_pin;
+use crate::operations::gpu::stored_from_pin;
 use crate::prelude::*;
 use crate::{Converted, NodeId, attached_to_ui_node};
 use slots::{ColorLosses, ResolvedValueConversion};
@@ -16,7 +16,7 @@ pub struct OpConvertImage {
     pub target: InputPin<DtyImageEncoding>,
     /// What else passes through as it is: the other encodings its reader
     /// accepts. Only when not `fitted`, and converting no value at runtime.
-    pub also_accepted: Vec<Encoding>,
+    pub also_accepted: Vec<Stored>,
     pub losses: ColorLosses,
     pub value_conversion: ResolvedValueConversion,
     #[input_pins]
@@ -78,17 +78,21 @@ impl ClampedReading {
 impl Execute for OpConvertImage {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let image = ctx.resolve(&self.image)?;
-        let target = encoding_from_pin(&self.target, ctx)?;
+        let target = stored_from_pin(&self.target, ctx)?;
         let key = ctx.output_key(0);
         let fitted = match &self.fitted {
             Some(fitted) => Some((ctx.resolve(&fitted.target_size)?.0, fitted.behaviour)),
             None => None,
         };
         let value_conversion =
-            TexelValueConversion::new(&self.value_conversion, image.encoding(), &target)?;
+            TexelValueConversion::new(
+            &self.value_conversion,
+            &image.stored().encoding(),
+            &target.encoding(),
+        )?;
         let passes_through = value_conversion == TexelValueConversion::default()
             && fitted.is_none()
-            && (self.also_accepted.iter()).any(|accepted| image.encoding().holds_as(accepted));
+            && (self.also_accepted.iter()).any(|accepted| image.stored().holds_as(accepted));
         let converted = if passes_through {
             Converted {
                 image,

@@ -47,7 +47,7 @@ impl Execute for OpColumnsToImage {
             ImageData::from_gpu(
                 ctx.output_key(0),
                 texture,
-                Encoding::Number(FloatWidth::F32),
+                Stored::NUMBER_F32,
             ),
         )]))
     }
