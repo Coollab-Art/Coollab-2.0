@@ -28,7 +28,7 @@ use scene_format::{EntryDeclaration, EntryMetadata, InlinedGraph, Linkage, Loade
 use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
-    Accepts, ArchetypePart, BoolWidth, BoundTypes, BundleContract, Carrier, DefaultFunction,
+    Accepts, ArchetypePart, BoolWidth, BundleContract, Carrier, DefaultFunction,
     Encoding, EnumValueBridge, FloatWidth, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract,
     IntWidth, Interface, LeafType, OutputSlot, OutputSlotContract, Produces, QuickFix, Role,
     SlotId, Table, ValueType,
@@ -162,6 +162,14 @@ const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
     },
 };
 
+/// How a built-in scene's graph takes its inputs ([`BuiltInScene::graph`]).
+enum InputBinding {
+    /// Each forwarded as the graph's: the graph inlined into one placing it.
+    Forwarded,
+    /// Each a parameter of the graph: the graph called.
+    Parameters,
+}
+
 /// The input of a renderer's particles, playing `ArchetypePart::RendererInput`.
 const PARTICLES_INPUT: &str = "particles";
 
@@ -227,20 +235,31 @@ impl BuiltInScene {
         (self.hir_node)(bound)
     }
 
-    /// Its graph inlined into one placing it, its inputs bound to `bound`: its HirNode, each input
-    /// forwarded as the graph's, but those playing an inherited role, which the graph asks the one
-    /// placing it for.
-    fn inlined_graph(&self, bound: &BoundTypes) -> Result<HirGraph> {
+    /// Its graph: its HirNode for what `bound` binds, labelled `label`, its inputs taken as
+    /// `binding` says - but those playing an inherited role, which the HirNode asks its graph for
+    /// itself - and its outputs the graph's.
+    fn graph(&self, label: String, bound: &BoundSlots, binding: InputBinding) -> Result<HirGraph> {
         let interface = self.interface()?;
         let mut graph = HirGraph::new();
-        let mut node = self.hir_node(&BoundSlots::of_types(bound.clone()))?;
-        node.set_label(self.label.to_owned());
-        for input in interface.positional_inputs() {
-            let id = input.contract.id.as_str();
-            let pin = (node.input_pins_mut().into_iter())
-                .find(|pin| pin.name() == id)
-                .with_internal_context(|| format!("the HirNode has no input `{id}`"))?;
-            graph.forward_input(pin)?;
+        let mut node = self.hir_node(bound)?;
+        node.set_label(label);
+        match binding {
+            InputBinding::Forwarded => {
+                for input in interface.positional_inputs() {
+                    let id = input.contract.id.as_str();
+                    let pin = (node.input_pins_mut().into_iter())
+                        .find(|pin| pin.name() == id)
+                        .with_internal_context(|| format!("the HirNode has no input `{id}`"))?;
+                    graph.forward_input(pin)?;
+                }
+            }
+            InputBinding::Parameters => {
+                let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
+                for (input, parameter) in interface.positional_inputs().zip(parameters) {
+                    node.input_pin(input.contract.id.as_str())?
+                        .connect(parameter)?;
+                }
+            }
         }
         let outputs = graph.add_erased_node(node);
         for (index, output) in interface.outputs.iter().enumerate() {
@@ -302,16 +321,17 @@ impl SceneFormat for BuiltInSource {
     /// Called, but inlined where an input takes a function, which never crosses a compilation
     /// unit.
     fn load(&self, _: &str) -> Result<Loaded> {
-        let interface = self.scene()?.interface()?;
+        let scene = self.scene()?;
+        let interface = scene.interface()?;
         if !interface.inputs.iter().any(places_a_function) {
             return Ok(Loaded::called((interface, Vec::new())));
         }
-        let scene = self.scene()?;
         Ok(Loaded {
             interface,
             warnings: Vec::new(),
             linkage: Linkage::Inlined(InlinedGraph::new(move |bound, _| {
-                scene.inlined_graph(bound)
+                let bound = BoundSlots::of_types(bound.clone());
+                scene.graph(scene.label.to_owned(), &bound, InputBinding::Forwarded)
             })),
         })
     }
@@ -324,22 +344,9 @@ impl SceneFormat for BuiltInSource {
         bound: &BoundSlots,
         _: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
-        let scene = self.scene()?;
-        let interface = scene.interface()?;
-        let mut graph = HirGraph::new();
-        let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
-        let mut node = scene.hir_node(bound)?;
-        node.set_label(scene_name.to_owned());
-        // An input playing an inherited role is no parameter: the HirNode
-        // asks its graph for that role itself.
-        for (input, parameter) in interface.positional_inputs().zip(parameters) {
-            node.input_pin(input.contract.id.as_str())?
-                .connect(parameter)?;
-        }
-        let outputs = graph.add_erased_node(node);
-        for (index, output) in interface.outputs.iter().enumerate() {
-            graph.add_output(output.contract.id.as_str(), outputs.at(index)?);
-        }
+        let graph =
+            self.scene()?
+                .graph(scene_name.to_owned(), bound, InputBinding::Parameters)?;
         Ok((graph, Vec::new()))
     }
 }

@@ -385,7 +385,7 @@ impl<'a> SceneLowering<'a> {
                 // An inlined scene steps with the graph placing it.
                 if ui_node.update_rate != UpdateRate::EveryFrame {
                     return Err(user_error!(
-                        "'{}' sets its own update rate, which a Brick does not take: it is computed wherever it is read",
+                        "'{}' sets its own update rate, which a Brick, or a scene with an input taking a function, does not take: it is computed wherever it is read",
                         ui_node.instance_label
                     )
                     .fix("set it to update every frame"));

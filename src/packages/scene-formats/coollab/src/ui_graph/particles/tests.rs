@@ -12,6 +12,7 @@ use compiler::particles::ParticleShape;
 use compiler::particles::{
     ColumnOverride, Conflict, Dimension, HirParticleSystem, drive_toggle_id,
 };
+use runtime::operations::prelude::Operation;
 use runtime::{NodeId, UiNodePath, ValueKey};
 use scene_format::{FileOnDisk, Scene, SceneHashes, SceneId, Scenes};
 use shader_utils::NAGA_STACK_SIZE;
@@ -827,7 +828,7 @@ fn an_error_on_a_member_is_located_on_the_ui_node_placing_it() {
 }
 
 /// Two placements of one pack bring its renderer twice, each inlined into the graph - Sprites
-/// takes a function, its image - which compile into one system.
+/// takes a function, its image - which compile into one system, drawing its particles twice.
 #[test]
 fn two_placements_of_a_pack_bring_two_renderers() {
     let rules = rules();
@@ -839,15 +840,20 @@ fn two_placements_of_a_pack_bring_two_renderers() {
             UiNodeKind::Scene(PlacedScene::new(SPRITES)),
         ],
     );
+    // TODO(Particles) Each renderer inlined, an error in one is no longer located on the pack
+    // UiNode placing it, as a call site did before Sprites took a function.
     let ui_graph = graph(vec![UiNodeKind::pack(PACK), UiNodeKind::pack(PACK)]);
     let (graph, warnings) =
         build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
-    let renderers = (graph.nodes().iter())
-        .filter(|node| node.as_any().is::<HirGraph>())
+    // A pass drawing one instance per particle, unlike the one compositing the two images.
+    let particle_draws = (compile(graph).functions())
+        .flat_map(|(_, function)| function.code.operations.iter())
+        .filter(|operation| {
+            matches!(operation, Operation::RenderPass(pass) if pass.instance_end.is_some())
+        })
         .count();
-    assert_eq!(renderers, 2);
-    compile(graph);
+    assert_eq!(particle_draws, 2);
 }
 
 /// Two placements of a pack whose Table spawner a Table scene feeds place that scene twice:
