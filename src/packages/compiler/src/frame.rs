@@ -78,16 +78,44 @@ mod tests {
             ] {
                 let arguments: &[&[f64]] = &[&point.to_array(), &size.to_array()];
                 calls.extend([
-                    call("scene_from_pixel", arguments, &slots::scene_from_pixel(point, size).to_array()),
-                    call("pixel_from_scene", arguments, &slots::pixel_from_scene(point, size).to_array()),
-                    call("uv_from_scene", arguments, &slots::uv_from_scene(point, size).to_array()),
-                    call("scene_from_uv", arguments, &slots::scene_from_uv(point, size).to_array()),
-                    call("clip_from_scene", arguments, &slots::clip_from_scene(point, size).to_array()),
+                    call(
+                        "scene_from_pixel",
+                        arguments,
+                        &slots::scene_from_pixel(point, size).to_array(),
+                    ),
+                    call(
+                        "pixel_from_scene",
+                        arguments,
+                        &slots::pixel_from_scene(point, size).to_array(),
+                    ),
+                    call(
+                        "uv_from_scene",
+                        arguments,
+                        &slots::uv_from_scene(point, size).to_array(),
+                    ),
+                    call(
+                        "scene_from_uv",
+                        arguments,
+                        &slots::scene_from_uv(point, size).to_array(),
+                    ),
+                    call(
+                        "clip_from_scene",
+                        arguments,
+                        &slots::clip_from_scene(point, size).to_array(),
+                    ),
                 ]);
                 let point_only: &[&[f64]] = &[&point.to_array()];
                 calls.extend([
-                    call("clip_from_uv", point_only, &slots::clip_from_uv(point).to_array()),
-                    call("uv_from_clip", point_only, &slots::uv_from_clip(point).to_array()),
+                    call(
+                        "clip_from_uv",
+                        point_only,
+                        &slots::clip_from_uv(point).to_array(),
+                    ),
+                    call(
+                        "uv_from_clip",
+                        point_only,
+                        &slots::uv_from_clip(point).to_array(),
+                    ),
                 ]);
             }
             calls.push(call(

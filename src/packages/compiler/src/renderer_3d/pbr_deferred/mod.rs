@@ -19,8 +19,9 @@ use crate::renderer_3d::model_parsing::{
 use crate::renderer_3d::{WORLD_POSITION_ENCODING, connect_eye_pos};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::operations::prelude::{
-    DataType, DtyBool, DtyImageSize, DtyLength, DtyMatrix4, DtyNumber, DtyPath, DtyPosition3D, DtySampler,
-    FileDepth, FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
+    DataType, DtyBool, DtyImageSize, DtyLength, DtyMatrix4, DtyNumber, DtyPath, DtyPosition3D,
+    DtySampler, FileDepth, FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes,
+    SamplerFilter,
 };
 use runtime::operations::wgpu;
 use slots::prelude::{

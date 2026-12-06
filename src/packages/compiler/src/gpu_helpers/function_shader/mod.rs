@@ -18,8 +18,6 @@ pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_
 use super::hir_constant_sampler::NO_ANISOTROPY;
 use super::{TextureReads, UniformFields};
 use crate::FRAME_WGSL;
-use glam::DVec2;
-use slots::pixels_per_scene_unit;
 use crate::ir::{
     HirValueFunction, IrGraph, IrNode, RowLayout, ValueFunctionTable, ValueFunctionType,
     output_spec,
@@ -32,8 +30,10 @@ use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
     CodeEnvironment, ComposedShader, PartFunction, PartItem, WgslComposer, WrittenNames,
 };
+use glam::DVec2;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
 use runtime::operations::prelude::DataType;
+use slots::pixels_per_scene_unit;
 use slots::{AcceptedEncodings, Application, Encoding, ValueType};
 use std::collections::HashMap;
 use std::fmt;

@@ -1,10 +1,10 @@
 use super::UniformFields;
-use crate::{FRAME_WGSL, GlslUniformBlock};
 use crate::hir_graph::{HirNode, *};
 use crate::ir::*;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
 use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_outputs};
+use crate::{FRAME_WGSL, GlslUniformBlock};
 use runtime::operations::prelude::{DataType, DtyColorAttachment, ShaderStage};
 use runtime::operations::wgpu;
 use slots::SlotType;

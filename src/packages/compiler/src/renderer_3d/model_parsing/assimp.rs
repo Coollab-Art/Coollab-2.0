@@ -139,10 +139,13 @@ pub fn importable_model_extensions() -> Vec<String> {
 /// ([`ModelCoordinates`]).
 pub fn parse_model(path: &Path, undeclared: ModelCoordinates) -> Result<ModelData> {
     let coordinates = ModelCoordinates::declared_by(path).unwrap_or(undeclared);
-    let scene_from_file = coordinates.scene_from_file().to_cols_array_2d().map(|column| {
-        let [x, y, z, w] = column;
-        Vector4D::new(x, y, z, w)
-    });
+    let scene_from_file = coordinates
+        .scene_from_file()
+        .to_cols_array_2d()
+        .map(|column| {
+            let [x, y, z, w] = column;
+            Vector4D::new(x, y, z, w)
+        });
     let scene = asset_importer::Importer::new()
         .read_file(path)
         .with_post_process(
@@ -437,7 +440,11 @@ mod tests {
         let (positions, normals) = triangle(FLAT_ON_Y, ModelCoordinates::default());
         assert!(positions.iter().all(|position| position.z.abs() < 1e-4));
         assert!(positions.contains(&glam::Vec3::new(0., 100., 0.)));
-        assert!(normals.iter().all(|normal| normal.abs_diff_eq(glam::Vec3::Z, 1e-4)));
+        assert!(
+            normals
+                .iter()
+                .all(|normal| normal.abs_diff_eq(glam::Vec3::Z, 1e-4))
+        );
     }
 
     #[test]
@@ -448,7 +455,11 @@ mod tests {
         };
         let (positions, normals) = triangle(FLAT_ON_Y, coordinates);
         assert!(positions.contains(&glam::Vec3::new(0., 0., -100.)));
-        assert!(normals.iter().all(|normal| normal.abs_diff_eq(glam::Vec3::Y, 1e-4)));
+        assert!(
+            normals
+                .iter()
+                .all(|normal| normal.abs_diff_eq(glam::Vec3::Y, 1e-4))
+        );
     }
 
     #[test]
@@ -462,6 +473,10 @@ mod tests {
             (positions.iter()).any(|position| position.abs_diff_eq(glam::Vec3::X, 1e-4)),
             "{positions:?}"
         );
-        assert!(normals.iter().all(|normal| (normal.length() - 1.).abs() < 1e-4));
+        assert!(
+            normals
+                .iter()
+                .all(|normal| (normal.length() - 1.).abs() < 1e-4)
+        );
     }
 }

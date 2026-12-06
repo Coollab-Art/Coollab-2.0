@@ -110,7 +110,10 @@ mod tests {
             assert!(view.is_finite(), "{view}");
             // In view space, the camera looks down `-Z`.
             let seen = view.transform_point3(target);
-            assert!(seen.abs_diff_eq(glam::DVec3::new(0., 0., -2.), 1e-9), "{seen}");
+            assert!(
+                seen.abs_diff_eq(glam::DVec3::new(0., 0., -2.), 1e-9),
+                "{seen}"
+            );
         }
         let (azimuth, elevation) = (0., 90f64.to_radians());
         let eye = orbit_eye(2., azimuth, elevation, target);

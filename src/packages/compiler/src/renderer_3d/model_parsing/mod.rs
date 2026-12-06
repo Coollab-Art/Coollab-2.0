@@ -232,9 +232,18 @@ mod tests {
     fn a_y_up_file_is_turned_z_up() {
         let scene_from_file = ModelCoordinates::default().scene_from_file();
         let near = |a: glam::Vec3, b: glam::Vec3| a.abs_diff_eq(b, 1e-6);
-        assert!(near(scene_from_file.transform_vector3(glam::Vec3::Y), glam::Vec3::Z));
-        assert!(near(scene_from_file.transform_vector3(glam::Vec3::Z), -glam::Vec3::Y));
-        assert!(near(scene_from_file.transform_vector3(glam::Vec3::X), glam::Vec3::X));
+        assert!(near(
+            scene_from_file.transform_vector3(glam::Vec3::Y),
+            glam::Vec3::Z
+        ));
+        assert!(near(
+            scene_from_file.transform_vector3(glam::Vec3::Z),
+            -glam::Vec3::Y
+        ));
+        assert!(near(
+            scene_from_file.transform_vector3(glam::Vec3::X),
+            glam::Vec3::X
+        ));
         // A rotation, never a mirror: a face keeps its winding.
         assert!((scene_from_file.determinant() - 1.).abs() < 1e-6);
     }
