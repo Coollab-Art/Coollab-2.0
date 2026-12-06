@@ -24,7 +24,7 @@ pub struct HirReadTable {
 impl HirReadTable {
     /// The table of `source`, its column `columns[i]` read as the member `i`
     /// of `table`. Errs on a member that is not a column, a column of a
-    /// ValueType a table can't hold yet (`LeafType::column_encoding`), or a
+    /// ValueType a table can't hold yet (`LeafType::column_storage`), or a
     /// number of ids other than the number of members.
     pub fn new(
         source: TableCellsSource,
@@ -49,8 +49,8 @@ impl HirReadTable {
                 Ok(TableColumn {
                     id: *id,
                     name: name.clone(),
-                    encoding: column
-                        .column_encoding()
+                    held: column
+                        .column_storage()
                         .with_context(|| format!("in the column `{}`", member.id))?,
                 })
             })
@@ -73,13 +73,11 @@ impl HirReadTable {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        // Each column in the encoding it is stored in (`LeafType::column_encoding`).
+        // Each column in the encoding it is stored in (`LeafType::column_storage`).
         vec![
-            OutputPinSpec::new("output", self.data_type()).with_part_produces(|column| {
-                column
-                    .column_encoding()
-                    .map_or(slots::Produces::AtRuntime, slots::Produces::Fixed)
-            }),
+            OutputPinSpec::new("output", self.data_type())
+                // A column no table holds errs in the schema.
+                .with_part_held(|column| column.column_storage().ok()),
         ]
     }
 }

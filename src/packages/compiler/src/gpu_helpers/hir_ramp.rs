@@ -5,7 +5,7 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::uniform_field::wgsl_type_of;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyVector2};
-use slots::{Form, InheritedRole, LeafType, SlotType};
+use slots::{Form, InheritedRole, LeafType, SlotType, Stored};
 use utils::{Result, internal_error};
 
 /// A function of one number computing a colour, shown as a ramp of the render size: each column
@@ -72,7 +72,7 @@ impl TypedHirNode for HirRamp {
         let pass = FunctionPass {
             function: &self.function,
             function_type: &self.function_type,
-            encoding,
+            stored: Stored::of_shader_encoding(encoding)?,
             render_size: &self.render_size,
             vector_fields: vec![(ARGUMENTS_FIELD, &self.viewed_arguments)],
             label: self.label.clone().unwrap_or_else(|| "Ramp".to_owned()),

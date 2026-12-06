@@ -15,9 +15,9 @@ use slots::prelude::{
     ColorValue, FrequencyValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value,
 };
 use slots::{
-    Accepts, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, FloatWidth,
-    InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType, Member, OutputSlot,
-    OutputSlotContract, Produces, RadianceToColor, RadianceUnit, SlotId, SlotType, ValueType,
+    AcceptedEncodings, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding,
+    InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, Member, OutputSlot,
+    OutputSlotContract, ProducedEncoding, RadianceToColor, SlotId, SlotType, Stored, ValueType,
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -57,7 +57,7 @@ fn add_render_pass(
 }
 
 fn add_uninitialized_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
-    let mut uninit = HirUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+    let mut uninit = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT).unwrap();
     uninit.size.connect(graph.test_render_size_parameter());
     graph.add_node(uninit).into_output_pin()
 }
@@ -479,12 +479,10 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     };
     let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.add_scene(Box::new(scene_of(Encoding::radiance(
-        FloatWidth::F16,
-        RadianceUnit::Relative,
+    switcher.add_scene(Box::new(scene_of(Stored::working_radiance(
         AlphaEncoding::Premultiplied,
     ))));
-    switcher.add_scene(Box::new(scene_of(Encoding::SRGB_U8_STRAIGHT)));
+    switcher.add_scene(Box::new(scene_of(Stored::SRGB_U8_STRAIGHT)));
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
@@ -1325,7 +1323,7 @@ fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Ex
         graph.add_node(pipeline)
     };
     let image = {
-        let mut image = HirUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        let mut image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT).unwrap();
         image.size.connect(graph.test_render_size_parameter());
         graph.add_node(image)
     };
@@ -1502,14 +1500,14 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
                 name: "a".to_owned(),
                 offset: 0,
                 taken_value_type: ValueType::Number,
-                encoding: Encoding::Number(FloatWidth::F32),
+                stored: Stored::NUMBER_F32,
                 role: None,
             },
             UboField {
                 name: "b".to_owned(),
                 offset: 16,
                 taken_value_type: ValueType::Vector4,
-                encoding: Encoding::Vector4(FloatWidth::F32),
+                stored: Stored::VECTOR4_F32,
                 role: None,
             },
         ],
@@ -1568,7 +1566,7 @@ fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
             name: "date".to_owned(),
             offset: 0,
             taken_value_type: ValueType::Vector4,
-            encoding: Encoding::Vector4(FloatWidth::F32),
+            stored: Stored::VECTOR4_F32,
             role: None,
         }],
     };
@@ -1576,7 +1574,7 @@ fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
         .declare_field(
             "date",
             ValueType::Date,
-            Encoding::Vector4(FloatWidth::F32),
+            Encoding::Vector4,
             None,
         )
         .unwrap();
@@ -1607,7 +1605,7 @@ fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
             output: 0
         }
     );
-    assert_eq!(uniform.encoding, Encoding::Vector4(FloatWidth::F32));
+    assert_eq!(uniform.stored, Stored::VECTOR4_F32);
 }
 
 /// A math expression reads no ambient state: each `{name}` resolves to a
@@ -1791,7 +1789,7 @@ fn output_slot(id: &str, data_type: DataType) -> OutputSlot {
     OutputSlot::new(OutputSlotContract::new(
         SlotId::new(id).unwrap(),
         data_type.as_slot().unwrap().as_leaf().unwrap().clone(),
-        Produces::AtRuntime,
+        ProducedEncoding::AtRuntime,
     ))
 }
 
@@ -1799,7 +1797,7 @@ fn input_slot(id: &str, data_type: DataType, accepts: Encoding) -> InputSlot {
     InputSlot::new(InputSlotContract::new(
         SlotId::new(id).unwrap(),
         data_type.as_slot().unwrap().as_leaf().unwrap().clone(),
-        Accepts::List(vec![accepts]),
+        AcceptedEncodings::List(vec![accepts]),
     ))
 }
 
@@ -1844,7 +1842,7 @@ fn a_call_disagreeing_with_its_executable_is_refused() {
             inputs: vec![input_slot(
                 "progress",
                 DataType::INTEGER,
-                Encoding::Integer(IntWidth::I64),
+                Encoding::Integer,
             )],
             outputs: vec![output_slot("output", DataType::NUMBER)],
             functions: Vec::new(),
@@ -1917,7 +1915,7 @@ fn a_call_pins_of_its_own_never_share_a_name_with_its_arguments() {
         interface.inputs.push(input_slot(
             id,
             DataType::NUMBER,
-            Encoding::Number(FloatWidth::F32),
+            Encoding::Number,
         ));
     }
     let mut graph = HirGraph::new();
@@ -1945,7 +1943,7 @@ fn a_callee_returning_an_image_fits_a_call_declaring_its_colour_kind() {
     let color_image = {
         let mut graph = HirGraph::new();
         let size = graph.render_size();
-        let mut image = HirUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        let mut image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT).unwrap();
         image.size.connect(size);
         let image = graph.add_node(image);
         graph.set_output(image);
@@ -2181,7 +2179,7 @@ fn a_gated_body_gets_its_conversions() {
     let body = {
         let mut body = HirGraph::new();
         let size = body.render_size();
-        let mut image = HirUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        let mut image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT).unwrap();
         image.size.connect(size);
         let image = body.add_node(image);
         let mut resized = HirResizeImage::new(image).unwrap();
@@ -2354,7 +2352,7 @@ fn reads_b() -> (Callee, Interface) {
     let member = InputSlotContract::new(
         slot_id("b"),
         LeafType::single(ValueType::Integer),
-        Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
+        AcceptedEncodings::only(Encoding::Integer),
     );
     let interface = Interface {
         inputs: vec![InputSlot::new(InputSlotContract::bundle(

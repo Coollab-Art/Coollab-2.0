@@ -7,7 +7,7 @@ use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, Value};
-use slots::{Accepts, EditingSpec, Encoding, Form, LeafType, SlotType};
+use slots::{AcceptedEncodings, EditingSpec, Encoding, Form, LeafType, SlotType};
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
@@ -208,7 +208,7 @@ impl StateSpecOfEncoding {
     /// Adds to `graph` the write of `next` into the state, converted into
     /// its encoding.
     pub fn write(&self, graph: &mut HirGraph, next: OutputPin<TypedAtConstruction>) {
-        let accepts = self.spec.stored_as.map_or(Accepts::Any, Accepts::only);
+        let accepts = self.spec.stored_as.map_or(AcceptedEncodings::Any, AcceptedEncodings::only);
         graph.add_node(HirStateWriteDyn {
             state: self.spec.clone(),
             next: InputPin::new_connected("next", next, accepts),
@@ -228,7 +228,7 @@ fn seed_argument_pins(
             InputPin::new_connected(
                 format!("seed_argument_{index}"),
                 argument.clone(),
-                Accepts::Any,
+                AcceptedEncodings::Any,
             )
         })
         .collect()

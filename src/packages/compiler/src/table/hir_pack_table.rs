@@ -3,6 +3,7 @@ use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirConstant, HirPackRows, HirSortOrder, IrGraph, RowLayout, packed_rows_type};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
+use slots::Stored;
 use slots::prelude::{BoolValue, TextValue};
 use utils::{OptionExt, Result};
 
@@ -25,7 +26,7 @@ impl HirPackTable {
             label: None,
             // Each column packed in the encoding its layout says, whatever it holds.
             table: InputPin::new_typed(TABLE, DataType::Slot(layout.table().slot_type()))
-                .with_part_accepts(slots::Accepts::Any),
+                .with_part_accepts(slots::AcceptedEncodings::Any),
             layout,
         }
     }
@@ -77,7 +78,7 @@ impl TypedHirNode for HirPackTable {
             packed.add_column(
                 column,
                 DataType::Slot(member.slot_type.clone()),
-                packed_member.encoding,
+                Stored::of_shader_encoding(packed_member.encoding)?,
             )?;
         }
         Ok(graph.add_node(packed))

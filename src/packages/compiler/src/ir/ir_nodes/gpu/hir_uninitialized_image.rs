@@ -1,11 +1,12 @@
 use crate::hir_graph::{DataOutputNode, HirNode};
+use crate::gpu_helpers::ColorTarget;
 use crate::image::image_type_of;
 use crate::ir::codegen::Codegen;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, InputPinGroup, InputPinView, OutputPin, named_by_pin};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
-use slots::{Encoding, LeafType, Produces, SlotType};
+use slots::{Format, LeafType, ProducedEncoding, SlotType, Stored};
 use std::hash::Hash;
 use utils::{Result, internal_error};
 
@@ -18,12 +19,12 @@ pub struct HirUninitializedImage {
     pub label: Option<String>,
     /// Its texture's format follows it (`texture_format_of`).
     #[hir_node(pin_group)]
-    pub(crate) encoding: EncodingSlot,
+    pub(crate) stored: StoredSlot,
     pub size: InputPin<DtyImageSize>,
 }
 
-/// What a HirNode takes known when compiling, or only at runtime from the
-/// encoding a pin gives (`runtime`'s `FixedOrFromPin`).
+/// What a HirNode takes known when compiling, or only at runtime from what
+/// an image-encoding pin gives (`runtime`'s `FixedOrFromPin`).
 #[derive(Debug, Clone, InputPinGroup)]
 #[expect(
     clippy::large_enum_variant,
@@ -47,27 +48,29 @@ impl<T: Copy + Hash> FixedOrFromPinSlot<T> {
     }
 }
 
-/// An image's encoding, as a HirNode creating one takes it, and the type of
-/// an image in it. Checked when built ([`Self::fixed`], [`Self::from_pin`]).
+/// How an image stores what it holds, its encoding and its format, as a
+/// HirNode creating or rendering into one takes it, and the type of an image
+/// of it. Checked when built ([`Self::fixed`], [`Self::from_pin`]).
 #[derive(Debug, Clone)]
-pub struct EncodingSlot {
-    encoding: FixedOrFromPinSlot<Encoding>,
+pub struct StoredSlot {
+    stored: FixedOrFromPinSlot<Stored>,
     image_type: LeafType,
 }
 
-impl EncodingSlot {
-    /// Errs for an encoding no texture stores.
-    pub(crate) fn fixed(encoding: Encoding) -> Result<Self> {
-        texture_format_of(&encoding)?;
+impl StoredSlot {
+    /// Errs for data no texture stores.
+    pub(crate) fn fixed(stored: Stored) -> Result<Self> {
+        texture_format_of(stored.value_type(), &stored.format())?;
         Ok(Self {
-            encoding: FixedOrFromPinSlot::Fixed { value: encoding },
-            image_type: image_type_of(&encoding),
+            stored: FixedOrFromPinSlot::Fixed { value: stored },
+            image_type: image_type_of(&stored.encoding()),
         })
     }
 
-    /// An image of `image_type`, in the encoding `encoding` gives at
-    /// runtime, from its pin named `encoding`. Errs for a type of no image.
+    /// An image of `image_type`, stored as `encoding` gives at runtime, from
+    /// its pin named `pin_name`. Errs for a type of no image.
     pub(crate) fn from_pin(
+        pin_name: &str,
         image_type: LeafType,
         encoding: OutputPin<DtyImageEncoding>,
     ) -> Result<Self> {
@@ -76,59 +79,76 @@ impl EncodingSlot {
                 "an image encoded at runtime typed {image_type:?}, which is no image"
             ));
         }
-        let mut pin = InputPin::new("encoding");
+        let mut pin = InputPin::new(pin_name);
         pin.connect(encoding);
         Ok(Self {
-            encoding: FixedOrFromPinSlot::FromPin { encoding: pin },
+            stored: FixedOrFromPinSlot::FromPin { encoding: pin },
             image_type,
         })
     }
 
-    /// What an image in this encoding produces.
-    fn produces(&self) -> Produces {
-        match &self.encoding {
-            FixedOrFromPinSlot::Fixed { value } => Produces::Fixed(*value),
-            FixedOrFromPinSlot::FromPin { encoding } => named_by_pin(&encoding.name),
+    pub(crate) fn image_type(&self) -> &LeafType {
+        &self.image_type
+    }
+
+    /// What an image stored this way produces.
+    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
+        match &self.stored {
+            FixedOrFromPinSlot::Fixed { value } => {
+                (ProducedEncoding::Fixed(value.encoding()), Some(value.format()))
+            }
+            FixedOrFromPinSlot::FromPin { encoding } => (named_by_pin(&encoding.name), None),
         }
     }
 
+    /// The colour target it describes, its pin's producer required.
+    pub(crate) fn color_target(&self) -> Result<ColorTarget> {
+        Ok(match &self.stored {
+            FixedOrFromPinSlot::Fixed { value } => ColorTarget::Fixed(*value),
+            FixedOrFromPinSlot::FromPin { encoding } => ColorTarget::FromPin {
+                image_type: self.image_type.clone(),
+                encoding: encoding.require_producer()?,
+            },
+        })
+    }
+
     pub(crate) fn lower(&self, codegen: &mut Codegen<'_>) -> Result<EncodingSource> {
-        self.encoding.lower(codegen)
+        self.stored.lower(codegen)
     }
 }
 
-impl InputPinGroup for EncodingSlot {
+impl InputPinGroup for StoredSlot {
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.encoding.input_pins()
+        self.stored.input_pins()
     }
 
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.encoding.input_pins_mut()
+        self.stored.input_pins_mut()
     }
 }
 
 impl HirUninitializedImage {
-    /// Errs for an encoding no texture stores.
-    pub fn new(encoding: Encoding) -> Result<Self> {
-        Ok(Self::of(EncodingSlot::fixed(encoding)?))
+    /// Errs for data no texture stores.
+    pub fn new(stored: Stored) -> Result<Self> {
+        Ok(Self::of(StoredSlot::fixed(stored)?))
     }
 
-    pub(crate) fn of(encoding: EncodingSlot) -> Self {
+    pub(crate) fn of(stored: StoredSlot) -> Self {
         hir_uninitialized_image_with_pins!({
             label: None,
-            encoding,
+            stored,
         })
     }
 
-    fn produces(&self) -> Produces {
-        self.encoding.produces()
+    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
+        self.stored.produces()
     }
 }
 
-/// An image of what its encoding stores.
+/// An image of what it stores.
 impl DataOutputNode for HirUninitializedImage {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Leaf(self.encoding.image_type.clone()))
+        DataType::Slot(SlotType::Leaf(self.stored.image_type.clone()))
     }
 }
 

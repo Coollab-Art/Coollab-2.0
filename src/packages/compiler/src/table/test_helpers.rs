@@ -4,8 +4,8 @@ use crate::ir::HirParameterDyn;
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, OperationKind};
 use slots::{
-    Accepts, Encoding, InputSlot, InputSlotContract, Interface, LeafType, Member, OutputSlot,
-    OutputSlotContract, Produces, SlotId, SlotType, Table, ValueType,
+    AcceptedEncodings, Encoding, InputSlot, InputSlotContract, Interface, LeafType, Member, OutputSlot,
+    OutputSlotContract, ProducedEncoding, SlotId, SlotType, Table, ValueType,
 };
 use std::sync::Arc;
 
@@ -24,12 +24,12 @@ pub(super) fn doubling_x() -> BoundFunction {
         inputs: vec![InputSlot::new(InputSlotContract::new(
             SlotId::new("x").unwrap(),
             number.clone(),
-            Accepts::only(Encoding::Number(slots::FloatWidth::F64)),
+            AcceptedEncodings::only(Encoding::Number),
         ))],
         outputs: vec![OutputSlot::new(OutputSlotContract::new(
             SlotId::new("twice").unwrap(),
             number,
-            Produces::AtRuntime,
+            ProducedEncoding::AtRuntime,
         ))],
         functions: Vec::new(),
     };

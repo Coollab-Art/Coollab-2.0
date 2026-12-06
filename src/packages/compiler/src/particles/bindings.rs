@@ -1,7 +1,6 @@
 use super::roles::read_encoding_of_column;
 use crate::gpu_helpers::{HirAllInOneComputePass, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
-use crate::shader_interface::shader_layout_of;
 use slots::{Encoding, SlotType};
 use utils::Result;
 
@@ -71,7 +70,7 @@ pub(super) fn declare_elements<'a>(
     elements: impl IntoIterator<Item = (&'a str, Encoding)>,
 ) -> Result<()> {
     for (name, element) in elements {
-        if shader_layout_of(&element) != Some(element) {
+        if Encoding::of_shader_value(element.value_type()) != Some(element) {
             pass.declare_storage_element(name, element)?;
         }
     }

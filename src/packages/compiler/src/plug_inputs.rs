@@ -127,7 +127,7 @@ mod tests {
     use runtime::operations::prelude::{DataType, DtyColorImage};
     use runtime::{NodeId, SceneId, StoredRead};
     use slots::prelude::*;
-    use slots::{Encoding, FloatWidth, Form, SlotId, SlotPath};
+    use slots::{Encoding, Form, SlotId, SlotPath};
 
     /// Each pin's own entry, as a UiNode's unwired input is keyed.
     fn key_of(pin: &str) -> Result<ValueKey> {
@@ -205,7 +205,7 @@ mod tests {
         use crate::ir::ValueFunctionType;
         let number = |form| {
             ValueFunctionType {
-                encoding: Encoding::Number(FloatWidth::F32),
+                encoding: Encoding::Number,
                 form,
             }
             .pin_type()
@@ -322,7 +322,7 @@ mod tests {
             graph.parameters.push(InputPin::new_connected(
                 "wired",
                 constant,
-                slots::Accepts::Any,
+                slots::AcceptedEncodings::Any,
             ));
             graph
         };

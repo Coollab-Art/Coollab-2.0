@@ -10,19 +10,16 @@ use super::BindGroupLayouts;
 use super::bind_group_layout::BindGroupLayout;
 use super::{
     TextureReads, is_sampled_texture, reflect_bind_group_layouts, reflect_ubo_layout_of_binding,
-    shader_layout_of,
 };
 use crate::hir_graph::GraphBuilder;
-use crate::image::rendered_image_slot;
-use crate::ir::{
-    BindingSlot, HirUniformBuffer, StorageContent, UboLayout, UniformProducers,
-    radiance_image_type_of_format,
-};
+use crate::image::image_type_of;
+use crate::ir::{BindingSlot, HirUniformBuffer, StorageContent, UboLayout, UniformProducers};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
-use crate::uniform_field::value_type_of;
+use crate::uniform_field::{stored_shader_type, value_type_of};
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
-use slots::{Encoding, Role, SlotType, ValueType};
+use runtime::format_of_texture;
+use slots::{Encoding, Role, SlotType, Stored, ValueType};
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -57,16 +54,16 @@ pub(crate) struct WrittenBinding {
     pub name: String,
     pub kind: WrittenBindingKind,
     /// What its output holds: a buffer of what its pin takes, an image of
-    /// what its format stores (its pin takes any image).
+    /// the encoding its pass declares it holds (its pin takes any image).
     pub data_type: DataType,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum WrittenBindingKind {
     /// Its content is kept where the shader does not write, but nothing is
-    /// read: a composite can give it a fresh target of `format`.
+    /// read: a composite can give it a fresh target storing as `stored`.
     WriteOnlyTexture {
-        format: wgpu::TextureFormat,
+        stored: Stored,
     },
     ReadWriteTexture,
     Buffer,
@@ -74,14 +71,15 @@ pub(crate) enum WrittenBindingKind {
 
 impl WrittenBindingKind {
     /// The kind of a binding the shader writes (`BindingAccess::of` says
-    /// which).
-    fn of(ty: &wgpu::BindingType) -> Result<Self> {
+    /// which), a storage texture storing as `stored`.
+    fn of(ty: &wgpu::BindingType, stored: Option<Stored>) -> Result<Self> {
         match ty {
             wgpu::BindingType::StorageTexture {
                 access: wgpu::StorageTextureAccess::WriteOnly,
-                format,
                 ..
-            } => Ok(WrittenBindingKind::WriteOnlyTexture { format: *format }),
+            } => Ok(WrittenBindingKind::WriteOnlyTexture {
+                stored: stored.internal_context("a written storage texture stores something")?,
+            }),
             // An atomic texture is read and written in place, like a
             // `read_write` one.
             wgpu::BindingType::StorageTexture { .. } => Ok(WrittenBindingKind::ReadWriteTexture),
@@ -112,7 +110,7 @@ pub(crate) fn data_type_of_binding(
             ..
         } => match storage.internal_context("a storage buffer binding declares no content")? {
             StorageContent::Elements(element) => {
-                Ok(DataType::Slot(SlotType::column_holding(&element)))
+                Ok(DataType::Slot(SlotType::column_holding(&element.encoding())))
             }
             StorageContent::Count => Ok(DataType::COUNT),
         },
@@ -138,11 +136,16 @@ impl ShaderInterface {
     /// on a duplicate input name - a UBO field shadowing a binding, or either
     /// shadowing one of `reserved_pin_names` (the pass HirNode's own pins) - which
     /// would make `input_pin` lookups ambiguous, or on what `texture_reads`
-    /// declares for a texture the shader does not sample.
+    /// declares for a texture the shader does not sample. `written_textures`
+    /// gives the encoding of each storage texture the shader writes, by
+    /// binding name, which its format cannot tell: errs on one it misses, one
+    /// in a format its encoding doesn't admit, and one the shader doesn't
+    /// write.
     pub(crate) fn reflect(
         stages: &[(&naga::Module, wgpu::ShaderStages)],
         reserved_pin_names: &[&str],
         texture_reads: TextureReads,
+        written_textures: &[(&str, Encoding)],
     ) -> Result<(Self, Vec<InputPin<TypedAtConstruction>>)> {
         let bind_group_layouts = reflect_bind_group_layouts(stages)?;
 
@@ -168,22 +171,34 @@ impl ShaderInterface {
                     inputs.push(InputPin::new_typed(entry.name.clone(), data_type.clone()));
                 }
                 if BindingAccess::of(&entry.entry.ty).is_write() {
-                    let data_type = match entry.entry.ty {
+                    let stored = match entry.entry.ty {
                         wgpu::BindingType::StorageTexture { format, .. } => {
-                            DataType::Slot(SlotType::Leaf(rendered_image_slot(format)?.0))
+                            Some(written_texture_stored(&entry.name, format, written_textures)?)
                         }
-                        _ => data_type,
+                        _ => None,
                     };
                     written_bindings.push(WrittenBinding {
                         name: entry.name.clone(),
-                        kind: WrittenBindingKind::of(&entry.entry.ty)?,
-                        data_type,
+                        kind: WrittenBindingKind::of(&entry.entry.ty, stored)?,
+                        data_type: match stored {
+                            Some(stored) => {
+                                DataType::Slot(SlotType::Leaf(image_type_of(&stored.encoding())))
+                            }
+                            None => data_type,
+                        },
                     });
                 }
             }
         }
 
         verify_input_names_are_unique(&inputs, reserved_pin_names)?;
+        if let Some((name, _)) = written_textures.iter().find(|(name, _)| {
+            !(written_bindings.iter()).any(|written| written.name == *name)
+        }) {
+            return Err(internal_error!(
+                "the encoding of '{name}' is declared, but it is no storage texture the shader writes"
+            ));
+        }
         let sampled: Vec<&str> = bind_group_layouts
             .iter()
             .flat_map(|layout| &layout.entries)
@@ -226,15 +241,15 @@ impl ShaderInterface {
             .declare_field(name, taken_value_type, encoding, role)?;
         *unplugged_pin(inputs, name)? =
             InputPin::new_typed(name, value_type_of(taken_value_type, encoding))
-                .with_part_accepts(slots::Accepts::of_cpu_value(taken_value_type));
+                .with_part_accepts(slots::AcceptedEncodings::of_cpu_value(taken_value_type));
         Ok(())
     }
 
     /// Declares that the storage array `name` holds elements of `element`, which its type alone
-    /// cannot say (a colour in a `vec4<f32>`, in its space and alpha): a buffer in another
+    /// cannot say (a colour in a `vec4<f32>`, in its transfer and alpha): a buffer in another
     /// encoding of its ValueType is bound converted into it (`BufferData::to_gpu_buffer`), and its
     /// pin of `inputs`, not plugged yet, takes a column of type `column`, of its ValueType. Errs
-    /// when the array's type does not hold `element`.
+    /// when the array's type does not hold `element`, or its format doesn't admit it.
     pub(crate) fn declare_storage_element(
         &mut self,
         inputs: &mut [InputPin<TypedAtConstruction>],
@@ -250,10 +265,10 @@ impl ShaderInterface {
             return Err(internal_error!("'{name}' is no storage array"));
         };
         // Declared again, its type is still what it was reflected as.
-        let reflected = shader_layout_of(&declared);
-        if shader_layout_of(&element) != reflected {
+        let stored = declared.with_encoding(element)?;
+        if stored_shader_type(&stored)? != stored_shader_type(&declared)? {
             return Err(internal_error!(
-                "the storage array '{name}' of {reflected:?} is declared to hold {element:?}"
+                "the storage array '{name}' of {declared:?} is declared to hold {element:?}"
             ));
         }
         if column.column_type().map(|column| *column.value_type()) != Some(element.value_type()) {
@@ -261,7 +276,7 @@ impl ShaderInterface {
                 "the storage array '{name}' of {element:?} takes a {column}"
             ));
         }
-        entry.storage = Some(StorageContent::Elements(element));
+        entry.storage = Some(StorageContent::Elements(stored));
         let data_type = DataType::Slot(column);
         *unplugged_pin(inputs, name)? = InputPin::new_typed(name, data_type.clone());
         if let Some(written) =
@@ -275,24 +290,6 @@ impl ShaderInterface {
     /// The bindings the shader writes, in group/binding order.
     pub(crate) fn written_bindings(&self) -> &[WrittenBinding] {
         &self.written_bindings
-    }
-
-    /// Declares that the write-only storage texture `name` holds
-    /// `Radiance`: what it outputs is an image of it. Errs on a name no
-    /// write-only texture has, or a format that can't hold `Radiance`.
-    pub(crate) fn declare_radiance_written(&mut self, name: &str) -> Result<()> {
-        let written = self
-            .written_bindings
-            .iter_mut()
-            .find(|written| written.name == name)
-            .with_internal_context(|| format!("the shader writes no binding named '{name}'"))?;
-        let WrittenBindingKind::WriteOnlyTexture { format } = written.kind else {
-            return Err(internal_error!(
-                "'{name}' is no write-only storage texture, whose format would say it holds `Radiance`"
-            ));
-        };
-        written.data_type = DataType::Slot(SlotType::Leaf(radiance_image_type_of_format(format)?));
-        Ok(())
     }
 
     /// Appends the interface's IrNodes into `graph`: a `HirUniformBuffer` per
@@ -357,6 +354,24 @@ fn reflect_ubo_layout_across_stages(
     }
     Err(first_error
         .unwrap_or_else(|| internal_error!("uniform binding '{binding_name}' not found")))
+}
+
+/// What the written storage texture `name`, of `format`, stores: the encoding
+/// `written_textures` declares of it, in its format. An internal error for a
+/// texture whose encoding is undeclared, or doesn't admit its format.
+fn written_texture_stored(
+    name: &str,
+    format: wgpu::TextureFormat,
+    written_textures: &[(&str, Encoding)],
+) -> Result<Stored> {
+    let encoding = written_textures
+        .iter()
+        .find_map(|(declared, encoding)| (*declared == name).then_some(*encoding))
+        .with_internal_context(|| {
+            format!("the shader writes the storage texture '{name}', but its pass declares no encoding of it")
+        })?;
+    Stored::new(encoding, format_of_texture(format)?)
+        .with_internal_context(|| format!("the storage texture '{name}'"))
 }
 
 type EntriesPerGroup = Vec<Vec<(String, OutputPin<TypedAtConstruction>)>>;

@@ -155,7 +155,7 @@ fn value_type_step_wgsl(
             // In linear straight light, as an image's conversion reads a pixel.
             let straight = TexelConversion::between(
                 from_encoding,
-                &Encoding::linear_float_color(AlphaEncoding::Straight),
+                &Encoding::linear_color(AlphaEncoding::Straight),
                 ColorLosses::default(),
             )?
             .wgsl_applied_to(value)?;

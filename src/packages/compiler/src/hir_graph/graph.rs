@@ -555,7 +555,7 @@ mod tests {
     fn a_function_read_as_an_image_is_baked_into_one() {
         use crate::image::HirAddedImages;
         use crate::ir::{HirValueFunction, ValueFunctionType};
-        use slots::{AlphaEncoding, Encoding, FloatWidth, Form};
+        use slots::{AlphaEncoding, Encoding, Form};
         let function = |wgsl: &str, encoding| {
             HirValueFunction::new(
                 wgsl,
@@ -572,11 +572,11 @@ mod tests {
         let mut graph = HirGraph::new();
         let disk = graph.add_node(function(
             "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
-            Encoding::SignedDistance(FloatWidth::F32),
+            Encoding::SignedDistance,
         ));
         let red = graph.add_node(function(
             "fn main(position: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
-            Encoding::linear_float_color(AlphaEncoding::Premultiplied),
+            Encoding::linear_color(AlphaEncoding::Premultiplied),
         ));
         let added = {
             let mut added = HirAddedImages::new();
@@ -594,9 +594,9 @@ mod tests {
     #[test]
     fn a_function_into_an_image_of_another_value_type_is_refused() {
         use crate::ir::ValueFunctionType;
-        use slots::{Encoding, FloatWidth, Form};
+        use slots::{Encoding, Form};
         let numbers = ValueFunctionType {
-            encoding: Encoding::Number(FloatWidth::F32),
+            encoding: Encoding::Number,
             form: Form::IMAGE,
         };
         let mut colors = InputPin::new_typed("colors", DataType::COLOR_IMAGE);
@@ -634,12 +634,12 @@ mod tests {
     #[test]
     fn declared_parameters_follow_the_interface_order() {
         use slots::{
-            Accepts, Encoding, FloatWidth, InputSlotContract, LeafType, SlotId, ValueType,
+            AcceptedEncodings, Encoding, InputSlotContract, LeafType, SlotId, ValueType,
         };
         let number = InputSlot::new(InputSlotContract::new(
             SlotId::new("amount").unwrap(),
             LeafType::single(ValueType::Number),
-            Accepts::List(vec![Encoding::Number(FloatWidth::F32)]),
+            AcceptedEncodings::only(Encoding::Number),
         ));
         let render_size = InputSlot::of_inherited_role(InheritedRole::render_size());
 
@@ -698,7 +698,7 @@ mod tests {
     #[test]
     fn pins_nested_in_vec_elements_enumerate() {
         use runtime::operations::prelude::DtyAnyImage;
-        use slots::Accepts;
+        use slots::AcceptedEncodings;
 
         #[derive(Debug, Clone)]
         struct Slot {
@@ -720,11 +720,11 @@ mod tests {
             slots: vec![
                 Slot {
                     _group: 0,
-                    pin: InputPin::new_accepting("first", Accepts::Any),
+                    pin: InputPin::new_accepting("first", AcceptedEncodings::Any),
                 },
                 Slot {
                     _group: 2,
-                    pin: InputPin::new_accepting("second", Accepts::Any),
+                    pin: InputPin::new_accepting("second", AcceptedEncodings::Any),
                 },
             ],
         };

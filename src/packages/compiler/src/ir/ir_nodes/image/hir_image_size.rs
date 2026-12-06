@@ -19,7 +19,7 @@ impl HirImageSize {
         Self {
             label: None,
             // Only its size is read.
-            image: InputPin::new_connected("image", producer, slots::Accepts::Any),
+            image: InputPin::new_connected("image", producer, slots::AcceptedEncodings::Any),
         }
     }
 }

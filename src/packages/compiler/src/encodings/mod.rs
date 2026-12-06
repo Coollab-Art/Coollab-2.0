@@ -33,8 +33,9 @@ mod rebundle;
 
 pub(crate) use conversions::{
     ImageConversion, OvershootLoss, clamp_warning, clamped_reading, image_conversion,
+    produced_image,
 };
-pub(crate) use produced::{ProducedEncodings, produced_encoding};
+pub(crate) use produced::ProducedEncodings;
 
 use crate::convert::convert_implicitly;
 use crate::hir_graph::HirNode;
@@ -88,7 +89,7 @@ fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
         };
         for pin in node.input_pins() {
             for path in pin.pin_type().parts_with_encoding_choice() {
-                if !pin.accepts().iter().any(|(declared, _)| *declared == path) {
+                if !pin.accepts().iter().any(|(declared, ..)| *declared == path) {
                     return Err(internal_error!(
                         "the input `{}` of {} declares no encoding it accepts{}",
                         pin.name(),
@@ -108,7 +109,7 @@ fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
                 if !output
                     .produces
                     .iter()
-                    .any(|(declared, _)| *declared == path)
+                    .any(|(declared, ..)| *declared == path)
                 {
                     return Err(internal_error!(
                         "the output `{}` of {} declares no encoding it produces{}",
@@ -316,7 +317,8 @@ fn convert_uniform_fields(
                 .fields
                 .get(field)
                 .internal_context("a uniform field out of its buffer")?
-                .encoding;
+                .stored
+                .encoding();
             to_convert.push((buffer, field, producer, authoring_data_type_of(stored)));
         }
     }
@@ -354,23 +356,23 @@ mod tests {
     };
     use slots::prelude::PathValue;
     use slots::{
-        AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract, ChannelWidth,
-        ClampReason, ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, FloatWidth,
-        InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Part,
-        Produces, RadianceToColor, SlotId,
+        AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract,
+        ClampReason, ColorAccepts, ColorParts, ColorRange, Encoding, Format, InputSlot,
+        InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Part,
+        ProducedEncoding, RadianceToColor, RequiredFormat, ResolvedConversion,
+        ResolvedValueConversion, SlotId, SlotType, Stored, Transfer, ValueType, WireReading,
     };
-    use slots::{
-        Accepts, Encoding, RadianceUnit, ResolvedConversion, ResolvedValueConversion, SlotType,
-        ValueType, WireReading,
-    };
+
+    /// What an input reads: the encodings it accepts, and the formats it requires.
+    type Reads = (AcceptedEncodings, Option<RequiredFormat>);
 
     /// An image arriving in an encoding its reader accepts goes straight in;
     /// another gets a conversion, and the graph still codegens.
     #[test]
     fn a_conversion_is_inserted_only_on_a_mismatch() {
         for (arriving, converts) in [
-            (linear_premultiplied(), false),
-            (Encoding::SRGB_U8_STRAIGHT, true),
+            (linear_premultiplied_f16(), false),
+            (Stored::SRGB_U8_STRAIGHT, true),
         ] {
             let mut graph = IrGraph::new();
             let image = uninitialized(&mut graph, arriving);
@@ -406,13 +408,13 @@ mod tests {
             InputSlotContract::new(
                 SlotId::new(id).unwrap(),
                 LeafType::COLOR_IMAGE,
-                Accepts::List(vec![accepted]),
+                AcceptedEncodings::List(vec![accepted]),
             )
         };
         let images = BundleContract::new(
             vec![
                 image_member("linear", linear_premultiplied),
-                image_member("srgb", Encoding::SRGB_U8_STRAIGHT),
+                image_member("srgb", Encoding::SRGB_STRAIGHT_IN_RANGE),
             ],
             false,
         )
@@ -441,7 +443,7 @@ mod tests {
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
                 LeafType::COLOR_IMAGE,
-                Produces::AtRuntime,
+                ProducedEncoding::AtRuntime,
             ))],
             functions: Vec::new(),
         };
@@ -449,7 +451,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let mut produced = HirBundle::new(bundle);
         for id in ["linear", "srgb"] {
-            let image = uninitialized(&mut graph, Encoding::SRGB_U8_STRAIGHT);
+            let image = uninitialized(&mut graph, Stored::SRGB_U8_STRAIGHT);
             produced.input_pin(id).unwrap().connect(image).unwrap();
         }
         let produced = graph.add_node(produced);
@@ -477,10 +479,14 @@ mod tests {
 
     fn linear_premultiplied() -> Encoding {
         Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
-            space: ColorSpace::LinearSrgb,
+            transfer: Transfer::Linear,
             alpha: AlphaEncoding::Premultiplied,
+            range: ColorRange::InRange,
         }
+    }
+
+    fn linear_premultiplied_f16() -> Stored {
+        Stored::new(linear_premultiplied(), Format::F16).unwrap()
     }
 
     fn resized(graph: &mut IrGraph, image: impl IntoOutputPin) -> OutputPin<TypedAtConstruction> {
@@ -514,7 +520,7 @@ mod tests {
     #[test]
     fn a_reader_of_what_a_producer_declares_gets_no_conversion() {
         let mut graph = IrGraph::new();
-        let image = uninitialized(&mut graph, Encoding::SRGB_U8_STRAIGHT);
+        let image = uninitialized(&mut graph, Stored::SRGB_U8_STRAIGHT);
         let once = resized(&mut graph, image);
         let twice = resized(&mut graph, once);
         graph.set_output(twice);
@@ -529,25 +535,26 @@ mod tests {
     /// A graph feeding an image in `arriving` to a call, placed by `reader()`,
     /// whose input accepts `accepts`, its conversions inserted, and their
     /// warnings.
-    fn converted_reading(arriving: Encoding, accepts: Accepts) -> (IrGraph, Vec<utils::Error>) {
-        converted_reading_of(|graph| uninitialized(graph, arriving), accepts)
+    fn converted_reading(arriving: Stored, reads: Reads) -> (IrGraph, Vec<utils::Error>) {
+        converted_reading_of(|graph| uninitialized(graph, arriving), reads)
     }
 
     /// [`converted_reading`] of what `image` adds to the graph.
     fn converted_reading_of(
         image: impl FnOnce(&mut IrGraph) -> OutputPin<TypedAtConstruction>,
-        accepts: Accepts,
+        (accepts, format): Reads,
     ) -> (IrGraph, Vec<utils::Error>) {
+        let mut input =
+            InputSlotContract::new(SlotId::new("image").unwrap(), LeafType::COLOR_IMAGE, accepts);
+        if let Some(leaf) = input.leaf_mut() {
+            leaf.format = format;
+        }
         let interface = Interface {
-            inputs: vec![InputSlot::new(InputSlotContract::new(
-                SlotId::new("image").unwrap(),
-                LeafType::COLOR_IMAGE,
-                accepts,
-            ))],
+            inputs: vec![InputSlot::new(input)],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
                 LeafType::COLOR_IMAGE,
-                Produces::SameAs(SlotId::new("image").unwrap()),
+                ProducedEncoding::SameAs(SlotId::new("image").unwrap()),
             ))],
             functions: Vec::new(),
         };
@@ -575,22 +582,23 @@ mod tests {
         (graph, warnings)
     }
 
-    fn warnings_reading(arriving: Encoding, accepts: Accepts) -> Vec<utils::Error> {
-        converted_reading(arriving, accepts).1
+    fn warnings_reading(arriving: Stored, reads: Reads) -> Vec<utils::Error> {
+        converted_reading(arriving, reads).1
     }
 
-    fn srgb_straight(width: ChannelWidth, range: AcceptedRange) -> Accepts {
-        Accepts::Color(ColorAccepts {
+    /// Reads sRGB with straight alpha in `format`.
+    fn srgb_straight(format: Format, range: AcceptedRange) -> Reads {
+        let accepts = AcceptedEncodings::Color(ColorAccepts {
             color: Some(ColorParts {
-                spaces: Part::List(vec![ColorSpace::Srgb]),
+                transfers: Part::List(vec![Transfer::Srgb]),
                 alphas: Part::List(vec![AlphaEncoding::Straight]),
-                widths: Part::List(vec![width]),
                 range,
             }),
             radiance: None,
             alpha_removal: AlphaRemoval::default(),
             radiance_to_color: RadianceToColor::default(),
-        })
+        });
+        (accepts, Some(RequiredFormat::One(format)))
     }
 
     /// An overshoot clamped into a reader in [0, 1] only by its storage
@@ -599,8 +607,8 @@ mod tests {
     #[test]
     fn only_a_clamp_by_storage_alone_warns() {
         let overshoot = srgb_f16_overshoot();
-        let in_8_bits = |range| srgb_straight(ChannelWidth::U8, range);
-        let warnings = warnings_reading(overshoot, in_8_bits(AcceptedRange::Overshoot));
+        let in_8_bits = |range| srgb_straight(Format::UNORM8, range);
+        let warnings = warnings_reading(overshoot, in_8_bits(AcceptedRange::InRange(ClampReason::Storage)));
         assert_eq!(warnings.len(), 1);
         assert_eq!(
             warnings[0].find::<NodeId>(),
@@ -608,15 +616,22 @@ mod tests {
             "at its reader"
         );
         assert_eq!(
-            warnings_reading(overshoot, Accepts::only(Encoding::SRGB_U8_STRAIGHT)).len(),
+            warnings_reading(
+                overshoot,
+                (
+                    AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
+                    Some(RequiredFormat::One(Format::UNORM8))
+                )
+            )
+            .len(),
             1
         );
         let sink = in_8_bits(AcceptedRange::InRange(ClampReason::Display));
         assert!(warnings_reading(overshoot, sink).is_empty());
-        let floats = srgb_straight(ChannelWidth::F32, AcceptedRange::Overshoot);
+        let floats = srgb_straight(Format::F32, AcceptedRange::Overshoot);
         assert!(warnings_reading(overshoot, floats).is_empty());
-        let in_range = Encoding::SRGB_U8_STRAIGHT;
-        assert!(warnings_reading(in_range, in_8_bits(AcceptedRange::Overshoot)).is_empty());
+        let in_range = Stored::SRGB_U8_STRAIGHT;
+        assert!(warnings_reading(in_range, in_8_bits(AcceptedRange::InRange(ClampReason::Storage))).is_empty());
     }
 
     /// How the conversion `converted_reading` inserted shows `Radiance` as a
@@ -639,25 +654,21 @@ mod tests {
     /// a `Color`, even overshooting, never is.
     #[test]
     fn radiance_into_a_color_reader_is_shown_as_the_reader_declares() {
-        let radiance = Encoding::radiance(
-            FloatWidth::F16,
-            RadianceUnit::Relative,
-            AlphaEncoding::Straight,
-        );
-        let floats = srgb_straight(ChannelWidth::F16, AcceptedRange::Overshoot);
+        let radiance = Stored::working_radiance(AlphaEncoding::Straight);
+        let floats = srgb_straight(Format::F16, AcceptedRange::Overshoot);
         let (graph, warnings) = converted_reading(radiance, floats.clone());
         assert!(warnings.is_empty());
         assert_eq!(radiance_shown(&graph), Some(RadianceToColor::Tonemap));
-        let Accepts::Color(colors) = floats.clone() else {
+        let (AcceptedEncodings::Color(colors), format) = floats.clone() else {
             unreachable!()
         };
-        let clamping = Accepts::Color(ColorAccepts {
+        let clamping = AcceptedEncodings::Color(ColorAccepts {
             radiance_to_color: RadianceToColor::Clamp,
             ..colors
         });
-        let (graph, _) = converted_reading(radiance, clamping);
+        let (graph, _) = converted_reading(radiance, (clamping, format));
         assert_eq!(radiance_shown(&graph), Some(RadianceToColor::Clamp));
-        let overshoot = Encoding::linear_float_color(AlphaEncoding::Straight);
+        let overshoot = Stored::working_color(AlphaEncoding::Straight);
         let (graph, _) = converted_reading(overshoot, floats);
         assert_eq!(radiance_shown(&graph), None);
     }
@@ -676,7 +687,7 @@ mod tests {
                         .connect(graph.add_node(HirConstant::new(PathValue::new("a.png"))));
                     graph.add_node(file).unwrap()
                 },
-                srgb_straight(ChannelWidth::U8, AcceptedRange::Overshoot),
+                srgb_straight(Format::UNORM8, AcceptedRange::InRange(ClampReason::Storage)),
             );
             radiance_shown(&graph)
         };
@@ -692,12 +703,8 @@ mod tests {
     /// then leaves alone: the reader's own way is not applied after it.
     #[test]
     fn a_wire_s_choice_overrides_the_reader_s() {
-        let radiance = Encoding::radiance(
-            FloatWidth::F16,
-            RadianceUnit::Relative,
-            AlphaEncoding::Straight,
-        );
-        let accepts = srgb_straight(ChannelWidth::U8, AcceptedRange::Overshoot);
+        let radiance = Stored::working_radiance(AlphaEncoding::Straight);
+        let accepts = srgb_straight(Format::UNORM8, AcceptedRange::InRange(ClampReason::Storage));
         let (graph, _) = converted_reading_of(
             |graph| {
                 let image = uninitialized(graph, radiance);
@@ -708,7 +715,7 @@ mod tests {
                         RadianceToColor::Clamp,
                     )),
                     LeafType::COLOR_IMAGE,
-                    Encoding::SRGB_U8_STRAIGHT,
+                    Stored::SRGB_U8_STRAIGHT,
                 )
                 .unwrap()
             },
@@ -736,14 +743,14 @@ mod tests {
         let input = InputSlotContract::new(
             SlotId::new("image").unwrap(),
             LeafType::COLOR_IMAGE,
-            Accepts::only(linear_premultiplied()),
+            AcceptedEncodings::only(linear_premultiplied()),
         );
         let interface = Interface {
             inputs: vec![InputSlot::new(input)],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
                 LeafType::COLOR_IMAGE,
-                Produces::SameAs(SlotId::new("image").unwrap()),
+                ProducedEncoding::SameAs(SlotId::new("image").unwrap()),
             ))],
             functions: Vec::new(),
         };
@@ -754,7 +761,7 @@ mod tests {
             Callee::compiling("passes its image", graph)
         };
         let mut graph = IrGraph::new();
-        let image = uninitialized(&mut graph, Encoding::SRGB_U8_STRAIGHT);
+        let image = uninitialized(&mut graph, Stored::SRGB_U8_STRAIGHT);
         let mut call = HirCall::new(
             "call",
             &interface,
@@ -774,12 +781,13 @@ mod tests {
         );
     }
 
-    fn srgb_f16_overshoot() -> Encoding {
-        Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
-            space: ColorSpace::Srgb,
+    fn srgb_f16_overshoot() -> Stored {
+        let encoding = Encoding::Color {
+            transfer: Transfer::Srgb,
             alpha: AlphaEncoding::Straight,
-        }
+            range: ColorRange::Overshoot,
+        };
+        Stored::new(encoding, Format::F16).unwrap()
     }
 
     /// A call of a scene rendering from `image` and `mask`, each accepting
@@ -794,16 +802,10 @@ mod tests {
             InputSlot::new(InputSlotContract::new(
                 SlotId::new(id).unwrap(),
                 LeafType::COLOR_IMAGE,
-                Accepts::Color(ColorAccepts {
+                AcceptedEncodings::Color(ColorAccepts {
                     color: Some(ColorParts {
-                        spaces: Part::List(vec![ColorSpace::Srgb]),
+                        transfers: Part::List(vec![Transfer::Srgb]),
                         alphas: Part::List(vec![AlphaEncoding::Straight]),
-                        widths: Part::List(vec![
-                            ChannelWidth::U8,
-                            ChannelWidth::U16,
-                            ChannelWidth::F16,
-                            ChannelWidth::F32,
-                        ]),
                         range: AcceptedRange::Overshoot,
                     }),
                     radiance: None,
@@ -817,7 +819,7 @@ mod tests {
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
                 LeafType::COLOR_IMAGE,
-                Produces::Join(vec![
+                ProducedEncoding::Join(vec![
                     SlotId::new("image").unwrap(),
                     SlotId::new("mask").unwrap(),
                 ]),
@@ -845,8 +847,8 @@ mod tests {
         graph.add_node(call).output_pin().unwrap()
     }
 
-    fn uninitialized(graph: &mut IrGraph, encoding: Encoding) -> OutputPin<TypedAtConstruction> {
-        let mut image = HirUninitializedImage::new(encoding).unwrap();
+    fn uninitialized(graph: &mut IrGraph, stored: Stored) -> OutputPin<TypedAtConstruction> {
+        let mut image = HirUninitializedImage::new(stored).unwrap();
         image.size.connect(graph.test_render_size_parameter());
         graph.add_node(image)
     }
@@ -873,10 +875,10 @@ mod tests {
     /// runtime.
     #[test]
     fn a_call_output_joining_known_inputs_is_resolved_when_compiling() {
-        let in_8_bits = srgb_straight(ChannelWidth::U8, AcceptedRange::Overshoot);
+        let in_8_bits = srgb_straight(Format::UNORM8, AcceptedRange::InRange(ClampReason::Storage));
         let (graph, warnings) = converted_reading_of(
             |graph| {
-                let image = uninitialized(graph, Encoding::SRGB_U8_STRAIGHT);
+                let image = uninitialized(graph, Stored::SRGB_U8_STRAIGHT);
                 let mask = uninitialized(graph, srgb_f16_overshoot());
                 joining_call(graph, image, mask)
             },
@@ -887,8 +889,8 @@ mod tests {
         assert!(readers_warned_at_runtime(&graph).is_empty());
         let (_, in_range) = converted_reading_of(
             |graph| {
-                let image = uninitialized(graph, Encoding::SRGB_U8_STRAIGHT);
-                let mask = uninitialized(graph, Encoding::SRGB_U8_STRAIGHT);
+                let image = uninitialized(graph, Stored::SRGB_U8_STRAIGHT);
+                let mask = uninitialized(graph, Stored::SRGB_U8_STRAIGHT);
                 joining_call(graph, image, mask)
             },
             in_8_bits,
@@ -903,7 +905,7 @@ mod tests {
     fn a_call_output_joining_an_input_known_at_runtime_warns_at_runtime() {
         let (graph, warnings) = converted_reading_of(
             |graph| {
-                let image = uninitialized(graph, Encoding::SRGB_U8_STRAIGHT);
+                let image = uninitialized(graph, Stored::SRGB_U8_STRAIGHT);
                 let mask = {
                     let mut file = HirLoadImage::new();
                     file.pixels = FilePixels::Color;
@@ -913,7 +915,7 @@ mod tests {
                 };
                 joining_call(graph, image, mask)
             },
-            srgb_straight(ChannelWidth::U8, AcceptedRange::Overshoot),
+            srgb_straight(Format::UNORM8, AcceptedRange::InRange(ClampReason::Storage)),
         );
         assert!(warnings.is_empty());
         assert_eq!(readers_warned_at_runtime(&graph), [Some(reader())]);
@@ -923,7 +925,10 @@ mod tests {
     /// receives, though it accepts what arrives.
     #[test]
     fn inputs_sharing_an_encoding_agree_on_the_first_ones() {
-        let accepts_both = Accepts::List(vec![linear_premultiplied(), Encoding::SRGB_U8_STRAIGHT]);
+        let accepts_both = AcceptedEncodings::List(vec![
+            linear_premultiplied(),
+            Encoding::SRGB_STRAIGHT_IN_RANGE,
+        ]);
         let mut second = InputSlotContract::new(
             SlotId::new("second").unwrap(),
             LeafType::RADIANCE_IMAGE,
@@ -944,7 +949,7 @@ mod tests {
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
                 LeafType::RADIANCE_IMAGE,
-                Produces::SameAs(SlotId::new("first").unwrap()),
+                ProducedEncoding::SameAs(SlotId::new("first").unwrap()),
             ))],
             functions: Vec::new(),
         };
@@ -965,8 +970,8 @@ mod tests {
         )
         .unwrap();
         for (input, encoding) in [
-            ("first", linear_premultiplied()),
-            ("second", Encoding::SRGB_U8_STRAIGHT),
+            ("first", linear_premultiplied_f16()),
+            ("second", Stored::SRGB_U8_STRAIGHT),
         ] {
             let image = uninitialized(&mut graph, encoding);
             call.input_pin(input).unwrap().connect(image).unwrap();
@@ -995,7 +1000,7 @@ mod tests {
             InputSlotContract::new(
                 SlotId::new(id).unwrap(),
                 LeafType::single(ValueType::Number),
-                Accepts::List(vec![Encoding::Number(FloatWidth::F32)]),
+                AcceptedEncodings::only(Encoding::Number),
             )
         };
         let numbers = BundleContract::new(vec![number("a"), number("b")], false)
@@ -1023,7 +1028,7 @@ mod tests {
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
                 LeafType::single(ValueType::Number).optional(),
-                Produces::Fixed(Encoding::Number(FloatWidth::F32)),
+                ProducedEncoding::Fixed(Encoding::Number),
             ))],
             functions: Vec::new(),
         };

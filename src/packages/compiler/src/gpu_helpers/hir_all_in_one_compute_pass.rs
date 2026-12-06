@@ -6,11 +6,11 @@ use crate::pin::*;
 use crate::shader_interface::{
     ShaderInterface, TextureReads, WrittenBindingKind, reflect_compute_workgroup_size,
 };
-use runtime::encoding_of_format;
 use runtime::operations::prelude::{
     BindingAccess, DataType, DtyCount, DtyImageSize, ShaderStage, WorkgroupsPastLimit, WriteMode,
 };
 use runtime::operations::wgpu;
+use slots::Encoding;
 use utils::{OptionExt, Result, internal_error};
 
 /// A whole compute dispatch from just a compute shader, as a composite HirNode: a
@@ -24,7 +24,7 @@ use utils::{OptionExt, Result, internal_error};
 ///
 /// ```ignore
 /// let reads = TextureReads::ByName(vec![("t_source".into(), Accepts::only(encoding))]);
-/// let mut pass = HirAllInOneComputePass::new(COMPUTE_WGSL, reads)?;
+/// let mut pass = HirAllInOneComputePass::new(COMPUTE_WGSL, reads, &[("output_tex", encoding)])?;
 /// pass.output_size()?.connect(render_size);
 /// pass.invocation_count_x.connect(width);
 /// pass.set_invocation_count_y(height);
@@ -33,8 +33,8 @@ use utils::{OptionExt, Result, internal_error};
 /// ```
 ///
 /// A write-only storage texture left unwired gets a fresh target of
-/// `output_size` in the format the shader declares; one wired keeps the texels
-/// the shader does not write. A `read_write` texture and every storage buffer
+/// `output_size` in the format the shader declares, holding the encoding its
+/// maker declares; one wired keeps the texels the shader does not write. A `read_write` texture and every storage buffer
 /// must be wired: there is no fresh content to start from.
 ///
 /// A storage `u32` is a count (`var<storage, read> count: u32`), its pin and
@@ -100,9 +100,16 @@ impl HirAllInOneComputePass {
     /// buffer as a `Buffer` of what its array holds), and each binding the shader writes an
     /// output named after it. Errs on a duplicate input name or a shader with
     /// no single `@compute` entry point. `texture_reads` says what each
-    /// texture it samples reads, and errs when one is undeclared. The WGSL is
-    /// ours: a user's goes through `parse_validated_wgsl` first.
-    pub fn new(compute_wgsl: &str, texture_reads: TextureReads) -> Result<Self> {
+    /// texture it samples reads, and errs when one is undeclared;
+    /// `written_textures` the encoding each storage texture it writes holds,
+    /// by binding name, and errs when one is undeclared or its format doesn't
+    /// admit it. The WGSL is ours: a user's goes through
+    /// `parse_validated_wgsl` first.
+    pub fn new(
+        compute_wgsl: &str,
+        texture_reads: TextureReads,
+        written_textures: &[(&str, Encoding)],
+    ) -> Result<Self> {
         let module = parse_wgsl_we_wrote(compute_wgsl, "the compute shader")?;
         let workgroup_size = reflect_compute_workgroup_size(&module)?;
         let workgroups_past_limit = reflect_workgroups_past_limit(&module, workgroup_size);
@@ -110,6 +117,7 @@ impl HirAllInOneComputePass {
             &[(&module, wgpu::ShaderStages::COMPUTE)],
             Self::DECLARED_PIN_NAMES,
             texture_reads,
+            written_textures,
         )?;
         let has_write_only_texture = interface
             .written_bindings()
@@ -128,13 +136,6 @@ impl HirAllInOneComputePass {
         });
         pass.output_size = has_write_only_texture.then(|| InputPin::new("output_size"));
         Ok(pass)
-    }
-
-    /// Declares that the write-only storage texture `name` holds
-    /// `Radiance`: its output an image of it. Errs on a name no write-only
-    /// texture has, or one whose format can't hold `Radiance`.
-    pub fn declare_radiance_target(&mut self, name: &str) -> Result<()> {
-        self.interface.declare_radiance_written(name)
     }
 
     /// Declares that the written buffer `buffer` holds as many elements as
@@ -325,7 +326,7 @@ impl HirAllInOneComputePass {
                 continue;
             };
             match written.kind {
-                WrittenBindingKind::WriteOnlyTexture { format } => {
+                WrittenBindingKind::WriteOnlyTexture { stored } => {
                     let output_size = self
                         .output_size
                         .as_ref()
@@ -335,8 +336,7 @@ impl HirAllInOneComputePass {
                         })?
                         .require_producer()?;
                     let target = {
-                        // A reflected storage texture says no more than its format.
-                        let mut target = HirUninitializedImage::new(encoding_of_format(format)?)?;
+                        let mut target = HirUninitializedImage::new(stored)?;
                         target.size.connect(output_size);
                         graph.add_node(target)
                     };
@@ -384,14 +384,15 @@ mod tests {
     use runtime::operations::prelude::{
         BindingLocation, BindingResource, MipmapMode, Operation, SamplerFilter,
     };
-    use slots::Accepts;
+    use slots::{AcceptedEncodings, Stored};
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
-    use slots::{Encoding, FloatWidth};
 
-    /// What the shaders under test read of the images fed to them: their raw
-    /// sRGB.
-    fn srgb() -> Accepts {
-        Accepts::only(Encoding::SRGB_U8_STRAIGHT)
+    /// What the shaders under test read of the images fed to them, and write
+    /// into their storage textures: their raw sRGB.
+    const SRGB: Encoding = Encoding::SRGB_STRAIGHT_IN_RANGE;
+
+    fn srgb() -> AcceptedEncodings {
+        AcceptedEncodings::only(SRGB)
     }
 
     const COMPUTE_WITH_EVERYTHING: &str = r"
@@ -414,7 +415,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     /// what it wrote is the output of the same name.
     #[test]
     fn every_binding_is_a_pin_and_a_written_one_also_an_output() {
-        let pass = HirAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING, TextureReads::All(srgb()))
+        let pass = HirAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING, TextureReads::All(srgb()), &[("output_tex", SRGB)])
             .unwrap();
         let inputs: Vec<(&str, DataType)> = pass
             .input_pins()
@@ -462,7 +463,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     #[test]
     fn storage_buffers_are_pins_and_only_a_fresh_target_needs_a_size() {
         let mut pass =
-            HirAllInOneComputePass::new(ACCUMULATING, TextureReads::All(srgb())).unwrap();
+            HirAllInOneComputePass::new(ACCUMULATING, TextureReads::All(srgb()), &[("accumulated", SRGB)]).unwrap();
         let inputs: Vec<(&str, DataType)> = pass
             .input_pins()
             .iter()
@@ -493,7 +494,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     fn the_composite_outputs_are_the_expanded_atomics() {
         let mut graph = IrGraph::new();
         let mut pass =
-            HirAllInOneComputePass::new(ACCUMULATING, TextureReads::All(srgb())).unwrap();
+            HirAllInOneComputePass::new(ACCUMULATING, TextureReads::All(srgb()), &[("accumulated", SRGB)]).unwrap();
         pass.invocation_count_x
             .connect(graph.add_node(HirConstant::new(IntegerValue(4))));
         let buffer = zeroed_buffer(&mut graph);
@@ -537,7 +538,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 ";
         let mut graph = IrGraph::new();
-        let mut pass = HirAllInOneComputePass::new(TWO_GROUPS, TextureReads::All(srgb())).unwrap();
+        let mut pass = HirAllInOneComputePass::new(TWO_GROUPS, TextureReads::All(srgb()), &[]).unwrap();
         pass.invocation_count_x
             .connect(graph.add_node(HirConstant::new(IntegerValue(4))));
         let buffer = zeroed_buffer(&mut graph);
@@ -582,7 +583,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 ";
         let written_access = |wire_target: bool| {
             let mut graph = IrGraph::new();
-            let mut pass = HirAllInOneComputePass::new(FILL, TextureReads::All(srgb())).unwrap();
+            let mut pass = HirAllInOneComputePass::new(FILL, TextureReads::All(srgb()), &[("output_tex", SRGB)]).unwrap();
             pass.output_size()
                 .unwrap()
                 .connect(graph.test_render_size_parameter());
@@ -627,7 +628,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
     fn zeroed_buffer(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
         let buffer = HirZeroedBuffer::new(
-            Encoding::Number(FloatWidth::F32),
+            Stored::NUMBER_F32,
             BufferLengthSlot::count(graph.add_node(HirConstant::new(IntegerValue(4)))),
         )
         .unwrap();
@@ -635,7 +636,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
 
     fn rgba8_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
-        let mut image = HirUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        let mut image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT).unwrap();
         image.size.connect(graph.test_render_size_parameter());
         graph.add_node(image)
     }
@@ -647,7 +648,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         for unwired in ["sums", "accumulated"] {
             let mut graph = IrGraph::new();
             let mut pass =
-                HirAllInOneComputePass::new(ACCUMULATING, TextureReads::All(srgb())).unwrap();
+                HirAllInOneComputePass::new(ACCUMULATING, TextureReads::All(srgb()), &[("accumulated", SRGB)]).unwrap();
             pass.invocation_count_x
                 .connect(graph.add_node(HirConstant::new(IntegerValue(4))));
             let buffer = zeroed_buffer(&mut graph);
@@ -667,6 +668,31 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             }
             assert!(graph.add_node(pass).is_err());
         }
+    }
+
+    /// A storage texture's format says how its numbers are stored, never what
+    /// they mean: its pass declares that, and declaring nothing for one, or
+    /// a meaning its format can't hold, is our bug.
+    #[test]
+    fn a_written_storage_texture_holds_an_encoding_its_format_admits() {
+        let new = |written_textures: &[(&str, Encoding)]| {
+            HirAllInOneComputePass::new(
+                COMPUTE_WITH_EVERYTHING,
+                TextureReads::All(srgb()),
+                written_textures,
+            )
+        };
+        assert!(new(&[("output_tex", SRGB)]).is_ok());
+        assert!(new(&[]).is_err(), "undeclared");
+        let radiance = Encoding::relative_radiance(slots::AlphaEncoding::Premultiplied);
+        assert!(
+            new(&[("output_tex", radiance)]).is_err(),
+            "an 8-bit unorm holds no radiance"
+        );
+        assert!(
+            new(&[("output_tex", SRGB), ("t_source", SRGB)]).is_err(),
+            "a sampled texture is no written one"
+        );
     }
 
     /// The whole path end-to-end: reflected pins reach the pass's bindings, the
@@ -695,7 +721,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
         let compute_pass = {
             let mut pass =
-                HirAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING, TextureReads::All(srgb()))
+                HirAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING, TextureReads::All(srgb()), &[("output_tex", SRGB)])
                     .unwrap();
             pass.output_size().unwrap().connect(render_size);
             let count = graph.add_node(HirConstant::new(IntegerValue(64)));
@@ -737,7 +763,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     #[test]
     fn a_buffer_appended_through_a_count_is_counted_by_it() {
         let mut graph = IrGraph::new();
-        let mut pass = HirAllInOneComputePass::new(APPENDING, TextureReads::NONE).unwrap();
+        let mut pass = HirAllInOneComputePass::new(APPENDING, TextureReads::NONE, &[]).unwrap();
         assert!(pass.buffer_counted_by("kept_count", "kept").is_err());
         pass.buffer_counted_by("kept", "kept_count").unwrap();
         let count = graph.add_node(HirConstant::new(IntegerValue(4)));
@@ -804,7 +830,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         for connect_size in [false, true] {
             let mut graph = IrGraph::new();
             let mut pass =
-                HirAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING, TextureReads::All(srgb()))
+                HirAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING, TextureReads::All(srgb()), &[("output_tex", SRGB)])
                     .unwrap();
             if connect_size {
                 pass.output_size()
@@ -827,7 +853,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
                 r"@group(0) @binding(0) var<storage, read_write> out: array<u32>;
 @compute @workgroup_size({size}) fn main({parameters}) {{ out[0] = 1u; }}"
             );
-            HirAllInOneComputePass::new(&wgsl, TextureReads::NONE)
+            HirAllInOneComputePass::new(&wgsl, TextureReads::NONE, &[])
                 .unwrap()
                 .workgroups_past_limit
         };

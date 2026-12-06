@@ -6,11 +6,9 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 #[cfg(test)]
 use crate::pin::IntoOutputPin;
 use crate::pin::{ConnectInto, InputPin, OutputPinSpec, OutputPins, connected_pin, same_as_pin};
-use runtime::encoding_of_format;
 use runtime::operations::prelude::*;
-use runtime::operations::wgpu;
-use slots::{ColorStorage, Encoding, Form, LeafType, MemberPath, RadianceUnit, SlotType};
-use utils::{Result, internal_error, unsupported_error};
+use slots::{LeafType, SlotType};
+use utils::{Result, unsupported_error};
 
 #[derive(Debug, Clone, HirNode)]
 pub struct HirRenderPass {
@@ -55,23 +53,6 @@ pub struct HirRenderPass {
 pub(crate) struct ColorAttachmentSlot {
     pub(crate) attachment: InputPin<DtyColorAttachment>,
     pub(crate) image_type: LeafType,
-}
-
-/// The type of an image of `Radiance` a pipeline renders into a `format`
-/// target, which its pass declares: a float colour format's. Errs on any
-/// other format, which can't hold `Radiance`.
-pub(crate) fn radiance_image_type_of_format(format: wgpu::TextureFormat) -> Result<LeafType> {
-    match encoding_of_format(format)? {
-        Encoding::Color {
-            storage: ColorStorage::Float { width, .. },
-            alpha,
-            ..
-        } => Ok(LeafType::holding(
-            &Encoding::radiance(width, RadianceUnit::Relative, alpha),
-            Form::IMAGE,
-        )),
-        _ => Err(internal_error!("a {format:?} target can't hold `Radiance`")),
-    }
 }
 
 impl HirRenderPass {
@@ -158,7 +139,7 @@ impl HirRenderPass {
                     name.clone(),
                     DataType::Slot(SlotType::Leaf(slot.image_type.clone())),
                 )
-                .with_produces(vec![(MemberPath::root(), same_as_pin(name))])
+                .producing(same_as_pin(name), None)
             })
             .collect();
         if self.depth_stencil_attachment.is_some() {
@@ -181,21 +162,5 @@ impl TypedHirNode for HirRenderPass {
     type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         graph.add_atomic(self)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use slots::ValueType;
-
-    /// A float colour target may be declared to hold `Radiance`; an 8-bit
-    /// one, or one of numbers, can't hold it.
-    #[test]
-    fn only_a_float_colour_target_holds_radiance() {
-        let radiance = radiance_image_type_of_format(wgpu::TextureFormat::Rgba16Float).unwrap();
-        assert_eq!(*radiance.value_type(), ValueType::Radiance);
-        assert!(radiance_image_type_of_format(wgpu::TextureFormat::Rgba8Unorm).is_err());
-        assert!(radiance_image_type_of_format(wgpu::TextureFormat::R16Float).is_err());
     }
 }

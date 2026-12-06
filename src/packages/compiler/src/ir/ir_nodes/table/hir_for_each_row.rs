@@ -2,7 +2,7 @@ use crate::hir_graph::{DataOutputNode, GraphBuilder, HirNode, TypedHirNode};
 use crate::ir::{HirBundleMember, HirCall, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{Bundle, Encoding, Member, MemberPath, Produces, RowRead, RowSource, SlotId, Table};
+use slots::{Bundle, Held, Member, MemberPath, ProducedEncoding, RowRead, RowSource, SlotId, Table};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
@@ -44,8 +44,8 @@ pub(crate) struct RowArgumentPin {
 #[derive(Debug, Clone)]
 pub(crate) struct GatheredColumn {
     pub(crate) member: Member,
-    /// How its values are stored (`LeafType::column_encoding`).
-    pub(crate) encoding: Encoding,
+    /// How its values are held (`LeafType::column_storage`).
+    pub(crate) held: Held,
 }
 
 impl HirForEachRow {
@@ -85,7 +85,7 @@ impl HirForEachRow {
                 // (`argument.accepts`), converted from its column's encoding.
                 let mut pin =
                     InputPin::new_typed(&argument.name, DataType::Slot(read.wired.clone()))
-                        .with_part_accepts(slots::Accepts::Any);
+                        .with_part_accepts(slots::AcceptedEncodings::Any);
                 pin.label = argument.label.clone();
                 pin.description = argument.description.clone();
                 RowArgumentPin {
@@ -148,7 +148,8 @@ impl HirForEachRow {
             .map(|column| {
                 (
                     MemberPath::root().then(&column.member.id),
-                    Produces::Fixed(column.encoding),
+                    ProducedEncoding::Fixed(column.held.encoding()),
+                    column.held.format(),
                 )
             })
             .collect();
@@ -165,7 +166,7 @@ fn gathered_column(output: &OutputPinSpec, role: Option<slots::Role>) -> Result<
         .as_data_slot()
         .with_internal_context(|| format!("the call's output '{id}' is a {}", output.pin_type))?;
     let column = slot_type.gathered_into_column(&id)?;
-    let encoding = column.column_encoding().with_context(|| {
+    let held = column.column_storage().with_context(|| {
         format!("applied to every row, its output '{id}' is gathered into a column")
     })?;
     Ok(GatheredColumn {
@@ -174,7 +175,7 @@ fn gathered_column(output: &OutputPinSpec, role: Option<slots::Role>) -> Result<
             slot_type: slots::SlotType::Leaf(column),
             role,
         },
-        encoding,
+        held,
     })
 }
 
@@ -208,7 +209,7 @@ mod tests {
     use crate::test_utils::compile_blocking;
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{
-        Accepts, BoundTypes, FloatWidth, InputSlot, InputSlotContract, Interface, LeafType,
+        AcceptedEncodings, BoundTypes, Encoding, InputSlot, InputSlotContract, Interface, LeafType,
         OutputSlot, OutputSlotContract, SlotType, ValueType,
     };
 
@@ -220,12 +221,12 @@ mod tests {
         InputSlot::new(InputSlotContract::new(
             id(slot),
             LeafType::single(ValueType::Number),
-            Accepts::List(vec![Encoding::Number(FloatWidth::F64)]),
+            AcceptedEncodings::only(Encoding::Number),
         ))
     }
 
     fn output(slot: &str, leaf: LeafType) -> OutputSlot {
-        OutputSlot::new(OutputSlotContract::new(id(slot), leaf, Produces::AtRuntime))
+        OutputSlot::new(OutputSlotContract::new(id(slot), leaf, ProducedEncoding::AtRuntime))
     }
 
     /// Takes the numbers `x` and `y`, and gives them back as they are.

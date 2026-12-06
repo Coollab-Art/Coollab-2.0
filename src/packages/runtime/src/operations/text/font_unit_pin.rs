@@ -18,7 +18,7 @@ impl WithDataType for DtyFontUnit {
 }
 
 impl StaticPinKind for DtyFontUnit {
-    type Declaration = WidthOnly;
+    type Declaration = NoEncodingChoice;
     fn pin_data_type() -> DataType {
         DataType::ENUM
     }

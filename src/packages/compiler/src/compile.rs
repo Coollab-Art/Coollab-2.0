@@ -15,8 +15,8 @@ use runtime::operations::prelude::{
     DataType, DtyImageEncoding, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ChannelWidth, ClampReason, ColorAccepts,
-    ColorLosses, ColorParts, ColorSpace, Encoding, InheritedRole, LeafType, Part, RadianceToColor,
+    AcceptedRange, AcceptedEncodings, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts,
+    ColorLosses, ColorParts, Transfer, Encoding, InheritedRole, LeafType, Part, RadianceToColor,
     SlotType, ValueType,
 };
 use tasks::TaskContext;
@@ -72,7 +72,7 @@ pub(crate) struct BodyOutput {
     /// What reads an image output, which `insert_conversions` converts in
     /// the body as before an input accepting it (`GraphOutput::accepts`).
     /// `None`: it is read as it is, and must plug into `data_type`.
-    pub(crate) accepts: Option<Accepts>,
+    pub(crate) accepts: Option<AcceptedEncodings>,
 }
 
 impl BodySignature {
@@ -303,7 +303,7 @@ fn fitted_and_encoded(
         .with_internal_context(|| format!("the output `{name}` is a {pin_type}"))?;
     // Its encoding is known only once expanded: the driver's is asked at
     // each render.
-    let losses = image_conversion(declared_kind, &display_sink(), name, None)?
+    let losses = image_conversion(declared_kind, &display_sink(), None, name, None)?
         .map_or(ColorLosses::default(), |conversion| conversion.losses);
     let output_encoding = graph
         .role_parameter(&InheritedRole::OutputEncoding)
@@ -327,16 +327,15 @@ fn fitted_and_encoded(
 /// tonemapped. A driver asking `Radiance` (an extended-range window) gets
 /// it as it is: the tonemap applies only into a `Color`
 /// (`TexelSteps::between`).
-fn display_sink() -> Accepts {
-    Accepts::Color(ColorAccepts {
+fn display_sink() -> AcceptedEncodings {
+    AcceptedEncodings::Color(ColorAccepts {
         color: Some(ColorParts {
-            spaces: Part::List(vec![ColorSpace::Srgb, ColorSpace::LinearSrgb]),
+            transfers: Part::List(vec![Transfer::Srgb, Transfer::Linear]),
             alphas: Part::List(vec![
                 AlphaEncoding::Premultiplied,
                 AlphaEncoding::Straight,
                 AlphaEncoding::Opaque,
             ]),
-            widths: Part::List(vec![ChannelWidth::U8, ChannelWidth::F16]),
             range: AcceptedRange::InRange(ClampReason::Display),
         }),
         radiance: None,
@@ -419,7 +418,7 @@ mod tests {
     use crate::test_utils::{compile_blocking, function_of_one, reads_role};
     use runtime::operations::prelude::{DtyColor, DtyColorImage, DtyNumber, Operation};
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
-    use slots::{Bundle, Encoding, FloatWidth, InheritedRole, Member, RadianceUnit, Role, SlotId};
+    use slots::{Bundle, Encoding, InheritedRole, Member, Role, SlotId, Stored};
     use utils::ImageSize;
 
     /// An image root of its own size is fitted to the render size its
@@ -555,13 +554,9 @@ mod tests {
                 })
                 .expect("the root is fitted")
         };
-        let radiance = Encoding::radiance(
-            FloatWidth::F16,
-            RadianceUnit::Relative,
-            AlphaEncoding::Straight,
-        );
+        let radiance = Stored::working_radiance(AlphaEncoding::Straight);
         assert_eq!(shown_as(radiance), Some(RadianceToColor::Tonemap));
-        assert_eq!(shown_as(Encoding::SRGB_U8_STRAIGHT), None);
+        assert_eq!(shown_as(Stored::SRGB_U8_STRAIGHT), None);
     }
 
     /// A 4x4 red image, whatever the render size.
@@ -599,7 +594,7 @@ mod tests {
     fn a_function_of_a_number_at_the_root_is_plotted() {
         let executable = root_of_a_function_of_a_number(
             "fn main(t: f32) -> f32 { return t * t; }",
-            Encoding::Number(FloatWidth::F32),
+            Encoding::Number,
         )
         .unwrap();
         assert!(reads_role(&executable, InheritedRole::ViewedArguments));
@@ -612,7 +607,7 @@ mod tests {
     fn a_colour_function_of_a_number_at_the_root_is_a_ramp() {
         let executable = root_of_a_function_of_a_number(
             "fn main(t: f32) -> vec4f { return vec4f(t, 0.0, 1.0 - t, 1.0); }",
-            Encoding::linear_float_color(AlphaEncoding::Premultiplied),
+            Encoding::linear_color(AlphaEncoding::Premultiplied),
         )
         .unwrap();
         assert!(reads_role(&executable, InheritedRole::ViewedArguments));
@@ -670,16 +665,13 @@ mod tests {
     fn a_radiance_output_is_read_as_a_color_only_through_accepts() {
         let mut generator = HirGraph::new();
         let size = generator.render_size();
-        let mut image = HirUninitializedImage::new(Encoding::radiance(
-            FloatWidth::F16,
-            RadianceUnit::Relative,
-            AlphaEncoding::Premultiplied,
-        ))
-        .unwrap();
+        let mut image =
+            HirUninitializedImage::new(Stored::working_radiance(AlphaEncoding::Premultiplied))
+                .unwrap();
         image.size.connect(size);
         let image = generator.add_node(image);
         generator.set_output(image);
-        let read_as_color = |accepts: Option<Accepts>| BodySignature {
+        let read_as_color = |accepts: Option<AcceptedEncodings>| BodySignature {
             parameters: Vec::new(),
             outputs: vec![BodyOutput {
                 data_type: DataType::COLOR_IMAGE,
@@ -687,7 +679,7 @@ mod tests {
             }],
         };
         assert!(verify_signature(&generator, &read_as_color(None)).is_err());
-        let working = Accepts::Color(ColorAccepts::every_color(AlphaEncoding::Premultiplied));
+        let working = AcceptedEncodings::Color(ColorAccepts::every_color(AlphaEncoding::Premultiplied));
         assert!(verify_signature(&generator, &read_as_color(Some(working))).is_ok());
     }
 

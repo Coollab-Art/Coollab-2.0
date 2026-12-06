@@ -95,8 +95,8 @@ mod tests {
     use crate::table::test_helpers::{count_of, doubling_x, x_and_y};
     use runtime::operations::prelude::OperationKind;
     use slots::{
-        Accepts, Encoding, InputSlot, InputSlotContract, Interface, OutputSlot, OutputSlotContract,
-        Produces,
+        AcceptedEncodings, Encoding, InputSlot, InputSlotContract, Interface, OutputSlot, OutputSlotContract,
+        ProducedEncoding,
     };
     use std::sync::Arc;
 
@@ -107,12 +107,12 @@ mod tests {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("x").unwrap(),
                 LeafType::single(ValueType::Number),
-                Accepts::only(Encoding::Number(slots::FloatWidth::F64)),
+                AcceptedEncodings::only(Encoding::Number),
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("passes").unwrap(),
                 LeafType::single(ValueType::Bool),
-                Produces::AtRuntime,
+                ProducedEncoding::AtRuntime,
             ))],
             functions: Vec::new(),
         };

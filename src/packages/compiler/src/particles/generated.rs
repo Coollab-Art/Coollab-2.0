@@ -12,7 +12,7 @@ use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
 use slots::{
-    BoolWidth, ChannelWidth, Encoding, FloatWidth, Form, InputSlot, IntWidth, LeafType, SlotType,
+    Encoding, Form, InputSlot, LeafType, SlotType,
     ValueType,
 };
 use std::sync::LazyLock;
@@ -260,12 +260,12 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<(ValueType
     let default = (input.default.as_ref())
         .with_internal_context(|| format!("the input `{id}` has no default"))?;
     let encoding = match default {
-        Value::Bool(_) => Encoding::Bool(BoolWidth::U32),
-        Value::Event(_) => Encoding::Event(BoolWidth::U32),
-        Value::Percentage(_) => Encoding::Percentage(ChannelWidth::F32),
-        Value::Opacity(_) => Encoding::Opacity(ChannelWidth::F32),
-        Value::Frequency(_) => Encoding::Frequency(FloatWidth::F32),
-        Value::Enum(_) => Encoding::Integer(IntWidth::U32),
+        Value::Bool(_) => Encoding::Bool,
+        Value::Event(_) => Encoding::Event,
+        Value::Percentage(_) => Encoding::Percentage,
+        Value::Opacity(_) => Encoding::Opacity,
+        Value::Frequency(_) => Encoding::Frequency,
+        Value::Enum(_) => Encoding::Integer,
         _ if default.value_type().has_encoding_choice() => read_encoding(input)?,
         _ => return Ok(None),
     };
@@ -277,7 +277,7 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<(ValueType
 fn read_encoding(input: &InputSlot) -> Result<Encoding> {
     let id = &input.contract.id;
     let listed = (input.contract.leaf())
-        .and_then(|leaf| leaf.accepts.listed(leaf.slot_type.value_type()))
+        .and_then(|leaf| leaf.encodings.listed(leaf.slot_type.value_type()))
         .unwrap_or_default();
     match listed[..] {
         [read_as] => Ok(read_as),
@@ -439,10 +439,10 @@ mod tests {
     #[test]
     fn a_colour_input_reaches_its_code_in_its_declared_space() {
         let tint = declared(
-            r#"{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "default": {"r": 0.5, "g": 0.5, "b": 0.5, "a": 1}, "space": "LinearSrgb", "alpha": "Straight"}"#,
+            r#"{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "default": {"r": 0.5, "g": 0.5, "b": 0.5, "a": 1}, "transfer": "Linear", "alpha": "Straight"}"#,
         );
         let (_, stored) = parameter_stored_as(&tint).unwrap().unwrap();
-        assert_eq!(stored.color_space(), Some(slots::ColorSpace::LinearSrgb));
+        assert_eq!(stored.transfer(), Some(slots::Transfer::Linear));
         let (_, literal) = default_literal(&tint).unwrap();
         assert!((first_float(&literal) - 0.214).abs() < 1e-3, "{literal}");
     }
@@ -458,7 +458,6 @@ mod tests {
             Some((
                 ValueType::Angle,
                 Encoding::Angle {
-                    width: FloatWidth::F32,
                     unit: AngleUnit::Degrees
                 }
             ))

@@ -8,13 +8,12 @@ use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyColorImage, DtyImageSize, DtyMatrix4, DtyPosition3D,
 };
 use runtime::operations::wgpu;
-use slots::Encoding;
+use slots::Stored;
 use slots::InheritedRole;
 use slots::prelude::ColorValue;
 use utils::OptionExt;
 use utils::Result;
 
-const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// One line-mode `HirMeshPass` per mesh, each loading the previous pass's
 /// color, outputting the final image. No depth buffer - every edge shows through.
@@ -76,7 +75,7 @@ impl TypedHirNode for HirWireframeRenderer {
                 }
                 None => initial_color_attachment(graph, render_size)?,
             };
-            pass.add_color_target("out", COLOR_FORMAT.into(), color_attachment)?;
+            pass.add_color_target("out", Stored::SRGB_U8_STRAIGHT, None, color_attachment)?;
 
             pass.add_baked_vertex_buffer(
                 graph,
@@ -102,7 +101,7 @@ fn initial_color_attachment(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPin<DtyColorAttachment>> {
-    let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+    let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
     attachment.size.connect(render_size);
     attachment
         .clear_color

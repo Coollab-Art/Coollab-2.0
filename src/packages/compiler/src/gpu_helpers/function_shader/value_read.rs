@@ -1,5 +1,4 @@
 use crate::ir::{HirValueFunction, ValueFunctionType};
-use crate::uniform_field::shader_type_of;
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, WgslComposer};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use slots::{AlphaEncoding, Encoding, Form, SubtypeReading, ValueType, ValueTypeStep};
@@ -55,7 +54,7 @@ pub(super) fn read_as(
 // `vec4f(1.0, 1.0, 1.0, alpha)` for a straight one - instead of being followed by an encoding
 // conversion dividing by its alpha: worth measuring first, the shader compiler may fold it already.
 pub(crate) const WHITE_AT_ALPHA_ENCODING: Encoding =
-    Encoding::linear_float_color(AlphaEncoding::Premultiplied);
+    Encoding::linear_color(AlphaEncoding::Premultiplied);
 
 /// White at the alpha `alpha`, an `f32` expression, in [`WHITE_AT_ALPHA_ENCODING`].
 pub(crate) fn white_at_alpha_wgsl(alpha: &str) -> String {
@@ -152,13 +151,7 @@ fn read_as_value_type(
     Ok((as_colour, encoding))
 }
 
-/// `expression`, a value of `from`, as one of `to`: in the same WGSL type, a change of width
-/// alone is none in a shader.
+/// `expression`, a value of `from`, as one of `to`.
 fn conversion_wgsl(from: &Encoding, to: &Encoding, expression: &str) -> Result<String> {
-    match EncodingConversion::between(from, to)? {
-        EncodingConversion::Components if shader_type_of(from)? == shader_type_of(to)? => {
-            Ok(expression.to_owned())
-        }
-        conversion => conversion.wgsl(expression),
-    }
+    EncodingConversion::between(from, to)?.wgsl(expression)
 }

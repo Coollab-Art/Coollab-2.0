@@ -13,7 +13,7 @@ use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::DataType;
 use slots::prelude::EnumOption;
 use slots::{
-    Application, AppliedInput, Encoding, Form, InputKind, IntWidth, LeafType, Parameter,
+    Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter,
     Parameters, SlotId, SlotType, ValueType, application_of_types, placed_output,
     working_shader_encoding,
 };
@@ -87,7 +87,7 @@ pub(crate) struct ValueFunctionTable {
 /// What a Table's rows are packed into: a buffer of 32-bit words, which a shader reads as
 /// `array<u32>`.
 pub fn packed_rows_type() -> DataType {
-    DataType::Slot(SlotType::column_holding(&Encoding::Integer(IntWidth::U32)))
+    DataType::Slot(SlotType::column_holding(&Encoding::Integer))
 }
 
 impl ValueFunctionTable {
@@ -261,7 +261,7 @@ impl HirValueFunction {
         self.tables.push(ValueFunctionTable {
             // Packed into the encodings its code reads, whatever its columns hold.
             pin: InputPin::new_typed(id.as_str(), DataType::Slot(layout.table().slot_type()))
-                .with_part_accepts(slots::Accepts::Any),
+                .with_part_accepts(slots::AcceptedEncodings::Any),
             id,
             layout,
         });

@@ -3,8 +3,7 @@ use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyDepthImage};
-use runtime::operations::wgpu;
-use slots::Encoding;
+use slots::Stored;
 use utils::Result;
 
 /// Visualizes a depth texture as a grayscale color image, so depth can be
@@ -55,7 +54,7 @@ impl TypedHirNode for HirDepthToImage {
         // the attachment loads the uninitialized image rather than clearing it.
         let color_attachment = {
             let init_image = {
-                let mut init_image = HirUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT)?;
+                let mut init_image = HirUninitializedImage::new(Stored::SRGB_U8_STRAIGHT)?;
                 init_image.size.connect(depth_size);
                 graph.add_node(init_image)
             };
@@ -64,11 +63,7 @@ impl TypedHirNode for HirDepthToImage {
             graph.add_node(color_attachment)
         };
 
-        let mut pass = HirFullscreenPass::new(
-            DEPTH_VIS_FRAGMENT,
-            wgpu::TextureFormat::Rgba8Unorm,
-            TextureReads::NONE,
-        )?;
+        let mut pass = HirFullscreenPass::new(DEPTH_VIS_FRAGMENT, Stored::SRGB_U8_STRAIGHT, TextureReads::NONE)?;
         pass.label = Some(self.label.unwrap_or_else(|| "Depth Visualization".into()));
         pass.color_attachment.connect(color_attachment);
         pass.input_pin("depth_texture")?.connect(depth)?;

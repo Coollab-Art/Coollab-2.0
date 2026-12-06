@@ -21,7 +21,7 @@ use super::step::{RuleArguments, rule_argument};
 use super::system_plan::sorted;
 use super::{
     AttributeKey, Derived, Dimension, GridPlan, NeighborReach, RuleInstance, SystemSource,
-    attribute_wgsl_type, constant_count,
+    attribute_stored, attribute_wgsl_type, constant_count,
 };
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use crate::hir_graph::HirGraph;
@@ -31,7 +31,7 @@ use crate::uniform_field::wgsl_type_of;
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::ValueTypeFamily;
-use slots::{ElementRole, Encoding, InputSlot, IntWidth};
+use slots::{ElementRole, Encoding, InputSlot, Stored};
 use utils::{OptionExt, Result};
 
 // The buffers of a grid, as its passes and the kernels traversing it bind them.
@@ -81,7 +81,7 @@ pub const GRID_CELL_AROUND: &str = "grid_cell_around";
 // as a value: 17 bits is the one length for a thousand particles and a million.
 const GRID_TABLE_BITS: u32 = 17;
 const GRID_TABLE_LENGTH: u32 = 1 << GRID_TABLE_BITS;
-const U32: Encoding = Encoding::Integer(IntWidth::U32);
+const U32: Stored = Stored::INTEGER_U32;
 
 /// How many cells a particle's neighbours are in, its own included: a 3 by 3 square in 2D, a 3 by
 /// 3 by 3 cube in 3D.
@@ -340,7 +340,7 @@ fn grid_start(
     rule_arguments: &RuleArguments,
 ) -> Result<GridStart> {
     let (radii, wgsl) = grid_start_wgsl(source, rules, largest_extent)?;
-    let mut pass = HirAllInOneComputePass::new(&wgsl, TextureReads::NONE)?;
+    let mut pass = HirAllInOneComputePass::new(&wgsl, TextureReads::NONE, &[])?;
     pass.label = Some("particle grid start".to_owned());
     for radius in &radii {
         radius.connect(&mut pass, rule_argument(rule_arguments, radius)?)?;
@@ -500,7 +500,7 @@ fn main(
         extent = extent_wgsl(source)?,
         bindings = bindings.wgsl(),
     );
-    let mut pass = HirAllInOneComputePass::new(&wgsl, TextureReads::NONE)?;
+    let mut pass = HirAllInOneComputePass::new(&wgsl, TextureReads::NONE, &[])?;
     pass.label = Some("particle largest extent".to_owned());
     let count = particles.alive.count();
     pass.invocation_count_x
@@ -548,7 +548,7 @@ fn grid_keys(
 ) -> Result<OutputPins> {
     let position = particles.position()?;
     let mut keys =
-        HirAllInOneComputePass::new(&keys_wgsl(dimension, &particles.alive)?, TextureReads::NONE)?;
+        HirAllInOneComputePass::new(&keys_wgsl(dimension, &particles.alive)?, TextureReads::NONE, &[])?;
     keys.label = Some("particle grid keys".to_owned());
     let count = particles.alive.count();
     keys.invocation_count_x
@@ -630,7 +630,7 @@ fn mark_cells(
     let encodings: Vec<Encoding> = (particles.neighbor_reads.iter())
         .map(|(_, encoding, _)| *encoding)
         .collect();
-    let mut mark = HirAllInOneComputePass::new(&mark_wgsl(&encodings)?, TextureReads::NONE)?;
+    let mut mark = HirAllInOneComputePass::new(&mark_wgsl(&encodings)?, TextureReads::NONE, &[])?;
     mark.label = Some("particle grid".to_owned());
     let count = particles.alive.count();
     mark.invocation_count_x
@@ -647,7 +647,10 @@ fn mark_cells(
         )?;
         mark.input_pin(&read)?.connect(attribute.clone())?;
         let copy =
-            HirUninitializedBuffer::new(*encoding, BufferLengthSlot::like(attribute.clone())?)?;
+            HirUninitializedBuffer::new(
+                attribute_stored(*encoding)?,
+                BufferLengthSlot::like(attribute.clone())?,
+            )?;
         mark.input_pin(&copied)?.connect(graph.add_node(copy))?;
     }
     mark.input_pin(GRID_RANGES)?.connect(ranges)?;

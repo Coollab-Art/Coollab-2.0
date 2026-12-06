@@ -74,7 +74,7 @@ const DARKEN: TestRule = TestRule {
     wgsl: r"
 fn evolve(color: vec4<f32>, opacity: f32) -> vec4<f32> { return color * amount() * opacity; }
 ",
-    declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"role": "opacity"}], "returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
+    declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "color", "transfer": "Linear", "alpha": "Straight"}, {"role": "opacity"}], "returns": {"role": "color", "transfer": "Linear", "alpha": "Straight"}}}]}"#,
 };
 
 /// A Table's colours play `color` as the colours they are, and its numbers `opacity`: the
@@ -133,7 +133,7 @@ const COLOR_FROM_IMAGE: TestRule = TestRule {
     wgsl: r"
 fn evolve(position: Vector) -> vec4<f32> { return image(position); }
 ",
-    declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}], "returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
+    declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}], "returns": {"role": "color", "transfer": "Linear", "alpha": "Straight"}}}]}"#,
 };
 
 /// An image wired into a rule's function input is an argument of the call, bound as a
@@ -145,7 +145,7 @@ fn a_rule_sampling_an_image_binds_it_in_its_kernel() {
     let table = words();
     let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
     let image = graph.add_parameter_dyn("image", DataType::COLOR_IMAGE);
-    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
+    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear", "alpha": "Straight"}}}"#;
     let rule = ParticleRuleInstance::new(
         ui_node_path(0, 1),
         Arc::new(test_rule(COLOR_FROM_IMAGE, &[IMAGE_INPUT])),
@@ -1217,7 +1217,7 @@ fn a_disk_wired_into_a_rules_shape_is_composed_into_its_kernel() {
             function(
                 graph,
                 "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
-                Encoding::SignedDistance(FloatWidth::F32),
+                Encoding::SignedDistance,
                 Form::IMAGE,
             )
         },
@@ -1231,13 +1231,13 @@ fn a_disk_wired_into_a_rules_shape_is_composed_into_its_kernel() {
 /// frame, and read from its image.
 #[test]
 fn a_function_calling_a_derivative_wired_into_a_rule_is_baked() {
-    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
+    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear", "alpha": "Straight"}}}"#;
     let executable =
         compiled_with_wired(COLOR_FROM_IMAGE, &[IMAGE_INPUT], "image", None, |graph| {
             function(
                 graph,
                 "fn main(position: vec2f) -> vec4f { return vec4f(dpdx(position.x)); }",
-                Encoding::linear_float_color(slots::AlphaEncoding::Premultiplied),
+                Encoding::linear_color(slots::AlphaEncoding::Premultiplied),
                 Form::IMAGE,
             )
         })
@@ -1268,7 +1268,7 @@ fn a_function_calling_a_derivative_nothing_bakes_is_refused_with_its_reason() {
             function(
                 graph,
                 "fn main(t: f32) -> f32 { return dpdx(t); }",
-                Encoding::Number(FloatWidth::F32),
+                Encoding::Number,
                 Form::Function { parameters },
             )
         },
@@ -1281,13 +1281,13 @@ fn a_function_calling_a_derivative_nothing_bakes_is_refused_with_its_reason() {
 /// kernel declares too: it composes, with no bake.
 #[test]
 fn a_shape_drawn_into_a_particle_kernel_reads_the_systems_footprint() {
-    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
+    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear", "alpha": "Straight"}}}"#;
     let executable =
         compiled_with_wired(COLOR_FROM_IMAGE, &[IMAGE_INPUT], "image", None, |graph| {
             function(
                 graph,
                 "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
-                Encoding::SignedDistance(FloatWidth::F32),
+                Encoding::SignedDistance,
                 Form::IMAGE,
             )
         })
@@ -1309,7 +1309,7 @@ fn a_function_lifted_into_gravitys_strength_is_bound_to_the_position() {
             function(
                 graph,
                 "fn main(position: vec2f) -> f32 { return position.x; }",
-                Encoding::Number(FloatWidth::F32),
+                Encoding::Number,
                 Form::IMAGE,
             )
         },

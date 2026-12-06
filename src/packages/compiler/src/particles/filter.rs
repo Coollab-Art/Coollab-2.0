@@ -286,7 +286,7 @@ fn reads_argument(function: &Function, info: &FunctionInfo, index: usize) -> boo
 mod tests {
     use super::*;
     use crate::particles::ui_node_path;
-    use slots::{FloatWidth, TimeEncoding};
+    use slots::TimeEncodingUnit;
 
     fn filter(condition: &str) -> ParticleFilter {
         ParticleFilter {
@@ -349,7 +349,7 @@ mod tests {
     #[test]
     fn a_condition_reads_the_columns_it_names() {
         let weight = SlotId::new("weight").unwrap();
-        let columns = [(weight.clone(), Encoding::Number(FloatWidth::F32))];
+        let columns = [(weight.clone(), Encoding::Number)];
         let reads = filter("weight > 2.0 && age < 1.0")
             .condition_reads(&columns, Dimension::Two)
             .unwrap();
@@ -358,11 +358,13 @@ mod tests {
             [
                 (
                     AttributeKey::Role(ElementRole::Age),
-                    Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32))
+                    Encoding::Duration {
+                        unit: TimeEncodingUnit::Seconds
+                    }
                 ),
                 (
                     AttributeKey::Column(weight),
-                    Encoding::Number(FloatWidth::F32)
+                    Encoding::Number
                 ),
             ]
         );
@@ -372,7 +374,7 @@ mod tests {
     fn a_condition_that_is_no_boolean_is_the_user_s_error() {
         let columns = [(
             SlotId::new("weight").unwrap(),
-            Encoding::Vector2(FloatWidth::F32),
+            Encoding::Vector2,
         )];
         for right in ["age > 2.0 && position.y < 0.0", "weight.x > 1.0"] {
             assert!(

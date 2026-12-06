@@ -9,19 +9,22 @@ use runtime::operations::prelude::{
     SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
-use runtime::texture_format_of;
 use slots::InheritedRole;
 use slots::prelude::ColorValue;
-use slots::{Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth};
+use slots::{AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, Format, Stored, Transfer};
 use utils::Result;
 
 /// Linear and premultiplied, so glyphs blend as light does, edges included.
-/// In range, as a glyph's colour is.
+/// In range, as a glyph's colour is. In [`COLOR_FORMAT`].
 const COLOR_ENCODING: Encoding = Encoding::Color {
-    storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
-    space: ColorSpace::LinearSrgb,
+    transfer: Transfer::Linear,
     alpha: AlphaEncoding::Premultiplied,
+    range: ColorRange::InRange,
 };
+
+/// What the text is drawn into stores [`COLOR_ENCODING`] in: 16-bit floats,
+/// which keep linear light's darks.
+const COLOR_FORMAT: Format = Format::F16;
 
 /// A glyph's colour, as the vertex shader reads it, and the mesher writes it:
 /// linear, so the fragment tints in linear light. Clamped into [0, 1], which
@@ -29,9 +32,9 @@ const COLOR_ENCODING: Encoding = Encoding::Color {
 // TODO(Color) keep it, in an image declared overshooting, without warning
 // every 8-bit reader of a text in range.
 const VERTEX_COLOR_ENCODING: Encoding = Encoding::Color {
-    storage: ColorStorage::float(FloatWidth::F32, ColorRange::InRange),
-    space: ColorSpace::LinearSrgb,
+    transfer: Transfer::Linear,
     alpha: AlphaEncoding::Straight,
+    range: ColorRange::InRange,
 };
 
 /// Draws a shaped text into a transparent image of `render_size`: one atlas-sampled
@@ -47,7 +50,7 @@ pub struct HirRenderText {
     pub layout: InputPin<DtyTextLayout>,
     pub glyph_info: InputPin<DtyGlyphInfoMap>,
     /// The atlas bitmap, sampled per glyph.
-    #[hir_node(accepts = Accepts::only(COLOR_ENCODING))]
+    #[hir_node(encodings = AcceptedEncodings::only(COLOR_ENCODING))]
     pub atlas: InputPin<DtyColorImage>,
     #[hir_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
@@ -73,7 +76,7 @@ impl TypedHirNode for HirRenderText {
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
             // Filtered and tinted as light: the compiler converts it.
-            TextureReads::ByName(vec![("t_atlas".to_owned(), Accepts::only(COLOR_ENCODING))]),
+            TextureReads::ByName(vec![("t_atlas".to_owned(), AcceptedEncodings::only(COLOR_ENCODING))]),
         )?;
         pass.declare_vertex_attribute("color", VERTEX_COLOR_ENCODING)?;
 
@@ -88,7 +91,8 @@ impl TypedHirNode for HirRenderText {
         };
 
         let color_attachment = {
-            let mut attachment = HirInitialColorAttachment::new(COLOR_ENCODING)?;
+            let mut attachment =
+                HirInitialColorAttachment::new(Stored::new(COLOR_ENCODING, COLOR_FORMAT)?)?;
             attachment.size.connect(render_size);
             // Transparent, so the text composites over whatever it is drawn onto.
             attachment
@@ -101,11 +105,8 @@ impl TypedHirNode for HirRenderText {
             pass.label = Some(self.label.unwrap_or_else(|| "Render Text".to_owned()));
             pass.add_color_target(
                 "color",
-                wgpu::ColorTargetState {
-                    format: texture_format_of(&COLOR_ENCODING)?,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                },
+                Stored::new(COLOR_ENCODING, COLOR_FORMAT)?,
+                Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 color_attachment,
             )?;
             // The names, and their order, are what the reflection turns into this

@@ -1,9 +1,9 @@
 use super::reflected::{Field, Stage, StageMember, StageOutput, StageParameter};
 use crate::particles::{
-    DeclaredAttribute, Dimension, RuleOutput, attribute_encoding_of, attribute_wgsl_type,
+    DeclaredAttribute, Dimension, RuleOutput, attribute_shader_type, attribute_shader_type_of,
+    attribute_wgsl_type,
     force_encoding, role_code_encoding,
 };
-use crate::shader_interface::shader_layout_of;
 use crate::wgsl_composer::{PartNames, line_of};
 use naga::common::wgsl::TypeContext;
 use naga::{AddressSpace, Function, Handle, Module, Scalar, Statement, Type, TypeInner};
@@ -287,8 +287,8 @@ impl<'a> OutputReader<'a> {
         declared: &DeclaredEncoding,
     ) -> Result<()> {
         let expected = code_encoding(field, declared, self.dimension, self.attributes)?;
-        let found = attribute_encoding_of(&self.module.types[ty].inner);
-        if found.is_some() && found == shader_layout_of(&expected) {
+        let found = attribute_shader_type_of(&self.module.types[ty].inner);
+        if found.is_some() && found == attribute_shader_type(expected).ok() {
             Ok(())
         } else {
             Err(

@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::{Accepts, ResolvedConversion, SlotType, ValueTypeStep};
+use slots::{AcceptedEncodings, ResolvedConversion, SlotType, ValueTypeStep};
 use std::marker::PhantomData;
 use utils::{OptionExt, Result};
 
@@ -71,7 +71,7 @@ impl<To: WithDataType> HirConvertTo<To> {
         let step = implicit_value_type_step(&from, &To::data_type());
         Self {
             // It converts whatever arrives.
-            input: InputPin::new_typed("input", from).with_part_accepts(Accepts::Any),
+            input: InputPin::new_typed("input", from).with_part_accepts(AcceptedEncodings::Any),
             conversion: ResolvedConversion::of_value_type_step(step),
             to: PhantomData,
         }

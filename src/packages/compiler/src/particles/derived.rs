@@ -3,7 +3,7 @@
 
 use super::{AttributeKey, Dimension, attribute_wgsl_type, role_default_wgsl, role_encoding};
 use slots::ValueTypeFamily;
-use slots::{ElementRole, Encoding, FloatWidth, SlotId};
+use slots::{ElementRole, Encoding, SlotId};
 use utils::{Result, internal_error};
 
 /// An attribute computed from its two [`Self::parts`] wherever a stage, a filter or a kernel
@@ -44,7 +44,7 @@ impl Derived {
 
     pub fn encoding(self, dimension: Dimension) -> Encoding {
         match self {
-            Derived::NormalizedAge => Encoding::Number(FloatWidth::F32),
+            Derived::NormalizedAge => Encoding::Number,
             Derived::Size => role_encoding(ElementRole::Size, dimension),
         }
     }

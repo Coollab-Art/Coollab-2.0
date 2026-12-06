@@ -24,7 +24,7 @@ impl HirJoinImageEncodings {
     pub fn add_image<P: ConnectInto<DtyColorImage>>(&mut self, image: P) -> P::Output {
         // It joins the encodings that arrive, whichever they are.
         let mut pin =
-            InputPin::new_accepting(format!("image_{}", self.images.len()), slots::Accepts::Any);
+            InputPin::new_accepting(format!("image_{}", self.images.len()), slots::AcceptedEncodings::Any);
         let result = pin.connect(image);
         self.images.push(pin);
         result

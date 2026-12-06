@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPinSpec, OutputPins, TypedAtConstruction, same_as_pin};
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
-use slots::{Encoding, SlotType};
+use slots::{SlotType, Stored};
 use utils::Result;
 
 /// A column on the GPU whose storage holds at least `capacity` elements: the
@@ -24,16 +24,16 @@ pub struct HirGrowBuffer {
 
 impl HirGrowBuffer {
     /// Grows a column of `element`s. Errs on an `element` no buffer stores.
-    pub fn new(element: Encoding) -> Result<Self> {
+    pub fn new(element: Stored) -> Result<Self> {
         buffer_element_size_in_bytes(&element)?;
         Ok(Self {
             label: None,
             // Copied as it is into the grown one.
             buffer: InputPin::new_typed(
                 "buffer",
-                DataType::Slot(SlotType::column_holding(&element)),
+                DataType::Slot(SlotType::column_holding(&element.encoding())),
             )
-            .with_part_accepts(slots::Accepts::Any),
+            .with_part_accepts(slots::AcceptedEncodings::Any),
             capacity: InputPin::new("capacity"),
         })
     }

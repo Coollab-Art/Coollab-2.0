@@ -32,7 +32,7 @@ impl HirMatchOption {
     ) -> Self {
         // Its value is handed to its case as it arrives.
         let option = InputPin::new_typed("option", inner.clone().optional())
-            .with_part_accepts(slots::Accepts::Any);
+            .with_part_accepts(slots::AcceptedEncodings::Any);
         let (some, none) = branches(inner, output.clone(), some, none);
         Self {
             label: None,
@@ -57,7 +57,7 @@ impl HirMatchOption {
         // Whichever case ran.
         vec![
             OutputPinSpec::new("output", self.output.clone())
-                .with_part_produces(|_| slots::Produces::AtRuntime),
+                .with_part_produces(|_| slots::ProducedEncoding::AtRuntime),
         ]
     }
 }

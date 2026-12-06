@@ -12,7 +12,7 @@ pub struct HirMarkdownToRichText {
     pub text: InputPin<DtyText>,
     pub font_size: InputPin<DtyNumber>,
     pub font_unit: InputPin<DtyFontUnit>,
-    #[hir_node(accepts_cpu_value)]
+    #[hir_node(cpu_value_encodings)]
     pub color: InputPin<DtyColor>,
 }
 

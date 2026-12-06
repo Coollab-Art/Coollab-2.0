@@ -163,19 +163,19 @@ impl Lower for HirUniformBuffer {
             .iter()
             .zip(&self.layout.fields)
             .map(|(pin, field)| {
-                if field.taken_value_type != field.encoding.value_type() {
+                if field.taken_value_type != field.stored.value_type() {
                     return Err(internal_error!(
                         "the uniform field '{}' takes a {:?} it stores as a {:?}, which nothing converted (`convert_uniform_fields`)",
                         field.name,
                         field.taken_value_type,
-                        field.encoding
+                        field.stored
                     ));
                 }
                 Ok(Uniform {
                     name: field.name.clone(),
                     offset_in_bytes: field.offset,
                     value: codegen.lower_untyped_pin(pin)?,
-                    encoding: field.encoding,
+                    stored: field.stored,
                     narrowing: Narrowing::for_role(field.role.as_ref()),
                 })
             })
@@ -199,7 +199,7 @@ impl Lower for HirUninitializedImage {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpUninitializedImage {
-            encoding: self.encoding.lower(codegen)?,
+            encoding: self.stored.lower(codegen)?,
             // What it feeds grants it more (`grant_storage_usage`).
             extra_usage: wgpu::TextureUsages::empty(),
             size: codegen.lower_pin(&self.size)?,
@@ -221,7 +221,7 @@ impl Lower for HirFlatImage {
         let operation = OpFlatImage {
             value: codegen.lower_untyped_pin(&self.value)?,
             size: codegen.lower_pin(&self.size)?,
-            encoding: self.encoding,
+            stored: self.stored,
         };
         Ok(codegen.add_operation(
             Operation::FlatImage(operation),
@@ -421,7 +421,7 @@ impl Lower for HirPackRows {
                 .map(|packed| {
                     Ok(PackedColumn {
                         column: InputPin::new(codegen.lower_untyped_pin(&packed.column)?.from),
-                        encoding: packed.encoding,
+                        stored: packed.stored,
                     })
                 })
                 .collect::<Result<_>>()?,
@@ -910,7 +910,7 @@ impl Lower for HirForEachRow {
             columns: self
                 .columns()
                 .iter()
-                .map(|column| column.encoding)
+                .map(|column| column.held)
                 .collect(),
             call_site: call.call_site.clone(),
         };

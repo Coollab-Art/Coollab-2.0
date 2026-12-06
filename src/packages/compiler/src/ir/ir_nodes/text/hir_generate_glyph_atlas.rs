@@ -2,7 +2,7 @@ use crate::hir_graph::{HirNode, StaticOutputs};
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin};
 use runtime::operations::prelude::*;
-use slots::{Encoding, Produces};
+use slots::{ProducedEncoding, Stored};
 
 /// Rasterizes the glyphs of a shaped text into a packed atlas bitmap. The atlas
 /// accumulates across frames: a glyph is rasterized once and reused.
@@ -28,7 +28,10 @@ impl HirGenerateGlyphAtlas {
 #[derive(StaticOutputs)]
 pub struct GlyphAtlasOutputs {
     /// sRGB in 8 bits, its glyphs' coverage premultiplied.
-    #[output(produces = Produces::Fixed(Encoding::SRGB_U8_PREMULTIPLIED))]
+    #[output(
+        encoding = ProducedEncoding::Fixed(Stored::SRGB_U8_PREMULTIPLIED.encoding()),
+        format = Stored::SRGB_U8_PREMULTIPLIED.format()
+    )]
     pub image: OutputPin<DtyColorImage>,
     pub glyph_info: OutputPin<DtyGlyphInfoMap>,
 }

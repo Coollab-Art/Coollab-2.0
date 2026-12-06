@@ -8,8 +8,7 @@ use crate::ir::{UboLayout, UniformProducers};
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::glsl_type_of;
 use slots::{
-    ClockRole, Encoding, FloatWidth, InheritedRole, IntWidth, Role, SlotType, TimeEncoding,
-    ValueType,
+    ClockRole, Encoding, InheritedRole, Role, SlotType, Stored, TimeEncodingUnit, ValueType,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result};
@@ -41,11 +40,15 @@ impl BuiltinUniform {
     /// them.
     fn encoding(self) -> Encoding {
         match self {
-            BuiltinUniform::Time => Encoding::TimePoint(TimeEncoding::Seconds(FloatWidth::F32)),
-            BuiltinUniform::TimeDelta => Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)),
-            BuiltinUniform::FrameRate => Encoding::Frequency(FloatWidth::F32),
-            BuiltinUniform::FrameIndex => Encoding::Integer(IntWidth::I32),
-            BuiltinUniform::Date => Encoding::Vector4(FloatWidth::F32),
+            BuiltinUniform::Time => Encoding::TimePoint {
+                unit: TimeEncodingUnit::Seconds,
+            },
+            BuiltinUniform::TimeDelta => Encoding::Duration {
+                unit: TimeEncodingUnit::Seconds,
+            },
+            BuiltinUniform::FrameRate => Encoding::Frequency,
+            BuiltinUniform::FrameIndex => Encoding::Integer,
+            BuiltinUniform::Date => Encoding::Vector4,
         }
     }
 }
@@ -113,7 +116,8 @@ impl GlslUniformBlock {
                     "the uniform field '{name}' is fed a {data_type:?}, which is no single value"
                 )
             })?;
-        self.declarations += &format!("{} {name};\n", glsl_type_of(encoding)?);
+        let stored = Stored::of_shader_encoding(encoding)?;
+        self.declarations += &format!("{} {name};\n", glsl_type_of(&stored)?);
         self.fields.push(GlslUniformField {
             name: name.to_owned(),
             taken_value_type,

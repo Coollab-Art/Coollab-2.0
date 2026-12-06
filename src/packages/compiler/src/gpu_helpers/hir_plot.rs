@@ -2,9 +2,10 @@ use super::function_pass::{EntryNames, FunctionPass};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
+use crate::uniform_field::shader_type_of;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyVector2};
-use slots::{AlphaEncoding, Encoding, Form, InheritedRole, LeafType, SlotType};
+use slots::{AlphaEncoding, Encoding, Form, InheritedRole, LeafType, SlotType, Stored};
 use utils::{Result, internal_error};
 
 /// The uniform fields holding the arguments and the values shown, each a `(start, end)`.
@@ -12,7 +13,7 @@ pub(super) const ARGUMENTS_FIELD: &str = "viewed_arguments";
 const VALUES_FIELD: &str = "viewed_values";
 
 /// What a plot is drawn in: a white curve over grey axes, on a transparent background.
-const PLOT_ENCODING: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
+const PLOT_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
 
 /// The graph of a function of one number computing one, drawn into an image of the render size:
 /// the arguments `viewed_arguments` gives from its left edge to its right, the values
@@ -61,7 +62,7 @@ impl HirPlot {
 /// Whether a ValueFunction of `function` is plotted: a function of one number - a `Number`, a
 /// `Percentage`, a `Length`... - computing one.
 pub(crate) fn is_shown_as_a_plot(function: &ValueFunctionType) -> bool {
-    is_of_one_number(function) && ShaderType::of(&function.encoding) == Some(ShaderType::F32)
+    is_of_one_number(function) && shader_type_of(&function.encoding).ok() == Some(ShaderType::F32)
 }
 
 /// Whether `function` is a function of one number, which a plot or a ramp shows along its width.
@@ -90,7 +91,7 @@ impl TypedHirNode for HirPlot {
         let pass = FunctionPass {
             function: &self.function,
             function_type: &self.function_type,
-            encoding: PLOT_ENCODING,
+            stored: Stored::of_shader_encoding(PLOT_ENCODING)?,
             render_size: &self.render_size,
             vector_fields: vec![
                 (ARGUMENTS_FIELD, &self.viewed_arguments),
@@ -158,20 +159,20 @@ mod tests {
     use crate::hir_graph::HirGraph;
     use crate::test_utils::{compile_blocking, function_of_one, reads_role};
     use crate::wgsl_composer::CodeEnvironment;
-    use slots::{FloatWidth, ValueType};
+    use slots::ValueType;
 
     /// A function of a number computing one, or a percentage of one; never one of a position, nor
     /// one computing a colour, which a ramp shows.
     #[test]
     fn only_a_function_of_one_number_computing_one_is_shown_as_a_plot() {
-        let number = Encoding::Number(FloatWidth::F32);
+        let number = Encoding::Number;
         assert!(is_shown_as_a_plot(&function_of_one(
             ValueType::Number,
             number
         )));
         assert!(is_shown_as_a_plot(&function_of_one(
             ValueType::Percentage,
-            Encoding::Percentage(slots::ChannelWidth::F32)
+            Encoding::Percentage
         )));
         assert!(!is_shown_as_a_plot(&function_of_one(
             ValueType::Position2D,
@@ -190,7 +191,7 @@ mod tests {
     /// The view is the plot's input, given at each render: moving it recompiles nothing.
     #[test]
     fn a_plot_reads_its_view_as_inputs() {
-        let function_type = function_of_one(ValueType::Number, Encoding::Number(FloatWidth::F32));
+        let function_type = function_of_one(ValueType::Number, Encoding::Number);
         let mut graph = HirGraph::new();
         let sine = graph.add_node(
             HirValueFunction::new(

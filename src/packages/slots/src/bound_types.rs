@@ -13,7 +13,7 @@ use crate::prelude::Value;
 use crate::{
     AcceptedEncodings, Dimension, Generic, GenericBound, GenericName, Genericity, InputSlotContract,
     Interface, KeyframeTable, MemberPath, OutputContent, OutputSlotContract, ParameterBindings,
-    LeafProduction, ProducedEncoding, RequiredFormat, SlotId, SlotType, ValueType,
+    LeafAcceptance, LeafProduction, ProducedEncoding, SlotId, SlotType, ValueType,
     columns_added_produces, same_as_produces,
     working_shader_encoding,
 };
@@ -363,7 +363,7 @@ impl InputSlotContract {
     pub fn bound_leaf_accepts(
         &self,
         bound_types: &BoundTypes,
-    ) -> Result<Vec<(MemberPath, AcceptedEncodings, Option<RequiredFormat>)>> {
+    ) -> Result<Vec<LeafAcceptance>> {
         let leaf = self.leaf_in(bound_types.dimension());
         if !self.is_generic() {
             return Ok(match leaf {

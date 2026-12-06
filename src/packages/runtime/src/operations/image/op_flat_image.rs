@@ -1,14 +1,14 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 
-/// A `size`-sized image of one `value`, stored in `encoding`, which is of the
+/// A `size`-sized image of one `value`, stored as `stored`, which is of the
 /// value's ValueType: a constant texture of a direction or of numbers
 /// (`ImageData::flat`). A flat colour is `OpFlatColorImage`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpFlatImage {
     pub value: UntypedInputPin,
     pub size: InputPin<DtyImageSize>,
-    pub encoding: Stored,
+    pub stored: Stored,
 }
 
 impl Execute for OpFlatImage {
@@ -18,7 +18,7 @@ impl Execute for OpFlatImage {
         Ok(ExecuteOutcome::Ready(vec![Data::Image(ImageData::flat(
             ctx.output_key(0),
             &value,
-            self.encoding,
+            self.stored,
             size,
         )?)]))
     }

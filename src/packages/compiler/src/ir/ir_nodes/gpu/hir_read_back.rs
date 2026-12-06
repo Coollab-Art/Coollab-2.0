@@ -39,7 +39,7 @@ impl HirReadBack {
         Ok(Self {
             label: None,
             // Read back as it is.
-            data: InputPin::new_typed("data", data_type).with_part_accepts(slots::Accepts::Any),
+            data: InputPin::new_typed("data", data_type).with_part_accepts(slots::AcceptedEncodings::Any),
             output,
         })
     }

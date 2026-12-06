@@ -12,20 +12,18 @@ use utils::{Result, unsupported_error};
 pub(super) fn premultiplied(encoding: Encoding) -> Encoding {
     match encoding {
         Encoding::Color {
-            storage,
-            space,
+            transfer,
+            range,
             alpha: AlphaEncoding::Straight,
         } => Encoding::Color {
-            storage,
-            space,
+            transfer,
+            range,
             alpha: AlphaEncoding::Premultiplied,
         },
         Encoding::Radiance {
-            width,
             unit,
             alpha: AlphaEncoding::Straight,
         } => Encoding::Radiance {
-            width,
             unit,
             alpha: AlphaEncoding::Premultiplied,
         },
@@ -81,7 +79,7 @@ pub(super) fn image_read_body_wgsl(
 /// The components of a filtered texel a function of `encoding` reads, as a swizzle; `None` for
 /// an encoding no `texture_2d<f32>` gives: integers, booleans, matrices.
 fn texel_components(encoding: &Encoding) -> Option<&'static str> {
-    match ShaderType::of(encoding)? {
+    match shader_type_of(encoding).ok()? {
         ShaderType::Vec4F32 => Some(""),
         ShaderType::Vec3F32 => Some(".xyz"),
         ShaderType::Vec2F32 => Some(".xy"),

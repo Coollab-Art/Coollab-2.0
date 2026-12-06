@@ -4,10 +4,10 @@ use crate::pin::*;
 use runtime::operations::prelude::{
     DataType, DtyColor, DtyColorAttachment, DtyImageEncoding, DtyImageSize,
 };
-use slots::{Encoding, LeafType};
+use slots::{LeafType, Stored};
 use utils::Result;
 
-/// A fresh `encoding` image of `size` wrapped in a color attachment that clears to
+/// A fresh image of `size`, stored as `stored`, wrapped in a color attachment that clears to
 /// `clear_color` at the pass's start - the common case for a pass that owns its
 /// color target. For cross-pass reuse, wire a `HirColorAttachment` by hand instead
 /// (no clear color -> the pass loads the incoming image).
@@ -16,31 +16,30 @@ use utils::Result;
 pub struct HirInitialColorAttachment {
     pub label: Option<String>,
     #[hir_node(pin_group)]
-    encoding: EncodingSlot,
+    stored: StoredSlot,
     pub size: InputPin<DtyImageSize>,
-    #[hir_node(accepts_cpu_value)]
+    #[hir_node(cpu_value_encodings)]
     pub clear_color: InputPin<DtyColor>,
 }
 
 impl HirInitialColorAttachment {
-    /// Errs for an encoding no texture stores.
-    pub fn new(encoding: Encoding) -> Result<Self> {
-        Ok(Self::of(EncodingSlot::fixed(encoding)?))
+    /// Errs for data no texture stores.
+    pub fn new(stored: Stored) -> Result<Self> {
+        Ok(Self::of(StoredSlot::fixed(stored)?))
     }
 
-    /// Of an image of `image_type`, in the encoding `encoding` gives at
-    /// runtime.
+    /// Of an image of `image_type`, stored as `encoding` gives at runtime.
     pub fn encoded_from_pin(
         image_type: LeafType,
         encoding: OutputPin<DtyImageEncoding>,
     ) -> Result<Self> {
-        Ok(Self::of(EncodingSlot::from_pin(image_type, encoding)?))
+        Ok(Self::of(StoredSlot::from_pin("encoding", image_type, encoding)?))
     }
 
-    fn of(encoding: EncodingSlot) -> Self {
+    fn of(stored: StoredSlot) -> Self {
         hir_initial_color_attachment_with_pins!({
             label: None,
-            encoding,
+            stored,
         })
     }
 
@@ -57,7 +56,7 @@ impl TypedHirNode for HirInitialColorAttachment {
         let clear_color = self.clear_color.require_producer()?;
 
         let image = {
-            let mut image = HirUninitializedImage::of(self.encoding);
+            let mut image = HirUninitializedImage::of(self.stored);
             image.size.connect(size);
             graph.add_node(image)
         };

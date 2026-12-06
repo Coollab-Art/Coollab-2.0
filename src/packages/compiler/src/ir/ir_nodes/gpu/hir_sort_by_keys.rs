@@ -2,11 +2,17 @@ use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
 use runtime::operations::prelude::*;
-use slots::{Accepts, Encoding, IntWidth, MemberPath, Produces};
+use slots::{AcceptedEncodings, Encoding, Format, RequiredFormat, Stored};
 
 /// What every buffer a sort reads and outputs holds: `OpSortByKeys` sorts
 /// `u32`s alone, and the compiler refuses a buffer it knows holds others.
-const U32: Encoding = Encoding::Integer(IntWidth::U32);
+const U32: Stored = Stored::INTEGER_U32;
+
+/// `pin` reading the words a sort reads: integers stored as `u32`s.
+fn reading_u32s(pin: InputPin<DtyBuffer<DtyInteger>>) -> InputPin<DtyBuffer<DtyInteger>> {
+    pin.with_accepts(AcceptedEncodings::only(Encoding::Integer))
+        .with_required_format(RequiredFormat::One(Format::U32))
+}
 
 /// `values` sorted by its key words on the GPU (`OpSortByKeys`, whose doc
 /// says how). An output per key word output sorted, `key_N` (N its position
@@ -40,7 +46,7 @@ impl HirSortByKeys {
             label: None,
             keys: Vec::new(),
         });
-        sort.values = sort.values.with_accepts(Accepts::List(vec![U32]));
+        sort.values = reading_u32s(sort.values);
         sort.add_key_word(key, bits, output);
         sort
     }
@@ -53,8 +59,7 @@ impl HirSortByKeys {
         bits: KeyBits,
         output: KeyWordOutput,
     ) {
-        let mut pin = InputPin::new(format!("key_{}", self.keys.len()))
-            .with_accepts(Accepts::List(vec![U32]));
+        let mut pin = reading_u32s(InputPin::new(format!("key_{}", self.keys.len())));
         pin.connect(key);
         self.keys.push(KeyWordSlot {
             key: pin,
@@ -71,8 +76,7 @@ impl HirSortByKeys {
             .map(|word| word.key.name.as_str())
             .chain(["values"])
             .map(|name| {
-                OutputPinSpec::new(name, DtyBuffer::<DtyInteger>::data_type())
-                    .with_produces(vec![(MemberPath::root(), Produces::Fixed(U32))])
+                OutputPinSpec::new(name, DtyBuffer::<DtyInteger>::data_type()).storing(U32)
             })
             .collect()
     }
@@ -145,10 +149,10 @@ mod tests {
     /// converts a buffer. One of `u32`s compiles.
     #[test]
     fn a_key_word_known_not_of_u32s_is_refused() {
-        for (element, compiles) in [(IntWidth::I32, false), (IntWidth::U32, true)] {
+        for (element, compiles) in [(Stored::INTEGER_I32, false), (Stored::INTEGER_U32, true)] {
             let mut graph = HirGraph::new();
             let zeroed = HirZeroedBuffer::new(
-                Encoding::Integer(element),
+                element,
                 BufferLengthSlot::count(graph.add_node(HirConstant::new(IntegerValue(4)))),
             )
             .unwrap();

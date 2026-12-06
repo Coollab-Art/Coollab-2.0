@@ -5,7 +5,7 @@ use crate::ir::UpdateRate;
 use crate::ir::{HirCall, HirForEachRow, IrGraph};
 use crate::pin::{InputPin, InputPinGroup, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
-use slots::{BoundTypes, MemberPath, Produces, SlotId, Table};
+use slots::{BoundTypes, SlotId, Table};
 use utils::{Result, ResultExt};
 
 /// Calls a function - a scene picked for a function slot - on each row of a
@@ -66,7 +66,7 @@ impl HirCallOnEachRow {
                     column.member.id.as_str(),
                     DataType::Slot(column.member.slot_type.clone()),
                 )
-                .with_produces(vec![(MemberPath::root(), Produces::Fixed(column.encoding))])
+                .holding(column.held)
             })
             .collect()
     }

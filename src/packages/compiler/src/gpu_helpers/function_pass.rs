@@ -10,8 +10,7 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::wgsl_composer::WrittenNames;
 use runtime::operations::prelude::{DtyImageSize, DtyVector2};
-use runtime::texture_format_of;
-use slots::Encoding;
+use slots::Stored;
 use slots::prelude::ColorValue;
 use utils::Result;
 
@@ -21,8 +20,9 @@ use utils::Result;
 pub(super) struct FunctionPass<'a> {
     pub(super) function: &'a InputPin<TypedAtConstruction>,
     pub(super) function_type: &'a ValueFunctionType,
-    /// What the image holds: the entry point's output.
-    pub(super) encoding: Encoding,
+    /// What the image holds, the entry point's output, and how: in the
+    /// shader's format, which it writes in (`Stored::of_shader_encoding`).
+    pub(super) stored: Stored,
     pub(super) render_size: &'a InputPin<DtyImageSize>,
     /// The `vec2f` uniform fields the entry point reads besides the image's size, each by the name
     /// [`EntryNames::field`] takes, and the pin feeding it.
@@ -66,7 +66,7 @@ impl FunctionPass<'_> {
         let FunctionPass {
             function,
             function_type,
-            encoding,
+            stored,
             render_size,
             vector_fields,
             label,
@@ -93,7 +93,7 @@ impl FunctionPass<'_> {
             graph.add_node(size)
         };
         let color_attachment = {
-            let mut attachment = HirInitialColorAttachment::new(encoding)?;
+            let mut attachment = HirInitialColorAttachment::new(stored)?;
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -102,11 +102,7 @@ impl FunctionPass<'_> {
         };
         // The pass's pins are named after the fields and bindings as the shader writes them.
         let field = |prelude_name: &str| composed.member(UNIFORM_STRUCT, prelude_name);
-        let mut pass = HirFullscreenPass::new(
-            &composed.wgsl,
-            texture_format_of(&encoding)?,
-            function.texture_reads(&composed)?,
-        )?;
+        let mut pass = HirFullscreenPass::new(&composed.wgsl, stored, function.texture_reads(&composed)?)?;
         pass.label = Some(label);
         pass.color_attachment.connect(color_attachment);
         pass.input_pin(field(WIDTH_FIELD)?)?.connect(size.width)?;

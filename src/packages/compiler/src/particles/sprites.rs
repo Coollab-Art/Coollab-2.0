@@ -9,18 +9,17 @@ use crate::gpu_helpers::{
     enum_position_pin, option_constant, set_footprint_wgsl,
 };
 use crate::hir_graph::{HirGraph, HirNode, TypedHirNode};
-use crate::image::ADDED_LIGHT_ENCODING;
+use crate::image::ADDED_LIGHT;
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::table::HirRowCount;
 use crate::wgsl_composer::{CodeEnvironment, WrittenNames};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use runtime::texture_format_of;
 use slots::prelude::{ColorValue, IntegerValue, PercentageValue};
 use slots::{
-    AlphaEncoding, Bundle, ChannelWidth, ElementRole, Encoding, EnumValueBridge, Form,
-    InheritedRole, InputKind, IntWidth, Role, SlotId, Table,
+    AlphaEncoding, Bundle, ElementRole, Encoding, EnumValueBridge, Form, InheritedRole, InputKind,
+    Role, SlotId, Stored, Table,
 };
 use utils::{Result, user_error};
 
@@ -36,7 +35,7 @@ const READ_ROLES: [ElementRole; 4] = [
 /// Draws each row of a Table as its `sprite`, an image evaluated at each pixel of an axis-aligned
 /// quad centred at the row's `position`, of sides its `size`, tinted by its `color` times its
 /// `opacity`; its light added onto transparent in linear light, into a float image with
-/// premultiplied alpha ([`ADDED_LIGHT_ENCODING`]). Between them the image stays transparent, so it
+/// premultiplied alpha ([`ADDED_LIGHT`]). Between them the image stays transparent, so it
 /// composites over what is below. One instanced quad per row, its vertex stage reading each column
 /// it finds by role from a storage buffer by `instance_index`.
 ///
@@ -68,12 +67,12 @@ pub struct HirParticleSprites {
 }
 
 impl HirParticleSprites {
-    /// The encoding of the image it draws, which a scene placing it declares its output in.
-    pub const IMAGE_ENCODING: Encoding = ADDED_LIGHT_ENCODING;
+    /// How the image it draws is stored, which a scene placing it declares its output as.
+    pub const IMAGE: Stored = ADDED_LIGHT;
 
     /// What its `sprite` is read as: a colour, in linear light and premultiplied, of a position.
     pub const SPRITE_TYPE: ValueFunctionType = ValueFunctionType {
-        encoding: Encoding::linear_float_color(AlphaEncoding::Premultiplied),
+        encoding: Encoding::linear_color(AlphaEncoding::Premultiplied),
         form: Form::IMAGE,
     };
 
@@ -152,7 +151,7 @@ impl TypedHirNode for HirParticleSprites {
             graph.add_node(split)
         };
         let color_attachment = {
-            let mut attachment = HirInitialColorAttachment::new(Self::IMAGE_ENCODING)?;
+            let mut attachment = HirInitialColorAttachment::new(Self::IMAGE)?;
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -166,15 +165,7 @@ impl TypedHirNode for HirParticleSprites {
                 sprite.texture_reads(&fragment)?,
             )?;
             pass.label = self.label.or(Some("particle sprites".to_owned()));
-            pass.add_color_target(
-                "color",
-                wgpu::ColorTargetState {
-                    format: texture_format_of(&Self::IMAGE_ENCODING)?,
-                    blend: Some(ADDITIVE),
-                    write_mask: wgpu::ColorWrites::ALL,
-                },
-                color_attachment,
-            )?;
+            pass.add_color_target("color", Self::IMAGE, Some(ADDITIVE), color_attachment)?;
             // The pass's pins are named after the fields and bindings as the shaders write them.
             // Both stages declare the one uniform block alike, so the vertex stage's names of its
             // fields are the fragment's too, the sprite's own fields included.
@@ -350,14 +341,14 @@ fn main(position: vec2f) -> f32 {{
         ),
         "main",
         ValueFunctionType {
-            encoding: Encoding::Opacity(ChannelWidth::F32),
+            encoding: Encoding::Opacity,
             form: Form::IMAGE,
         },
         vec![
             (
                 SlotId::new(SHAPE_INPUT)?,
                 ValueFunctionType {
-                    encoding: Encoding::Integer(IntWidth::I32),
+                    encoding: Encoding::Integer,
                     form: Form::Value,
                 },
                 InputKind::Ordinary,
@@ -365,7 +356,7 @@ fn main(position: vec2f) -> f32 {{
             (
                 SlotId::new(HARDNESS_INPUT)?,
                 ValueFunctionType {
-                    encoding: Encoding::Percentage(ChannelWidth::F32),
+                    encoding: Encoding::Percentage,
                     form: Form::Value,
                 },
                 InputKind::Ordinary,

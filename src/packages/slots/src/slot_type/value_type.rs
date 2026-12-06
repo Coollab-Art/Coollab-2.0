@@ -269,10 +269,10 @@ impl ValueType {
         matches!(self, ValueType::Color | ValueType::Radiance)
     }
 
-    /// Whether its encoding has a choice beyond its width (a colour's space,
-    /// an angle's unit, a direction's frame): what every reader of it
-    /// declares it accepts and every producer of it what it produces. A
-    /// shader's type says only its width.
+    /// Whether its encoding has a choice (a colour's transfer, an angle's
+    /// unit, a direction's frame): what every reader of it declares it
+    /// accepts and every producer of it what it produces. A shader's type
+    /// says only its format.
     pub fn has_encoding_choice(&self) -> bool {
         match self {
             ValueType::Color
@@ -282,7 +282,7 @@ impl ValueType {
             | ValueType::TimePoint
             | ValueType::Duration
             | ValueType::Direction3D => true,
-            // TODO(Slots) a length's unit is a choice too, declared once step 5b
+            // TODO(Slots) a length's unit is a choice too, declared once step 5b2
             // designs the length units: until then every position is in the
             // provisional `LengthUnit::SceneUnits`, a 3D one in the scene's frame.
             ValueType::Length

@@ -29,7 +29,7 @@ impl HirBundle {
                 let slot_type = member.slot_type.clone().optional_if(optional);
                 // It gathers its members as they arrive.
                 let mut pin = InputPin::new_typed(member.id.as_str(), DataType::Slot(slot_type))
-                    .with_part_accepts(slots::Accepts::Any);
+                    .with_part_accepts(slots::AcceptedEncodings::Any);
                 pin.role = member.role.clone();
                 pin
             })

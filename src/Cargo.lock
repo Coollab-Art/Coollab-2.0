@@ -6778,7 +6778,6 @@ version = "0.0.0"
 dependencies = [
  "glsl-lang",
  "naga 30.0.1",
- "runtime",
  "slots",
  "utils",
 ]

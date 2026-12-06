@@ -1,6 +1,6 @@
 use super::UniformFields;
 use crate::hir_graph::{HirNode, *};
-use crate::image::rendered_image_slot;
+use crate::image::image_type_of;
 use crate::ir::*;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
 use crate::pin::*;
@@ -10,8 +10,9 @@ use runtime::operations::prelude::{
     DtyVertexBuffer, IndexData, ShaderStage, WithDataType,
 };
 use runtime::operations::wgpu;
-use slots::{Encoding, LeafType, SlotType};
-use utils::{OptionExt, Result, internal_error};
+use runtime::texture_format_of;
+use slots::{Encoding, LeafType, SlotType, Stored};
+use utils::{Result, internal_error};
 
 /// One draw of one mesh, as a composite HirNode - the vertex-buffer sibling of
 /// `HirFullscreenPass`. `new` reflects both shader stages: the bind-group
@@ -30,7 +31,7 @@ use utils::{OptionExt, Result, internal_error};
 /// for what it hands back rather than that machinery - see `144-Mesh Pass Naming.md`.
 /// ```ignore
 /// let mut pass = HirMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
-/// pass.add_color_target("out", COLOR_FORMAT.into(), color_attachment)?;
+/// pass.add_color_target("out", Stored::SRGB_U8_STRAIGHT, None, color_attachment)?;
 /// pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, positions)?;
 /// pass.input_pin("view_proj")?.connect(view_proj)?; // a UBO field
 /// let images = graph.add_node(pass)?;
@@ -96,7 +97,7 @@ struct ColorTarget {
     output: usize,
     state: wgpu::ColorTargetState,
     attachment: InputPin<DtyColorAttachment>,
-    /// What its output is an image of, what its format stores.
+    /// What its output is an image of: what it stores.
     image_type: LeafType,
 }
 
@@ -124,6 +125,7 @@ impl HirMeshPass {
             ],
             Self::DECLARED_PIN_NAMES,
             texture_reads,
+            &[],
         )?;
 
         Ok(hir_mesh_pass_with_pins!({
@@ -141,9 +143,9 @@ impl HirMeshPass {
         }))
     }
 
-    /// Add one color target: the pipeline's state for it and the attachment to
-    /// render into, in one call so the two can never disagree. `format.into()`
-    /// gives the usual state (no blending, every channel written).
+    /// Add one color target: what it stores, how the fragment's output blends
+    /// into it (`None` replaces), and the attachment to render into, in one
+    /// call so the two can never disagree. Every channel is written.
     ///
     /// `name` is the fragment output to feed, and also names the matching output
     /// pin (select it later with `output_pin_named(name)`). Call order is
@@ -157,7 +159,8 @@ impl HirMeshPass {
     pub fn add_color_target<P: ConnectInto<DtyColorAttachment>>(
         &mut self,
         name: impl Into<String>,
-        target: wgpu::ColorTargetState,
+        stored: Stored,
+        blend: Option<wgpu::BlendState>,
         producer: P,
     ) -> Result<()>
     where
@@ -171,28 +174,19 @@ impl HirMeshPass {
         // The shader's own name where it has one, so the output pin and the
         // shader agree; the caller's label stands in for an unnamed output.
         let name = self.color_outputs.name(output).unwrap_or(&name).to_owned();
-        let (image_type, _) = rendered_image_slot(target.format)?;
+        let state = wgpu::ColorTargetState {
+            format: texture_format_of(stored.value_type(), &stored.format())?,
+            blend,
+            write_mask: wgpu::ColorWrites::ALL,
+        };
         let (pin, result) = connected_pin(name, producer);
         self.color_targets.push(ColorTarget {
             output,
-            state: target,
+            state,
             attachment: pin,
-            image_type,
+            image_type: image_type_of(&stored.encoding()),
         });
         result.into_connect_result()
-    }
-
-    /// Declares that the color target `name`, fed by `add_color_target`,
-    /// holds `Radiance`: its output an image of it. Errs on a name no target
-    /// has, or one whose format can't hold `Radiance`.
-    pub fn declare_radiance_target(&mut self, name: &str) -> Result<()> {
-        let target = self
-            .color_targets
-            .iter_mut()
-            .find(|target| target.attachment.name == name)
-            .with_internal_context(|| format!("no color target is named '{name}'"))?;
-        target.image_type = radiance_image_type_of_format(target.state.format)?;
-        Ok(())
     }
 
     /// The color targets in `@location` order, as indices into `color_targets`.
@@ -532,14 +526,14 @@ mod tests {
     use crate::image::HirLoadImage;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{IndexData, MipmapMode, Operation, SamplerFilter};
-    use slots::Accepts;
+    use slots::AcceptedEncodings;
     use slots::Encoding;
     use slots::prelude::{ColorValue, Matrix4Value, NumberValue, PathValue, Vector4Value};
 
     /// What the shaders under test read of the images fed to them: their raw
     /// sRGB.
-    fn srgb() -> Accepts {
-        Accepts::only(Encoding::SRGB_U8_STRAIGHT)
+    fn srgb() -> AcceptedEncodings {
+        AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE)
     }
 
     const VERTEX: &str = r"
@@ -695,7 +689,7 @@ fn main() -> @location(0) vec4f {
         let mut pass = drawable_pass();
         pass.add_color_target(
             "out",
-            wgpu::TextureFormat::Rgba8Unorm.into(),
+            Stored::SRGB_U8_STRAIGHT, None,
             color_attachment_producer(),
         )
         .unwrap();
@@ -751,7 +745,7 @@ fn main() -> @location(0) vec4f {
         .unwrap();
         pass.add_color_target(
             "out",
-            wgpu::TextureFormat::Rgba8Unorm.into(),
+            Stored::SRGB_U8_STRAIGHT, None,
             color_attachment_producer(),
         )
         .unwrap();
@@ -850,13 +844,13 @@ fn main() -> GBuffer {
         let mut pass = mrt_pass();
         pass.add_color_target(
             "normal",
-            wgpu::TextureFormat::Rgba16Float.into(),
+            Stored::new(Encoding::Vector4, slots::Format::F16).unwrap(), None,
             color_attachment_producer(),
         )
         .unwrap();
         pass.add_color_target(
             "albedo",
-            wgpu::TextureFormat::Rgba8Unorm.into(),
+            Stored::SRGB_U8_STRAIGHT, None,
             color_attachment_producer(),
         )
         .unwrap();
@@ -888,7 +882,7 @@ fn main() -> GBuffer {
         let error = mrt_pass()
             .add_color_target(
                 "albedo_metallic",
-                wgpu::TextureFormat::Rgba8Unorm.into(),
+                Stored::SRGB_U8_STRAIGHT, None,
                 color_attachment_producer(),
             )
             .unwrap_err()
@@ -903,14 +897,14 @@ fn main() -> GBuffer {
         let mut pass = mrt_pass();
         pass.add_color_target(
             "albedo",
-            wgpu::TextureFormat::Rgba8Unorm.into(),
+            Stored::SRGB_U8_STRAIGHT, None,
             color_attachment_producer(),
         )
         .unwrap();
         assert!(
             pass.add_color_target(
                 "albedo",
-                wgpu::TextureFormat::Rgba8Unorm.into(),
+                Stored::SRGB_U8_STRAIGHT, None,
                 color_attachment_producer(),
             )
             .is_err()
@@ -924,7 +918,7 @@ fn main() -> GBuffer {
         let mut pass = mrt_pass();
         pass.add_color_target(
             "albedo",
-            wgpu::TextureFormat::Rgba8Unorm.into(),
+            Stored::SRGB_U8_STRAIGHT, None,
             color_attachment_producer(),
         )
         .unwrap();
@@ -939,7 +933,7 @@ fn main() -> GBuffer {
             HirMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT, TextureReads::All(srgb())).unwrap();
         pass.add_color_target(
             "whatever",
-            wgpu::TextureFormat::Rgba8Unorm.into(),
+            Stored::SRGB_U8_STRAIGHT, None,
             color_attachment_producer(),
         )
         .unwrap();
@@ -978,7 +972,7 @@ fn main() -> GBuffer {
         };
         let color_attachment = {
             let mut attachment =
-                HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+                HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -990,7 +984,7 @@ fn main() -> GBuffer {
             let mut pass = HirMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(srgb())).unwrap();
             pass.add_color_target(
                 "out",
-                wgpu::TextureFormat::Rgba8Unorm.into(),
+                Stored::SRGB_U8_STRAIGHT, None,
                 color_attachment,
             )
             .unwrap();
@@ -1089,14 +1083,14 @@ fn main() -> GBuffer {
         .unwrap();
         let attachment = {
             let mut attachment =
-                HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+                HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(graph.test_render_size_parameter());
             attachment
                 .clear_color
                 .connect(graph.add_node(HirConstant::new(ColorValue::BLACK)));
             graph.add_node(attachment).unwrap()
         };
-        pass.add_color_target("out", wgpu::TextureFormat::Rgba8Unorm.into(), attachment)
+        pass.add_color_target("out", Stored::SRGB_U8_STRAIGHT, None, attachment)
             .unwrap();
         let pass = graph.add_node(pass).unwrap();
         graph.set_output(pass.output_pin_named("out").unwrap());
@@ -1145,7 +1139,7 @@ fn main() -> GBuffer {
         let mut pass = fully_fed_pass_without_color_target();
         pass.add_color_target(
             "out",
-            wgpu::TextureFormat::Rgba8Unorm.into(),
+            Stored::SRGB_U8_STRAIGHT, None,
             color_attachment_producer(),
         )
         .unwrap();

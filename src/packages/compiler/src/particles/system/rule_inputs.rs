@@ -11,7 +11,7 @@ use crate::particles::step::{RuleArgument, RuleArgumentOwner};
 use crate::particles::system_sources::ParticleRuleInstance;
 use crate::pin::{InputPin, PinType, TypedAtConstruction};
 use runtime::UiNodePath;
-use slots::{Accepts, BoundTypes, InheritedRole, InputSlot, SlotId};
+use slots::{AcceptedEncodings, BoundTypes, InheritedRole, InputSlot, SlotId};
 use utils::{OptionExt, Result, internal_error};
 
 /// A run-time input of one of a system's rules.
@@ -95,7 +95,7 @@ fn value_slot(declared: &InputSlot, name: &str) -> Result<InputSlot> {
     // Its condition names the rule's toggles, which are compiled in, not inputs.
     slot.contract.used_when = None;
     if let Some(leaf) = slot.contract.leaf_mut() {
-        leaf.accepts = Accepts::of_cpu_value(*leaf.slot_type.value_type());
+        leaf.encodings = AcceptedEncodings::of_cpu_value(*leaf.slot_type.value_type());
     }
     Ok(slot)
 }

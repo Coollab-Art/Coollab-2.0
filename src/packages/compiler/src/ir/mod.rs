@@ -40,7 +40,7 @@ use crate::pin::{
 };
 use runtime::operations::prelude::*;
 use runtime::{NodeId, UiNodePath};
-use slots::Accepts;
+use slots::AcceptedEncodings;
 use utils::{OptionExt, Result};
 
 /// Every atomic in the editable IR - operations and sources alike, with no
@@ -441,7 +441,8 @@ macro_rules! impl_ir_node {
                     $crate::hir_graph::DataOutputNode::data_type(self),
                 );
                 $(
-                    let spec = spec.with_produces(vec![(::slots::MemberPath::root(), $produces(self))]);
+                    let (encoding, format) = $produces(self);
+                    let spec = spec.producing(encoding, format);
                 )?
                 vec![spec]
             }
@@ -506,7 +507,8 @@ macro_rules! impl_ir_node {
                     <$pin as ::runtime::operations::prelude::WithDataType>::data_type(),
                 );
                 $(
-                    let spec = spec.with_produces(vec![(::slots::MemberPath::root(), $produces(self))]);
+                    let (encoding, format) = $produces(self);
+                    let spec = spec.producing(encoding, format);
                 )?
                 vec![spec]
             }
@@ -525,7 +527,7 @@ pub struct GraphOutput {
     /// What the unit's caller reads it as, where that is not what its
     /// producer gives: `insert_conversions` converts it as it would before
     /// an input accepting this (`compile_body`). `None`: read as it is.
-    pub accepts: Option<Accepts>,
+    pub accepts: Option<AcceptedEncodings>,
 }
 
 /// A trait for intercepting the HirNode expansion lifecycle, allowing external

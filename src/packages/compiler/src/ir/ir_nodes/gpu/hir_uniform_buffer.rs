@@ -65,7 +65,7 @@ impl HirUniformBuffer {
             .iter()
             .zip(&self.uniforms)
             .enumerate()
-            .filter(|(_, (field, _))| field.taken_value_type != field.encoding.value_type())
+            .filter(|(_, (field, _))| field.taken_value_type != field.stored.value_type())
             .map(|(index, (_, pin))| (index, pin.producer()))
             .collect()
     }
@@ -82,7 +82,7 @@ impl HirUniformBuffer {
             .fields
             .get_mut(index)
             .internal_context("a uniform field out of its buffer")?;
-        field.taken_value_type = field.encoding.value_type();
+        field.taken_value_type = field.stored.value_type();
         let mut pin = field.value_pin();
         pin.connect(converted)?;
         let replaced = self
@@ -101,18 +101,18 @@ mod tests {
     use super::*;
     use crate::ir::{HirConstant, IntoOutputPin, IrGraph, UboField};
     use slots::prelude::NumberValue;
-    use slots::{Encoding, FloatWidth, IntWidth};
+    use slots::Stored;
 
-    fn layout(fields: Vec<(&str, Encoding)>) -> UboLayout {
+    fn layout(fields: Vec<(&str, Stored)>) -> UboLayout {
         UboLayout {
             size: 0,
             fields: fields
                 .into_iter()
-                .map(|(name, encoding)| UboField {
+                .map(|(name, stored)| UboField {
                     name: name.to_owned(),
                     offset: 0,
-                    taken_value_type: encoding.value_type(),
-                    encoding,
+                    taken_value_type: stored.value_type(),
+                    stored,
                     role: None,
                 })
                 .collect(),
@@ -125,7 +125,7 @@ mod tests {
     fn field_pin_connects_by_name() {
         let mut graph = IrGraph::new();
         let producer = graph.add_node(HirConstant::new(NumberValue(0.0)));
-        let mut ubo = HirUniformBuffer::new(layout(vec![("a", Encoding::Number(FloatWidth::F32))]));
+        let mut ubo = HirUniformBuffer::new(layout(vec![("a", Stored::NUMBER_F32)]));
         let pin = ubo.input_pin("a").unwrap();
         assert_eq!(pin.pin_type(), DataType::NUMBER.into());
         pin.connect(producer).unwrap();
@@ -136,7 +136,7 @@ mod tests {
     /// `int` field - the many-to-one collapse that removed the `Uint` value.
     #[test]
     fn an_unsigned_field_is_authored_as_a_signed_int() {
-        let mut ubo = HirUniformBuffer::new(layout(vec![("a", Encoding::Integer(IntWidth::U32))]));
+        let mut ubo = HirUniformBuffer::new(layout(vec![("a", Stored::INTEGER_U32)]));
         assert_eq!(
             ubo.input_pin("a").unwrap().pin_type(),
             DataType::INTEGER.into()
@@ -151,7 +151,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let producer = graph.add_node(HirConstant::new(NumberValue(0.0)));
         let mut ubo =
-            HirUniformBuffer::new(layout(vec![("a", Encoding::IntVector2(IntWidth::I32))]));
+            HirUniformBuffer::new(layout(vec![("a", Stored::INT_VECTOR2_I32)]));
         assert!(ubo.input_pin("a").unwrap().connect(producer).is_err());
     }
 
@@ -162,8 +162,8 @@ mod tests {
         let mut graph = IrGraph::new();
         let float = graph.add_node(HirConstant::new(NumberValue(0.0)));
         let mut ubo = HirUniformBuffer::new(layout(vec![
-            ("a", Encoding::Number(FloatWidth::F32)),
-            ("b", Encoding::Number(FloatWidth::F32)),
+            ("a", Stored::NUMBER_F32),
+            ("b", Stored::NUMBER_F32),
         ]));
         ubo.connect_uniforms(vec![
             ("b".to_owned(), float.into_output_pin()),
@@ -177,7 +177,7 @@ mod tests {
         );
 
         let mut ubo =
-            HirUniformBuffer::new(layout(vec![("a", Encoding::IntVector2(IntWidth::I32))]));
+            HirUniformBuffer::new(layout(vec![("a", Stored::INT_VECTOR2_I32)]));
         assert!(
             ubo.connect_uniforms(vec![("a".to_owned(), float.into_output_pin())])
                 .is_err()
@@ -187,7 +187,7 @@ mod tests {
     /// An unknown field name is rejected at lookup.
     #[test]
     fn unknown_field_is_rejected() {
-        let mut ubo = HirUniformBuffer::new(layout(vec![("a", Encoding::Number(FloatWidth::F32))]));
+        let mut ubo = HirUniformBuffer::new(layout(vec![("a", Stored::NUMBER_F32)]));
         assert!(ubo.input_pin("missing").is_err());
     }
 }

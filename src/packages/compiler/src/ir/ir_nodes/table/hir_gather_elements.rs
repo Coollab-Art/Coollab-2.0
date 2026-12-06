@@ -4,7 +4,6 @@ use crate::pin::{
     InputPin, IntoOutputPin, OutputPin, OutputPinSpec, TypedAtConstruction, same_as_pin,
 };
 use runtime::operations::prelude::*;
-use slots::MemberPath;
 use utils::{Result, internal_error};
 
 /// The elements of `buffer`, a buffer of any ValueType - a Table's column - at
@@ -37,7 +36,7 @@ impl HirGatherElements {
             label: None,
             // Gathered as it is.
             buffer: InputPin::new_typed("buffer", buffer_type.clone())
-                .with_part_accepts(slots::Accepts::Any),
+                .with_part_accepts(slots::AcceptedEncodings::Any),
             indices: InputPin::new("indices"),
             buffer_type,
         })
@@ -55,7 +54,7 @@ impl HirGatherElements {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
             OutputPinSpec::new("output", self.data_type())
-                .with_produces(vec![(MemberPath::root(), same_as_pin(&self.buffer.name))]),
+                .producing(same_as_pin(&self.buffer.name), None),
         ]
     }
 }

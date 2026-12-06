@@ -1,7 +1,7 @@
 use crate::pin::{InputPin, TypedAtConstruction};
 use crate::uniform_field::{authoring_data_type_of, glsl_type_of, value_type_of};
 use runtime::operations::prelude::{DataType, is_convertible};
-use slots::{Accepts, Encoding, Role, SlotType, ValueType};
+use slots::{AcceptedEncodings, Encoding, Role, SlotType, Stored, ValueType};
 use utils::{OptionExt, Result, internal_error};
 
 /// The std140 byte layout of a uniform buffer, reflected off the consuming
@@ -22,15 +22,15 @@ pub struct UboField {
     pub name: String,
     /// Byte offset inside the buffer.
     pub offset: u32,
-    /// The ValueType its pin takes. Another ValueType than `encoding`'s where
+    /// The ValueType its pin takes. Another ValueType than `stored`'s where
     /// a shader has no type for it (a date in a `vec4`, an enum in an `int`):
-    /// `convert_uniform_fields` then inserts the conversion to `encoding`'s
+    /// `convert_uniform_fields` then inserts the conversion to `stored`'s
     /// ValueType before codegen.
     pub taken_value_type: ValueType,
     /// What the field stores, as reflected from the shader's type (a `float`
-    /// is a `Number`), unless the code declaring it says more
-    /// (`UboLayout::declare_field`).
-    pub encoding: Encoding,
+    /// is a `Number` in `f32`), its encoding unless the code declaring it says
+    /// more (`UboLayout::declare_field`).
+    pub stored: Stored,
     /// The role its value plays, which decides how an integer narrows into
     /// it (`Narrowing::for_role`).
     pub role: Option<Role>,
@@ -39,7 +39,7 @@ pub struct UboField {
 impl UboField {
     /// The type of the value its pin takes.
     pub(crate) fn value_type(&self) -> DataType {
-        value_type_of(self.taken_value_type, self.encoding)
+        value_type_of(self.taken_value_type, self.stored.encoding())
     }
 
     /// A fresh pin of the value it takes: a CPU value, in the encoding a
@@ -47,7 +47,7 @@ impl UboField {
     /// (`write_encoded_bytes`).
     pub(crate) fn value_pin(&self) -> InputPin<TypedAtConstruction> {
         InputPin::new_typed(self.name.clone(), self.value_type())
-            .with_part_accepts(Accepts::of_cpu_value(self.taken_value_type))
+            .with_part_accepts(AcceptedEncodings::of_cpu_value(self.taken_value_type))
     }
 }
 
@@ -55,9 +55,9 @@ impl UboLayout {
     /// Declares that the field `name` takes a `taken_value_type` stored as
     /// `encoding`, which reflection cannot tell (a `float` holding a time in
     /// seconds, a `vec4` holding a date), playing `role`. Errs when the
-    /// shader stores the field as another GLSL type, or when no conversion
-    /// turns a `taken_value_type` into what `encoding` stores. See
-    /// `250-Clock Roles.md`.
+    /// shader stores the field as another GLSL type, or in a format `encoding`
+    /// doesn't admit, or when no conversion turns a `taken_value_type` into
+    /// what `encoding` stores. See `250-Clock Roles.md`.
     pub fn declare_field(
         &mut self,
         name: &str,
@@ -70,7 +70,11 @@ impl UboLayout {
             .iter_mut()
             .find(|field| field.name == name)
             .with_internal_context(|| format!("the uniform block has no field '{name}'"))?;
-        let (declared, stored) = (glsl_type_of(encoding)?, glsl_type_of(field.encoding)?);
+        let declared_stored = field.stored.with_encoding(encoding)?;
+        let (declared, stored) = (
+            glsl_type_of(&declared_stored)?,
+            glsl_type_of(&field.stored)?,
+        );
         if declared != stored {
             return Err(internal_error!(
                 "the field '{name}' is declared a {declared}, but the shader stores a {stored}"
@@ -86,7 +90,7 @@ impl UboLayout {
             ));
         }
         field.taken_value_type = taken_value_type;
-        field.encoding = encoding;
+        field.stored = declared_stored;
         field.role = role;
         Ok(())
     }
@@ -95,17 +99,16 @@ impl UboLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{FloatWidth, IntWidth};
 
     fn layout_of_a_vec4() -> UboLayout {
-        let encoding = Encoding::Vector4(FloatWidth::F32);
+        let stored = Stored::VECTOR4_F32;
         UboLayout {
             size: 16,
             fields: vec![UboField {
                 name: "a".to_owned(),
                 offset: 0,
-                taken_value_type: encoding.value_type(),
-                encoding,
+                taken_value_type: stored.value_type(),
+                stored,
                 role: None,
             }],
         }
@@ -119,7 +122,7 @@ mod tests {
             .declare_field(
                 "a",
                 ValueType::Date,
-                Encoding::Vector4(FloatWidth::F32),
+                Encoding::Vector4,
                 None,
             )
             .unwrap();
@@ -134,7 +137,7 @@ mod tests {
                 .declare_field(
                     "a",
                     ValueType::Path,
-                    Encoding::Vector4(FloatWidth::F32),
+                    Encoding::Vector4,
                     None
                 )
                 .is_err()
@@ -144,7 +147,7 @@ mod tests {
                 .declare_field(
                     "a",
                     ValueType::Integer,
-                    Encoding::Integer(IntWidth::I32),
+                    Encoding::Integer,
                     None
                 )
                 .is_err(),

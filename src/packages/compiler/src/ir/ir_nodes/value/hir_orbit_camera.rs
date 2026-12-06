@@ -13,9 +13,9 @@ pub struct HirOrbitCamera {
     pub label: Option<String>,
     // TODO(Slots) a `Length`, once the length units are designed (`LengthUnit`).
     pub distance: InputPin<DtyNumber>,
-    #[hir_node(accepts_cpu_value)]
+    #[hir_node(cpu_value_encodings)]
     pub azimuth: InputPin<DtyAngle>,
-    #[hir_node(accepts_cpu_value)]
+    #[hir_node(cpu_value_encodings)]
     pub elevation: InputPin<DtyAngle>,
     pub target: InputPin<DtyPosition3D>,
     #[hir_node(inherited_role = InheritedRole::render_size())]

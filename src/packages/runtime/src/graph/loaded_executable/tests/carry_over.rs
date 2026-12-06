@@ -277,7 +277,7 @@ fn seeded_by_a_labelled_op(seed_label: &str, unrelated_ops_before: usize) -> Arc
     operations.push(Operation::FlatColorImage(OpFlatColorImage {
         color: InputPin::new(red),
         size: InputPin::new(size),
-        declared_encoding: None,
+        declared_stored: None,
     }));
     let seed_arguments = vec![UntypedInputPin {
         from: output_of(seed_color),
@@ -372,7 +372,7 @@ fn placing_a_labelled_scene(label: &str, unrelated_ops_before: usize) -> Arc<Exe
                 operations: vec![Operation::FlatColorImage(OpFlatColorImage {
                     color: InputPin::new(red),
                     size: InputPin::new(size),
-                    declared_encoding: None,
+                    declared_stored: None,
                 })],
                 constants: pool.constants.clone(),
                 outputs: vec![DataFunctionOutput::untyped(output_of(0))],
@@ -449,7 +449,7 @@ fn seeded_by_seeds(seeds: Seeds) -> Arc<Executable> {
                     operations: vec![Operation::FlatColorImage(OpFlatColorImage {
                         color: InputPin::new(color),
                         size: InputPin::new(size),
-                        declared_encoding: None,
+                        declared_stored: None,
                     })],
                     constants: seed_pool.constants,
                     outputs: vec![DataFunctionOutput::untyped(output_of(0))],

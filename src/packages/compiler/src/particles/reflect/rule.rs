@@ -10,7 +10,7 @@ use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use runtime::operations::verify_rate;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
-    Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
+    AcceptedEncodings, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
     InputSlotContract, Interface, LeafType, PerDimension, SimulationRole, SlotId, ValueRole,
     ValueType, error_in_both_dimensions,
 };
@@ -416,7 +416,7 @@ pub fn compile_time_toggle(id: SlotId, label: String) -> InputSlot {
     let mut contract = InputSlotContract::new(
         id,
         LeafType::single(ValueType::Bool),
-        Accepts::only(Encoding::Bool(BoolWidth::Native)),
+        AcceptedEncodings::only(Encoding::Bool),
     );
     contract.compile_time = true;
     let mut toggle =

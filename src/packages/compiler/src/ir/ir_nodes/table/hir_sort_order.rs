@@ -2,7 +2,7 @@ use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{Encoding, IntWidth, MemberPath, Produces, Table};
+use slots::{Stored, Table};
 
 /// The order that sorts the rows of `table` by its column named `key`,
 /// ascending or `descending`, stably (`OpSortOrder`): the index of each row,
@@ -26,7 +26,7 @@ impl HirSortOrder {
             label: None,
             // Only its key column is read, which holds no encoding choice.
             table: InputPin::new_typed("table", DataType::Slot(table.slot_type()))
-                .with_part_accepts(slots::Accepts::Any),
+                .with_part_accepts(slots::AcceptedEncodings::Any),
             key: InputPin::new("key"),
             descending: InputPin::new("descending"),
             table_type: table,
@@ -40,12 +40,8 @@ impl HirSortOrder {
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
-            OutputPinSpec::new("order", DtyBuffer::<DtyInteger>::data_type()).with_produces(vec![
-                (
-                    MemberPath::root(),
-                    Produces::Fixed(Encoding::Integer(IntWidth::I64)),
-                ),
-            ]),
+            OutputPinSpec::new("order", DtyBuffer::<DtyInteger>::data_type())
+                .storing(Stored::INTEGER_I64),
         ]
     }
 }

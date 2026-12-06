@@ -3,7 +3,7 @@
 
 use crate::encodings::{
     ImageConversion, OvershootLoss, ProducedEncodings, clamp_warning, clamped_reading,
-    image_conversion, produced_encoding,
+    image_conversion, produced_image,
 };
 use crate::ir::{
     BindingSlot, HirConstant, HirMipmapped, IrGraph, IrNode, TextureSampling, output_spec,
@@ -11,7 +11,7 @@ use crate::ir::{
 use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress};
 use runtime::operations::prelude::{ClampedReading, MipmapMode};
 use slots::prelude::{EnumValueBridge, ImageEncodingValue, Value};
-use slots::{Accepts, ColorLosses};
+use slots::{AcceptedEncodings, ColorLosses};
 use utils::{Error, OptionExt, Result, internal_error};
 
 /// Gives one `HirMipmapped` to each image that some pass reads above level
@@ -109,7 +109,7 @@ fn texture_read(
     let (Some(image), Some(accepts)) = (slot.resource.from, slot.resource.root_accepts()) else {
         return Ok(None);
     };
-    if *accepts == Accepts::Any {
+    if *accepts == AcceptedEncodings::Any {
         return Ok(None);
     }
     let pin_type = output_spec(&graph.nodes, image)?.pin_type;
@@ -118,9 +118,10 @@ fn texture_read(
         .and_then(|slot_type| slot_type.as_leaf())
         .with_internal_context(|| format!("the texture `{}` is bound a {pin_type}", slot.name))?
         .value_type();
-    let produced = produced_encoding(graph, known, image)?;
+    let produced = produced_image(graph, known, image, &slot.name)?;
+    let format = slot.resource.root_format();
     let read_as =
-        match image_conversion(produced_value_type, accepts, &slot.name, produced.as_ref())? {
+        match image_conversion(produced_value_type, accepts, format, &slot.name, produced.as_ref())? {
             Some(conversion) => conversion,
             None => ImageConversion {
                 target: produced.with_internal_context(|| {

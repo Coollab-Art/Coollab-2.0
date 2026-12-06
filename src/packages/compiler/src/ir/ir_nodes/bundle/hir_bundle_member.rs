@@ -39,7 +39,7 @@ impl HirBundleMember {
                 "bundle",
                 DataType::Slot(SlotType::Bundle { bundle, optional }),
             )
-            .with_part_accepts(slots::Accepts::Any),
+            .with_part_accepts(slots::AcceptedEncodings::Any),
             member,
         })
     }

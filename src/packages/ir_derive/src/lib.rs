@@ -44,13 +44,16 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   own or wants a non-default value;
 /// - a pin field marked `#[hir_node(inherited_role = <InheritedRole expression>)]`
 ///   plays that role in both, which its graph forwards (`HirGraph::add_node`);
-/// - a pin field of a ValueType whose encoding has a choice beyond its width (a
-///   colour, an image, a time) is built by `InputPin::new_accepting` with its
-///   `#[hir_node(accepts = <Accepts expression>)]`, which it cannot be built
-///   without: `InputPin::new` refuses such a ValueType. A CPU op's pin takes
-///   `#[hir_node(accepts_cpu_value)]`, what a value of its ValueType holds
-///   (`InputPin::new_accepting_cpu_value`); a pin generic over its ValueType
-///   `#[hir_node(accepts_parts = ..)]` (`InputPin::new_accepting_parts`);
+/// - a pin field of a ValueType whose encoding has a choice (a colour, an
+///   image, a time) is built by `InputPin::new_accepting` with its
+///   `#[hir_node(encodings = <AcceptedEncodings expression>)]`, which it
+///   cannot be built without: `InputPin::new` refuses such a ValueType. A CPU
+///   op's pin takes `#[hir_node(cpu_value_encodings)]`, what a value of its
+///   ValueType holds (`InputPin::new_accepting_cpu_value`); a pin generic over
+///   its ValueType `#[hir_node(part_encodings = ..)]`
+///   (`InputPin::new_accepting_parts`). A pin reading stored data in a format
+///   adds `#[hir_node(format = <RequiredFormat expression>)]`
+///   (`InputPin::with_required_format`);
 /// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
 ///   a struct literal, plus `None` for every optional pin, for exactly those
 ///   hand-written constructors: `hir_fft_with_pins!({ label: None, output_bin_count })`.
@@ -268,19 +271,20 @@ fn plain_pin_initializer(field: &syn::Field) -> proc_macro2::TokenStream {
 }
 
 /// A fresh pin of `field`, named from its identifier, accepting what its
-/// `accepts`, `accepts_parts` or `accepts_cpu_value` attribute says, if any.
+/// `encodings`, `part_encodings` or `cpu_value_encodings` attribute says, if
+/// any, and requiring the format its `format` attribute says, if any.
 fn fresh_pin(field: &syn::Field) -> syn::Result<proc_macro2::TokenStream> {
     let ident = &field.ident;
-    let accepts = hir_node_value(&field.attrs, "accepts")?;
-    let accepts_parts = hir_node_value(&field.attrs, "accepts_parts")?;
-    let accepts_cpu_value = has_hir_node_flag(&field.attrs, "accepts_cpu_value");
-    Ok(match (accepts, accepts_parts, accepts_cpu_value) {
+    let encodings = hir_node_value(&field.attrs, "encodings")?;
+    let part_encodings = hir_node_value(&field.attrs, "part_encodings")?;
+    let cpu_value_encodings = has_hir_node_flag(&field.attrs, "cpu_value_encodings");
+    let pin = match (encodings, part_encodings, cpu_value_encodings) {
         (None, None, false) => quote! { ::compiler::pin::InputPin::new(stringify!(#ident)) },
-        (Some(accepts), None, false) => {
-            quote! { ::compiler::pin::InputPin::new_accepting(stringify!(#ident), #accepts) }
+        (Some(encodings), None, false) => {
+            quote! { ::compiler::pin::InputPin::new_accepting(stringify!(#ident), #encodings) }
         }
-        (None, Some(accepts), false) => {
-            quote! { ::compiler::pin::InputPin::new_accepting_parts(stringify!(#ident), #accepts) }
+        (None, Some(encodings), false) => {
+            quote! { ::compiler::pin::InputPin::new_accepting_parts(stringify!(#ident), #encodings) }
         }
         (None, None, true) => {
             quote! { ::compiler::pin::InputPin::new_accepting_cpu_value(stringify!(#ident)) }
@@ -288,9 +292,13 @@ fn fresh_pin(field: &syn::Field) -> syn::Result<proc_macro2::TokenStream> {
         _ => {
             return Err(syn::Error::new_spanned(
                 field,
-                "a pin takes one of `accepts`, `accepts_parts` and `accepts_cpu_value`",
+                "a pin takes one of `encodings`, `part_encodings` and `cpu_value_encodings`",
             ));
         }
+    };
+    Ok(match hir_node_value(&field.attrs, "format")? {
+        Some(format) => quote! { #pin.with_required_format(#format) },
+        None => pin,
     })
 }
 
@@ -536,8 +544,9 @@ fn label_is_optional(fields: &Punctuated<syn::Field, syn::token::Comma>) -> Opti
 ///
 /// Field naming matches `HirNode`'s input pins: the pin's name *is* the field
 /// identifier, so the two can never drift. A field of a ValueType whose encoding has
-/// a choice declares what it produces with `#[output(produces = <Produces
-/// expression>)]`. Reach these through
+/// a choice declares what it produces with `#[output(encoding = <ProducedEncoding
+/// expression>)]`, and an output storing data the format it fixes with
+/// `#[output(format = <Format expression>)]`. Reach these through
 /// `impl_ir_node!`'s multi-output form for an atomic HirNode; a composite with a
 /// fixed output set derives this and builds the struct itself in `expand_into`.
 ///
@@ -572,10 +581,21 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
         let ident = &field.ident;
         let ty = &field.ty;
         let produces = match output_produces(&field.attrs) {
-            Ok(Some(produces)) => {
-                quote! { .with_produces(::std::vec![(::slots::MemberPath::root(), #produces)]) }
+            Ok((Some(encoding), format)) => {
+                let format = match format {
+                    Some(format) => quote! { ::core::option::Option::Some(#format) },
+                    None => quote! { ::core::option::Option::None },
+                };
+                quote! {
+                    .with_produces(::std::vec![(::slots::MemberPath::root(), #encoding, #format)])
+                }
             }
-            Ok(None) => quote! {},
+            Ok((None, None)) => quote! {},
+            Ok((None, Some(format))) => {
+                return syn::Error::new_spanned(format, "a format is fixed beside an encoding")
+                    .to_compile_error()
+                    .into();
+            }
             Err(error) => return error.to_compile_error().into(),
         };
         descriptors.push(quote! {
@@ -631,9 +651,15 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
     .into()
 }
 
-/// The expression of a field's `#[output(produces = ..)]` attribute, if present.
-fn output_produces(attrs: &[syn::Attribute]) -> syn::Result<Option<syn::Expr>> {
-    attribute_value(attrs, "output", "produces")
+/// The expressions of a field's `#[output(encoding = .., format = ..)]`
+/// attribute, each if present.
+fn output_produces(
+    attrs: &[syn::Attribute],
+) -> syn::Result<(Option<syn::Expr>, Option<syn::Expr>)> {
+    Ok((
+        attribute_value(attrs, "output", "encoding")?,
+        attribute_value(attrs, "output", "format")?,
+    ))
 }
 
 /// Implements `InputPinGroup` for an enum: each variant's pins are its

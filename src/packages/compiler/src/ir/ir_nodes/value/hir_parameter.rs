@@ -42,7 +42,7 @@ impl HirParameterDyn {
         // Its caller's argument.
         vec![
             OutputPinSpec::new("output", self.pin_type.clone())
-                .with_part_produces(|_| slots::Produces::AtRuntime),
+                .with_part_produces(|_| slots::ProducedEncoding::AtRuntime),
         ]
     }
 }

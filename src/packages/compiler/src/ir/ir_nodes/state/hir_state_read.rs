@@ -6,7 +6,7 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConst
 use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::Produces;
+use slots::ProducedEncoding;
 
 /// Outputs the value `state` had `steps_ago` steps back, or on a miss its
 /// seed (`StateDeclaration::seed`). In what feeds what a step changes - a
@@ -41,7 +41,7 @@ impl<T: WithDataType> HirStateRead<T> {
         // What was written into it, its seed or a step's.
         vec![
             OutputPinSpec::new("output", T::data_type())
-                .with_part_produces(|_| Produces::AtRuntime),
+                .with_part_produces(|_| ProducedEncoding::AtRuntime),
         ]
     }
 }
@@ -83,7 +83,7 @@ impl HirStateReadDyn {
         let produces = self
             .state
             .stored_as
-            .map_or(Produces::AtRuntime, Produces::Fixed);
+            .map_or(ProducedEncoding::AtRuntime, ProducedEncoding::Fixed);
         vec![
             OutputPinSpec::new("output", self.state.data_type.clone())
                 .with_part_produces(|_| produces.clone()),

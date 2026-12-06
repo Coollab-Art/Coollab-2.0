@@ -2,9 +2,9 @@ use super::*;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
 use crate::pin::{InputPinGroup, IntoOutputPin};
 use slots::prelude::NumberValue;
-use slots::{AlphaEncoding, FloatWidth, Form, InputKind, NamedTable, SlotId, ValueType};
+use slots::{AlphaEncoding, Form, InputKind, NamedTable, SlotId, ValueType};
 
-const NUMBER: Encoding = Encoding::Number(FloatWidth::F32);
+const NUMBER: Encoding = Encoding::Number;
 
 fn single() -> ValueFunctionType {
     ValueFunctionType {
@@ -117,7 +117,7 @@ fn function_of_a_position(
     )
 }
 
-const COLOR: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
+const COLOR: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
 
 /// Its fill reads the footprint, never a derivative, so it composes in a compute kernel.
 #[test]
@@ -126,7 +126,7 @@ fn a_shape_drawn_needs_no_fragment_stage() {
     let disk = function_of_a_position(
         &mut graph,
         "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
-        Encoding::SignedDistance(FloatWidth::F32),
+        Encoding::SignedDistance,
     );
     let drawn = read_as(&mut graph, disk, &of_a_position_computing(COLOR));
     assert!(drawn.fragment_stage_uses().unwrap().is_empty());
@@ -153,7 +153,7 @@ fn a_function_composes_into_a_compute_kernel_of_its_caller() {
     let disk = function_of_a_position(
         &mut graph,
         "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
-        Encoding::SignedDistance(FloatWidth::F32),
+        Encoding::SignedDistance,
     );
     let shader = read_as(&mut graph, disk, &of_a_position_computing(COLOR));
     let prelude = format!(
@@ -243,7 +243,7 @@ fn an_image_wired_is_read_through_a_texture() {
             .unwrap();
         graph.add_node(bake).unwrap()
     };
-    let read = of_a_position_computing(Encoding::linear_float_color(AlphaEncoding::Straight));
+    let read = of_a_position_computing(Encoding::linear_color(AlphaEncoding::Straight));
     let mut pin = InputPin::new_typed("function", read.pin_type());
     pin.connect(image.into_output_pin()).unwrap();
     for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {

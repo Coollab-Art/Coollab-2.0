@@ -2,29 +2,52 @@
 //! dimension, its default, and which Table columns can play it, written once for every reader.
 
 use super::{Derived, Dimension};
-use crate::shader_interface::encoding_of_value_type;
+use crate::shader_interface::shader_type_of_type;
+use crate::uniform_field::stored_shader_type;
 use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
 use slots::ValueTypeFamily;
 use slots::{
-    AlphaEncoding, ChannelWidth, DeclaredEncoding, ElementRole, Encoding, FloatWidth, Form,
-    IntWidth, LeafType, Member, Table, TimeEncoding, ValueType,
+    AlphaEncoding, DeclaredEncoding, ElementRole, Encoding, Form, Format, LeafType, Member, Stored,
+    Table, TimeEncodingUnit, ValueType,
 };
-use utils::{Result, unsupported_error, user_error};
+use utils::{OptionExt, Result, unsupported_error, user_error};
 
-/// The encoding a field of type `inner` stores, if an attribute may have it: what a GPU buffer
+/// The shader type of a field of type `inner`, if an attribute may have it: what a GPU buffer
 /// holds per particle and a Table column gives back - an `f32`, an `i32`, a `u32` or a vector of
-/// `f32` - as its type says it, without what its numbers mean (`shader_layout_of`).
-pub fn attribute_encoding_of(inner: &TypeInner) -> Option<Encoding> {
-    let encoding = encoding_of_value_type(inner)?;
-    attribute_wgsl_type(encoding).is_ok().then_some(encoding)
+/// `f32` - whatever its numbers mean.
+pub fn attribute_shader_type_of(inner: &TypeInner) -> Option<ShaderType> {
+    let shader_type = shader_type_of_type(inner)?;
+    attribute_wgsl_of_shader_type(shader_type).is_ok().then_some(shader_type)
+}
+
+/// What a particle attribute of `encoding` is stored as on the GPU: in 32 bits, as a shader holds
+/// its ValueType, but for its integers, unsigned - an id is never negative.
+pub fn attribute_stored(encoding: Encoding) -> Result<Stored> {
+    let format = match encoding.value_type() {
+        ValueType::Integer => Format::U32,
+        value_type => Format::of_shader_value(value_type).with_internal_context(|| {
+            format!("a particle attribute stored as {encoding:?}, which no shader value holds")
+        })?,
+    };
+    Stored::new(encoding, format)
+}
+
+/// The shader type holding a particle attribute of `encoding` ([`attribute_stored`]).
+pub fn attribute_shader_type(encoding: Encoding) -> Result<ShaderType> {
+    stored_shader_type(&attribute_stored(encoding)?)
 }
 
 /// How WGSL writes a value of an attribute encoding: the type holding it, whatever its numbers
 /// mean (a colour a `vec4<f32>`, a rotation an `f32`).
 pub fn attribute_wgsl_type(encoding: Encoding) -> Result<&'static str> {
-    let unsupported = || unsupported_error!("a particle attribute stored as {encoding:?}");
-    let shader_type = ShaderType::of(&encoding).ok_or_else(unsupported)?;
+    attribute_wgsl_of_shader_type(attribute_shader_type(encoding)?)
+}
+
+/// How WGSL writes an attribute of `shader_type`; an unsupported error for a type no attribute
+/// has.
+fn attribute_wgsl_of_shader_type(shader_type: ShaderType) -> Result<&'static str> {
+    let unsupported = || unsupported_error!("a particle attribute of {shader_type:?}");
     match shader_type {
         ShaderType::F32
         | ShaderType::I32
@@ -45,7 +68,7 @@ pub fn attribute_wgsl_type(encoding: Encoding) -> Result<&'static str> {
 
 /// A particle's colour as its system stores it: in linear light, where colours blend and add up,
 /// its alpha straight, overshooting 1 to hold light brighter than white.
-pub const STORED_COLOR: Encoding = Encoding::linear_float_color(AlphaEncoding::Straight);
+pub const STORED_COLOR: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
 
 /// Where a particle born of a row of a Table takes an attribute from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -82,11 +105,11 @@ pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
         }
         ElementRole::Rotation => ValueTypeFamily::Rotation.shader_encoding(dimension),
         ElementRole::Color => STORED_COLOR,
-        ElementRole::Opacity => Encoding::Opacity(ChannelWidth::F32),
-        ElementRole::Age | ElementRole::Lifetime => {
-            Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32))
-        }
-        ElementRole::Id => Encoding::Integer(IntWidth::U32),
+        ElementRole::Opacity => Encoding::Opacity,
+        ElementRole::Age | ElementRole::Lifetime => Encoding::Duration {
+            unit: TimeEncodingUnit::Seconds,
+        },
+        ElementRole::Id => Encoding::Integer,
     }
 }
 
@@ -115,7 +138,7 @@ pub(super) fn read_encoding_of_column(
         return Some(element);
     }
     (value_type == ValueType::Number && element.holds_plain_numbers())
-        .then_some(Encoding::Number(FloatWidth::F32))
+        .then_some(Encoding::Number)
 }
 
 /// The encoding the code of a parameter or a member playing `role` reads or writes it in, in
@@ -237,7 +260,7 @@ mod tests {
         );
         assert_eq!(
             column_read_encoding(ValueType::Number, ElementRole::Opacity, two),
-            Some(Encoding::Number(FloatWidth::F32))
+            Some(Encoding::Number)
         );
         assert_eq!(
             column_read_encoding(ValueType::Vector4, ElementRole::Color, two),

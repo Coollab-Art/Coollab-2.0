@@ -7,7 +7,7 @@ use crate::pin::{
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::input_pin::InputPin as OpInputPin;
 use runtime::operations::prelude::*;
-use slots::{Encoding, SlotType};
+use slots::{SlotType, Stored};
 use utils::{Result, internal_error};
 
 /// A column of `element`s on the GPU, as many as `length` says, its content
@@ -19,7 +19,7 @@ use utils::{Result, internal_error};
 #[hir_node(no_default)]
 pub struct HirUninitializedBuffer {
     pub label: Option<String>,
-    pub element: Encoding,
+    pub element: Stored,
     #[hir_node(pin_group)]
     pub(crate) length: BufferLengthSlot,
 }
@@ -27,7 +27,7 @@ pub struct HirUninitializedBuffer {
 impl HirUninitializedBuffer {
     /// A column of `length` `element`s. Errs on an `element` no buffer
     /// stores.
-    pub fn new(element: Encoding, length: BufferLengthSlot) -> Result<Self> {
+    pub fn new(element: Stored, length: BufferLengthSlot) -> Result<Self> {
         buffer_element_size_in_bytes(&element)?;
         Ok(Self {
             label: None,
@@ -39,10 +39,7 @@ impl HirUninitializedBuffer {
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
-            OutputPinSpec::new("output", self.data_type()).with_produces(vec![(
-                slots::MemberPath::root(),
-                slots::Produces::Fixed(self.element),
-            )]),
+            OutputPinSpec::new("output", self.data_type()).storing(self.element),
         ]
     }
 }
@@ -71,7 +68,7 @@ impl BufferLengthSlot {
             ));
         }
         // Only its length is read.
-        let mut pin = InputPin::new_typed("like", like_type).with_part_accepts(slots::Accepts::Any);
+        let mut pin = InputPin::new_typed("like", like_type).with_part_accepts(slots::AcceptedEncodings::Any);
         pin.connect(like)?;
         Ok(Self::Like { like: pin })
     }
@@ -101,7 +98,7 @@ impl BufferLengthSlot {
 
 impl DataOutputNode for HirUninitializedBuffer {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::column_holding(&self.element))
+        DataType::Slot(SlotType::column_holding(&self.element.encoding()))
     }
 }
 

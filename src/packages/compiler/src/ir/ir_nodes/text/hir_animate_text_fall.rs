@@ -12,7 +12,7 @@ pub struct HirAnimateTextFall {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,
     #[hir_node(inherited_role = InheritedRole::Clock(ClockRole::CurrentTime))]
-    #[hir_node(accepts_cpu_value)]
+    #[hir_node(cpu_value_encodings)]
     pub current_time: InputPin<DtyTimePoint>,
     /// How long each character's fall lasts, in seconds.
     pub duration: InputPin<DtyNumber>,

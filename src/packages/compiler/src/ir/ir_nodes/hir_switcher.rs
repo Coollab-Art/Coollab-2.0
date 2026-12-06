@@ -9,7 +9,7 @@ use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
 use slots::EditingSpec;
 use slots::prelude::{ColorValue, NumberValue, Value};
-use slots::{Accepts, ClockRole, ColorAccepts, InheritedRole, LeafType};
+use slots::{AcceptedEncodings, ClockRole, ColorAccepts, InheritedRole, LeafType};
 use utils::{OptionExt, Result};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
@@ -184,7 +184,7 @@ fn shown_as_a_color() -> BodyOutput {
     let alpha = LeafType::COLOR_IMAGE.working_alpha();
     BodyOutput {
         data_type: DataType::COLOR_IMAGE,
-        accepts: Some(Accepts::Color(ColorAccepts::every_color(alpha))),
+        accepts: Some(AcceptedEncodings::Color(ColorAccepts::every_color(alpha))),
     }
 }
 
@@ -242,7 +242,7 @@ impl HirSwitcher {
         // The scene it shows, or the transition between two.
         vec![
             OutputPinSpec::new("output", self.data_type())
-                .with_part_produces(|_| slots::Produces::AtRuntime),
+                .with_part_produces(|_| slots::ProducedEncoding::AtRuntime),
         ]
     }
 }

@@ -362,7 +362,7 @@ fn a_function_computing_an_opacity_is_converted_into_colours() {
             &[],
         ));
         let colours = ValueFunctionType {
-            encoding: Encoding::linear_float_color(alpha),
+            encoding: Encoding::linear_color(alpha),
             form: Form::IMAGE,
         };
         let conversion = ResolvedConversion::of_value_type_step(ValueTypeStep::Subtype);
@@ -392,7 +392,7 @@ fn a_function_computing_a_colour_is_read_as_a_number() {
         let computed = graph.add_node(function(
             "fn main(position: vec2f) -> vec4f { return vec4f(position, 0.5, 1.0); }",
             ValueFunctionType {
-                encoding: Encoding::linear_float_color(AlphaEncoding::Premultiplied),
+                encoding: Encoding::linear_color(AlphaEncoding::Premultiplied),
                 form: Form::IMAGE,
             },
             &[],

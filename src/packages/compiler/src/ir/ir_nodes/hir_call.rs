@@ -10,7 +10,7 @@ use runtime::operations::prelude::{
     DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint, StaticValueType,
 };
 use slots::{
-    Accepts, BoundTypes, ClockRole, Genericity, InheritedRole, InputSlot, Interface, OutputSlot,
+    AcceptedEncodings, BoundTypes, ClockRole, Genericity, InheritedRole, InputSlot, Interface, OutputSlot,
     Role,
 };
 use std::num::NonZeroU32;
@@ -187,7 +187,7 @@ fn clock_pin<T: StaticPinKind + StaticValueType>(role: ClockRole) -> InputPin<T>
     let role = InheritedRole::Clock(role);
     InputPin::new_accepting_parts(
         own_pin_name(role.slot_id().as_str()),
-        Accepts::of_cpu_value(T::KIND),
+        AcceptedEncodings::of_cpu_value(T::KIND),
     )
     .with_role(Role::Inherited(role))
 }
@@ -367,7 +367,7 @@ pub fn argument_pin(
     pin.accepts = slot.contract.bound_leaf_accepts(bound_types)?;
     // A generic Bundle's members its contract does not list take what arrives, as it arrives.
     if slot.contract.generic == Some(Genericity::Subtype) {
-        pin = pin.with_part_accepts(Accepts::Any);
+        pin = pin.with_part_accepts(AcceptedEncodings::Any);
     }
     if let Some(default) = &slot.default {
         pin.default = Some(default.clone());

@@ -25,12 +25,13 @@ use derivative::Derivative;
 pub use runtime::operations::prelude::StaticPinKind;
 use runtime::operations::prelude::{
     DataType, DeclaresEncoding, DtyAnyImage, DtyColorImage, DtyCount, DtyInteger, DtyNumberImage,
-    DtyRadianceImage, StaticValueType, WidthOnly, WithDataType,
+    DtyRadianceImage, StaticValueType, NoEncodingChoice, WithDataType,
 };
 use slots::prelude::Value;
 use slots::{
-    Accepts, EditingSpec, Encoding, Form, InheritedRole, LeafType, MemberPath, Plug, PlugEnd,
-    PlugTo, Produces, Role, SlotId, SlotType, SubtypeReading, ValueType, ValueTypeStep, plug,
+    AcceptedEncodings, EditingSpec, Encoding, Form, InheritedRole, LeafAcceptance, LeafProduction,
+    Format, Held, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding, RequiredFormat,
+    Role, Stored, SlotId, SlotType, SubtypeReading, ValueType, ValueTypeStep, plug,
 };
 use std::fmt;
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
@@ -625,15 +626,17 @@ pub struct InputPin<K: PinKind> {
     /// What part it plays: left unplugged, its graph forwards it to its own
     /// parameter of that role (`HirGraph::add_node`).
     pub role: Option<Role>,
-    /// The encodings each of its leaf parts accepts, best first, by its
-    /// path (`SlotType::leaves`): the pin itself, at the root, unless it is a
-    /// Bundle. The compiler converts what arrives in another. Every part of
-    /// a ValueType with an encoding choice (`ValueType::has_encoding_choice`) is
-    /// listed, `Accepts::Any` where it takes whatever arrives: a static
-    /// pin cannot be built without it (`new_accepting`), a runtime-typed one
-    /// is checked when compiling (`verify_declared_encodings`). A part of
+    /// The encodings each of its leaf parts accepts, best first, and the
+    /// format it requires where it reads stored data, by its path
+    /// (`SlotType::leaves`): the pin itself, at the root, unless it is a
+    /// Bundle. The compiler converts what arrives in another encoding, and
+    /// bakes what arrives in another format. Every part of a ValueType with
+    /// an encoding choice (`ValueType::has_encoding_choice`) is listed,
+    /// `AcceptedEncodings::Any` where it takes whatever arrives: a static pin
+    /// cannot be built without it (`new_accepting`), a runtime-typed one is
+    /// checked when compiling (`verify_declared_encodings`). A part of
     /// another ValueType listed nowhere takes what arrives.
-    pub accepts: Vec<(MemberPath, Accepts)>,
+    pub accepts: Vec<LeafAcceptance>,
     stored: K::Stored,
 }
 
@@ -680,9 +683,20 @@ impl<K: PinKind> InputPin<K> {
         self
     }
 
-    /// For a leaf pin.
-    pub fn with_accepts(mut self, accepts: Accepts) -> Self {
-        self.accepts = vec![(MemberPath::root(), accepts)];
+    /// For a leaf pin, requiring no format.
+    pub fn with_accepts(mut self, accepts: AcceptedEncodings) -> Self {
+        self.accepts = vec![(MemberPath::root(), accepts, None)];
+        self
+    }
+
+    /// For a leaf pin: the format it reads stored data in, beside the
+    /// encodings it accepts.
+    pub fn with_required_format(mut self, format: RequiredFormat) -> Self {
+        for (path, _, required) in &mut self.accepts {
+            if path.is_root() {
+                *required = Some(format.clone());
+            }
+        }
         self
     }
 
@@ -690,10 +704,10 @@ impl<K: PinKind> InputPin<K> {
     /// nothing yet accepting `accepts`, as `OutputPinSpec::with_part_produces`
     /// does: a Bundle passing them through (a Table's rows kept, sorted,
     /// filtered) takes `Accepts::Any`.
-    pub fn with_part_accepts(mut self, accepts: Accepts) -> Self {
+    pub fn with_part_accepts(mut self, accepts: AcceptedEncodings) -> Self {
         for path in self.pin_type().parts_with_encoding_choice() {
-            if !self.accepts.iter().any(|(at, _)| *at == path) {
-                self.accepts.push((path, accepts.clone()));
+            if !self.accepts.iter().any(|(at, ..)| *at == path) {
+                self.accepts.push((path, accepts.clone(), None));
             }
         }
         self
@@ -723,7 +737,7 @@ impl<K: PinKind> InputPin<K> {
     }
 }
 
-impl<K: StaticPinKind<Declaration = WidthOnly>> InputPin<K> {
+impl<K: StaticPinKind<Declaration = NoEncodingChoice>> InputPin<K> {
     /// A fresh unplugged statically-typed pin, carrying its ValueType's default
     /// (`StaticPinKind::editable_default`); call `.connect()` to wire it.
     /// Codegen errors if it is left unplugged. Operations build their pins (and
@@ -744,8 +758,8 @@ impl<K: StaticPinKind<Declaration = WidthOnly>> InputPin<K> {
 impl<K: StaticPinKind<Declaration = DeclaresEncoding>> InputPin<K> {
     /// `new`, for a ValueType whose encoding has a choice beyond its width
     /// (`ValueType::has_encoding_choice`): a leaf pin accepting `accepts`.
-    pub fn new_accepting(name: impl Into<String>, accepts: Accepts) -> Self {
-        Self::unplugged(name, vec![(MemberPath::root(), accepts)])
+    pub fn new_accepting(name: impl Into<String>, accepts: AcceptedEncodings) -> Self {
+        Self::unplugged(name, vec![(MemberPath::root(), accepts, None)])
     }
 }
 
@@ -753,18 +767,18 @@ impl<K: StaticPinKind<Declaration = DeclaresEncoding> + StaticValueType> InputPi
     /// `new_accepting` what a CPU value of its ValueType holds
     /// (`Accepts::of_cpu_value`): a CPU op's pin.
     pub fn new_accepting_cpu_value(name: impl Into<String>) -> Self {
-        Self::new_accepting(name, Accepts::of_cpu_value(K::KIND))
+        Self::new_accepting(name, AcceptedEncodings::of_cpu_value(K::KIND))
     }
 }
 
 impl<K: StaticPinKind> InputPin<K> {
     /// `new` for a pin generic over its ValueType, which may have an encoding
     /// choice: each of its parts of such a ValueType accepting `accepts`.
-    pub fn new_accepting_parts(name: impl Into<String>, accepts: Accepts) -> Self {
+    pub fn new_accepting_parts(name: impl Into<String>, accepts: AcceptedEncodings) -> Self {
         Self::unplugged(name, Vec::new()).with_part_accepts(accepts)
     }
 
-    fn unplugged(name: impl Into<String>, accepts: Vec<(MemberPath, Accepts)>) -> Self {
+    fn unplugged(name: impl Into<String>, accepts: Vec<LeafAcceptance>) -> Self {
         let (default, editing_spec) = K::editable_default().unzip();
         Self {
             from: None,
@@ -853,7 +867,7 @@ impl InputPin<TypedAtConstruction> {
     pub fn new_connected(
         name: impl Into<String>,
         producer: impl IntoOutputPin,
-        accepts: Accepts,
+        accepts: AcceptedEncodings,
     ) -> Self {
         let producer = producer.into_output_pin();
         let mut pin = Self::new_typed(name, producer.pin_type()).with_part_accepts(accepts);
@@ -875,7 +889,7 @@ fn unplugged(pin_name: &str) -> Error {
 /// runtime-typed one - see `ConnectInto`).
 pub fn connected_pin<K, P>(name: impl Into<String>, producer: P) -> (InputPin<K>, P::Output)
 where
-    K: StaticPinKind<Declaration = WidthOnly>,
+    K: StaticPinKind<Declaration = NoEncodingChoice>,
     P: ConnectInto<K>,
 {
     let mut pin = InputPin::new(name);
@@ -948,15 +962,22 @@ pub trait InputPinView {
     fn default_value(&self) -> Option<&Value>;
     fn editing_spec(&self) -> &EditingSpec;
     fn role(&self) -> Option<&Role>;
-    fn accepts(&self) -> &[(MemberPath, Accepts)];
+    fn accepts(&self) -> &[LeafAcceptance];
     fn from(&self) -> Option<OutputPinAddress>;
     /// What it accepts at its root, a leaf pin's encodings; `None` where
     /// it declares nothing there (a Bundle's parts list theirs at their own
     /// paths).
-    fn root_accepts(&self) -> Option<&Accepts> {
+    fn root_accepts(&self) -> Option<&AcceptedEncodings> {
         self.accepts()
             .iter()
-            .find_map(|(path, accepts)| path.is_root().then_some(accepts))
+            .find_map(|(path, accepts, _)| path.is_root().then_some(accepts))
+    }
+    /// The format it requires at its root, where a leaf pin reads stored
+    /// data in one.
+    fn root_format(&self) -> Option<&RequiredFormat> {
+        self.accepts()
+            .iter()
+            .find_map(|(path, _, format)| path.is_root().then_some(format.as_ref())?)
     }
     /// Whether it plays an inherited role: its caller fills it.
     fn is_inherited(&self) -> bool {
@@ -1002,7 +1023,7 @@ impl<K: PinKind> InputPinView for InputPin<K> {
     fn role(&self) -> Option<&Role> {
         self.role.as_ref()
     }
-    fn accepts(&self) -> &[(MemberPath, Accepts)] {
+    fn accepts(&self) -> &[LeafAcceptance] {
         &self.accepts
     }
     fn from(&self) -> Option<OutputPinAddress> {
@@ -1067,9 +1088,9 @@ mod tests {
     /// converted from a subtype - and a ValueFunction into data only as an image it is baked into.
     #[test]
     fn connection_into_takes_data_functions_and_single_values_as_functions() {
-        use slots::{AlphaEncoding, Encoding, FloatWidth};
-        let number = Encoding::Number(FloatWidth::F32);
-        let color = |alpha| Encoding::linear_float_color(alpha);
+        use slots::{AlphaEncoding, Encoding};
+        let number = Encoding::Number;
+        let color = |alpha| Encoding::linear_color(alpha);
         let function =
             |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });
         let number_image = function(number, Form::IMAGE);
@@ -1143,11 +1164,11 @@ mod tests {
     /// distance, which no pixel spreads, is drawn into nothing.
     #[test]
     fn a_shape_is_converted_into_a_colour_drawn() {
-        use slots::{AlphaEncoding, Encoding, FloatWidth};
+        use slots::{AlphaEncoding, Encoding};
         let function =
             |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });
-        let distance = Encoding::SignedDistance(FloatWidth::F32);
-        let color = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
+        let distance = Encoding::SignedDistance;
+        let color = Encoding::linear_color(AlphaEncoding::Premultiplied);
         let shape = function(distance, Form::IMAGE);
         let converted = Some(Connection::Converted);
 
@@ -1164,7 +1185,7 @@ mod tests {
             converted
         );
         assert_eq!(
-            shape.connection_into(&function(Encoding::Number(FloatWidth::F32), Form::IMAGE)),
+            shape.connection_into(&function(Encoding::Number, Form::IMAGE)),
             None
         );
         assert_eq!(
@@ -1178,12 +1199,11 @@ mod tests {
     /// domain. A length reaches no number either.
     #[test]
     fn a_number_reaches_a_length_only_converted_explicitly() {
-        use slots::{Encoding, FloatWidth, LengthUnit};
+        use slots::{Encoding, LengthUnit};
         let function =
             |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });
-        let number = Encoding::Number(FloatWidth::F32);
+        let number = Encoding::Number;
         let length = Encoding::Length {
-            width: FloatWidth::F32,
             unit: LengthUnit::SceneUnits,
         };
         for (from, to) in [
@@ -1213,9 +1233,9 @@ mod tests {
     /// constant function filling the image.
     #[test]
     fn a_bake_s_value_type_is_what_its_reader_reads() {
-        use slots::{AlphaEncoding, Encoding, FloatWidth};
+        use slots::{AlphaEncoding, Encoding};
         let function = |encoding, form| ValueFunctionType { encoding, form };
-        let shape = function(Encoding::SignedDistance(FloatWidth::F32), Form::IMAGE);
+        let shape = function(Encoding::SignedDistance, Form::IMAGE);
         for reader in [
             DataType::COLOR_IMAGE,
             DataType::RADIANCE_IMAGE,
@@ -1227,11 +1247,11 @@ mod tests {
                 "{reader}"
             );
         }
-        let numbers = function(Encoding::Number(FloatWidth::F32), Form::IMAGE);
+        let numbers = function(Encoding::Number, Form::IMAGE);
         assert_eq!(baked_value_type(&numbers, &DataType::COLOR_IMAGE), None);
         assert_eq!(baked_value_type(&numbers, &DataType::NUMBER), None);
         let red = function(
-            Encoding::linear_float_color(AlphaEncoding::Premultiplied),
+            Encoding::linear_color(AlphaEncoding::Premultiplied),
             Form::Value,
         );
         assert_eq!(
@@ -1244,9 +1264,9 @@ mod tests {
     /// for a reader of opacities.
     #[test]
     fn opacities_are_baked_as_colours_only_where_no_opacity_is_read() {
-        use slots::{ChannelWidth, Encoding, LeafType};
+        use slots::{Encoding, LeafType};
         let opacities = ValueFunctionType {
-            encoding: Encoding::Opacity(ChannelWidth::F32),
+            encoding: Encoding::Opacity,
             form: Form::IMAGE,
         };
         assert_eq!(
@@ -1267,12 +1287,12 @@ mod tests {
     /// taking a function of a position has nothing to edit.
     #[test]
     fn a_function_input_of_a_single_value_has_an_editable_default() {
-        use slots::{Encoding, FloatWidth};
+        use slots::Encoding;
         let number = |form| {
             InputPin::new_typed(
                 "radius",
                 PinType::ValueFunction(ValueFunctionType {
-                    encoding: Encoding::Number(FloatWidth::F32),
+                    encoding: Encoding::Number,
                     form,
                 }),
             )
@@ -1288,11 +1308,11 @@ mod tests {
     /// contract's listed members stay as listed (`argument_pin`).
     #[test]
     fn part_accepts_fill_only_what_declares_nothing() {
-        let declared = Accepts::of_cpu_value(slots::ValueType::Color);
+        let declared = AcceptedEncodings::of_cpu_value(slots::ValueType::Color);
         let pin = InputPin::new_typed("a", DataType::COLOR_IMAGE)
             .with_accepts(declared.clone())
-            .with_part_accepts(Accepts::Any);
-        assert_eq!(pin.accepts, vec![(MemberPath::root(), declared)]);
+            .with_part_accepts(AcceptedEncodings::Any);
+        assert_eq!(pin.accepts, vec![(MemberPath::root(), declared, None)]);
     }
 
     /// A pin reading any image (`DtyAnyImage`) takes an image of any ValueType but
@@ -1417,11 +1437,12 @@ mod tests {
 pub struct OutputPinSpec {
     pub name: String,
     pub pin_type: PinType,
-    /// The encoding each of its leaf parts produces, by its path
-    /// (`SlotType::leaves`). A part of a ValueType with an encoding choice is
-    /// listed, `Produces::AtRuntime` when only the data knows it
+    /// The encoding each of its leaf parts produces, and the format it fixes
+    /// where it stores data, by its path (`SlotType::leaves`). A part of a
+    /// ValueType with an encoding choice is listed,
+    /// `ProducedEncoding::AtRuntime` when only the data knows it
     /// (`verify_declared_encodings`).
-    pub produces: Vec<(MemberPath, Produces)>,
+    pub produces: Vec<LeafProduction>,
 }
 
 impl OutputPinSpec {
@@ -1433,42 +1454,79 @@ impl OutputPinSpec {
         }
     }
 
-    pub fn with_produces(self, produces: Vec<(MemberPath, Produces)>) -> Self {
+    pub fn with_produces(self, produces: Vec<LeafProduction>) -> Self {
         Self { produces, ..self }
+    }
+
+    /// For a leaf output: `encoding`, and the format it fixes, if any.
+    pub fn producing(self, encoding: ProducedEncoding, format: Option<Format>) -> Self {
+        self.with_produces(vec![(MemberPath::root(), encoding, format)])
+    }
+
+    /// For a leaf output storing data as `stored`.
+    pub fn storing(self, stored: Stored) -> Self {
+        self.producing(
+            ProducedEncoding::Fixed(stored.encoding()),
+            Some(stored.format()),
+        )
+    }
+
+    /// For a leaf output: data held as `held`, its format fixed where it
+    /// stores some.
+    pub fn holding(self, held: Held) -> Self {
+        self.producing(ProducedEncoding::Fixed(held.encoding()), held.format())
     }
 
     /// Each of its parts of a ValueType with an encoding choice that declares
     /// nothing yet produced as `produces` says of its type.
-    pub fn with_part_produces(mut self, produces: impl Fn(&LeafType) -> Produces) -> Self {
+    pub fn with_part_produces(self, produces: impl Fn(&LeafType) -> ProducedEncoding) -> Self {
+        self.with_part_produces_stored(|part| (produces(part), None))
+    }
+
+    /// Each of its parts held as `held` gives of its type, its format fixed where it stores
+    /// some; produced at runtime where `held` gives nothing.
+    pub fn with_part_held(self, held: impl Fn(&LeafType) -> Option<Held>) -> Self {
+        self.with_part_produces_stored(|part| match held(part) {
+            Some(held) => (ProducedEncoding::Fixed(held.encoding()), held.format()),
+            None => (ProducedEncoding::AtRuntime, None),
+        })
+    }
+
+    /// [`Self::with_part_produces`], with the format each part fixes, if any.
+    fn with_part_produces_stored(
+        mut self,
+        produces: impl Fn(&LeafType) -> (ProducedEncoding, Option<Format>),
+    ) -> Self {
         let Some(slot_type) = self.pin_type.as_data_slot() else {
             return self;
         };
         for (path, part) in slot_type.leaves() {
-            let declared = self.produces.iter().any(|(at, _)| *at == path);
+            let declared = self.produces.iter().any(|(at, ..)| *at == path);
             if part.value_type().has_encoding_choice() && !declared {
-                self.produces.push((path, produces(&part)));
+                let (encoding, format) = produces(&part);
+                self.produces.push((path, encoding, format));
             }
         }
         self
     }
 
     /// Each of its parts a CPU value, in the encoding a value holds it in
-    /// (`Produces::of_cpu_value`).
+    /// (`ProducedEncoding::of_cpu_value`).
     pub fn producing_cpu_values(self) -> Self {
-        self.with_part_produces(|part| Produces::of_cpu_value(*part.value_type()))
+        self.with_part_produces(|part| ProducedEncoding::of_cpu_value(*part.value_type()))
     }
 }
 
 /// What an output produces when it is what its input pin `name` received:
 /// known at runtime only for a pin no slot id names.
-pub(crate) fn same_as_pin(name: &str) -> Produces {
-    SlotId::new(name).map_or(Produces::AtRuntime, Produces::SameAs)
+pub(crate) fn same_as_pin(name: &str) -> ProducedEncoding {
+    SlotId::new(name).map_or(ProducedEncoding::AtRuntime, ProducedEncoding::SameAs)
 }
 
 /// What an output produces when it is the encoding its input pin `name`
 /// holds as its value: known at runtime only for a pin no slot id names.
-pub(crate) fn named_by_pin(name: &str) -> Produces {
-    SlotId::new(name).map_or(Produces::AtRuntime, Produces::NamedBy)
+pub(crate) fn named_by_pin(name: &str) -> ProducedEncoding {
+    SlotId::new(name).map_or(ProducedEncoding::AtRuntime, ProducedEncoding::NamedBy)
 }
 
 /// A HirNode's outputs as a named producer set - what inserting a HirNode whose

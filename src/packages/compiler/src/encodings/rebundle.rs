@@ -2,7 +2,7 @@ use super::conversions::leaf_conversion;
 use super::produced::{ProducedEncodings, produced_encoding_read_as};
 use crate::ir::{HirBundle, HirBundleMember, IrGraph, output_spec};
 use crate::pin::{InputPinGroup, InputPinView, OutputPin, OutputPinAddress, TypedAtConstruction};
-use slots::{Accepts, MatchedLeafPath, MemberPath, SlotType};
+use slots::{LeafAcceptance, MatchedLeafPath, MemberPath, SlotType};
 use utils::{OptionExt, Result, internal_error};
 
 /// Rewires each Bundle input a part of which needs a conversion to a Bundle
@@ -90,12 +90,14 @@ fn a_leaf_needs_a_conversion(
 ) -> Result<bool> {
     let produced_type = output_spec(&graph.nodes, from)?.pin_type;
     for leaf in matched {
-        let Some((_, accepts)) = pin.accepts().iter().find(|(at, _)| *at == leaf.wanted) else {
+        let Some((_, accepts, format)) = pin.accepts().iter().find(|(at, ..)| *at == leaf.wanted)
+        else {
             continue;
         };
         let conversion = leaf_conversion(
             &leaf.matched.wanted,
             accepts,
+            format.as_ref(),
             pin.name(),
             Some(*leaf.matched.produced.value_type()),
             || produced_encoding_read_as(graph, known, from, &produced_type, &leaf.produced),
@@ -115,7 +117,7 @@ fn rebuilt_bundle(
     graph: &mut IrGraph,
     producer: OutputPin<TypedAtConstruction>,
     wanted: &SlotType,
-    accepts: &[(MemberPath, Accepts)],
+    accepts: &[LeafAcceptance],
     matched: &[MatchedLeafPath],
     path: &MemberPath,
 ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -171,8 +173,10 @@ fn rebuilt_bundle(
                 pin.connect(member)?;
                 pin.accepts = accepts
                     .iter()
-                    .filter(|(at, _)| *at == member_path)
-                    .map(|(_, accepted)| (MemberPath::root(), accepted.clone()))
+                    .filter(|(at, ..)| *at == member_path)
+                    .map(|(_, accepted, format)| {
+                        (MemberPath::root(), accepted.clone(), format.clone())
+                    })
                     .collect();
             }
         }

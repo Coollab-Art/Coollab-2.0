@@ -1,5 +1,5 @@
 use runtime::operations::wgpu;
-use slots::Accepts;
+use slots::AcceptedEncodings;
 use utils::{Result, internal_error};
 
 /// What each texture a shader samples accepts, best first, of its own type -
@@ -11,9 +11,9 @@ use utils::{Result, internal_error};
 pub enum TextureReads {
     /// What every texture the shader samples accepts: what its language says
     /// of all of them (an ISF reads display values).
-    All(Accepts),
+    All(AcceptedEncodings),
     /// By binding name.
-    ByName(Vec<(String, Accepts)>),
+    ByName(Vec<(String, AcceptedEncodings)>),
 }
 
 impl TextureReads {
@@ -22,7 +22,7 @@ impl TextureReads {
 
     /// What the sampled texture `name` accepts, which errs when nothing is
     /// declared for it.
-    pub(crate) fn of(&self, name: &str) -> Result<&Accepts> {
+    pub(crate) fn of(&self, name: &str) -> Result<&AcceptedEncodings> {
         match self {
             TextureReads::All(accepts) => Ok(accepts),
             TextureReads::ByName(reads) => reads

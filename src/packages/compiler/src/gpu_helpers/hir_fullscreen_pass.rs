@@ -8,7 +8,7 @@ use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_ou
 use runtime::operations::prelude::{DataType, DtyColorAttachment, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::IntegerValue;
-use slots::{LeafType, SlotType};
+use slots::{SlotType, Stored};
 use std::sync::LazyLock;
 use utils::{Error, Result, internal_error};
 
@@ -53,7 +53,7 @@ static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> =
 ///
 /// ```ignore
 /// let reads = TextureReads::ByName(vec![("t_diffuse".into(), accepts)]);
-/// let mut pass = HirFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm, reads)?;
+/// let mut pass = HirFullscreenPass::new(FRAGMENT_WGSL, Stored::SRGB_U8_STRAIGHT, reads)?;
 /// pass.color_attachment.connect(graph.add_node(color_attachment)?);
 /// pass.input_pin("t_diffuse")?.connect(image)?; // a texture binding
 /// pass.input_pin("brightness")?.connect(value)?; // a UBO field
@@ -63,14 +63,13 @@ static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> =
 #[hir_node(no_default)]
 pub struct HirFullscreenPass {
     pub label: Option<String>,
-    /// The pipeline's color target format, or the pin giving it - must match
-    /// the connected attachment's image format, which is why `new` requires
-    /// it: the caller decides both together (`ColorTarget`), and this HirNode
-    /// can't validate the match itself.
+    /// What the pipeline's color target stores, or the pin giving it, and
+    /// the type of the image it outputs - must match the connected
+    /// attachment's image, which is why `new` requires it: the caller decides
+    /// both together (`ColorTarget`), and this HirNode can't validate the
+    /// match itself.
     #[hir_node(pin_group)]
-    color_target: FixedOrFromPinSlot<wgpu::TextureFormat>,
-    /// What it outputs, an image of what its target stores.
-    image_type: LeafType,
+    color_target: StoredSlot,
     /// How the fragment's output combines with what the attachment already
     /// holds. `None` replaces it - the usual case, and what a cleared
     /// `HirInitialColorAttachment` wants. `Some` blends, which is how a pass
@@ -116,19 +115,12 @@ impl HirFullscreenPass {
             ],
             Self::DECLARED_PIN_NAMES,
             texture_reads,
+            &[],
         )?;
 
         Ok(hir_fullscreen_pass_with_pins!({
             label: None,
-            image_type: color_target.image_type()?,
-            color_target: match color_target {
-                ColorTarget::Format(format) => FixedOrFromPinSlot::Fixed { value: format },
-                ColorTarget::FromPin { encoding, .. } => {
-                    let mut pin = InputPin::new("color_target_encoding");
-                    pin.connect(encoding);
-                    FixedOrFromPinSlot::FromPin { encoding: pin }
-                }
-            },
+            color_target: color_target.slot("color_target_encoding")?,
             blend: None,
             inputs,
             fragment_wgsl: fragment_wgsl.to_owned(),
@@ -153,19 +145,6 @@ impl HirFullscreenPass {
         Ok(())
     }
 
-    /// Declares that its target holds `Radiance`: its output an image of it.
-    /// Errs on a format that can't hold `Radiance`, or one known only at
-    /// runtime, whose image type its `ColorTarget` gives.
-    pub fn declare_radiance_target(&mut self) -> Result<()> {
-        let FixedOrFromPinSlot::Fixed { value: format } = &self.color_target else {
-            return Err(internal_error!(
-                "a target encoded from a pin has the image type its `ColorTarget` gives"
-            ));
-        };
-        self.image_type = radiance_image_type_of_format(*format)?;
-        Ok(())
-    }
-
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("color", self.data_type())]
@@ -182,7 +161,7 @@ impl UniformFields for HirFullscreenPass {
 
 impl DataOutputNode for HirFullscreenPass {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Leaf(self.image_type.clone()))
+        DataType::Slot(SlotType::Leaf(self.color_target.image_type().clone()))
     }
 }
 
@@ -206,14 +185,9 @@ impl TypedHirNode for HirFullscreenPass {
 
         let pipeline = {
             let mut pipeline = HirRenderPipeline::new();
-            let color_target = match &self.color_target {
-                FixedOrFromPinSlot::Fixed { value: format } => ColorTarget::Format(*format),
-                FixedOrFromPinSlot::FromPin { encoding } => ColorTarget::FromPin {
-                    image_type: self.image_type.clone(),
-                    encoding: encoding.require_producer()?,
-                },
-            };
-            color_target.add_to(&mut pipeline, self.blend);
+            self.color_target
+                .color_target()?
+                .add_to(&mut pipeline, self.blend)?;
             pipeline
                 .vertex_shader
                 .connect(graph.add_node(HirShaderModule::wgsl(
@@ -235,7 +209,11 @@ impl TypedHirNode for HirFullscreenPass {
             render_pass.label = self.label;
             render_pass.pipeline.connect(pipeline);
             let color_attachment = self.color_attachment.require_producer()?;
-            render_pass.add_color_attachment("color", color_attachment, self.image_type);
+            render_pass.add_color_attachment(
+                "color",
+                color_attachment,
+                self.color_target.image_type().clone(),
+            );
             // Bufferless: three vertices, no vertex or index buffer.
             render_pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(3))));
             render_pass.add_bindings(bindings)?;
@@ -289,16 +267,16 @@ mod tests {
         ColorValue, ImageEncodingValue, NumberValue, PathValue, Value, Vector4Value,
     };
     use slots::{
-        AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, ChannelWidth, ColorAccepts,
-        ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace, DirectionStorage,
-        Encoding, FloatWidth, Part, RadianceToColor,
+        AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts,
+        ColorParts, ColorRange, CoordinateFrame, DirectionRemap, Encoding, Format, Part,
+        RadianceToColor, Transfer,
     };
     use utils::Result;
 
     /// What the shaders under test read of the images fed to them: their raw
     /// sRGB.
-    fn srgb() -> Accepts {
-        Accepts::only(Encoding::SRGB_U8_STRAIGHT)
+    fn srgb() -> AcceptedEncodings {
+        AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE)
     }
 
     const FRAGMENT_WITH_UBO: &str = r"
@@ -318,11 +296,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
     /// typed from the shader.
     #[test]
     fn reflects_bindings_and_ubo_fields_into_typed_pins() {
-        let pass = HirFullscreenPass::new(
-            FRAGMENT_WITH_UBO,
-            wgpu::TextureFormat::Rgba8Unorm,
-            TextureReads::All(srgb()),
-        )
+        let pass = HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, TextureReads::All(srgb()))
         .unwrap();
         let names_and_types: Vec<(&str, DataType)> = pass
             .input_pins()
@@ -343,11 +317,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
 
     #[test]
     fn input_pin_with_an_undeclared_name_errs() {
-        let mut pass = HirFullscreenPass::new(
-            FRAGMENT_WITH_UBO,
-            wgpu::TextureFormat::Rgba8Unorm,
-            TextureReads::All(srgb()),
-        )
+        let mut pass = HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, TextureReads::All(srgb()))
         .unwrap();
         assert!(pass.input_pin("undeclared").is_err());
     }
@@ -356,11 +326,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
     /// `DataType` check), not at codegen.
     #[test]
     fn wrongly_typed_producer_errs_at_connect_time() {
-        let mut pass = HirFullscreenPass::new(
-            FRAGMENT_WITH_UBO,
-            wgpu::TextureFormat::Rgba8Unorm,
-            TextureReads::All(srgb()),
-        )
+        let mut pass = HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, TextureReads::All(srgb()))
         .unwrap();
         let image_producer =
             OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::COLOR_IMAGE);
@@ -386,7 +352,7 @@ struct Params { t_diffuse: f32 };
 @fragment
 fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
 ",
-                wgpu::TextureFormat::Rgba8Unorm,
+                Stored::SRGB_U8_STRAIGHT,
                 TextureReads::All(srgb()),
             )
             .is_err()
@@ -418,14 +384,10 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
 
         let render_size = graph.test_render_size_parameter();
         let pass = {
-            let mut pass = HirFullscreenPass::new(
-                FRAGMENT_WITH_UBO,
-                wgpu::TextureFormat::Rgba8Unorm,
-                TextureReads::All(srgb()),
-            )
+            let mut pass = HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, TextureReads::All(srgb()))
             .unwrap();
             let mut attachment =
-                HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+                HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -488,17 +450,13 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 graph.add_node(sampler)
             };
             let mut attachment =
-                HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+                HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(render_size);
             attachment
                 .clear_color
                 .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             let attachment = graph.add_node(attachment);
-            let mut pass = HirFullscreenPass::new(
-                &fragment,
-                wgpu::TextureFormat::Rgba8Unorm,
-                TextureReads::All(srgb()),
-            )
+            let mut pass = HirFullscreenPass::new(&fragment, Stored::SRGB_U8_STRAIGHT, TextureReads::All(srgb()))
             .unwrap();
             pass.color_attachment.connect(attachment);
             pass.input_pin("t_image")
@@ -550,13 +508,9 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     fn unplugged_shader_input_errs_at_add_to_graph() {
         let mut graph = IrGraph::new();
         let render_size = graph.test_render_size_parameter();
-        let mut pass = HirFullscreenPass::new(
-            FRAGMENT_WITH_UBO,
-            wgpu::TextureFormat::Rgba8Unorm,
-            TextureReads::All(srgb()),
-        )
+        let mut pass = HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, TextureReads::All(srgb()))
         .unwrap();
-        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT).unwrap();
         attachment.size.connect(render_size);
         attachment
             .clear_color
@@ -572,7 +526,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     #[test]
     fn a_pass_declares_what_each_texture_it_samples_accepts() {
         let new = |reads| {
-            HirFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm, reads)
+            HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, reads)
         };
         assert!(new(TextureReads::NONE).is_err());
         let srgb = |name: &str| (name.to_owned(), srgb());
@@ -587,24 +541,24 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     }
 
     /// A texture read above level 0 gets one mip chain, built in the encoding
-    /// its pass accepts: of one flat sRGB image, a pass reading it as linear
-    /// light gets a chain in linear light and no conversion besides - its
-    /// alpha removed for one reading a colour without alpha - one reading it
-    /// as it is stored a chain in sRGB.
+    /// its pass accepts - in [0, 1], as what arrives is: of one flat sRGB
+    /// image, a pass reading it as linear light gets a chain in linear light
+    /// and no conversion besides - its alpha removed for one reading a colour
+    /// without alpha - one reading it as it is stored a chain in sRGB.
     #[test]
     fn a_mip_chain_is_built_in_the_encoding_its_reader_accepts() {
         let linear = |alpha| Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
-            space: ColorSpace::LinearSrgb,
+            transfer: Transfer::Linear,
             alpha,
+            range: ColorRange::Overshoot,
         };
         for accepted in [
             linear(AlphaEncoding::Premultiplied),
             linear(AlphaEncoding::Opaque),
-            Encoding::SRGB_U8_STRAIGHT,
+            Encoding::SRGB_STRAIGHT_IN_RANGE,
         ] {
             let executable =
-                compile_reading(red_image, Accepts::only(accepted), MipmapMode::Linear).unwrap();
+                compile_reading(red_image, AcceptedEncodings::only(accepted), MipmapMode::Linear).unwrap();
             let operations = &executable.entry_function().code.operations;
             let mipmapped: Vec<_> = operations
                 .iter()
@@ -615,8 +569,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 .collect();
             assert_eq!(mipmapped.len(), 1);
             assert_eq!(
-                constant_encoding(&executable, mipmapped[0].target.from),
-                accepted
+                constant_stored(&executable, mipmapped[0].target.from).encoding(),
+                accepted.narrowed_into_range()
             );
             assert!(
                 !operations
@@ -632,11 +586,10 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     #[test]
     fn alpha_is_removed_as_its_reader_declares() {
         let without_alpha = |alpha_removal| {
-            Accepts::Color(ColorAccepts {
+            AcceptedEncodings::Color(ColorAccepts {
                 color: Some(ColorParts {
-                    spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+                    transfers: Part::List(vec![Transfer::Linear]),
                     alphas: Part::List(vec![AlphaEncoding::Opaque]),
-                    widths: Part::List(vec![ChannelWidth::F16]),
                     range: AcceptedRange::Overshoot,
                 }),
                 radiance: None,
@@ -683,11 +636,11 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     #[test]
     fn a_mapped_normal_map_is_converted_to_the_directions_its_reader_accepts() {
         let floats = Encoding::Direction3D {
-            storage: DirectionStorage::Float(FloatWidth::F16),
-            space: CoordinateSpace::Tangent,
+            frame: CoordinateFrame::Tangent,
+            remap: DirectionRemap::None,
         };
         let executable =
-            compile_reading(mapped_normal_map, Accepts::only(floats), MipmapMode::Off).unwrap();
+            compile_reading(mapped_normal_map, AcceptedEncodings::only(floats), MipmapMode::Off).unwrap();
         let conversion = executable
             .entry_function()
             .code
@@ -699,7 +652,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             })
             .unwrap();
         assert_eq!(
-            constant_encoding(&executable, conversion.target.from),
+            constant_stored(&executable, conversion.target.from).encoding(),
             floats
         );
     }
@@ -710,10 +663,10 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     #[test]
     fn an_image_of_another_kind_is_refused() {
         let floats = Encoding::Direction3D {
-            storage: DirectionStorage::Float(FloatWidth::F16),
-            space: CoordinateSpace::Tangent,
+            frame: CoordinateFrame::Tangent,
+            remap: DirectionRemap::None,
         };
-        assert!(compile_reading(red_image, Accepts::only(floats), MipmapMode::Off).is_err());
+        assert!(compile_reading(red_image, AcceptedEncodings::only(floats), MipmapMode::Off).is_err());
     }
 
     fn red_image(
@@ -727,11 +680,11 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         graph: &mut HirGraph,
         size: OutputPin<DtyImageSize>,
     ) -> OutputPin<TypedAtConstruction> {
-        let mut image = HirFlatImage::new(Encoding::Direction3D {
-            storage: DirectionStorage::Mapped(ChannelWidth::U8),
-            space: CoordinateSpace::Tangent,
-        })
-        .unwrap();
+        let mapped = Encoding::Direction3D {
+            frame: CoordinateFrame::Tangent,
+            remap: DirectionRemap::HalfOffset,
+        };
+        let mut image = HirFlatImage::new(Stored::new(mapped, Format::UNORM8).unwrap()).unwrap();
         image
             .value
             .connect(graph.add_node(HirConstant::new(Direction3DValue(glam::DVec3::Z))))
@@ -744,22 +697,18 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     /// of `mipmap_mode`, its texture accepting `accepts`, compiled.
     fn compile_reading(
         image: fn(&mut HirGraph, OutputPin<DtyImageSize>) -> OutputPin<TypedAtConstruction>,
-        accepts: Accepts,
+        accepts: AcceptedEncodings,
         mipmap_mode: MipmapMode,
     ) -> Result<Executable> {
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
         let image = image(&mut graph, render_size);
-        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
             .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
-        let mut pass = HirFullscreenPass::new(
-            FRAGMENT_WITH_UBO,
-            wgpu::TextureFormat::Rgba8Unorm,
-            TextureReads::ByName(vec![("t_diffuse".to_owned(), accepts)]),
-        )?;
+        let mut pass = HirFullscreenPass::new(FRAGMENT_WITH_UBO, Stored::SRGB_U8_STRAIGHT, TextureReads::ByName(vec![("t_diffuse".to_owned(), accepts)]))?;
         pass.color_attachment.connect(graph.add_node(attachment));
         pass.input_pin("t_diffuse")?.connect(image)?;
         pass.input_pin("s_diffuse")?
@@ -778,8 +727,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         compile_blocking(Box::new(graph))
     }
 
-    /// The encoding the constant `operand` holds.
-    fn constant_encoding(executable: &Executable, operand: Operand) -> Encoding {
+    /// The image storage the constant `operand` holds.
+    fn constant_stored(executable: &Executable, operand: Operand) -> Stored {
         let Operand::Constant(ConstantIndex(index)) = operand else {
             panic!("a constant, not {operand:?}");
         };

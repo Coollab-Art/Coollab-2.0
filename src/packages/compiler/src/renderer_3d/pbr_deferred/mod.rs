@@ -18,58 +18,46 @@ use crate::renderer_3d::model_parsing::{
 use crate::renderer_3d::{WORLD_POSITION_ENCODING, connect_eye_pos};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::operations::prelude::{
-    DataType, DtyBool, DtyColorAttachment, DtyImageSize, DtyMatrix4, DtyNumber, DtyPath,
+    DataType, DtyBool, DtyImageSize, DtyMatrix4, DtyNumber, DtyPath,
     DtyPosition3D, DtySampler, FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes,
     SamplerFilter,
 };
 use runtime::operations::wgpu;
-use runtime::texture_format_of;
 use slots::prelude::{
     AngleValue, ColorValue, Direction3DValue, ImageSizeValue, IntegerValue, NumberValue, PathValue,
     PercentageValue, Position3DValue, RadianceValue, Vector4Value,
 };
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop, BoolWidth,
-    ChannelWidth, ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
-    DirectionStorage, Encoding, FloatWidth, Form, InheritedRole, LeafType, Part, RadianceParts,
-    RadianceToColor, RadianceUnit, SlotType, ValueType,
+    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop,
+    ColorAccepts, ColorParts, ColorRange, CoordinateFrame, DirectionRemap, Encoding, Form, Format,
+    InheritedRole, LeafType, Part, RadianceParts, RadianceToColor, SlotType, Stored, Transfer,
 };
 use utils::OptionExt;
 use utils::Result;
 
-/// The surface's colour, linear: 8 bits would band it. A masked surface's
-/// alpha only decides whether it is drawn. A reflectance, in [0, 1].
+/// The surface's colour, linear, in 16-bit floats: 8 bits would band it. A
+/// masked surface's alpha only decides whether it is drawn. A reflectance, in
+/// [0, 1].
 const ALBEDO_ENCODING: Encoding = Encoding::Color {
-    storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
-    space: ColorSpace::LinearSrgb,
+    transfer: Transfer::Linear,
     alpha: AlphaEncoding::Opaque,
+    range: ColorRange::InRange,
 };
-const METALLIC_ENCODING: Encoding = Encoding::Percentage(ChannelWidth::U8);
-/// The surface normal, in the scene's frame, stored as it is.
+/// The surface normal, in the scene's frame, stored as it is, in 16-bit floats.
 const NORMAL_ENCODING: Encoding = Encoding::Direction3D {
-    storage: DirectionStorage::Float(FloatWidth::F16),
-    space: CoordinateSpace::World,
+    frame: CoordinateFrame::World,
+    remap: DirectionRemap::None,
 };
-const ROUGHNESS_ENCODING: Encoding = Encoding::Percentage(ChannelWidth::F16);
 /// The lit image the composite writes, and the renderer outputs:
 /// `Radiance`, which the root, or any reader of a `Color`, shows tonemapped.
-const COMPOSITE_ENCODING: Encoding = Encoding::Radiance {
-    width: FloatWidth::F16,
-    unit: RadianceUnit::Relative,
-    alpha: AlphaEncoding::Straight,
-};
-/// The material's baked occlusion; above 0 wherever a surface was drawn, so
-/// the SSAO passes read it as coverage too.
-const OCCLUSION_ENCODING: Encoding = Encoding::Percentage(ChannelWidth::F16);
-/// What the SSAO passes compute: how much ambient light reaches a pixel.
-const AMBIENT_OCCLUSION_ENCODING: Encoding = Encoding::Percentage(ChannelWidth::U8);
+const COMPOSITE: Stored = Stored::working_radiance(AlphaEncoding::Straight);
+/// What the SSAO passes compute: how much ambient light reaches a pixel, in 8
+/// bits.
+const AMBIENT_OCCLUSION_ENCODING: Encoding = Encoding::Percentage;
+const AMBIENT_OCCLUSION_FORMAT: Format = Format::UNORM8;
 /// What the image-based lighting precomputes from the environment: `Radiance`,
 /// with no alpha.
-const IBL_ENCODING: Encoding = Encoding::Radiance {
-    width: FloatWidth::F16,
-    unit: RadianceUnit::Relative,
-    alpha: AlphaEncoding::Opaque,
-};
+const IBL: Stored = Stored::working_radiance(AlphaEncoding::Opaque);
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// What the pre-`HirSampler` `TextureSampling::Trilinear` used for model
@@ -124,7 +112,7 @@ impl HirPbrDeferredRenderer {
 impl DataOutputNode for HirPbrDeferredRenderer {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
-            &COMPOSITE_ENCODING,
+            &COMPOSITE.encoding(),
             Form::IMAGE,
         )))
     }
@@ -165,10 +153,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
         ));
 
         let irradiance_image = {
-            let mut pass = HirAllInOneComputePass::new(
-                include_str!("./irradiance_compute.wgsl"),
-                TextureReads::All(linear_light()),
-            )?;
+            let mut pass = HirAllInOneComputePass::new(include_str!("./irradiance_compute.wgsl"), TextureReads::All(linear_light()), &[("output_irradiance", IBL.encoding())])?;
             pass.label = Some("IBL Irradiance Compute".into());
             let irr_size = graph.add_node(HirConstant::new(ImageSizeValue(utils::ImageSize::new(
                 64, 32,
@@ -176,7 +161,6 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             pass.output_size()?.connect(irr_size);
             pass.input_pin("output_irradiance")?
                 .connect(ibl_target(graph, irr_size)?)?;
-            pass.declare_radiance_target("output_irradiance")?;
             let count_x = graph.add_node(HirConstant::new(IntegerValue(64)));
             let count_y = graph.add_node(HirConstant::new(IntegerValue(32)));
             pass.invocation_count_x.connect(count_x);
@@ -210,12 +194,11 @@ impl TypedHirNode for HirPbrDeferredRenderer {
         for i in 0..5 {
             let roughness = (i as f64) / 4.0;
             let mut pass =
-                HirAllInOneComputePass::new(prefilter_wgsl, TextureReads::All(linear_light()))?;
+                HirAllInOneComputePass::new(prefilter_wgsl, TextureReads::All(linear_light()), &[("output_prefiltered", IBL.encoding())])?;
             pass.label = Some(format!("IBL Prefilter Roughness {roughness:.2}"));
             pass.output_size()?.connect(prefilter_size);
             pass.input_pin("output_prefiltered")?
                 .connect(ibl_target(graph, prefilter_size)?)?;
-            pass.declare_radiance_target("output_prefiltered")?;
             pass.invocation_count_x.connect(pf_count_x);
             pass.set_invocation_count_y(pf_count_y);
             pass.input_pin("t_environment")?
@@ -284,7 +267,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
         // One per way the base colour is read: a masked material's alpha
         // cuts it out, an opaque one's is none, so its colour is never lost
         // where the texture's alpha is 0 (its mip chain filters it plainly).
-        let gbuffer_template = |base_color: Accepts| -> Result<HirMeshPass> {
+        let gbuffer_template = |base_color: AcceptedEncodings| -> Result<HirMeshPass> {
             let mut template = HirMeshPass::new(
                 include_str!("./gbuffer_vertex.wgsl"),
                 include_str!("./gbuffer_fragment.wgsl"),
@@ -333,13 +316,18 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             match &previous_pass {
                 // Subsequent passes load the previous pass's targets.
                 Some(previous) => {
-                    for (target, encoding) in TARGETS {
+                    for (target, encoding, format) in TARGETS {
                         let attachment = {
                             let mut color = HirColorAttachment::new();
                             color.image.connect(previous.output_pin_named(target)?)?;
                             graph.add_node(color)
                         };
-                        add_target(&mut pass, target, &encoding, attachment)?;
+                        pass.add_color_target(
+                            target,
+                            Stored::new(encoding, format)?,
+                            None,
+                            attachment,
+                        )?;
                     }
                     let depth_attachment = {
                         let mut depth = HirDepthStencilAttachment::new();
@@ -350,7 +338,8 @@ impl TypedHirNode for HirPbrDeferredRenderer {
                 }
                 // The first pass clears them.
                 None => {
-                    for (target, encoding) in TARGETS {
+                    for (target, encoding, format) in TARGETS {
+                        let stored = Stored::new(encoding, format)?;
                         // A colour without alpha holds 1 in its alpha channel.
                         let clear_color = if encoding.alpha() == Some(AlphaEncoding::Opaque) {
                             ColorValue::BLACK
@@ -358,14 +347,14 @@ impl TypedHirNode for HirPbrDeferredRenderer {
                             ColorValue::TRANSPARENT
                         };
                         let attachment = {
-                            let mut attachment = HirInitialColorAttachment::new(encoding)?;
+                            let mut attachment = HirInitialColorAttachment::new(stored)?;
                             attachment.size.connect(render_size);
                             attachment
                                 .clear_color
                                 .connect(graph.add_node(HirConstant::new(clear_color)));
                             graph.add_node(attachment)?
                         };
-                        add_target(&mut pass, target, &encoding, attachment)?;
+                        pass.add_color_target(target, stored, None, attachment)?;
                     }
                     let depth_attachment = {
                         let mut depth = HirInitialDepthStencilAttachment::new(DEPTH_FORMAT);
@@ -454,15 +443,12 @@ impl TypedHirNode for HirPbrDeferredRenderer {
         let ssao_frag = include_str!("./ssao_fragment.wgsl")
             .replace("// {SSAO_KERNEL}", &kernel_str)
             .replace("// {SSAO_NOISE}", &noise_str);
-        let mut ssao_pass = HirFullscreenPass::new(
-            &ssao_frag,
-            texture_format_of(&AMBIENT_OCCLUSION_ENCODING)?,
-            TextureReads::ByName(vec![
-                ("t_world_position".to_owned(), world_positions()),
-                ("t_normal".to_owned(), directions(CoordinateSpace::World)),
-                ("t_occlusion".to_owned(), percentages()),
-            ]),
-        )?;
+        let ambient_occlusion = Stored::new(AMBIENT_OCCLUSION_ENCODING, AMBIENT_OCCLUSION_FORMAT)?;
+        let mut ssao_pass = HirFullscreenPass::new(&ssao_frag, ambient_occlusion, TextureReads::ByName(vec![
+            ("t_world_position".to_owned(), world_positions()),
+            ("t_normal".to_owned(), directions(CoordinateFrame::World)),
+            ("t_occlusion".to_owned(), percentages()),
+        ]))?;
         ssao_pass.label = Some("SSAO Compute".into());
         ssao_pass
             .input_pin("t_world_position")?
@@ -500,7 +486,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
             .input_pin("kernel_size")?
             .connect(kernel_size_val)?;
         let ssao_attachment = {
-            let mut initial = HirInitialColorAttachment::new(AMBIENT_OCCLUSION_ENCODING)?;
+            let mut initial = HirInitialColorAttachment::new(ambient_occlusion)?;
             initial.size.connect(render_size);
             initial
                 .clear_color
@@ -510,16 +496,12 @@ impl TypedHirNode for HirPbrDeferredRenderer {
         ssao_pass.color_attachment.connect(ssao_attachment);
         let ssao_image = graph.add_node(ssao_pass)?;
 
-        let mut blur_pass = HirFullscreenPass::new(
-            include_str!("./ssao_blur_fragment.wgsl"),
-            texture_format_of(&AMBIENT_OCCLUSION_ENCODING)?,
-            TextureReads::ByName(vec![
-                ("t_ao".to_owned(), percentages()),
-                ("t_world_position".to_owned(), world_positions()),
-                ("t_normal".to_owned(), directions(CoordinateSpace::World)),
-                ("t_occlusion".to_owned(), percentages()),
-            ]),
-        )?;
+        let mut blur_pass = HirFullscreenPass::new(include_str!("./ssao_blur_fragment.wgsl"), ambient_occlusion, TextureReads::ByName(vec![
+            ("t_ao".to_owned(), percentages()),
+            ("t_world_position".to_owned(), world_positions()),
+            ("t_normal".to_owned(), directions(CoordinateFrame::World)),
+            ("t_occlusion".to_owned(), percentages()),
+        ]))?;
         blur_pass.label = Some("SSAO Blur".into());
         blur_pass.input_pin("t_ao")?.connect(ssao_image)?;
         blur_pass
@@ -556,7 +538,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
                 SamplerAddressModes::default(),
             )))?;
         let blur_attachment = {
-            let mut initial = HirInitialColorAttachment::new(AMBIENT_OCCLUSION_ENCODING)?;
+            let mut initial = HirInitialColorAttachment::new(ambient_occlusion)?;
             initial.size.connect(render_size);
             initial
                 .clear_color
@@ -642,11 +624,12 @@ impl TypedHirNode for HirPbrDeferredRenderer {
                     graph.add_node(color)
                 };
 
-                let mut color_state =
-                    wgpu::ColorTargetState::from(texture_format_of(&COMPOSITE_ENCODING)?);
-                color_state.blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
-                pass.add_color_target("composite", color_state, attachment)?;
-                pass.declare_radiance_target("composite")?;
+                pass.add_color_target(
+                    "composite",
+                    COMPOSITE,
+                    Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    attachment,
+                )?;
 
                 pass.input_pin("t_opaque_background")?
                     .connect(current_image)?;
@@ -741,34 +724,21 @@ impl TypedHirNode for HirPbrDeferredRenderer {
     }
 }
 
-/// Feeds the G-buffer target `name`, stored as `encoding`, with
-/// `attachment`: an image of its encoding's ValueType, the composite's
-/// `Radiance`.
-fn add_target(
-    pass: &mut HirMeshPass,
-    name: &str,
-    encoding: &Encoding,
-    attachment: OutputPin<DtyColorAttachment>,
-) -> Result<()> {
-    pass.add_color_target(name, texture_format_of(encoding)?.into(), attachment)?;
-    if encoding.value_type() == ValueType::Radiance {
-        pass.declare_radiance_target(name)?;
-    }
-    Ok(())
-}
-
 /// The G-buffer's color targets, and what each holds: one per thing, each of
 /// its own type, none packed into another's channels - packing them is a
 /// layout the compiler would choose, which waits for Bundles to have one
 /// (`255-Bundles Erased at Codegen.md`).
-const TARGETS: [(&str, Encoding); 7] = [
-    ("albedo", ALBEDO_ENCODING),
-    ("metallic", METALLIC_ENCODING),
-    ("normal", NORMAL_ENCODING),
-    ("roughness", ROUGHNESS_ENCODING),
-    ("composite", COMPOSITE_ENCODING),
-    ("world_position", WORLD_POSITION_ENCODING),
-    ("occlusion", OCCLUSION_ENCODING),
+/// The metalness and the roughness are percentages, the material's baked
+/// occlusion too - above 0 wherever a surface was drawn, so the SSAO passes read
+/// it as coverage.
+const TARGETS: [(&str, Encoding, Format); 7] = [
+    ("albedo", ALBEDO_ENCODING, Format::F16),
+    ("metallic", Encoding::Percentage, Format::UNORM8),
+    ("normal", NORMAL_ENCODING, Format::F16),
+    ("roughness", Encoding::Percentage, Format::F16),
+    ("composite", COMPOSITE.encoding(), COMPOSITE.format()),
+    ("world_position", WORLD_POSITION_ENCODING, Format::F32),
+    ("occlusion", Encoding::Percentage, Format::F16),
 ];
 
 /// The WGSL for one uniform-backed light per active light, and the calls
@@ -826,23 +796,18 @@ fn skybox_pass(
     eye_pos: OutputPin<DtyPosition3D>,
     render_skybox: OutputPin<DtyBool>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut pass = HirFullscreenPass::new(
-        include_str!("./skybox_fragment.wgsl"),
-        texture_format_of(&COMPOSITE_ENCODING)?,
-        TextureReads::All(linear_light()),
-    )?;
+    let mut pass = HirFullscreenPass::new(include_str!("./skybox_fragment.wgsl"), COMPOSITE, TextureReads::All(linear_light()))?;
     pass.label = Some("Skybox".into());
-    pass.declare_radiance_target()?;
     pass.input_pin("t_lit")?.connect(lit_image)?;
     pass.input_pin("t_environment")?.connect(env_image)?;
     pass.input_pin("s_environment")?.connect(env_sampler)?;
     pass.input_pin("inv_view_proj")?.connect(inv_view_proj)?;
     connect_eye_pos(&mut pass, eye_pos)?;
-    pass.declare_uniform_field("render_skybox", Encoding::Bool(BoolWidth::U32), None)?;
+    pass.declare_uniform_field("render_skybox", Encoding::Bool, None)?;
     pass.input_pin("render_skybox")?.connect(render_skybox)?;
 
     let composite = {
-        let mut initial = HirInitialColorAttachment::new(COMPOSITE_ENCODING)?;
+        let mut initial = HirInitialColorAttachment::new(COMPOSITE)?;
         initial.size.connect(render_size);
         initial
             .clear_color
@@ -874,28 +839,23 @@ fn lighting_pass(
         .replace("// {LIGHT_BINDINGS}", &light_bindings)
         .replace("// {LIGHT_EVALUATION}", &light_evaluations);
 
-    let mut pass = HirFullscreenPass::new(
-        &shader_source,
-        texture_format_of(&COMPOSITE_ENCODING)?,
-        TextureReads::ByName(vec![
-            ("t_albedo".to_owned(), linear_light_without_alpha()),
-            ("t_metallic".to_owned(), percentages()),
-            ("t_normal".to_owned(), directions(CoordinateSpace::World)),
-            ("t_roughness".to_owned(), percentages()),
-            ("t_world_position".to_owned(), world_positions()),
-            ("t_occlusion".to_owned(), percentages()),
-            ("t_ao".to_owned(), percentages()),
-            ("t_irradiance".to_owned(), linear_light_without_alpha()),
-            ("t_prefiltered_0".to_owned(), linear_light_without_alpha()),
-            ("t_prefiltered_1".to_owned(), linear_light_without_alpha()),
-            ("t_prefiltered_2".to_owned(), linear_light_without_alpha()),
-            ("t_prefiltered_3".to_owned(), linear_light_without_alpha()),
-            ("t_prefiltered_4".to_owned(), linear_light_without_alpha()),
-            ("t_brdf_lut".to_owned(), vectors()),
-        ]),
-    )?;
+    let mut pass = HirFullscreenPass::new(&shader_source, COMPOSITE, TextureReads::ByName(vec![
+        ("t_albedo".to_owned(), linear_light_without_alpha()),
+        ("t_metallic".to_owned(), percentages()),
+        ("t_normal".to_owned(), directions(CoordinateFrame::World)),
+        ("t_roughness".to_owned(), percentages()),
+        ("t_world_position".to_owned(), world_positions()),
+        ("t_occlusion".to_owned(), percentages()),
+        ("t_ao".to_owned(), percentages()),
+        ("t_irradiance".to_owned(), linear_light_without_alpha()),
+        ("t_prefiltered_0".to_owned(), linear_light_without_alpha()),
+        ("t_prefiltered_1".to_owned(), linear_light_without_alpha()),
+        ("t_prefiltered_2".to_owned(), linear_light_without_alpha()),
+        ("t_prefiltered_3".to_owned(), linear_light_without_alpha()),
+        ("t_prefiltered_4".to_owned(), linear_light_without_alpha()),
+        ("t_brdf_lut".to_owned(), vectors()),
+    ]))?;
     pass.label = Some("Lighting".into());
-    pass.declare_radiance_target()?;
     pass.blend = Some(wgpu::BlendState {
         color: wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
@@ -1039,7 +999,7 @@ fn connect_material(
         (
             "normal",
             &material.normal_texture,
-            FilePixels::MappedDirections(CoordinateSpace::Tangent),
+            FilePixels::MappedDirections(CoordinateFrame::Tangent),
         ),
         ("emissive", &material.emissive_texture, FilePixels::Color),
         (
@@ -1120,13 +1080,13 @@ impl TextureImages {
 /// colour in linear light, its alpha ignored, the normal map as tangent-space
 /// directions, the occlusion as a number, and the metallic-roughness map as
 /// the four numbers glTF packs in it.
-fn material_texture_reads(base_color: Accepts, others: Vec<(String, Accepts)>) -> TextureReads {
+fn material_texture_reads(base_color: AcceptedEncodings, others: Vec<(String, AcceptedEncodings)>) -> TextureReads {
     TextureReads::ByName(
         [
             ("t_base_color".to_owned(), base_color),
             ("t_emissive".to_owned(), linear_light_ignoring_alpha()),
             ("t_metallic_roughness".to_owned(), vectors()),
-            ("t_normal".to_owned(), directions(CoordinateSpace::Tangent)),
+            ("t_normal".to_owned(), directions(CoordinateFrame::Tangent)),
             ("t_occlusion".to_owned(), percentages()),
         ]
         .into_iter()
@@ -1138,13 +1098,13 @@ fn material_texture_reads(base_color: Accepts, others: Vec<(String, Accepts)>) -
 /// A colour in linear light, as light is lit and filtered: what the
 /// environment, the composite and a base colour whose alpha is read are
 /// read as.
-fn linear_light() -> Accepts {
+fn linear_light() -> AcceptedEncodings {
     linear_light_stored(AlphaEncoding::Straight, AlphaRemoval::default())
 }
 
 /// `linear_light` without alpha, a colour with alpha composited over black:
 /// what the IBL maps and the albedo are read as.
-fn linear_light_without_alpha() -> Accepts {
+fn linear_light_without_alpha() -> AcceptedEncodings {
     linear_light_stored(
         AlphaEncoding::Opaque,
         AlphaRemoval::CompositeOver(Backdrop::BLACK),
@@ -1155,60 +1115,46 @@ fn linear_light_without_alpha() -> Accepts {
 /// colour: what glTF says to read ignoring alpha, an OPAQUE material's base
 /// colour (whose alpha may be 0 where it was never meant to show) and the
 /// emissive colour.
-fn linear_light_ignoring_alpha() -> Accepts {
+fn linear_light_ignoring_alpha() -> AcceptedEncodings {
     linear_light_stored(AlphaEncoding::Opaque, AlphaRemoval::Drop)
 }
 
-fn linear_light_stored(alpha: AlphaEncoding, alpha_removal: AlphaRemoval) -> Accepts {
-    Accepts::Color(ColorAccepts {
+fn linear_light_stored(alpha: AlphaEncoding, alpha_removal: AlphaRemoval) -> AcceptedEncodings {
+    AcceptedEncodings::Color(ColorAccepts {
         color: Some(ColorParts {
-            spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+            transfers: Part::List(vec![Transfer::Linear]),
             alphas: Part::List(vec![alpha]),
-            widths: Part::List(vec![ChannelWidth::F16, ChannelWidth::F32]),
             range: AcceptedRange::Overshoot,
         }),
         radiance: Some(RadianceParts {
             alphas: Part::List(vec![alpha]),
-            widths: Part::List(vec![FloatWidth::F16, FloatWidth::F32]),
         }),
         alpha_removal,
         radiance_to_color: RadianceToColor::default(),
     })
 }
 
-/// Directions in `space`, as floats: a normal mapped into 8 bits is
+/// Directions in `frame`, as they are: a normal mapped into 8 bits is
 /// unmapped by the compiler, not by the shader.
-fn directions(space: CoordinateSpace) -> Accepts {
-    Accepts::List(
-        [FloatWidth::F16, FloatWidth::F32]
-            .into_iter()
-            .map(|width| Encoding::Direction3D {
-                storage: DirectionStorage::Float(width),
-                space,
-            })
-            .collect(),
-    )
+fn directions(frame: CoordinateFrame) -> AcceptedEncodings {
+    AcceptedEncodings::only(Encoding::Direction3D {
+        frame,
+        remap: DirectionRemap::None,
+    })
 }
 
-/// A percentage of any width: an occlusion, a metalness, a roughness.
-fn percentages() -> Accepts {
-    Accepts::List(vec![
-        Encoding::Percentage(ChannelWidth::U8),
-        Encoding::Percentage(ChannelWidth::F16),
-        Encoding::Percentage(ChannelWidth::F32),
-    ])
+/// A percentage in any format: an occlusion, a metalness, a roughness.
+fn percentages() -> AcceptedEncodings {
+    AcceptedEncodings::only(Encoding::Percentage)
 }
 
 /// Four numbers per texel, nothing naming them apart (`FilePixels::Vector4`).
-fn vectors() -> Accepts {
-    Accepts::List(vec![
-        Encoding::Vector4(FloatWidth::F16),
-        Encoding::Vector4(FloatWidth::F32),
-    ])
+fn vectors() -> AcceptedEncodings {
+    AcceptedEncodings::only(Encoding::Vector4)
 }
 
-fn world_positions() -> Accepts {
-    Accepts::only(WORLD_POSITION_ENCODING)
+fn world_positions() -> AcceptedEncodings {
+    AcceptedEncodings::only(WORLD_POSITION_ENCODING)
 }
 
 /// A fresh target of `size` for an IBL pass to write: its storage texture
@@ -1217,7 +1163,7 @@ fn ibl_target(
     graph: &mut IrGraph,
     size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut target = HirUninitializedImage::new(IBL_ENCODING)?;
+    let mut target = HirUninitializedImage::new(IBL)?;
     target.size.connect(size);
     Ok(graph.add_node(target))
 }
@@ -1257,7 +1203,7 @@ fn flat_fallback_image(
     render_size: OutputPin<DtyImageSize>,
     pixels: FilePixels,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let (encoding, value) = match pixels {
+    let (stored, value) = match pixels {
         FilePixels::Color => {
             let mut flat = HirFlatColorImage::new();
             flat.color
@@ -1266,38 +1212,37 @@ fn flat_fallback_image(
             return Ok(graph.add_node(flat).into_output_pin());
         }
         FilePixels::Radiance => (
-            Encoding::Radiance {
-                width: FloatWidth::F16,
-                unit: RadianceUnit::Relative,
-                alpha: AlphaEncoding::Straight,
-            },
+            Stored::working_radiance(AlphaEncoding::Straight),
             graph
                 .add_node(HirConstant::new(RadianceValue::new(1.0, 1.0, 1.0, 1.0)))
                 .into_output_pin(),
         ),
-        FilePixels::MappedDirections(space) => (
-            Encoding::Direction3D {
-                storage: DirectionStorage::Float(FloatWidth::F16),
-                space,
-            },
+        FilePixels::MappedDirections(frame) => (
+            Stored::new(
+                Encoding::Direction3D {
+                    frame,
+                    remap: DirectionRemap::None,
+                },
+                Format::F16,
+            )?,
             graph
                 .add_node(HirConstant::new(Direction3DValue(glam::DVec3::Z)))
                 .into_output_pin(),
         ),
         FilePixels::Normalized => (
-            Encoding::Percentage(ChannelWidth::U8),
+            Stored::new(Encoding::Percentage, Format::UNORM8)?,
             graph
                 .add_node(HirConstant::new(PercentageValue(1.0)))
                 .into_output_pin(),
         ),
         FilePixels::Vector4 => (
-            Encoding::Vector4(FloatWidth::F16),
+            Stored::new(Encoding::Vector4, Format::F16)?,
             graph
                 .add_node(HirConstant::new(Vector4Value(glam::DVec4::ONE)))
                 .into_output_pin(),
         ),
     };
-    let mut flat = HirFlatImage::new(encoding)?;
+    let mut flat = HirFlatImage::new(stored)?;
     flat.value.connect(value)?;
     flat.size.connect(render_size);
     Ok(graph.add_node(flat))
@@ -1307,28 +1252,27 @@ fn flat_fallback_image(
 /// straight (the base colour's blended, or cut out; the attenuation colour,
 /// which has none, at 1). Reflectances, in [0, 1].
 const MATERIAL_COLOR_ENCODING: Encoding = Encoding::Color {
-    storage: ColorStorage::float(FloatWidth::F32, ColorRange::InRange),
-    space: ColorSpace::LinearSrgb,
+    transfer: Transfer::Linear,
     alpha: AlphaEncoding::Straight,
+    range: ColorRange::InRange,
 };
 
 /// A direction in the scene's frame, as a direction value holds it: a light's,
 /// a mesh's normals.
 const WORLD_DIRECTION_ENCODING: Encoding = Encoding::Direction3D {
-    storage: DirectionStorage::Float(FloatWidth::F32),
-    space: CoordinateSpace::World,
+    frame: CoordinateFrame::World,
+    remap: DirectionRemap::None,
 };
 
 /// A spot light's cone angles, in radians, as a model file gives them.
 const CONE_ANGLE_ENCODING: Encoding = Encoding::Angle {
-    width: FloatWidth::F32,
     unit: AngleUnit::Radians,
 };
 
 /// A colour of a model file, linear with straight alpha, as a colour value
 /// holds it (`ColorValue::ENCODING`); its uniform field converts it back.
 fn color_value_of_linear(channels: [f32; 4]) -> Result<ColorValue> {
-    let linear = Encoding::linear_float_color(AlphaEncoding::Straight);
+    let linear = Encoding::linear_color(AlphaEncoding::Straight);
     let [red, green, blue, alpha] = EncodingConversion::between(&linear, &ColorValue::ENCODING)?
         .applied_to_channels(channels)?;
     Ok(ColorValue::new(red, green, blue, alpha))

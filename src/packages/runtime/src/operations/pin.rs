@@ -62,18 +62,18 @@ pub trait StaticPinKind {
     fn editable_default() -> Option<(Value, EditingSpec)>;
     /// Whether a pin of this kind declares the encoding it accepts or
     /// produces: `DeclaresEncoding` for a ValueType whose encoding has a choice
-    /// beyond its width (`ValueType::has_encoding_choice`), its image's
-    /// included, `WidthOnly` for the others. What lets a static pin of such a
+    /// (`ValueType::has_encoding_choice`), its image's included,
+    /// `NoEncodingChoice` for the others. What lets a static pin of such a
     /// ValueType not be built without its declaration.
     type Declaration: 'static;
 }
 
-/// A ValueType whose encoding is only its width, which a reader takes as it
+/// A ValueType whose encoding has no choice, which a reader takes as it
 /// arrives (`StaticPinKind::Declaration`).
-pub struct WidthOnly;
+pub struct NoEncodingChoice;
 
-/// A ValueType whose encoding has a choice beyond its width: a pin of it
-/// declares the encoding it accepts or produces (`StaticPinKind::Declaration`).
+/// A ValueType whose encoding has a choice: a pin of it declares the encoding
+/// it accepts or produces (`StaticPinKind::Declaration`).
 pub struct DeclaresEncoding;
 
 /// `WithDataType` + `StaticPinKind` for one static `Dty*` marker, each naming
@@ -110,7 +110,7 @@ macro_rules! declaration_of {
         DeclaresEncoding
     };
     (Position3D) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Radiance) => {
         DeclaresEncoding
@@ -128,154 +128,154 @@ macro_rules! declaration_of {
         DeclaresEncoding
     };
     (Number) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Integer) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Enum) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Bool) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Event) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Vector2) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Vector3) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Vector4) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Rotation3D) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (IntVector2) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (IntVector3) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (IntVector4) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Matrix3) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Matrix4) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Date) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Text) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (RichText) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Path) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (ImageSize) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (ImageEncoding) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Depth) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Direction2D) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Displacement2D) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Displacement3D) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Frequency) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Length) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (SignedDistance) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Percentage) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Position2D) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (RelativeDepth) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (SignedPercentage) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Opacity) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Size2D) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (NumberImage) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (DepthImage) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Bytes) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (UniformBuffer) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Shader) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (RenderPipeline) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (ComputePipeline) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (BindGroupLayout) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Sampler) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (IndexBuffer) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (VertexBuffer) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (ColorAttachment) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (DepthStencilAttachment) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (FontSystem) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (TextLayout) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (GlyphInfoMap) => {
-        WidthOnly
+        NoEncodingChoice
     };
     (Count) => {
-        WidthOnly
+        NoEncodingChoice
     };
 }
 

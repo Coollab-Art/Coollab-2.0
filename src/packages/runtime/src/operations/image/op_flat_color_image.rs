@@ -4,10 +4,10 @@ use crate::prelude::*;
 pub struct OpFlatColorImage {
     pub color: InputPin<DtyColor>,
     pub size: InputPin<DtyImageSize>,
-    /// The encoding its compiler declared it produces, a constant colour's
-    /// (`ImageData::flat_color_encoding`); `None` for a colour known only at
-    /// runtime.
-    pub declared_encoding: Option<Stored>,
+    /// How its compiler declared it stores what it produces, a constant
+    /// colour's (`ImageData::flat_color_storage`); `None` for a colour known
+    /// only at runtime.
+    pub declared_stored: Option<Stored>,
 }
 
 impl Execute for OpFlatColorImage {
@@ -15,7 +15,7 @@ impl Execute for OpFlatColorImage {
         let color = ctx.resolve(&self.color)?;
         let size = ctx.resolve(&self.size)?.0;
         let image = ImageData::flat_color(ctx.output_key(0), color, size);
-        if let Some(declared) = &self.declared_encoding
+        if let Some(declared) = &self.declared_stored
             && image.stored() != declared
         {
             return Err(internal_error!(

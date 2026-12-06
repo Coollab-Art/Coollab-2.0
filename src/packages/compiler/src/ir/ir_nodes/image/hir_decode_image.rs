@@ -2,7 +2,7 @@ use crate::hir_graph::{DataOutputNode, HirNode};
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use slots::{Produces, SlotType};
+use slots::{Format, ProducedEncoding, SlotType};
 
 /// Decodes an encoded image (PNG, JPEG, ...) from raw bytes. Pair it with
 /// `HirLoadFile` to read from disk, or `HirEmbeddedFile` for bytes baked into
@@ -32,8 +32,8 @@ impl DataOutputNode for HirDecodeImage {
 
 impl HirDecodeImage {
     /// Known from the file alone.
-    fn produces(&self) -> Produces {
-        Produces::AtRuntime
+    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
+        (ProducedEncoding::AtRuntime, None)
     }
 }
 

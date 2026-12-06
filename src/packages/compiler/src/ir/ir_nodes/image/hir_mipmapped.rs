@@ -3,10 +3,10 @@ use crate::image::image_type_of;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, named_by_pin};
 use runtime::operations::prelude::*;
-use slots::Accepts;
-use slots::{ColorLosses, Encoding, LeafType, Produces, SlotType};
+use slots::AcceptedEncodings;
+use slots::{ColorLosses, Format, LeafType, ProducedEncoding, SlotType, Stored};
 
-/// The image in the `target` encoding with its mip chain, for the passes
+/// The image stored as `target` with its mip chain, for the passes
 /// that read it above level 0: `place_mip_chains` gives one to each such
 /// image, its `target` what they accept, so a graph never places it by hand.
 /// Its level 0 is converted into `target` and each smaller level filtered as
@@ -21,12 +21,12 @@ use slots::{ColorLosses, Encoding, LeafType, Produces, SlotType};
 pub struct HirMipmapped {
     pub label: Option<String>,
     /// Converted into its target as its chain is built.
-    #[hir_node(accepts = Accepts::Any)]
+    #[hir_node(encodings = AcceptedEncodings::Any)]
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
-    /// What else its readers accept: an image already in one of them keeps
-    /// its own encoding.
-    pub also_accepted: Vec<Encoding>,
+    /// What else its readers accept: an image already stored as one of them
+    /// keeps its own encoding and format.
+    pub also_accepted: Vec<Stored>,
     /// How an image loses what `target` can't hold - its alpha, its
     /// `Radiance` shown as a `Color` - as its readers declare.
     pub losses: ColorLosses,
@@ -40,24 +40,24 @@ pub struct HirMipmapped {
 
 impl HirMipmapped {
     /// Its chain built in `target`, which its `target` pin is wired to give.
-    pub fn new(target: &Encoding) -> Self {
+    pub fn new(target: &Stored) -> Self {
         hir_mipmapped_with_pins!({
             label: None,
             also_accepted: Vec::new(),
             losses: ColorLosses::default(),
             runtime_clamp_warning: None,
-            image_type: image_type_of(target),
+            image_type: image_type_of(&target.encoding()),
         })
     }
 }
 
 impl HirMipmapped {
     /// Its target, unless what arrives may keep its own encoding.
-    fn produces(&self) -> Produces {
+    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
         if self.also_accepted.is_empty() {
-            named_by_pin(&self.target.name)
+            (named_by_pin(&self.target.name), None)
         } else {
-            Produces::AtRuntime
+            (ProducedEncoding::AtRuntime, None)
         }
     }
 }

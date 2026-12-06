@@ -2,10 +2,10 @@ use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_by_pin};
 use runtime::operations::prelude::*;
-use slots::Accepts;
+use slots::AcceptedEncodings;
 use slots::{
-    ColorLosses, Encoding, LeafType, MemberPath, Produces, ResolvedConversion,
-    ResolvedValueConversion, SlotType, ValueTypeStep, WireReading,
+    ColorLosses, LeafType, ProducedEncoding, ResolvedConversion,
+    ResolvedValueConversion, SlotType, Stored, ValueTypeStep, WireReading,
 };
 
 /// `image` in the `target` encoding, passed through when it already is: what
@@ -16,12 +16,12 @@ use slots::{
 #[hir_node(no_default)]
 pub struct HirConvertImage {
     pub label: Option<String>,
-    #[hir_node(accepts = Accepts::Any)]
+    #[hir_node(encodings = AcceptedEncodings::Any)]
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
-    /// What else passes through as it is: the other encodings its reader
-    /// accepts. Only for a conversion that keeps the size.
-    pub also_accepted: Vec<Encoding>,
+    /// What else passes through as it is: the other encodings and formats
+    /// its reader accepts. Only for a conversion that keeps the size.
+    pub also_accepted: Vec<Stored>,
     /// How an image loses what `target` can't hold - its alpha, its
     /// `Radiance` shown as a `Color` - as its reader declares
     /// (`Accepts::alpha_removal`, `Accepts::radiance_to_color`), or as a
@@ -111,11 +111,11 @@ impl Default for HirConvertImage {
 
 impl HirConvertImage {
     /// Its target, unless what arrives may pass through as another.
-    fn produces(&self) -> Produces {
+    fn produces(&self) -> ProducedEncoding {
         if self.also_accepted.is_empty() {
             named_by_pin(&self.target.name)
         } else {
-            Produces::AtRuntime
+            ProducedEncoding::AtRuntime
         }
     }
 
@@ -123,7 +123,7 @@ impl HirConvertImage {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
             OutputPinSpec::new("output", self.data_type())
-                .with_produces(vec![(MemberPath::root(), self.produces())]),
+                .producing(self.produces(), None),
         ]
     }
 }

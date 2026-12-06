@@ -16,7 +16,7 @@ use super::{
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::UiNodePath;
 use runtime::operations::prelude::StateId;
-use slots::{Compose, ElementRole, Encoding, IntWidth, SlotId};
+use slots::{Compose, ElementRole, Encoding, SlotId};
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
@@ -946,7 +946,7 @@ fn encoding_of(source: &SystemSource, key: &AttributeKey) -> Option<Encoding> {
         AttributeKey::Column(id) => (copied_columns_of(&source.table_spawners).into_iter())
             .find(|(copied, _)| copied == id)
             .map(|(_, encoding)| encoding),
-        AttributeKey::Source => Some(Encoding::Integer(IntWidth::U32)),
+        AttributeKey::Source => Some(Encoding::Integer),
         AttributeKey::SizePart(part) => Some(part.encoding(source.dimension)),
         AttributeKey::Derived(derived) => Some(derived.encoding(source.dimension)),
     }

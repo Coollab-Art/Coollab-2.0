@@ -4,7 +4,7 @@ use crate::pin::InputPin;
 use runtime::ImageData;
 use runtime::operations::prelude::*;
 use slots::prelude::ColorValue;
-use slots::{Encoding, Produces};
+use slots::{Format, ProducedEncoding, Stored};
 
 /// Produces a flat single-color image (also the magenta unwired-pin fallback).
 /// The color is a `Pin<Color>` so it can be driven by a stored value or another
@@ -15,12 +15,12 @@ use slots::{Encoding, Produces};
 #[hir_node(op = OpFlatColorImage)]
 pub struct HirFlatColorImage {
     pub label: Option<String>,
-    #[hir_node(accepts_cpu_value)]
+    #[hir_node(cpu_value_encodings)]
     pub color: InputPin<DtyColor>,
     pub size: InputPin<DtyImageSize>,
-    /// The encoding a constant colour is held in, known when compiling
-    /// (`of_constant`); `None` for a colour known only at runtime.
-    declared_encoding: Option<Encoding>,
+    /// How a constant colour is stored, known when compiling (`of_constant`);
+    /// `None` for a colour known only at runtime.
+    declared_stored: Option<Stored>,
 }
 
 impl HirFlatColorImage {
@@ -30,20 +30,25 @@ impl HirFlatColorImage {
     }
 
     /// Of `color`, a constant its `color` pin is connected to
-    /// (`flat_color_image`): its encoding is then known when compiling, and
-    /// the op verifies it.
+    /// (`flat_color_image`): how it is stored is then known when compiling,
+    /// and the op verifies it.
     pub(crate) fn of_constant(color: ColorValue) -> Self {
         Self {
-            declared_encoding: Some(ImageData::flat_color_encoding(color)),
+            declared_stored: Some(ImageData::flat_color_storage(color)),
             ..Self::default()
         }
     }
 
-    /// In an encoding holding its colour, which only the colour tells: 8 bits
-    /// for one in [0, 1], floats for one past it (`ImageData::flat_color`).
-    fn produces(&self) -> Produces {
-        self.declared_encoding
-            .map_or(Produces::AtRuntime, Produces::Fixed)
+    /// Stored as holds its colour, which only the colour tells: 8 bits for
+    /// one in [0, 1], floats for one past it (`ImageData::flat_color`).
+    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
+        match self.declared_stored {
+            Some(stored) => (
+                ProducedEncoding::Fixed(stored.encoding()),
+                Some(stored.format()),
+            ),
+            None => (ProducedEncoding::AtRuntime, None),
+        }
     }
 }
 

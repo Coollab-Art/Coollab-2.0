@@ -7,7 +7,7 @@ use crate::pin::{
     InputPin, InputPinGroup, IntoOutputPin, OutputPin, PinType, StaticPinKind, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, WithDataType};
-use slots::{Accepts, InheritedRole, Role};
+use slots::{AcceptedEncodings, InheritedRole, Role};
 use utils::{OptionExt, Result};
 
 /// A pin playing `role`, named and typed after it.
@@ -17,8 +17,8 @@ pub fn role_input(role: &InheritedRole) -> InputPin<TypedAtConstruction> {
     let slot_type = role.slot_type();
     let accepts = slot_type
         .single_value_type()
-        .map_or(Accepts::Any, |value_type| {
-            Accepts::of_cpu_value(*value_type)
+        .map_or(AcceptedEncodings::Any, |value_type| {
+            AcceptedEncodings::of_cpu_value(*value_type)
         });
     InputPin::new_typed(role.slot_id().as_str(), DataType::Slot(slot_type))
         .with_part_accepts(accepts)

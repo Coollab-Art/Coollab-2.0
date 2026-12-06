@@ -4,7 +4,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::Accepts;
+use slots::AcceptedEncodings;
 
 /// An output-less sink: writes `next` as `state`'s value in this step. Runs
 /// even though nothing reads its output, and only when the simulation steps,
@@ -18,7 +18,7 @@ use slots::Accepts;
 pub struct HirStateWrite<T: WithDataType + StaticPinKind> {
     pub state: StateSpec<T>,
     /// Held as it arrives, whatever its encoding.
-    #[hir_node(accepts_parts = Accepts::Any)]
+    #[hir_node(part_encodings = AcceptedEncodings::Any)]
     pub next: InputPin<T>,
     /// Wired to the state's seed arguments, whose key stamps what it writes
     /// (`StateSpec::with_seed_arguments`).

@@ -5,7 +5,7 @@
 //! follow from their declared types.
 
 use super::reflect::{VertexAttribute, reflect_vertex_attributes};
-use runtime::gpu::shader_type::ShaderType;
+use crate::uniform_field::shader_type_of;
 use runtime::operations::prelude::VertexBufferLayoutDesc;
 use runtime::operations::wgpu;
 use slots::Encoding;
@@ -42,8 +42,8 @@ impl VertexAttributes {
         };
         let attribute = &mut self.0[index];
         let (declared, reflected) = (
-            ShaderType::of(&encoding),
-            ShaderType::of(&attribute.encoding),
+            shader_type_of(&encoding).ok(),
+            shader_type_of(&attribute.encoding).ok(),
         );
         if declared.is_none() || declared != reflected {
             return Err(internal_error!(
@@ -234,7 +234,7 @@ fn main(@location(0) position: vec2f) -> @builtin(position) vec4f {
     /// it; declared in a type the shader does not read, it errs.
     #[test]
     fn an_attribute_is_declared_only_as_an_encoding_of_its_type() {
-        use slots::{AlphaEncoding, ColorRange, ColorSpace, ColorStorage, FloatWidth};
+        use slots::{AlphaEncoding, ColorRange, Transfer};
         let mut attributes = attributes(
             r"
 @vertex
@@ -244,9 +244,9 @@ fn main(@location(0) position: vec2f, @location(1) color: vec4f) -> @builtin(pos
 ",
         );
         let color = Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F32, ColorRange::InRange),
-            space: ColorSpace::LinearSrgb,
+            transfer: Transfer::Linear,
             alpha: AlphaEncoding::Straight,
+            range: ColorRange::InRange,
         };
         attributes.declare("color", color).unwrap();
         assert!(attributes.declare("position", color).is_err());

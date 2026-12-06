@@ -2,7 +2,7 @@ use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{Encoding, IntWidth, MemberPath, Produces, Table};
+use slots::{Stored, Table};
 use utils::{Result, user_error};
 
 /// Which rows of several Tables go together, as a UiNode applied to every
@@ -39,7 +39,7 @@ impl HirPairRows {
             .map(|(name, table)| {
                 // Only its keys are read, which hold no encoding choice.
                 let pin = InputPin::new_typed(&name, DataType::Slot(table.slot_type()))
-                    .with_part_accepts(slots::Accepts::Any);
+                    .with_part_accepts(slots::AcceptedEncodings::Any);
                 (pin, table)
             })
             .unzip();
@@ -59,12 +59,8 @@ impl HirPairRows {
         self.tables
             .iter()
             .map(|table| {
-                OutputPinSpec::new(&table.name, DtyBuffer::<DtyInteger>::data_type()).with_produces(
-                    vec![(
-                        MemberPath::root(),
-                        Produces::Fixed(Encoding::Integer(IntWidth::I64)),
-                    )],
-                )
+                OutputPinSpec::new(&table.name, DtyBuffer::<DtyInteger>::data_type())
+                    .storing(Stored::INTEGER_I64)
             })
             .collect()
     }

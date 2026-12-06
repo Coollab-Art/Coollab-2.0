@@ -97,7 +97,7 @@ fn empty_pixel(pixels: FilePixels) -> Result<HirGraph> {
         FilePixels::Normalized => Value::Percentage(PercentageValue(0.)),
         FilePixels::Vector4 => Value::Vector4(Vector4Value(glam::DVec4::ZERO)),
     };
-    let mut pixel = HirFlatImage::new(pixels.encoding(FileDepth::Bits8))?;
+    let mut pixel = HirFlatImage::new(pixels.stored(FileDepth::Bits8)?)?;
     pixel
         .value
         .connect(graph.add_node(HirConstantDyn::new(zeros)))?;

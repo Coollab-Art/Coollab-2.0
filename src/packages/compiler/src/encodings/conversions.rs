@@ -10,10 +10,10 @@ use crate::pin::{
 use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
 use slots::{
-    Accepts, AlphaRemoval, ClampReason, ColorLosses, Encoding, EncodingConversion, Form, LeafType,
-    RadianceToColor, SlotType, ValueType,
+    AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, ContractConversion, Encoding,
+    Form, Format, Held, LeafType, RadianceToColor, RequiredFormat, SlotType, Stored, ValueType,
 };
-use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// A conversion to insert before an input.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -30,14 +30,14 @@ pub(super) struct PendingConversion {
 /// How an image input reads an image it does not accept as it is.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct ImageConversion {
-    /// The encoding it is converted to.
-    pub(crate) target: Encoding,
+    /// The encoding it is converted to, and the format it is stored in.
+    pub(crate) target: Stored,
     /// Passed through as they are: an image known only at runtime may already
-    /// be in another encoding the input accepts.
-    pub(crate) also_accepted: Vec<Encoding>,
+    /// be in another encoding and format the input accepts.
+    pub(crate) also_accepted: Vec<Stored>,
     /// How it loses its alpha for a `target` without, and its `Radiance`
     /// for a `Color` target, as the input declares
-    /// (`Accepts::alpha_removal`, `radiance_shown_as`).
+    /// (`AcceptedEncodings::alpha_removal`, `radiance_shown_as`).
     pub(crate) losses: ColorLosses,
     pub(crate) overshoot_loss: OvershootLoss,
 }
@@ -53,6 +53,10 @@ pub(crate) enum OvershootLoss {
     /// warns if it overshoots (`OpConvertImage::runtime_clamp_warning`).
     OnlyItsDataTells,
 }
+
+/// The formats an image is stored in, which an image known only at runtime
+/// may arrive in: what passes through an input requiring none.
+const IMAGE_FORMATS: [Format; 4] = [Format::UNORM8, Format::UNORM16, Format::F16, Format::F32];
 
 pub(super) fn add_conversion(
     graph: &mut IrGraph,
@@ -73,7 +77,7 @@ pub(super) fn add_conversion(
     conversion.runtime_clamp_warning = pending.runtime_clamp_warning.clone();
     // What it reads is of its target's ValueType, which the others its reader
     // accepts are too.
-    conversion.output_type = image_type_of(&pending.conversion.target);
+    conversion.output_type = image_type_of(&pending.conversion.target.encoding());
     Ok(graph.add_atomic(conversion).into_output_pin())
 }
 
@@ -88,7 +92,8 @@ pub(super) fn pending_conversion_of(
     let (Some(accepts), Some(from)) = (pin.root_accepts(), pin.from()) else {
         return Ok(None);
     };
-    if *accepts == Accepts::Any {
+    let format = pin.root_format();
+    if *accepts == AcceptedEncodings::Any && format.is_none() {
         return Ok(None);
     }
     // A ValueFunction pin accepts nothing, so it returned above: its values convert in its
@@ -97,12 +102,12 @@ pub(super) fn pending_conversion_of(
         // An image of the ValueType it declares: no pin reads any image but one
         // being fed one.
         DataType::AnyImage { .. } => {
-            return pending_image_conversion(graph, known, from, accepts, pin.name());
+            return pending_image_conversion(graph, known, from, accepts, format, pin.name());
         }
         DataType::Slot(SlotType::Leaf(leaf)) => {
             let produced_value_type =
                 declared_value_type(&output_spec(&graph.nodes, from)?.pin_type);
-            leaf_conversion(&leaf, accepts, pin.name(), produced_value_type, || {
+            leaf_conversion(&leaf, accepts, format, pin.name(), produced_value_type, || {
                 produced_encoding(graph, known, from)
             })?
         }
@@ -121,23 +126,47 @@ pub(super) fn pending_conversion_of_output(
     let Some(accepts) = &output.accepts else {
         return Ok(None);
     };
-    pending_image_conversion(graph, known, output.from, accepts, &output.name)
+    pending_image_conversion(graph, known, output.from, accepts, None, &output.name)
 }
 
-/// The conversion the image `from` makes needs, read through `accepts` by
-/// the input or output `name`.
+/// The conversion the image `from` makes needs, read through `accepts` and
+/// `format` by the input or output `name`.
 fn pending_image_conversion(
     graph: &IrGraph,
     known: &mut ProducedEncodings,
     from: OutputPinAddress,
-    accepts: &Accepts,
+    accepts: &AcceptedEncodings,
+    format: Option<&RequiredFormat>,
     name: &str,
 ) -> Result<Option<PendingConversion>> {
     let produced_value_type = declared_value_type(&output_spec(&graph.nodes, from)?.pin_type)
         .with_internal_context(|| format!("`{name}` reads an image, but is fed none"))?;
-    let produced = produced_encoding(graph, known, from)?;
-    let conversion = image_conversion(&produced_value_type, accepts, name, produced.as_ref())?;
+    let produced = produced_image(graph, known, from, name)?;
+    let conversion = image_conversion(
+        &produced_value_type,
+        accepts,
+        format,
+        name,
+        produced.as_ref(),
+    )?;
     Ok(conversion.map(|conversion| PendingConversion::new(from, conversion)))
+}
+
+/// What the image `from` makes is stored as, when the compiler knows it, read
+/// by `name`: an internal error for an image described as a single value.
+pub(crate) fn produced_image(
+    graph: &IrGraph,
+    known: &mut ProducedEncodings,
+    from: OutputPinAddress,
+    name: &str,
+) -> Result<Option<Stored>> {
+    produced_encoding(graph, known, from)?
+        .map(|held| {
+            held.stored().with_internal_context(|| {
+                format!("the image arriving at `{name}` is described as a single value, {held:?}")
+            })
+        })
+        .transpose()
 }
 
 /// The conversion `pin`, which shares its encoding with `leader`
@@ -164,7 +193,7 @@ pub(super) fn pending_conversion_to_leader(
             Some(conversion.target)
         }
         Some(_) => None,
-        None => produced_encoding(graph, known, leader_from)?,
+        None => produced_image(graph, known, leader_from, leader.name())?,
     };
     let Some(agreed) = agreed else {
         return Err(unsupported_error!(
@@ -176,14 +205,19 @@ pub(super) fn pending_conversion_to_leader(
     let accepts = pin
         .root_accepts()
         .with_internal_context(|| format!("the image `{}` accepts nothing", pin.name()))?;
-    if accepts.conversion(&agreed.value_type(), Some(&agreed)) != EncodingConversion::Accepted {
+    let conversion = accepts.conversion(
+        &agreed.value_type(),
+        Some(&Held::Stored(agreed)),
+        pin.root_format(),
+    );
+    if conversion != ContractConversion::Accepted {
         return Err(internal_error!(
             "`{}` shares the encoding of `{}`, {agreed:?}, which it does not accept",
             pin.name(),
             leader.name()
         ));
     }
-    let produced = produced_encoding(graph, known, from)?;
+    let produced = produced_image(graph, known, from, pin.name())?;
     if produced.is_some_and(|produced| produced.holds_as(&agreed)) {
         return Ok(None);
     }
@@ -204,41 +238,53 @@ pub(super) fn pending_conversion_to_leader(
     )))
 }
 
-/// The conversion an input of `leaf` accepting `accepts`, named `name`,
-/// needs when it reads an image in an encoding it does not accept
-/// (`image_conversion`), what feeds it declaring images of `produced_value_type`
-/// (`None`: of the input's own) in `produced_encoding`. A colour value
-/// carries no encoding at runtime, so one
-/// asked in another space, or premultiplied, is refused; one asked without
-/// alpha is composited over black where a uniform is written, the only way
-/// a value loses its alpha.
+/// The conversion an input of `leaf` accepting `accepts` and requiring
+/// `format`, named `name`, needs when it reads an image in an encoding or a
+/// format it does not accept (`image_conversion`), what feeds it declaring
+/// images of `produced_value_type` (`None`: of the input's own) held as
+/// `produced`. A colour value carries no encoding at runtime, so one asked in
+/// another transfer, or premultiplied, is refused; one asked without alpha is
+/// composited over black where a uniform is written, the only way a value
+/// loses its alpha.
 pub(super) fn leaf_conversion(
     leaf: &LeafType,
-    accepts: &Accepts,
+    accepts: &AcceptedEncodings,
+    format: Option<&RequiredFormat>,
     name: &str,
     produced_value_type: Option<ValueType>,
-    produced_encoding: impl FnOnce() -> Result<Option<Encoding>>,
+    produced: impl FnOnce() -> Result<Option<Held>>,
 ) -> Result<Option<ImageConversion>> {
     let value_type = leaf.value_type();
     match leaf.form() {
         form if form.is_image() => {
+            let produced = produced()?
+                .map(|held| {
+                    held.stored().with_internal_context(|| {
+                        format!("the image arriving at `{name}` is described as a single value")
+                    })
+                })
+                .transpose()?;
             return image_conversion(
                 &produced_value_type.unwrap_or(*value_type),
                 accepts,
+                format,
                 name,
-                produced_encoding()?.as_ref(),
+                produced.as_ref(),
             );
         }
-        // No IrNode converts a buffer: one in an encoding the input does not
-        // accept is refused, unless only its data tells, which its reader
-        // then checks.
+        // No IrNode converts a buffer: one in an encoding or a format the
+        // input does not accept is refused, unless only its data tells, which
+        // its reader then checks.
         Form::List => {
-            let produced = produced_encoding()?;
-            return match accepts.conversion(value_type, produced.as_ref()) {
-                EncodingConversion::To(target) => Err(unsupported_error!(
+            let produced = produced()?;
+            return match accepts.conversion(value_type, produced.as_ref(), format) {
+                ContractConversion::To(target) => Err(unsupported_error!(
                     "converting a buffer of {produced:?} to one of {target:?}, which the input `{name}` reads"
                 )),
-                EncodingConversion::Accepted | EncodingConversion::AtRuntime => Ok(None),
+                ContractConversion::Bake(target) => Err(unsupported_error!(
+                    "storing a buffer of {produced:?} as {target:?}, which the input `{name}` reads"
+                )),
+                ContractConversion::Accepted | ContractConversion::AtRuntime => Ok(None),
             };
         }
         form if form.is_volume() => {}
@@ -255,12 +301,12 @@ pub(super) fn leaf_conversion(
         ValueType::Radiance => RadianceValue::ENCODING,
         _ => return Ok(None),
     };
-    match accepts.conversion(value_type, Some(&held)) {
-        // A value's width narrows - into [0, 1], into nits - and its alpha is
+    match accepts.conversion(value_type, Some(&Held::Value(held)), format) {
+        // A value narrows - into [0, 1], into nits - and its alpha is
         // composited over black, at a uniform's write, nowhere else.
-        EncodingConversion::To(target)
-            if held.color_space() != target.color_space()
-                || (held.alpha() != target.alpha() && target.has_alpha()) =>
+        ContractConversion::To(target)
+            if held.transfer() != target.encoding().transfer()
+                || (held.alpha() != target.encoding().alpha() && target.encoding().has_alpha()) =>
         {
             Err(unsupported_error!(
                 "converting a colour value from {held:?} to {target:?}"
@@ -269,30 +315,35 @@ pub(super) fn leaf_conversion(
         // TODO(Color) a value without alpha of its own, or a wire policy
         // (an `OpConvert` whose alpha step is `AlphaRemoval::Drop`), would
         // carry the drop to the uniform's write.
-        EncodingConversion::To(_) if accepts.alpha_removal() == AlphaRemoval::Drop => Err(
+        ContractConversion::To(_) if accepts.alpha_removal() == AlphaRemoval::Drop => Err(
             unsupported_error!("dropping the alpha of a colour value at the input `{name}`"),
         ),
-        EncodingConversion::Accepted | EncodingConversion::To(_) => Ok(None),
-        EncodingConversion::AtRuntime => Err(unsupported_error!(
+        ContractConversion::Accepted | ContractConversion::To(_) => Ok(None),
+        ContractConversion::Bake(target) => Err(internal_error!(
+            "the input `{name}` reads a colour value stored as {target:?}: a single value has no format"
+        )),
+        ContractConversion::AtRuntime => Err(unsupported_error!(
             "a colour value whose encoding is another input's"
         )),
     }
 }
 
-/// The conversion an image input named `name` accepting `accepts` needs when
-/// what arrives - an image its producer declares of `produced_value_type`, in
-/// `produced`, `None` when known only at runtime - is not accepted; `None`
-/// when it is. The input reads images of its accepted encodings' ValueType (for a
-/// colour accepted part by part, `ColorAccepts::reads_as` the ValueType its
-/// encoding holds when known, else the ValueType declared): an image of another
-/// ValueType is our wiring bug, as is a colour encoded in the other colour ValueType
-/// than it is declared. `Radiance` read where `Color` is is shown as the
-/// input declares (`radiance_shown_as`).
+/// The conversion an image input named `name` accepting `accepts` and
+/// requiring `format` needs when what arrives - an image its producer
+/// declares of `produced_value_type`, stored as `produced`, `None` when known
+/// only at runtime - is not accepted; `None` when it is. The input reads
+/// images of its accepted encodings' ValueType (for a colour accepted part by
+/// part, `ColorAccepts::reads_as` the ValueType its encoding holds when
+/// known, else the ValueType declared): an image of another ValueType is our
+/// wiring bug, as is a colour encoded in the other colour ValueType than it
+/// is declared. `Radiance` read where `Color` is is shown as the input
+/// declares (`radiance_shown_as`).
 pub(crate) fn image_conversion(
     produced_value_type: &ValueType,
-    accepts: &Accepts,
+    accepts: &AcceptedEncodings,
+    format: Option<&RequiredFormat>,
     name: &str,
-    produced: Option<&Encoding>,
+    produced: Option<&Stored>,
 ) -> Result<Option<ImageConversion>> {
     if let Some(produced) = produced
         && produced_value_type.is_color()
@@ -303,14 +354,16 @@ pub(crate) fn image_conversion(
             "the image arriving at `{name}` is declared of {produced_value_type:?}, but encoded {produced:?}"
         ));
     }
-    let held_value_type = produced.map_or(*produced_value_type, Encoding::value_type);
+    let held_value_type = produced.map_or(*produced_value_type, Stored::value_type);
     let value_type = match accepts {
-        Accepts::Any => return Ok(None),
-        Accepts::List(listed) => listed
+        AcceptedEncodings::Any => held_value_type,
+        AcceptedEncodings::List(listed) => listed
             .first()
             .map_or(*produced_value_type, Encoding::value_type),
-        Accepts::Color(colors) if held_value_type.is_color() => colors.reads_as(held_value_type),
-        Accepts::Color(_) => ValueType::Color,
+        AcceptedEncodings::Color(colors) if held_value_type.is_color() => {
+            colors.reads_as(held_value_type)
+        }
+        AcceptedEncodings::Color(_) => ValueType::Color,
     };
     // Known when compiling even where the encoding is not: an image's ValueType
     // is its declared type's.
@@ -329,12 +382,27 @@ pub(crate) fn image_conversion(
         let shown = listed
             .first()
             .with_internal_context(|| format!("the input `{name}` accepts no {value_type:?}"))?;
-        (target_showing(*shown, radiance_to_color), Vec::new())
+        let shown = target_showing(*shown, radiance_to_color);
+        (stored_target(shown, produced, format)?, Vec::new())
     } else {
-        match accepts.conversion(&value_type, produced) {
-            EncodingConversion::Accepted => return Ok(None),
-            EncodingConversion::To(target) => (target, Vec::new()),
-            EncodingConversion::AtRuntime => runtime_target(accepts, value_type, name)?,
+        let incoming = produced.map(|produced| Held::Stored(*produced));
+        match accepts.conversion(&value_type, incoming.as_ref(), format) {
+            ContractConversion::Accepted => return Ok(None),
+            ContractConversion::To(Held::Stored(target)) => (target, Vec::new()),
+            ContractConversion::To(Held::Value(target)) => {
+                return Err(internal_error!(
+                    "the image arriving at `{name}` converted to {target:?}, a single value's encoding"
+                ));
+            }
+            ContractConversion::Bake(baked) => {
+                let produced = produced.with_internal_context(|| {
+                    format!("the image arriving at `{name}` baked though known only at runtime")
+                })?;
+                let baked = Stored::new(produced.encoding(), baked)
+                    .internal_context("baking an image into the format its reader requires")?;
+                (baked, Vec::new())
+            }
+            ContractConversion::AtRuntime => runtime_target(accepts, format, value_type, name)?,
         }
     };
     let losses = ColorLosses {
@@ -349,20 +417,49 @@ pub(crate) fn image_conversion(
     }))
 }
 
-/// Whether what arrives in `produced` (`None`: known only at runtime),
-/// converted into `target` with `losses`, loses an overshoot to the storage
-/// of a reader accepting `accepts` alone.
+/// `encoding` stored as a conversion into it writes it: in the first format
+/// `format` requires that admits it, else in what arrives in where it admits
+/// it (`Stored::converted_to`), else in images' working format, or the first
+/// image format admitting it.
+fn stored_target(
+    encoding: Encoding,
+    produced: Option<&Stored>,
+    format: Option<&RequiredFormat>,
+) -> Result<Stored> {
+    if let Some(required) = format {
+        return (required.formats().iter())
+            .find_map(|format| Stored::new(encoding, *format).ok())
+            .with_internal_context(|| {
+                format!("no format of {required:?}, which an input requires, admits {encoding:?}")
+            });
+    }
+    if let Some(produced) = produced {
+        return produced.converted_to(encoding);
+    }
+    let working = Stored::WORKING_IMAGE_FORMAT;
+    (std::iter::once(working).chain(IMAGE_FORMATS))
+        .find_map(|format| Stored::new(encoding, format).ok())
+        .with_internal_context(|| format!("no image format admits {encoding:?}"))
+}
+
+/// Whether what arrives stored as `produced` (`None`: known only at
+/// runtime), converted into `target` with `losses`, loses an overshoot to the
+/// storage of a reader accepting `accepts` alone.
 fn overshoot_loss(
-    accepts: &Accepts,
-    produced: Option<&Encoding>,
-    target: &Encoding,
+    accepts: &AcceptedEncodings,
+    produced: Option<&Stored>,
+    target: &Stored,
     losses: &ColorLosses,
 ) -> OvershootLoss {
     if accepts.clamp_reason(&target.value_type()) != Some(ClampReason::Storage) {
         return OvershootLoss::None;
     }
     match produced {
-        Some(produced) if losses.clamps_an_overshoot(produced, target) => OvershootLoss::Certain,
+        Some(produced)
+            if losses.clamps_an_overshoot(&produced.encoding(), &target.encoding()) =>
+        {
+            OvershootLoss::Certain
+        }
         // `Radiance` shown as a `Color` is tonemapped, never clamped.
         None if losses.radiance.is_none() => OvershootLoss::OnlyItsDataTells,
         Some(_) | None => OvershootLoss::None,
@@ -371,12 +468,12 @@ fn overshoot_loss(
 
 /// How an image its producer declares of `produced_value_type`, read as `value_type` by
 /// an input accepting `accepts`, shows `Radiance` as a `Color`: as the input
-/// declares (`Accepts::radiance_to_color`), exactly where an image declared
+/// declares (`AcceptedEncodings::radiance_to_color`), exactly where an image declared
 /// `Radiance` is read as a `Color`; `None` elsewhere - a `Color` is never
 /// tonemapped. Decided from the declared ValueTypes alone, which every image
 /// holds (`TexelSteps::between` errs on one that does not).
 fn radiance_shown_as(
-    accepts: &Accepts,
+    accepts: &AcceptedEncodings,
     value_type: &ValueType,
     produced_value_type: &ValueType,
 ) -> Option<RadianceToColor> {
@@ -386,23 +483,33 @@ fn radiance_shown_as(
 }
 
 /// What an image known only at runtime, arriving at an input named `name`
-/// reading `value_type` as `accepts` says, is converted to
-/// (`Accepts::best_target`), and the other encodings it passes through as.
+/// reading `value_type` as `accepts` and `format` say, is converted to
+/// (`AcceptedEncodings::best_target`, in the format `stored_target` gives),
+/// and the other descriptions it passes through as: each encoding accepted in
+/// each format required, every image format admitting it where none is.
 fn runtime_target(
-    accepts: &Accepts,
+    accepts: &AcceptedEncodings,
+    format: Option<&RequiredFormat>,
     value_type: ValueType,
     name: &str,
-) -> Result<(Encoding, Vec<Encoding>)> {
-    let Some(mut accepted) = accepts.listed(&value_type) else {
+) -> Result<(Stored, Vec<Stored>)> {
+    let Some(accepted) = accepts.listed(&value_type) else {
         return Err(unsupported_error!(
             "an input whose encoding is another input's"
         ));
     };
-    let best = Accepts::best_target(&accepted, None).with_internal_context(|| {
+    let best = AcceptedEncodings::best_target(&accepted, None).with_internal_context(|| {
         format!("the input `{name}` accepts no {value_type:?} encoding")
     })?;
-    accepted.retain(|encoding| *encoding != best);
-    Ok((best, accepted))
+    let best = stored_target(best, None, format)?;
+    let formats = format.map_or(&IMAGE_FORMATS[..], RequiredFormat::formats);
+    let also_accepted = (accepted.iter())
+        .flat_map(|encoding| {
+            (formats.iter()).filter_map(|format| Stored::new(*encoding, *format).ok())
+        })
+        .filter(|stored| *stored != best)
+        .collect();
+    Ok((best, also_accepted))
 }
 
 /// The warning `conversion` of what `from` makes, before the input

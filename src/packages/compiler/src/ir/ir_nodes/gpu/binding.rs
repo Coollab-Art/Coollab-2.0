@@ -1,6 +1,6 @@
 use crate::pin::{InputPin, IntoOutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{Accepts, Encoding};
+use slots::{AcceptedEncodings, Stored};
 use std::collections::BTreeSet;
 
 /// One resource a pass binds. The pin takes any producer; codegen checks its
@@ -32,15 +32,15 @@ pub struct BindingSlot {
 /// What a storage binding holds, as its shader declares it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StorageContent {
-    /// An array of these elements: a column.
-    Elements(Encoding),
+    /// An array of elements stored this way: a column.
+    Elements(Stored),
     /// A `u32`, or an `atomic<u32>` a shader appends through: a count.
     Count,
 }
 
 impl StorageContent {
     /// What a storage buffer's array holds; `None` for a count.
-    pub fn element(self) -> Option<Encoding> {
+    pub fn element(self) -> Option<Stored> {
         match self {
             StorageContent::Elements(element) => Some(element),
             StorageContent::Count => None,
@@ -97,7 +97,7 @@ pub(crate) fn binding_slot(
         // What a pass samples accepts what its builder declares
         // (`TextureReads`); what it writes, it writes in whatever encoding
         // the resource holds.
-        resource: InputPin::new_connected(format!("binding.{name}"), producer, Accepts::Any),
+        resource: InputPin::new_connected(format!("binding.{name}"), producer, AcceptedEncodings::Any),
         name,
         location,
         access,

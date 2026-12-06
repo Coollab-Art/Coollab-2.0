@@ -2,7 +2,7 @@ use crate::ir::{IrGraph, IrNode, output_spec};
 use crate::pin::PinType;
 use crate::pin::{InputPinGroup, NodeIndex, OutputPinAddress};
 use slots::prelude::{ImageEncodingValue, Value};
-use slots::{Encoding, MemberPath, ProducerInputs, SlotId, resolve_produced};
+use slots::{Held, MemberPath, ProducerInputs, SlotId, Stored, resolve_produced};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, internal_error};
 
@@ -10,15 +10,16 @@ use utils::{OptionExt, Result, internal_error};
 /// wiring it followed stays as it was: a pass rewiring an input starts a new
 /// one. Each wire is followed once, however many inputs read through it.
 #[derive(Default)]
-pub(crate) struct ProducedEncodings(HashMap<(OutputPinAddress, MemberPath), Option<Encoding>>);
+pub(crate) struct ProducedEncodings(HashMap<(OutputPinAddress, MemberPath), Option<Held>>);
 
-/// The encoding what `from` produces is in, when the compiler knows it;
-/// `None` when only the data says, at runtime.
+/// The encoding what `from` produces is in, and its format where it stores
+/// data, when the compiler knows them; `None` when only the data says, at
+/// runtime.
 pub(crate) fn produced_encoding(
     graph: &IrGraph,
     known: &mut ProducedEncodings,
     from: OutputPinAddress,
-) -> Result<Option<Encoding>> {
+) -> Result<Option<Held>> {
     produced_encoding_at(graph, known, from, &MemberPath::root())
 }
 
@@ -30,7 +31,7 @@ fn produced_encoding_at(
     known: &mut ProducedEncodings,
     from: OutputPinAddress,
     path: &MemberPath,
-) -> Result<Option<Encoding>> {
+) -> Result<Option<Held>> {
     let key = (from, path.clone());
     if let Some(found) = known.0.get(&key) {
         return Ok(*found);
@@ -46,7 +47,7 @@ fn followed_encoding_at(
     known: &mut ProducedEncodings,
     from: OutputPinAddress,
     path: &MemberPath,
-) -> Result<Option<Encoding>> {
+) -> Result<Option<Held>> {
     let NodeIndex(index) = from.node;
     let node = graph
         .nodes
@@ -79,21 +80,16 @@ fn followed_encoding_at(
         // decoded).
         node => {
             let spec = output_spec(&graph.nodes, from)?;
-            let Some(produces) = spec
+            let Some((produces, format)) = spec
                 .produces
                 .iter()
-                .find_map(|(at, produces)| (at == path).then_some(produces))
+                .find_map(|(at, produces, format)| (at == path).then_some((produces, format)))
             else {
                 return Ok(None);
             };
-            let value_type = spec
-                .pin_type
-                .as_data_slot()
-                .and_then(|slot_type| slot_type.member_type(path))
-                .and_then(|member| member.as_leaf().map(|leaf| *leaf.value_type()));
             resolve_produced(
                 produces,
-                value_type.as_ref(),
+                format.as_ref(),
                 path,
                 &mut WiredInputs { graph, known, node },
             )
@@ -126,7 +122,7 @@ impl WiredInputs<'_> {
 }
 
 impl ProducerInputs for WiredInputs<'_> {
-    fn received(&mut self, input: &SlotId, path: &MemberPath) -> Result<Option<Encoding>> {
+    fn received(&mut self, input: &SlotId, path: &MemberPath) -> Result<Option<Held>> {
         match self.producer(input)? {
             Some((from, wanted)) => {
                 produced_encoding_read_as(self.graph, self.known, from, &wanted, path)
@@ -136,14 +132,14 @@ impl ProducerInputs for WiredInputs<'_> {
     }
 
     /// Known when a constant feeds it.
-    fn held(&mut self, input: &SlotId) -> Result<Option<Encoding>> {
+    fn held(&mut self, input: &SlotId) -> Result<Option<Stored>> {
         let Some((from, _)) = self.producer(input)? else {
             return Ok(None);
         };
         let NodeIndex(index) = from.node;
         Ok(match self.graph.nodes.get(index) {
             Some(IrNode::Constant(constant)) => match &constant.value {
-                Value::ImageEncoding(ImageEncodingValue(encoding)) => Some(*encoding),
+                Value::ImageEncoding(ImageEncodingValue(stored)) => Some(*stored),
                 value => {
                     return Err(internal_error!(
                         "an encoding is read from a constant {value:?}"
@@ -164,7 +160,7 @@ pub(super) fn produced_encoding_read_as(
     from: OutputPinAddress,
     wanted: &PinType,
     path: &MemberPath,
-) -> Result<Option<Encoding>> {
+) -> Result<Option<Held>> {
     match path_in_producer(graph, from, wanted, path)? {
         Some(produced_path) => produced_encoding_at(graph, known, from, &produced_path),
         None => Ok(None),

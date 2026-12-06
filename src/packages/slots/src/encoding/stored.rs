@@ -3,7 +3,7 @@ use super::{
 };
 use crate::ValueType;
 use serde::{Deserialize, Serialize};
-use utils::{OptionExt, Result, ResultExt, internal_error};
+use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// Stored data's description - an image's texels, a buffer's elements, a vertex attribute: what
 /// its numbers mean and how they sit in memory, a pair its encoding admits (`Encoding::admits`),
@@ -97,6 +97,12 @@ impl Stored {
         Stored::admitted(Encoding::linear_color(alpha), Self::WORKING_IMAGE_FORMAT)
     }
 
+    /// A linear colour as a shader computes it, in 32-bit floats: what a buffer of colours a
+    /// kernel writes holds.
+    pub const fn shader_color(alpha: AlphaEncoding) -> Stored {
+        Stored::admitted(Encoding::linear_color(alpha), Format::F32)
+    }
+
     /// The description images of `Radiance` are worked on in: relative to the reference white,
     /// in 16-bit floats.
     pub const fn working_radiance(alpha: AlphaEncoding) -> Stored {
@@ -122,11 +128,20 @@ impl Stored {
         Some(Stored::admitted(encoding, format))
     }
 
-    pub fn encoding(&self) -> Encoding {
+    /// A shader's value in `encoding`, in the format a shader holds its ValueType in
+    /// (`Format::of_shader_value`): an unsupported error for a ValueType no shader value holds.
+    pub fn of_shader_encoding(encoding: Encoding) -> Result<Stored> {
+        let format = Format::of_shader_value(encoding.value_type()).ok_or_else(|| {
+            unsupported_error!("a shader value of {:?}", encoding.value_type())
+        })?;
+        Stored::new(encoding, format)
+    }
+
+    pub const fn encoding(&self) -> Encoding {
         self.encoding
     }
 
-    pub fn format(&self) -> Format {
+    pub const fn format(&self) -> Format {
         self.format
     }
 

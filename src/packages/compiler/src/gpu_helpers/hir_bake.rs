@@ -5,7 +5,7 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::uniform_field::wgsl_type_of;
 use runtime::operations::prelude::{DataType, DtyImageSize};
-use slots::{Encoding, Form, InheritedRole, SlotType, ValueType};
+use slots::{Encoding, Form, InheritedRole, SlotType, Stored, ValueType};
 use utils::{OptionExt, Result, unsupported_error};
 
 /// A ValueFunction of a `Position2D` made data: evaluated at the centre of each pixel of an image
@@ -93,7 +93,7 @@ impl TypedHirNode for HirBake {
         let pass = FunctionPass {
             function: &self.function,
             function_type: &self.function_type,
-            encoding,
+            stored: Stored::of_shader_encoding(encoding)?,
             render_size: &self.render_size,
             vector_fields: Vec::new(),
             label: self.label.unwrap_or_else(|| "Bake".to_owned()),
@@ -139,9 +139,9 @@ mod tests {
     use crate::test_utils::{compile_blocking, compile_root_blocking};
     use crate::wgsl_composer::CodeEnvironment;
     use slots::prelude::{ColorValue, NumberValue};
-    use slots::{AlphaEncoding, ChannelWidth, FloatWidth, Form, InputKind, SlotId, ValueType};
+    use slots::{AlphaEncoding, Form, InputKind, SlotId, ValueType};
 
-    const COLOR: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
+    const COLOR: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
 
     fn of_a_position(encoding: Encoding) -> ValueFunctionType {
         ValueFunctionType {
@@ -152,7 +152,7 @@ mod tests {
 
     fn number() -> ValueFunctionType {
         ValueFunctionType {
-            encoding: Encoding::Number(FloatWidth::F32),
+            encoding: Encoding::Number,
             form: Form::Value,
         }
     }
@@ -162,7 +162,7 @@ mod tests {
         HirValueFunction::new(
             "fn main(position: vec2f) -> f32 { return length(position) / radius(); }",
             "main",
-            of_a_position(Encoding::Number(FloatWidth::F32)),
+            of_a_position(Encoding::Number),
             vec![(
                 SlotId::new("radius").unwrap(),
                 number(),
@@ -180,7 +180,7 @@ mod tests {
             of_a_position(COLOR),
             vec![(
                 SlotId::new("gradient").unwrap(),
-                of_a_position(Encoding::Number(FloatWidth::F32)),
+                of_a_position(Encoding::Number),
                 InputKind::Ordinary,
             )],
             CodeEnvironment::none(),
@@ -250,7 +250,7 @@ mod tests {
         let mut graph = HirGraph::new();
         let half = graph.add_node(HirConstant::new(NumberValue(0.5)));
         let baked = {
-            let mut bake = HirBake::new(of_a_position(Encoding::Number(FloatWidth::F32))).unwrap();
+            let mut bake = HirBake::new(of_a_position(Encoding::Number)).unwrap();
             bake.function.connect(half).unwrap();
             graph.add_node(bake)
         };
@@ -271,7 +271,7 @@ mod tests {
             HirValueFunction::new(
                 "fn main(position: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 0.5); }",
                 "main",
-                of_a_position(Encoding::linear_float_color(AlphaEncoding::Straight)),
+                of_a_position(Encoding::linear_color(AlphaEncoding::Straight)),
                 vec![],
                 CodeEnvironment::none(),
             )
@@ -307,7 +307,7 @@ mod tests {
         HirValueFunction::new(
             "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
             "main",
-            of_a_position(Encoding::SignedDistance(FloatWidth::F32)),
+            of_a_position(Encoding::SignedDistance),
             vec![],
             CodeEnvironment::none(),
         )
@@ -362,7 +362,7 @@ mod tests {
         HirValueFunction::new(
             "fn main(position: vec2f) -> f32 { return clamp(2.0 - 2.0 * length(position), 0.0, 1.0); }",
             "main",
-            of_a_position(Encoding::Opacity(ChannelWidth::F32)),
+            of_a_position(Encoding::Opacity),
             vec![],
             CodeEnvironment::none(),
         )
@@ -374,12 +374,12 @@ mod tests {
     #[test]
     fn an_opacity_read_as_a_colour_is_white_at_its_alpha() {
         assert_eq!(
-            encoding_read_as(&Encoding::Opacity(ChannelWidth::F32), ValueType::Color).unwrap(),
+            encoding_read_as(&Encoding::Opacity, ValueType::Color).unwrap(),
             COLOR,
             "`vec4f(alpha)`, not an opaque grey"
         );
         for alpha in [AlphaEncoding::Premultiplied, AlphaEncoding::Straight] {
-            let read = Encoding::linear_float_color(alpha);
+            let read = Encoding::linear_color(alpha);
             let mut graph = HirGraph::new();
             let opacity = graph.add_node(opacity());
             let darkened = {
@@ -451,7 +451,7 @@ mod tests {
                 "fn main() -> f32 { return 0.5; }",
                 "main",
                 ValueFunctionType {
-                    encoding: Encoding::Number(FloatWidth::F32),
+                    encoding: Encoding::Number,
                     form: Form::Value,
                 },
                 vec![],
@@ -468,7 +468,7 @@ mod tests {
         HirValueFunction::new(
             wgsl,
             "main",
-            of_a_position(Encoding::Number(FloatWidth::F32)),
+            of_a_position(Encoding::Number),
             vec![],
             CodeEnvironment::none(),
         )

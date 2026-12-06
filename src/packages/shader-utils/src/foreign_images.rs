@@ -4,31 +4,25 @@
 
 use crate::ast;
 use crate::{InitializerScope, rewrite_unshadowed_variables};
-use runtime::encoding_of_format;
-use runtime::operations::wgpu;
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ChannelWidth, ColorAccepts, ColorParts,
-    ColorSpace, Part, Produces, RadianceToColor, SlotId,
+    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
+    ColorRange, Encoding, Format, Part, ProducedEncoding, RadianceToColor, RequiredFormat, SlotId,
+    Stored, Transfer,
 };
 use utils::Result;
 
 /// What a foreign shader reads raw from a texture, as its host (VVISF-GL,
-/// WebGL) uploads an image: a `Color` in sRGB with straight alpha, at any
-/// width, an overshoot kept in a float one. Each is sampled as it arrives,
-/// none converted to another's width, so a pass reading them renders in their
-/// join (`compiler::gpu_helpers::ColorTarget::join_of`). A `Radiance` image is
+/// WebGL) uploads an image: a `Color` in sRGB with straight alpha, an
+/// overshoot kept in a float format ([`foreign_image_format`]). Each is
+/// sampled as it arrives, none converted to another's format, so a pass
+/// reading them renders in their join
+/// (`compiler::gpu_helpers::ColorTarget::join_of`). A `Radiance` image is
 /// tonemapped first: these shaders were written for display-referred values.
-pub fn foreign_image_accepts() -> Accepts {
-    Accepts::Color(ColorAccepts {
+pub fn foreign_image_accepts() -> AcceptedEncodings {
+    AcceptedEncodings::Color(ColorAccepts {
         color: Some(ColorParts {
-            spaces: Part::List(vec![ColorSpace::Srgb]),
+            transfers: Part::List(vec![Transfer::Srgb]),
             alphas: Part::List(vec![AlphaEncoding::Straight]),
-            widths: Part::List(vec![
-                ChannelWidth::U8,
-                ChannelWidth::U16,
-                ChannelWidth::F16,
-                ChannelWidth::F32,
-            ]),
             range: AcceptedRange::Overshoot,
         }),
         radiance: None,
@@ -37,21 +31,59 @@ pub fn foreign_image_accepts() -> Accepts {
     })
 }
 
-/// What a foreign shader renders into when nothing says otherwise: 8 bits for
-/// a generator, which reads no image, as its host renders; else the join of
-/// what the images `image_slots` received (`Produces::Join`), as they
-/// arrive, which the pass rendering it targets
-/// (`compiler::gpu_helpers::ColorTarget::join_of`).
-pub fn foreign_output_produces(image_slots: Vec<SlotId>) -> Result<Produces> {
-    Ok(if image_slots.is_empty() {
-        Produces::Fixed(encoding_of_format(FOREIGN_GENERATOR_FORMAT)?)
+/// The formats a foreign shader samples an image in, as its host uploads one:
+/// 8 or 16-bit unorm, half or full floats.
+pub fn foreign_image_format() -> RequiredFormat {
+    RequiredFormat::AnyOf(vec![
+        Format::UNORM8,
+        Format::UNORM16,
+        Format::F16,
+        Format::F32,
+    ])
+}
+
+/// What a foreign shader writes into a target of `format`, by its host's
+/// convention: display colour, sRGB with straight alpha, past 1 in a float
+/// format, in [0, 1] in a unorm one.
+pub fn foreign_color_convention(format: Format) -> Result<Stored> {
+    let range = if format.is_float() {
+        ColorRange::Overshoot
     } else {
-        Produces::Join(image_slots)
+        ColorRange::InRange
+    };
+    let encoding = Encoding::Color {
+        transfer: Transfer::Srgb,
+        alpha: AlphaEncoding::Straight,
+        range,
+    };
+    Stored::new(encoding, format)
+}
+
+/// What a foreign shader renders into when nothing says otherwise, its
+/// encoding and, where fixed, its format: 8 bits for a generator, which reads
+/// no image, as its host renders ([`foreign_generator_target`]); else the
+/// join of what the images `image_slots` received (`ProducedEncoding::Join`),
+/// as they arrive, which the pass rendering it targets
+/// (`compiler::gpu_helpers::ColorTarget::join_of`).
+pub fn foreign_output_produces(
+    image_slots: Vec<SlotId>,
+) -> Result<(ProducedEncoding, Option<Format>)> {
+    Ok(if image_slots.is_empty() {
+        let target = foreign_generator_target()?;
+        (
+            ProducedEncoding::Fixed(target.encoding()),
+            Some(target.format()),
+        )
+    } else {
+        (ProducedEncoding::Join(image_slots), None)
     })
 }
 
-/// The format a foreign generator renders into ([`foreign_output_produces`]).
-pub const FOREIGN_GENERATOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// What a foreign generator renders into ([`foreign_output_produces`]): 8-bit
+/// display colour, as its host renders.
+pub fn foreign_generator_target() -> Result<Stored> {
+    foreign_color_convention(Format::UNORM8)
+}
 
 /// The name of the texture binding the image `image` is declared as.
 pub fn texture_binding_name(image: &str) -> String {

@@ -20,7 +20,7 @@ pub struct HirParseCsv {
 
 impl HirParseCsv {
     /// Errs on a member of `table` that is not a column, or a column of a
-    /// ValueType a CSV can't hold yet (`LeafType::column_encoding`).
+    /// ValueType a CSV can't hold yet (`LeafType::column_storage`).
     pub fn new(table: Table) -> Result<Self> {
         let schema = csv_schema(&table)?;
         Ok(hir_parse_csv_with_pins!({ label: None, table, schema }))
@@ -28,13 +28,11 @@ impl HirParseCsv {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        // Each column in the encoding it is parsed into (`LeafType::column_encoding`).
+        // Each column in the encoding it is parsed into (`LeafType::column_storage`).
         vec![
-            OutputPinSpec::new("output", self.data_type()).with_part_produces(|column| {
-                column
-                    .column_encoding()
-                    .map_or(slots::Produces::AtRuntime, slots::Produces::Fixed)
-            }),
+            OutputPinSpec::new("output", self.data_type())
+                // A column no table holds errs in the schema.
+                .with_part_held(|column| column.column_storage().ok()),
         ]
     }
 
@@ -57,8 +55,8 @@ fn csv_schema(table: &Table) -> Result<Vec<CsvColumn>> {
             })?;
             Ok(CsvColumn {
                 id: member.id.clone(),
-                encoding: column
-                    .column_encoding()
+                held: column
+                    .column_storage()
                     .with_context(|| format!("in the column `{}`", member.id))?,
             })
         })

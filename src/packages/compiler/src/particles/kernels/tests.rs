@@ -7,7 +7,7 @@ use crate::particles::{
     ParticleFilter, ParticleRuleSource, PlacedRule, Population, TableSpawner, TestRule,
     plan_particle_system, test_rule_source,
 };
-use slots::{ColorSpace, Compose};
+use slots::{Transfer, Compose};
 use std::collections::HashSet;
 use std::num::NonZeroU32;
 
@@ -411,7 +411,7 @@ fn a_pools_kernels_validate() {
 fn a_pools_kernels_validate_with_a_table_spawner() {
     // Ending in a digit, which no binding does.
     let weight = SlotId::new("weight2").unwrap();
-    let number = slots::Encoding::Number(slots::FloatWidth::F32);
+    let number = slots::Encoding::Number;
     let spray = rule(SPRAY, "speed");
     let init_velocity = rule(INIT_VELOCITY, "speed");
     let source = SystemSource {
@@ -509,7 +509,7 @@ fn spawn(rng: ptr<function, u32>) -> Vector { return random_direction(rng); }
 fn a_kernel_takes_the_step_index_when_it_draws_random_numbers_in_a_step() {
     let takes_step = |kernel: &Kernel| {
         verify_valid(kernel);
-        (HirAllInOneComputePass::new(&kernel.wgsl, crate::gpu_helpers::TextureReads::NONE)
+        (HirAllInOneComputePass::new(&kernel.wgsl, crate::gpu_helpers::TextureReads::NONE, &[])
             .unwrap()
             .input_pins()
             .iter())
@@ -569,7 +569,7 @@ fn a_kernel_takes_the_step_index_when_it_draws_random_numbers_in_a_step() {
 fn a_kernel_takes_only_what_the_stages_it_calls_need() {
     let names = |kernel: &Kernel| -> Vec<String> {
         verify_valid(kernel);
-        (HirAllInOneComputePass::new(&kernel.wgsl, crate::gpu_helpers::TextureReads::NONE)
+        (HirAllInOneComputePass::new(&kernel.wgsl, crate::gpu_helpers::TextureReads::NONE, &[])
             .unwrap()
             .input_pins()
             .iter())
@@ -804,9 +804,10 @@ fn a_neighbor_constraint_cuts_the_update_into_valid_kernels() {
 /// decoded into the linear storage, and what it multiplies by combined in sRGB - the stored
 /// colour encoded first; one in the storage's encoding converts nothing.
 #[test]
-fn a_rule_reads_and_writes_a_colour_in_the_space_it_declares() {
-    let tint = |space: ColorSpace, compose: Compose| {
-        let color = format!(r#"{{"role": "color", "space": "{space:?}", "alpha": "Straight"}}"#);
+fn a_rule_reads_and_writes_a_colour_in_the_transfer_it_declares() {
+    let tint = |transfer: Transfer, compose: Compose| {
+        let color =
+            format!(r#"{{"role": "color", "transfer": "{transfer:?}", "alpha": "Straight"}}"#);
         let declaration = format!(
             r#"{{"outputs": [{{"role": "evolve", "type": {{"parameters": [{color}], "returns": {color}}}}}]}}"#
         );
@@ -828,13 +829,13 @@ fn a_rule_reads_and_writes_a_colour_in_the_space_it_declares() {
         };
         (has("texel_decoded_from_srgb"), has("texel_encoded_to_srgb"))
     };
-    assert_eq!(calls(&tint(ColorSpace::Srgb, Compose::Set)), (true, true));
+    assert_eq!(calls(&tint(Transfer::Srgb, Compose::Set)), (true, true));
     assert_eq!(
-        calls(&tint(ColorSpace::Srgb, Compose::Multiply)),
+        calls(&tint(Transfer::Srgb, Compose::Multiply)),
         (true, true)
     );
     assert_eq!(
-        calls(&tint(ColorSpace::LinearSrgb, Compose::Set)),
+        calls(&tint(Transfer::Linear, Compose::Set)),
         (false, false)
     );
     let set_in_srgb = rule(
@@ -842,7 +843,7 @@ fn a_rule_reads_and_writes_a_colour_in_the_space_it_declares() {
             wgsl: r"
 fn evolve() -> vec4<f32> { return vec4<f32>(amount()); }
 ",
-            declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "color", "space": "Srgb", "alpha": "Straight"}}}]}"#,
+            declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "color", "transfer": "Srgb", "alpha": "Straight"}}}]}"#,
         },
         "amount",
     );
@@ -856,9 +857,9 @@ fn evolve() -> vec4<f32> { return vec4<f32>(amount()); }
 fn a_multiply_in_srgb_combines_in_srgb() {
     let stored = role_encoding(ElementRole::Color, Dimension::Two);
     let srgb = Encoding::Color {
-        storage: slots::ColorStorage::float(slots::FloatWidth::F32, slots::ColorRange::Overshoot),
-        space: ColorSpace::Srgb,
+        transfer: Transfer::Srgb,
         alpha: slots::AlphaEncoding::Straight,
+        range: slots::ColorRange::Overshoot,
     };
     let combined = format!(
         "{} * written",
@@ -1087,11 +1088,11 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
         return EvolveOut(phase2 + scale2(), texture2(position));
         }
         ",
-                declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}, {"attribute": "phase2"}], "returns": {"members": [{"attribute": "phase2"}, {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}]}}}]}"#,
+                declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}, {"attribute": "phase2"}], "returns": {"members": [{"attribute": "phase2"}, {"role": "color", "transfer": "Linear", "alpha": "Straight"}]}}}]}"#,
             },
             &[
                 r#"{"id": "scale2", "type": {"value_type": "Number"}, "default": 1.0}"#,
-                r#"{"id": "texture2", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#,
+                r#"{"id": "texture2", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear", "alpha": "Straight"}}}"#,
             ],
         ),
         Dimension::Two,
@@ -1107,7 +1108,7 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
             given: vec![AttributeKey::Role(ElementRole::Position)],
             copied_columns: vec![(
                 SlotId::new("weight2").unwrap(),
-                slots::Encoding::Number(slots::FloatWidth::F32),
+                slots::Encoding::Number,
             )],
         }],
         external_reads: Vec::new(),

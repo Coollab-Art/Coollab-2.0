@@ -8,16 +8,15 @@ pub use hir_scene::HirScene;
 use crate::gpu_helpers::UniformFields;
 use crate::pin::{InputPinGroup, OutputPin};
 use runtime::operations::prelude::DtyPosition3D;
-use slots::{CoordinateSpace, Encoding, FloatWidth, LengthUnit};
+use slots::{CoordinateFrame, Encoding, LengthUnit};
 use utils::Result;
 
 /// A point in the scene's frame: the camera's, a light's, a G-buffer's.
 // TODO(Slots) in the length unit a model's is, once the length units are
 // designed (`LengthUnit`).
 const WORLD_POSITION_ENCODING: Encoding = Encoding::Position3D {
-    width: FloatWidth::F32,
     unit: LengthUnit::Meters,
-    space: CoordinateSpace::World,
+    frame: CoordinateFrame::World,
 };
 
 /// Feeds `pass`'s uniform field `eye_pos`, declared the world position it

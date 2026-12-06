@@ -6,12 +6,13 @@ publish = false
 
 [dependencies]
 # Internal
-runtime = {path = "../runtime"}
 utils = {path = "../utils"}
 slots = {path = "../slots"}
 # External
 glsl-lang = {workspace = true, features = ["lexer-full", "parser-expr"]}
-naga = {workspace = true, features = ["glsl-in", "wgsl-out"]}
+# TODO(Glsl) `wgsl-in` only because naga gates `front::interpolator`, which its GLSL front-end
+# calls, on `spv-in` or `wgsl-in`: drop it once upstream gates it on `glsl-in` too.
+naga = {workspace = true, features = ["glsl-in", "wgsl-in", "wgsl-out"]}
 
 [lints]
 workspace = true

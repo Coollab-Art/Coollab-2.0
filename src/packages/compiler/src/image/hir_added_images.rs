@@ -3,21 +3,20 @@ use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyColorImage};
-use runtime::texture_format_of;
-use slots::{Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth};
+use slots::{AcceptedEncodings, AlphaEncoding, Stored};
 use utils::Result;
 
 /// The light of `a` and `b` added, pixel by pixel, at `a`'s size (`b` clamped at its edge), in
-/// linear light and floats ([`ADDED_LIGHT_ENCODING`]). Their alphas combine as coverage,
+/// linear light and floats ([`ADDED_LIGHT`]). Their alphas combine as coverage,
 /// `a + b(1 - a)`: the same in either order, and never past 1.
 // TODO(Particles) N images summed in one pass, rather than N-1 passes chained, once a scene
 // draws with many renderers.
 #[derive(Debug, Clone, HirNode)]
 pub struct HirAddedImages {
     pub label: Option<String>,
-    #[hir_node(accepts = Accepts::only(ADDED_LIGHT_ENCODING))]
+    #[hir_node(encodings = AcceptedEncodings::only(ADDED_LIGHT.encoding()))]
     pub a: InputPin<DtyColorImage>,
-    #[hir_node(accepts = Accepts::only(ADDED_LIGHT_ENCODING))]
+    #[hir_node(encodings = AcceptedEncodings::only(ADDED_LIGHT.encoding()))]
     pub b: InputPin<DtyColorImage>,
 }
 
@@ -31,13 +30,9 @@ impl HirAddedImages {
     }
 }
 
-/// What light added up is held in: linear, in floats, past 1 where it adds up, its alpha
+/// What light added up is held in: linear, in 16-bit floats, past 1 where it adds up, its alpha
 /// premultiplied - the coverage of what was drawn, transparent where nothing was.
-pub const ADDED_LIGHT_ENCODING: Encoding = Encoding::Color {
-    storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
-    space: ColorSpace::LinearSrgb,
-    alpha: AlphaEncoding::Premultiplied,
-};
+pub const ADDED_LIGHT: Stored = Stored::working_color(AlphaEncoding::Premultiplied);
 
 const ADDED_FRAGMENT: &str = r"
 @group(0) @binding(0) var a: texture_2d<f32>;
@@ -60,7 +55,7 @@ impl TypedHirNode for HirAddedImages {
         let b = self.b.require_producer()?;
         let color_attachment = {
             let image = {
-                let mut image = HirUninitializedImage::new(ADDED_LIGHT_ENCODING)?;
+                let mut image = HirUninitializedImage::new(ADDED_LIGHT)?;
                 image.size.connect(graph.add_node(HirImageSize::new(a)));
                 graph.add_node(image)
             };
@@ -68,15 +63,11 @@ impl TypedHirNode for HirAddedImages {
             attachment.image.connect(image)?;
             graph.add_node(attachment)
         };
-        let accepts = || Accepts::only(ADDED_LIGHT_ENCODING);
-        let mut pass = HirFullscreenPass::new(
-            ADDED_FRAGMENT,
-            texture_format_of(&ADDED_LIGHT_ENCODING)?,
-            TextureReads::ByName(vec![
-                ("a".to_owned(), accepts()),
-                ("b".to_owned(), accepts()),
-            ]),
-        )?;
+        let accepts = || AcceptedEncodings::only(ADDED_LIGHT.encoding());
+        let mut pass = HirFullscreenPass::new(ADDED_FRAGMENT, ADDED_LIGHT, TextureReads::ByName(vec![
+            ("a".to_owned(), accepts()),
+            ("b".to_owned(), accepts()),
+        ]))?;
         pass.label = Some(self.label.unwrap_or_else(|| "added images".into()));
         pass.color_attachment.connect(color_attachment);
         pass.input_pin("a")?.connect(a)?;

@@ -31,7 +31,7 @@ use super::system_plan::sorted;
 use super::system_sources::PoolTableSpawner;
 use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, SpawnSource, Storage,
-    SystemSource, constant_count,
+    SystemSource, attribute_stored, constant_count,
 };
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads, UniformFields};
 use crate::hir_graph::HirGraph;
@@ -44,9 +44,9 @@ use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
 use slots::prelude::{BoolValue, EventValue, FrequencyValue, IntegerValue, Value};
 use slots::{
-    Accepts, BoolWidth, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, Form,
-    InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType, Member, OutputSlot,
-    OutputSlotContract, Produces, Role, SlotId, SlotType, Table, ValueType,
+    AcceptedEncodings, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, Form,
+    InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, Member, OutputSlot,
+    OutputSlotContract, ProducedEncoding, Role, SlotId, SlotType, Stored, Table, ValueType,
 };
 use std::collections::HashMap;
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -56,7 +56,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 pub const DEFAULT_INITIAL_CAPACITY: NonZeroU32 = NonZeroU32::MIN.saturating_add(1023);
 
 /// What a slot index, an alive or a dead list's element, is stored as.
-const SLOT: Encoding = Encoding::Integer(IntWidth::U32);
+const SLOT: Stored = Stored::INTEGER_U32;
 
 /// The inner callee's input of the capacity its steps grow the pool to, and its output of the
 /// counters of its last step.
@@ -115,7 +115,7 @@ pub(super) fn pool_outputs(
             OutputSlotContract::new(
                 SlotId::new("finished")?,
                 LeafType::single(ValueType::Event),
-                Produces::AtRuntime,
+                ProducedEncoding::AtRuntime,
             )
             .with_role(Role::Finished),
         ),
@@ -130,7 +130,7 @@ fn particles_output(table: &Table, plan: &ParticleSystemPlan) -> Result<OutputSl
         members.push(OutputSlotContract::column(
             id,
             LeafType::holding(&encoding, Form::List),
-            Produces::Fixed(encoding),
+            attribute_stored(encoding)?,
         ));
     }
     members.push(shape_member_contract()?);
@@ -162,7 +162,7 @@ fn role_contracts(table: &Table, plan: &ParticleSystemPlan) -> Result<Vec<Output
             Ok(OutputSlotContract::column(
                 member.id.clone(),
                 slot_type.clone(),
-                Produces::Fixed(encoding),
+                attribute_stored(encoding)?,
             )
             .with_role(Role::Element(role)))
         })
@@ -337,13 +337,13 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
         Ok(InputSlot::new(InputSlotContract::new(
             SlotId::new(id)?,
             LeafType::single(ValueType::Integer),
-            Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
+            AcceptedEncodings::only(Encoding::Integer),
         )))
     };
     let frame_start = InputSlot::new(InputSlotContract::new(
         SlotId::new(FRAME_START)?,
         LeafType::single(ValueType::Event),
-        Accepts::List(vec![Encoding::Event(BoolWidth::Native)]),
+        AcceptedEncodings::only(Encoding::Event),
     ));
     let output_table = pool_output_table(plan, dimension)?;
     let mut drawn = Vec::new();
@@ -387,10 +387,10 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
         outputs: [
             particles_output(&output_table, plan)?,
             deaths_output(&deaths_table(plan, dimension)?, plan)?,
-            OutputSlot::new(OutputSlotContract::new(
+            OutputSlot::new(OutputSlotContract::stored(
                 SlotId::new(COUNTERS_OUTPUT)?,
                 LeafType::list(ValueType::Integer),
-                Produces::Fixed(SLOT),
+                SLOT,
             )),
         ]
         .into_iter()
@@ -455,8 +455,8 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
     };
 
     // Grows, if it must.
-    let grown = |graph: &mut HirGraph, state: &StateSpecOfEncoding, encoding| -> Result<_> {
-        let mut grow = HirGrowBuffer::new(encoding)?;
+    let grown = |graph: &mut HirGraph, state: &StateSpecOfEncoding, element| -> Result<_> {
+        let mut grow = HirGrowBuffer::new(element)?;
         grow.buffer.connect(state.read(graph, 1))?;
         grow.capacity.connect(capacity);
         Ok(graph.add_node(grow))
@@ -465,7 +465,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
     let (dead, grown_by) = {
         let grown_dead = grown(&mut graph, &states.dead, SLOT)?;
         let grown_by = grown_dead.output_pin_named("grown_by")?;
-        let mut push = HirAllInOneComputePass::new(&push_slots_wgsl(), TextureReads::NONE)?;
+        let mut push = HirAllInOneComputePass::new(&push_slots_wgsl(), TextureReads::NONE, &[])?;
         push.label = Some("particle slots pushed".to_owned());
         push.invocation_count_x
             .connect(grown_by.try_typed::<DtyInteger>()?);
@@ -481,14 +481,14 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
     let mut alive_count = states.alive_count.read(&mut graph, 1).into_output_pin();
     let mut attributes = AttributeBuffers::new();
     for (key, (encoding, state)) in &states.attributes {
-        let grown = grown(&mut graph, state, *encoding)?.output_pin_named("output")?;
+        let grown = grown(&mut graph, state, attribute_stored(*encoding)?)?.output_pin_named("output")?;
         attributes.insert(key.clone(), grown);
     }
     let mut deaths: Vec<(ElementRole, OutputPin<TypedAtConstruction>)> = Vec::new();
     for (role, (encoding, state)) in &states.deaths {
         deaths.push((
             *role,
-            grown(&mut graph, state, *encoding)?.output_pin_named("output")?,
+            grown(&mut graph, state, attribute_stored(*encoding)?)?.output_pin_named("output")?,
         ));
     }
 
@@ -506,9 +506,9 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
             .connect(states.counters.read(&mut graph, 1))?;
         emit.input_pin(DEATHS_COUNT)?
             .connect(states.deaths_count.read(&mut graph, 1))?;
-        emit.declare_uniform_field(FRAME_START, Encoding::Event(BoolWidth::U32), None)?;
+        emit.declare_uniform_field(FRAME_START, Encoding::Event, None)?;
         emit.input_pin(FRAME_START)?.connect(frame_start)?;
-        emit.declare_uniform_field(BIRTHS_PRESIZED, Encoding::Integer(IntWidth::U32), None)?;
+        emit.declare_uniform_field(BIRTHS_PRESIZED, Encoding::Integer, None)?;
         emit.input_pin(BIRTHS_PRESIZED)?.connect(births_presized)?;
         for (index, birth) in spawner_births(parts.plan).iter().enumerate() {
             let births = births_binding(index);
@@ -744,7 +744,7 @@ fn particle_table_output(
         Ok(state)
     };
     let gather = {
-        let mut gather = HirAllInOneComputePass::new(&gather_kernel.wgsl, TextureReads::NONE)?;
+        let mut gather = HirAllInOneComputePass::new(&gather_kernel.wgsl, TextureReads::NONE, &[])?;
         gather.label = Some("particle Table".to_owned());
         gather.invocation_count_x.connect(alive_count);
         gather.input_pin(ALIVE_COUNT)?.connect(alive_count)?;
@@ -772,7 +772,7 @@ fn particle_table_output(
                     (column.as_str(), *encoding),
                 ],
             )?;
-            compact_column(graph, &mut gather, column, *encoding)?;
+            compact_column(graph, &mut gather, column, attribute_stored(*encoding)?)?;
             gather.input_pin(attribute)?.connect(read)?;
         }
         graph.add_node(gather)
@@ -807,7 +807,7 @@ fn deaths_table_output(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let roles = stored_roles(parts.plan);
     let copy = {
-        let mut copy = HirAllInOneComputePass::new(&deaths_copy_wgsl(&roles)?, TextureReads::NONE)?;
+        let mut copy = HirAllInOneComputePass::new(&deaths_copy_wgsl(&roles)?, TextureReads::NONE, &[])?;
         copy.label = Some("particle deaths Table".to_owned());
         let deaths_count = states.deaths_count.read(graph, 0);
         copy.invocation_count_x.connect(deaths_count);
@@ -818,7 +818,7 @@ fn deaths_table_output(
             let deaths = state.read(graph, 0);
             // Written up to the count of the deaths copied, which counts it.
             let copied = graph.add_node(HirUninitializedBuffer::new(
-                *encoding,
+                attribute_stored(*encoding)?,
                 BufferLengthSlot::like(deaths.clone())?,
             )?);
             let (death, copied_column) = (deaths_binding(*role), copied_binding(*role));
@@ -855,14 +855,14 @@ fn slot_size_in_bytes(plan: &ParticleSystemPlan) -> Result<u64> {
     let mut size = 3 * buffer_element_size_in_bytes(&SLOT)?;
     for attribute in &plan.attributes {
         if attribute.storage != Storage::Folded {
-            size += buffer_element_size_in_bytes(&attribute.encoding)?;
+            size += buffer_element_size_in_bytes(&attribute_stored(attribute.encoding)?)?;
         }
     }
     for (_, encoding) in stored_roles(plan) {
-        size += 2 * buffer_element_size_in_bytes(&encoding)?;
+        size += 2 * buffer_element_size_in_bytes(&attribute_stored(encoding)?)?;
     }
     for (_, encoding) in plan.copied_columns() {
-        size += buffer_element_size_in_bytes(&encoding)?;
+        size += buffer_element_size_in_bytes(&attribute_stored(encoding)?)?;
     }
     Ok(size)
 }
@@ -972,7 +972,7 @@ impl StepStates {
             let mut graph = HirGraph::new();
             let zeroed = {
                 let zeroed = HirZeroedBuffer::new(
-                    encoding,
+                    attribute_stored(encoding)?,
                     BufferLengthSlot::count(graph.add_node(HirConstant::new(IntegerValue(length)))),
                 )?;
                 graph.add_node(zeroed)
@@ -983,10 +983,10 @@ impl StepStates {
         let depth = NonZeroUsize::MIN;
         let counters_length = counters_len(spawner_births(plan).len()) as i64;
         Ok(Self {
-            counters: buffer(StateId::named("counters"), SLOT, counters_length)?,
-            alive: buffer(StateId::named("alive"), SLOT, 1)?,
+            counters: buffer(StateId::named("counters"), SLOT.encoding(), counters_length)?,
+            alive: buffer(StateId::named("alive"), SLOT.encoding(), 1)?,
             alive_count: StateSpec::new(StateId::named("alive count"), depth, count_seed(0)),
-            dead: buffer(StateId::named("dead"), SLOT, 1)?,
+            dead: buffer(StateId::named("dead"), SLOT.encoding(), 1)?,
             dead_count: StateSpec::new(StateId::named("dead count"), depth, count_seed(1)),
             attributes: (plan.attributes.iter())
                 .filter(|attribute| attribute.storage != Storage::Folded)
@@ -1013,7 +1013,6 @@ impl StepStates {
 mod tests {
     use super::*;
     use crate::particles::{Attribute, Mode, PerGrid};
-    use slots::FloatWidth;
     use std::collections::BTreeMap;
     use std::num::NonZeroU32;
 
@@ -1067,14 +1066,14 @@ mod tests {
     /// keeps every other state, never seeding one from another's buffer.
     #[test]
     fn adding_an_attribute_keeps_every_other_state_s_id() {
-        let vec2 = Encoding::Vector2(FloatWidth::F32);
+        let vec2 = Encoding::Vector2;
         let before = StepStates::new(&plan(vec![
             stored(ElementRole::Position, vec2),
             stored(ElementRole::Velocity, vec2),
         ]))
         .unwrap();
         let after = StepStates::new(&plan(vec![
-            stored(ElementRole::Age, Encoding::Number(FloatWidth::F32)),
+            stored(ElementRole::Age, Encoding::Number),
             stored(ElementRole::Position, vec2),
             stored(ElementRole::Velocity, vec2),
         ]))

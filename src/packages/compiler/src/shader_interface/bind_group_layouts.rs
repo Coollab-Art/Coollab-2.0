@@ -143,7 +143,7 @@ impl BindGroupLayouts {
             slot.length_read = layout_entry.length_read;
             if is_sampled_texture(&layout_entry.entry.ty) {
                 let accepts = texture_reads.of(&slot.name)?;
-                slot.resource.accepts = vec![(MemberPath::root(), accepts.clone())];
+                slot.resource.accepts = vec![(MemberPath::root(), accepts.clone(), None)];
             }
             bindings.push(slot);
         }

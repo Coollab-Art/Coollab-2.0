@@ -14,7 +14,7 @@ use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
-use slots::{Accepts, Encoding, InputSlot, InputSlotContract, IntWidth, SlotId, SlotType};
+use slots::{AcceptedEncodings, Encoding, InputSlot, InputSlotContract, SlotId, SlotType};
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// How a rule reads one of its run-time inputs.
@@ -71,9 +71,9 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf) -> Result<InputSlot> {
         return Err(internal_error!("the leaf `{}` is a Bundle", leaf.name));
     };
     let accepts = match &leaf.kind {
-        LeafKind::Value { .. } => Accepts::of_cpu_value(*produced.value_type()),
+        LeafKind::Value { .. } => AcceptedEncodings::of_cpu_value(*produced.value_type()),
         LeafKind::Image { accepts, .. } => accepts.clone(),
-        LeafKind::Rows(_) => Accepts::only(Encoding::Integer(IntWidth::U32)),
+        LeafKind::Rows(_) => AcceptedEncodings::only(Encoding::Integer),
     };
     Ok(InputSlot::new(InputSlotContract::new(
         id, produced, accepts,

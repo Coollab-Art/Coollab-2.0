@@ -25,7 +25,7 @@ use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, PartNames, W
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::operations::prelude::DtyCount;
-use slots::{Accepts, ElementRole, Encoding, InputSlot, SlotId, ValueType};
+use slots::{AcceptedEncodings, ElementRole, Encoding, InputSlot, SlotId, ValueType};
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -135,7 +135,7 @@ pub enum InputBinding {
         stored_as: Option<(ValueType, Encoding)>,
     },
     /// Read as what its input accepts.
-    Texture { accepts: Accepts },
+    Texture { accepts: AcceptedEncodings },
     /// A read-only storage array of a Table's packed rows (`function_shader::LeafKind::Rows`).
     Rows,
 }
@@ -186,7 +186,7 @@ impl Kernel {
                 InputBinding::Uniform { .. } | InputBinding::Rows => None,
             })
             .collect();
-        let mut pass = HirAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads))
+        let mut pass = HirAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads), &[])
             .with_internal_context(|| format!("the {label} kernel:\n{}", self.wgsl))?;
         pass.label = Some(label.to_owned());
         declare_elements(

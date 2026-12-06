@@ -31,7 +31,7 @@ use crate::wgsl_composer::{
 };
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
 use runtime::operations::prelude::DataType;
-use slots::{Accepts, Application, Encoding, ValueType};
+use slots::{AcceptedEncodings, Application, Encoding, ValueType};
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::LazyLock;
@@ -163,7 +163,7 @@ pub(crate) enum LeafKind {
     },
     /// An image read as a function of a position: a `texture_2d<f32>` accepting this, and for a
     /// hardware filter a `sampler` ([`LeafBindingKind::Sampler`]).
-    Image { accepts: Accepts },
+    Image { accepts: AcceptedEncodings },
     /// A Table's rows packed into one buffer of 32-bit words as this lays them out (`HirPackTable`),
     /// read through accessors: a read-only storage `array<u32>`. Its producer is the Table until
     /// [`FunctionShader::of`] packs it.
@@ -186,7 +186,7 @@ pub(crate) enum LeafBindingKind<'a> {
         encoding: &'a Encoding,
     },
     /// A `texture_2d<f32>` accepting this, fed by the leaf's producer.
-    Texture(&'a Accepts),
+    Texture(&'a AcceptedEncodings),
     /// The sampler of an image the hardware filters, which no producer feeds: bound to a
     /// [`linear_sampler`] the shader's pass adds itself, so it never crosses a call.
     Sampler,
@@ -640,8 +640,8 @@ impl Calls<'_> {
                 // TODO(Color) a hardware sampler blends an sRGB-encoded image's colours in sRGB,
                 // not in linear light: to settle with the conversions in files (the plan's step 8).
                 let accepts = match self.filter {
-                    ImageFilter::Hardware => Accepts::only(premultiplied(read.encoding)),
-                    ImageFilter::ByHand => Accepts::only(read.encoding),
+                    ImageFilter::Hardware => AcceptedEncodings::only(premultiplied(read.encoding)),
+                    ImageFilter::ByHand => AcceptedEncodings::only(read.encoding),
                 };
                 Called::Leaf {
                     leaf: self.leaf(producer, LeafKind::Image { accepts }, "image"),

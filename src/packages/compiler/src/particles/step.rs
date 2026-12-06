@@ -5,6 +5,7 @@ use super::grid::{Alive, BuiltGrid, GridParticles, Sizes, build_grid};
 use super::kernels::{BoundInput, Kernel, PLACEMENT, STEP, UpdateKernels, UpdatePart};
 use super::{
     AttributeKey, Derived, ParticleSystemPlan, PerGrid, RuleInstance, Storage, SystemSource,
+    attribute_stored,
 };
 use crate::gpu_helpers::{HirAllInOneComputePass, LeafName, UniformFields};
 use crate::hir_graph::HirGraph;
@@ -14,7 +15,7 @@ use runtime::UiNodePath;
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
 use slots::{
-    ClockRole, Encoding, Form, InheritedRole, InputSlot, IntWidth, Interface, Role, SlotId,
+    ClockRole, Encoding, Form, InheritedRole, InputSlot, Interface, Role, SlotId,
 };
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
@@ -59,7 +60,7 @@ pub(super) fn connect_random_seeds(
         })?;
         pass.declare_uniform_field(
             field,
-            Encoding::Integer(IntWidth::U32),
+            Encoding::Integer,
             Some(Role::Inherited(role)),
         )?;
         pass.input_pin(field)?.connect(producer)?;
@@ -191,7 +192,7 @@ fn connect_grid(
     // Written up to the count: no need to clear them.
     for (key, name) in &kernel.next_neighbor_bindings {
         let next = HirUninitializedBuffer::new(
-            plan.attribute(key)?.encoding,
+            attribute_stored(plan.attribute(key)?.encoding)?,
             BufferLengthSlot::like(grid.copy(key)?.clone())?,
         )?;
         pass.input_pin(name)?.connect(graph.add_node(next))?;
@@ -316,7 +317,8 @@ pub(super) fn buffer_state(
 ) -> Result<StateSpecOfEncoding> {
     // TODO(Particles) a 3D system's `vec3` attributes: a storage array of them is padded, which no
     // buffer stores (`reflect_storage_element`).
-    buffer_element_size_in_bytes(&encoding).context("a particle attribute in a state")?;
+    buffer_element_size_in_bytes(&attribute_stored(encoding)?)
+        .context("a particle attribute in a state")?;
     let arguments = arguments.iter().map(|(_, pin)| pin.clone()).collect();
     // One step back is all the update reads.
     let depth = NonZeroUsize::MIN;

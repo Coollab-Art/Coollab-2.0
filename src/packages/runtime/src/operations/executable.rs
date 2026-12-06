@@ -274,7 +274,7 @@ mod tests {
             operations: vec![Operation::FlatColorImage(OpFlatColorImage {
                 color: InputPin::new(Operand::Parameter(color)),
                 size: InputPin::new(Operand::Parameter(2)),
-                declared_encoding: None,
+                declared_stored: None,
             })],
             parameters: BTreeMap::from([
                 (0, Parameter::new(DataType::COLOR)),

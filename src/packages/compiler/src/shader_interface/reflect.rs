@@ -6,7 +6,7 @@ use super::bind_group_layout::{BindGroupLayout, BindGroupLayoutEntry};
 use super::length_reads::globals_whose_length_is_read;
 use super::mip_reads::{LevelReads, textures_read_above_level_zero};
 use crate::ir::{StorageContent, TextureSampling, UboField, UboLayout};
-use slots::{Encoding, FloatWidth, IntWidth};
+use slots::{Encoding, Stored};
 
 use runtime::buffer_element_size_in_bytes;
 use runtime::gpu::shader_type::ShaderType;
@@ -200,10 +200,10 @@ fn push_vertex_attribute(
         name.with_context(|| format!("the vertex input at @location({location}) is unnamed"))?;
     let components = float_component_count(module, ty, name)?;
     let encoding = match components {
-        1 => Encoding::Number(FloatWidth::F32),
-        2 => Encoding::Vector2(FloatWidth::F32),
-        3 => Encoding::Vector3(FloatWidth::F32),
-        4 => Encoding::Vector4(FloatWidth::F32),
+        1 => Encoding::Number,
+        2 => Encoding::Vector2,
+        3 => Encoding::Vector3,
+        4 => Encoding::Vector4,
         other => {
             return Err(internal_error!(
                 "the '{name}' vertex input has {other} components, which no vertex format covers"
@@ -374,7 +374,7 @@ fn ubo_layout_from_struct(
     let fields = members
         .iter()
         .map(|member| {
-            let encoding = reflect_field_encoding(module, member.ty, block_name)?;
+            let stored = reflect_field_stored(module, member.ty, block_name)?;
             Ok(UboField {
                 role: None,
                 name: member
@@ -382,8 +382,8 @@ fn ubo_layout_from_struct(
                     .clone()
                     .with_context(|| format!("unnamed field in uniform block '{block_name}'"))?,
                 offset: member.offset,
-                taken_value_type: encoding.value_type(),
-                encoding,
+                taken_value_type: stored.value_type(),
+                stored,
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -394,15 +394,16 @@ fn ubo_layout_from_struct(
 /// the std140 scalar/vector/matrix types are supported; anything else (`bvec`,
 /// a non-square matrix, f16/f64) errors here rather than silently
 /// mis-serializing.
-fn reflect_field_encoding(
+fn reflect_field_stored(
     module: &naga::Module,
     ty: naga::Handle<naga::ir::Type>,
     block_name: &str,
-) -> Result<Encoding> {
+) -> Result<Stored> {
     let inner = &module.types[ty].inner;
-    encoding_of_value_type(inner).ok_or_else(|| {
+    let shader_type = shader_type_of_type(inner).ok_or_else(|| {
         unsupported_error!("uniform block '{block_name}' has a field of unsupported type {inner:?}")
-    })
+    })?;
+    stored_of_shader_type(shader_type)
 }
 
 /// What a storage binding holds: an array of elements, each as a buffer
@@ -439,11 +440,12 @@ fn reflect_storage_content(
     // An atomic is stored as its scalar.
     let element = match &module.types[*base].inner {
         naga::ir::TypeInner::Atomic(scalar) => {
-            encoding_of_value_type(&naga::ir::TypeInner::Scalar(*scalar))
+            shader_type_of_type(&naga::ir::TypeInner::Scalar(*scalar))
         }
-        element => encoding_of_value_type(element),
+        element => shader_type_of_type(element),
     }
     .ok_or_else(unsupported)?;
+    let element = stored_of_shader_type(element)?;
     // A 3-component vector or a matrix is padded in an array, which no buffer
     // stores.
     match buffer_element_size_in_bytes(&element) {
@@ -452,48 +454,49 @@ fn reflect_storage_content(
     }
 }
 
-/// The encoding a shader's scalar, vector or square matrix of 32-bit numbers
-/// is stored in; `None` for any other type (`bvec`, a non-square matrix,
-/// f16/f64).
-pub(crate) fn encoding_of_value_type(inner: &naga::ir::TypeInner) -> Option<Encoding> {
+/// The shader type of a scalar, vector or square matrix of 32-bit numbers; `None` for any other
+/// type (`bvec`, a non-square matrix, f16/f64).
+pub(crate) fn shader_type_of_type(inner: &naga::ir::TypeInner) -> Option<ShaderType> {
     use naga::ir::{ScalarKind, TypeInner, VectorSize};
     Some(match inner {
-        TypeInner::Scalar(scalar) => match scalar.kind {
-            ScalarKind::Float => Encoding::Number(FloatWidth::F32),
-            ScalarKind::Sint => Encoding::Integer(IntWidth::I32),
-            ScalarKind::Uint => Encoding::Integer(IntWidth::U32),
+        TypeInner::Scalar(scalar) if scalar.width == 4 => match scalar.kind {
+            ScalarKind::Float => ShaderType::F32,
+            ScalarKind::Sint => ShaderType::I32,
+            ScalarKind::Uint => ShaderType::U32,
             _ => return None,
         },
-        TypeInner::Vector { size, scalar } => match (scalar.kind, size) {
-            (ScalarKind::Float, VectorSize::Bi) => Encoding::Vector2(FloatWidth::F32),
-            (ScalarKind::Float, VectorSize::Tri) => Encoding::Vector3(FloatWidth::F32),
-            (ScalarKind::Float, VectorSize::Quad) => Encoding::Vector4(FloatWidth::F32),
-            (ScalarKind::Sint, VectorSize::Bi) => Encoding::IntVector2(IntWidth::I32),
-            (ScalarKind::Sint, VectorSize::Tri) => Encoding::IntVector3(IntWidth::I32),
-            (ScalarKind::Sint, VectorSize::Quad) => Encoding::IntVector4(IntWidth::I32),
-            (ScalarKind::Uint, VectorSize::Bi) => Encoding::IntVector2(IntWidth::U32),
-            (ScalarKind::Uint, VectorSize::Tri) => Encoding::IntVector3(IntWidth::U32),
-            (ScalarKind::Uint, VectorSize::Quad) => Encoding::IntVector4(IntWidth::U32),
+        TypeInner::Vector { size, scalar } if scalar.width == 4 => match (scalar.kind, size) {
+            (ScalarKind::Float, VectorSize::Bi) => ShaderType::Vec2F32,
+            (ScalarKind::Float, VectorSize::Tri) => ShaderType::Vec3F32,
+            (ScalarKind::Float, VectorSize::Quad) => ShaderType::Vec4F32,
+            (ScalarKind::Sint, VectorSize::Bi) => ShaderType::Vec2I32,
+            (ScalarKind::Sint, VectorSize::Tri) => ShaderType::Vec3I32,
+            (ScalarKind::Sint, VectorSize::Quad) => ShaderType::Vec4I32,
+            (ScalarKind::Uint, VectorSize::Bi) => ShaderType::Vec2U32,
+            (ScalarKind::Uint, VectorSize::Tri) => ShaderType::Vec3U32,
+            (ScalarKind::Uint, VectorSize::Quad) => ShaderType::Vec4U32,
             _ => return None,
         },
         TypeInner::Matrix {
             columns,
             rows,
             scalar,
-        } if scalar.kind == ScalarKind::Float => match (columns, rows) {
-            (VectorSize::Tri, VectorSize::Tri) => Encoding::Matrix3(FloatWidth::F32),
-            (VectorSize::Quad, VectorSize::Quad) => Encoding::Matrix4(FloatWidth::F32),
+        } if scalar.kind == ScalarKind::Float && scalar.width == 4 => match (columns, rows) {
+            (VectorSize::Tri, VectorSize::Tri) => ShaderType::Mat3F32,
+            (VectorSize::Quad, VectorSize::Quad) => ShaderType::Mat4F32,
             _ => return None,
         },
         _ => return None,
     })
 }
 
-/// The encoding a shader's type holds a value of `encoding` in, the meaning of its numbers aside
-/// (a colour's space, an angle's unit): what [`encoding_of_value_type`] reflects of the type
-/// declaring it. `None` for an encoding no 32-bit shader type holds.
-pub fn shader_layout_of(encoding: &Encoding) -> Option<Encoding> {
-    ShaderType::of(encoding).map(ShaderType::layout)
+/// What a value of `shader_type` stores as reflection finds it, the meaning of its numbers
+/// unknown: the plain ValueType of its numbers ([`ShaderType::layout`]), in its format.
+pub(crate) fn stored_of_shader_type(shader_type: ShaderType) -> Result<Stored> {
+    let (value_type, format) = shader_type.layout();
+    let encoding = Encoding::of_shader_value(value_type)
+        .with_internal_context(|| format!("the plain encoding of a {value_type:?}"))?;
+    Stored::new(encoding, format)
 }
 
 /// What the shader may do with a storage texture: read it, write it, or both.
@@ -996,11 +999,11 @@ void main() { color = tint * scale; }
             layout
                 .fields
                 .iter()
-                .map(|field| (field.name.as_str(), field.offset, field.encoding))
+                .map(|field| (field.name.as_str(), field.offset, field.stored))
                 .collect::<Vec<_>>(),
             vec![
-                ("scale", 0, Encoding::Number(FloatWidth::F32)),
-                ("tint", 16, Encoding::Vector4(FloatWidth::F32)),
+                ("scale", 0, Stored::NUMBER_F32),
+                ("tint", 16, Stored::VECTOR4_F32),
             ]
         );
         assert_eq!(layout.size, 32);
@@ -1046,17 +1049,17 @@ void main() { color = vec4(a + float(b) + float(c) + d.x + e.y + f.z + float(g.x
             layout
                 .fields
                 .iter()
-                .map(|field| (field.name.as_str(), field.encoding))
+                .map(|field| (field.name.as_str(), field.stored))
                 .collect::<Vec<_>>(),
             vec![
-                ("a", Encoding::Number(FloatWidth::F32)),
-                ("b", Encoding::Integer(IntWidth::I32)),
-                ("c", Encoding::Integer(IntWidth::U32)),
-                ("d", Encoding::Vector2(FloatWidth::F32)),
-                ("e", Encoding::Vector3(FloatWidth::F32)),
-                ("f", Encoding::Vector4(FloatWidth::F32)),
-                ("g", Encoding::IntVector2(IntWidth::I32)),
-                ("h", Encoding::IntVector4(IntWidth::U32)),
+                ("a", Stored::NUMBER_F32),
+                ("b", Stored::INTEGER_I32),
+                ("c", Stored::INTEGER_U32),
+                ("d", Stored::VECTOR2_F32),
+                ("e", Stored::new(Encoding::Vector3, slots::Format::F32).unwrap()),
+                ("f", Stored::VECTOR4_F32),
+                ("g", Stored::INT_VECTOR2_I32),
+                ("h", Stored::INT_VECTOR4_U32),
             ]
         );
     }
@@ -1186,19 +1189,19 @@ fn main() {
         let elements = |encoding| Some(StorageContent::Elements(encoding));
         assert_eq!(
             element_of("array<f32>").unwrap(),
-            elements(Encoding::Number(FloatWidth::F32))
+            elements(Stored::NUMBER_F32)
         );
         assert_eq!(
             element_of("array<vec2f>").unwrap(),
-            elements(Encoding::Vector2(FloatWidth::F32))
+            elements(Stored::VECTOR2_F32)
         );
         assert_eq!(
             element_of("array<vec4u>").unwrap(),
-            elements(Encoding::IntVector4(IntWidth::U32))
+            elements(Stored::INT_VECTOR4_U32)
         );
         assert_eq!(
             element_of("array<atomic<u32>>").unwrap(),
-            elements(Encoding::Integer(IntWidth::U32))
+            elements(Stored::INTEGER_U32)
         );
         assert!(element_of("array<vec3f>").is_err());
         assert!(element_of("array<mat4x4f>").is_err());

@@ -12,7 +12,7 @@ use super::{
 };
 use runtime::UiNodePath;
 use slots::prelude::FrequencyValue;
-use slots::{ElementRole, Encoding, FloatWidth, Form, SlotId, Table, ValueType, ValueTypeFamily};
+use slots::{ElementRole, Encoding, Form, SlotId, Table, ValueType, ValueTypeFamily};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use strum::IntoEnumIterator;
@@ -375,9 +375,9 @@ impl NotCopied {
 /// particles copy it at birth: a number, or a 2- or 4-component vector of them.
 fn copied_encoding(value_type: ValueType) -> std::result::Result<Encoding, NotCopied> {
     match value_type {
-        ValueType::Number => Ok(Encoding::Number(FloatWidth::F32)),
-        ValueType::Vector2 => Ok(Encoding::Vector2(FloatWidth::F32)),
-        ValueType::Vector4 => Ok(Encoding::Vector4(FloatWidth::F32)),
+        ValueType::Number => Ok(Encoding::Number),
+        ValueType::Vector2 => Ok(Encoding::Vector2),
+        ValueType::Vector4 => Ok(Encoding::Vector4),
         ValueType::Text
         | ValueType::RichText
         | ValueType::Path

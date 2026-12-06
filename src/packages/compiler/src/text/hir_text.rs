@@ -38,7 +38,7 @@ pub struct HirText {
     /// A font file to load. Empty uses the default font, the embedded Roboto.
     pub font_path: InputPin<DtyPath>,
     pub font_size: InputPin<DtyNumber>,
-    #[hir_node(accepts_cpu_value)]
+    #[hir_node(cpu_value_encodings)]
     pub color: InputPin<DtyColor>,
     pub line_height_multiplier: InputPin<DtyNumber>,
     pub letter_spacing: InputPin<DtyNumber>,

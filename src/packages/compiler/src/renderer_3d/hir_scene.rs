@@ -24,10 +24,10 @@ pub struct HirScene {
     // TODO(Slots) a `Length`, once the length units are designed (`LengthUnit`).
     pub distance: InputPin<DtyNumber>,
     /// The camera turned around the up axis, from +Z towards +X.
-    #[hir_node(accepts_cpu_value)]
+    #[hir_node(cpu_value_encodings)]
     pub azimuth: InputPin<DtyAngle>,
     /// The camera raised above the horizon.
-    #[hir_node(accepts_cpu_value)]
+    #[hir_node(cpu_value_encodings)]
     pub elevation: InputPin<DtyAngle>,
     /// The world-space point the camera looks at.
     pub target: InputPin<DtyPosition3D>,

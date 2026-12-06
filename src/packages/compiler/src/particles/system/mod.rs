@@ -38,7 +38,7 @@ use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::prelude::FrequencyValue;
 use slots::{
-    Accepts, BoundTypes, BundleContract, ClockRole, Encoding, FloatWidth, InheritedRole, InputSlot,
+    AcceptedEncodings, BoundTypes, BundleContract, ClockRole, Encoding, InheritedRole, InputSlot,
     InputSlotContract, Interface, LeafType, OutputSlot, Role, SlotId, Table, ValueType,
 };
 use std::num::NonZeroU32;
@@ -359,7 +359,7 @@ impl HirParticleSystem {
                 Some(InputSlot::new(InputSlotContract::new(
                     SlotId::new(MIN_RATE)?,
                     LeafType::single(ValueType::Frequency),
-                    Accepts::List(vec![Encoding::Frequency(FloatWidth::F64)]),
+                    AcceptedEncodings::only(Encoding::Frequency),
                 )))
             }
             (SystemMode::Fixed { .. }, _) | (SystemMode::Pool { .. }, MinRateFrom::Rules) => None,
@@ -546,7 +546,7 @@ impl HirParticleSystem {
                     DataType::Slot(output.contract.slot_type()),
                 )
                 .with_produces(output.contract.leaf_produces())
-                .with_part_produces(|_| slots::Produces::AtRuntime)
+                .with_part_produces(|_| slots::ProducedEncoding::AtRuntime)
             })
             .collect()
     }

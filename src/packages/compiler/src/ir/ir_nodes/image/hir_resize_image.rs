@@ -3,8 +3,9 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, IntoOutputPin, image_type_of, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ChannelWidth, ColorAccepts, ColorParts,
-    ColorSpace, FloatWidth, LeafType, Part, Produces, RadianceParts, RadianceToColor, SlotType,
+    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, Format,
+    LeafType, Part, ProducedEncoding, RadianceParts, RadianceToColor, RequiredFormat, SlotType,
+    Transfer,
 };
 use utils::Result;
 
@@ -17,7 +18,8 @@ use utils::Result;
 #[hir_node(no_default)]
 pub struct HirResizeImage {
     pub label: Option<String>,
-    #[hir_node(accepts = linear_premultiplied_light())]
+    #[hir_node(encodings = linear_premultiplied_light())]
+    #[hir_node(format = RequiredFormat::AnyOf(vec![Format::F16, Format::F32]))]
     pub image: InputPin<DtyAnyImage>,
     pub placement: InputPin<DtyResizePlacement>,
     pub filter: InputPin<DtyInterpolationFilter>,
@@ -40,18 +42,16 @@ impl HirResizeImage {
     }
 }
 
-/// What it filters: linear, premultiplied light, in floats.
-fn linear_premultiplied_light() -> Accepts {
-    Accepts::Color(ColorAccepts {
+/// What it filters: linear, premultiplied light - in floats, its `format`.
+fn linear_premultiplied_light() -> AcceptedEncodings {
+    AcceptedEncodings::Color(ColorAccepts {
         color: Some(ColorParts {
-            spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+            transfers: Part::List(vec![Transfer::Linear]),
             alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
-            widths: Part::List(vec![ChannelWidth::F16, ChannelWidth::F32]),
             range: AcceptedRange::Overshoot,
         }),
         radiance: Some(RadianceParts {
             alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
-            widths: Part::List(vec![FloatWidth::F16, FloatWidth::F32]),
         }),
         alpha_removal: AlphaRemoval::default(),
         radiance_to_color: RadianceToColor::default(),
@@ -61,8 +61,8 @@ fn linear_premultiplied_light() -> Accepts {
 impl HirResizeImage {
     /// Resized in the encoding it received, once converted to what it
     /// accepts.
-    fn produces(&self) -> Produces {
-        same_as_pin(&self.image.name)
+    fn produces(&self) -> (ProducedEncoding, Option<Format>) {
+        (same_as_pin(&self.image.name), None)
     }
 }
 

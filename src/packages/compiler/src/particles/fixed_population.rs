@@ -16,7 +16,7 @@ use super::step::{
 use super::system_sources::NotCopied;
 use super::{
     AttributeKey, Composition, Dimension, ParticleFilter, ParticleSystemPlan, Storage,
-    SystemSource, Writer,
+    SystemSource, Writer, attribute_stored,
 };
 use crate::hir_graph::HirGraph;
 use crate::ir::*;
@@ -25,7 +25,7 @@ use crate::table::HirRowCount;
 use runtime::operations::prelude::*;
 use slots::{
     BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, InheritedRole, Interface,
-    Member, OutputSlotContract, Produces, Role, SlotId, SlotType, Table,
+    Member, OutputSlotContract, ProducedEncoding, Role, SlotId, SlotType, Table,
 };
 use utils::{OptionExt, Result, ResultExt};
 
@@ -161,12 +161,18 @@ pub(super) fn output_contract(
                 }),
                 _ => None,
             };
-            let produces = match stored {
-                Some(attribute) => Produces::Fixed(attribute.encoding),
-                None => Produces::AtRuntime,
+            let contract = match stored {
+                Some(attribute) => OutputSlotContract::column(
+                    member.id.clone(),
+                    slot_type.clone(),
+                    attribute_stored(attribute.encoding)?,
+                ),
+                None => OutputSlotContract::new(
+                    member.id.clone(),
+                    slot_type.clone(),
+                    ProducedEncoding::AtRuntime,
+                ),
             };
-            let contract =
-                OutputSlotContract::column(member.id.clone(), slot_type.clone(), produces);
             Ok(match &member.role {
                 Some(role) => contract.with_role(role.clone()),
                 None => contract,
@@ -412,7 +418,7 @@ fn seed_graph(
     };
     let row_count = parameter(ROW_COUNT)?.try_typed::<DtyCount>()?;
     let zeroed = {
-        let zeroed = HirZeroedBuffer::new(encoding, BufferLengthSlot::count(row_count))?;
+        let zeroed = HirZeroedBuffer::new(attribute_stored(encoding)?, BufferLengthSlot::count(row_count))?;
         graph.add_node(zeroed)
     };
     let (_, binding) = (kernel.attribute_bindings.first())

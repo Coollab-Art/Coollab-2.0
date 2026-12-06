@@ -10,9 +10,9 @@ use runtime::gpu::texel_conversion::luminance_wgsl;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
-    Accepts, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding, EnumValueBridge,
-    FloatWidth, Form, IntWidth, LeafType, Member, OutputSlotContract, Produces, ResolvedConversion,
-    Role, Rounding, SlotId, SlotType, Table, WireReading,
+    AcceptedEncodings, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding, EnumValueBridge,
+    Form, LeafType, Member, OutputSlotContract, ResolvedConversion, Role, Rounding, SlotId,
+    SlotType, Stored, Table, WireReading,
 };
 use utils::{OptionExt, Result};
 
@@ -53,15 +53,11 @@ pub struct HirImagePixels {
 
 /// Each column of the Table it gives, in order: the role it plays, what it holds, and the write
 /// kernel's binding of it.
-const COLUMNS: [(ElementRole, Encoding, &str); 2] = [
-    (
-        ElementRole::Position,
-        Encoding::Vector2(FloatWidth::F32),
-        "positions",
-    ),
+const COLUMNS: [(ElementRole, Stored, &str); 2] = [
+    (ElementRole::Position, Stored::VECTOR2_F32, "positions"),
     (
         ElementRole::Color,
-        Encoding::linear_float_color(AlphaEncoding::Straight),
+        Stored::shader_color(AlphaEncoding::Straight),
         "colors",
     ),
 ];
@@ -84,15 +80,17 @@ impl HirImagePixels {
     }
 
     /// The encoding it reads its image in, which is also what its `color` column holds: linear,
-    /// straight alpha, f32 (`284-Image Inputs and Image Pixels.md`).
-    pub fn image_accepts() -> Accepts {
-        Accepts::only(Encoding::linear_float_color(AlphaEncoding::Straight))
+    /// straight alpha (`284-Image Inputs and Image Pixels.md`).
+    pub fn image_accepts() -> AcceptedEncodings {
+        AcceptedEncodings::only(Encoding::linear_color(AlphaEncoding::Straight))
     }
 
     /// The Table it gives: `position`, `color`, each playing its role.
     pub fn table() -> Result<Table> {
         let columns = (COLUMNS.iter())
-            .map(|(role, encoding, _)| Member::playing(*role, SlotType::column_holding(encoding)))
+            .map(|(role, stored, _)| {
+                Member::playing(*role, SlotType::column_holding(&stored.encoding()))
+            })
             .collect();
         Table::new(columns, vec![])
     }
@@ -100,11 +98,11 @@ impl HirImagePixels {
     /// The contract of the Table it gives, each column in the encoding its kernel writes.
     pub fn output_contract() -> Result<OutputSlotContract> {
         let columns = (COLUMNS.iter())
-            .map(|(role, encoding, _)| {
+            .map(|(role, stored, _)| {
                 OutputSlotContract::column(
                     role.slot_id(),
-                    LeafType::holding(encoding, Form::List),
-                    Produces::Fixed(*encoding),
+                    LeafType::holding(&stored.encoding(), Form::List),
+                    *stored,
                 )
                 .with_role(Role::Element(*role))
             })
@@ -192,26 +190,23 @@ impl TypedHirNode for HirImagePixels {
             pass.input_pin("rows")?.connect(rows)
         };
         let row_counts = {
-            let zeroed = HirZeroedBuffer::new(
-                Encoding::Integer(IntWidth::U32),
-                BufferLengthSlot::count(rows),
-            )?;
+            let zeroed = HirZeroedBuffer::new(Stored::INTEGER_U32, BufferLengthSlot::count(rows))?;
             let zeroed = graph.add_node(zeroed);
-            let mut pass = HirAllInOneComputePass::new(&count_wgsl(), reads())?;
+            let mut pass = HirAllInOneComputePass::new(&count_wgsl(), reads(), &[])?;
             pass.label = Some(format!("{label} counted"));
             connect_shared_inputs(&mut pass)?;
             pass.input_pin("row_counts")?.connect(zeroed)?;
             graph.add_node(pass)?.output_pin_named("row_counts")?
         };
         let written = {
-            let mut pass = HirAllInOneComputePass::new(&write_wgsl(), reads())?;
+            let mut pass = HirAllInOneComputePass::new(&write_wgsl(), reads(), &[])?;
             pass.label = Some(format!("{label} written"));
             connect_shared_inputs(&mut pass)?;
             pass.input_pin("row_counts")?.connect(row_counts)?;
-            for (_, encoding, binding) in COLUMNS {
+            for (_, stored, binding) in COLUMNS {
                 // Sized to the capacity; only the first `pixel_count` rows are written.
-                let zeroed = HirZeroedBuffer::new(encoding, BufferLengthSlot::count(capacity))?;
-                pass.declare_storage_element(binding, encoding)?;
+                let zeroed = HirZeroedBuffer::new(stored, BufferLengthSlot::count(capacity))?;
+                pass.declare_storage_element(binding, stored.encoding())?;
                 pass.input_pin(binding)?.connect(graph.add_node(zeroed))?;
                 pass.buffer_counted_by(binding, PIXEL_COUNT_BINDING)?;
             }

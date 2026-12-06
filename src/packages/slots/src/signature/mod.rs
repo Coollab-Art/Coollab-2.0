@@ -140,6 +140,9 @@ pub struct ColumnsAdded {
 /// What a leaf part of an output produces, at its path: its encoding, and the format it fixes.
 pub type LeafProduction = (MemberPath, ProducedEncoding, Option<Format>);
 
+/// What a leaf part of an input accepts, at its path: its encodings, and the format it requires.
+pub type LeafAcceptance = (MemberPath, AcceptedEncodings, Option<RequiredFormat>);
+
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct LeafOutput {
     pub slot_type: LeafType,
@@ -428,7 +431,7 @@ impl InputSlotContract {
 
     /// What each of its leaf parts accepts, and the format it requires, in the order and with
     /// the paths of `SlotType::leaves`: itself when a leaf.
-    pub fn leaf_accepts(&self) -> Vec<(MemberPath, AcceptedEncodings, Option<RequiredFormat>)> {
+    pub fn leaf_accepts(&self) -> Vec<LeafAcceptance> {
         let mut leaves = Vec::new();
         for_each_leaf(self, &mut |ids, leaf: &LeafInput, _| {
             leaves.push((

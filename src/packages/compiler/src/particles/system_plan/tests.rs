@@ -3,7 +3,7 @@ use crate::particles::{
     Derived, ParticleFilter, ParticleRuleSource, PlacedRule, SizePart, TestRule, radius_inputs,
     test_rule_source, ui_node_path,
 };
-use slots::{Compose, FloatWidth};
+use slots::Compose;
 use std::num::NonZeroU32;
 
 const SPRAY: TestRule = TestRule {
@@ -122,8 +122,8 @@ fn an_init_rule_writes_over_a_table_spawner_s_column() {
 /// never written after; two spawners copying a column of one name share its attribute.
 #[test]
 fn each_copied_column_is_an_attribute_written_at_birth() {
-    let number = Encoding::Number(FloatWidth::F32);
-    let vector = Encoding::Vector2(FloatWidth::F32);
+    let number = Encoding::Number;
+    let vector = Encoding::Vector2;
     let source = SystemSource {
         table_spawners: vec![
             table_spawner(5, vec![(slot("weight"), number), (slot("heading"), vector)]),
@@ -645,7 +645,7 @@ fn init(velocity: Vector) -> f32 { return length(velocity); }
         wgsl: r"
 fn init() -> vec4<f32> { return vec4<f32>(1.0); }
 ",
-        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "color", "transfer": "Linear", "alpha": "Straight"}}}]}"#,
     };
     let (spray, set_velocity, away, color) = (
         rule(SPAWN_ON_CLICK),
