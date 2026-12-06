@@ -11,9 +11,15 @@ mod table;
 use crate::Result;
 use crate::graph_tests::verify_all_files_registered;
 use crate::test_definition::{Authored, IntoRoot, Root, TestDef};
-use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
-use coollab_formats::{BrickText, shipped_modules};
+use compiler::SharedModuleResolver;
+use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph};
+use coollab_formats::{
+    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind, shipped_modules,
+};
+use coollab_scenes::SceneCopySource;
+use runtime::NodeId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
+use slots::{LeafType, SlotId, SlotType};
 use std::path::Path;
 use utils::ResultExt;
 
@@ -66,6 +72,55 @@ impl IntoRoot for Project {
             authored: self.authored,
         })
     }
+}
+
+/// The scene [`into_isf`] wires into its ISF.
+const INTO_ISF_SOURCE: SceneId = SceneId::from_raw(1);
+
+/// The output `output` of `source`, the scene [`INTO_ISF_SOURCE`], wired into the image input
+/// `inputImage` of the ISF at `isf` (from the tests' folder), shown through an image Output.
+fn into_isf(source: Scene, output: &str, isf: &str) -> Result<Project> {
+    let isf_id = SceneId::from_raw(2);
+    let mut scenes = Scenes::new();
+    scenes.insert_keeping_compiles(source);
+    scenes.insert_keeping_compiles(copied_scene(isf_id, isf)?);
+    let ui_node = |label: &str, kind| UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind);
+    let image = OutputDeclaration {
+        id: SlotId::new("image")?,
+        label: "image".to_owned(),
+        slot_type: SlotType::Leaf(LeafType::COLOR_IMAGE),
+        archetype_part: None,
+    };
+    let graph = UiGraph {
+        scene: SceneId::from_raw(0),
+        nodes: vec![
+            ui_node("source", UiNodeKind::Scene(PlacedScene::new(INTO_ISF_SOURCE))),
+            ui_node("isf", UiNodeKind::Scene(PlacedScene::new(isf_id))),
+            ui_node("image", UiNodeKind::Output(image)),
+        ],
+        connections: vec![
+            UiConnection::new(UiNodeIndex(0), output, UiNodeIndex(1), "input_image")?,
+            UiConnection::new(UiNodeIndex(1), "image", UiNodeIndex(2), GRAPH_UI_NODE_PIN)?,
+        ],
+    };
+    Ok(Project {
+        graph,
+        shown: UiNodeIndex(2),
+        scenes,
+        authored: Authored::default(),
+    })
+}
+
+/// The file at `path` (from the tests' folder), as a project copies it, as the scene `id`.
+fn copied_scene(id: SceneId, path: &str) -> Result<Scene> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+    let source = SceneCopySource::read(&path)?;
+    Ok(Scene::from_source(
+        id,
+        &utils::display_filename(&path),
+        SceneHashes::of_whole_source(source.version_hash()),
+        source.with_modules(SharedModuleResolver::none()),
+    ))
 }
 
 /// The shipped Brick named `name`, as a project copies it, as the scene `id`.

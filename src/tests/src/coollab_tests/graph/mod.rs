@@ -14,6 +14,7 @@ coollab_tests!(
     overshoot_between_isfs,
     overshoot_through_isf_blur,
     placed_graph_scene,
+    png_into_isf_lod_blur,
     png_through_isf_blur,
     sixteen_bits_through_isf_blur,
     time_from_the_placing_graph,

@@ -17,8 +17,13 @@ use slots::prelude::{EnumOption, EnumValue, LengthValue, Position2DValue, Value}
 use slots::{LeafType, SlotId, SlotPath, SlotType};
 
 coollab_tests!(
+    checkerboard_into_isf_lod_blur,
     colors_mixed_toward_transparent,
-    disk_into_isf,
+    disk_into_isf {
+        test_by_macro,
+        test_by_texture2d
+    },
+    disk_into_isf_by_texel_fetch,
     gradient_mapped_distances,
     mixed_the_short_way,
     noise_radius_disk,
