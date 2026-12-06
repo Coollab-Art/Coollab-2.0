@@ -170,6 +170,17 @@ impl FunctionCode {
         &self.capture_types
     }
 
+    /// What the input passing each capture across a call accepts: an image what its sampling
+    /// reads, any other as it arrives.
+    pub(crate) fn capture_accepts(&self) -> Vec<Option<AcceptedEncodings>> {
+        (self.leaves.iter())
+            .map(|leaf| match leaf {
+                LeafKind::Image(accepts) => Some(accepts.clone()),
+                LeafKind::Value { .. } | LeafKind::Rows(_) => None,
+            })
+            .collect()
+    }
+
     pub(crate) fn key(&self) -> u64 {
         self.key
     }

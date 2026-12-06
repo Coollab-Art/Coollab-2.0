@@ -461,7 +461,7 @@ mod tests {
         .unwrap();
         call.input_pin("images").unwrap().connect(produced).unwrap();
         let call = graph.add_node(call);
-        graph.set_output(call.output_pin().unwrap());
+        graph.set_output(call.unwrap().output_pin().unwrap());
         let executable = codegen_blocking(&graph).unwrap();
         let conversions = executable
             .entry_function()
@@ -575,7 +575,7 @@ mod tests {
         .unwrap();
         call.call_site = Some(UiNodePath::of_ui_node(reader()));
         call.input_pin("image").unwrap().connect(image).unwrap();
-        let call = graph.add_node(call).output_pin().unwrap();
+        let call = graph.add_node(call).unwrap().output_pin().unwrap();
         graph.set_output(call);
         let warnings = insert_conversions(&mut graph).unwrap();
         (graph, warnings)
@@ -784,7 +784,7 @@ mod tests {
         )
         .unwrap();
         call.input_pin("image").unwrap().connect(image).unwrap();
-        let call = graph.add_node(call).output_pin().unwrap();
+        let call = graph.add_node(call).unwrap().output_pin().unwrap();
         let resized = resized(&mut graph, call);
         graph.set_output(resized);
         assert_eq!(
@@ -857,7 +857,7 @@ mod tests {
         .unwrap();
         call.input_pin("image").unwrap().connect(image).unwrap();
         call.input_pin("mask").unwrap().connect(mask).unwrap();
-        graph.add_node(call).output_pin().unwrap()
+        graph.add_node(call).unwrap().output_pin().unwrap()
     }
 
     fn uninitialized(graph: &mut IrGraph, stored: Stored) -> OutputPin<TypedAtConstruction> {
@@ -989,7 +989,7 @@ mod tests {
             let image = uninitialized(&mut graph, encoding);
             call.input_pin(input).unwrap().connect(image).unwrap();
         }
-        let call = graph.add_node(call).output_pin().unwrap();
+        let call = graph.add_node(call).unwrap().output_pin().unwrap();
         graph.set_output(call);
         let executable = codegen_blocking(&graph).unwrap();
         let conversion = executable
@@ -1058,7 +1058,7 @@ mod tests {
         .unwrap();
         call.input_pin("numbers").unwrap().connect(numbers).unwrap();
         let call = graph.add_node(call);
-        graph.set_output(call.output_pin().unwrap());
+        graph.set_output(call.unwrap().output_pin().unwrap());
         let mut converted = graph.clone();
         insert_conversions(&mut converted).unwrap();
         assert_eq!(

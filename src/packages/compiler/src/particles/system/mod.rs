@@ -746,7 +746,7 @@ impl TypedHirNode for HirParticleSystem {
                 .find(|pin| pin.plays(role))
                 .and_then(|pin| pin.producer())
         })?;
-        Ok(graph.add_node(call))
+        graph.add_node(call)
     }
 }
 

@@ -10,7 +10,7 @@
 
 use crate::compile::{BodySignature, compile_body, compile_expanded, compile_unit, verify_signature};
 use crate::hir_graph::ErasedHirNode;
-use crate::ir::IrGraph;
+use crate::ir::{IrGraph, ReturnedFunction};
 use derivative::Derivative;
 use runtime::operations::Executable;
 use slots::{InheritedRole, Role};
@@ -63,6 +63,7 @@ struct CalleeData {
     /// The callee it is a specialization of, kept alive by it, so a specialization found again
     /// is found where it was made.
     #[derivative(Debug = "ignore")]
+    #[expect(dead_code, reason = "held only to keep the callee it specializes alive")]
     specializing: Option<Callee>,
 }
 
@@ -70,8 +71,12 @@ struct CalleeData {
 enum Unit {
     /// The HirNode its build gives.
     Built(Arc<BuildFn>),
-    /// A graph already expanded: a specialization its caller made.
-    Expanded(Mutex<IrGraph>),
+    /// A graph already expanded: a specialization its caller made, and what its caller composes
+    /// of the functions it returns.
+    Specialized {
+        graph: Mutex<IrGraph>,
+        returned: Vec<ReturnedFunction>,
+    },
 }
 
 impl Unit {
@@ -176,12 +181,13 @@ impl Callee {
     }
 
     /// Its specialization of identity `identity`, the one already made while it is alive, else
-    /// the graph `expand` gives, compiled once expanded, named `name`.
+    /// the graph `expand` gives, compiled once expanded, named `name`, and the functions it
+    /// returns.
     pub(crate) fn specialized(
         &self,
         identity: u64,
         name: impl Into<String>,
-        expand: impl FnOnce() -> Result<IrGraph>,
+        expand: impl FnOnce() -> Result<(IrGraph, Vec<ReturnedFunction>)>,
     ) -> Result<Callee> {
         let mut specialized = utils::lock(&self.0.specialized);
         if let Some(callee) = specialized.get(&identity).and_then(WeakCallee::upgrade) {
@@ -189,10 +195,14 @@ impl Callee {
         }
         specialized.retain(|_, callee| callee.0.strong_count() > 0);
         let key = (self.0.key.as_ref()).map(|key| format!("{key}/specialized/{identity:x}"));
+        let (graph, returned) = expand()?;
         let callee = Self::of_unit(
             name.into(),
             key,
-            Unit::Expanded(Mutex::new(expand()?)),
+            Unit::Specialized {
+                graph: Mutex::new(graph),
+                returned,
+            },
             None,
             Some(self.clone()),
         );
@@ -231,6 +241,14 @@ impl Callee {
 
     pub fn name(&self) -> &str {
         &self.0.name
+    }
+
+    /// The functions a specialization returns, which its caller composes.
+    pub(crate) fn returned(&self) -> &[ReturnedFunction] {
+        match &self.0.unit {
+            Unit::Specialized { returned, .. } => returned,
+            Unit::Built(_) => &[],
+        }
     }
 
     /// The roles of a body's parameters after its positional ones, in order.
@@ -330,7 +348,7 @@ impl Callee {
     /// both degraded.
     async fn build_and_compile(&self, task: &TaskContext) -> Result<(Executable, Vec<Error>)> {
         let graph = match &self.0.unit {
-            Unit::Expanded(graph) => utils::lock(graph).clone(),
+            Unit::Specialized { graph, .. } => utils::lock(graph).clone(),
             Unit::Built(_) => {
                 let Built { node, mut warnings } = match self.built() {
                     Some(built) => built?.clone(),

@@ -1814,7 +1814,7 @@ fn a_call_disagreeing_with_its_executable_is_refused() {
             )
             .unwrap(),
         );
-        graph.set_output(call.output_pin().unwrap());
+        graph.set_output(call.unwrap().output_pin().unwrap());
         codegen_blocking(&graph)
     };
     assert!(codegen_call(&interface).is_ok());
@@ -1849,7 +1849,7 @@ fn a_call_disagreeing_with_its_executable_is_refused() {
         .connect(graph.add_node(HirConstant::new(IntegerValue(1))))
         .unwrap();
     let call = graph.add_node(call);
-    graph.set_output(call.output_pin().unwrap());
+    graph.set_output(call.unwrap().output_pin().unwrap());
     assert!(codegen_blocking(&graph).is_err());
 }
 
@@ -1956,7 +1956,7 @@ fn a_callee_returning_an_image_fits_a_call_declaring_its_colour_kind() {
             )
             .unwrap(),
         );
-        graph.set_output(call.output_pin().unwrap());
+        graph.set_output(call.unwrap().output_pin().unwrap());
         codegen_blocking(&graph)
     };
     assert!(codegen_call(DataType::COLOR_IMAGE).is_ok());
@@ -2125,7 +2125,7 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
     call.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 7)));
     let mut graph = IrGraph::new();
     let call = graph.add_forwarding(call);
-    graph.set_output(call.output_pin().unwrap());
+    graph.set_output(call.unwrap().output_pin().unwrap());
     let warnings = codegen_with_warnings(&graph).unwrap();
     let [warning] = warnings.as_slice() else {
         panic!("expected one warning, got {warnings:?}");

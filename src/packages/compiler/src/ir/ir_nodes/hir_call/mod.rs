@@ -9,11 +9,17 @@ use runtime::UiNodePath;
 use runtime::operations::prelude::{
     DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint, StaticValueType,
 };
+use crate::ir::ValueFunctionType;
 use slots::{
-    AcceptedEncodings, BoundTypes, ClockRole, Genericity, InheritedRole, InputSlot, Interface,
+    AcceptedEncodings, BoundTypes, Carrier, ClockRole, Encoding, Held, LeafType, ProducedEncoding, Genericity, InheritedRole, InputSlot, Interface,
     OutputSlot, Role,
 };
 use std::num::NonZeroU32;
+
+mod crossing;
+#[cfg(test)]
+mod tests;
+pub(crate) use crossing::{BuildFirst, ReturnedFunction};
 use utils::{Result, internal_error};
 
 /// How often a call steps its callee, at the rate `Rate` gives: the producer
@@ -328,10 +334,15 @@ impl HirCall {
     }
 }
 
+/// A call no function crosses is atomic; one a function crosses is specialized for it
+/// (`crossing.rs`).
 impl TypedHirNode for HirCall {
-    type Outputs = OutputPins;
+    type Outputs = Result<OutputPins>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        graph.add_atomic(self)
+        if self.crosses_functions() {
+            return self.expand_crossing(graph);
+        }
+        Ok(graph.add_atomic(self))
     }
 }
 
@@ -344,11 +355,36 @@ impl IntoIrNode for HirCall {
 /// The output a call gives for `slot`, and what each of its parts produces,
 /// at a placement binding its generic slots `bound_types`.
 pub fn callee_output_spec(slot: &OutputSlot, bound_types: &BoundTypes) -> Result<OutputPinSpec> {
-    Ok(OutputPinSpec::new(
-        slot.contract.id.as_str(),
-        DataType::Slot(slot.contract.bound_type(bound_types)?),
+    let bound_type = slot.contract.bound_type(bound_types)?;
+    let produced = slot.contract.leaf_in(bound_types.dimension());
+    if let (Some(leaf), Some(produced)) = (bound_type.as_leaf(), produced)
+        && produced.carrier == Carrier::Code
+    {
+        let encoding = match &produced.encoding {
+            ProducedEncoding::Fixed(Held::Value(encoding)) => Some(*encoding),
+            _ => None,
+        };
+        return Ok(OutputPinSpec::new(
+            slot.contract.id.as_str(),
+            code_function_type(leaf, encoding)?.pin_type(),
+        ));
+    }
+    Ok(
+        OutputPinSpec::new(slot.contract.id.as_str(), DataType::Slot(bound_type))
+            .with_produces(slot.contract.bound_leaf_produces(bound_types)?),
     )
-    .with_produces(slot.contract.bound_leaf_produces(bound_types)?))
+}
+
+/// The function a leaf of `leaf` crossing a call as code is ([`Carrier::Code`]): in `encoding`
+/// where its slot fixes one, else in the encoding a shader works on its ValueType in.
+fn code_function_type(leaf: &LeafType, encoding: Option<Encoding>) -> Result<ValueFunctionType> {
+    match encoding {
+        Some(encoding) => Ok(ValueFunctionType {
+            encoding,
+            form: leaf.form().clone(),
+        }),
+        None => ValueFunctionType::in_working_encoding(leaf),
+    }
 }
 
 /// The pin a call takes the input `slot` of its callee through, at a placement binding its generic
@@ -357,10 +393,19 @@ pub fn argument_pin(
     slot: &InputSlot,
     bound_types: &BoundTypes,
 ) -> Result<InputPin<TypedAtConstruction>> {
-    let mut pin = InputPin::new_typed(
-        slot.contract.id.as_str(),
-        DataType::Slot(slot.contract.bound_type(bound_types)?),
-    );
+    let bound_type = slot.contract.bound_type(bound_types)?;
+    let read = slot.contract.leaf_in(bound_types.dimension());
+    let pin_type = match (bound_type.as_leaf(), read) {
+        (Some(leaf), Some(read)) if read.carrier == Carrier::Code => {
+            let encoding = match &read.encodings {
+                AcceptedEncodings::List(encodings) if encodings.len() == 1 => encodings.first().copied(),
+                _ => None,
+            };
+            code_function_type(leaf, encoding)?.pin_type()
+        }
+        _ => DataType::Slot(bound_type).into(),
+    };
+    let mut pin = InputPin::new_typed(slot.contract.id.as_str(), pin_type);
     let fields = slot.fields(bound_types.dimension());
     pin.label = fields.label.clone();
     pin.description = fields.description.clone();

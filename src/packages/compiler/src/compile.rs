@@ -8,7 +8,7 @@ use crate::gpu_helpers::{
     HirPlot, HirRamp, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
-use crate::ir::{
+use crate::ir::{BuildFirst, 
     HirAsImage, HirConvertImage, IrGraph, ValueFunctionType, codegen,
     verify_value_functions_stay_in_their_unit,
 };
@@ -57,7 +57,34 @@ pub async fn compile_unit(
     node: Box<dyn ErasedHirNode>,
     task: &TaskContext,
 ) -> Result<(Executable, Vec<Error>)> {
-    compile_expanded(expand(node)?, task).await
+    compile_expanded(expand_building_callees(node, task).await?, task).await
+}
+
+/// `node` expanded ([`expand`]), each callee a function crosses the call of built first: a call
+/// composing the functions crossing it expands its callee's graph, so an expansion meeting one not
+/// built yet stops, builds it, and expands again - once per callee met.
+// TODO(Compiler) build every callee one expansion meets before expanding again, in parallel, not
+// one per expansion.
+pub(crate) async fn expand_building_callees(
+    node: Box<dyn ErasedHirNode>,
+    task: &TaskContext,
+) -> Result<IrGraph> {
+    loop {
+        let error = match expand(node.clone_box()) {
+            Ok(graph) => return Ok(graph),
+            Err(error) => error,
+        };
+        let Some(BuildFirst(callee)) = error.find::<BuildFirst>().cloned() else {
+            return Err(error);
+        };
+        callee.start_build(task).await?;
+        if callee.built().is_none() {
+            return Err(internal_error!(
+                "{} is still not built once its build ended",
+                callee.name()
+            ));
+        }
+    }
 }
 
 /// What a gated container passes its body and reads back from it.
@@ -103,7 +130,7 @@ pub(crate) async fn compile_body(
     outputs: &[BodyOutput],
     task: &TaskContext,
 ) -> Result<(Executable, Vec<Error>)> {
-    let mut graph = expand(node)?;
+    let mut graph = expand_building_callees(node, task).await?;
     for (output, read) in graph.outputs.iter_mut().zip(outputs) {
         if let Some(accepts) = &read.accepts {
             output.accepts = Some(accepts.clone());
