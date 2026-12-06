@@ -3,7 +3,8 @@ use naga::{Expression, Function, Handle, Module, SwizzleComponent};
 use std::collections::{HashMap, HashSet};
 use utils::{Error, user_error};
 
-/// A call of a function input away from the point the function calling it is evaluated at.
+/// A call of a function input away from the point the function calling it is evaluated at
+/// (`328-Regions.md`).
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct CallElsewhere {
     /// The input called, as `inputs` names it.

@@ -17,7 +17,8 @@ use utils::{OptionExt, Result, ResultExt};
 /// image a pass binds - at the resolution and in a format its storage requirement says, one bake
 /// shared by every input reading it alike. A bake read away from the points it is evaluated at
 /// (`HirAsImage::growths`) covers the frame grown by the union of how far each of its readers
-/// reads, at the density its resolution gives the frame (`HirBakeRegion`), evaluated each frame.
+/// reads, at the density its resolution gives the frame (`HirBakeRegion`), evaluated each frame
+/// (`328-Regions.md`).
 /// Runs once per unit, after expansion and before `insert_conversions`, which converts each
 /// bake's image like any other.
 pub(crate) fn insert_bakes(graph: &mut IrGraph) -> Result<()> {

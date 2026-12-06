@@ -293,3 +293,5 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Node authors share random draws through the `coollab::random` module (random directions, points in a disk, box or cone, a count that averages to any rate), the same in 2D and 3D
 - 🟦 Image pixels takes a resolution: a shape or a pattern wired into it is drawn straight at that size, giving one row per pixel, instead of at the size of the preview
 - ✨ A wire carrying a shape or a pattern into an image input shows, in the Inspector, the size it is drawn at ("Baked at"): the render size, or the size another input of that node receives, where it has one
+- 🟦 An image read past its edge is transparent by default, so it composites over anything; the Image file node's Outside setting mirrors, repeats or stretches its edge instead
+- 🐛 Push by Image reads the image correctly near the frame's edge, instead of the edge's colour stretched past it

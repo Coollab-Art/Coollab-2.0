@@ -12,6 +12,7 @@ Store screenshots and ensure shaders still compile and render the same as on the
 
 - Tests in a run share one wgpu device, so one test's GPU error can be reported as another test's failure - see [[Test Isolation]]
 - **A setting baked at construction cannot be a variant, so each value is a test folder of its own**: `particles/pile`, `pile_in_one_pass` and `pile_of_boxes` are one scene differing by the particles' shape and the iterations of a rule ([[Particle]]). A variant setting a compile-time input of the root - recompiling per variant, each with its own reference - would make them one test of three variants?
+- **A reference is named per variant, not per test function**, so two test functions of one folder sharing a variant name share one reference: `colored_past_an_image`'s hand-filtered and hardware-filtered tests compare to the same image, which works only because the two filters agree within 1/255 (step 6b, `328-Regions.md`). A reference keyed by the function too would let two tests of one scene differ?
 - **Clean up the duplicated test code**, now that `guidelines/testing.md` lets tests share helpers at their nearest common ancestor (the user, 2026-12-06): list the clones with a token-based detector (`npx jscpd src/tests`), then refactor group by group, each moved reference judged; the `pile` trio first (150 lines three times, one builder taking the shape and the iterations). A plan of its own, after the functions plan; not urgent.
 
 ## Speed of the tests app itself

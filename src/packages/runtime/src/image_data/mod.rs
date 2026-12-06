@@ -42,7 +42,8 @@ pub struct ImageData {
 }
 
 /// The part of the scene frame an image spans, and what it is outside it: what its producer says,
-/// which every function reading it reads at runtime, whatever the calls between them.
+/// which every function reading it reads at runtime, whatever the calls between them
+/// (`328-Regions.md`).
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct ImageSpan {
     /// `None` for the frame of its own size (`Region2D::frame_of`): its height spanning

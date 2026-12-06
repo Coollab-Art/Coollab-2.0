@@ -1,6 +1,6 @@
 //! What part of the scene frame a function is read over, how far from the point it is evaluated
 //! at an input of it is read, and what an image is outside the part it spans. See
-//! `frame.rs` for the frame itself.
+//! `frame.rs` for the frame itself, `328-Regions.md` for the decisions.
 
 use crate::EnumValueBridge;
 use glam::DVec2;
