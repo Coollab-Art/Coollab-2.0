@@ -2,13 +2,13 @@ use crate::TableRows;
 use crate::prelude::Value;
 use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, ByDimension, Dimension, Domain, EditingSpec,
-    FunctionSlot, InheritedRole, InputContent, InputSlotContract, LeafOutput, LeafType,
-    LibraryEntryId, OptionId, OutputContent, OutputSlotContract, ProducedEncoding, Role, Signature,
-    SlotId, SlotPath, SlotType, SoftRange, ValueType,
+    Encoding, EnumValueBridge, FunctionSlot, InheritedRole, InputContent, InputSlotContract,
+    LeafOutput, LeafType, LibraryEntryId, OptionId, OutputContent, OutputSlotContract,
+    ProducedEncoding, Role, Signature, SlotId, SlotPath, SlotType, SoftRange, ValueType,
 };
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use utils::{Result, ResultExt, to_title_case, user_error};
+use utils::{OptionExt, Result, ResultExt, to_title_case, user_error};
 
 /// An input as its author declares it: what binds the compiled code, what
 /// it receives with nothing set, and what only the UI reads.
@@ -145,6 +145,19 @@ impl InputSlot {
             default_function: None,
             default_rows: None,
         }
+    }
+
+    /// An Enum input of `T`'s options, its id `id`, starting at `T`'s default option and edited
+    /// as a dropdown of them.
+    pub fn of_enum<T: EnumValueBridge>(id: &str) -> Result<Self> {
+        let contract = InputSlotContract::new(
+            SlotId::new(id)?,
+            LeafType::single(ValueType::Enum),
+            AcceptedEncodings::only(Encoding::Enum),
+        );
+        let default = T::default_value()
+            .with_internal_context(|| format!("the Enum of the input `{id}` has no option"))?;
+        Ok(Self::new(contract).with_default(default, T::editing_spec()))
     }
 
     /// Its label, description, default, identity and editing in `dimension`.

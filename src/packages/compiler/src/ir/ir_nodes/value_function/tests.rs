@@ -8,7 +8,6 @@ use crate::ir::HirConstant;
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
 use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
-use slots::Bounds;
 use slots::prelude::NumberValue;
 use slots::{
     Affine, AlphaEncoding, ColorToNumber, Domain, Encoding, Fit, Form, InputKind, LeafType,
@@ -440,8 +439,9 @@ fn a_parameter_is_passed_as_its_shader_value() {
     }
 }
 
-/// A function of a position reading its image input as `body` does, `bounds` declared on it.
-fn reading_an_image(body: &str, bounds: Option<Bounds>) -> HirValueFunction {
+/// A function of a position reading its image input as `body` does, declaring its `bounds` where
+/// `declares_bounds`.
+fn reading_an_image(body: &str, declares_bounds: bool) -> HirValueFunction {
     let image = crate::test_utils::image_function_type(Encoding::linear_color(
         AlphaEncoding::Premultiplied,
     ));
@@ -452,8 +452,8 @@ fn reading_an_image(body: &str, bounds: Option<Bounds>) -> HirValueFunction {
         image.clone(),
         &[("image", image)],
     );
-    if let Some(bounds) = bounds {
-        function.set_bounds("image", bounds).unwrap();
+    if declares_bounds {
+        function.declare_bounds("image").unwrap();
     }
     function
 }
@@ -461,30 +461,24 @@ fn reading_an_image(body: &str, bounds: Option<Bounds>) -> HirValueFunction {
 /// Read at the point it is evaluated at, itself or through a helper, an input needs no bounds.
 #[test]
 fn an_input_read_at_its_point_needs_no_bounds() {
-    reading_an_image("return image(position);", None)
+    reading_an_image("return image(position);", false)
         .verify()
         .unwrap();
-    reading_an_image("return helper(position);", None)
+    reading_an_image("return helper(position);", false)
         .verify()
         .unwrap();
 }
 
 /// Read elsewhere, through a helper too, an input declaring nothing is refused: a bake of what is
 /// wired there would not know what it covers. Declared - even `same`, the author's word - it is
-/// accepted.
+/// accepted, whatever it declares.
 #[test]
 fn an_input_read_elsewhere_declares_its_bounds() {
     for body in [
         "return image(position + vec2f(0.1, 0.0));",
         "return helper(position * 2.0);",
     ] {
-        assert!(reading_an_image(body, None).verify().is_err(), "{body}");
-        for bounds in [
-            Bounds::Dilate("0.1".to_owned()),
-            Bounds::Unbounded,
-            Bounds::Same,
-        ] {
-            reading_an_image(body, Some(bounds)).verify().unwrap();
-        }
+        assert!(reading_an_image(body, false).verify().is_err(), "{body}");
+        reading_an_image(body, true).verify().unwrap();
     }
 }

@@ -20,6 +20,7 @@ impl Execute for OpFlatImage {
             &value,
             self.stored,
             size,
+            ImageSpan::default(),
         )?)]))
     }
 }

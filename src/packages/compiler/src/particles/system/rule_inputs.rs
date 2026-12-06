@@ -5,7 +5,7 @@ use crate::particles::RuleInputKind;
 use crate::particles::generated::{called_type, declared_form};
 use crate::particles::kernels::rule_input_name;
 use crate::particles::rule_functions::{
-    BakeReach, FunctionRead, RuleFunction, RuleInputRead, leaf_slot, resolve_function,
+    FunctionDilation, FunctionRead, RuleFunction, RuleInputRead, leaf_slot, resolve_function,
     rule_leaf_names,
 };
 use crate::particles::step::{RuleArgument, RuleArgumentOwner};
@@ -13,7 +13,7 @@ use crate::particles::system_sources::ParticleRuleInstance;
 use crate::pin::{InputPin, PinType, TypedAtConstruction};
 use runtime::UiNodePath;
 use slots::{AcceptedEncodings, BoundTypes, Bounds, Dimension, InputSlot, SlotId};
-use utils::{OptionExt, Result, internal_error};
+use utils::{Result, internal_error, user_error};
 
 /// A run-time input of one of a system's rules.
 #[derive(Debug, Clone)]
@@ -157,18 +157,22 @@ impl HirParticleSystem {
                     input.pin.name
                 ));
             };
-            let reach = BakeReach {
+            let label = input.declared.label(input.dimension);
+            let dilation = FunctionDilation {
                 bounds: input.bounds.as_ref(),
                 // Each of its rule's single values a `dilate` names is the input of that id.
                 value_of: &|id: &str| {
-                    let value = (self.rule_inputs.iter())
-                        .find(|other| {
-                            other.rule == input.rule && other.declared.contract.id.as_str() == id
-                        })
-                        .with_internal_context(|| {
-                            format!("the bounds read `{{{id}}}`, no input of the rule")
-                        })?;
-                    value.pin.require_producer()
+                    let value = self.find_rule_input(&input.rule, id)?;
+                    match value.pin.pin_type() {
+                        PinType::ValueFunction(_) => {
+                            let read = value.declared.label(value.dimension);
+                            Err(user_error!(
+                                "how far the rule calls `{label}` from a particle reads `{read}`, one number for the whole scene, but a function varying over it is wired into `{read}`"
+                            )
+                            .fix(format!("wire a single value into `{read}`")))
+                        }
+                        PinType::Data(_) => value.pin.require_producer(),
+                    }
                 },
             };
             let shader = resolve_function(
@@ -176,8 +180,8 @@ impl HirParticleSystem {
                 &input.pin,
                 &read,
                 self.image_filter,
-                &input.declared.label(input.dimension),
-                &reach,
+                &label,
+                &dilation,
             )
             .map_err(|error| error.attach(input.rule.clone()))?;
             let names = rule_leaf_names(input.rule_index, &input.declared.contract.id);

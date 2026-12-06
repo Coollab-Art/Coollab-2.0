@@ -1,4 +1,5 @@
 [
+  // Each render wide, so bands past the tall pattern show on its sides.
   // Half a second of spawning: the pattern stippled, nothing on its sides.
   { name: "transparent", inputs: { render_size: [320, 180] }, clock: { frames: [30] } },
   // The pattern flipped at its edges on its sides.

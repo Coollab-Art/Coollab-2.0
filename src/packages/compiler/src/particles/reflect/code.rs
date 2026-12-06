@@ -6,9 +6,7 @@ use super::rule::drive_toggle_id;
 use crate::particles::generated::{rule_prelude_wgsl, slot_functions_wgsl};
 use crate::particles::taint::{StageReach, slots_reaching_result};
 use crate::particles::{Dimension, ParticleRuleSource, RoleOptions, RuleOutput};
-use crate::shader_interface::{
-    CallElsewhere, called_functions, calls_elsewhere, calls_elsewhere_error,
-};
+use crate::shader_interface::{called_functions, calls_elsewhere, verify_calls_declared};
 use crate::wgsl_composer::{CodeEnvironment, PartNames, WgslComposer};
 use naga::common::wgsl::TypeContext;
 use naga::{Function, Handle, Module, Scalar, ScalarKind, Type, TypeInner};
@@ -144,7 +142,7 @@ fn verify_bounds_declared(
     slot_functions: &HashMap<Handle<Function>, usize>,
     source: &ParticleRuleSource,
 ) -> Result<()> {
-    let point_parts = (stage.parameters.iter())
+    let point_arguments = (stage.parameters.iter())
         .map(|parameter| {
             matches!(
                 parameter,
@@ -154,23 +152,14 @@ fn verify_bounds_declared(
                     ..
                 }
             )
-            .then_some(0)
         })
         .collect::<Vec<_>>();
     let named = (slot_functions.iter())
         .filter(|(_, slot)| inputs[**slot].contract.slot_type().is_image())
         .map(|(function, slot)| (*function, inputs[*slot].contract.id.as_str().to_owned()))
         .collect();
-    for CallElsewhere { input, function } in calls_elsewhere(module, handle, &point_parts, &named) {
-        let declares = (source.declared_inputs.iter())
-            .find(|declared| declared.id.as_str() == input)
-            .is_some_and(|declared| declared.bounds.is_some());
-        if !declares {
-            let written_in = part.written_name_of(&function).unwrap_or(&function);
-            return Err(calls_elsewhere_error(&input, written_in));
-        }
-    }
-    Ok(())
+    let found = calls_elsewhere(module, handle, &point_arguments, &named);
+    verify_calls_declared(found, |input| source.bounds(input).is_some(), part)
 }
 
 /// The struct the `interact` output `interact` returns, and its line.

@@ -17,10 +17,10 @@ use super::{
     SimulationRole, SpawnSource, Stage, SystemSource, role_encoding,
 };
 use crate::gpu_helpers::{
-    HirAllInOneComputePass, HirLinearSampler, SpanPart, TextureReads, UniformFields,
+    HirAllInOneComputePass, ImageSpanNames, TextureReads, UniformFields, bind_image_span,
 };
 use crate::hir_graph::HirGraph;
-use crate::ir::{HirImageSpan, RowLayout, parameter_wgsl_type};
+use crate::ir::{RowLayout, parameter_wgsl_type};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
@@ -94,7 +94,7 @@ pub struct Kernel {
     /// What it binds of the rules' inputs the stages it calls read: a value's field of the
     /// `parameters` uniform, after the step's own (`dt`, [`STEP`], [`PLACEMENT`]); for a function
     /// wired into one, each of its leaves - a field, or a texture, with how its image spans the
-    /// frame and, filtered by the hardware, its sampler.
+    /// frame.
     pub bound_inputs: Vec<BoundInput>,
     /// The storage buffer of each stored attribute.
     pub attribute_bindings: Vec<(AttributeKey, String)>,
@@ -135,23 +135,21 @@ pub enum InputBinding {
         /// (`UniformFields::declare_uniform_field_taking`).
         stored_as: Option<(ValueType, Encoding)>,
     },
-    /// Read as what its input accepts.
-    Texture { accepts: AcceptedEncodings },
+    /// A texture read as what its input accepts, and what the kernel reads of how its image
+    /// spans the frame, named as `span` says (`bind_image_span`).
+    Image {
+        accepts: AcceptedEncodings,
+        span: ImageSpanNames,
+    },
     /// A read-only storage array of a Table's rows packed as this lays them out
     /// (`function_shader::LeafKind::Rows`): fed a Table, which it packs.
     Rows(RowLayout),
-    /// A field of the `parameters` uniform of how an image spans the frame: fed the image, whose
-    /// span it reads (`HirImageSpan`).
-    Span(SpanPart),
-    /// The sampler of an image the hardware filters (`ImageFilter::Hardware`): fed the image, it
-    /// binds a linear one wrapping as its span says (`HirLinearSampler`).
-    Sampler,
 }
 
 impl BoundInput {
     /// Declares what the field stores on the pass `pass` dispatching its kernel, when its WGSL
     /// type alone does not say it, then connects its pin to `value` - a Table's rows packed in
-    /// `graph`, for rows; an image's span, or a sampler wrapping as it says, for those.
+    /// `graph`, for rows; with how it spans the frame, for an image.
     pub fn connect(
         &self,
         graph: &mut HirGraph,
@@ -170,20 +168,10 @@ impl BoundInput {
                 rows.table.connect(value)?;
                 return pass.input_pin(&self.name)?.connect(graph.add_node(rows));
             }
-            InputBinding::Span(part) => {
-                let mut span = HirImageSpan::new();
-                span.image.connect(value)?;
-                let span = graph.add_node(span);
-                return pass.input_pin(&self.name)?.connect(part.of(&span));
+            InputBinding::Image { span, .. } => {
+                bind_image_span(graph, pass, value.clone(), span)?;
             }
-            InputBinding::Sampler => {
-                let mut span = HirImageSpan::new();
-                span.image.connect(value)?;
-                let span = graph.add_node(span);
-                let sampler = graph.add_node(HirLinearSampler::of(&span));
-                return pass.input_pin(&self.name)?.connect(sampler);
-            }
-            InputBinding::Uniform { stored_as: None } | InputBinding::Texture { .. } => {}
+            InputBinding::Uniform { stored_as: None } => {}
         }
         pass.input_pin(&self.name)?.connect(value)
     }
@@ -209,11 +197,8 @@ impl Kernel {
     pub fn unwired_pass(&self, label: &str) -> Result<HirAllInOneComputePass> {
         let reads = (self.bound_inputs.iter())
             .filter_map(|input| match &input.binding {
-                InputBinding::Texture { accepts } => Some((input.name.clone(), accepts.clone())),
-                InputBinding::Uniform { .. }
-                | InputBinding::Rows(_)
-                | InputBinding::Span(_)
-                | InputBinding::Sampler => None,
+                InputBinding::Image { accepts, .. } => Some((input.name.clone(), accepts.clone())),
+                InputBinding::Uniform { .. } | InputBinding::Rows(_) => None,
             })
             .collect();
         let mut pass = HirAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads), &[])
@@ -700,17 +685,23 @@ fn compose_kernel(
             .collect::<Result<_>>()?;
     let bound_inputs = (interface.bound_inputs.into_iter())
         .map(|input| {
-            let name = match input.binding {
-                InputBinding::Uniform { .. } | InputBinding::Span(_) => {
-                    composed.member(PARAMETERS_STRUCT, &input.name)?
-                }
-                InputBinding::Texture { .. } | InputBinding::Rows(_) | InputBinding::Sampler => {
-                    composed.binding(&input.name)?
-                }
+            let field = |name: &str| Ok(composed.member(PARAMETERS_STRUCT, name)?.to_owned());
+            let binding = |name: &str| Ok(composed.binding(name)?.to_owned());
+            let (name, binding) = match input.binding {
+                InputBinding::Uniform { .. } => (field(&input.name)?, input.binding),
+                InputBinding::Rows(_) => (binding(&input.name)?, input.binding),
+                InputBinding::Image { accepts, span } => (
+                    binding(&input.name)?,
+                    InputBinding::Image {
+                        accepts,
+                        span: span.written(field, binding)?,
+                    },
+                ),
             };
             Ok(BoundInput {
-                name: name.to_owned(),
-                ..input
+                name,
+                owner: input.owner,
+                binding,
             })
         })
         .collect::<Result<_>>()?;

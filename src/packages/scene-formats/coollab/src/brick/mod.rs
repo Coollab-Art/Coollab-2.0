@@ -66,15 +66,15 @@ use generics::{Bindings, binding_of, bindings_of, generic_named};
 #[cfg(doc)]
 use graph::wired_as;
 use graph::{brick_outputs, graph_inputs, wired_outputs};
-use runtime::operations::prelude::names_used_in_template;
+use runtime::operations::prelude::{names_used_in_template, verify_math_expression};
 use scene_format::{
     EntryDeclaration, FileFormat, InlinedGraph, InlinedOutput, Linkage, Loaded, ReadBy,
     SceneFormat, SceneId,
 };
 use serde::{Deserialize, Serialize};
 use slots::{
-    Bounds, ByDimension, DeclaredInput, FOOTPRINT_PLACEHOLDER, Form, InputSlot, Interface,
-    LibraryEntryId, OutputSlot, Role, ValueType, error_in_both_dimensions,
+    Bounds, ByDimension, DeclaredInput, FOOTPRINT_PLACEHOLDER, InputSlot, Interface,
+    LibraryEntryId, OutputSlot, Role, SlotType, ValueType, ValueTypeStep, error_in_both_dimensions,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -536,7 +536,7 @@ fn parse_brick(text: &str) -> Result<Arc<ParsedBrick>> {
         outputs,
         attributes,
     };
-    verify_bounds(&parsed.code.declaration.inputs).context("in the json5 block")?;
+    verify_dilation_expressions(&parsed.code.declaration.inputs).context("in the json5 block")?;
     if !parsed.attributes.is_empty() && !parsed.is_rule() {
         return Err(user_error!(
             "the Brick declares `attributes`, but no output of it plays a simulation role"
@@ -547,30 +547,35 @@ fn parse_brick(text: &str) -> Result<Arc<ParsedBrick>> {
     Ok(Arc::new(parsed))
 }
 
-/// Verifies what each of `inputs` declaring `dilate` bounds reads is a Number input among them -
-/// a value its placement gives each frame - or the footprint (`FOOTPRINT_PLACEHOLDER`).
-fn verify_bounds(inputs: &[DeclaredInput]) -> Result<()> {
+/// Verifies the expression of each of `inputs` declaring `dilate` bounds is a math expression
+/// reading inputs among them holding one number - a value its placement gives each frame, a
+/// Number or what is one by a subtype (an Integer) - or the footprint (`FOOTPRINT_PLACEHOLDER`).
+fn verify_dilation_expressions(inputs: &[DeclaredInput]) -> Result<()> {
+    let number = SlotType::single(ValueType::Number);
     for input in inputs {
         let Some(Bounds::Dilate(expression)) = &input.bounds else {
             continue;
         };
+        let bounds_of_the_input = || format!("in the bounds of the input `{}`", input.id);
+        verify_math_expression(expression).with_context(bounds_of_the_input)?;
         for name in names_used_in_template(expression) {
             if name == FOOTPRINT_PLACEHOLDER {
                 continue;
             }
-            let is_a_number = (inputs.iter())
+            // Its type in 2D: a value holding one number holds one in every dimension.
+            let holds_a_number = (inputs.iter())
                 .find(|other| other.id.as_str() == name)
                 .and_then(|other| other.slot_type(Dimension::Two).ok())
                 .is_some_and(|slot_type| {
-                    *slot_type.form() == Form::Value && *slot_type.value_type() == ValueType::Number
+                    ValueTypeStep::implicit_between(&slot_type.into(), &number).is_some()
                 });
-            if !is_a_number {
+            if !holds_a_number {
                 return Err(user_error!(
-                    "the bounds of the input `{}` read `{{{name}}}`, which is no Number input",
+                    "the bounds of the input `{}` read `{{{name}}}`, which is no input holding one number",
                     input.id
                 )
                 .fix(format!(
-                    "read a Number input of the Brick, or `{{{FOOTPRINT_PLACEHOLDER}}}`"
+                    "read an input of the Brick holding one number - a Number, an Integer -, or `{{{FOOTPRINT_PLACEHOLDER}}}`"
                 )));
             }
         }

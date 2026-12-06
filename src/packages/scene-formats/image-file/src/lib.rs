@@ -1,20 +1,17 @@
-//! An image file as a scene: the image as its output, and what it is outside the part of the
-//! frame it spans as its one input. From outside it looks like any generator, which is the point
+//! An image file as a scene: the image as its output, and, as its one input, what it is outside
+//! its extent - the part of the frame it spans. From outside it looks like any generator, which is the point
 //! - a scene is anything with an interface (`208-Project Assets.md`).
 
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirLoadImage;
-use compiler::ir::{HirConstant, HirSpanImage};
+use compiler::ir::{HirConstant, HirSetImageSpan};
 use runtime::operations::image_file_extensions;
-use runtime::operations::prelude::{DataType, FilePixels};
+use runtime::operations::prelude::{DataType, FilePixels, Outside};
 use scene_format::{EntryDeclaration, FileFormat, FileOnDisk, Loaded, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
-use slots::{
-    AcceptedEncodings, BoundTypes, Encoding, EnumValueBridge, InputSlot, InputSlotContract,
-    Interface, LeafType, Outside, ProducedEncoding, SlotId, SlotType, ValueType,
-};
+use slots::{BoundTypes, InputSlot, Interface, ProducedEncoding, SlotType};
 use std::path::Path;
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result};
@@ -92,10 +89,9 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         let pixels = pixels_of_format(&self.image.path);
         let (parameters, _) =
             graph.declare_parameters(&image_interface(pixels)?.inputs, &BoundTypes::default())?;
-        let outside = parameters
-            .into_iter()
-            .next()
-            .internal_context("an image file's scene takes what it is outside its extent")?;
+        let outside = parameters.into_iter().next().internal_context(
+            "an image file's scene declares no input of what it is outside its extent",
+        )?;
         let path = graph.add_node(HirConstant::new(PathValue::new(self.image.path.clone())));
         let mut load = HirLoadImage::new();
         load.label = Some(scene_name.to_owned());
@@ -103,8 +99,8 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         load.pixels = pixels;
         load.path.connect(path);
         let image = graph.add_node(load);
-        let mut spanned = HirSpanImage::new(DataType::Slot(SlotType::Leaf(pixels.image_type())));
-        spanned.label = Some(format!("{scene_name}, outside its extent"));
+        let mut spanned = HirSetImageSpan::new(DataType::Slot(SlotType::Leaf(pixels.image_type())));
+        spanned.label = Some(format!("{scene_name}, spanned"));
         spanned.image.connect(image)?;
         spanned.outside.connect(outside)?;
         let image = graph.add_node(spanned);
@@ -119,16 +115,9 @@ impl SceneFormat for ImageSource<FileOnDisk> {
 pub fn image_interface(pixels: FilePixels) -> Result<Interface> {
     let mut interface =
         Interface::image_generator(pixels.image_type(), ProducedEncoding::AtRuntime)?;
-    let outside = InputSlot::new(InputSlotContract::new(
-        SlotId::new("outside")?,
-        LeafType::single(ValueType::Enum),
-        AcceptedEncodings::only(Encoding::Enum),
-    ))
-    .with_default(
-        Outside::default_value().internal_context("an image is something outside its extent")?,
-        Outside::editing_spec(),
-    );
-    interface.inputs.push(outside);
+    interface
+        .inputs
+        .push(InputSlot::of_enum::<Outside>("outside")?);
     Ok(interface)
 }
 

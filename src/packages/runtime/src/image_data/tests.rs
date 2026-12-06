@@ -12,6 +12,7 @@ fn red(key: u8) -> ImageData {
         Key::of(&key),
         ColorValue::new(1., 0., 0., 1.),
         ImageSize::new(4, 4).unwrap(),
+        ImageSpan::default(),
     )
 }
 
@@ -144,6 +145,7 @@ fn an_image_is_converted_only_to_an_encoding_it_is_not_in() {
             Key::of(&1u8),
             ColorValue::new(1., 0., 0., 0.5),
             ImageSize::new(4, 4).unwrap(),
+            ImageSpan::default(),
         );
         let same = image
             .converted_to(
@@ -181,6 +183,7 @@ fn an_image_is_resampled_in_linear_light() {
         Key::of(&1u8),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
         Stored::SRGB_U8_STRAIGHT,
+        ImageSpan::default(),
     );
     let stretched = ResizeBehaviour {
         placement: ResizePlacement::Stretch,
@@ -230,6 +233,7 @@ fn a_16_bit_image_is_uploaded_in_halves() {
         Key::of(&1u8),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba16(pixels))),
         halves,
+        ImageSpan::default(),
     );
     in_frame(&runtime, &store, 1, |ctx| {
         assert_eq!(
@@ -320,6 +324,7 @@ fn a_normal_map_is_converted_from_its_mapped_storage() {
         Key::of(&1u8),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
         tangent_directions(DirectionRemap::HalfOffset, Format::UNORM8),
+        ImageSpan::default(),
     );
     in_frame(&runtime, &store, 1, |ctx| {
         let converted = image
@@ -354,6 +359,7 @@ fn a_mip_level_of_directions_is_renormalised() {
         Key::of(&1u8),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
         mapped,
+        ImageSpan::default(),
     );
     in_frame(&runtime, &store, 1, |ctx| {
         let mipmapped = image
@@ -377,6 +383,7 @@ fn a_mip_level_of_colours_is_filtered_in_linear_light() {
         Key::of(&1u8),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
         Stored::SRGB_U8_STRAIGHT,
+        ImageSpan::default(),
     );
     in_frame(&runtime, &store, 1, |ctx| {
         let mipmapped = image
@@ -407,6 +414,7 @@ fn rgba8_image(pixels: Vec<u8>, stored: Stored) -> ImageData {
         Key::of(&1u8),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
         stored,
+        ImageSpan::default(),
     )
 }
 
@@ -505,6 +513,7 @@ fn hdr_image(key: u32, pixels: &[[f32; 3]]) -> ImageData {
             image::Rgba32FImage::from_vec(width, 1, channels).unwrap(),
         ))),
         light_f32(),
+        ImageSpan::default(),
     )
 }
 
@@ -774,6 +783,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
                     image::Rgba32FImage::from_vec(1, 1, vec![level, 0., 0., 1.]).unwrap(),
                 ))),
                 stored,
+                ImageSpan::default(),
             );
             let subtype = ResolvedValueConversion {
                 value_type_step: Some(ValueTypeStep::Subtype),
@@ -852,6 +862,7 @@ fn float_pixel(pixel: [f32; 4], stored: Stored) -> ImageData {
             image::Rgba32FImage::from_vec(1, 1, pixel.to_vec()).unwrap(),
         ))),
         stored,
+        ImageSpan::default(),
     )
 }
 
@@ -875,9 +886,19 @@ fn light_is_scaled_into_nits() {
 #[test]
 fn a_flat_colour_image_keeps_an_overshoot() {
     let size = ImageSize::ONE_PIXEL;
-    let in_range = ImageData::flat_color(Key::of(&1u8), ColorValue::new(1., 0.5, 0., 1.), size);
+    let in_range = ImageData::flat_color(
+        Key::of(&1u8),
+        ColorValue::new(1., 0.5, 0., 1.),
+        size,
+        ImageSpan::default(),
+    );
     assert_eq!(in_range.stored(), &Stored::SRGB_U8_STRAIGHT);
-    let overshooting = ImageData::flat_color(Key::of(&2u8), ColorValue::new(2., 0.5, 0., 1.), size);
+    let overshooting = ImageData::flat_color(
+        Key::of(&2u8),
+        ColorValue::new(2., 0.5, 0., 1.),
+        size,
+        ImageSpan::default(),
+    );
     assert_eq!(overshooting.stored(), &Stored::COLOR_VALUE);
     let ImageContent::Cpu(cpu) = &overshooting.content else {
         panic!("a flat colour is made on the CPU");
@@ -1032,11 +1053,16 @@ fn level_one_pixel(mipmapped: &ImageData, ctx: &mut FrameContext<'_>) -> [u8; 4]
         BlitSettings::exact_copy(ImageSize::ONE_PIXEL),
     )
     .unwrap();
-    ImageData::from_gpu(Key::of(&"level one"), copy, *mipmapped.stored())
-        .to_cpu_image_rgba8(ctx)
-        .unwrap()
-        .get_pixel(0, 0)
-        .0
+    ImageData::from_gpu(
+        Key::of(&"level one"),
+        copy,
+        *mipmapped.stored(),
+        ImageSpan::default(),
+    )
+    .to_cpu_image_rgba8(ctx)
+    .unwrap()
+    .get_pixel(0, 0)
+    .0
 }
 
 /// Writing only level 0 would leave the levels below stale: a mipmapped
@@ -1288,7 +1314,12 @@ fn storage_image(ctx: &mut FrameContext<'_>) -> ImageData {
             depth_or_array_layers: 1,
         },
     );
-    ImageData::from_gpu(Key::of(&1u8), texture, Stored::SRGB_U8_STRAIGHT)
+    ImageData::from_gpu(
+        Key::of(&1u8),
+        texture,
+        Stored::SRGB_U8_STRAIGHT,
+        ImageSpan::default(),
+    )
 }
 
 /// The uploads `images` get in one frame of pull `pull`.

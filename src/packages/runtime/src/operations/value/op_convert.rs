@@ -4,7 +4,7 @@ use slots::prelude::*;
 use slots::{
     ColorToNumber, FrequencyUnit, REC_709_LUMINANCE_WEIGHTS, RadianceToColor, ResolvedConversion,
     ResolvedFit, Rounding, SlotType, SubtypeReading, TimeUnit, ValueType, ValueTypeStep,
-    WireReading, bool_as_number, number_as_bool,
+    WireReading, bool_as_number, number_as_bool, size_in_pixels,
 };
 use utils::Clamped;
 use utils::ImageSize;
@@ -368,9 +368,9 @@ fn kept_as_supertype(value: &Value, supertype: ValueType) -> Option<Value> {
                 })
                 .collect(),
         )),
-        (Value::ImageSize(ImageSizeValue(size)), ValueType::Size2D) => Value::Size2D(Size2DValue(
-            glam::DVec2::new(f64::from(size.width()), f64::from(size.height())),
-        )),
+        (Value::ImageSize(ImageSizeValue(size)), ValueType::Size2D) => {
+            Value::Size2D(Size2DValue(size_in_pixels(*size)))
+        }
         (Value::ImageSize(ImageSizeValue(size)), ValueType::IntVector2) => {
             Value::IntVector2(IntVector2Value(glam::I64Vec2::new(
                 size.width().into(),

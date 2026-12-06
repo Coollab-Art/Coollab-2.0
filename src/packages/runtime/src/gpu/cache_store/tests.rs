@@ -109,7 +109,12 @@ fn publish_texture_with(
     store.publish(
         Arc::new(KeyedOutputs::single(
             key,
-            Data::Image(ImageData::from_gpu(key, texture, Stored::SRGB_U8_STRAIGHT)),
+            Data::Image(ImageData::from_gpu(
+                key,
+                texture,
+                Stored::SRGB_U8_STRAIGHT,
+                ImageSpan::default(),
+            )),
         )),
         retention,
     );
@@ -263,6 +268,7 @@ fn trimming_for_the_gpu_cap_keeps_entries_that_free_no_pooled_memory() {
                 shared,
                 texture.clone(),
                 Stored::SRGB_U8_STRAIGHT,
+                ImageSpan::default(),
             )),
         )),
         Retention::UntilIdle,

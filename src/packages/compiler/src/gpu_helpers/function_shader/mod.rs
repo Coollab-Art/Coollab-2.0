@@ -11,21 +11,19 @@ mod value_read;
 
 use placed::add_placed_function;
 pub(crate) use sample::reads_images_of;
-use sample::{SampledSpan, premultiplied, sample_body_wgsl};
+use sample::{premultiplied, sample_body_wgsl};
 use value_read::read_as;
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
-use super::hir_constant_sampler::NO_ANISOTROPY;
-use super::{TextureReads, UniformFields};
+use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
-use crate::hir_graph::{HirNode, TypedHirNode};
+use crate::hir_graph::GraphBuilder;
 use crate::ir::{
-    HirConstant, HirImageSpan, HirSampler, HirValueFunction, ImageSpanOutputs, IrGraph, IrNode,
-    RowLayout, ValueFunctionTable, ValueFunctionType, output_spec,
+    HirReadImageSpan, HirRegionCorners, HirValueFunction, IrGraph, IrNode, RowLayout,
+    ValueFunctionTable, ValueFunctionType, output_spec,
 };
 use crate::pin::{
-    InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinAddress, OutputPinSpec, PinType,
-    TypedAtConstruction,
+    InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
 };
 use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
@@ -34,9 +32,7 @@ use crate::wgsl_composer::{
 };
 use glam::DVec2;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
-use runtime::operations::prelude::{
-    DataType, DtySampler, DtySamplerAddressMode, MipmapMode, SamplerFilter,
-};
+use runtime::operations::prelude::{DataType, Outside};
 use slots::pixels_per_scene_unit;
 use slots::{AcceptedEncodings, Application, Encoding, GridShape, ValueType};
 use std::collections::HashMap;
@@ -61,6 +57,13 @@ pub(crate) const FOOTPRINT_VARIABLE: &str = "footprint_of_the_entry";
 // TODO(Particles) a setting of the system.
 pub(crate) const REFERENCE_FRAME_HEIGHT_IN_PIXELS: u32 = 1024;
 
+/// The footprint a function evaluated in the reference frame starts with
+/// ([`REFERENCE_FRAME_HEIGHT_IN_PIXELS`]): one of its pixels, in the scene's units.
+pub(crate) fn reference_footprint() -> f64 {
+    let reference_frame = DVec2::splat(REFERENCE_FRAME_HEIGHT_IN_PIXELS.into());
+    1. / pixels_per_scene_unit(reference_frame)
+}
+
 /// The WGSL declaring the footprint: the size, in the scene frame (`slots`'s `frame.rs`), of the
 /// area one evaluation stands for, always greater than 0, which any ValueFunction reads through
 /// `footprint()`, its widest side - to antialias an edge, pick a level of detail, size a filter -
@@ -69,8 +72,7 @@ pub(crate) const REFERENCE_FRAME_HEIGHT_IN_PIXELS: u32 = 1024;
 /// ValueFunction ([`set_footprint_wgsl`]). See `321-Function Inputs in Particle Kernels.md`.
 pub(crate) fn footprint_wgsl() -> &'static str {
     static WGSL: LazyLock<String> = LazyLock::new(|| {
-        let reference_frame = DVec2::splat(REFERENCE_FRAME_HEIGHT_IN_PIXELS.into());
-        let pixel = 1. / pixels_per_scene_unit(reference_frame);
+        let pixel = reference_footprint();
         format!(
             "var<private> {FOOTPRINT_VARIABLE}: vec2f = vec2f({pixel:?});\nfn footprint() -> f32 {{ return max({FOOTPRINT_VARIABLE}.x, {FOOTPRINT_VARIABLE}.y); }}\nfn footprint_per_axis() -> vec2f {{ return {FOOTPRINT_VARIABLE}; }}\n"
         )
@@ -170,8 +172,8 @@ pub(crate) enum LeafKind {
         takes: ValueType,
         encoding: Encoding,
     },
-    /// An image sampled as a function (`Called::Sample`): a `texture_2d<f32>` accepting this, and
-    /// where the hardware filters it a `sampler` ([`LeafBindingKind::Sampler`]).
+    /// An image sampled as a function (`Called::Sample`): a `texture_2d<f32>` accepting this, with
+    /// how its image spans the frame ([`LeafBindingKind::Image`]).
     Image(AcceptedEncodings),
     /// A Table's rows packed into one buffer of 32-bit words as this lays them out (`HirPackTable`),
     /// read through accessors: a read-only storage `array<u32>`. Its producer is the Table, packed
@@ -194,103 +196,96 @@ pub(crate) enum LeafBindingKind<'a> {
         takes: ValueType,
         encoding: &'a Encoding,
     },
-    /// A `texture_2d<f32>` accepting this, fed by the leaf's producer.
-    Texture(&'a AcceptedEncodings),
-    /// The sampler of an image the hardware filters, which no producer feeds: bound to a
-    /// [`HirLinearSampler`] the shader's pass adds itself, reading the image's span for its address
-    /// modes, so it never crosses a call.
-    Sampler,
-    /// A field of the uniform block of how an image spans the frame, read from the image the
-    /// leaf's producer gives (`HirImageSpan`) where the shader's pass binds it, so it never
-    /// crosses a call.
-    Span(SpanPart),
+    /// A `texture_2d<f32>` accepting `accepts`, fed by the leaf's producer, and what the shader
+    /// reads of how its image spans the frame, named as `span` says ([`bind_image_span`]).
+    Image {
+        accepts: &'a AcceptedEncodings,
+        span: ImageSpanNames,
+    },
     /// A read-only storage `array<u32>` of a Table's rows packed as this lays them out, fed by the
     /// leaf's producer, a Table, packed (`HirPackTable`).
     Rows(&'a RowLayout),
 }
 
-/// A part of how an image read as a function spans the frame (`HirImageSpan`), each a field of
-/// the uniform block of the shader reading it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SpanPart {
-    /// The corners of the region it spans, `vec2f`s.
-    Min,
-    Max,
-    /// What it is outside it, an `i32` (`slots::Outside::shader_index`).
-    Outside,
+/// The names a shader reading an image as a function gives what it reads of how the image spans
+/// the frame (`HirReadImageSpan`): the uniform fields of its region's corners, `vec2f`s, and of
+/// what it is outside it, the `i32` position of its [`Outside`] option, and, where the hardware
+/// filters it, its sampler, wrapping as that says.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ImageSpanNames {
+    pub(crate) region_min: String,
+    pub(crate) region_max: String,
+    pub(crate) outside: String,
+    pub(crate) sampler: Option<String>,
 }
 
-impl SpanPart {
-    const ALL: [SpanPart; 3] = [SpanPart::Min, SpanPart::Max, SpanPart::Outside];
-
-    /// The name of its field for the image leaf `texture`.
-    pub(crate) fn field_name(self, texture: &str) -> String {
-        match self {
-            SpanPart::Min => format!("{texture}_min"),
-            SpanPart::Max => format!("{texture}_max"),
-            SpanPart::Outside => format!("{texture}_outside"),
+impl ImageSpanNames {
+    /// As a shader declares them for an image bound as `texture`, filtered as `filter` says.
+    pub(crate) fn of(texture: &str, filter: ImageFilter) -> Self {
+        Self {
+            region_min: format!("{texture}_region_min"),
+            region_max: format!("{texture}_region_max"),
+            outside: format!("{texture}_outside"),
+            sampler: match filter {
+                ImageFilter::Hardware => Some(format!("{texture}_sampler")),
+                ImageFilter::ByHand => None,
+            },
         }
     }
 
-    pub(crate) fn wgsl_type(self) -> &'static str {
-        match self {
-            SpanPart::Min | SpanPart::Max => "vec2f",
-            SpanPart::Outside => "i32",
-        }
+    /// Its uniform fields, each with its WGSL type.
+    pub(crate) fn fields(&self) -> [(&str, &str); 3] {
+        [
+            (&self.region_min, "vec2f"),
+            (&self.region_max, "vec2f"),
+            (&self.outside, "i32"),
+        ]
     }
 
-    /// Its output of `span`.
-    pub(crate) fn of(self, span: &ImageSpanOutputs) -> OutputPin<TypedAtConstruction> {
-        match self {
-            SpanPart::Min => span.min.into_output_pin(),
-            SpanPart::Max => span.max.into_output_pin(),
-            SpanPart::Outside => span.outside.into_output_pin(),
-        }
-    }
-}
-
-/// The name of the sampler an image leaf `texture`, filtered by the hardware, is sampled with.
-pub(crate) fn sampler_name(texture: &str) -> String {
-    format!("{texture}_sampler")
-}
-
-/// The sampler an image leaf filtered by the hardware is bound with: linear, wrapped as its
-/// image's span says (`address_mode`, `HirImageSpan`), as the hand filter is.
-#[derive(Debug, Clone, HirNode)]
-pub(crate) struct HirLinearSampler {
-    pub label: Option<String>,
-    pub address_mode: InputPin<DtySamplerAddressMode>,
-}
-
-impl HirLinearSampler {
-    /// Wrapping as `span`, its image's, says.
-    pub(crate) fn of(span: &ImageSpanOutputs) -> Self {
-        let mut sampler = Self::default();
-        sampler.address_mode.connect(span.address_mode);
-        sampler
-    }
-
-    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
-    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("sampler", DataType::SAMPLER)]
+    /// Each renamed as a composed shader writes it: a field by `field`, the sampler by `binding`.
+    pub(crate) fn written(
+        &self,
+        field: impl Fn(&str) -> Result<String>,
+        binding: impl Fn(&str) -> Result<String>,
+    ) -> Result<Self> {
+        Ok(Self {
+            region_min: field(&self.region_min)?,
+            region_max: field(&self.region_max)?,
+            outside: field(&self.outside)?,
+            sampler: self.sampler.as_deref().map(binding).transpose()?,
+        })
     }
 }
 
-impl TypedHirNode for HirLinearSampler {
-    type Outputs = Result<OutputPin<DtySampler>>;
-    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let mut sampler = HirSampler::new();
-        sampler.label = self.label;
-        let filter = graph.add_node(HirConstant::new(SamplerFilter::Linear));
-        sampler.magnification.connect(filter);
-        sampler.minification.connect(filter);
-        sampler
-            .mipmap_mode
-            .connect(graph.add_node(HirConstant::new(MipmapMode::Nearest)));
-        sampler.set_address_mode(self.address_mode.require_producer()?);
-        sampler.anisotropy = NO_ANISOTROPY;
-        Ok(graph.add_node(sampler))
+/// Plugs what a shader reads of how `image` spans the frame into `pass`'s pins named as `names`
+/// says - each as the shader writes it - read from the image (`HirReadImageSpan`) where the pass
+/// binds it, so it never crosses a call: its region's corners, what it is outside it, and a
+/// linear sampler wrapping as that says.
+pub(crate) fn bind_image_span(
+    graph: &mut impl GraphBuilder,
+    pass: &mut impl InputPinGroup,
+    image: OutputPin<TypedAtConstruction>,
+    names: &ImageSpanNames,
+) -> Result<()> {
+    let span = {
+        let mut span = HirReadImageSpan::new();
+        span.image.connect(image)?;
+        graph.add_node_with_outputs(span)
+    };
+    let corners = {
+        let mut corners = HirRegionCorners::new();
+        corners.region.connect(span.region);
+        graph.add_node_with_outputs(corners)
+    };
+    pass.input_pin(&names.region_min)?.connect(corners.min)?;
+    pass.input_pin(&names.region_max)?.connect(corners.max)?;
+    let outside = enum_position_pin::<Outside>(graph, span.outside)?;
+    pass.input_pin(&names.outside)?.connect(outside)?;
+    if let Some(sampler) = &names.sampler {
+        let linear = graph.add_node(HirConstantSampler::linear(span.address_mode));
+        pass.input_pin(sampler)?.connect(linear)?;
     }
+    Ok(())
 }
 
 /// How the parts of a [`FunctionShader`] read its leaves from its caller's prelude: a value as
@@ -411,7 +406,7 @@ impl FunctionShader {
     }
 
     /// What a shader composing it declares for its leaves, named as `names` says: a field for a
-    /// value, a texture for an image, and its sampler where the hardware filters it.
+    /// value, a texture for an image, with how it spans the frame.
     pub(crate) fn bindings(&self, names: &LeafNames) -> Vec<LeafBinding<'_>> {
         let mut bindings = Vec::new();
         for leaf in &self.leaves {
@@ -430,25 +425,14 @@ impl FunctionShader {
                     leaf,
                     kind: LeafBindingKind::Rows(layout),
                 }),
-                LeafKind::Image(accepts) => {
-                    if self.filter == ImageFilter::Hardware {
-                        bindings.push(LeafBinding {
-                            name: sampler_name(&name),
-                            leaf,
-                            kind: LeafBindingKind::Sampler,
-                        });
-                    }
-                    bindings.extend(SpanPart::ALL.map(|part| LeafBinding {
-                        name: part.field_name(&name),
-                        leaf,
-                        kind: LeafBindingKind::Span(part),
-                    }));
-                    bindings.push(LeafBinding {
-                        name,
-                        leaf,
-                        kind: LeafBindingKind::Texture(accepts),
-                    });
-                }
+                LeafKind::Image(accepts) => bindings.push(LeafBinding {
+                    kind: LeafBindingKind::Image {
+                        accepts,
+                        span: ImageSpanNames::of(&name, self.filter),
+                    },
+                    name,
+                    leaf,
+                }),
             }
         }
         bindings
@@ -465,13 +449,10 @@ impl FunctionShader {
         let mut reads = Vec::new();
         for LeafBinding { name, kind, .. } in self.own_bindings() {
             match kind {
-                LeafBindingKind::Texture(accepts) => {
+                LeafBindingKind::Image { accepts, .. } => {
                     reads.push((shader.binding(&name)?.to_owned(), accepts.clone()));
                 }
-                LeafBindingKind::Field { .. }
-                | LeafBindingKind::Sampler
-                | LeafBindingKind::Span(_)
-                | LeafBindingKind::Rows(_) => {}
+                LeafBindingKind::Field { .. } | LeafBindingKind::Rows(_) => {}
             }
         }
         Ok(TextureReads::ByName(reads))
@@ -479,9 +460,9 @@ impl FunctionShader {
 
     /// Plugs `pass`'s pins of its own bindings, each named after the field or binding as the
     /// shaders write it: a field as `field_names` names it in the uniform block, declared and fed
-    /// by its leaf, or by its image's span (`HirImageSpan`); a texture as `binding_names` names
-    /// it, fed by its leaf, and rows too, fed by its Table packed in `graph`; a sampler fed by a
-    /// [`HirLinearSampler`] added to `graph`.
+    /// by its leaf; a texture as `binding_names` names it, fed by its leaf, with how its image
+    /// spans the frame read in `graph` ([`bind_image_span`]); rows too, fed by its Table packed in
+    /// `graph`.
     pub(crate) fn plug_bindings(
         &self,
         pass: &mut (impl UniformFields + InputPinGroup),
@@ -489,17 +470,6 @@ impl FunctionShader {
         field_names: &ComposedShader,
         binding_names: &ComposedShader,
     ) -> Result<()> {
-        let mut spans: HashMap<LeafName, ImageSpanOutputs> = HashMap::new();
-        let mut span_of = |graph: &mut IrGraph, leaf: &FunctionLeaf| -> Result<ImageSpanOutputs> {
-            if let Some(span) = spans.get(&leaf.name) {
-                return Ok(*span);
-            }
-            let mut span = HirImageSpan::new();
-            span.image.connect(leaf.producer.clone())?;
-            let span = graph.add_node(span);
-            spans.insert(leaf.name.clone(), span);
-            Ok(span)
-        };
         for LeafBinding { name, leaf, kind } in self.own_bindings() {
             match kind {
                 LeafBindingKind::Field { takes, encoding } => {
@@ -507,9 +477,14 @@ impl FunctionShader {
                     pass.declare_uniform_field_taking(field, takes, *encoding, None)?;
                     pass.input_pin(field)?.connect(leaf.producer.clone())?;
                 }
-                LeafBindingKind::Texture(_) => {
+                LeafBindingKind::Image { span, .. } => {
                     (pass.input_pin(binding_names.binding(&name)?)?)
                         .connect(leaf.producer.clone())?;
+                    let span = span.written(
+                        |field| Ok(field_names.member(UNIFORM_STRUCT, field)?.to_owned()),
+                        |binding| Ok(binding_names.binding(binding)?.to_owned()),
+                    )?;
+                    bind_image_span(graph, pass, leaf.producer.clone(), &span)?;
                 }
                 LeafBindingKind::Rows(layout) => {
                     let binding = binding_names.binding(&name)?;
@@ -520,15 +495,6 @@ impl FunctionShader {
                         graph.add_node(rows)?
                     };
                     pass.input_pin(binding)?.connect(packed)?;
-                }
-                LeafBindingKind::Sampler => {
-                    let sampler = HirLinearSampler::of(&span_of(graph, leaf)?);
-                    (pass.input_pin(binding_names.binding(&name)?)?)
-                        .connect(graph.add_node(sampler)?)?;
-                }
-                LeafBindingKind::Span(part) => {
-                    let field = field_names.member(UNIFORM_STRUCT, &name)?;
-                    (pass.input_pin(field)?).connect(part.of(&span_of(graph, leaf)?))?;
                 }
             }
         }
@@ -599,12 +565,13 @@ impl FunctionShader {
                 LeafBindingKind::Field { encoding, .. } => {
                     members.push(format!("{name}: {}", wgsl_type_of(encoding)?));
                 }
-                LeafBindingKind::Texture(_) => {
+                LeafBindingKind::Image { span, .. } => {
                     bindings.push(format!("var {name}: texture_2d<f32>;"));
-                }
-                LeafBindingKind::Sampler => bindings.push(format!("var {name}: sampler;")),
-                LeafBindingKind::Span(part) => {
-                    members.push(format!("{name}: {}", part.wgsl_type()))
+                    if let Some(sampler) = &span.sampler {
+                        bindings.push(format!("var {sampler}: sampler;"));
+                    }
+                    members
+                        .extend((span.fields().iter()).map(|(field, ty)| format!("{field}: {ty}")));
                 }
                 LeafBindingKind::Rows(_) => {
                     bindings.push(format!("var<storage, read> {name}: array<u32>;"));
@@ -841,38 +808,30 @@ fn add_part(
                 names.uniform_variable,
                 names.binding(&leaf.name)
             );
-            add_leaf_function(composer, read, "constant", &body)
+            add_leaf_function(composer, read, "constant", "", &body)
         }
         Called::Sample { leaf, read } => {
             let leaf =
                 (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
             let texture = names.binding(&leaf.name);
-            let span = |part: SpanPart| {
-                format!("{}.{}", names.uniform_variable, part.field_name(&texture))
-            };
-            let body = sample_body_wgsl(
-                &texture,
-                SampledSpan {
-                    min: span(SpanPart::Min),
-                    max: span(SpanPart::Max),
-                    outside: span(SpanPart::Outside),
-                },
-                shader.filter,
-                &read.encoding,
-            )?;
-            add_leaf_function(composer, read, "sample", &body)
+            let span = ImageSpanNames::of(&texture, shader.filter);
+            let (constants, body) =
+                sample_body_wgsl(&texture, &span, names.uniform_variable, &read.encoding)?;
+            add_leaf_function(composer, read, "sample", &constants, &body)
         }
     }
 }
 
-/// A function `name` of `read`, of body `body`, added to `composer` as a part of its own.
+/// A function `name` of `read`, of body `body`, added to `composer` as a part of its own after
+/// `items`, the WGSL items its body reads.
 fn add_leaf_function(
     composer: &mut WgslComposer,
     read: &ValueFunctionType,
     name: &str,
+    items: &str,
     body: &str,
 ) -> Result<PartFunction> {
-    let function = read.wgsl_function(name, body)?;
+    let function = items.to_owned() + &read.wgsl_function(name, body)?;
     let part = composer.add_part(&function, &[], &CodeEnvironment::none())?;
     part.function(name)
 }

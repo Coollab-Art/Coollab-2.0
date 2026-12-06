@@ -18,23 +18,11 @@ use compiler::particles::{
 use compiler::particles::{ParticleShape, add_shape_drawing};
 use compiler::plug_unwired_value_inputs_with_constants;
 use glam::DVec2;
-use runtime::operations::prelude::{DataType, DtyOutside};
+use runtime::operations::prelude::{DataType, DtyOutside, Outside};
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{EnumValueBridge, Outside, SlotId};
+use slots::{EnumValueBridge, SlotId};
 use std::sync::Arc;
-
-/// The text of the shipped rule file at `path`, in `res/Library`, without its
-/// extension.
-macro_rules! shipped {
-    ($path:literal) => {
-        include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
-            $path,
-            ".clbbrick"
-        ))
-    };
-}
 
 pub fn test_filtered_by_hand() -> Result<Box<dyn ErasedHirNode>> {
     colored(ImageFilter::ByHand)
@@ -59,7 +47,7 @@ fn colored(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
                 include_bytes!("../../../../test-images/test_pattern_vertical.png").to_vec(),
             ))));
         let decoded = graph.add_node(decode);
-        let mut spanned = HirSpanImage::new(DataType::COLOR_IMAGE);
+        let mut spanned = HirSetImageSpan::new(DataType::COLOR_IMAGE);
         spanned.image.connect(decoded)?;
         spanned.outside.connect(outside);
         graph.add_node(spanned)

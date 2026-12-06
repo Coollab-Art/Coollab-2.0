@@ -54,8 +54,9 @@ pub struct DeclaredInput {
     /// kind derives it.
     #[serde(default)]
     pub used_when: Option<Condition>,
-    /// A function input's: how far from the point its function is evaluated at its code calls it.
-    /// Needed only where its code calls it elsewhere (`compiler`'s `calls_elsewhere`).
+    /// An image input's - a function of one `Position2D`: how far from the point its function is
+    /// evaluated at its code calls it. Needed only where its code calls it elsewhere
+    /// (`compiler`'s `calls_elsewhere`).
     #[serde(default)]
     pub bounds: Option<Bounds>,
     /// What its code reads it in, beyond what a WGSL type says.
@@ -481,11 +482,14 @@ impl DeclaredInput {
             )
             .fix("write that field once, or name its type without its dimension (`Direction`)"));
         }
-        if self.bounds.is_some() && !matches!(self.declared_type, DeclaredType::Function(_)) {
+        // In 2D, where a `Position` is a `Position2D`: only a region of the 2D frame is baked.
+        let is_an_image = matches!(self.declared_type, DeclaredType::Function(_))
+            && self.slot_type(Dimension::Two)?.is_image();
+        if self.bounds.is_some() && !is_an_image {
             return Err(user_error!(
-                "it declares `bounds`, but only a function input is called away from a point"
+                "it declares `bounds`, but only an image input - a function of one `Position2D` - is read over a region of the scene"
             )
-            .fix("remove them"));
+            .fix("remove them, or make it a function of one `Position2D`"));
         }
         let mut slot = match &self.declared_type {
             DeclaredType::Table(table) => self.table_slot(&table.named()?)?,

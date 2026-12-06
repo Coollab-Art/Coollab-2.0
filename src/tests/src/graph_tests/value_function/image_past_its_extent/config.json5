@@ -1,4 +1,5 @@
 [
+  // Each render wide, so bands past the tall pattern show on its sides.
   // Nothing on the pattern's sides.
   { name: "transparent", inputs: { render_size: [192, 96] } },
   // The pattern flipped at its edges on its sides.

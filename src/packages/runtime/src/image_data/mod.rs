@@ -13,9 +13,9 @@ pub(crate) use upload::*;
 use crate::counters::Counter;
 use crate::prelude::*;
 use image::GenericImageView;
-use slots::prelude::glam::DVec2;
+use runtime_derive::EnumDataType;
 use slots::prelude::{ColorValue, Value};
-use slots::{Outside, Region2D};
+use slots::{EnumValueBridge, Region2D, size_in_pixels};
 
 /// An image: what identifies its pixels, how they are stored, and the one
 /// representation it was made as - pixels on the CPU, or a texture. Its
@@ -37,7 +37,8 @@ pub struct ImageData {
     // `existing_upload` turn that failure into `None`.
     stored: Stored,
     /// The part of the scene frame its pixels span, and what it is outside it: what a function
-    /// reading it at a point of the frame reads. Kept by what converts or resizes it.
+    /// reading it at a point of the frame reads. Kept by every image made from it holding the
+    /// same picture (`Self::derived`): converted, resized, mipmapped, written in place.
     span: ImageSpan,
 }
 
@@ -55,10 +56,23 @@ pub struct ImageSpan {
 impl ImageSpan {
     /// The region spanned by an image of `size`.
     pub fn region_of(&self, size: ImageSize) -> Region2D {
-        self.region.unwrap_or_else(|| {
-            Region2D::frame_of(DVec2::new(size.width().into(), size.height().into()))
-        })
+        (self.region).unwrap_or_else(|| Region2D::frame_of(size_in_pixels(size)))
     }
+}
+
+/// What an image is outside the part of the frame it spans: a property of its producer, never of
+/// its reader, which cannot know whether it tiles.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, EnumValueBridge, EnumDataType)]
+pub enum Outside {
+    /// Nothing: every scene renders onto a transparent background.
+    #[default]
+    Transparent,
+    /// Its copies, each the mirror of its neighbours, so any image tiles seamlessly.
+    Mirror,
+    /// Its copies, edge to edge.
+    Repeat,
+    /// Its border, smeared outward.
+    Clamp,
 }
 
 #[derive(Clone, Debug)]
@@ -126,12 +140,12 @@ pub struct Converted {
 }
 
 impl ImageData {
-    pub fn from_cpu(key: Key, image: CpuImage, stored: Stored) -> Self {
+    pub fn from_cpu(key: Key, image: CpuImage, stored: Stored, span: ImageSpan) -> Self {
         Self {
             key,
             content: ImageContent::Cpu(image),
             stored,
-            span: ImageSpan::default(),
+            span,
         }
     }
 
@@ -141,7 +155,7 @@ impl ImageData {
     /// (`Stored::COLOR_VALUE`, floats) for one past it, never clamped.
     // TODO(Perf) for large uniforms, clear a GPU texture to the color instead of
     // allocating + uploading a full CPU image.
-    pub fn flat_color(key: Key, color: ColorValue, size: ImageSize) -> Self {
+    pub fn flat_color(key: Key, color: ColorValue, size: ImageSize, span: ImageSpan) -> Self {
         let channels = color.channels();
         let stored = Self::flat_color_storage(color);
         let image = if stored == Stored::SRGB_U8_STRAIGHT {
@@ -158,7 +172,7 @@ impl ImageData {
                 image::Rgba(channels),
             ))
         };
-        Self::from_cpu(key, CpuImage(Arc::new(image)), stored)
+        Self::from_cpu(key, CpuImage(Arc::new(image)), stored, span)
     }
 
     /// How `flat_color` stores `color`.
@@ -177,7 +191,13 @@ impl ImageData {
     /// A `size`-sized image of one `value`, stored as `stored` says, of its
     /// ValueType: a constant texture of a direction or of numbers (a flat normal
     /// map points straight out of its surface). A colour's is `flat_color`.
-    pub fn flat(key: Key, value: &Value, stored: Stored, size: ImageSize) -> Result<Self> {
+    pub fn flat(
+        key: Key,
+        value: &Value,
+        stored: Stored,
+        size: ImageSize,
+        span: ImageSpan,
+    ) -> Result<Self> {
         let texel = stored_texel(value, &stored.encoding())?;
         Ok(Self::from_cpu(
             key,
@@ -185,27 +205,35 @@ impl ImageData {
                 image::Rgba32FImage::from_pixel(size.width(), size.height(), image::Rgba(texel)),
             ))),
             stored,
+            span,
         ))
     }
 
     /// A `size`-sized image stored as `stored` says whose every texel stores zeros.
-    pub fn blank(key: Key, stored: Stored, size: ImageSize) -> Self {
+    pub fn blank(key: Key, stored: Stored, size: ImageSize, span: ImageSpan) -> Self {
         Self::from_cpu(
             key,
             CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
                 image::Rgba32FImage::new(size.width(), size.height()),
             ))),
             stored,
+            span,
         )
     }
 
-    pub fn from_gpu(key: Key, texture: PooledTexture, stored: Stored) -> Self {
+    pub fn from_gpu(key: Key, texture: PooledTexture, stored: Stored, span: ImageSpan) -> Self {
         Self {
             key,
             content: ImageContent::Gpu(texture),
             stored,
-            span: ImageSpan::default(),
+            span,
         }
+    }
+
+    /// The same picture in another texture, `texture` stored as `stored` under `key`: what it
+    /// spans of the frame kept.
+    fn derived(&self, key: Key, texture: PooledTexture, stored: Stored) -> Self {
+        Self::from_gpu(key, texture, stored, self.span)
     }
 
     pub fn key(&self) -> Key {
@@ -383,7 +411,7 @@ impl ImageData {
                 conversion,
             },
         )?;
-        Ok(ImageData::from_gpu(key, destination, *target).with_span(self.span))
+        Ok(self.derived(key, destination, *target))
     }
 
     /// The image an op writes, as `required`, under `key`, the op's output
@@ -397,12 +425,12 @@ impl ImageData {
         required: TextureRequirement,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
-        let stored = self.stored;
+        let (stored, span) = (self.stored, self.span);
         let taken = self.into_gpu_texture(mode, required, ctx)?;
         let written = ctx.reuse_or(taken, |shared, ctx| {
             written_instead(&shared, mode, required, ctx)
         })?;
-        Ok(ImageData::from_gpu(key, written, stored))
+        Ok(ImageData::from_gpu(key, written, stored, span))
     }
 
     /// The image as a texture fitting `required`, as `bindable_texture` gives
@@ -537,7 +565,7 @@ impl ImageData {
             )?,
         )?;
         Ok(Converted {
-            image: ImageData::from_gpu(key, destination, *target).with_span(self.span),
+            image: self.derived(key, destination, *target),
             clamp,
         })
     }
@@ -578,7 +606,7 @@ impl ImageData {
             },
         )?;
         Ok(Converted {
-            image: ImageData::from_gpu(key, destination, *target).with_span(self.span),
+            image: self.derived(key, destination, *target),
             clamp: conversion.clamp(),
         })
     }
@@ -626,7 +654,7 @@ impl ImageData {
         let texture = upload_cpu_pixels(ctx, cpu, self.cpu_pixels_texture_format()?, upload_spec)?;
         ctx.keep_twin(
             self.upload_key()?,
-            Data::Image(ImageData::from_gpu(self.key, texture.clone(), self.stored)),
+            Data::Image(self.derived(self.key, texture.clone(), self.stored)),
         );
         Ok(texture)
     }

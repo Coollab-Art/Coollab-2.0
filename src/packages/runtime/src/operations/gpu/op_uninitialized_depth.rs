@@ -16,6 +16,7 @@ impl Execute for OpUninitializedDepth {
                 texture,
                 Stored::new(Encoding::Depth, format_of_texture(self.format)?)
                     .internal_context("a depth texture's format")?,
+                ImageSpan::default(),
             ),
         )]))
     }

@@ -121,9 +121,9 @@ pub(crate) async fn compile_expanded(
     mut graph: IrGraph,
     task: &TaskContext,
 ) -> Result<(Executable, Vec<Error>)> {
-    insert_bakes(&mut graph)?;
+    let mut warnings = insert_bakes(&mut graph)?;
     verify_value_functions_stay_in_their_unit(&graph)?;
-    let mut warnings = insert_conversions(&mut graph)?;
+    warnings.extend(insert_conversions(&mut graph)?);
     let (executable, codegen_warnings) = codegen(graph, task).await?;
     warnings.extend(codegen_warnings);
     Ok((executable, warnings))

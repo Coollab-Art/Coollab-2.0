@@ -30,7 +30,7 @@ fn scene_from_uv(uv: vec2f, size: vec2f) -> vec2f {
 
 // The texture uv of `position`, a point of the scene frame, over an image spanning the region
 // from `min` to `max` of it.
-fn uv_in_region(position: vec2f, min: vec2f, max: vec2f) -> vec2f {
+fn uv_from_scene_in_region(position: vec2f, min: vec2f, max: vec2f) -> vec2f {
     return vec2f((position.x - min.x) / (max.x - min.x), (max.y - position.y) / (max.y - min.y));
 }
 

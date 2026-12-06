@@ -1045,10 +1045,10 @@ mod tests {
     fn a_resolution_comes_from_an_input_of_an_image_size() {
         let image = |resolution: &str| {
             InputSlotContract::new(id("picture"), LeafType::COLOR_IMAGE, AcceptedEncodings::Any)
-                .with_storage(StorageRequirement {
-                    formats: StorageFormats::Sampled(crate::SampleType::Float { filterable: true }),
-                    resolution: ResolutionSource::FromInput(id(resolution)),
-                })
+                .with_storage(StorageRequirement::new(
+                    StorageFormats::Sampled(crate::SampleType::Float { filterable: true }),
+                    ResolutionSource::FromInput(id(resolution)),
+                ))
         };
         let size = InputSlotContract::new(
             id("resolution"),

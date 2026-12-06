@@ -7,11 +7,28 @@ use utils::{OptionExt, Result, unsupported_error, user_error};
 
 /// What an input needs where it reads stored data, not a value nor a function it composes: a
 /// texture it samples or writes, a vertex buffer, a storage buffer. A function wired into it is
-/// baked, into one of the formats it allows, at the resolution it says.
+/// baked, into one of the formats it allows, at the resolution it says, over the frame grown by
+/// its dilation.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct StorageRequirement {
     pub formats: StorageFormats,
     pub resolution: ResolutionSource,
+    pub dilation: Dilation,
+}
+
+/// How far from the points it is evaluated at an input reads a function baked for it, which the
+/// bake covers (`328-Regions.md`).
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum Dilation {
+    /// At its points only, as a texture binding reads it: the frame its resolution gives.
+    AtItsPoints,
+    /// As far as another input of the same interface says, a Number in the scene's units each
+    /// frame (Push by Image's reach): the frame grown by it, and by every other reader's of the
+    /// same bake. What is baked then spans that region, which only a reader of it as a function
+    /// reads (`HirReadImageSpan`).
+    FromInput(SlotId),
+    /// Anywhere: the frame only, which a compile warning says.
+    Unbounded,
 }
 
 /// The formats an input reads stored data in: what arrives in another is baked into the first one
@@ -69,12 +86,18 @@ pub enum GridShape {
 }
 
 impl StorageRequirement {
-    /// At the producer's own resolution.
-    pub fn native(formats: StorageFormats) -> Self {
+    /// In `formats`, at `resolution`, read at its points only.
+    pub fn new(formats: StorageFormats, resolution: ResolutionSource) -> Self {
         Self {
             formats,
-            resolution: ResolutionSource::Native,
+            resolution,
+            dilation: Dilation::AtItsPoints,
         }
+    }
+
+    /// At the producer's own resolution.
+    pub fn native(formats: StorageFormats) -> Self {
+        Self::new(formats, ResolutionSource::Native)
     }
 
     /// The formats `storage` allows, where an input requires stored data.

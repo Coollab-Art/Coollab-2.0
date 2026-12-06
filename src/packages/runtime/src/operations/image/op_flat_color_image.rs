@@ -14,7 +14,7 @@ impl Execute for OpFlatColorImage {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let color = ctx.resolve(&self.color)?;
         let size = ctx.resolve(&self.size)?.0;
-        let image = ImageData::flat_color(ctx.output_key(0), color, size);
+        let image = ImageData::flat_color(ctx.output_key(0), color, size, ImageSpan::default());
         if let Some(declared) = &self.declared_stored
             && image.stored() != declared
         {

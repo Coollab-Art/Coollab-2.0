@@ -169,7 +169,7 @@ pub trait StaticOutputs: ErasedOutputs + Sized {
 pub use ir_derive::StaticOutputs;
 
 /// The HirNode-insertion surface `IrGraph` and `HirGraph` share: adding a HirNode
-/// whose output is a single pin - all a helper that only builds atomics needs. Lets one such helper serve both a composite's `expand_into`
+/// whose output is a single pin, or an atomic of a fixed set of them - all a helper that only builds atomics needs. Lets one such helper serve both a composite's `expand_into`
 /// (which holds an `IrGraph`) and a caller authoring a `HirGraph`.
 ///
 /// Deliberately narrow: the two `add_node`s differ for a *composite*, whose
@@ -187,6 +187,12 @@ pub trait GraphBuilder {
     fn add_dyn_node<N>(&mut self, node: N) -> OutputPin<TypedAtConstruction>
     where
         N: TypedHirNode<Outputs = OutputPin<TypedAtConstruction>> + DynOutputNode + Clone + 'static;
+
+    /// `add_node` for an atomic HirNode of a fixed set of outputs (`StaticOutputs`).
+    fn add_node_with_outputs<N, O>(&mut self, node: N) -> O
+    where
+        N: TypedHirNode<Outputs = O> + Clone + 'static,
+        O: StaticOutputs + AddressedOutputs<N, Handle = O>;
 }
 
 impl GraphBuilder for IrGraph {
@@ -204,6 +210,14 @@ impl GraphBuilder for IrGraph {
     {
         IrGraph::add_node(self, node)
     }
+
+    fn add_node_with_outputs<N, O>(&mut self, node: N) -> O
+    where
+        N: TypedHirNode<Outputs = O> + Clone + 'static,
+        O: StaticOutputs + AddressedOutputs<N, Handle = O>,
+    {
+        IrGraph::add_node(self, node)
+    }
 }
 
 impl GraphBuilder for HirGraph {
@@ -218,6 +232,14 @@ impl GraphBuilder for HirGraph {
     fn add_dyn_node<N>(&mut self, node: N) -> OutputPin<TypedAtConstruction>
     where
         N: TypedHirNode<Outputs = OutputPin<TypedAtConstruction>> + DynOutputNode + Clone + 'static,
+    {
+        HirGraph::add_node(self, node)
+    }
+
+    fn add_node_with_outputs<N, O>(&mut self, node: N) -> O
+    where
+        N: TypedHirNode<Outputs = O> + Clone + 'static,
+        O: StaticOutputs + AddressedOutputs<N, Handle = O>,
     {
         HirGraph::add_node(self, node)
     }

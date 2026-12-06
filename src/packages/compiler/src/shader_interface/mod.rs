@@ -20,7 +20,7 @@ mod vertex_attributes;
 pub use bind_group_layout::*;
 pub use bind_group_layouts::BindGroupLayouts;
 pub(crate) use calls::called_functions;
-pub(crate) use calls_elsewhere::{CallElsewhere, calls_elsewhere, calls_elsewhere_error};
+pub(crate) use calls_elsewhere::{calls_elsewhere, verify_calls_declared};
 pub(crate) use color_outputs::ColorOutputs;
 pub(crate) use fragment_stage::{FragmentStageUse, fragment_stage_uses};
 pub(crate) use interface::{ShaderInterface, WrittenBindingKind, data_type_of_binding};

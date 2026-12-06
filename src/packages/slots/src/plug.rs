@@ -1006,10 +1006,10 @@ mod tests {
         let size = SlotId::new("size").unwrap();
         let sizes = [size.clone()];
         let resolution_offered = |carrier, resolution| {
-            let storage = StorageRequirement {
-                formats: StorageFormats::Sampled(SampleType::Float { filterable: true }),
+            let storage = StorageRequirement::new(
+                StorageFormats::Sampled(SampleType::Float { filterable: true }),
                 resolution,
-            };
+            );
             let to = PlugTo {
                 storage: Some(&storage),
                 size_inputs: &sizes,

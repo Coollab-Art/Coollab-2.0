@@ -360,6 +360,9 @@ macro_rules! define_pin_data_types {
         // (`OpPackRows`): never a column, so nothing reads its words as
         // integers.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyPackedRows;
+        // A rectangle of the scene frame (`slots::Region2D`): what a bake covers, computed each
+        // frame. No ValueType: nothing edits it, a shader reads its corners.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyRegion2D;
         // One marker per ValueType.
         pastey::paste! {
             $( #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct [<Dty $variant>]; )*
@@ -402,6 +405,7 @@ macro_rules! define_pin_data_types {
             GlyphInfoMap,
             Count,
             PackedRows,
+            Region2D,
         }
 
         impl DataType {
@@ -433,6 +437,7 @@ macro_rules! define_pin_data_types {
             pub const GLYPH_INFO_MAP: DataType = DataType::plumbing(Plumbing::GlyphInfoMap);
             pub const COUNT: DataType = DataType::plumbing(Plumbing::Count);
             pub const PACKED_ROWS: DataType = DataType::plumbing(Plumbing::PackedRows);
+            pub const REGION_2D: DataType = DataType::plumbing(Plumbing::Region2D);
             pastey::paste! {
                 $( pub const [<$variant:snake:upper>]: DataType = value_type_data_type!($variant); )*
             }
@@ -628,6 +633,25 @@ impl_data_pin_type! {
     GlyphInfoMap => GlyphInfoMap, std::sync::Arc<crate::text_data::GlyphInfoMap>;
     Count => Count, crate::count_data::CountData;
     PackedRows => Buffer, crate::buffer_data::BufferData;
+    Region2D => Region2D, slots::Region2D;
+}
+
+// By hand: `impl_static_pin_kind!` names its constant from the marker, which a digit followed by a
+// capital spells otherwise.
+impl WithDataType for DtyRegion2D {
+    fn data_type() -> DataType {
+        DataType::REGION_2D
+    }
+}
+
+impl StaticPinKind for DtyRegion2D {
+    type Declaration = NoEncodingChoice;
+    fn pin_data_type() -> DataType {
+        DataType::REGION_2D
+    }
+    fn editable_default() -> Option<(Value, EditingSpec)> {
+        None
+    }
 }
 
 /// `StaticPinKind` without `WithDataType`: a pin reads an image of any

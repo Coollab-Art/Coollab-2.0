@@ -495,9 +495,22 @@ impl HirParticleSystem {
         rule: &UiNodePath,
         slot: &SlotId,
     ) -> Result<&mut InputPin<TypedAtConstruction>> {
-        (self.rule_inputs.iter_mut())
-            .find(|input| input.rule == *rule && input.declared.contract.id == *slot)
+        let index = self.rule_input_index(rule, slot.as_str())?;
+        (self.rule_inputs.get_mut(index))
             .map(|input| &mut input.pin)
+            .with_internal_context(|| format!("no rule input {index}"))
+    }
+
+    /// The run-time input `slot` of the rule placed by `rule`.
+    fn find_rule_input(&self, rule: &UiNodePath, slot: &str) -> Result<&RuleInput> {
+        let index = self.rule_input_index(rule, slot)?;
+        (self.rule_inputs.get(index)).with_internal_context(|| format!("no rule input {index}"))
+    }
+
+    /// The index among its rule inputs of the run-time input `slot` of the rule placed by `rule`.
+    fn rule_input_index(&self, rule: &UiNodePath, slot: &str) -> Result<usize> {
+        (self.rule_inputs.iter())
+            .position(|input| input.rule == *rule && input.declared.contract.id.as_str() == slot)
             .with_internal_context(|| format!("the rule {rule} has no run-time input `{slot}`"))
     }
 

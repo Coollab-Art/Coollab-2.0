@@ -1,4 +1,4 @@
-use crate::operations::text::Segment;
+use crate::operations::text::{Segment, bake_template, names_used_in_template};
 use crate::prelude::*;
 use slots::prelude::*;
 
@@ -13,27 +13,30 @@ pub struct OpMathExpression {
     pub inputs: Vec<InputPin<DtyNumber>>,
 }
 
-impl OpMathExpression {
-    /// The expression parsed, once per run - which is when an input
-    /// changed, a few microseconds next to what the result feeds.
-    fn parsed(&self) -> Result<meval::Expr> {
-        let expression: String = self
-            .segments
-            .iter()
-            .map(|segment| match segment {
-                Segment::Literal(literal) => literal.clone(),
-                Segment::Input(index) => meval_variable(*index),
-            })
-            .collect();
-        expression
-            .parse::<meval::Expr>()
-            .context("the math expression does not parse")
-    }
+/// Errs where `expression`, reading its inputs by `{name}` placeholder, is no math expression
+/// [`OpMathExpression`] evaluates: what a file declaring one checks as it loads.
+pub fn verify_math_expression(expression: &str) -> Result<()> {
+    let segments = bake_template(expression, &names_used_in_template(expression))?;
+    parsed(&segments).map(|_| ())
+}
+
+/// The expression of `segments` parsed, once per run - which is when an input changed, a few
+/// microseconds next to what the result feeds.
+fn parsed(segments: &[Segment]) -> Result<meval::Expr> {
+    let expression: String = (segments.iter())
+        .map(|segment| match segment {
+            Segment::Literal(literal) => literal.clone(),
+            Segment::Input(index) => meval_variable(*index),
+        })
+        .collect();
+    expression
+        .parse::<meval::Expr>()
+        .context("the math expression does not parse")
 }
 
 impl Execute for OpMathExpression {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let expression = self.parsed()?;
+        let expression = parsed(&self.segments)?;
         let mut context = meval::Context::new();
         context.func("floor", f64::floor);
         context.func("ceil", f64::ceil);
@@ -77,10 +80,9 @@ mod tests {
 
     #[test]
     fn a_malformed_expression_is_rejected() {
-        let expression = OpMathExpression {
-            segments: vec![Segment::Input(0), Segment::Literal(" +* 2".to_owned())],
-            inputs: vec![InputPin::new(Operand::Parameter(0))],
-        };
-        assert!(expression.parsed().is_err());
+        let segments = [Segment::Input(0), Segment::Literal(" +* 2".to_owned())];
+        assert!(parsed(&segments).is_err());
+        assert!(verify_math_expression("{reach} +* 2").is_err());
+        assert!(verify_math_expression("{reach} + {footprint}").is_ok());
     }
 }

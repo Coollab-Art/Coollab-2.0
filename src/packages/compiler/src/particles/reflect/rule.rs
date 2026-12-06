@@ -91,9 +91,7 @@ impl RuleDeclaration {
     /// How far from a particle's position its code calls its function input `input`, as it
     /// declares it; `None` where it declares nothing: at the position only.
     pub fn bounds(&self, input: &SlotId) -> Option<&slots::Bounds> {
-        (self.source.declared_inputs.iter())
-            .find(|declared| declared.id == *input)
-            .and_then(|declared| declared.bounds.as_ref())
+        self.source.bounds(input.as_str())
     }
 
     /// One per role it writes, in the roles' order.

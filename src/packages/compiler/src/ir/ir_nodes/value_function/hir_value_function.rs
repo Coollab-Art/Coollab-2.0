@@ -4,7 +4,7 @@ use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::shader_interface::{
-    CallElsewhere, FragmentStageUse, calls_elsewhere, calls_elsewhere_error, fragment_stage_uses,
+    FragmentStageUse, calls_elsewhere, fragment_stage_uses, verify_calls_declared,
 };
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
@@ -15,8 +15,8 @@ use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::DataType;
 use slots::prelude::EnumOption;
 use slots::{
-    Application, AppliedInput, Bounds, Encoding, Form, InputKind, LeafType, Parameter, Parameters,
-    SlotId, Stored, ValueType, application_of_types, placed_output, working_shader_encoding,
+    Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter, Parameters, SlotId,
+    Stored, ValueType, application_of_types, placed_output, working_shader_encoding,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,6 +24,15 @@ use utils::{
     Error, OptionExt, Result, ResultExt, first_duplicate, internal_error, unsupported_error,
     user_error,
 };
+
+/// The code of a [`HirValueFunction`] composed alone (`HirValueFunction::composed_alone`).
+struct ComposedAlone {
+    composer: WgslComposer,
+    /// Its part.
+    part: PartNames,
+    /// The stub each input is bound to, and the input's id.
+    stubs: HashMap<naga::Handle<naga::Function>, String>,
+}
 
 /// A ValueFunction: WGSL defining a function, `fn main` by convention, whose signature is the type
 /// it declares it computes - one argument per parameter - and that returns what it computes. Its
@@ -74,10 +83,10 @@ pub(crate) struct ValueFunctionInput {
     /// An Enum's options, each a constant its code compares it with (`extrapolation_REPEAT`);
     /// none for any other ValueType.
     pub(crate) options: Vec<EnumOption>,
-    /// How far from the point it is evaluated at its code calls it, as its Brick declares it;
-    /// `None` where it declares nothing, which [`HirValueFunction::verify`] refuses of an input
-    /// its code calls elsewhere.
-    pub(crate) bounds: Option<Bounds>,
+    /// Whether its Brick declares how far from the point it is evaluated at its code calls it
+    /// (`slots::Bounds`), which [`HirValueFunction::verify`] requires of an input its code calls
+    /// elsewhere.
+    pub(crate) declares_bounds: bool,
 }
 
 /// A Table input of a ValueFunction: its pin, named after its id, taking the Table, whose rows its
@@ -233,7 +242,7 @@ impl HirValueFunction {
                 kind,
                 application: Application::Direct,
                 options: Vec::new(),
-                bounds: None,
+                declares_bounds: false,
             })
             .collect::<Vec<_>>();
         Ok(Self {
@@ -276,10 +285,10 @@ impl HirValueFunction {
         Ok(())
     }
 
-    /// Its code calls its function input `input` as far from the point it is evaluated at as
-    /// `bounds` says.
-    pub fn set_bounds(&mut self, input: &str, bounds: Bounds) -> Result<()> {
-        self.input_mut(input)?.bounds = Some(bounds);
+    /// Its Brick declares how far from the point it is evaluated at its code calls its function
+    /// input `input` (`slots::Bounds`).
+    pub fn declare_bounds(&mut self, input: &str) -> Result<()> {
+        self.input_mut(input)?.declares_bounds = true;
         Ok(())
     }
 
@@ -414,37 +423,39 @@ impl HirValueFunction {
     /// what is wired there covers part of the frame of - away from the point it is evaluated at,
     /// its first `Position2D`, but the input declares no `bounds`.
     pub fn verify(&self) -> Result<()> {
-        let (composer, part, stubs) = self.composed_alone()?;
-        let function = self.verify_signature(&composer, &part)?;
-        let images = (stubs.into_iter())
-            .filter(|(_, id)| {
-                (self.inputs.iter())
-                    .any(|input| input.id.as_str() == id && input.reads.leaf_type().is_image())
-            })
+        let composed = self.composed_alone()?;
+        let function = self.verify_signature(&composed.composer, &composed.part)?;
+        self.verify_bounds_declared(&composed, function)
+    }
+
+    /// Errs where `function`, computing it in `composed`, calls an image input away from the
+    /// point it is evaluated at, its first `Position2D`, but the input declares no `bounds`.
+    fn verify_bounds_declared(
+        &self,
+        composed: &ComposedAlone,
+        function: PartFunction,
+    ) -> Result<()> {
+        let input = |id: &str| (self.inputs.iter()).find(|input| input.id.as_str() == id);
+        let images = (composed.stubs.iter())
+            .filter(|(_, id)| input(id).is_some_and(|input| input.reads.leaf_type().is_image()))
+            .map(|(stub, id)| (*stub, id.clone()))
             .collect();
         let point = (self.declared_type.parameters().iter())
             .position(|(_, value_type)| *value_type == ValueType::Position2D);
-        let point_parts = (0..self.declared_type.parameters().len())
-            .map(|index| (Some(index) == point).then_some(0))
+        let point_arguments = (0..self.declared_type.parameters().len())
+            .map(|index| Some(index) == point)
             .collect::<Vec<_>>();
-        let found = calls_elsewhere(composer.module(), function.handle(), &point_parts, &images);
-        for CallElsewhere { input, function } in found {
-            let declares = (self.inputs.iter())
-                .find(|declared| declared.id.as_str() == input)
-                .is_some_and(|declared| declared.bounds.is_some());
-            if !declares {
-                let written_in = part.written_name_of(&function).unwrap_or(&function);
-                return Err(calls_elsewhere_error(&input, written_in));
-            }
-        }
-        Ok(())
+        let module = composed.composer.module();
+        let found = calls_elsewhere(module, function.handle(), &point_arguments, &images);
+        let declares = |id: &str| input(id).is_some_and(|input| input.declares_bounds);
+        verify_calls_declared(found, declares, &composed.part)
     }
 
     /// Why its own code needs the fragment stage - a derivative, a sample choosing its own level -
     /// in its function or a helper it calls, each named as its code wrote it; empty when it runs
     /// in any stage. What is wired into its inputs is not its code: each is asked on its own.
     pub(crate) fn fragment_stage_uses(&self) -> Result<Vec<FragmentStageUse>> {
-        let (composer, part, _) = self.composed_alone()?;
+        let ComposedAlone { composer, part, .. } = self.composed_alone()?;
         let function = self.verify_signature(&composer, &part)?;
         Ok(fragment_stage_uses(composer.module(), function.handle())
             .into_iter()
@@ -456,15 +467,8 @@ impl HirValueFunction {
             .collect())
     }
 
-    /// Its code composed alone, each input bound to a stub of its type, its part, and the stub
-    /// of each input, by its id.
-    fn composed_alone(
-        &self,
-    ) -> Result<(
-        WgslComposer,
-        PartNames,
-        HashMap<naga::Handle<naga::Function>, String>,
-    )> {
+    /// Its code composed alone, each input bound to a stub of its type.
+    fn composed_alone(&self) -> Result<ComposedAlone> {
         let mut composer = WgslComposer::new(footprint_wgsl())?;
         let reads = (self.inputs.iter())
             .map(|input| (input.id.as_str(), &input.reads))
@@ -503,7 +507,11 @@ impl HirValueFunction {
         let part = composer
             .add_part(&self.wgsl, &stubs, &self.environment)
             .context("checking the ValueFunction")?;
-        Ok((composer, part, stub_handles))
+        Ok(ComposedAlone {
+            composer,
+            part,
+            stubs: stub_handles,
+        })
     }
 
     /// The function computing it in `part`, its code as `composer` composed it, verified to take

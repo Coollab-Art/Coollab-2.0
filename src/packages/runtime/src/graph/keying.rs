@@ -183,18 +183,25 @@ pub(crate) fn planned_key(
 }
 
 /// The key of `outputs`, which `op` gave, for an op keyed by what it gives
-/// (`KeyKind::Output`). Errs on an output that is no value.
+/// (`KeyKind::Output`). Errs on an output that is no value nor region.
 pub(crate) fn output_key(op: OpIndex, ctx: &KeyContext<'_>, outputs: &[Data]) -> Result<Key> {
     let mut hasher = KeyHasher::new();
     kind_and_configuration_key(op, ctx)?.hash(&mut hasher);
     for output in outputs {
-        let Data::Value(value) = output else {
-            return Err(internal_error!(
-                "{op:?} is keyed by what it gives, but gave {}, not a value",
-                <&'static str>::from(output)
-            ));
-        };
-        value.hash(&mut hasher);
+        match output {
+            Data::Value(value) => value.hash(&mut hasher),
+            Data::Region2D(region) => {
+                for corner in [region.min, region.max] {
+                    corner.to_array().map(f64::to_bits).hash(&mut hasher);
+                }
+            }
+            output => {
+                return Err(internal_error!(
+                    "{op:?} is keyed by what it gives, but gave {}, not a value",
+                    <&'static str>::from(output)
+                ));
+            }
+        }
     }
     Ok(hasher.finish_key())
 }

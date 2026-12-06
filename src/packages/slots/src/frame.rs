@@ -14,9 +14,10 @@
 //! (`(i + 0.5, j + 0.5)` for the pixel of column `i`, row `j`), as a fragment's position is; a
 //! texture's uv is a pixel's divided by the image's size. See `326-Units and Axes.md`.
 
+use crate::Region2D;
 use glam::{DVec2, DVec3};
 use std::f64::consts::{PI, TAU};
-use utils::Clamped;
+use utils::{Clamped, ImageSize};
 
 /// The point of the scene frame at `pixel` of an image `size` pixels large.
 pub fn scene_from_pixel(pixel: DVec2, size: DVec2) -> DVec2 {
@@ -46,22 +47,29 @@ pub fn scene_from_uv(uv: DVec2, size: DVec2) -> DVec2 {
     scene_from_pixel(uv * size, size)
 }
 
-/// The texture uv of `position`, a point of the scene frame, over an image spanning the region
-/// from `min` to `max` of it (`Region2D`) rather than the frame its size gives.
-pub fn uv_in_region(position: DVec2, min: DVec2, max: DVec2) -> DVec2 {
+/// The texture uv of `position`, a point of the scene frame, over an image spanning `region` of
+/// it rather than the frame its size gives.
+pub fn uv_from_scene_in_region(position: DVec2, region: Region2D) -> DVec2 {
+    let Region2D { min, max } = region;
     DVec2::new(
         (position.x - min.x) / (max.x - min.x),
         (max.y - position.y) / (max.y - min.y),
     )
 }
 
-/// The point of the scene frame at the texture uv `uv` of an image spanning the region from `min`
-/// to `max`: the inverse of [`uv_in_region`].
-pub fn scene_from_uv_in_region(uv: DVec2, min: DVec2, max: DVec2) -> DVec2 {
+/// The point of the scene frame at the texture uv `uv` of an image spanning `region`: the inverse
+/// of [`uv_from_scene_in_region`].
+pub fn scene_from_uv_in_region(uv: DVec2, region: Region2D) -> DVec2 {
+    let Region2D { min, max } = region;
     DVec2::new(
         min.x + uv.x * (max.x - min.x),
         max.y - uv.y * (max.y - min.y),
     )
+}
+
+/// The size of an image in pixels, as the frame's functions take it.
+pub fn size_in_pixels(size: ImageSize) -> DVec2 {
+    DVec2::new(size.width().into(), size.height().into())
 }
 
 /// The clip-space `xy` of `position`, a point of the scene frame over an image `size` pixels
@@ -179,14 +187,14 @@ mod tests {
     #[test]
     fn an_image_spanning_its_own_frame_maps_as_its_size_does() {
         let size = DVec2::new(200., 100.);
-        let (min, max) = (DVec2::new(-2., -1.), DVec2::new(2., 1.));
+        let region = Region2D::frame_of(size);
         for position in [DVec2::new(0.3, -0.7), DVec2::new(-2.5, 1.2)] {
             assert_near(
-                uv_in_region(position, min, max),
+                uv_from_scene_in_region(position, region),
                 uv_from_scene(position, size),
             );
-            let uv = uv_in_region(position, min, max);
-            assert_near(scene_from_uv_in_region(uv, min, max), position);
+            let uv = uv_from_scene_in_region(position, region);
+            assert_near(scene_from_uv_in_region(uv, region), position);
         }
     }
 

@@ -208,6 +208,7 @@ fn decode(bytes: &[u8], pixels: FilePixels, key: Key) -> Result<ImageData> {
         key,
         CpuImage(Arc::new(pixels.as_declared(image, depth))),
         pixels.stored(depth)?,
+        ImageSpan::default(),
     ))
 }
 

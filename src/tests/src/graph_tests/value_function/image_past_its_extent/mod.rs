@@ -9,8 +9,8 @@ use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::{CodeEnvironment, SharedModuleResolver};
-use runtime::operations::prelude::{DataType, DtyOutside};
-use slots::{AlphaEncoding, Encoding, EnumValueBridge, Form, InputKind, Outside, SlotId};
+use runtime::operations::prelude::{DataType, DtyOutside, Outside};
+use slots::{AlphaEncoding, Encoding, EnumValueBridge, Form, InputKind, SlotId};
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -28,7 +28,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
                 include_bytes!("../../../../test-images/test_pattern_vertical.png").to_vec(),
             ))));
         let decoded = graph.add_node(decode);
-        let mut spanned = HirSpanImage::new(DataType::COLOR_IMAGE);
+        let mut spanned = HirSetImageSpan::new(DataType::COLOR_IMAGE);
         spanned.image.connect(decoded)?;
         spanned.outside.connect(outside);
         graph.add_node(spanned)

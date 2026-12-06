@@ -158,18 +158,24 @@ pub(super) fn brick_outputs(
     follows: bool,
     modules: &SharedModuleResolver,
 ) -> Result<Vec<BrickOutput>> {
-    let mut tables = Vec::new();
     let mut values = Vec::new();
-    let mut options = Vec::new();
+    let mut inputs = InputDeclarations {
+        tables: Vec::new(),
+        options: Vec::new(),
+        with_bounds: (declared.iter())
+            .filter(|input| input.bounds.is_some())
+            .map(|input| input.id.clone())
+            .collect(),
+    };
     for input in declared {
         match &input.declared_type {
             DeclaredType::Table(table) => {
-                tables.push((input.id.clone(), RowLayout::of_named(&table.named()?)?));
+                (inputs.tables).push((input.id.clone(), RowLayout::of_named(&table.named()?)?));
             }
             DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Generic(_) => {
                 values.push(input);
                 if !input.options.is_empty() {
-                    options.push((input.id.clone(), input.enum_options()?));
+                    (inputs.options).push((input.id.clone(), input.enum_options()?));
                 }
             }
         }
@@ -192,20 +198,17 @@ pub(super) fn brick_outputs(
             .collect::<Result<Vec<_>>>()
     })
     .context("in the json5 block")?;
-    let inputs = declared;
     (outputs.into_iter())
-        .map(|(declared, slot)| {
+        .map(|(output, slot)| {
             // A Brick following no dimension computes as in 2D, wherever it is placed.
             let functions = ByDimension::try_build(follows, |dimension| {
                 let environment = CodeEnvironment::new(modules.clone(), Some(dimension))
                     .with_parameters(bindings.clone());
                 output_function(
-                    &declared,
+                    &output,
                     wgsl,
                     reads.get(dimension),
-                    &tables,
-                    &options,
-                    inputs,
+                    &inputs,
                     dimension,
                     environment,
                 )
@@ -215,17 +218,23 @@ pub(super) fn brick_outputs(
         .collect()
 }
 
+/// What a Brick's inputs declare beyond what its functions read of them.
+struct InputDeclarations {
+    tables: Vec<(SlotId, RowLayout)>,
+    /// Each Enum input's options.
+    options: Vec<(SlotId, Vec<EnumOption>)>,
+    /// The inputs declaring `bounds`.
+    with_bounds: Vec<SlotId>,
+}
+
 /// The function computing the output `declared` of the code `wgsl` in `dimension`, reading
-/// `reads` and the Tables `tables`, comparing each Enum input of `options` with its options,
-/// calling each function input of `inputs` as far from its point as its `bounds` say,
-/// composed in `environment`.
+/// `reads` and the Tables `inputs` declares, comparing each Enum input with its options, its
+/// function inputs declaring `bounds` where they declare them, composed in `environment`.
 fn output_function(
     declared: &DeclaredOutput,
     wgsl: &Arc<str>,
     reads: &[(SlotId, ValueFunctionType, InputKind)],
-    tables: &[(SlotId, RowLayout)],
-    options: &[(SlotId, Vec<EnumOption>)],
-    inputs: &[DeclaredInput],
+    inputs: &InputDeclarations,
     dimension: Dimension,
     environment: CodeEnvironment,
 ) -> Result<HirValueFunction> {
@@ -240,16 +249,14 @@ fn output_function(
         environment,
     )
     .context("in the wgsl block")?;
-    for (id, layout) in tables {
+    for (id, layout) in &inputs.tables {
         function.add_table(id.clone(), layout.clone())?;
     }
-    for (id, options) in options {
+    for (id, options) in &inputs.options {
         function.set_options(id.as_str(), options.clone())?;
     }
-    for input in inputs {
-        if let Some(bounds) = &input.bounds {
-            function.set_bounds(input.id.as_str(), bounds.clone())?;
-        }
+    for id in &inputs.with_bounds {
+        function.declare_bounds(id.as_str())?;
     }
     Ok(function)
 }

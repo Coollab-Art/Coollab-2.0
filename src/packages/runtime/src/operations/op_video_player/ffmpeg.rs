@@ -98,6 +98,7 @@ impl OpVideoPlayer {
             ctx.output_key(0),
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(image))),
             Stored::SRGB_U8_STRAIGHT,
+            ImageSpan::default(),
         );
 
         playback.cached_frame = Some(CachedFrame {

@@ -82,23 +82,20 @@ pub(super) fn kernel_interface(
                                     stored_as: Some((takes, *encoding)),
                                 }
                             }
-                            LeafBindingKind::Texture(accepts) => {
+                            LeafBindingKind::Image { accepts, span } => {
                                 textures.push(name.clone());
-                                InputBinding::Texture {
+                                hardware_samplers.extend(span.sampler.clone());
+                                for (field, ty) in span.fields() {
+                                    fields += &format!("    {field}: {ty},\n");
+                                }
+                                InputBinding::Image {
                                     accepts: accepts.clone(),
+                                    span,
                                 }
                             }
                             LeafBindingKind::Rows(layout) => {
                                 rows.push(name.clone());
                                 InputBinding::Rows(layout.clone())
-                            }
-                            LeafBindingKind::Sampler => {
-                                hardware_samplers.push(name.clone());
-                                InputBinding::Sampler
-                            }
-                            LeafBindingKind::Span(part) => {
-                                fields += &format!("    {name}: {},\n", part.wgsl_type());
-                                InputBinding::Span(part)
                             }
                         };
                         bound_inputs.push(BoundInput {

@@ -11,6 +11,7 @@ mod tests {
     use super::FRAME_WGSL;
     use crate::test_utils::run_on_the_gpu;
     use glam::{DVec2, DVec3};
+    use slots::Region2D;
 
     /// A call of the WGSL function `name` and what its `slots` namesake computed for the same
     /// arguments.
@@ -104,18 +105,26 @@ mod tests {
                         &slots::clip_from_scene(point, size).to_array(),
                     ),
                 ]);
-                let (min, max) = (DVec2::new(-1.5, -0.8), DVec2::new(2., 1.25));
-                let in_region: &[&[f64]] = &[&point.to_array(), &min.to_array(), &max.to_array()];
+                let region = Region2D {
+                    min: DVec2::new(-1.5, -0.8),
+                    max: DVec2::new(2., 1.25),
+                };
+                // WGSL takes a region as its corners.
+                let in_region: &[&[f64]] = &[
+                    &point.to_array(),
+                    &region.min.to_array(),
+                    &region.max.to_array(),
+                ];
                 calls.extend([
                     call(
-                        "uv_in_region",
+                        "uv_from_scene_in_region",
                         in_region,
-                        &slots::uv_in_region(point, min, max).to_array(),
+                        &slots::uv_from_scene_in_region(point, region).to_array(),
                     ),
                     call(
                         "scene_from_uv_in_region",
                         in_region,
-                        &slots::scene_from_uv_in_region(point, min, max).to_array(),
+                        &slots::scene_from_uv_in_region(point, region).to_array(),
                     ),
                 ]);
                 let point_only: &[&[f64]] = &[&point.to_array()];

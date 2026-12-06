@@ -8,6 +8,18 @@
 //! build must all render the same image - see `graph_tests!`'s braced form and
 //! `test_definition::Source`.
 
+/// The text of the shipped rule file at `path`, in `res/Library/Particles`, without its extension.
+macro_rules! shipped {
+    ($path:literal) => {
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../apps/editor/res/Library/Particles/",
+            $path,
+            ".clbbrick"
+        ))
+    };
+}
+
 mod _extras_collision_at_scale;
 mod _extras_grid_at_scale;
 mod _extras_image_read_at_scale;

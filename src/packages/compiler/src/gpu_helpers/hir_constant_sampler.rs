@@ -2,15 +2,16 @@ use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{
-    DataType, DtySampler, MipmapMode, SamplerAddressModes, SamplerFilter,
+    DataType, DtySampler, DtySamplerAddressMode, MipmapMode, SamplerAddressModes, SamplerFilter,
 };
 
 pub const NO_ANISOTROPY: u16 = 1;
 
 /// A `HirSampler` whose settings are baked at graph-build time rather than fed
-/// by producers. One `filter` covers both directions; a caller needing them to differ should use
-/// `HirSampler`, which is also the way to drive a setting from a stored value. See
-/// `157-Shared Compiler Helpers.md`.
+/// by producers - but its address mode, which a producer may feed for every axis
+/// (`address_mode`: an image's span read as a function, `HirReadImageSpan`). One `filter` covers
+/// both directions; a caller needing them to differ should use `HirSampler`, which is also the way
+/// to drive another setting from a stored value. See `157-Shared Compiler Helpers.md`.
 #[derive(Debug, Clone, HirNode)]
 pub struct HirConstantSampler {
     pub label: Option<String>,
@@ -18,6 +19,8 @@ pub struct HirConstantSampler {
     mipmap_mode: MipmapMode,
     anisotropy: u16,
     address_modes: SamplerAddressModes,
+    /// The address mode of every axis, where it is plugged, instead of `address_modes`.
+    pub(crate) address_mode: Option<InputPin<DtySamplerAddressMode>>,
 }
 
 impl HirConstantSampler {
@@ -36,7 +39,22 @@ impl HirConstantSampler {
             mipmap_mode,
             anisotropy,
             address_modes,
+            address_mode: None,
         }
+    }
+
+    /// Linear in both directions with no mipmap, as a hand bilinear filter reads: what a function
+    /// reading an image filters it with in the hardware (`ImageFilter::Hardware`), wrapping as
+    /// `address_mode` says.
+    pub(crate) fn linear(address_mode: OutputPin<DtySamplerAddressMode>) -> Self {
+        let mut sampler = Self::new(
+            SamplerFilter::Linear,
+            MipmapMode::Nearest,
+            NO_ANISOTROPY,
+            SamplerAddressModes::default(),
+        );
+        sampler.set_address_mode(address_mode);
+        sampler
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
@@ -56,9 +74,16 @@ impl TypedHirNode for HirConstantSampler {
         sampler
             .mipmap_mode
             .connect(graph.add_node(HirConstant::new(self.mipmap_mode)));
-        sampler.set_address_mode_u(graph.add_node(HirConstant::new(self.address_modes.u)));
-        sampler.set_address_mode_v(graph.add_node(HirConstant::new(self.address_modes.v)));
-        sampler.set_address_mode_w(graph.add_node(HirConstant::new(self.address_modes.w)));
+        match self.address_mode.as_ref().and_then(|pin| pin.from()) {
+            Some(address_mode) => {
+                sampler.set_address_mode(OutputPin::<DtySamplerAddressMode>::new(address_mode));
+            }
+            None => {
+                sampler.set_address_mode_u(graph.add_node(HirConstant::new(self.address_modes.u)));
+                sampler.set_address_mode_v(graph.add_node(HirConstant::new(self.address_modes.v)));
+                sampler.set_address_mode_w(graph.add_node(HirConstant::new(self.address_modes.w)));
+            }
+        }
         sampler.anisotropy = self.anisotropy;
         graph.add_node(sampler)
     }

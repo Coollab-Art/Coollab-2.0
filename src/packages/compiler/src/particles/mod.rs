@@ -95,6 +95,14 @@ pub struct ParticleRuleSource {
 }
 
 impl ParticleRuleSource {
+    /// How far from a particle's position its code calls its function input `input`, as it
+    /// declares it; `None` where it declares nothing: at the position only.
+    pub fn bounds(&self, input: &str) -> Option<&slots::Bounds> {
+        (self.declared_inputs.iter())
+            .find(|declared| declared.id.as_str() == input)
+            .and_then(|declared| declared.bounds.as_ref())
+    }
+
     /// Its inputs, in every dimension: a single value, or a function, which its code calls
     /// (`image(q)`).
     pub fn inputs(&self) -> Result<Vec<InputSlot>> {

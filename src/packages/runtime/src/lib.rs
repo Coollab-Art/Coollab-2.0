@@ -68,7 +68,8 @@ pub use gpu::wgpu_context::{
 };
 pub use graph::{CallPath, Data, ENTRY_PLACEMENT, Key, PullKind};
 pub use image_data::{
-    Converted, ImageData, PendingImageReadback, ReadbackData, format_of_texture, texture_format_of,
+    Converted, ImageData, ImageSpan, Outside, PendingImageReadback, ReadbackData,
+    format_of_texture, texture_format_of,
 };
 pub use jobs::{
     Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane,

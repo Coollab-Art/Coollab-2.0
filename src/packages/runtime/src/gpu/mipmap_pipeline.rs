@@ -1,6 +1,7 @@
-use crate::gpu::bilinear_filter::bilinear_filter_wgsl;
+use crate::gpu::bilinear_filter::{FilterOutside, bilinear_filter_wgsl};
 use crate::gpu::cache_store::PooledTexture;
 use crate::gpu::texel_conversion::{TexelConversion, texel_conversion_shader};
+use crate::image_data::Outside;
 use crate::prelude::FrameEncoder;
 use utils::{ImageSize, Result};
 use wgpu::{
@@ -55,7 +56,8 @@ impl MipmapShader {
             immediate_size: 0,
         });
 
-        let filtered_source = bilinear_filter_wgsl("source_texture", "uv", "0", |texel| {
+        let clamped = FilterOutside::Fixed(Outside::Clamp);
+        let filtered_source = bilinear_filter_wgsl("source_texture", "uv", "0", clamped, |texel| {
             format!("per_texel({texel}, CONVERSION, NO_TEXEL_PARAMS)")
         });
         let source = format!(

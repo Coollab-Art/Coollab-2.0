@@ -26,11 +26,11 @@ pub(crate) use enum_position::{
 };
 pub use function_shader::ImageFilter;
 pub(crate) use function_shader::{
-    FunctionLeaf, FunctionShader, HEIGHT_FIELD, HirLinearSampler, LeafBinding, LeafBindingKind,
-    LeafKind, LeafName, LeafNames, REFERENCE_FRAME_HEIGHT_IN_PIXELS, SpanPart, UNIFORM_STRUCT,
-    UNIFORM_VARIABLE, WHITE_AT_ALPHA_ENCODING, WIDTH_FIELD, conversions_wgsl, encoding_read_as,
-    footprint_wgsl, needs_the_fragment_stage_error, reads_images_of, sampler_name,
-    set_footprint_wgsl, white_at_alpha_wgsl,
+    FunctionLeaf, FunctionShader, HEIGHT_FIELD, ImageSpanNames, LeafBinding, LeafBindingKind,
+    LeafKind, LeafName, LeafNames, REFERENCE_FRAME_HEIGHT_IN_PIXELS, UNIFORM_STRUCT,
+    UNIFORM_VARIABLE, WHITE_AT_ALPHA_ENCODING, WIDTH_FIELD, bind_image_span, conversions_wgsl,
+    encoding_read_as, footprint_wgsl, needs_the_fragment_stage_error, reads_images_of,
+    reference_footprint, set_footprint_wgsl, white_at_alpha_wgsl,
 };
 pub use hir_all_in_one_compute_pass::*;
 pub use hir_bake::*;

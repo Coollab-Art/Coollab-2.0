@@ -96,8 +96,9 @@ pub enum Operation {
     Mipmapped(OpMipmapped),
     JoinImageStorage(OpJoinImageStorage),
     ImageSize(OpImageSize),
-    SpanImage(OpSpanImage),
-    ImageSpan(OpImageSpan),
+    SetImageSpan(OpSetImageSpan),
+    ReadImageSpan(OpReadImageSpan),
+    RegionCorners(OpRegionCorners),
     BakeRegion(OpBakeRegion),
     SplitImageSize(OpSplitImageSize),
     ImageSizeFromComponents(OpImageSizeFromComponents),
@@ -180,8 +181,9 @@ macro_rules! for_each_operation {
             Operation::Mipmapped($op) => $body,
             Operation::JoinImageStorage($op) => $body,
             Operation::ImageSize($op) => $body,
-            Operation::SpanImage($op) => $body,
-            Operation::ImageSpan($op) => $body,
+            Operation::SetImageSpan($op) => $body,
+            Operation::ReadImageSpan($op) => $body,
+            Operation::RegionCorners($op) => $body,
             Operation::BakeRegion($op) => $body,
             Operation::SplitImageSize($op) => $body,
             Operation::ImageSizeFromComponents($op) => $body,
@@ -253,8 +255,9 @@ impl Operation {
             Operation::Mipmapped(op) => RunsAs::Inline(op),
             Operation::JoinImageStorage(op) => RunsAs::Inline(op),
             Operation::ImageSize(op) => RunsAs::Inline(op),
-            Operation::SpanImage(op) => RunsAs::Inline(op),
-            Operation::ImageSpan(op) => RunsAs::Inline(op),
+            Operation::SetImageSpan(op) => RunsAs::Inline(op),
+            Operation::ReadImageSpan(op) => RunsAs::Inline(op),
+            Operation::RegionCorners(op) => RunsAs::Inline(op),
             Operation::BakeRegion(op) => RunsAs::Inline(op),
             Operation::SplitImageSize(op) => RunsAs::Inline(op),
             Operation::ImageSizeFromComponents(op) => RunsAs::Inline(op),
@@ -371,8 +374,9 @@ impl Operation {
             | Operation::AnimateTextScale(_)
             | Operation::ShapeText(_)
             | Operation::ImageSize(_)
-            | Operation::SpanImage(_)
-            | Operation::ImageSpan(_)
+            | Operation::SetImageSpan(_)
+            | Operation::ReadImageSpan(_)
+            | Operation::RegionCorners(_)
             | Operation::BakeRegion(_)
             | Operation::JoinImageStorage(_)
             | Operation::SplitImageSize(_)

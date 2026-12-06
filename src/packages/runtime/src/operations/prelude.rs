@@ -1,7 +1,7 @@
 // What the ops' files, the rest of the crate and the compiler work with: every
 // `Op*` struct and what it is built from, but `InputPin` (see its doc).
 pub use crate::buffer_data::{KeyBits, KeyWordOutput};
-pub use crate::image_data::WriteMode;
+pub use crate::image_data::{DtyOutside, ImageSpan, Outside, WriteMode};
 pub use crate::operations::audio::{OpAudioInput, OpAudioVolume, OpColumnsToImage, OpFft};
 pub use crate::operations::executable::{DataFunctionId, Executable, ExecutableBuilder};
 pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};
@@ -23,9 +23,9 @@ pub use crate::operations::gpu::{
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{
-    ClampedReading, DtyOutside, FileDepth, FilePixels, FitTo, OpBakeRegion, OpConvertImage,
-    OpDecodeImage, OpFlatColorImage, OpFlatImage, OpImageSize, OpImageSpan, OpJoinImageStorage,
-    OpMipmapped, OpResizeImage, OpSpanImage,
+    ClampedReading, FileDepth, FilePixels, FitTo, OpBakeRegion, OpConvertImage, OpDecodeImage,
+    OpFlatColorImage, OpFlatImage, OpImageSize, OpJoinImageStorage, OpMipmapped, OpReadImageSpan,
+    OpRegionCorners, OpResizeImage, OpSetImageSpan,
 };
 pub use crate::operations::input_pin::InputPins;
 pub use crate::operations::interpolation_filter::*;
@@ -51,7 +51,7 @@ pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{
     Comparison, OpCompareNumbers, OpConvert, OpCountFromInteger, OpEventWhen,
     OpImageSizeFromComponents, OpMathExpression, OpOrbitCamera, OpSplitImageSize,
-    implicit_value_type_step, is_convertible, verify_value_type_step,
+    implicit_value_type_step, is_convertible, verify_math_expression, verify_value_type_step,
 };
 pub use runtime_derive::{EnumDataType, InputPins};
 pub use std::path::PathBuf;

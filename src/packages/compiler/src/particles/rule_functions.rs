@@ -6,19 +6,18 @@
 
 use super::kernels::rule_input_name;
 use crate::gpu_helpers::{
-    FunctionLeaf, FunctionShader, ImageFilter, LeafKind, LeafNames,
-    REFERENCE_FRAME_HEIGHT_IN_PIXELS, needs_the_fragment_stage_error,
+    FunctionLeaf, FunctionShader, ImageFilter, LeafKind, LeafNames, needs_the_fragment_stage_error,
+    reference_footprint,
 };
 use crate::ir::*;
 use crate::pin::{InputPin, InputPinGroup, OutputPin, TypedAtConstruction};
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::prelude::NumberValue;
-use slots::prelude::glam::DVec2;
 use slots::{
-    AcceptedEncodings, Bounds, BundleContract, FOOTPRINT_PLACEHOLDER, InputSlot, InputSlotContract,
-    ResolutionSource, SampleType, SlotId, SlotType, StorageFormats, StorageRequirement,
-    pixels_per_scene_unit,
+    AcceptedEncodings, Bounds, BundleContract, Dilation, FOOTPRINT_PLACEHOLDER, InputSlot,
+    InputSlotContract, ResolutionSource, SampleType, SlotId, SlotType, StorageFormats,
+    StorageRequirement,
 };
 use utils::{OptionExt, Result, internal_error};
 
@@ -98,7 +97,7 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf, filter: ImageFilter) ->
 
 /// How far from a particle's position its rule calls the function wired into one of its inputs:
 /// what a bake of that function covers.
-pub(super) struct BakeReach<'a> {
+pub(super) struct FunctionDilation<'a> {
     /// As the rule declares it; `None` where it declares nothing, at the position only.
     pub(super) bounds: Option<&'a Bounds>,
     /// What gives the rule's single value input of an id a `dilate` names.
@@ -108,7 +107,7 @@ pub(super) struct BakeReach<'a> {
 /// What is wired into `pin`, called as `read`: composed as it is when it runs in any stage, else,
 /// a function of a 2D position, sampled from the image it is baked into at one texel per
 /// footprint of the kernels (`ResolutionSource::HostFootprint`), so a simulation reading it
-/// behaves the same at every output resolution, over the frame grown by as far as `reach` says
+/// behaves the same at every output resolution, over the frame grown by as far as `dilation` says
 /// the rule calls it from a particle; `filter` filtering the images it reads. A user error naming
 /// why it needs the fragment stage where nothing bakes it; `input` names the input in it.
 pub(super) fn resolve_function(
@@ -117,36 +116,37 @@ pub(super) fn resolve_function(
     read: &ValueFunctionType,
     filter: ImageFilter,
     input: &str,
-    reach: &BakeReach,
+    dilation: &FunctionDilation,
 ) -> Result<FunctionShader> {
     let shader = FunctionShader::of(graph, pin, read, filter)?;
     let uses = shader.fragment_stage_uses()?;
     if uses.is_empty() {
         return Ok(shader);
     }
+    let input = format!("the particle rule's input `{input}`");
     if !read.leaf_type().is_image() {
-        return Err(needs_the_fragment_stage_error(
-            &uses,
-            &format!("the particle rule's input `{input}`"),
-        ));
+        return Err(needs_the_fragment_stage_error(&uses, &input));
     }
     let baked = {
-        let storage = StorageRequirement {
-            formats: sampled_by(filter),
-            resolution: ResolutionSource::HostFootprint,
+        let mut storage =
+            StorageRequirement::new(sampled_by(filter), ResolutionSource::HostFootprint);
+        storage.dilation = match dilation.bounds {
+            None | Some(Bounds::AtThePoint) => Dilation::AtItsPoints,
+            Some(Bounds::Dilate(_)) => Dilation::FromInput(SlotId::new("dilation")?),
+            Some(Bounds::Unbounded) => Dilation::Unbounded,
         };
         let image_type = DataType::Slot(SlotType::Leaf(read.leaf_type()));
         let mut baked = HirAsImage::new(image_type, AcceptedEncodings::Any, storage)?;
-        baked.label = Some(format!("the particle rule's input `{input}`, baked"));
+        baked.label = Some(input);
         baked.image.connect(pin.require_producer()?)?;
-        match reach.bounds {
-            None | Some(Bounds::Same) => {}
-            Some(Bounds::Dilate(expression)) => {
-                baked.add_growth(growth(graph, expression, reach.value_of)?);
-            }
-            Some(Bounds::Unbounded) => {
-                (baked.reads_anywhere).push(format!("the particle rule's input `{input}`"));
-            }
+        if let (Some(Bounds::Dilate(expression)), Some(pin)) =
+            (dilation.bounds, baked.dilation.as_mut())
+        {
+            pin.connect(add_dilation_expression(
+                graph,
+                expression,
+                dilation.value_of,
+            )?);
         }
         graph.add_node(baked)
     };
@@ -155,25 +155,23 @@ pub(super) fn resolve_function(
     FunctionShader::of(graph, &reading, read, filter)
 }
 
-/// The distance `expression` gives, in the scene's units: a math expression of the rule's single
-/// values (`value_of` gives each) and of the footprint of its kernels.
-fn growth(
+/// Adds the distance `expression` gives, in the scene's units: a math expression of the rule's
+/// single values (`value_of` gives each) and of the footprint of its kernels.
+fn add_dilation_expression(
     graph: &mut IrGraph,
     expression: &str,
     value_of: &dyn Fn(&str) -> Result<OutputPin<TypedAtConstruction>>,
 ) -> Result<OutputPin<DtyNumber>> {
-    let mut growth = HirMathExpression::new(expression);
-    growth.label = Some(format!("how far `{expression}` reaches"));
-    for pin in growth.input_pins_mut() {
+    let mut dilation = HirMathExpression::new(expression);
+    dilation.label = Some(format!("how far `{expression}` reaches"));
+    for pin in dilation.input_pins_mut() {
         if pin.name() == FOOTPRINT_PLACEHOLDER {
-            let reference_frame = DVec2::splat(REFERENCE_FRAME_HEIGHT_IN_PIXELS.into());
-            let footprint = 1. / pixels_per_scene_unit(reference_frame);
-            pin.connect(graph.add_node(HirConstant::new(NumberValue(footprint))))?;
+            pin.connect(graph.add_node(HirConstant::new(NumberValue(reference_footprint()))))?;
         } else {
             pin.connect(value_of(pin.name())?)?;
         }
     }
-    Ok(graph.add_node(growth))
+    Ok(graph.add_node(dilation))
 }
 
 /// What a texture `filter` samples is stored in.

@@ -1,8 +1,7 @@
-//! What part of the scene frame a function is read over, how far from the point it is evaluated
-//! at an input of it is read, and what an image is outside the part it spans. See
-//! `frame.rs` for the frame itself, `328-Regions.md` for the decisions.
+//! What part of the scene frame a function is read over, and how far from the point it is
+//! evaluated at an input of it is read. See `frame.rs` for the frame itself, `328-Regions.md` for
+//! the decisions.
 
-use crate::EnumValueBridge;
 use glam::DVec2;
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +9,9 @@ use serde::{Deserialize, Serialize};
 /// image spans.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Region2D {
+    /// Its bottom-left corner.
     pub min: DVec2,
+    /// Its top-right corner.
     pub max: DVec2,
 }
 
@@ -65,18 +66,23 @@ impl Region2D {
     }
 }
 
-/// How far from the point a function is evaluated at it reads one of its function inputs, which
-/// decides the region a bake of what is wired there covers: declared per function input
-/// (`DeclaredInput::bounds`), unless the code calls the input only at that point, which is
-/// computed (`compiler`'s `calls_elsewhere`).
+/// How far from the point a function is evaluated at it reads one of its image inputs - a
+/// function of one `Position2D` - which decides the region a bake of what is wired there covers:
+/// declared per input (`DeclaredInput::bounds`), unless its code calls the input only at that
+/// point, which is computed (`compiler`'s `calls_elsewhere`). A declaration is trusted: the
+/// computation proves only what it can follow, so an author may vouch for a read it cannot prove
+/// is at the point.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Bounds {
-    /// Only at the point it is evaluated at.
-    Same,
+    /// Only at the point it is evaluated at, as its author vouches: a read elsewhere then covers
+    /// the visible frame only.
+    #[serde(rename = "same")]
+    AtThePoint,
     /// Anywhere within this distance of it, in the scene frame's units: an expression in a math
-    /// expression's syntax over the single-value inputs of its function (`{reach}`), and
-    /// `{footprint}`, the size of the area one evaluation stands for.
+    /// expression's syntax over the inputs of its function holding one number - a Number, or what
+    /// is one by a subtype (an Integer) - by their ids (`{your_input}`), and `{footprint}`, the
+    /// size of the area one evaluation stands for.
     Dilate(String),
     /// Anywhere: a read at a random point. A bake of what is wired there covers the frame only.
     Unbounded,
@@ -84,35 +90,6 @@ pub enum Bounds {
 
 /// The name a [`Bounds::Dilate`] expression reads the footprint by, which is no input's.
 pub const FOOTPRINT_PLACEHOLDER: &str = "footprint";
-
-/// What an image is outside the part of the frame it spans: a property of its producer, never of
-/// its reader, which cannot know whether it tiles.
-#[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, EnumValueBridge,
-)]
-pub enum Outside {
-    /// Nothing: every scene renders onto a transparent background.
-    #[default]
-    Transparent,
-    /// Its copies, each the mirror of its neighbours, so any image tiles seamlessly.
-    Mirror,
-    /// Its copies, edge to edge.
-    Repeat,
-    /// Its border, smeared outward.
-    Clamp,
-}
-
-impl Outside {
-    /// The number a shader reads it as: its option's (`EnumValueBridge::dropdown_options`).
-    pub fn shader_index(self) -> i32 {
-        match self {
-            Outside::Transparent => 0,
-            Outside::Mirror => 1,
-            Outside::Repeat => 2,
-            Outside::Clamp => 3,
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -177,21 +154,12 @@ mod tests {
     #[test]
     fn bounds_are_written_as_a_brick_declares_them() {
         let read = |json: &str| serde_json::from_str::<Bounds>(json).unwrap();
-        assert_eq!(read(r#""same""#), Bounds::Same);
+        assert_eq!(read(r#""same""#), Bounds::AtThePoint);
         assert_eq!(read(r#""unbounded""#), Bounds::Unbounded);
         assert_eq!(
             read(r#"{"dilate": "{reach}"}"#),
             Bounds::Dilate("{reach}".to_owned())
         );
         assert!(serde_json::from_str::<Bounds>(r#""everywhere""#).is_err());
-    }
-
-    /// A shader numbers the options as the dropdown does.
-    #[test]
-    fn outside_is_numbered_in_a_shader_as_its_options_are() {
-        for option in Outside::dropdown_options() {
-            let outside = Outside::from_label(&option.as_string).unwrap();
-            assert_eq!(i64::from(outside.shader_index()), option.as_int);
-        }
     }
 }

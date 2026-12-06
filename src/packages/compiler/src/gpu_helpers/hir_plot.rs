@@ -89,8 +89,8 @@ impl TypedHirNode for HirPlot {
             stored: Stored::of_shader_encoding(PLOT_ENCODING)?,
             image_size: self.render_size.require_producer()?,
             vector_fields: vec![
-                (ARGUMENTS_FIELD, &self.viewed_arguments),
-                (VALUES_FIELD, &self.viewed_values),
+                (ARGUMENTS_FIELD, self.viewed_arguments.require_producer()?),
+                (VALUES_FIELD, self.viewed_values.require_producer()?),
             ],
             label: self.label.clone().unwrap_or_else(|| "Plot".to_owned()),
         };

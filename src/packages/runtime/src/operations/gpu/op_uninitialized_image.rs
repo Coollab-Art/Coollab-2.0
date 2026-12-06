@@ -63,7 +63,7 @@ impl Execute for OpUninitializedImage {
             ctx.shared.gpu.device.features(),
         ))?;
         Ok(ExecuteOutcome::Ready(vec![Data::Image(
-            ImageData::from_gpu(ctx.output_key(0), texture, stored),
+            ImageData::from_gpu(ctx.output_key(0), texture, stored, ImageSpan::default()),
         )]))
     }
 }

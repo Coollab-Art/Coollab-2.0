@@ -28,9 +28,9 @@ use scene_format::{EntryDeclaration, EntryMetadata, InlinedGraph, Linkage, Loade
 use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, ImageSizeValue, TextValue, Value};
 use slots::{
-    AcceptedEncodings, ArchetypePart, BundleContract, Carrier, DefaultFunction, Encoding,
-    EnumValueBridge, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract, Interface,
-    LeafType, OutputSlot, OutputSlotContract, QuickFix, Role, SlotId, Table, ValueType,
+    AcceptedEncodings, ArchetypePart, BundleContract, Carrier, DefaultFunction, Encoding, Form,
+    FunctionSlot, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
+    OutputSlotContract, QuickFix, Role, SlotId, Table, ValueType,
 };
 use slots::{EditingSpec, EntryId, LibraryEntryId};
 use tasks::TaskContext;
@@ -475,16 +475,7 @@ fn image_pixels_interface() -> Result<Interface> {
         Value::ImageSize(ImageSizeValue(HirImagePixels::default_resolution())),
         EditingSpec::default(),
     );
-    let keep_by = InputSlot::new(InputSlotContract::new(
-        SlotId::new("keep_by")?,
-        LeafType::single(ValueType::Enum),
-        AcceptedEncodings::only(Encoding::Enum),
-    ))
-    .with_default(
-        KeepPixelsBy::default_value()
-            .internal_context("keeping pixels by something has an option")?,
-        KeepPixelsBy::editing_spec(),
-    );
+    let keep_by = InputSlot::of_enum::<KeepPixelsBy>("keep_by")?;
     let threshold = InputSlot::new(InputSlotContract::new(
         SlotId::new("threshold")?,
         LeafType::single(ValueType::Number),

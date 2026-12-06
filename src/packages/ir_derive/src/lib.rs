@@ -308,7 +308,7 @@ fn fresh_pin(field: &syn::Field) -> syn::Result<proc_macro2::TokenStream> {
     };
     Ok(match hir_node_value(&field.attrs, "storage")? {
         Some(formats) => quote! {
-            #pin.with_storage(::slots::StorageRequirement { formats: #formats, resolution: #resolution })
+            #pin.with_storage(::slots::StorageRequirement::new(#formats, #resolution))
         },
         None => pin,
     })

@@ -26,8 +26,8 @@ pub(super) struct FunctionPass<'a> {
     /// The image's size, in pixels.
     pub(super) image_size: OutputPin<DtyImageSize>,
     /// The `vec2f` uniform fields the entry point reads besides the image's size, each by the name
-    /// [`EntryNames::field`] takes, and the pin feeding it.
-    pub(super) vector_fields: Vec<(&'static str, &'a InputPin<DtyVector2>)>,
+    /// [`EntryNames::field`] takes, and what feeds it.
+    pub(super) vector_fields: Vec<(&'static str, OutputPin<DtyVector2>)>,
     pub(super) label: String,
 }
 
@@ -111,7 +111,7 @@ impl FunctionPass<'_> {
         pass.input_pin(field(HEIGHT_FIELD)?)?
             .connect(components.height)?;
         for (name, pin) in vector_fields {
-            (pass.input_pin(field(name)?)?).connect(pin.require_producer()?.into_output_pin())?;
+            (pass.input_pin(field(name)?)?).connect(pin.into_output_pin())?;
         }
         function.plug_bindings(&mut pass, graph, &composed, &composed)?;
         graph.add_node(pass)

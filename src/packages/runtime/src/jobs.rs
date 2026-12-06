@@ -11,7 +11,7 @@ use crate::buffer_data::PendingBufferReadback;
 use crate::count_data::integer_of_count;
 use crate::gpu::readback::PendingReadback;
 use crate::graph::{Data, Key};
-use crate::image_data::ImageData;
+use crate::image_data::{ImageData, ImageSpan};
 use crate::operations::default_font_system;
 use crate::operations::prelude::DataType;
 use crate::operations::prelude::OperationKind;
@@ -465,12 +465,14 @@ impl Placeholder {
                 self.key().of_output(0),
                 ColorValue::TRANSPARENT,
                 ImageSize::ONE_PIXEL,
+                ImageSpan::default(),
             ))],
             Placeholder::BlankImage { encoding, format } => vec![Data::Image(ImageData::blank(
                 self.key().of_output(0),
                 Stored::new(*encoding, *format)
                     .internal_context("the placeholder of a pending image")?,
                 ImageSize::ONE_PIXEL,
+                ImageSpan::default(),
             ))],
             Placeholder::DefaultFont => vec![Data::FontSystem(default_font_system())],
             Placeholder::NothingReadBack { parts } => vec![Data::Option(None); *parts],

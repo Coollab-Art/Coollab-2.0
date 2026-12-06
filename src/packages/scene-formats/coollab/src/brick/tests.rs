@@ -1098,12 +1098,22 @@ fn an_image_read_away_from_the_point_declares_its_bounds() {
     blurring(r#", bounds: "unbounded""#, WIDTH).unwrap();
 }
 
-/// What a `dilate` reads is a Number input: a value its placement gives each frame.
+/// What a `dilate` reads is an input holding one number - a Number, or what is one by a subtype -:
+/// a value its placement gives each frame.
 #[test]
 fn bounds_reading_no_number_input_are_refused() {
     assert!(blurring(r#", bounds: {dilate: "{missing}"}"#, WIDTH).is_err());
-    let flag = r#"{id: "flag", type: "Bool", default: true}"#;
-    assert!(blurring(r#", bounds: {dilate: "{flag}"}"#, flag).is_err());
+    let name = r#"{id: "name", type: "Text", default: "a"}"#;
+    assert!(blurring(r#", bounds: {dilate: "{name}"}"#, name).is_err());
+    let steps = r#"{id: "steps", type: "Integer", default: 2}"#;
+    blurring(r#", bounds: {dilate: "{steps} * {footprint}"}"#, steps).unwrap();
+}
+
+/// A `dilate` that is no math expression is refused when its Brick loads, not each time it is
+/// built.
+#[test]
+fn bounds_of_no_math_expression_are_refused() {
+    assert!(blurring(r#", bounds: {dilate: "{width} +* 2"}"#, WIDTH).is_err());
 }
 
 /// Only a function input is called away from a point.

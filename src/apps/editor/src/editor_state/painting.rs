@@ -5,7 +5,7 @@ use super::EditorState;
 use crate::frame_times::Phase;
 use crate::theme;
 use runtime::gpu::cache_store::{PooledTexture, TextureSpec};
-use runtime::{ImageData, Key};
+use runtime::{ImageData, ImageSpan, Key};
 use slots::Stored;
 use utils::{ImageSize, Result};
 use web_time::Instant;
@@ -102,8 +102,12 @@ impl EditorState {
         match capture {
             Some(Ok(capture_target)) => {
                 // egui writes gamma-encoded values to the surface's non-sRGB format.
-                let image =
-                    ImageData::from_gpu(Key::unique(), capture_target, Stored::SRGB_U8_STRAIGHT);
+                let image = ImageData::from_gpu(
+                    Key::unique(),
+                    capture_target,
+                    Stored::SRGB_U8_STRAIGHT,
+                    ImageSpan::default(),
+                );
                 // One readback each: a `PendingImageReadback` is awaited once, and
                 // two captures in one frame are rare.
                 for waiting in due {

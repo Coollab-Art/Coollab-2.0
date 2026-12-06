@@ -1,3 +1,4 @@
+mod op_bake_region;
 mod op_convert_image;
 mod op_decode_image;
 mod op_flat_color_image;
@@ -5,10 +6,12 @@ mod op_flat_image;
 mod op_image_size;
 mod op_join_image_storage;
 mod op_mipmapped;
+mod op_read_image_span;
 mod op_resize_image;
-mod op_span_image;
+mod op_set_image_span;
 pub(crate) mod resize;
 
+pub use op_bake_region::*;
 pub use op_convert_image::*;
 pub use op_decode_image::*;
 pub use op_flat_color_image::*;
@@ -16,6 +19,7 @@ pub use op_flat_image::*;
 pub use op_image_size::*;
 pub use op_join_image_storage::*;
 pub use op_mipmapped::*;
+pub use op_read_image_span::*;
 pub use op_resize_image::*;
-pub use op_span_image::*;
+pub use op_set_image_span::*;
 pub use resize::*;

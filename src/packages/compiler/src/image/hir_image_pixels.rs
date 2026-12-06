@@ -100,10 +100,10 @@ impl HirImagePixels {
     /// How its image is stored: a texture its kernels load, a function baked for it straight at
     /// its `resolution`, never resampled; an image file keeps its own size.
     pub fn image_storage() -> Result<StorageRequirement> {
-        Ok(StorageRequirement {
-            formats: StorageFormats::Sampled(SampleType::Float { filterable: true }),
-            resolution: ResolutionSource::FromInput(SlotId::new(RESOLUTION)?),
-        })
+        Ok(StorageRequirement::new(
+            StorageFormats::Sampled(SampleType::Float { filterable: true }),
+            ResolutionSource::FromInput(SlotId::new(RESOLUTION)?),
+        ))
     }
 
     /// The Table it gives: `position`, `color`, each playing its role.

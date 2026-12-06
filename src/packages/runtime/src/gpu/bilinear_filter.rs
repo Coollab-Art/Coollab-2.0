@@ -3,118 +3,134 @@
 //! fraction with vendor-specific precision, so its filtering differs from one GPU to the next
 //! (`132-Texture Sampling and VVISF Parity.md`).
 
-use slots::Outside;
+use crate::image_data::Outside;
+use slots::EnumValueBridge;
 
-/// WGSL statements binding `filtered`, the level `level` of the texture `texture` bilinearly
-/// filtered at `uv` - from (0, 0) at its top left corner to (1, 1) at its bottom right, texel
-/// centres at half-integers once scaled to its size - clamped to its edges. Each of the four
-/// texels is first passed through `per_texel`, which writes the WGSL expression of a texel from
-/// the name of the raw one: what the filter mixes, a colour in premultiplied light for one.
-/// `uv` and `level` are WGSL expressions; the statements declare locals of their own, which the
-/// caller's must not shadow (`filter_*`).
+/// What a filter reads past a texture's edges.
+#[derive(Clone, Copy)]
+pub enum FilterOutside<'a> {
+    /// The same for every texel the shader filters: a blit's and a mip level's clamp.
+    Fixed(Outside),
+    /// Read as the shader runs: `position`, a WGSL `i32` expression of the position of an
+    /// [`Outside`] option among its options (`EnumValueBridge::variants`), compared with
+    /// `constant(option)`, the WGSL constant of each option's position.
+    Read {
+        position: &'a str,
+        constant: &'a dyn Fn(Outside) -> String,
+    },
+}
+
+/// WGSL statements binding `filtered`, a `vec4<f32>`, the level `level` of the texture `texture`
+/// bilinearly filtered at `uv` - from (0, 0) at its top left corner to (1, 1) at its bottom
+/// right, texel centres at half-integers once scaled to its size - what lies past its edges read
+/// as `outside` says: nothing (zero), its mirrored or repeated copies, or its edge. Its taps past
+/// an edge are filtered as any other, so the edge is filtered, never cut. Each of the four texels
+/// is first passed through `per_texel`, which writes the WGSL expression of a texel from the name
+/// of the raw one: what the filter mixes, a colour in premultiplied light for one. `uv` and
+/// `level` are WGSL expressions; the statements declare locals of their own, which the caller's
+/// must not shadow (`filter_*`).
 pub fn bilinear_filter_wgsl(
     texture: &str,
     uv: &str,
     level: &str,
+    outside: FilterOutside,
     per_texel: impl Fn(&str) -> String,
 ) -> String {
-    let corners = [
-        ("filter_low_left", "filter_low"),
-        ("filter_low_right", "vec2<i32>(filter_high.x, filter_low.y)"),
-        ("filter_high_left", "vec2<i32>(filter_low.x, filter_high.y)"),
-        ("filter_high_right", "filter_high"),
-    ];
     let mut wgsl = format!(
         r"    let filter_size = vec2<i32>(textureDimensions({texture}, {level}));
     let filter_at = {uv} * vec2<f32>(filter_size) - 0.5;
     let filter_base = floor(filter_at);
     let filter_blend = filter_at - filter_base;
     let filter_last = filter_size - vec2<i32>(1);
-    let filter_low = clamp(vec2<i32>(filter_base), vec2<i32>(0), filter_last);
-    let filter_high = clamp(vec2<i32>(filter_base) + vec2<i32>(1), vec2<i32>(0), filter_last);
 "
     );
-    for (name, texel) in corners {
-        let raw = format!("{name}_raw");
-        wgsl += &format!(
-            "    let {raw} = textureLoad({texture}, {texel}, {level});\n    let {name} = {};\n",
-            per_texel(&raw)
-        );
+    let mix = "mix(mix(filter_low_left, filter_low_right, filter_blend.x), mix(filter_high_left, filter_high_right, filter_blend.x), filter_blend.y)";
+    match outside {
+        FilterOutside::Fixed(outside) => {
+            wgsl += &taps_wgsl(texture, level, outside, &per_texel);
+            wgsl += &format!("    let filtered = {mix};\n");
+        }
+        // `filter_outside` is uniform: only the chosen option's taps are loaded.
+        FilterOutside::Read { position, constant } => {
+            wgsl +=
+                &format!("    var filtered: vec4<f32>;\n    let filter_outside = {position};\n");
+            let options = Outside::variants();
+            for (index, option) in options.iter().enumerate() {
+                let branch = match index {
+                    0 => format!("if filter_outside == {}", constant(*option)),
+                    _ if index + 1 == options.len() => "else".to_owned(),
+                    _ => format!("else if filter_outside == {}", constant(*option)),
+                };
+                wgsl += &format!(
+                    "    {branch} {{\n{}    filtered = {mix};\n    }}\n",
+                    taps_wgsl(texture, level, *option, &per_texel)
+                );
+            }
+        }
     }
-    wgsl += "    let filtered = mix(mix(filter_low_left, filter_low_right, filter_blend.x), mix(filter_high_left, filter_high_right, filter_blend.x), filter_blend.y);\n";
     wgsl
 }
 
-/// [`bilinear_filter_wgsl`], what lies past the texture's edges read as `outside` says - a WGSL
-/// `i32` expression, the number a shader reads `slots::Outside` as (`Outside::shader_index`):
-/// nothing (zero), the texture's mirrored or repeated copies, or its edge. Its taps past an edge
-/// are filtered as any other, so the edge is filtered, never cut.
-pub fn bilinear_filter_outside_wgsl(
+/// The statements binding the four texels `filter_low_left` to `filter_high_right` a filter mixes,
+/// past the edges read as `outside` says.
+fn taps_wgsl(
     texture: &str,
-    uv: &str,
     level: &str,
-    outside: &str,
-    per_texel: impl Fn(&str) -> String,
+    outside: Outside,
+    per_texel: &impl Fn(&str) -> String,
 ) -> String {
-    let index = |outside: Outside| outside.shader_index();
-    let mut wgsl = format!(
-        r"    let filter_size = vec2<i32>(textureDimensions({texture}, {level}));
-    let filter_at = {uv} * vec2<f32>(filter_size) - 0.5;
-    let filter_base = floor(filter_at);
-    let filter_blend = filter_at - filter_base;
-    let filter_last = filter_size - vec2<i32>(1);
-    let filter_period = 2 * filter_size;
-    let filter_outside = {outside};
-"
-    );
-    for (axis, raw) in [
-        ("low", "vec2<i32>(filter_base)".to_owned()),
-        ("high", "vec2<i32>(filter_base) + vec2<i32>(1)".to_owned()),
+    let mut wgsl = String::new();
+    for (side, raw) in [
+        ("low", "vec2<i32>(filter_base)"),
+        ("high", "vec2<i32>(filter_base) + vec2<i32>(1)"),
     ] {
-        wgsl += &format!(
-            r"    let filter_{axis}_raw = {raw};
-    let filter_{axis}_in = filter_{axis}_raw >= vec2<i32>(0) & filter_{axis}_raw < filter_size;
-    let filter_{axis}_repeated = ((filter_{axis}_raw % filter_size) + filter_size) % filter_size;
-    let filter_{axis}_folded = ((filter_{axis}_raw % filter_period) + filter_period) % filter_period;
-    let filter_{axis}_mirrored = select(filter_{axis}_folded, filter_period - vec2<i32>(1) - filter_{axis}_folded, filter_{axis}_folded >= filter_size);
-    var filter_{axis} = clamp(filter_{axis}_raw, vec2<i32>(0), filter_last);
-    if filter_outside == {repeat} {{ filter_{axis} = filter_{axis}_repeated; }}
-    if filter_outside == {mirror} {{ filter_{axis} = filter_{axis}_mirrored; }}
-",
-            repeat = index(Outside::Repeat),
-            mirror = index(Outside::Mirror),
-        );
+        // Bound first: an expression of `raw` would bind tighter to its last term.
+        wgsl += &format!("    let filter_{side}_raw = {raw};\n");
+        wgsl += &match outside {
+            Outside::Clamp => format!(
+                "    let filter_{side} = clamp(filter_{side}_raw, vec2<i32>(0), filter_last);\n"
+            ),
+            Outside::Transparent => format!(
+                r"    let filter_{side}_in = filter_{side}_raw >= vec2<i32>(0) & filter_{side}_raw < filter_size;
+    let filter_{side} = clamp(filter_{side}_raw, vec2<i32>(0), filter_last);
+"
+            ),
+            Outside::Repeat => format!(
+                "    let filter_{side} = ((filter_{side}_raw % filter_size) + filter_size) % filter_size;\n"
+            ),
+            Outside::Mirror => format!(
+                r"    let filter_{side}_folded = ((filter_{side}_raw % (2 * filter_size)) + 2 * filter_size) % (2 * filter_size);
+    let filter_{side} = select(filter_{side}_folded, 2 * filter_size - vec2<i32>(1) - filter_{side}_folded, filter_{side}_folded >= filter_size);
+"
+            ),
+        };
     }
     let corners = [
-        (
-            "filter_low_left",
-            "filter_low",
-            "filter_low_in.x && filter_low_in.y",
-        ),
+        ("filter_low_left", "filter_low", ("low", "low")),
         (
             "filter_low_right",
             "vec2<i32>(filter_high.x, filter_low.y)",
-            "filter_high_in.x && filter_low_in.y",
+            ("high", "low"),
         ),
         (
             "filter_high_left",
             "vec2<i32>(filter_low.x, filter_high.y)",
-            "filter_low_in.x && filter_high_in.y",
+            ("low", "high"),
         ),
-        (
-            "filter_high_right",
-            "filter_high",
-            "filter_high_in.x && filter_high_in.y",
-        ),
+        ("filter_high_right", "filter_high", ("high", "high")),
     ];
-    for (name, texel, inside) in corners {
+    for (name, texel, (x, y)) in corners {
         let raw = format!("{name}_raw");
+        let texel_wgsl = per_texel(&raw);
+        let value = match outside {
+            Outside::Transparent => {
+                format!("{texel_wgsl} * f32(filter_{x}_in.x && filter_{y}_in.y)")
+            }
+            Outside::Mirror | Outside::Repeat | Outside::Clamp => texel_wgsl,
+        };
         wgsl += &format!(
-            "    let {raw} = textureLoad({texture}, {texel}, {level});\n    let {name} = {} * select(1.0, f32({inside}), filter_outside == {transparent});\n",
-            per_texel(&raw),
-            transparent = index(Outside::Transparent),
+            "    let {raw} = textureLoad({texture}, {texel}, {level});\n    let {name} = {value};\n"
         );
     }
-    wgsl += "    let filtered = mix(mix(filter_low_left, filter_low_right, filter_blend.x), mix(filter_high_left, filter_high_right, filter_blend.x), filter_blend.y);\n";
     wgsl
 }

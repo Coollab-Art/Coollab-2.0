@@ -368,6 +368,7 @@ mod tests {
                     key,
                     ColorValue::new(1., 0., 0., 1.),
                     ImageSize::ONE_PIXEL,
+                    ImageSpan::default(),
                 )),
             )),
             Retention::UntilIdle,

@@ -7,6 +7,7 @@ use crate::index_buffer_data::IndexBufferData;
 use crate::prelude::OpIndex;
 use crate::text_data::{GlyphInfoMap, TextLayoutData};
 use crate::vertex_buffer_data::VertexBufferData;
+use slots::Region2D;
 use slots::prelude::Value;
 use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result};
@@ -46,6 +47,8 @@ pub enum Data {
     /// How many of something there are: a Table's rows, a pass's
     /// invocations, a draw's instances.
     Count(CountData),
+    /// A rectangle of the scene frame: what a bake covers (`OpBakeRegion`).
+    Region2D(Region2D),
 }
 
 impl Data {
@@ -59,6 +62,7 @@ impl Data {
             Data::Option(data) => return data.as_ref().map_or(0, |data| data.cpu_bytes()),
             Data::Value(_)
             | Data::Count(_)
+            | Data::Region2D(_)
             | Data::FontSystem(_)
             | Data::TextLayout(_)
             | Data::GlyphInfoMap(_)
@@ -97,6 +101,7 @@ impl Data {
                 .map_or(0, |data| data.pooled_bytes_held_alone()),
             Data::Value(_)
             | Data::Bytes(_)
+            | Data::Region2D(_)
             | Data::FontSystem(_)
             | Data::TextLayout(_)
             | Data::GlyphInfoMap(_)
@@ -118,6 +123,7 @@ impl Data {
             Data::Option(data) => data.as_ref().is_some_and(|data| data.holds_gpu_objects()),
             Data::Value(_)
             | Data::Bytes(_)
+            | Data::Region2D(_)
             | Data::FontSystem(_)
             | Data::TextLayout(_)
             | Data::GlyphInfoMap(_) => false,

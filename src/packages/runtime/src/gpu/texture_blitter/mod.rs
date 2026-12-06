@@ -3,8 +3,9 @@
 // deterministic across platforms - hardware samplers quantize the bilinear
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
-use crate::gpu::bilinear_filter::bilinear_filter_wgsl;
+use crate::gpu::bilinear_filter::{FilterOutside, bilinear_filter_wgsl};
 use crate::gpu::texel_conversion::{TexelConversion, TexelParams, texel_conversion_shader};
+use crate::image_data::Outside;
 use utils::{ImageSize, Rect, Result};
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
@@ -122,7 +123,8 @@ impl TextureBlitter {
             immediate_size: 0,
         });
 
-        let filtered = bilinear_filter_wgsl("source_texture", "uv", "level", |texel| {
+        let clamped = FilterOutside::Fixed(Outside::Clamp);
+        let filtered = bilinear_filter_wgsl("source_texture", "uv", "level", clamped, |texel| {
             format!("per_texel({texel}, params.conversion, params.texel)")
         });
         let source = format!(

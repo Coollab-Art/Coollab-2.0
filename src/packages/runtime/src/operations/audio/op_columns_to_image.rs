@@ -44,7 +44,12 @@ impl Execute for OpColumnsToImage {
             .write_texture(&texture, &pixel_data, bytes_per_row, size)?;
 
         Ok(ExecuteOutcome::Ready(vec![Data::Image(
-            ImageData::from_gpu(ctx.output_key(0), texture, Stored::NUMBER_F32),
+            ImageData::from_gpu(
+                ctx.output_key(0),
+                texture,
+                Stored::NUMBER_F32,
+                ImageSpan::default(),
+            ),
         )]))
     }
 }
