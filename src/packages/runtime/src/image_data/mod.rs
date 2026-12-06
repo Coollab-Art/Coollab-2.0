@@ -301,7 +301,7 @@ impl ImageData {
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let source_size = self.size()?;
-        let format = texture_format_of(target.value_type(), &target.format())?;
+        let format = texture_format_of(&target)?;
         let destination_rect = settings
             .placement
             .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
@@ -389,7 +389,7 @@ impl ImageData {
             }
             ImageContent::Cpu(ref cpu) => cpu,
         };
-        let format = self.cpu_pixels_format()?;
+        let format = self.cpu_pixels_texture_format()?;
         match mode {
             WriteMode::Overwrite => Ok(Taken::fresh(
                 ctx.acquire_texture(&self.cpu_writable_spec(required, ctx)?)?,
@@ -439,7 +439,7 @@ impl ImageData {
         losses: ColorLosses,
         ctx: &mut FrameContext<'_>,
     ) -> Result<Converted> {
-        let format = texture_format_of(target.value_type(), &target.format())?;
+        let format = texture_format_of(&target)?;
         if !renders_as_float(format, ctx.gpu.device.features()) {
             let converted = self.converted_to(target, losses, key, ctx)?;
             return Ok(Converted {
@@ -527,7 +527,7 @@ impl ImageData {
         let source = self.to_gpu_texture(ctx)?;
         let destination = ctx.acquire_texture(&TextureSpec {
             size: source.spec().size,
-            format: texture_format_of(target.value_type(), &target.format())?,
+            format: texture_format_of(&target)?,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
@@ -549,16 +549,16 @@ impl ImageData {
 
     /// The format of its texture: its own, or the one its pixels are
     /// uploaded in.
-    pub fn format(&self) -> Result<wgpu::TextureFormat> {
+    pub fn texture_format(&self) -> Result<wgpu::TextureFormat> {
         match &self.content {
             ImageContent::Gpu(texture) => Ok(texture.format()),
-            ImageContent::Cpu(_) => self.cpu_pixels_format(),
+            ImageContent::Cpu(_) => self.cpu_pixels_texture_format(),
         }
     }
 
     /// The format its CPU pixels are uploaded in: its description's.
-    fn cpu_pixels_format(&self) -> Result<wgpu::TextureFormat> {
-        texture_format_of(self.stored.value_type(), &self.stored.format())
+    fn cpu_pixels_texture_format(&self) -> Result<wgpu::TextureFormat> {
+        texture_format_of(&self.stored)
     }
 
     /// The texture a pass writes the image into as `required` when it is on
@@ -569,7 +569,7 @@ impl ImageData {
         ctx: &FrameContext<'_>,
     ) -> Result<TextureSpec> {
         Ok(writable_spec(
-            upload_spec(self.size()?, self.cpu_pixels_format()?),
+            upload_spec(self.size()?, self.cpu_pixels_texture_format()?),
             required,
             ctx.gpu.device.features(),
         ))
@@ -587,7 +587,7 @@ impl ImageData {
         if let Some(texture) = self.existing_upload(ctx) {
             return Ok(texture);
         }
-        let texture = upload_cpu_pixels(ctx, cpu, self.cpu_pixels_format()?, upload_spec)?;
+        let texture = upload_cpu_pixels(ctx, cpu, self.cpu_pixels_texture_format()?, upload_spec)?;
         ctx.keep_twin(
             self.upload_key()?,
             Data::Image(ImageData::from_gpu(self.key, texture.clone(), self.stored)),
@@ -608,7 +608,7 @@ impl ImageData {
 
     /// What the upload of its pixels is kept under.
     fn upload_key(&self) -> Result<Key> {
-        Ok(Key::of(&(self.key, self.cpu_pixels_format()?)))
+        Ok(Key::of(&(self.key, self.cpu_pixels_texture_format()?)))
     }
 
     /// What its pixels take in RAM, when they are there.

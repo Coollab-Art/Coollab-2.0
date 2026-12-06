@@ -15,7 +15,7 @@ use crate::image_data::ImageData;
 use crate::operations::default_font_system;
 use crate::operations::prelude::DataType;
 use crate::operations::prelude::OperationKind;
-use slots::Stored;
+use slots::{Encoding, Format, Stored};
 use slots::prelude::ColorValue;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -25,7 +25,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
-use utils::{Error, ImageSize, Result, internal_error, lock};
+use utils::{Error, ImageSize, Result, ResultExt, internal_error, lock};
 use web_time::Instant;
 
 /// Work an op hands off instead of doing it inside the pull: a pure function
@@ -414,8 +414,10 @@ impl EvaluationMode for Await {
 pub enum Placeholder {
     TransparentImage,
     /// One pixel storing zeros, in an encoding of a ValueType that is not a
-    /// colour: what a decoder of normal maps shows meanwhile.
-    BlankImage(Stored),
+    /// colour: what a decoder of normal maps shows meanwhile. Its pair is
+    /// verified once the pixel is made: an error there, never a missing
+    /// placeholder.
+    BlankImage { encoding: Encoding, format: Format },
     DefaultFont,
     /// What a readback of these many parts shows before its first is done:
     /// an option holding nothing, for each part. Explicit, so every reader
@@ -446,7 +448,7 @@ impl Placeholder {
     pub(crate) fn build_ahead(&self) {
         match self {
             Placeholder::TransparentImage
-            | Placeholder::BlankImage(_)
+            | Placeholder::BlankImage { .. }
             | Placeholder::NothingReadBack { .. } => {}
             Placeholder::DefaultFont => {
                 default_font_system();
@@ -454,21 +456,22 @@ impl Placeholder {
         }
     }
 
-    pub(crate) fn outputs(&self) -> Vec<Data> {
-        match self {
+    pub(crate) fn outputs(&self) -> Result<Vec<Data>> {
+        Ok(match self {
             Placeholder::TransparentImage => vec![Data::Image(ImageData::flat_color(
                 self.key().of_output(0),
                 ColorValue::TRANSPARENT,
                 ImageSize::ONE_PIXEL,
             ))],
-            Placeholder::BlankImage(stored) => vec![Data::Image(ImageData::blank(
+            Placeholder::BlankImage { encoding, format } => vec![Data::Image(ImageData::blank(
                 self.key().of_output(0),
-                *stored,
+                Stored::new(*encoding, *format)
+                    .internal_context("the placeholder of a pending image")?,
                 ImageSize::ONE_PIXEL,
             ))],
             Placeholder::DefaultFont => vec![Data::FontSystem(default_font_system())],
             Placeholder::NothingReadBack { parts } => vec![Data::Option(None); *parts],
-        }
+        })
     }
 }
 

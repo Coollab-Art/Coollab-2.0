@@ -21,7 +21,7 @@ pub(super) trait ElementComponents: BufferElement {
 /// Calls `$body` with `$element` the `BufferElement` type `$stored` is laid out as, `$otherwise`
 /// for a description no buffer stores: the one list of them, which the `BufferElement` impls
 /// below follow. Beside the CPU's own, an element is laid out as the shader type holding it
-/// (`ShaderType::of`).
+/// (`ShaderType::of_stored`).
 macro_rules! with_element_type {
     ($stored:expr, |$element:ident| $body:expr, $otherwise:expr) => {{
         let stored: Stored = $stored;
@@ -65,7 +65,7 @@ macro_rules! with_element_type {
                 type $element = BoolByte;
                 $body
             }
-            (format, _, _) => match ShaderType::of(value_type, &format) {
+            (_, _, _) => match ShaderType::of_stored(&stored) {
                 Some(ShaderType::F32) => {
                     type $element = f32;
                     $body
@@ -123,7 +123,7 @@ macro_rules! with_element_type {
 pub(super) fn array_element_type(stored: &Stored) -> Option<ShaderType> {
     with_element_type!(
         *stored,
-        |_Element| ShaderType::of(stored.value_type(), &stored.format()),
+        |_Element| ShaderType::of_stored(stored),
         None
     )
 }
@@ -339,11 +339,7 @@ mod tests {
     fn every_element_of_a_shader_type_takes_its_room() {
         use strum::IntoEnumIterator;
         for shader_type in ShaderType::iter() {
-            let (value_type, format) = shader_type.layout();
-            let Some(encoding) = Encoding::of_shader_value(value_type) else {
-                continue;
-            };
-            let stored = Stored::new(encoding, format).unwrap();
+            let stored = shader_type.layout();
             if let Ok(size) = buffer_element_size_in_bytes(&stored) {
                 assert_eq!(
                     size,

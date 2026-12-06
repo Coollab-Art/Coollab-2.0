@@ -182,8 +182,10 @@ impl Output for WindowOutput {
     }
 }
 
-/// What a surface of `format`, composited as `alpha_mode` says, holds: what
-/// the frame presented to it is rendered in. An opaque window ignores alpha,
+/// What the frame presented to a surface of `format`, composited as
+/// `alpha_mode` says, is rendered in: not the surface's own format, which the
+/// blit to it writes (its BGRA order, its 10-bit packing), but the texture
+/// holding the same colours before. An opaque window ignores alpha,
 /// so it holds colours without (`AlphaEncoding::Opaque`): the frame's are
 /// composited over black on the way (`AlphaRemoval::default()`, the
 /// root's conversion), so a transparent pixel shows black rather than its
@@ -228,7 +230,7 @@ fn surface_encoding(
             ));
         }
     };
-    Stored::new(encoding, format)
+    Stored::new(encoding, format).internal_context("the frame presented to a surface")
 }
 
 #[cfg(test)]

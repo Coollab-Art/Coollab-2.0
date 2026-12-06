@@ -57,7 +57,7 @@ impl Execute for OpRenderPipeline {
         let formats = (self.color_targets.iter())
             .map(|target| {
                 target.format.resolve(ctx, |stored| {
-                    texture_format_of(stored.value_type(), &stored.format())
+                    texture_format_of(&stored)
                 })
             })
             .collect::<Result<Vec<_>>>()?;

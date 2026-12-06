@@ -102,9 +102,13 @@ pub(super) fn converted<Source: ElementComponents, Target: ElementComponents>(
     );
     let narrowed = |wide: Wide| {
         Target::Component::narrowed(wide).ok_or_else(|| {
-            let (min, max) = integer_range(&to.format());
-            user_error!("{wide} does not fit an array of {to:?}")
-                .fix(format!("keep the column's values between {min} and {max}"))
+            let error = user_error!("{wide} does not fit an array of {to:?}");
+            match to.format().integer_range() {
+                Some((min, max)) => {
+                    error.fix(format!("keep the column's values between {min} and {max}"))
+                }
+                None => error,
+            }
         })
     };
     let converted = match conversion {
@@ -144,15 +148,6 @@ pub(super) fn converted<Source: ElementComponents, Target: ElementComponents>(
 
 fn components_per_element<Element: ElementComponents>() -> usize {
     size_of::<Element>() / size_of::<Element::Component>()
-}
-
-/// The integers a format's components hold.
-fn integer_range(format: &Format) -> (i64, i64) {
-    match *format {
-        Format::I32 => (i64::from(i32::MIN), i64::from(i32::MAX)),
-        Format::U32 => (0, i64::from(u32::MAX)),
-        _ => (i64::MIN, i64::MAX),
-    }
 }
 
 /// `source`, `len` elements stored as `from` on the GPU, converted into a buffer stored as

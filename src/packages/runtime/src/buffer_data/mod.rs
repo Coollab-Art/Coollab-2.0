@@ -737,16 +737,16 @@ mod tests {
     }
 
     #[test]
-    fn its_elements_are_read_in_their_encoding() {
+    fn its_elements_are_read_in_their_format() {
         let buffer = BufferData::from_cpu(Key::of(&0u8), vec![0.5f32, -1.0, 2.0]);
         assert_eq!(buffer.elements::<f32>().unwrap(), [0.5, -1.0, 2.0]);
         assert_eq!(buffer.cpu_bytes(), 3 * size_of::<f32>() as u64);
     }
 
-    /// The same width in another encoding is still another encoding: an
-    /// `f32` buffer read as `u32` would reinterpret its bits.
+    /// The same width in another format is still another format: an `f32`
+    /// buffer read as `u32` would reinterpret its bits.
     #[test]
-    fn reading_it_in_another_encoding_is_refused() {
+    fn reading_it_in_another_format_is_refused() {
         let buffer = BufferData::from_cpu(Key::of(&0u8), vec![0.5f32; 4]);
         assert!(buffer.elements::<u32>().is_err());
         assert!(buffer.elements::<f64>().is_err());
@@ -918,10 +918,6 @@ mod tests {
         );
     }
 
-    fn linear_f32(alpha: AlphaEncoding) -> Stored {
-        Stored::new(Encoding::linear_color(alpha), Format::F32).unwrap()
-    }
-
     fn assert_close(actual: &[f32], expected: &[f32]) {
         assert_eq!(actual.len(), expected.len(), "{actual:?}");
         for (actual, expected) in actual.iter().zip(expected) {
@@ -936,10 +932,10 @@ mod tests {
         let colors =
             BufferData::from_cpu(Key::of(&0u8), vec![StraightSrgbF64([0.5, 1.0, 0.0, 0.5])]);
         let straight =
-            bound_and_read_back::<[f32; 4]>(&colors, linear_f32(AlphaEncoding::Straight));
+            bound_and_read_back::<[f32; 4]>(&colors, Stored::shader_color(AlphaEncoding::Straight));
         assert_close(&straight[0], &[0.214, 1.0, 0.0, 0.5]);
         let premultiplied =
-            bound_and_read_back::<[f32; 4]>(&colors, linear_f32(AlphaEncoding::Premultiplied));
+            bound_and_read_back::<[f32; 4]>(&colors, Stored::shader_color(AlphaEncoding::Premultiplied));
         assert_close(&premultiplied[0], &[0.107, 0.5, 0.0, 0.5]);
     }
 
@@ -947,7 +943,7 @@ mod tests {
     #[test]
     fn an_opaque_colour_column_gains_an_alpha_of_one() {
         let colors = BufferData::from_cpu(Key::of(&0u8), vec![OpaqueSrgbF64([0.5, 0.5, 0.5])]);
-        let read = bound_and_read_back::<[f32; 4]>(&colors, linear_f32(AlphaEncoding::Straight));
+        let read = bound_and_read_back::<[f32; 4]>(&colors, Stored::shader_color(AlphaEncoding::Straight));
         assert_close(&read[0], &[0.214, 0.214, 0.214, 1.0]);
     }
 
@@ -995,7 +991,7 @@ mod tests {
             bytemuck::cast_slice(&[0.5f32, 1.0, 0.0, 0.5]),
         )
         .unwrap();
-        let premultiplied = linear_f32(AlphaEncoding::Premultiplied);
+        let premultiplied = Stored::shader_color(AlphaEncoding::Premultiplied);
         let on_the_gpu = converted_on_the_gpu(1, colors.clone(), premultiplied);
         let on_the_cpu = bound_and_read_back::<[f32; 4]>(&colors, premultiplied);
         assert_close(

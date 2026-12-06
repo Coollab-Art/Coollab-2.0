@@ -58,7 +58,7 @@ impl Execute for OpUninitializedImage {
         let stored = self.encoding.resolve(ctx, Ok)?;
         let texture = ctx.acquire_texture(&uninitialized_image_spec(
             size,
-            texture_format_of(stored.value_type(), &stored.format())?,
+            texture_format_of(&stored)?,
             self.extra_usage,
             ctx.shared.gpu.device.features(),
         ))?;

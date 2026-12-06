@@ -380,15 +380,14 @@ fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> E
         {
             Encoding::relative_radiance(alpha)
         }
-        Encoding::Color { .. } | Encoding::Radiance { .. } => Encoding::Color {
-            transfer: Transfer::Linear,
-            alpha,
-            range: if from.is_in_range() {
-                ColorRange::InRange
+        Encoding::Color { .. } | Encoding::Radiance { .. } => {
+            let linear = Encoding::linear_color(alpha);
+            if from.is_in_range() {
+                linear.narrowed_into_range()
             } else {
-                ColorRange::Overshoot
-            },
-        },
+                linear
+            }
+        }
         Encoding::Direction3D { frame, .. } => Encoding::Direction3D {
             frame: *frame,
             remap: DirectionRemap::None,
@@ -1048,19 +1047,11 @@ mod tests {
     }
 
     fn srgb_in_range(alpha: AlphaEncoding) -> Encoding {
-        Encoding::Color {
-            transfer: Transfer::Srgb,
-            alpha,
-            range: ColorRange::InRange,
-        }
+        Encoding::color(Transfer::Srgb, alpha, ColorRange::InRange)
     }
 
     fn linear_in_range(alpha: AlphaEncoding) -> Encoding {
-        Encoding::Color {
-            transfer: Transfer::Linear,
-            alpha,
-            range: ColorRange::InRange,
-        }
+        Encoding::color(Transfer::Linear, alpha, ColorRange::InRange)
     }
 
     fn light(unit: RadianceUnit, alpha: AlphaEncoding) -> Encoding {

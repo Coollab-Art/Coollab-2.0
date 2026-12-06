@@ -770,7 +770,7 @@ mod tests {
     use std::any::TypeId;
 
     /// A ValueType's marker declares its encoding exactly where its ValueType
-    /// has a choice beyond its width, which `declaration_of!` lists by hand.
+    /// has a choice of meaning beyond its format, which `declaration_of!` lists by hand.
     #[test]
     fn every_value_marker_declares_as_its_kind_says() {
         macro_rules! verify_each {

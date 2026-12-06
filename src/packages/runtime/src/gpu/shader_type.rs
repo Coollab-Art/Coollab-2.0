@@ -1,8 +1,8 @@
-//! The 32-bit type a shader holds a value in, of each ValueType and format: the one map a
+//! The 32-bit type a shader holds a value in, of each stored description: the one map a
 //! uniform field's GLSL, a storage array's WGSL, a buffer's elements and the compiler's
 //! reflection read.
 
-use slots::{Bits, Format, Normalisation, Packing, Scalar, ValueType};
+use slots::{Bits, Encoding, Format, Scalar, Stored};
 
 /// A shader's type for one value, the meaning of its numbers aside (a
 /// colour's transfer, an angle's unit).
@@ -25,37 +25,22 @@ pub enum ShaderType {
 }
 
 impl ShaderType {
-    /// The type a shader holds a value of `value_type` stored in `format` in, `None` for a pair
-    /// no 32-bit shader type holds: a 64-bit, a 16-bit or a normalised format, a text. A truth
-    /// value is a `u32`, since a uniform block forbids `bool`; a colour without alpha a
-    /// `vec4<f32>` whose alpha holds 1, as a texture's fourth channel does.
-    pub fn of(value_type: ValueType, format: &Format) -> Option<ShaderType> {
-        let plain_32_bits = format.bits == Bits::ThirtyTwo
-            && format.normalised == Normalisation::None
-            && format.packing == Packing::None;
-        if !plain_32_bits {
+    /// The type a shader holds data stored as `stored` in, `None` for a pair no 32-bit shader
+    /// type holds: a 64-bit, a 16-bit or a normalised format. A truth value is a `u32`, since a
+    /// uniform block forbids `bool`; a colour without alpha a `vec4<f32>` whose alpha holds 1,
+    /// as a texture's fourth channel does.
+    pub fn of_stored(stored: &Stored) -> Option<ShaderType> {
+        let format = stored.format();
+        if format.bits != Bits::ThirtyTwo || !(format.is_float() || format.is_integer()) {
             return None;
         }
-        let components = match value_type {
+        let components = match stored.encoding() {
             // A depth is a texture's alone, read through a depth sampler.
-            ValueType::Depth
-            | ValueType::Text
-            | ValueType::RichText
-            | ValueType::Path
-            | ValueType::Enum
-            | ValueType::ImageSize
-            | ValueType::Date
-            | ValueType::ImageEncoding => return None,
-            ValueType::Bool | ValueType::Event => {
-                return (format.scalar == Scalar::Uint).then_some(ShaderType::U32);
-            }
-            value_type => value_type.component_count()?,
+            Encoding::Depth | Encoding::Enum | Encoding::ImageSize => return None,
+            Encoding::Bool | Encoding::Event => return Some(ShaderType::U32),
+            encoding => encoding.value_type().component_count()?,
         };
-        let scalar = match (format.scalar, value_type.is_integer()) {
-            (Scalar::Float, false) | (Scalar::Int | Scalar::Uint, true) => format.scalar,
-            (Scalar::Float, true) | (Scalar::Int | Scalar::Uint, false) => return None,
-        };
-        match (scalar, components) {
+        match (format.scalar, components) {
             (Scalar::Float, 1) => Some(ShaderType::F32),
             (Scalar::Float, 2) => Some(ShaderType::Vec2F32),
             (Scalar::Float, 3) => Some(ShaderType::Vec3F32),
@@ -112,24 +97,24 @@ impl ShaderType {
         }
     }
 
-    /// The ValueType of plain numbers it holds, and their format: what reflecting a shader
+    /// Plain numbers of its components, stored as it holds them: what reflecting a shader
     /// declaring it finds.
-    pub fn layout(self) -> (ValueType, Format) {
+    pub fn layout(self) -> Stored {
         match self {
-            ShaderType::F32 => (ValueType::Number, Format::F32),
-            ShaderType::I32 => (ValueType::Integer, Format::I32),
-            ShaderType::U32 => (ValueType::Integer, Format::U32),
-            ShaderType::Vec2F32 => (ValueType::Vector2, Format::F32),
-            ShaderType::Vec3F32 => (ValueType::Vector3, Format::F32),
-            ShaderType::Vec4F32 => (ValueType::Vector4, Format::F32),
-            ShaderType::Vec2I32 => (ValueType::IntVector2, Format::I32),
-            ShaderType::Vec3I32 => (ValueType::IntVector3, Format::I32),
-            ShaderType::Vec4I32 => (ValueType::IntVector4, Format::I32),
-            ShaderType::Vec2U32 => (ValueType::IntVector2, Format::U32),
-            ShaderType::Vec3U32 => (ValueType::IntVector3, Format::U32),
-            ShaderType::Vec4U32 => (ValueType::IntVector4, Format::U32),
-            ShaderType::Mat3F32 => (ValueType::Matrix3, Format::F32),
-            ShaderType::Mat4F32 => (ValueType::Matrix4, Format::F32),
+            ShaderType::F32 => Stored::NUMBER_F32,
+            ShaderType::I32 => Stored::INTEGER_I32,
+            ShaderType::U32 => Stored::INTEGER_U32,
+            ShaderType::Vec2F32 => Stored::VECTOR2_F32,
+            ShaderType::Vec3F32 => const { Stored::admitted(Encoding::Vector3, Format::F32) },
+            ShaderType::Vec4F32 => Stored::VECTOR4_F32,
+            ShaderType::Vec2I32 => Stored::INT_VECTOR2_I32,
+            ShaderType::Vec3I32 => const { Stored::admitted(Encoding::IntVector3, Format::I32) },
+            ShaderType::Vec4I32 => Stored::INT_VECTOR4_I32,
+            ShaderType::Vec2U32 => Stored::INT_VECTOR2_U32,
+            ShaderType::Vec3U32 => const { Stored::admitted(Encoding::IntVector3, Format::U32) },
+            ShaderType::Vec4U32 => Stored::INT_VECTOR4_U32,
+            ShaderType::Mat3F32 => const { Stored::admitted(Encoding::Matrix3, Format::F32) },
+            ShaderType::Mat4F32 => const { Stored::admitted(Encoding::Matrix4, Format::F32) },
         }
     }
 
@@ -156,8 +141,10 @@ mod tests {
     #[test]
     fn every_layout_is_held_in_its_own_type() {
         for shader_type in ShaderType::iter() {
-            let (value_type, format) = shader_type.layout();
-            assert_eq!(ShaderType::of(value_type, &format), Some(shader_type));
+            assert_eq!(
+                ShaderType::of_stored(&shader_type.layout()),
+                Some(shader_type)
+            );
         }
     }
 }

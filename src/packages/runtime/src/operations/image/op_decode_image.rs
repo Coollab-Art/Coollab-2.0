@@ -65,24 +65,21 @@ impl FilePixels {
         }
     }
 
-    /// How these pixels are stored once decoded from a file of `depth`.
+    /// How these pixels are stored once decoded from a file of `depth`: in the file's own format
+    /// where their encoding admits it, else in the float it converts into.
     fn format(self, depth: FileDepth) -> Format {
-        let normalized_format = match depth {
+        let natural = match depth {
             FileDepth::Bits8 => Format::UNORM8,
-            // TODO(Image) UNORM16 where the device has `TEXTURE_FORMAT_16BIT_NORM`:
-            // F16 keeps 11 bits near 1, and works everywhere, the browser included.
+            // TODO(Image) UNORM16 where the device has `TEXTURE_FORMAT_16BIT_NORM`, a normal map
+            // then kept mapped (`DirectionRemap::HalfOffset`) in it: F16 keeps 11 bits near 1,
+            // and works everywhere, the browser included.
             FileDepth::Bits16 => Format::F16,
             FileDepth::Float => Format::F32,
         };
-        let float_format = match depth {
-            FileDepth::Bits8 | FileDepth::Bits16 => Format::F16,
-            FileDepth::Float => Format::F32,
-        };
-        match self {
-            FilePixels::Color | FilePixels::MappedDirections(_) | FilePixels::Normalized => {
-                normalized_format
-            }
-            FilePixels::Radiance | FilePixels::Vector4 => float_format,
+        if self.encoding(depth).admits(&natural) {
+            natural
+        } else {
+            natural.float_to_convert_into()
         }
     }
 
@@ -92,19 +89,17 @@ impl FilePixels {
         LeafType::holding(&self.encoding(FileDepth::Bits8), Form::IMAGE)
     }
 
-    /// What stands in for these pixels while the file is decoded. `None`
-    /// only were their encoding not to admit their format, which
-    /// `every_file_pixels_are_admitted` rules out.
-    fn placeholder(self) -> Option<Placeholder> {
+    /// What stands in for these pixels while the file is decoded.
+    fn placeholder(self) -> Placeholder {
         match self {
-            FilePixels::Color => Some(Placeholder::TransparentImage),
+            FilePixels::Color => Placeholder::TransparentImage,
             FilePixels::Radiance
             | FilePixels::MappedDirections(_)
             | FilePixels::Normalized
-            | FilePixels::Vector4 => self
-                .stored(FileDepth::Bits8)
-                .ok()
-                .map(Placeholder::BlankImage),
+            | FilePixels::Vector4 => Placeholder::BlankImage {
+                encoding: self.encoding(FileDepth::Bits8),
+                format: self.format(FileDepth::Bits8),
+            },
         }
     }
 
@@ -187,7 +182,7 @@ impl OpTraits for OpDecodeImage {
         makes_device_objects: false,
         warmable: true,
         reads_files: false,
-        placeholder_while_pending: |op| op.pixels.placeholder(),
+        placeholder_while_pending: |op| Some(op.pixels.placeholder()),
         keying: Keying::Kind(|_| KeyKind::Pure),
         audio_input_duration: |_| None,
         unsupported: || None,
@@ -256,7 +251,6 @@ mod tests {
         for pixels in every_pixels {
             for depth in [FileDepth::Bits8, FileDepth::Bits16, FileDepth::Float] {
                 assert!(pixels.stored(depth).is_ok(), "{pixels:?} in {depth:?}");
-                assert!(pixels.placeholder().is_some());
             }
         }
     }
