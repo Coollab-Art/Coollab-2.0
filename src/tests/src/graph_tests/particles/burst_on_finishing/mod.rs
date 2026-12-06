@@ -23,18 +23,6 @@ use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{ClockRole, InheritedRole, SlotId};
 
-/// The text of the shipped rule file at `path`, in `res/Library`, without its
-/// extension.
-macro_rules! shipped {
-    ($path:literal) => {
-        include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
-            $path,
-            ".clbbrick"
-        ))
-    };
-}
-
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     burst()
 }

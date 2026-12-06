@@ -27,18 +27,6 @@ use slots::prelude::*;
 use slots::{AlphaEncoding, Encoding, Form, SlotId};
 use std::sync::Arc;
 
-/// The text of the shipped rule file at `path`, in `res/Library`, without its
-/// extension.
-macro_rules! shipped {
-    ($path:literal) => {
-        include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
-            $path,
-            ".clbbrick"
-        ))
-    };
-}
-
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let grid = grid(&mut graph)?;

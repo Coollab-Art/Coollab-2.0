@@ -26,18 +26,6 @@ use slots::{SlotId, Stored};
 use std::sync::Arc;
 use utils::ImageSize;
 
-/// The text of the shipped rule file at `path`, in `res/Library`, without its
-/// extension.
-macro_rules! shipped {
-    ($path:literal) => {
-        include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
-            $path,
-            ".clbbrick"
-        ))
-    };
-}
-
 pub fn test_filtered_by_hand() -> Result<Box<dyn ErasedHirNode>> {
     pushed(ImageFilter::ByHand)
 }

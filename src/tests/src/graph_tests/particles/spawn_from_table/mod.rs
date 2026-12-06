@@ -22,18 +22,6 @@ use slots::prelude::*;
 use slots::{ElementRole, LeafType, Member, Role, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
 
-/// The text of the shipped rule file at `path`, in `res/Library`, without its
-/// extension.
-macro_rules! shipped {
-    ($path:literal) => {
-        include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
-            $path,
-            ".clbbrick"
-        ))
-    };
-}
-
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     spawn_from_table()
 }

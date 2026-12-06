@@ -19,18 +19,6 @@ use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, LeafType, Member, Role, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
 
-/// The text of the shipped rule file at `path`, in `res/Library`, without its
-/// extension.
-macro_rules! shipped {
-    ($path:literal) => {
-        include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
-            $path,
-            ".clbbrick"
-        ))
-    };
-}
-
 /// A pool spawning a particle per row of the empty Table at each frame.
 pub fn test_spawned_from_it() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
