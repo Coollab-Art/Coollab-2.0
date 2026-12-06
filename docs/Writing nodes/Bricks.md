@@ -236,7 +236,7 @@ This frame is provisional: proper length units (pixels, a fraction of the image,
 
 ## Signed distances: shapes
 
-A shape is a `Position2D -> SignedDistance`: at each point, the distance to its edge, **negative inside**, positive outside. That is why it is not a `Length`: a length is a size, a signed distance says inside or outside - they differ in meaning, not in range (a negative length is taken: a disk of negative radius, made to glow). Shapes combine with plain arithmetic: Outline is `abs(shape()) - thickness() / 2.0`.
+A shape is a `Position2D -> SignedDistance`: at each point, the distance to its edge, **negative inside**, positive outside. That is why it is not a `Length`: a length is a size, a signed distance says inside or outside - they differ in meaning, not in range (a negative length is taken: a disk of negative radius, made to glow). Shapes combine with plain arithmetic: Outline, centred on the edge, is `abs(shape()) - thickness() / 2.0`.
 
 ## The conversions a Brick's output gets
 
@@ -292,10 +292,11 @@ A file that does not read says why, naming the block, and for the code the line:
 
 ````
 ```md
-The outline of a shape: a band centred on its edge.
+The outline of a shape: a band along its edge.
 
 - **Shape**: the shape to outline, a disk while nothing is wired into it.
 - **Thickness**: how wide the band is, 1 being half the image's height.
+- **Align**: where the band sits: centred on the edge, inside the shape, or outside it.
 ```
 
 ```json5
@@ -303,6 +304,7 @@ The outline of a shape: a band centred on its edge.
     inputs: [
         {id: "shape", type: "SignedDistance", role: "modifier.input"},
         {id: "thickness", type: "Length", default: 0.05},
+        {id: "align", type: "Enum", options: ["centered", "inside", "outside"]},
     ],
     outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],
     categories: ["Shapes"],
@@ -312,7 +314,17 @@ The outline of a shape: a band centred on its edge.
 
 ```wgsl
 fn main() -> f32 {
-    return abs(shape()) - thickness() / 2.0;
+    let half_thickness = thickness() / 2.0;
+    let align = align();
+    // How far the band's middle is from the edge, outward.
+    var middle = 0.0;
+    if align == align_INSIDE {
+        middle = -half_thickness;
+    }
+    if align == align_OUTSIDE {
+        middle = half_thickness;
+    }
+    return abs(shape() - middle) - half_thickness;
 }
 ```
 ````
