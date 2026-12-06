@@ -419,3 +419,22 @@ fn a_function_computing_a_colour_is_read_as_a_number() {
         compiles(graph, reader);
     }
 }
+
+/// A parameter is passed as its shader value; a truth value or an event, which a shader holds as
+/// a uniform's `u32`, and a ValueType with an encoding choice are no parameter.
+#[test]
+fn a_parameter_is_passed_as_its_shader_value() {
+    assert_eq!(
+        parameter_wgsl_type(ValueType::Displacement3D).unwrap(),
+        "vec3<f32>"
+    );
+    assert_eq!(parameter_wgsl_type(ValueType::Integer).unwrap(), "i32");
+    for refused in [
+        ValueType::Bool,
+        ValueType::Event,
+        ValueType::Angle,
+        ValueType::Color,
+    ] {
+        assert!(parameter_wgsl_type(refused).is_err(), "{refused:?}");
+    }
+}

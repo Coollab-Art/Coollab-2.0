@@ -384,8 +384,8 @@ impl HirValueFunction {
                 value_type: role.reads.encoding.value_type(),
             })
             .collect();
-        let parameters =
-            Parameters::new(parameters).map_err(|_| not_passable("of no role input"))?;
+        let parameters = Parameters::new(parameters)
+            .internal_context("a ValueFunction passed as the function of its role inputs")?;
         passed.computed_type = ValueFunctionType {
             encoding: self.declared_type.encoding,
             form: Form::Function { parameters },
@@ -605,10 +605,19 @@ pub(crate) fn parameter_wgsl_type(value_type: ValueType) -> Result<&'static str>
 }
 
 /// The shader type a function's parameter of `value_type` is passed as: its shader value's
-/// (`Stored::of_shader_value`), for a ValueType of no encoding choice.
+/// (`Encoding::of_shader_value`), for a ValueType of no encoding choice.
 pub(crate) fn parameter_shader_type(value_type: ValueType) -> Result<ShaderType> {
     let unsupported = || unsupported_error!("a function's parameter of a {}", value_type.label());
-    let stored = Stored::of_shader_value(value_type).map_err(|_| unsupported())?;
+    // A truth value and an event reach a shader as the `u32` a uniform holds, which no function's
+    // code declares a parameter as; an event has no value at a point either.
+    if matches!(value_type, ValueType::Bool | ValueType::Event) {
+        return Err(unsupported());
+    }
+    // A ValueType with an encoding choice (an angle's unit, a colour's space) has no one type a
+    // parameter is passed as.
+    let encoding = Encoding::of_shader_value(value_type).ok_or_else(unsupported)?;
+    let stored = Stored::of_shader_encoding(encoding)
+        .with_context(|| format!("a function's parameter of a {}", value_type.label()))?;
     ShaderType::of_stored(&stored).ok_or_else(unsupported)
 }
 
