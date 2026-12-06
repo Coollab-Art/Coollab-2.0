@@ -148,7 +148,7 @@ impl EditorState {
             clock,
         } = &mut self.gpu_lane;
         let simulation = preview.simulation.as_mut()?;
-        let roles = super::graph::role_values(
+        let roles = super::role_values(
             render_size,
             crate::preview_png::PNG_ENCODING,
             runtime::wall_clock_date(),

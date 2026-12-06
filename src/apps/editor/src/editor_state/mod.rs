@@ -20,8 +20,10 @@
 //! the [`GpuLane`]: the `Runtime` and the preview's simulation.
 
 mod dispatch;
+mod driven_simulation;
 mod frame;
 mod graph;
+mod library_reload;
 mod painting;
 mod project;
 mod project_files;
@@ -33,8 +35,9 @@ mod test_access;
 mod ui_automation;
 mod widget_renders;
 
-pub use graph::PlotView;
-pub(crate) use graph::{PreviewClock, first_image, role_values};
+pub use driven_simulation::PlotView;
+pub(crate) use driven_simulation::{first_image, role_values};
+pub(crate) use graph::PreviewClock;
 pub use painting::PaintTarget;
 pub use widget_renders::{WidgetImage, WidgetRenders, WidgetRequest};
 
@@ -86,7 +89,7 @@ use crate::slow_preview::SlowPreviewDetector;
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme::{self, Theme};
 use crate::toasts::Toasts;
-pub use graph::DrivenSimulation;
+pub use driven_simulation::DrivenSimulation;
 use graph::{CompileKey, Compiling};
 #[cfg(not(target_arch = "wasm32"))]
 use tasks::Trigger;

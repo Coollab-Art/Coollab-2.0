@@ -6,9 +6,8 @@
 //! view its widget asks for, a role value - so panning recompiles nothing - and dropped once its
 //! widget is no longer shown. Not a CPU copy of the evaluator: `323-Keyframes.md`.
 
-use super::graph::{
-    CompiledFor, DrivenSimulation, GraphCompile, ShownPart, bind_texture, role_values,
-};
+use super::driven_simulation::{DrivenSimulation, bind_texture, role_values};
+use super::graph::{CompiledFor, GraphCompile, ShownPart};
 use super::{EditorState, PlotView};
 use crate::document::{Document, NodeId, SceneId, TableAt};
 use crate::preview::BoundTexture;

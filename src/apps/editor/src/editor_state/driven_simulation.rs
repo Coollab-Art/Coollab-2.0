@@ -1,0 +1,296 @@
+//! Driving a simulation from the document - the preview's, a widget render's: writing in what the
+//! document says of what it reads, stepping and rendering it with the editor's role values, and
+//! handing egui its image.
+
+use crate::document::{Document, NodeId, TableAt};
+use crate::preview::BoundTexture;
+use runtime::{
+    ArgumentProvider, Clock, Data, DeviceLost, EntryParameter, ImageData, Key, Live,
+    LiveEvaluation, OpProfiler, Runtime, SetOutcome, Simulation, TableId, ValueKey, WriteOrigin,
+    roles_only,
+};
+use slots::prelude::{
+    DateValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value, Vector2Value, glam::DVec2,
+};
+use slots::{ColorLosses, Encoding, InheritedRole};
+use std::collections::BTreeMap;
+use utils::{Error, ImageSize, Result};
+
+/// Writes into `simulation`, for each value its graph reads, what `document` says it holds: the
+/// value the user set on an input left unwired, or its default, and each Value's value. The store
+/// drops a write that changes nothing. Returns, by UiNode, a value that no longer fits its pin -
+/// its shader changed the pin's type since - which keeps its default.
+fn write_authored_values(
+    document: &Document,
+    simulation: &mut Simulation,
+) -> BTreeMap<NodeId, Error> {
+    let mut misfits = BTreeMap::new();
+    let keys: Vec<ValueKey> = simulation.values().keys().cloned().collect();
+    for key in keys {
+        let ValueKey::UnwiredNodeInput { scene, node, slot } = &key else {
+            continue; // None yet.
+        };
+        let Some((value, misfit)) = document
+            .scene_graph(*scene)
+            .and_then(|graph| graph.node(*node))
+            .and_then(|placed| placed.payload.unwired_value(slot))
+        else {
+            continue; // Gone from the document since it compiled.
+        };
+        if let Some(misfit) = misfit {
+            misfits.insert(*node, misfit);
+        }
+        let node = *node;
+        match simulation
+            .values_mut()
+            .set(key, value.into_owned(), WriteOrigin::Document)
+        {
+            Ok(SetOutcome::Queued | SetOutcome::Ignored) => {}
+            // A key names the input, not its type: one compiled before
+            // the input changed type waits for the compile already under
+            // way, which declares it anew.
+            Ok(SetOutcome::TypeChanged) => {}
+            Err(error) => {
+                misfits.insert(node, error);
+            }
+        }
+    }
+    misfits
+}
+
+/// A simulation the editor drives - the preview's, a widget render's - and what of the document it
+/// holds. The document is the only source of its values and tables, so an undo and a redo reach it
+/// the same way as an edit; each is written in when the document's revision moved or a simulation
+/// landed (`242-Projection from Change Events.md`).
+#[derive(Default)]
+pub struct DrivenSimulation {
+    /// `None` until a compile lands.
+    pub simulation: Option<Simulation>,
+    /// The document revision whose values and tables were last written in: `None` until they
+    /// are, after a simulation lands.
+    projected_at: Option<u64>,
+    tables_filled_at: TablesFilledAt,
+}
+
+impl DrivenSimulation {
+    /// Installs `simulation`, which takes the state of the one it replaces - a feedback trail goes
+    /// on across an edit - its tables included; when that fails, which is returned, it starts
+    /// over. A simulation built for a device lost since is installed too: the next render refuses
+    /// it, and the graph compiles again. Its values and the tables it reads are written in at the
+    /// next frame.
+    pub(super) fn install(&mut self, mut simulation: Simulation) -> Result<()> {
+        let taken = match self.simulation.take() {
+            Some(previous) => simulation.take_state_from(previous),
+            None => {
+                self.tables_filled_at.clear();
+                Ok(())
+            }
+        };
+        self.simulation = Some(simulation);
+        self.projected_at = None;
+        taken
+    }
+
+    /// Writes into the simulation what `document` says of what it reads: each value
+    /// (`write_authored_values`) and each authored table whose cells or columns changed since it
+    /// was last filled in, and none the document no longer holds (`fill_authored_tables`). `None`
+    /// when there was nothing to write - nothing compiled, or written at this revision already.
+    pub(super) fn project(&mut self, document: &Document) -> Option<Projected> {
+        let simulation = self.simulation.as_mut()?;
+        let revision = document.revision();
+        if self.projected_at == Some(revision) {
+            return None;
+        }
+        self.projected_at = Some(revision);
+        Some(Projected {
+            misfits: write_authored_values(document, simulation),
+            table_failures: fill_authored_tables(document, simulation, &mut self.tables_filled_at),
+        })
+    }
+
+    /// Steps the simulation and renders its first image; `None` when nothing is compiled. On a
+    /// lost device the simulation is dropped, built for the device gone: its owner compiles again.
+    pub(super) fn render_image(
+        &mut self,
+        runtime: &mut Runtime,
+        roles: ArgumentProvider<'_>,
+        mut profiler: Option<&mut OpProfiler>,
+    ) -> Option<Result<LiveEvaluation<Option<ImageData>>>> {
+        let simulation = self.simulation.as_mut()?;
+        let rendered = runtime
+            .step::<Live>(simulation, roles, profiler.as_deref_mut())
+            .and_then(|_| runtime.render::<Live>(simulation, roles, profiler))
+            .map(|rendered| rendered.map(first_image));
+        if let Err(error) = &rendered
+            && error.find::<DeviceLost>().is_some()
+        {
+            self.simulation = None;
+        }
+        Some(rendered)
+    }
+}
+
+/// What [`DrivenSimulation::project`] wrote that did not fit.
+pub(super) struct Projected {
+    /// The values that no longer fit their pins, by UiNode.
+    pub misfits: BTreeMap<NodeId, Error>,
+    /// The tables whose cells could not be read.
+    pub table_failures: Vec<Error>,
+}
+
+/// The authored tables a simulation's store holds: each one's id there, and the revision its cells
+/// or columns last changed at when it was filled in (`Document::table_changed_at`). The id is kept
+/// for a UiNode's table, which its UiNode gone no longer gives.
+type TablesFilledAt = BTreeMap<TableAt, (TableId, Option<u64>)>;
+
+/// Fills the tables store of `simulation` from `document`: each authored table its executable
+/// reads whose cells or columns changed since `tables_filled_at` says it was filled in, and none
+/// the document no longer holds or the executable no longer reads. Returns the tables whose cells
+/// could not be read.
+fn fill_authored_tables(
+    document: &Document,
+    simulation: &mut Simulation,
+    tables_filled_at: &mut TablesFilledAt,
+) -> Vec<Error> {
+    let read = simulation.executable().tables_read();
+    let store = simulation.tables_mut();
+    let mut failures = Vec::new();
+    // TODO(Tables) a table's cells are copied whole at each change, a
+    // drag in a number cell included: fine for hand-sized tables, a
+    // per-cell update of the store beyond.
+    for (id, table, at) in document.tables() {
+        if !read.contains(&id) {
+            continue;
+        }
+        let at = at.into_owned();
+        let changed_at = document.table_changed_at(&at);
+        if tables_filled_at.get(&at) != Some(&(id, changed_at)) {
+            match table.cells() {
+                Ok(cells) => store.set(id, cells),
+                Err(error) => failures.push(error.context("filling in the table's cells")),
+            }
+            tables_filled_at.insert(at, (id, changed_at));
+        }
+    }
+    // A UiNode's input whose table is gone reads its declared rows again.
+    tables_filled_at.retain(|at, (id, _)| {
+        let is_held = read.contains(id) && document.authored_table(at).is_some();
+        if !is_held {
+            store.remove(*id);
+        }
+        is_held
+    });
+    failures
+}
+
+/// What the editor shows and exports of a render's `outputs`: the first
+/// image - the preview's graph gives one output, the scene's output the
+/// user picked or the UiNode they preview (`NodeGraphState::previewed_ui_node`) -
+/// `None` when it is no image.
+pub(crate) fn first_image(outputs: Vec<Data>) -> Option<ImageData> {
+    outputs.into_iter().find_map(|output| match output {
+        Data::Image(image) => Some(image),
+        _ => None,
+    })
+}
+
+/// What the editor gives a scene for each role it reads: the size it is
+/// shown or exported at and the encoding it shows or saves it in, `date`,
+/// taken from the wall clock once per frame, and the frame of the preview's
+/// `clock` (`249-Role Parameters.md`), and the `view` a root plotting a
+/// function of one number shows. The root it builds has no inputs of its own.
+pub(crate) fn role_values(
+    render_size: ImageSize,
+    output_encoding: Encoding,
+    date: DateValue,
+    clock: Clock,
+    view: PlotView,
+) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
+    roles_only(move |role: &InheritedRole| match role {
+        InheritedRole::OutputEncoding => {
+            Ok(Value::ImageEncoding(ImageEncodingValue(output_encoding)))
+        }
+        InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
+        InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
+        InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
+        InheritedRole::TickProgress => Ok(Value::Percentage(Clock::FULLY_ADVANCED_TICK_PROGRESS)),
+        InheritedRole::Placement => Ok(Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT))),
+        InheritedRole::ViewedArguments => Ok(Value::Vector2(Vector2Value(view.arguments))),
+        InheritedRole::ViewedValues => Ok(Value::Vector2(Vector2Value(view.values))),
+    })
+}
+
+/// What the editor shows a root computing a function of one number over: the arguments from its
+/// image's left edge to its right (`InheritedRole::ViewedArguments`), and the values from its
+/// bottom to its top (`InheritedRole::ViewedValues`), each `(start, end)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlotView {
+    pub arguments: DVec2,
+    pub values: DVec2,
+}
+
+impl Default for PlotView {
+    /// The arguments from 0 to 1, and room for the values a wave of amplitude 1 and an easing
+    /// from 0 to 1 take.
+    fn default() -> Self {
+        Self {
+            arguments: DVec2::new(0.0, 1.0),
+            values: DVec2::new(-1.2, 1.2),
+        }
+    }
+}
+
+/// Hands egui `image`, re-pointing the texture id `bound` holds - ids would pile up one per frame
+/// otherwise - or registering one.
+pub(super) fn bind_texture(
+    egui_renderer: &mut egui_wgpu::Renderer,
+    device: &wgpu::Device,
+    runtime: &mut Runtime,
+    image: ImageData,
+    bound: &mut Option<BoundTexture>,
+) -> Result<()> {
+    // Two images of one key hold the same pixels: the one bound already
+    // shows this frame.
+    if (bound.as_ref()).is_some_and(|bound| bound.image.key() == image.key()) {
+        return Ok(());
+    }
+    // Straight alpha premultiplied in its own space, as egui blends it,
+    // is the same as blending it straight.
+    let shown = runtime
+        .with_frame(|ctx| {
+            image.converted_to(
+                &Encoding::SRGB_U8_PREMULTIPLIED,
+                ColorLosses::default(),
+                Key::of(&(image.key(), "premultiplied for egui")),
+                ctx,
+            )
+        })?
+        .image;
+    // The root renders at the panel's size; the frame just after a resize
+    // may alias.
+    let texture = runtime.to_gpu_texture(&shown)?;
+    let view = texture.whole_view().clone();
+
+    match bound {
+        Some(bound) => {
+            egui_renderer.update_egui_texture_from_wgpu_texture(
+                device,
+                &view,
+                wgpu::FilterMode::Linear,
+                bound.texture_id,
+            );
+            bound.image = image;
+            bound.shown = shown;
+        }
+        None => {
+            let texture_id =
+                egui_renderer.register_native_texture(device, &view, wgpu::FilterMode::Linear);
+            *bound = Some(BoundTexture {
+                image,
+                shown,
+                texture_id,
+            });
+        }
+    }
+    Ok(())
+}
