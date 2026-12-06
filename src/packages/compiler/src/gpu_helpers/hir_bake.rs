@@ -17,7 +17,8 @@ use utils::{OptionExt, Result};
 /// scene frame (`slots`'s `frame.rs`); one of a number a row of texels as wide as `resolution`,
 /// spanning [0, 1]. A single value or a constant function wired in fills the image. It outputs
 /// the image, and the function sampling it back (`HirSampleImage`), which a consumer composes
-/// like any other. See `307-ValueFunctions in the Compiler.md`.
+/// like any other. See `307-ValueFunctions in the Compiler.md` and
+/// `327-The Bake as One Mechanism.md`.
 // TODO(Compiler) the region from the consumer's bounds (step 6b).
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]

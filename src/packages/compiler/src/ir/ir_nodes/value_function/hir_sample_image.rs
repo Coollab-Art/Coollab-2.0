@@ -14,7 +14,8 @@ use utils::{Result, internal_error, unsupported_error};
 /// scene frame as the image being rendered does (`uv_from_scene`, as `HirImagePixels` places its
 /// pixels); a 1D grid, a row of texels, spans its parameter's [0, 1]. Like `HirValueFunction`,
 /// its consumer composes it into its own shader, the image a texture it binds; nothing lowers it.
-/// What a `HirBake` outputs, and what reads an image wired into a function's input.
+/// What a `HirBake` outputs, and what reads an image wired into a function's input
+/// (`327-The Bake as One Mechanism.md`).
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirSampleImage {

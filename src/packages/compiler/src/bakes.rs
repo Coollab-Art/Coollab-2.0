@@ -6,7 +6,7 @@
 //! deciding to bake: a consumer composing a function into its own shader reads it through a
 //! pin of a ValueFunction, which it never meets. It runs once per unit, after expansion and
 //! before `insert_conversions`, which then converts each bake's image like any other. See
-//! `307-ValueFunctions in the Compiler.md`.
+//! `327-The Bake as One Mechanism.md`.
 
 use crate::gpu_helpers::HirBake;
 use crate::hir_graph::HirNode;
