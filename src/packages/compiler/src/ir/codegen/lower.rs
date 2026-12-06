@@ -411,7 +411,7 @@ impl Lower for HirReadTable {
     }
 }
 
-impl Lower for HirPackColumns {
+impl Lower for HirPackRows {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
 use crate::pin::{InputPinGroup, IntoOutputPin};
-use crate::table::HirPackRows;
+use crate::table::HirPackTable;
 use slots::prelude::NumberValue;
 use slots::{AlphaEncoding, FloatWidth, Form, InputKind, NamedTable, SlotId, ValueType};
 
@@ -283,7 +283,7 @@ fn reading_keys(
     function
         .add_table(SlotId::new("keys").unwrap(), layout.clone())
         .unwrap();
-    let mut rows = HirPackRows::new(layout);
+    let mut rows = HirPackTable::new(layout);
     rows.table.connect(table).unwrap();
     let rows = graph.add_node(rows).unwrap();
     function.input_pin("keys").unwrap().connect(rows).unwrap();

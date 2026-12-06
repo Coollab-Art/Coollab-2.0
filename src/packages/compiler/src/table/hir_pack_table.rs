@@ -1,22 +1,22 @@
 use super::{TABLE, member_of};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
-use crate::ir::{HirPackColumns, IrGraph, RowLayout, packed_rows_type};
-use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::ir::{HirPackRows, IrGraph, RowLayout, packed_rows_type};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use utils::{OptionExt, Result};
 
 /// The rows of a Table packed into one buffer of floats as `layout` lays them out, what a
 /// ValueFunction reads a Table input through (`RowLayout`): built against `layout`'s Table, it
-/// packs each of its columns (`HirPackColumns`), recomputed only when one changes.
+/// packs each of its columns (`HirPackRows`), recomputed only when one changes.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
-pub struct HirPackRows {
+pub struct HirPackTable {
     pub label: Option<String>,
     pub table: InputPin<TypedAtConstruction>,
     layout: RowLayout,
 }
 
-impl HirPackRows {
+impl HirPackTable {
     pub fn new(layout: RowLayout) -> Self {
         Self {
             label: None,
@@ -31,33 +31,29 @@ impl HirPackRows {
     }
 }
 
-impl DataOutputNode for HirPackRows {
+impl DataOutputNode for HirPackTable {
     fn data_type(&self) -> DataType {
         packed_rows_type()
     }
 }
 
-impl TypedHirNode for HirPackRows {
+impl TypedHirNode for HirPackTable {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let table = self.table.require_producer()?;
         let table_type = &self.layout.table;
-        let mut columns = Vec::with_capacity(self.layout.members.len());
-        let mut types = Vec::with_capacity(self.layout.members.len());
-        for packed in &self.layout.members {
-            let id = &packed.id;
+        let mut packed = HirPackRows::new(self.layout.sorted_by);
+        packed.label = self.label;
+        for packed_member in &self.layout.members {
+            let id = &packed_member.id;
             let member = (table_type.members().iter())
                 .find(|member| member.id == *id)
                 .with_internal_context(|| format!("the Table packed has no member `{id}`"))?;
-            types.push(DataType::Slot(member.slot_type.clone()));
-            columns.push(member_of(graph, table_type, &table, member)?);
-        }
-        let mut packed = HirPackColumns::new(types, self.layout.encodings(), self.layout.sorted_by);
-        packed.label = self.label;
-        for (index, column) in columns.into_iter().enumerate() {
-            packed
-                .input_pin(&format!("column_{index}"))?
-                .connect(column)?;
+            packed.add_column(
+                member_of(graph, table_type, &table, member)?,
+                DataType::Slot(member.slot_type.clone()),
+                packed_member.encoding,
+            )?;
         }
         Ok(graph.add_node(packed))
     }

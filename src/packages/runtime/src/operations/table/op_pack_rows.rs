@@ -1,4 +1,4 @@
-use crate::operations::gpu::write_ubo_bytes;
+use crate::operations::gpu::write_encoded_bytes;
 use crate::prelude::*;
 use slots::Narrowing;
 use slots::prelude::{NumberValue, Value};
@@ -56,18 +56,22 @@ fn pack_rows(
     let mut bytes = Vec::from(bytemuck::bytes_of(&(row_count as f32)));
     for row in row_order(columns, sorted_by, row_count)? {
         for (column, encoding) in columns.iter().zip(encodings) {
-            let value = match column.element_value(row)? {
-                // An option, stored as its index, read as a number.
-                #[expect(clippy::cast_precision_loss, reason = "an option's index is small")]
-                Value::Integer(index) if matches!(encoding, Encoding::Number(_)) => {
-                    Value::Number(NumberValue(index.0 as f64))
-                }
-                value => value,
-            };
-            write_ubo_bytes((&value).into(), encoding, Narrowing::Clamp, &mut bytes)?;
+            let value = packed_value(column.element_value(row)?, encoding);
+            write_encoded_bytes((&value).into(), encoding, Narrowing::Clamp, &mut bytes)?;
         }
     }
     Ok(bytemuck::pod_collect_to_vec(&bytes))
+}
+
+/// `value` as it is packed in `encoding`: an option, which its column stores as its number (an
+/// `Integer`), packed as a `Number` - the buffer holds floats only, so a shader reads its number
+/// as one (`table_member_shader_encoding`).
+fn packed_value(value: Value, encoding: &Encoding) -> Value {
+    match (value, encoding) {
+        #[expect(clippy::cast_precision_loss, reason = "an option's number is small")]
+        (Value::Integer(number), Encoding::Number(_)) => Value::Number(NumberValue(number.0 as f64)),
+        (value, _) => value,
+    }
 }
 
 /// The rows in the order they are packed: by their number in `columns[sorted_by]`, stably.

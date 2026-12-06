@@ -87,7 +87,7 @@ impl Uniform {
     fn write_bytes(&self, ctx: &GpuContext, out: &mut Vec<u8>) -> Result<Option<Narrowed>> {
         out.clear();
         let value = ctx.resolve_value(self.value.from)?;
-        write_ubo_bytes((&value).into(), &self.encoding, self.narrowing, out)
+        write_encoded_bytes((&value).into(), &self.encoding, self.narrowing, out)
     }
 }
 
@@ -130,7 +130,7 @@ impl Narrowed {
 /// field stores was converted before it (`convert_uniform_fields`, in the
 /// compiler). See `162-Value Widths and Shader Types.md`,
 /// `118-UBO Field Type Checking.md` and `254-Encodings as Contracts.md`.
-pub(crate) fn write_ubo_bytes(
+pub(crate) fn write_encoded_bytes(
     value: ValueRef,
     encoding: &Encoding,
     narrowing: Narrowing,
@@ -355,7 +355,7 @@ mod tests {
 
     fn bytes_of(value: &Value, encoding: Encoding) -> Result<Vec<u8>> {
         let mut buffer = Vec::new();
-        write_ubo_bytes(value.into(), &encoding, Narrowing::Clamp, &mut buffer)?;
+        write_encoded_bytes(value.into(), &encoding, Narrowing::Clamp, &mut buffer)?;
         Ok(buffer)
     }
 
@@ -397,7 +397,7 @@ mod tests {
     fn an_integer_that_does_not_fit_is_reported_unless_folded() {
         let narrowed = |value: i64, narrowing| {
             let mut buffer = Vec::new();
-            write_ubo_bytes(
+            write_encoded_bytes(
                 (&Value::IntVector2(IntVector2Value(glam::I64Vec2::new(1, value)))).into(),
                 &Encoding::IntVector2(IntWidth::I32),
                 narrowing,

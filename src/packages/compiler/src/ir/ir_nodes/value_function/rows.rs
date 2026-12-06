@@ -1,4 +1,4 @@
-//! A Table a ValueFunction reads, packed into one storage buffer of floats (`HirPackRows`) - one
+//! A Table a ValueFunction reads, packed into one storage buffer of floats (`HirPackTable`) - one
 //! binding per Table, not per column, for a shader stage's small budget of storage buffers - and
 //! read by its code through accessors generated from its members: `keys_count()` and
 //! `keys_<member>(i)` for a Table input `keys`, as an input of a single value is read as `x()`;
@@ -69,13 +69,6 @@ impl RowLayout {
             members,
             sorted_by,
         })
-    }
-
-    /// The encodings of its members, in order, as `runtime::OpPackRows` writes them.
-    pub fn encodings(&self) -> Vec<Encoding> {
-        (self.members.iter())
-            .map(|member| member.encoding)
-            .collect()
     }
 
     /// The WGSL of its accessors over `rows`, an `array<f32>` it is packed into: `count()`, a

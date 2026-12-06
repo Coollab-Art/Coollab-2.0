@@ -70,7 +70,7 @@ pub(crate) struct ValueFunctionInput {
 }
 
 /// A Table input of a ValueFunction: its pin, named after its id, taking its rows packed as
-/// `layout` says (`HirPackRows`), which its code reads through `<id>_count()` and
+/// `layout` says (`HirPackTable`), which its code reads through `<id>_count()` and
 /// `<id>_<member>(row)`.
 #[derive(Debug, Clone)]
 pub(crate) struct ValueFunctionTable {

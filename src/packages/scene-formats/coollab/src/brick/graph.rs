@@ -7,7 +7,7 @@ use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, RowLayout, ValueFunctionType};
 use compiler::particles::{Dimension, RuleOutput};
 use compiler::pin::{InputPin, InputPinGroup};
-use compiler::table::HirPackRows;
+use compiler::table::HirPackTable;
 use compiler::{CodeEnvironment, SharedModuleResolver};
 use runtime::operations::prelude::DataType;
 use scene_format::InlinedOutput;
@@ -73,7 +73,7 @@ impl Brick {
             return Ok(graph);
         };
         // Every function takes the Brick's inputs: the first one's pins type the graph's, but a
-        // Table's, which each reads through its rows packed (`HirPackRows`), and an Enum's, stored
+        // Table's, which each reads through its rows packed (`HirPackTable`), and an Enum's, stored
         // as its option, which its code reads by number (`DeclaredEncoding::shader_encoding`),
         // converted on the way as an ISF's `long` is.
         let mut declared_parameters = Vec::new();
@@ -105,7 +105,7 @@ impl Brick {
                 producer = convert_implicitly(&mut graph, producer, DataType::INTEGER)?;
             }
             if let Some(named) = named {
-                let mut rows = HirPackRows::new(RowLayout::of_named(&named)?);
+                let mut rows = HirPackTable::new(RowLayout::of_named(&named)?);
                 rows.label = Some(scene_name.to_owned());
                 rows.table.connect(producer)?;
                 producer = graph.add_node(rows);

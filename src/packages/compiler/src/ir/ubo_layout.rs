@@ -44,7 +44,7 @@ impl UboField {
 
     /// A fresh pin of the value it takes: a CPU value, in the encoding a
     /// value holds, which the uniform write converts into its own
-    /// (`write_ubo_bytes`).
+    /// (`write_encoded_bytes`).
     pub(crate) fn value_pin(&self) -> InputPin<TypedAtConstruction> {
         InputPin::new_typed(self.name.clone(), self.value_type())
             .with_part_accepts(Accepts::of_cpu_value(self.taken_value_type))

@@ -471,7 +471,7 @@ impl DeclaredInput {
     }
 
     /// Its leaf in `dimension`, as a value: accepting what its code reads it as, where its
-    /// ValueType has a choice, which the uniform write converts a value into (`write_ubo_bytes`);
+    /// ValueType has a choice, which the uniform write converts a value into (`write_encoded_bytes`);
     /// else what a value holds.
     fn value_leaf(&self, dimension: Dimension) -> Result<LeafInput> {
         let slot_type = self.slot_type(dimension)?;

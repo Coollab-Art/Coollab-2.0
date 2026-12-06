@@ -247,7 +247,7 @@ pub(super) fn uniform_parameter_wgsl_type(input: &InputSlot) -> Result<&'static 
 /// What a uniform field holding `input` stores, when its WGSL type alone does not say it: a
 /// Bool's and an Event's `u32`, a Percentage's or a Frequency's `f32`; for a ValueType with an
 /// encoding choice, the encoding the rule declares its code reads it in (a colour's space and
-/// alpha, an angle's unit), which the uniform write converts a value into (`write_ubo_bytes`) -
+/// alpha, an angle's unit), which the uniform write converts a value into (`write_encoded_bytes`) -
 /// each value's ValueType, which a pin typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s
 /// Number) would refuse.
 // TODO(Particles) an Enum input's `u32`, once a uniform field declares a ValueType apart from

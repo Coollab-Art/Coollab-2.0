@@ -90,7 +90,7 @@ pub enum IrNode {
     // Boxed: it holds the Table it outputs, any number of columns.
     ReadTable(Box<HirReadTable>),
     KeepFirstElements(HirKeepFirstElements),
-    PackColumns(HirPackColumns),
+    PackRows(HirPackRows),
     ElementCount(HirElementCount),
     PoolSnapshot(Box<HirPoolSnapshot>),
     PresizePool(Box<HirPresizePool>),
@@ -194,7 +194,7 @@ macro_rules! with_node {
             IrNode::ParseCsv($node) => $body,
             IrNode::ReadTable($node) => $body,
             IrNode::KeepFirstElements($node) => $body,
-            IrNode::PackColumns($node) => $body,
+            IrNode::PackRows($node) => $body,
             IrNode::ElementCount($node) => $body,
             IrNode::PoolSnapshot($node) => $body,
             IrNode::PresizePool($node) => $body,
@@ -302,7 +302,7 @@ impl IrNode {
             | IrNode::ParseCsv(_)
             | IrNode::ReadTable(_)
             | IrNode::KeepFirstElements(_)
-            | IrNode::PackColumns(_)
+            | IrNode::PackRows(_)
             | IrNode::ElementCount(_)
             | IrNode::PoolSnapshot(_)
             | IrNode::PresizePool(_)

@@ -145,7 +145,7 @@ pub(crate) enum LeafKind {
     /// An image read as a function of a position: a `texture_2d<f32>` accepting this, and for a
     /// hardware filter a `sampler` ([`LeafBindingKind::Sampler`]).
     Image { accepts: Accepts },
-    /// A Table's rows packed into one buffer of floats (`HirPackRows`), read through accessors
+    /// A Table's rows packed into one buffer of floats (`HirPackTable`), read through accessors
     /// (`RowLayout`): a read-only storage `array<f32>`.
     Rows,
 }
