@@ -11,8 +11,7 @@ use slots::InheritedRole;
 #[hir_node(op = OpOrbitCamera)]
 pub struct HirOrbitCamera {
     pub label: Option<String>,
-    // TODO(Slots) a `Length`, once the length units are designed (`LengthUnit`).
-    pub distance: InputPin<DtyNumber>,
+    pub distance: InputPin<DtyLength>,
     #[hir_node(cpu_value_encodings)]
     pub azimuth: InputPin<DtyAngle>,
     #[hir_node(cpu_value_encodings)]

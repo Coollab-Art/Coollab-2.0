@@ -1,0 +1,155 @@
+//! The units and axes every length, position, displacement and size is in, defined once: what
+//! each boundary converts into, the importers among them, and what the WGSL twin
+//! (`compiler::FRAME_WGSL`) computes the same way.
+//!
+//! - **2D, the scene frame**: origin at the image's centre, `y` up, `y = -1` at its bottom edge
+//!   and `1` at its top edge, `x` in the same unit, so it spans `±width / height`: 1 is half the
+//!   image's height, and a disk is round at any aspect. "The image" is the one being rendered:
+//!   the render size of the scene placing it (a bake's target, the output, an export).
+//! - **3D**: meters, right-handed, `Z` up - the 2D frame is the ground plane `z = 0` seen from
+//!   above, `x` east and `y` north, and a 3D value seen in 2D drops its `z`.
+//! - **Directions on the sphere** (an environment map, the skybox): equirectangular around `Z`.
+//!
+//! A pixel is addressed from the image's top-left corner, `y` down, its centre at half-integers
+//! (`(i + 0.5, j + 0.5)` for the pixel of column `i`, row `j`), as a fragment's position is; a
+//! texture's uv is a pixel's divided by the image's size. See `Length Unit.md`.
+
+use glam::{DVec2, DVec3};
+use std::f64::consts::{PI, TAU};
+
+/// The point of the scene frame at `pixel` of an image `size` pixels large.
+pub fn scene_from_pixel(pixel: DVec2, size: DVec2) -> DVec2 {
+    DVec2::new(2. * pixel.x - size.x, size.y - 2. * pixel.y) / size.y
+}
+
+/// The pixel of an image `size` pixels large at `position`, a point of the scene frame: the
+/// inverse of [`scene_from_pixel`].
+pub fn pixel_from_scene(position: DVec2, size: DVec2) -> DVec2 {
+    DVec2::new(position.x * size.y + size.x, size.y - position.y * size.y) / 2.
+}
+
+/// The texture uv, from `(0, 0)` at the image's top-left corner to `(1, 1)` at its bottom-right,
+/// of `position`, a point of the scene frame over an image `size` pixels large.
+pub fn uv_from_scene(position: DVec2, size: DVec2) -> DVec2 {
+    pixel_from_scene(position, size) / size
+}
+
+/// The point of the scene frame at the texture uv `uv` of an image `size` pixels large: the
+/// inverse of [`uv_from_scene`].
+pub fn scene_from_uv(uv: DVec2, size: DVec2) -> DVec2 {
+    scene_from_pixel(uv * size, size)
+}
+
+/// The texture uv of an equirectangular image `direction` looks at: its longitude across - `-x`
+/// at the left and right edges, `+y` a quarter of the way, `+x` in the middle, `-y` three
+/// quarters -, its latitude down, `+z` (up) the top row. `direction` need not be normalized.
+/// Chosen so a Y-up environment map shows what it showed before `Z` became up.
+pub fn equirectangular_uv_from_direction(direction: DVec3) -> DVec2 {
+    let direction = direction.normalize();
+    DVec2::new(
+        (-direction.y).atan2(direction.x) / TAU + 0.5,
+        0.5 - direction.z.clamp(-1., 1.).asin() / PI,
+    )
+}
+
+/// The unit direction an equirectangular image shows at the texture uv `uv`: the inverse of
+/// [`equirectangular_uv_from_direction`].
+pub fn direction_from_equirectangular_uv(uv: DVec2) -> DVec3 {
+    let longitude = (uv.x - 0.5) * TAU;
+    let latitude = (0.5 - uv.y) * PI;
+    DVec3::new(
+        latitude.cos() * longitude.cos(),
+        -latitude.cos() * longitude.sin(),
+        latitude.sin(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EPSILON: f64 = 1e-12;
+
+    fn assert_near(actual: DVec2, expected: DVec2) {
+        assert!(
+            actual.abs_diff_eq(expected, EPSILON),
+            "{actual} instead of {expected}"
+        );
+    }
+
+    /// A square image's corners are at `±1` on both axes, its centre at the origin, `y` up.
+    #[test]
+    fn a_square_image_spans_minus_one_to_one() {
+        let size = DVec2::new(100., 100.);
+        assert_near(scene_from_pixel(DVec2::ZERO, size), DVec2::new(-1., 1.));
+        assert_near(scene_from_pixel(size, size), DVec2::new(1., -1.));
+        assert_near(scene_from_pixel(size / 2., size), DVec2::ZERO);
+        // The top-left pixel's centre.
+        assert_near(
+            scene_from_pixel(DVec2::splat(0.5), size),
+            DVec2::new(-0.99, 0.99),
+        );
+    }
+
+    /// A wide image keeps 1 as half its height: its `x` reaches `±width / height`.
+    #[test]
+    fn a_wide_image_keeps_its_height_as_the_unit() {
+        let size = DVec2::new(200., 100.);
+        assert_near(scene_from_pixel(DVec2::ZERO, size), DVec2::new(-2., 1.));
+        assert_near(scene_from_pixel(size, size), DVec2::new(2., -1.));
+        assert_near(scene_from_pixel(DVec2::new(100., 50.), size), DVec2::ZERO);
+        // The bottom-right pixel's centre.
+        assert_near(
+            scene_from_pixel(DVec2::new(199.5, 99.5), size),
+            DVec2::new(1.99, -0.99),
+        );
+    }
+
+    #[test]
+    fn pixel_from_scene_inverts_scene_from_pixel() {
+        for size in [DVec2::new(100., 100.), DVec2::new(1920., 1080.), DVec2::new(3., 7.)] {
+            for pixel in [DVec2::ZERO, DVec2::new(0.5, 2.5), size, DVec2::new(-3., 12.)] {
+                assert_near(pixel_from_scene(scene_from_pixel(pixel, size), size), pixel);
+            }
+            let uv = DVec2::new(0.25, 0.75);
+            assert_near(uv_from_scene(scene_from_uv(uv, size), size), uv);
+        }
+    }
+
+    /// A texture's uv counts from its top-left corner, down: the scene's top-left corner is
+    /// `(0, 0)`, its bottom-right `(1, 1)`.
+    #[test]
+    fn a_textures_uv_starts_at_its_top_left() {
+        let size = DVec2::new(200., 100.);
+        assert_near(uv_from_scene(DVec2::new(-2., 1.), size), DVec2::ZERO);
+        assert_near(uv_from_scene(DVec2::new(2., -1.), size), DVec2::ONE);
+        assert_near(uv_from_scene(DVec2::ZERO, size), DVec2::splat(0.5));
+    }
+
+    /// Up is the top row, down the bottom one, `+x` the middle of the image and `-x` its
+    /// left and right edges, `+y` a quarter of the way across, `-y` three quarters.
+    #[test]
+    fn the_equirectangular_mapping_turns_around_z() {
+        let uv_of = |x, y, z| equirectangular_uv_from_direction(DVec3::new(x, y, z));
+        assert!((uv_of(0., 0., 1.).y).abs() < EPSILON);
+        assert!((uv_of(0., 0., -1.).y - 1.).abs() < EPSILON);
+        assert_near(uv_of(1., 0., 0.), DVec2::new(0.5, 0.5));
+        assert_near(uv_of(0., -1., 0.), DVec2::new(0.75, 0.5));
+        assert_near(uv_of(0., 1., 0.), DVec2::new(0.25, 0.5));
+        // On the seam: either edge.
+        assert!(((uv_of(-1., 0., 0.).x - 0.5).abs() - 0.5).abs() < EPSILON);
+    }
+
+    #[test]
+    fn direction_from_equirectangular_uv_inverts_the_mapping() {
+        for direction in [
+            DVec3::new(1., 0., 0.),
+            DVec3::new(0., 1., 0.),
+            DVec3::new(0.3, -0.5, 0.2),
+            DVec3::new(-0.1, 0.4, -0.8),
+        ] {
+            let back = direction_from_equirectangular_uv(equirectangular_uv_from_direction(direction));
+            assert!(back.abs_diff_eq(direction.normalize(), EPSILON), "{back}");
+        }
+    }
+}

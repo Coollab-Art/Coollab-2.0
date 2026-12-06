@@ -1198,13 +1198,11 @@ mod tests {
     /// domain. A length reaches no number either.
     #[test]
     fn a_number_reaches_a_length_only_converted_explicitly() {
-        use slots::{Encoding, LengthUnit};
+        use slots::Encoding;
         let function =
             |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });
         let number = Encoding::Number;
-        let length = Encoding::Length {
-            unit: LengthUnit::SceneUnits,
-        };
+        let length = Encoding::Length;
         for (from, to) in [
             (DataType::NUMBER, DataType::LENGTH),
             (DataType::INTEGER, DataType::LENGTH),

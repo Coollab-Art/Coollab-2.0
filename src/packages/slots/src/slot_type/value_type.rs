@@ -38,11 +38,16 @@ pub enum ValueType {
     /// an HDR file's): 1 is the reference white.
     Radiance,
     Angle,
+    /// Like every position, displacement and size, in its dimension's one unit (`frame.rs`): 1
+    /// is half the image's height in 2D, a meter in 3D.
     Length,
     /// The distance to a shape's edge, negative inside. No `Length`, which is a size: the two
     /// differ in meaning, not in range. Drawn when read as a `Color` (`ValueTypeStep::Drawn`).
     SignedDistance,
+    /// A point of the scene frame (`slots::scene_from_pixel`): the image's centre at the origin,
+    /// `y` up, 1 half the image's height.
     Position2D,
+    /// In meters, right-handed, `Z` up: the 2D frame is its ground plane seen from above.
     Position3D,
     Displacement2D,
     Displacement3D,
@@ -282,9 +287,8 @@ impl ValueType {
             | ValueType::TimePoint
             | ValueType::Duration
             | ValueType::Direction3D => true,
-            // TODO(Slots) a length's unit is a choice too, declared once the length
-            // units are designed (`Length Unit.md`): until then every position is in the
-            // provisional `LengthUnit::SceneUnits`, a 3D one in the scene's frame.
+            // One unit per dimension (`slots::scene_from_pixel`), a 3D position in the scene's
+            // frame.
             ValueType::Length
             | ValueType::SignedDistance
             | ValueType::Position2D

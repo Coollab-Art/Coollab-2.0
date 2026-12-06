@@ -14,7 +14,7 @@ use runtime::operations::prelude::DataType;
 use slots::prelude::EnumOption;
 use slots::{
     Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter, Parameters, SlotId,
-    SlotType, ValueType, application_of_types, placed_output, working_shader_encoding,
+    SlotType, Stored, ValueType, application_of_types, placed_output, working_shader_encoding,
 };
 use std::sync::Arc;
 use utils::{
@@ -604,25 +604,12 @@ pub(crate) fn parameter_wgsl_type(value_type: ValueType) -> Result<&'static str>
     parameter_shader_type(value_type).map(ShaderType::wgsl)
 }
 
-/// The shader type a function's parameter of `value_type` is passed as.
-// TODO(Slots) from the parameter's encoding, once 3D positions have one too (`LengthUnit`): 2D
-// lengths and positions have a provisional one.
+/// The shader type a function's parameter of `value_type` is passed as: its shader value's
+/// (`Stored::of_shader_value`), for a ValueType of no encoding choice.
 pub(crate) fn parameter_shader_type(value_type: ValueType) -> Result<ShaderType> {
-    if value_type.is_scalar_number() {
-        return Ok(ShaderType::F32);
-    }
-    match value_type {
-        ValueType::Position2D
-        | ValueType::Displacement2D
-        | ValueType::Size2D
-        | ValueType::Direction2D
-        | ValueType::Vector2 => Ok(ShaderType::Vec2F32),
-        ValueType::Position3D | ValueType::Vector3 => Ok(ShaderType::Vec3F32),
-        value_type => Err(unsupported_error!(
-            "a function's parameter of a {}",
-            value_type.label()
-        )),
-    }
+    let unsupported = || unsupported_error!("a function's parameter of a {}", value_type.label());
+    let stored = Stored::of_shader_value(value_type).map_err(|_| unsupported())?;
+    ShaderType::of_stored(&stored).ok_or_else(unsupported)
 }
 
 impl DynOutputNode for HirValueFunction {

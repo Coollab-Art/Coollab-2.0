@@ -30,7 +30,7 @@ use compiler::forward_unwired_value_inputs;
 use compiler::hir_graph::{ErasedHirNode, HirGraph};
 use compiler::renderer_3d::HirScene;
 use compiler::renderer_3d::model_parsing::importable_model_extensions;
-use slots::prelude::{NumberValue, Position3DValue, Value};
+use slots::prelude::{LengthValue, Position3DValue, Value};
 use std::path::Path;
 
 pub fn tests() -> Result<Vec<TestDef>> {
@@ -81,7 +81,7 @@ fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
         let radius = size.length() * 1.5;
 
         // Orbit distance scales with the model size (min 1.0 to avoid clipping on tiny models)
-        scene.distance.default = Some(Value::Number(NumberValue(radius.max(1.0).into())));
+        scene.distance.default = Some(Value::Length(LengthValue(radius.max(1.0).into())));
 
         // Point the camera at the bounding box center
         scene.target.default = Some(Value::Position3D(Position3DValue(center.into())));

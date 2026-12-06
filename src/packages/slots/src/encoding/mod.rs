@@ -44,24 +44,17 @@ pub enum Encoding {
     Angle {
         unit: AngleUnit,
     },
-    Length {
-        unit: LengthUnit,
-    },
-    // TODO(Slots) in its position's unit, once the length units are designed (`LengthUnit`).
+    /// No unit, as no length, position, displacement or size has: a 2D one is in the scene frame,
+    /// a 3D one in meters, `Z` up - the one unit of its dimension (`slots::scene_from_pixel`), a
+    /// foreign unit converted where it enters. See `Length Unit.md`.
+    Length,
     SignedDistance,
-    Position2D {
-        unit: LengthUnit,
-    },
+    Position2D,
     Position3D {
-        unit: LengthUnit,
         frame: CoordinateFrame,
     },
-    Displacement2D {
-        unit: LengthUnit,
-    },
-    Displacement3D {
-        unit: LengthUnit,
-    },
+    Displacement2D,
+    Displacement3D,
     Direction2D,
     Direction3D {
         frame: CoordinateFrame,
@@ -74,9 +67,7 @@ pub enum Encoding {
     Rotation3D,
     /// In hertz.
     Frequency,
-    Size2D {
-        unit: LengthUnit,
-    },
+    Size2D,
     ImageSize,
     TimePoint {
         unit: TimeEncodingUnit,
@@ -131,19 +122,6 @@ impl AngleUnit {
             AngleUnit::Turns => 1.,
         }
     }
-}
-
-// TODO(Slots) the length units the HirNodes need are settled by the unit design (`Length Unit.md`), which replaces `SceneUnits`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum LengthUnit {
-    Pixels,
-    Meters,
-    /// Provisional: the one frame every 2D length and position is in until the units are designed
-    /// (`Length Unit.md`). The frame a ValueFunction of a `Position2D` is evaluated in where it is baked
-    /// (`compiler::gpu_helpers::HirBake`), and the particle sprites are drawn in: `y` from -1 at
-    /// the bottom of the image to 1 at its top, `x` as far as the aspect takes it. A length of 1
-    /// is half the image's height, and a disk is round at any aspect.
-    SceneUnits,
 }
 
 /// How a direction's components, each in [-1, 1], are written.
@@ -414,18 +392,13 @@ macro_rules! stored {
     };
 }
 
-/// The unit a CPU and a shader value of a 2D length or position is in.
-const VALUE_LENGTH_UNIT: LengthUnit = LengthUnit::SceneUnits;
-
 impl Held {
     /// How the CPU holds one value of `value_type`, the one place it is said: a `Value` carries
     /// no encoding at runtime. Its numbers in 64 bits, but a colour's channels (`ColorValue`'s
     /// `f32`s), an image size's (`u32`s) and a truth value's byte; by its encoding alone for a
-    /// ValueType whose value is no numbers (a text). A 2D length or position is in
-    /// `LengthUnit::SceneUnits`; `None` for a depth, which no `Value` holds.
+    /// ValueType whose value is no numbers (a text). `None` for a depth, which no `Value` holds.
     pub fn of_cpu_value(value_type: ValueType) -> Option<Held> {
         use crate::prelude::{ColorValue, RadianceValue};
-        const UNIT: LengthUnit = VALUE_LENGTH_UNIT;
         const RADIANS: AngleUnit = AngleUnit::Radians;
         const NANOSECONDS: TimeEncodingUnit = TimeEncodingUnit::Nanoseconds;
         Some(match value_type {
@@ -447,18 +420,13 @@ impl Held {
             ValueType::Angle => stored!(Encoding::Angle { unit: RADIANS }, Format::F64),
             ValueType::Rotation2D => stored!(Encoding::Rotation2D { unit: RADIANS }, Format::F64),
             ValueType::Rotation3D => stored!(Encoding::Rotation3D, Format::F64),
-            ValueType::Length => stored!(Encoding::Length { unit: UNIT }, Format::F64),
-            ValueType::Position2D => stored!(Encoding::Position2D { unit: UNIT }, Format::F64),
-            ValueType::Displacement2D => {
-                stored!(Encoding::Displacement2D { unit: UNIT }, Format::F64)
-            }
-            ValueType::Displacement3D => {
-                stored!(Encoding::Displacement3D { unit: UNIT }, Format::F64)
-            }
-            ValueType::Size2D => stored!(Encoding::Size2D { unit: UNIT }, Format::F64),
+            ValueType::Length => stored!(Encoding::Length, Format::F64),
+            ValueType::Position2D => stored!(Encoding::Position2D, Format::F64),
+            ValueType::Displacement2D => stored!(Encoding::Displacement2D, Format::F64),
+            ValueType::Displacement3D => stored!(Encoding::Displacement3D, Format::F64),
+            ValueType::Size2D => stored!(Encoding::Size2D, Format::F64),
             ValueType::Position3D => stored!(
                 Encoding::Position3D {
-                    unit: UNIT,
                     frame: CoordinateFrame::World,
                 },
                 Format::F64
@@ -501,11 +469,10 @@ impl Encoding {
 
     /// The encoding a shader holds a value of `value_type` in, for a ValueType whose encoding has
     /// no choice (`ValueType::has_encoding_choice`): a ValueType with a choice declares it
-    /// (`DeclaredEncoding`). A 2D length or position is in `LengthUnit::SceneUnits`; an Enum is
-    /// the number of its option, which a uniform write converts it into. `None` for one with a
-    /// choice and for a ValueType no shader holds. Its format is `Stored::of_shader_encoding`'s.
+    /// (`DeclaredEncoding`). An Enum is the number of its option, which a uniform write converts
+    /// it into. `None` for one with a choice and for a ValueType no shader holds. Its format is
+    /// `Stored::of_shader_encoding`'s.
     pub fn of_shader_value(value_type: ValueType) -> Option<Encoding> {
-        let unit = VALUE_LENGTH_UNIT;
         Some(match value_type {
             ValueType::Number => Encoding::Number,
             // An option by its number (`EnumOption::as_int`), as an ISF's `long` reads it.
@@ -535,17 +502,14 @@ impl Encoding {
             | ValueType::TimePoint
             | ValueType::Duration
             | ValueType::Direction3D => return None,
-            // TODO(Slots) in the unit each declares, once the length units are designed
-            // (`Length Unit.md`): all in `LengthUnit::SceneUnits` until then, as their values are.
             ValueType::Position3D => Encoding::Position3D {
-                unit,
                 frame: CoordinateFrame::World,
             },
-            ValueType::Length => Encoding::Length { unit },
-            ValueType::Position2D => Encoding::Position2D { unit },
-            ValueType::Displacement2D => Encoding::Displacement2D { unit },
-            ValueType::Displacement3D => Encoding::Displacement3D { unit },
-            ValueType::Size2D => Encoding::Size2D { unit },
+            ValueType::Length => Encoding::Length,
+            ValueType::Position2D => Encoding::Position2D,
+            ValueType::Displacement2D => Encoding::Displacement2D,
+            ValueType::Displacement3D => Encoding::Displacement3D,
+            ValueType::Size2D => Encoding::Size2D,
             ValueType::Text
             | ValueType::RichText
             | ValueType::Path

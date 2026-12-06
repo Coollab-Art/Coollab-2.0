@@ -4,9 +4,9 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::renderer_3d::model_parsing::parse_model;
 use crate::renderer_3d::pbr_deferred::HirPbrDeferredRenderer;
 use runtime::operations::prelude::{
-    DataType, DtyAngle, DtyBool, DtyImageSize, DtyNumber, DtyPath, DtyPosition3D,
+    DataType, DtyAngle, DtyBool, DtyImageSize, DtyLength, DtyNumber, DtyPath, DtyPosition3D,
 };
-use slots::prelude::{BoolValue, NumberValue, PathValue, Value};
+use slots::prelude::{BoolValue, LengthValue, NumberValue, PathValue, Value};
 use slots::{InheritedRole, LeafType, SlotType, ValueType};
 use std::path::PathBuf;
 use utils::Result;
@@ -21,8 +21,7 @@ pub struct HirScene {
     #[hir_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
     /// How far the camera sits from `target` (`HirOrbitCamera`).
-    // TODO(Slots) a `Length`, once the length units are designed (`LengthUnit`).
-    pub distance: InputPin<DtyNumber>,
+    pub distance: InputPin<DtyLength>,
     /// The camera turned around the up axis, from +Z towards +X.
     #[hir_node(cpu_value_encodings)]
     pub azimuth: InputPin<DtyAngle>,
@@ -51,7 +50,7 @@ impl Default for HirScene {
         // is what a read of the value store plugged into the pin starts at, and
         // the type's own default is a zero distance sitting on the target. See
         // `156-Scene Node.md`.
-        scene.distance.default = Some(Value::Number(NumberValue(1.0)));
+        scene.distance.default = Some(Value::Length(LengthValue(1.0)));
         scene.lighting.default = Some(Value::Path(PathValue::new(PathBuf::from(
             "src/model_tests/lightroom_14b.hdr",
         ))));

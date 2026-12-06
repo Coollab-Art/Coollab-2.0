@@ -6,8 +6,7 @@ use slots::prelude::*;
 /// up axis from +Z towards +X, and raised `elevation` above the horizon.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpOrbitCamera {
-    // TODO(Slots) a `Length`, once the length units are designed (`LengthUnit`).
-    pub distance: InputPin<DtyNumber>,
+    pub distance: InputPin<DtyLength>,
     pub azimuth: InputPin<DtyAngle>,
     pub elevation: InputPin<DtyAngle>,
     pub target: InputPin<DtyPosition3D>,

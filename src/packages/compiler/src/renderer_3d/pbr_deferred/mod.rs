@@ -23,7 +23,8 @@ use runtime::operations::prelude::{
 };
 use runtime::operations::wgpu;
 use slots::prelude::{
-    AngleValue, ColorValue, Direction3DValue, ImageSizeValue, IntegerValue, NumberValue, PathValue,
+    AngleValue, ColorValue, Direction3DValue, ImageSizeValue, IntegerValue, LengthValue,
+    NumberValue, PathValue,
     PercentageValue, Position3DValue, RadianceValue, Vector4Value,
 };
 use slots::{
@@ -1292,12 +1293,11 @@ fn color_value_of_linear(channels: [f32; 4]) -> Result<ColorValue> {
     Ok(ColorValue::new(red, green, blue, alpha))
 }
 
-/// Declares what `gbuffer_vertex.wgsl` reads of a mesh: its normals, tangents
+/// Declares what `gbuffer_vertex.wgsl` reads of a mesh: its positions, normals, tangents
 /// and bitangents, which a model's vertices hold in the scene's frame (the
-/// importer bakes its transforms in).
-// TODO(Slots) its positions too, once the length units are designed
-// (`LengthUnit`).
+/// importer bakes its transforms in, and converts them into meters, `Z` up).
 fn declare_mesh_attributes(pass: &mut HirMeshPass) -> Result<()> {
+    pass.declare_vertex_attribute("position", WORLD_POSITION_ENCODING)?;
     for attribute in ["normal", "tangent", "bitangent"] {
         pass.declare_vertex_attribute(attribute, WORLD_DIRECTION_ENCODING)?;
     }
@@ -1331,9 +1331,10 @@ fn connect_lights(
         let [red, green, blue] = light.color;
         pass.input_pin(&color)?
             .connect(graph.add_node(HirConstant::new(RadianceValue::new(red, green, blue, 1.0))))?;
-        // TODO(Slots) a `Length`, once the length units are designed (`LengthUnit`).
-        pass.input_pin(&format!("light_range_{i}"))?
-            .connect(graph.add_node(HirConstant::new(NumberValue(light.range.into()))))?;
+        let range = format!("light_range_{i}");
+        pass.declare_uniform_field(&range, Encoding::Length, None)?;
+        pass.input_pin(&range)?
+            .connect(graph.add_node(HirConstant::new(LengthValue(light.range.into()))))?;
         for (name, radians) in [
             (format!("light_inner_cone_{i}"), light.inner_cone_angle),
             (format!("light_outer_cone_{i}"), light.outer_cone_angle),

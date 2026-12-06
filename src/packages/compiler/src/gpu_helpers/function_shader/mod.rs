@@ -54,12 +54,12 @@ pub(crate) const FOOTPRINT_VARIABLE: &str = "footprint_of_the_entry";
 // TODO(Particles) a setting of the system.
 pub(crate) const REFERENCE_FRAME_HEIGHT_IN_PIXELS: u32 = 1024;
 
-/// The WGSL declaring the footprint: the size, in scene units, of the area one evaluation stands
-/// for, always greater than 0, which any ValueFunction reads through `footprint()`, its widest
-/// side - to antialias an edge, pick a level of detail, size a filter - or `footprint_per_axis()`,
-/// its extent along each axis. It starts as one pixel of the reference frame
-/// ([`REFERENCE_FRAME_HEIGHT_IN_PIXELS`], 2 scene units high), which an entry point replaces
-/// before it calls a ValueFunction ([`set_footprint_wgsl`]). See
+/// The WGSL declaring the footprint: the size, in the scene frame (`slots::scene_from_pixel`), of
+/// the area one evaluation stands for, always greater than 0, which any ValueFunction reads
+/// through `footprint()`, its widest side - to antialias an edge, pick a level of detail, size a
+/// filter - or `footprint_per_axis()`, its extent along each axis. It starts as one pixel of the
+/// reference frame ([`REFERENCE_FRAME_HEIGHT_IN_PIXELS`], 2 high in the scene frame), which an
+/// entry point replaces before it calls a ValueFunction ([`set_footprint_wgsl`]). See
 /// `321-Function Inputs in Particle Kernels.md`.
 pub(crate) fn footprint_wgsl() -> &'static str {
     static WGSL: LazyLock<String> = LazyLock::new(|| {

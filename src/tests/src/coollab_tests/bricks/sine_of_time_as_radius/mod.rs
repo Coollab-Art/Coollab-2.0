@@ -1,7 +1,7 @@
 //! The time wired into the shipped Sine's `x`, the Sine into the shipped Disk's radius: a single
 //! value of the time, a constant of each frame, so the Disk stays a disk, its radius swinging with
 //! the time (`sin(2 pi t)`, the Sine's default frequency and amplitude 1). The Sine computes a
-//! bare `Number`, read as the radius's `Length` in the provisional scene units
+//! bare `Number`, read as the radius's `Length`, 1 half the image's height
 //! (`ValueTypeStep::NumberAsLength`). The picture: a white disk on transparent, centred, its
 //! radius a quarter of the image's height at frame 5 (1/12 s, `sin(pi / 6) = 0.5`), half of it at
 //! frame 15 (1/4 s), touching the top and bottom edges.

@@ -2,7 +2,7 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    AngleUnit, CoordinateFrame, DirectionRemap, Encoding, LengthUnit, Narrowing, TimeEncodingUnit,
+    AngleUnit, CoordinateFrame, DirectionRemap, Encoding, Narrowing, TimeEncodingUnit,
 };
 
 /// One field of a uniform buffer: where its value comes from and the byte
@@ -182,43 +182,21 @@ pub(crate) fn write_encoded_bytes(
             },
             ValueRef::Direction3D(direction),
         ) => floats(buffer, &direction.0.to_array())?,
-        // TODO(Slots) a 2D length or position in the unit its field declares, once the length
-        // units are designed (`Length Unit.md`): both the value and the field are in
-        // `LengthUnit::SceneUnits` until then, so only the format narrows.
-        (
-            Encoding::Length {
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueRef::Length(length),
-        ) => floats(buffer, &[length.0])?,
-        (
-            Encoding::Position2D {
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueRef::Position2D(position),
-        ) => floats(buffer, &position.0.to_array())?,
-        (
-            Encoding::Displacement2D {
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueRef::Displacement2D(displacement),
-        ) => floats(buffer, &displacement.0.to_array())?,
-        (
-            Encoding::Displacement3D {
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueRef::Displacement3D(displacement),
-        ) => floats(buffer, &displacement.0.to_array())?,
-        (
-            Encoding::Size2D {
-                unit: LengthUnit::SceneUnits,
-            },
-            ValueRef::Size2D(size),
-        ) => floats(buffer, &size.0.to_array())?,
+        // In its dimension's one unit, the value and the field alike: only the format narrows.
+        (Encoding::Length, ValueRef::Length(length)) => floats(buffer, &[length.0])?,
+        (Encoding::Position2D, ValueRef::Position2D(position)) => {
+            floats(buffer, &position.0.to_array())?;
+        }
+        (Encoding::Displacement2D, ValueRef::Displacement2D(displacement)) => {
+            floats(buffer, &displacement.0.to_array())?;
+        }
+        (Encoding::Displacement3D, ValueRef::Displacement3D(displacement)) => {
+            floats(buffer, &displacement.0.to_array())?;
+        }
+        (Encoding::Size2D, ValueRef::Size2D(size)) => floats(buffer, &size.0.to_array())?,
         (
             Encoding::Position3D {
                 frame: CoordinateFrame::World,
-                ..
             },
             ValueRef::Position3D(position),
         ) => floats(buffer, &position.0.to_array())?,

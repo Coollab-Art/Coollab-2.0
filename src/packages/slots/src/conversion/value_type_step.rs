@@ -24,11 +24,10 @@ pub enum ValueTypeStep {
     /// another: what a reading remapping it resolves into ([`WireReading::resolved_step`]), never
     /// offered.
     Remap(Affine),
-    /// A bare number read as a `Length`, the same value, taken in the provisional scene units
-    /// (`LengthUnit::SceneUnits`): a length of 1 is half the image's height. Only a number into a
-    /// length, never back, which would forget its unit. See `315-Lifting and the Domain Rule.md`.
-    // TODO(Slots) step 5b's unit design (`Length Unit.md`) decides which unit a bare number is
-    // taken in, replacing this one rule.
+    /// A bare number read as a `Length`, the same value, in its dimension's one unit
+    /// (`slots::scene_from_pixel`): 1 is half the image's height in 2D, a meter in 3D. Only a
+    /// number into a length, never back, which would forget what it measures. See
+    /// `315-Lifting and the Domain Rule.md` and `Length Unit.md`.
     NumberAsLength,
     /// An enum of a Rust type into the position of its label among the type's labels
     /// (`EnumValueBridge::labels`), its int ignored, so a value saved before the options were

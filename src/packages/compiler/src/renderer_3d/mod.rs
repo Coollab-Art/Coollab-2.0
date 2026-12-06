@@ -8,14 +8,12 @@ pub use hir_scene::HirScene;
 use crate::gpu_helpers::UniformFields;
 use crate::pin::{InputPinGroup, OutputPin};
 use runtime::operations::prelude::DtyPosition3D;
-use slots::{CoordinateFrame, Encoding, LengthUnit};
+use slots::{CoordinateFrame, Encoding};
 use utils::Result;
 
-/// A point in the scene's frame: the camera's, a light's, a G-buffer's.
-// TODO(Slots) in the length unit a model's is, once the length units are
-// designed (`LengthUnit`).
+/// A point in the scene's frame, in meters, `Z` up: the camera's, a light's, a vertex's, a
+/// G-buffer's. A model's are converted into it at load (`model_parsing`).
 const WORLD_POSITION_ENCODING: Encoding = Encoding::Position3D {
-    unit: LengthUnit::Meters,
     frame: CoordinateFrame::World,
 };
 

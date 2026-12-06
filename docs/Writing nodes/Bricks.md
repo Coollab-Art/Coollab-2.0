@@ -227,7 +227,7 @@ In a node graph, the same Brick is placed as a scene: an output computing one va
 
 ## The footprint
 
-`footprint()` is the size, in scene units, of the area one evaluation stands for - always greater than 0. A function reads it to antialias an edge, pick a level of detail, or size a step: drawing a shape fades its edge over one footprint, and Attractor to an SDF measures the slope of its shape over one. In an image it is one pixel (`fwidth` of the position); in a particle system, `2 / 1024`: one pixel of an image 1024 pixels high, whatever the resolution the scene is rendered at, so a simulation behaves the same in the preview and in a 4K export.
+`footprint()` is the size of the area one evaluation stands for, in the unit of every 2D length (1 = half the image's height) - always greater than 0. A function reads it to antialias an edge, pick a level of detail, or size a step: drawing a shape fades its edge over one footprint, and Attractor to an SDF measures the slope of its shape over one. In an image it is one pixel (`fwidth` of the position); in a particle system, `2 / 1024`: one pixel of an image 1024 pixels high, whatever the resolution the scene is rendered at, so a simulation behaves the same in the preview and in a 4K export.
 
 ## Lengths and positions: the scene frame
 
