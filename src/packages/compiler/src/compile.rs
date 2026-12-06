@@ -400,7 +400,7 @@ mod tests {
     use crate::image::flat_color_image;
     use crate::ir::{HirBundle, HirConstant, HirFlatColorImage, HirUninitializedImage};
     use crate::pin::{NodeIndex, OutputPinAddress};
-    use crate::test_utils::compile_blocking;
+    use crate::test_utils::{compile_blocking, function_of_one, reads_role};
     use runtime::operations::prelude::{DtyColor, DtyColorImage, DtyNumber, Operation};
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{Bundle, Encoding, FloatWidth, InheritedRole, Member, RadianceUnit, Role, SlotId};
@@ -560,34 +560,14 @@ mod tests {
     }
 
     fn reads_the_render_size(executable: &Executable) -> bool {
-        executable
-            .entry_function()
-            .code
-            .parameters
-            .values()
-            .any(|parameter| parameter.role == Some(Role::Inherited(InheritedRole::render_size())))
-    }
-
-    fn reads_role(executable: &Executable, role: InheritedRole) -> bool {
-        (executable.entry_function().code.parameters.values())
-            .any(|parameter| parameter.role == Some(Role::Inherited(role.clone())))
+        reads_role(executable, InheritedRole::render_size())
     }
 
     /// A root outputting `wgsl`, a function of one number computing `encoding`, compiled.
     fn root_of_a_function_of_a_number(wgsl: &str, encoding: Encoding) -> Result<Executable> {
-        use crate::ir::{HirValueFunction, ValueFunctionType};
+        use crate::ir::HirValueFunction;
         use crate::wgsl_composer::CodeEnvironment;
-        use slots::{Form, Parameter, Parameters};
-        let function_type = ValueFunctionType {
-            encoding,
-            form: Form::Function {
-                parameters: Parameters::new(vec![Parameter {
-                    id: "t".into(),
-                    value_type: ValueType::Number,
-                }])
-                .unwrap(),
-            },
-        };
+        let function_type = function_of_one(ValueType::Number, encoding);
         let mut graph = HirGraph::new();
         let function = graph.add_node(
             HirValueFunction::new(wgsl, "main", function_type, vec![], CodeEnvironment::none())

@@ -175,42 +175,22 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {{
 mod tests {
     use super::*;
     use crate::hir_graph::HirGraph;
-    use crate::test_utils::compile_blocking;
+    use crate::test_utils::{compile_blocking, function_of_one, reads_role};
     use crate::wgsl_composer::CodeEnvironment;
-    use runtime::operations::prelude::Executable;
-    use slots::{FloatWidth, Parameter, Parameters, Role, ValueType};
-    use std::borrow::Cow;
-
-    fn of_a(parameter: ValueType, encoding: Encoding) -> ValueFunctionType {
-        ValueFunctionType {
-            encoding,
-            form: Form::Function {
-                parameters: Parameters::new(vec![Parameter {
-                    id: Cow::Borrowed("t"),
-                    value_type: parameter,
-                }])
-                .unwrap(),
-            },
-        }
-    }
-
-    fn plays(executable: &Executable, role: InheritedRole) -> bool {
-        (executable.entry_function().code.parameters.values())
-            .any(|parameter| parameter.role == Some(Role::Inherited(role.clone())))
-    }
+    use slots::{FloatWidth, ValueType};
 
     /// A function of a number computing one, or a percentage of one; never one of a position, nor
     /// one computing a colour, which a ramp shows.
     #[test]
     fn only_a_function_of_one_number_computing_one_is_shown_as_a_plot() {
         let number = Encoding::Number(FloatWidth::F32);
-        assert!(is_shown_as_a_plot(&of_a(ValueType::Number, number)));
-        assert!(is_shown_as_a_plot(&of_a(
+        assert!(is_shown_as_a_plot(&function_of_one(ValueType::Number, number)));
+        assert!(is_shown_as_a_plot(&function_of_one(
             ValueType::Percentage,
             Encoding::Percentage(slots::ChannelWidth::F32)
         )));
-        assert!(!is_shown_as_a_plot(&of_a(ValueType::Position2D, number)));
-        assert!(!is_shown_as_a_plot(&of_a(ValueType::Number, PLOT_ENCODING)));
+        assert!(!is_shown_as_a_plot(&function_of_one(ValueType::Position2D, number)));
+        assert!(!is_shown_as_a_plot(&function_of_one(ValueType::Number, PLOT_ENCODING)));
         assert!(!is_shown_as_a_plot(&ValueFunctionType {
             encoding: number,
             form: Form::Value,
@@ -220,7 +200,7 @@ mod tests {
     /// The view is the plot's input, given at each render: moving it recompiles nothing.
     #[test]
     fn a_plot_reads_its_view_as_inputs() {
-        let function_type = of_a(ValueType::Number, Encoding::Number(FloatWidth::F32));
+        let function_type = function_of_one(ValueType::Number, Encoding::Number(FloatWidth::F32));
         let mut graph = HirGraph::new();
         let sine = graph.add_node(
             HirValueFunction::new(
@@ -239,7 +219,7 @@ mod tests {
         };
         graph.set_output(plot);
         let executable = compile_blocking(Box::new(graph)).unwrap();
-        assert!(plays(&executable, InheritedRole::ViewedArguments));
-        assert!(plays(&executable, InheritedRole::ViewedValues));
+        assert!(reads_role(&executable, InheritedRole::ViewedArguments));
+        assert!(reads_role(&executable, InheritedRole::ViewedValues));
     }
 }

@@ -3,12 +3,12 @@
 
 use crate::compile::compile_expanded;
 use crate::hir_graph::{ErasedHirNode, TypedHirNode};
-use crate::ir::{HirParameterDyn, IrGraph};
+use crate::ir::{HirParameterDyn, IrGraph, ValueFunctionType};
 use crate::pin::OutputPin;
 use crate::{RoleProducers, compile_root, compile_unit, connect_role_inputs};
 use runtime::operations::Executable;
 use runtime::operations::prelude::{DataType, DtyImageSize};
-use slots::{InheritedRole, Role};
+use slots::{Encoding, Form, InheritedRole, Parameter, Parameters, Role, ValueType};
 use std::sync::LazyLock;
 use tasks::{Config, Tasks};
 use utils::{Error, Result};
@@ -53,6 +53,26 @@ pub(crate) fn compile_root_blocking(node: Box<dyn ErasedHirNode>) -> Result<Exec
     TASKS.run_and_wait("compile", |task| async move {
         Ok(compile_root(node, &task).await?.0)
     })
+}
+
+/// Whether `executable`'s entry function takes a parameter playing `role`.
+pub(crate) fn reads_role(executable: &Executable, role: InheritedRole) -> bool {
+    (executable.entry_function().code.parameters.values())
+        .any(|parameter| parameter.role == Some(Role::Inherited(role.clone())))
+}
+
+/// A function of one `parameter`, `t`, computing `encoding`.
+pub(crate) fn function_of_one(parameter: ValueType, encoding: Encoding) -> ValueFunctionType {
+    ValueFunctionType {
+        encoding,
+        form: Form::Function {
+            parameters: Parameters::new(vec![Parameter {
+                id: "t".into(),
+                value_type: parameter,
+            }])
+            .unwrap(),
+        },
+    }
 }
 
 impl IrGraph {
