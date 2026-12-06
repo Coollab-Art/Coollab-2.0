@@ -384,10 +384,10 @@ impl FunctionShader {
     }
 
     /// [`Self::compose`] for a mesh pass: its fragment stage, `fragment` writing its entry point,
-    /// and a vertex stage written by `vertex`, which cannot call the composed function. Both declare one prelude -
-    /// the uniform block, the leaves' bindings, then `consumer_bindings`, each a declaration with
-    /// no attribute (`var<storage, read> sizes: array<vec2f>;`) - so a binding both stages read
-    /// agrees in each.
+    /// and a vertex stage written by `vertex`, which cannot call the composed function. Both
+    /// declare one prelude - the uniform block, the leaves' bindings, then `consumer_bindings`,
+    /// each a declaration with no attribute (`var<storage, read> sizes: array<vec2f>;`) - so a
+    /// binding both stages read agrees in each.
     pub(crate) fn compose_with_vertex(
         &self,
         consumer_fields: &[(&str, &str)],

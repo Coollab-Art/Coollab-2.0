@@ -16,9 +16,9 @@ use runtime::{NodeId, TableCellsSource, TableId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::{ColorValue, Value};
 use slots::{
-    Accepts, Bundle, Carrier, Conversion, ConvertedInto, Encoding, InputSlotContract,
-    Interface, LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd,
-    PlugTo, SlotId, SlotPath, SlotType, TableRows, plug, refusal_error,
+    Accepts, Bundle, Carrier, Conversion, ConvertedInto, Encoding, InputSlotContract, Interface,
+    LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd, PlugTo,
+    SlotId, SlotPath, SlotType, TableRows, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -522,7 +522,9 @@ fn plugged_types(wire: &Wire, target: &Target) -> Option<PluggedTypes> {
     });
     let into = declared_by_code.unwrap_or(pin_type);
     // Converted value by value: no column, which plugs only as it is.
-    ConvertedInto::of(into.as_leaf()?.form()).is_some().then_some(PluggedTypes { from, into })
+    ConvertedInto::of(into.as_leaf()?.form())
+        .is_some()
+        .then_some(PluggedTypes { from, into })
 }
 
 /// The encoding an image converted into `target`, of `leaf`, is stored in: the one `target`

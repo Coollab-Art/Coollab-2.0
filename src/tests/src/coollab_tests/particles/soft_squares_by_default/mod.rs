@@ -9,9 +9,9 @@
 //! which keeps the copy honest.
 
 use super::{SPRITES, TableParticles};
-use crate::coollab_tests::shipped_brick;
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::shipped_brick;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{UiConnection, UiNode, UiNodeIndex};
 use coollab_formats::{PlacedScene, UiNodeKind};

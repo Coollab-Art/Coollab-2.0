@@ -21,11 +21,11 @@ pub(crate) use lowering::build_particle_scene_graph;
 pub use resolution::{
     ParticleHint, TurnOff, overridden_columns, resolve_particle_conflicts, turn_off_in,
 };
-pub(crate) use role::{carried_shape_drawings, particle_sources};
 pub use role::{
     ParticleRole, makes_no_particles, particle_role, renderer_table_input,
     shows_only_with_its_particle_scene,
 };
+pub(crate) use role::{carried_shape_drawings, particle_sources};
 pub(crate) use system_ui_nodes::ParticleSystemUiNodes;
 
 use crate::UiNodeKind;

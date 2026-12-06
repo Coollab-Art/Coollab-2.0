@@ -44,14 +44,10 @@ pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
         }
         Encoding::Percentage(ChannelWidth::F16)
         | Encoding::Opacity(ChannelWidth::F16)
-        | Encoding::Number(FloatWidth::F16) => {
-            Some(TextureFormat::R16Float)
-        }
+        | Encoding::Number(FloatWidth::F16) => Some(TextureFormat::R16Float),
         Encoding::Percentage(ChannelWidth::F32)
         | Encoding::Opacity(ChannelWidth::F32)
-        | Encoding::Number(FloatWidth::F32) => {
-            Some(TextureFormat::R32Float)
-        }
+        | Encoding::Number(FloatWidth::F32) => Some(TextureFormat::R32Float),
         Encoding::Depth(DepthWidth::U16) => Some(TextureFormat::Depth16Unorm),
         Encoding::Depth(DepthWidth::F32) => Some(TextureFormat::Depth32Float),
         _ => None,

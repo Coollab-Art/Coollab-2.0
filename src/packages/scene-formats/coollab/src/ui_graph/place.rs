@@ -1,7 +1,7 @@
+use super::particles::carried_shape_drawings;
 use super::wiring::{
     NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image, wired_slot_type,
 };
-use super::particles::carried_shape_drawings;
 use super::{
     InputsFrom, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at, renderer_table_input,
 };
@@ -725,6 +725,11 @@ fn particles_own_shapes(
         picks.contains_key(id) || wired.keys().any(|wired| wired.is_at_or_within(&path))
     })?;
     Ok((drawings.into_iter())
-        .map(|(id, drawing)| (SlotPath::of_slot(id.clone()), Wire::of_default(drawing, None)))
+        .map(|(id, drawing)| {
+            (
+                SlotPath::of_slot(id.clone()),
+                Wire::of_default(drawing, None),
+            )
+        })
         .collect())
 }

@@ -56,7 +56,8 @@ const HEIGHT_FIELD: &str = "height_in_pixels";
 // TODO(Particles) 3D, through a camera pin, once a storage array of `vec3` binds.
 // TODO(Particles) a sprite turned by its `rotation`, once something writes it.
 // TODO(Particles) a sprite larger than its quad - a Soft Shape `Centered` at a low hardness, an
-// `Outside` Outline, a glow - is clipped by it, until the quad grows to the bounds of what it draws.
+// `Outside` Outline, a glow - is clipped by it, until the quad grows to the bounds of what it
+// draws.
 // TODO(Particles) a sprite varying per particle, through a map over the rows.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
@@ -174,8 +175,11 @@ impl TypedHirNode for HirParticleSprites {
             .map(|(name, accepts)| Ok((fragment.binding(name)?.to_owned(), accepts.clone())))
             .collect::<Result<Vec<_>>>()?;
         let mesh_pass = {
-            let mut pass =
-                HirMeshPass::new(&vertex.wgsl, &fragment.wgsl, TextureReads::ByName(texture_reads))?;
+            let mut pass = HirMeshPass::new(
+                &vertex.wgsl,
+                &fragment.wgsl,
+                TextureReads::ByName(texture_reads),
+            )?;
             pass.label = self.label.or(Some("particle sprites".to_owned()));
             pass.add_color_target(
                 "color",

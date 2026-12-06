@@ -1,7 +1,8 @@
 //! A Spray throwing a wide fan and two Sprites renderers with complementary filters: the particles
 //! left of the middle drawn soft (a Soft Shape of their Disk at a hardness of 0), those right of it
-//! crisp (at 1), both into the scene's one image. Each renderer draws only the particles passing its filter, compacted into a
-//! Table of their own: no particle is drawn twice, none is missed. Frame 60 is a second in.
+//! crisp (at 1), both into the scene's one image. Each renderer draws only the particles passing
+//! its filter, compacted into a Table of their own: no particle is drawn twice, none is missed.
+//! Frame 60 is a second in.
 
 use super::SoftDisk;
 use crate::Result;

@@ -268,10 +268,10 @@ impl Offer {
     }
 
     /// Whether `choice` converts nothing the compiler does not insert by itself: a subtype's
-    /// ([`ValueTypeStep::implicit_between`]), an opacity's white at its alpha, a shape's drawing, and into an image the input's own
-    /// alpha removal and its own way of showing `Radiance` as a `Color` (the default reading),
-    /// which its encoding conversion applies. Never a number read as a length or a percentage, a
-    /// step of its own.
+    /// ([`ValueTypeStep::implicit_between`]), an opacity's white at its alpha, a shape's drawing,
+    /// and into an image the input's own alpha removal and its own way of showing `Radiance` as a
+    /// `Color` (the default reading), which its encoding conversion applies. Never a number read
+    /// as a length or a percentage, a step of its own.
     pub fn is_implicit(&self, choice: &Conversion) -> bool {
         let into_image = matches!(
             self.value_types,
@@ -287,9 +287,9 @@ impl Offer {
         };
         let value_type_step_is_implicit = match self.value_type_step {
             None
-            | Some(
-                ValueTypeStep::Subtype | ValueTypeStep::Drawn | ValueTypeStep::WhiteAtAlpha,
-            ) => true,
+            | Some(ValueTypeStep::Subtype | ValueTypeStep::Drawn | ValueTypeStep::WhiteAtAlpha) => {
+                true
+            }
             Some(ValueTypeStep::Reading(reading @ WireReading::RadianceToColor(_))) => {
                 into_image && choice.wire_reading == Some(reading)
             }

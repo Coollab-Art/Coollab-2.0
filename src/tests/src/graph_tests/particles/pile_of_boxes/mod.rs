@@ -80,10 +80,9 @@ fn pile() -> Result<Box<dyn ErasedHirNode>> {
     let sprites = {
         let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
-        sprites.sprite.connect(add_shape_drawing(
-            &mut graph,
-            ParticleShape::Square,
-        )?)?;
+        sprites
+            .sprite
+            .connect(add_shape_drawing(&mut graph, ParticleShape::Square)?)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
     };

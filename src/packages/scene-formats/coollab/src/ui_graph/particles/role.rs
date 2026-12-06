@@ -3,11 +3,11 @@ use crate::particle_scene::{ParticleRules, ParticleScene, ParticleScenes};
 use crate::ui_graph::place::is_wired;
 use crate::ui_graph::{UiGraph, UiNodeIndex, upstream_of};
 use crate::{PlacedAs, RuleId, TableUse, UiNodeKind};
-use runtime::NodeId;
-use scene_format::{InterfaceState, Scenes};
 use compiler::hir_graph::HirGraph;
 use compiler::particles::add_carried_shape_drawing;
 use compiler::pin::{OutputPin, TypedAtConstruction};
+use runtime::NodeId;
+use scene_format::{InterfaceState, Scenes};
 use slots::{Archetype, ArchetypePart, InputSlot, Interface, SlotId, SlotType, Table};
 use utils::{Error, Result, user_error};
 

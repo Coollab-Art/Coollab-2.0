@@ -5,9 +5,9 @@
 //! centre; stretched where its sides differ, smaller in the small one, each cell's edge sharp.
 
 use super::{SPRITES, TableParticles};
-use crate::coollab_tests::shipped_brick;
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::shipped_brick;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{UiConnection, UiNode, UiNodeIndex};
 use coollab_formats::{PlacedScene, UiNodeKind};

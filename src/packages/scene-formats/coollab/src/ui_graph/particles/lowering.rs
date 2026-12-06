@@ -12,9 +12,7 @@ use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirAddedImages;
 use compiler::ir::{HirConstant, argument_pin};
-use compiler::particles::{
-    HirParticleSystem, ParticleRuleInstance, RuleInputKind,
-};
+use compiler::particles::{HirParticleSystem, ParticleRuleInstance, RuleInputKind};
 use compiler::pin::PinType;
 use compiler::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, OutputPin, OutputPins,

@@ -1,10 +1,10 @@
+use crate::TableRows;
 use crate::prelude::Value;
 use crate::{
     Accepts, Archetype, ArchetypePart, ByDimension, Dimension, Domain, EditingSpec, FunctionSlot,
     InheritedRole, InputContent, InputSlotContract, LeafType, LibraryEntryId, OptionId,
     OutputContent, OutputSlotContract, Produces, Role, Signature, SlotId, SlotPath, SoftRange,
 };
-use crate::TableRows;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use utils::{Result, ResultExt, to_title_case, user_error};

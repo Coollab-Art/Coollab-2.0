@@ -39,7 +39,11 @@ pub fn convert(
         )),
         // A single value wired into a function is a constant function of it: converted as a value.
         (PinType::Data(data), PinType::ValueFunction(function))
-            if data.as_slot().and_then(SlotType::as_leaf).map(LeafType::form) == Some(&Form::Value) =>
+            if data
+                .as_slot()
+                .and_then(SlotType::as_leaf)
+                .map(LeafType::form)
+                == Some(&Form::Value) =>
         {
             let value = SlotType::Leaf(function.leaf_type().in_form(Form::Value));
             convert_with(graph, producer, DataType::Slot(value), conversion)

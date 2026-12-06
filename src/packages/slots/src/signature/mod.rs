@@ -1,8 +1,8 @@
 use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
-    Accepts, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, LeafType, Member,
-    Generic, Genericity, MemberPath, NamedTable, OptionId, Produces, Role, SlotId, SlotType,
+    Accepts, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, Generic, Genericity,
+    LeafType, Member, MemberPath, NamedTable, OptionId, Produces, Role, SlotId, SlotType,
 };
 use serde::{Deserialize, Serialize};
 use utils::Result;

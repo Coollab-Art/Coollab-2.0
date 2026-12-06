@@ -28,8 +28,8 @@ use scene_format::{EntryDeclaration, EntryMetadata, InlinedGraph, Linkage, Loade
 use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
-    Accepts, ArchetypePart, BoolWidth, BundleContract, Carrier, DefaultFunction,
-    Encoding, EnumValueBridge, FloatWidth, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract,
+    Accepts, ArchetypePart, BoolWidth, BundleContract, Carrier, DefaultFunction, Encoding,
+    EnumValueBridge, FloatWidth, Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract,
     IntWidth, Interface, LeafType, OutputSlot, OutputSlotContract, Produces, QuickFix, Role,
     SlotId, Table, ValueType,
 };
@@ -344,9 +344,9 @@ impl SceneFormat for BuiltInSource {
         bound: &BoundSlots,
         _: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
-        let graph =
-            self.scene()?
-                .graph(scene_name.to_owned(), bound, InputBinding::Parameters)?;
+        let graph = self
+            .scene()?
+            .graph(scene_name.to_owned(), bound, InputBinding::Parameters)?;
         Ok((graph, Vec::new()))
     }
 }

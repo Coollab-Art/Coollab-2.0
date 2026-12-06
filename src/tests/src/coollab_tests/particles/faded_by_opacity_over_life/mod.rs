@@ -1,9 +1,9 @@
 //! The shipped Spray of particles living two seconds (Init Lifetime), born large (Init Size), and
 //! the shipped Opacity over Life at its default, a Keyframes of numbers falling straight from 1 to
-//! 0 over a life, read as a function of the age computing an opacity. The particles' colour stays opaque
-//! white: what fades is their opacity, an `Opacity`, which their sprite draws white at that alpha,
-//! never grey. Frame 60, a second in, shows the young particles near the Spray's origin nearly
-//! opaque white, fading out higher up, those a second old half transparent.
+//! 0 over a life, read as a function of the age computing an opacity. The particles' colour stays
+//! opaque white: what fades is their opacity, an `Opacity`, which their sprite draws white at that
+//! alpha, never grey. Frame 60, a second in, shows the young particles near the Spray's origin
+//! nearly opaque white, fading out higher up, those a second old half transparent.
 
 use crate::Result;
 use crate::coollab_tests::Project;
@@ -19,7 +19,8 @@ use runtime::{NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{NumberValue, Value};
 use slots::{SlotId, SlotPath, SlotType};
-use std::collections::BTreeMap;use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const ROOT: SceneId = SceneId::from_raw(0);

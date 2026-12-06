@@ -392,7 +392,10 @@ fn type_conversion(
     }
     if from.is_subtype_of(to) {
         // A subtype's step, or an opacity's white at its alpha.
-        return Some((ValueTypeStep::between(from.value_type(), to.value_type()), None));
+        return Some((
+            ValueTypeStep::between(from.value_type(), to.value_type()),
+            None,
+        ));
     }
     if (from.wrappers().maybe_infinite && !to.wrappers().maybe_infinite)
         || !from.form().fits_into(to.form())
@@ -923,9 +926,9 @@ mod tests {
         }
     }
 
-    /// A single colour computed by code (a Brick computing a single value) plugs into an input of code, which
-    /// calls it, not into one of data, where no shader computes it; a function of a position
-    /// does, baked into an image.
+    /// A single colour computed by code (a Brick computing a single value) plugs into an input of
+    /// code, which calls it, not into one of data, where no shader computes it; a function of a
+    /// position does, baked into an image.
     #[test]
     fn a_single_value_of_code_plugs_only_into_code() {
         let color = single(ValueType::Color);

@@ -5,8 +5,8 @@
 use super::{BoolByte, BufferData, BufferElement, OpaqueSrgbF64, StraightSrgbF64, TextColumn};
 use crate::prelude::*;
 use slots::prelude::{
-    AngleValue, BoolValue, ColorValue, DurationValue, IntegerValue, NumberValue, OpacityValue, PercentageValue,
-    Rotation2DValue, TextValue, Value, Vector2Value, Vector3Value, Vector4Value,
+    AngleValue, BoolValue, ColorValue, DurationValue, IntegerValue, NumberValue, OpacityValue,
+    PercentageValue, Rotation2DValue, TextValue, Value, Vector2Value, Vector3Value, Vector4Value,
 };
 use slots::{BoolWidth, IntWidth, TimeEncoding};
 

@@ -4,8 +4,8 @@ use super::{
 };
 use crate::{
     Accepts, AlphaEncoding, AlphaRemoval, ByDimension, ColorProduces, ConvertedInto, Domain,
-    Encoding, InheritedRole, LeafType, OptionId, Produced, Produces, Role, Side, SlotId, SlotType,
-    ValueType, Generic, GenericBound, Genericity,
+    Encoding, Generic, GenericBound, Genericity, InheritedRole, LeafType, OptionId, Produced,
+    Produces, Role, Side, SlotId, SlotType, ValueType,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -80,10 +80,10 @@ impl Signature {
         // `Color`, its `Radiance` part checked on its own.
         let accepted_value_type = match &input.generic {
             Some(Genericity::Subtype) => {
-                return Err(user_error!(
-                    "a leaf is generic by subtype, which only a Bundle is"
-                )
-                .fix("make it generic over a parameter of a bound"));
+                return Err(
+                    user_error!("a leaf is generic by subtype, which only a Bundle is")
+                        .fix("make it generic over a parameter of a bound"),
+                );
             }
             Some(Genericity::Parameter(Generic {
                 bound: GenericBound::ColorOrRadiance,

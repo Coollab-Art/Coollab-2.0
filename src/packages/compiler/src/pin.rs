@@ -1246,8 +1246,10 @@ mod tests {
             baked_value_type(&opacities, &DataType::COLOR_IMAGE),
             Some(ValueType::Color)
         );
-        let opacity_image =
-            DataType::Slot(SlotType::Leaf(LeafType::of(ValueType::Opacity, Form::IMAGE)));
+        let opacity_image = DataType::Slot(SlotType::Leaf(LeafType::of(
+            ValueType::Opacity,
+            Form::IMAGE,
+        )));
         assert_eq!(
             baked_value_type(&opacities, &opacity_image),
             Some(ValueType::Opacity)

@@ -44,9 +44,10 @@ pub(super) fn random_mix_wgsl() -> &'static str {
 
 /// What a rule's text is reflected with, after its inputs' functions: what a kernel declares
 /// besides its bindings - `random_mix`, the footprint (`footprint()`, one pixel of the reference
-/// frame: no kernel sets it, so every invocation evaluates at the same scale), and what a ValueFunction composed into it calls, the conversions between encodings and
-/// `luminance(rgb)`, the luminance of a linear colour, Rec. 709's, as the runtime reads it - so a
-/// rule naming something of its own like one of them is refused where it wrote it.
+/// frame: no kernel sets it, so every invocation evaluates at the same scale), and what a
+/// ValueFunction composed into it calls, the conversions between encodings and `luminance(rgb)`,
+/// the luminance of a linear colour, Rec. 709's, as the runtime reads it - so a rule naming
+/// something of its own like one of them is refused where it wrote it.
 pub(super) fn rule_prelude_wgsl() -> &'static str {
     static WGSL: LazyLock<String> = LazyLock::new(|| {
         format!(
