@@ -30,7 +30,7 @@ use runtime::operations::prelude::{
 use slots::prelude::Value;
 use slots::{
     Accepts, EditingSpec, Encoding, Form, InheritedRole, LeafType, MemberPath, Plug, PlugEnd,
-    PlugTo, Produces, Role, SlotId, SlotType, ValueType, ValueTypeStep, plug,
+    PlugTo, Produces, Role, SlotId, SlotType, SubtypeReading, ValueType, ValueTypeStep, plug,
 };
 use std::fmt;
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
@@ -245,8 +245,8 @@ pub(crate) fn baked_value_type(
         return None;
     }
     let shown_as_colour = is_drawn(&computed, &LeafType::of(ValueType::Color, Form::IMAGE))
-        || ValueTypeStep::between(computed.value_type(), &ValueType::Color)
-            == Some(ValueTypeStep::WhiteAtAlpha);
+        || computed.value_type().subtype_reading(ValueType::Color)
+            == Some(SubtypeReading::WhiteAtAlpha);
     let shown = if shown_as_colour {
         ValueType::Color
     } else {

@@ -528,7 +528,7 @@ fn read_as_rgba8(
     };
     in_frame(runtime, store, pull, |ctx| {
         let texel_value_conversion =
-            TexelValueConversion::new(&value_conversion, image.encoding()).unwrap();
+            TexelValueConversion::new(&value_conversion, image.encoding(), target).unwrap();
         let read = image
             .read_as(
                 target,

@@ -391,11 +391,7 @@ fn type_conversion(
         return Some((None, None));
     }
     if from.is_subtype_of(to) {
-        // A subtype's step, or an opacity's white at its alpha.
-        return Some((
-            ValueTypeStep::between(from.value_type(), to.value_type()),
-            None,
-        ));
+        return Some((Some(ValueTypeStep::Subtype), None));
     }
     if (from.wrappers().maybe_infinite && !to.wrappers().maybe_infinite)
         || !from.form().fits_into(to.form())
@@ -441,8 +437,8 @@ mod tests {
     use super::*;
     use crate::{
         Affine, Backdrop, ColorToNumber, Conversion, Fit, FrequencyUnit, PercentageToNumber,
-        PercentageToPercentage, RadianceToColor, Rounding, TimeUnit, TruthThreshold, ValueRange,
-        WireReading,
+        PercentageToPercentage, RadianceToColor, Rounding, SubtypeReading, TimeUnit,
+        TruthThreshold, ValueRange, WireReading,
     };
 
     fn single(value_type: ValueType) -> SlotType {
@@ -613,20 +609,20 @@ mod tests {
     /// as it is, 50% half there.
     #[test]
     fn an_opacity_converts_without_a_reading() {
-        for (to, step) in [
-            (ValueType::Color, ValueTypeStep::WhiteAtAlpha),
-            (ValueType::Radiance, ValueTypeStep::WhiteAtAlpha),
-            (ValueType::Number, ValueTypeStep::Subtype),
+        for (to, reading) in [
+            (ValueType::Color, SubtypeReading::WhiteAtAlpha),
+            (ValueType::Radiance, SubtypeReading::WhiteAtAlpha),
+            (ValueType::Number, SubtypeReading::Kept),
         ] {
             let offer = allowed(plugged(ValueType::Opacity, to));
-            assert_eq!(offer.value_type_step(), Some(step), "{to:?}");
+            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Subtype), "{to:?}");
             assert!(offer.is_implicit(&offer.default_choice()));
+            assert_eq!(
+                ValueType::Opacity.subtype_reading(to),
+                Some(reading),
+                "into {to:?}, never through a number's grey"
+            );
         }
-        assert_eq!(
-            ValueType::Opacity.supertypes().first(),
-            Some(&ValueType::Color),
-            "into a colour directly, never through a number's grey"
-        );
         let from_number = plugged(ValueType::Number, ValueType::Opacity);
         assert_eq!(kind_of(from_number.clone()), Some(ValueTypeStep::Relabel));
         assert_eq!(

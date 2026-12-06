@@ -329,7 +329,7 @@ impl ValueType {
         self == other
             || supertypes(*self)
                 .iter()
-                .any(|supertype| supertype.is_subtype_of(other))
+                .any(|(supertype, _)| supertype.is_subtype_of(other))
     }
 
     /// The ValueType a value of it is held as: an `Index` as an `Integer`, having
@@ -404,42 +404,83 @@ impl ValueType {
         }
     }
 
-    /// The ValueTypes it converts into directly, with a single sensible reading:
-    /// the steps of a subtype conversion.
-    pub fn supertypes(self) -> &'static [ValueType] {
+    /// The ValueTypes it converts into directly, with a single sensible reading, and how it reads
+    /// as each: the steps of a subtype conversion.
+    pub fn supertypes(self) -> &'static [(ValueType, SubtypeReading)] {
         supertypes(self)
+    }
+
+    /// The first step of the path a value of it takes into `supertype`: its first supertype
+    /// reaching it. `None` when it is `supertype`, or does not reach it.
+    pub fn subtype_step_towards(self, supertype: ValueType) -> Option<(ValueType, SubtypeReading)> {
+        if self == supertype {
+            return None;
+        }
+        (supertypes(self).iter().copied()).find(|(next, _)| next.is_subtype_of(&supertype))
+    }
+
+    /// How a value of it reads as one of `supertype`, along its path there
+    /// ([`Self::subtype_step_towards`]): the one step on it that keeps no value as it is - an
+    /// `Integer` read as a `Color` a grey - else `Kept`. `None` when it is no subtype of
+    /// `supertype`.
+    pub fn subtype_reading(self, supertype: ValueType) -> Option<SubtypeReading> {
+        if !self.is_subtype_of(&supertype) {
+            return None;
+        }
+        let mut value_type = self;
+        while let Some((next, reading)) = value_type.subtype_step_towards(supertype) {
+            match reading {
+                SubtypeReading::Kept => value_type = next,
+                SubtypeReading::Grey | SubtypeReading::WhiteAtAlpha => return Some(reading),
+            }
+        }
+        Some(SubtypeReading::Kept)
     }
 }
 
-/// The ValueTypes `value_type` converts into with a single sensible reading: a value kept
-/// (`Integer` into `Number`), a greyscale read as grey (`Number` into
-/// `Color`), an `Opacity` read as white at that alpha (into `Color`) or as its number, a `Color`
-/// read as `Radiance` (1 is the reference white), a meaningful vector read as a generic one.
-fn supertypes(value_type: ValueType) -> &'static [ValueType] {
+/// How a value reads as one of a direct supertype of its ValueType ([`ValueType::supertypes`]).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum SubtypeReading {
+    /// The same value, or the same thing said in the supertype: an `Integer` as a `Number`, a
+    /// `Color` as the light it shows, `Radiance` (1 is the reference white).
+    Kept,
+    /// A level shown as the opaque grey of that linear light.
+    Grey,
+    /// An `Opacity` shown as white at that alpha, never a grey. See `324-Sprites Draw Any
+    /// Image.md`.
+    WhiteAtAlpha,
+}
+
+/// The ValueTypes `value_type` converts into with a single sensible reading, and how: a value
+/// kept (`Integer` into `Number`), a greyscale read as grey (`Number` into `Color`), an `Opacity`
+/// read as white at that alpha (into `Color`) or as its number, a `Color` read as `Radiance`, a
+/// meaningful vector read as a generic one.
+fn supertypes(value_type: ValueType) -> &'static [(ValueType, SubtypeReading)] {
+    use SubtypeReading::{Grey, Kept, WhiteAtAlpha};
     match value_type {
-        ValueType::Index => &[ValueType::Integer],
+        ValueType::Index => &[(ValueType::Integer, Kept)],
         // False 0, true 1: black or white once a colour (`292-Bool Wires.md`).
-        ValueType::Integer | ValueType::Bool => &[ValueType::Number],
+        ValueType::Integer | ValueType::Bool => &[(ValueType::Number, Kept)],
         // `Percentage` is no subtype of `Number` (two readings: as is,
         // remapped), so it lists `Color` itself rather than reaching it
         // through `Number`.
-        ValueType::Percentage | ValueType::Number => &[ValueType::Color],
-        // A colour first, so a conversion into one takes its own step, white at that alpha,
-        // never the grey of a `Number`'s (`widened` takes the first supertype reaching it).
-        ValueType::Opacity => &[ValueType::Color, ValueType::Number],
-        ValueType::Color => &[ValueType::Radiance],
-        ValueType::Text => &[ValueType::RichText],
-        ValueType::ImageSize => &[ValueType::Size2D, ValueType::IntVector2],
+        ValueType::Percentage | ValueType::Number => &[(ValueType::Color, Grey)],
+        // A colour first: a path takes the first supertype reaching its end, so into a colour it
+        // is white at that alpha, never the grey of a `Number`'s.
+        ValueType::Opacity => &[(ValueType::Color, WhiteAtAlpha), (ValueType::Number, Kept)],
+        ValueType::Color => &[(ValueType::Radiance, Kept)],
+        ValueType::Text => &[(ValueType::RichText, Kept)],
+        ValueType::ImageSize => &[(ValueType::Size2D, Kept), (ValueType::IntVector2, Kept)],
         ValueType::Position2D
         | ValueType::Displacement2D
         | ValueType::Direction2D
         | ValueType::Size2D
-        | ValueType::IntVector2 => &[ValueType::Vector2],
+        | ValueType::IntVector2 => &[(ValueType::Vector2, Kept)],
         ValueType::Position3D
         | ValueType::Displacement3D
         | ValueType::Direction3D
-        | ValueType::IntVector3 => &[ValueType::Vector3],
-        ValueType::IntVector4 => &[ValueType::Vector4],
+        | ValueType::IntVector3 => &[(ValueType::Vector3, Kept)],
+        ValueType::IntVector4 => &[(ValueType::Vector4, Kept)],
         ValueType::SignedPercentage
         | ValueType::RichText
         | ValueType::Path

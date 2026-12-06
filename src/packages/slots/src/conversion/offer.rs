@@ -133,8 +133,7 @@ impl Offer {
                     | ValueTypeStep::Remap(_)
                     | ValueTypeStep::NumberAsLength
                     | ValueTypeStep::EnumPosition(_)
-                    | ValueTypeStep::Drawn
-                    | ValueTypeStep::WhiteAtAlpha,
+                    | ValueTypeStep::Drawn,
                 )
                 | None => None,
             },
@@ -286,10 +285,7 @@ impl Offer {
             self.alpha_removal.is_none()
         };
         let value_type_step_is_implicit = match self.value_type_step {
-            None
-            | Some(ValueTypeStep::Subtype | ValueTypeStep::Drawn | ValueTypeStep::WhiteAtAlpha) => {
-                true
-            }
+            None | Some(ValueTypeStep::Subtype | ValueTypeStep::Drawn) => true,
             Some(ValueTypeStep::Reading(reading @ WireReading::RadianceToColor(_))) => {
                 into_image && choice.wire_reading == Some(reading)
             }

@@ -32,7 +32,7 @@ pub(crate) use function_shader::{
     LeafNames, REFERENCE_FRAME_HEIGHT_IN_PIXELS, UNIFORM_STRUCT, UNIFORM_VARIABLE, WIDTH_FIELD,
     conversions_wgsl,
     encoding_read_as, footprint_wgsl, linear_sampler, needs_the_fragment_stage_error,
-    reads_images_of, set_footprint_wgsl,
+    reads_images_of, set_footprint_wgsl, white_at_alpha_wgsl, WHITE_AT_ALPHA_ENCODING,
 };
 pub use hir_all_in_one_compute_pass::*;
 pub use hir_bake::*;

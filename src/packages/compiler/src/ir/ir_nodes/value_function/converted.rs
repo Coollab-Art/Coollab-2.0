@@ -5,13 +5,14 @@
 //! which the shader composing it declares. See `315-Lifting and the Domain Rule.md`.
 
 use super::{HirValueFunction, ValueFunctionType, parameter_wgsl_type};
+use crate::gpu_helpers::{WHITE_AT_ALPHA_ENCODING, white_at_alpha_wgsl};
 use crate::uniform_field::shader_type_of;
 use crate::wgsl_composer::CodeEnvironment;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::gpu::texel_conversion::{TexelConversion, affine_wgsl, fit_wgsl, wgsl_float_literal};
 use slots::{
     AlphaEncoding, ColorLosses, ColorToNumber, Encoding, InputKind, ResolvedConversion, Rounding,
-    SlotId, ValueTypeStep, WireReading,
+    SlotId, SubtypeReading, ValueTypeStep, WireReading,
 };
 use utils::{Result, internal_error, unsupported_error};
 
@@ -94,9 +95,27 @@ fn value_type_step_wgsl(
         }
     };
     let reading = match step {
-        None
-        | Some(ValueTypeStep::Subtype | ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength) => {
+        None | Some(ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength) => {
             return the_same_number();
+        }
+        Some(ValueTypeStep::Subtype) => {
+            let (from_value_type, to_value_type) =
+                (from_encoding.value_type(), to_encoding.value_type());
+            return match from_value_type.subtype_reading(to_value_type) {
+                // TODO(Conversions) a level read as a grey, `vec4f(vec3f(level), 1.0)` converted
+                // from linear light: no wire asks for it yet.
+                Some(SubtypeReading::Kept | SubtypeReading::Grey) => the_same_number(),
+                // In the colour encoding it is read in.
+                Some(SubtypeReading::WhiteAtAlpha) => TexelConversion::between(
+                    &WHITE_AT_ALPHA_ENCODING,
+                    to_encoding,
+                    ColorLosses::default(),
+                )?
+                .wgsl_applied_to(&white_at_alpha_wgsl(&format!("f32({value})"))),
+                None => Err(internal_error!(
+                    "a function of {from_value_type:?} converted as a subtype into one of {to_value_type:?}"
+                )),
+            };
         }
         Some(ValueTypeStep::Remap(affine)) => {
             return scalar_wgsl(to_type, "remapping", &the_same_number()?, |value| {
@@ -108,15 +127,6 @@ fn value_type_step_wgsl(
             return Err(internal_error!(
                 "a shape drawn on its wire, which the shader reading it draws"
             ));
-        }
-        Some(ValueTypeStep::WhiteAtAlpha) => {
-            // White at that alpha, premultiplied, in the colour encoding it is read in.
-            return TexelConversion::between(
-                &Encoding::linear_float_color(AlphaEncoding::Premultiplied),
-                to_encoding,
-                ColorLosses::default(),
-            )?
-            .wgsl_applied_to(&format!("vec4f(f32({value}))"));
         }
         Some(step @ (ValueTypeStep::ShaderStorage | ValueTypeStep::EnumPosition(_))) => {
             return Err(internal_error!("{step:?} on a wire"));

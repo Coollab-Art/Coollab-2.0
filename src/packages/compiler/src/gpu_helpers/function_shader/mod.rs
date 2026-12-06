@@ -12,7 +12,7 @@ mod value_read;
 pub(crate) use image_read::reads_images_of;
 use image_read::{image_read_body_wgsl, premultiplied};
 use placed::add_placed_function;
-pub(crate) use value_read::encoding_read_as;
+pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 use value_read::read_as;
 
 use super::hir_constant_sampler::NO_ANISOTROPY;

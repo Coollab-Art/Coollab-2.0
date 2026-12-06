@@ -2,7 +2,7 @@ use crate::ir::{HirValueFunction, ValueFunctionType};
 use crate::uniform_field::shader_type_of;
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, WgslComposer};
 use runtime::gpu::encoding_conversion::EncodingConversion;
-use slots::{AlphaEncoding, Encoding, Form, ValueType, ValueTypeStep};
+use slots::{AlphaEncoding, Encoding, Form, SubtypeReading, ValueType, ValueTypeStep};
 use utils::{Result, unsupported_error};
 
 /// `main`, the function computing `function`, read as `read`: called as a function where it is
@@ -50,12 +50,17 @@ pub(super) fn read_as(
 }
 
 /// The encoding a shape drawn, or an opacity read as a colour, is computed in: white at that
-/// alpha, `vec4f(alpha)`.
+/// alpha ([`white_at_alpha_wgsl`]).
 // TODO(Conversions) told the encoding its consumer reads, a conversion could write it directly -
 // `vec4f(1.0, 1.0, 1.0, alpha)` for a straight one - instead of being followed by an encoding
 // conversion dividing by its alpha: worth measuring first, the shader compiler may fold it already.
-const WHITE_AT_ALPHA_ENCODING: Encoding =
+pub(crate) const WHITE_AT_ALPHA_ENCODING: Encoding =
     Encoding::linear_float_color(AlphaEncoding::Premultiplied);
+
+/// White at the alpha `alpha`, an `f32` expression, in [`WHITE_AT_ALPHA_ENCODING`].
+pub(crate) fn white_at_alpha_wgsl(alpha: &str) -> String {
+    format!("vec4f({alpha})")
+}
 
 /// How a ValueFunction's code computing one ValueType is read as another ([`ValueRead::of`]).
 enum ValueRead {
@@ -63,7 +68,7 @@ enum ValueRead {
     AsComputed(Encoding),
     /// A shape drawn, in [`WHITE_AT_ALPHA_ENCODING`]: its coverage of each point.
     Drawn,
-    /// An opacity read as a colour (`ValueTypeStep::WhiteAtAlpha`), in
+    /// An opacity read as a colour (`SubtypeReading::WhiteAtAlpha`), in
     /// [`WHITE_AT_ALPHA_ENCODING`].
     WhiteAtAlpha,
 }
@@ -71,8 +76,8 @@ enum ValueRead {
 impl ValueRead {
     /// How a ValueFunction computing `computed` is read as a `value_type`: as it is when of that
     /// ValueType - or of a colour ValueType read as another, which its encoding conversion shows
-    /// as one - else as the step between the two ValueTypes says (`ValueTypeStep::between`): a
-    /// shape drawn, an opacity as white at that alpha. Errs on a step no shader takes by itself:
+    /// as one - else an opacity as white at that alpha (`SubtypeReading::WhiteAtAlpha`), or as the
+    /// step between the two ValueTypes says (`ValueTypeStep::between`): a shape drawn. Errs on a step no shader takes by itself:
     /// a conversion its wire chooses is a ValueFunction of its own (`convert_function_with`).
     /// Composed here rather than by `insert_conversions`, which runs once every ValueFunction is
     /// spliced (`308-Called and Inlined Scenes.md`).
@@ -81,9 +86,11 @@ impl ValueRead {
         if from == value_type || (from.is_color() && value_type.is_color()) {
             return Ok(ValueRead::AsComputed(*computed));
         }
+        if from.subtype_reading(value_type) == Some(SubtypeReading::WhiteAtAlpha) {
+            return Ok(ValueRead::WhiteAtAlpha);
+        }
         match ValueTypeStep::between(&from, &value_type) {
             Some(ValueTypeStep::Drawn) => Ok(ValueRead::Drawn),
-            Some(ValueTypeStep::WhiteAtAlpha) => Ok(ValueRead::WhiteAtAlpha),
             step => Err(unsupported_error!(
                 "reading a function computing a {} as one computing a {}, through {step:?}",
                 from.label(),
@@ -127,7 +134,7 @@ fn read_as_value_type(
             "fn coverage(distance: f32) -> f32 { return clamp(0.5 - distance / max(footprint(), 1e-6), 0.0, 1.0); }",
             format!("vec4f(coverage(computed({arguments})))"),
         ),
-        ValueRead::WhiteAtAlpha => ("", format!("vec4f(computed({arguments}))")),
+        ValueRead::WhiteAtAlpha => ("", white_at_alpha_wgsl(&format!("computed({arguments})"))),
     };
     let encoding = value_read.encoding();
     let wgsl = ValueFunctionType {

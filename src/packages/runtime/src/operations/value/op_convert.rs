@@ -3,7 +3,8 @@ use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
     ColorToNumber, FrequencyUnit, REC_709_LUMINANCE_WEIGHTS, RadianceToColor, ResolvedConversion,
-    ResolvedFit, Rounding, SlotType, TimeUnit, ValueType, ValueTypeStep, WireReading,
+    ResolvedFit, Rounding, SlotType, SubtypeReading, TimeUnit, ValueType, ValueTypeStep,
+    WireReading,
     bool_as_number, number_as_bool,
 };
 use utils::Clamped;
@@ -175,10 +176,7 @@ fn converted_by_step(
     to_value_type: ValueType,
 ) -> Result<Value> {
     let converted = match step {
-        // An opacity's white at its alpha is the step into its supertype `Color`.
-        ValueTypeStep::Subtype | ValueTypeStep::WhiteAtAlpha => {
-            widened(value.clone(), to_value_type)
-        }
+        ValueTypeStep::Subtype => widened(value.clone(), to_value_type),
         ValueTypeStep::ShaderStorage => {
             shader_storage(value.value_type(), to_value_type).and_then(|convert| convert(value))
         }
@@ -317,39 +315,45 @@ fn widened(value: Value, value_type: ValueType) -> Option<Value> {
     if own == value_type {
         return Some(value);
     }
-    let step = own
-        .supertypes()
-        .iter()
-        .find(|supertype| supertype.is_subtype_of(&value_type))?;
-    widened(subtype_step(&value, *step)?, value_type)
+    let step = own.subtype_step_towards(value_type)?;
+    widened(subtype_step(&value, step)?, value_type)
 }
 
-/// `value` as a value of `supertype`, one of its ValueType's supertypes
-/// (`ValueType::supertypes`, which a test keeps in step with it): `None` for
-/// any other.
-fn subtype_step(value: &Value, supertype: ValueType) -> Option<Value> {
-    // A level of linear light, as a pixel read as a grey is
-    // (`PixelValueTypeStep::Grey`), encoded as a colour value holds it.
-    // TODO(Color) a perceptual space (Oklab) would space the greys more evenly.
-    let grey = |level: f32| {
-        let encoded = ColorSpace::Srgb.channel_from_linear(level);
-        ColorValue::new(encoded, encoded, encoded, 1.)
+/// `value` as a value of `supertype`, one of its ValueType's supertypes, read as `reading` says
+/// (`ValueType::supertypes`, which a test keeps in step with it): `None` for any other.
+fn subtype_step(
+    value: &Value,
+    (supertype, reading): (ValueType, SubtypeReading),
+) -> Option<Value> {
+    let converted = match (reading, value, supertype) {
+        // A level of linear light, as a pixel read as a grey is (`PixelValueTypeStep::Grey`),
+        // encoded as a colour value holds it.
+        // TODO(Color) a perceptual space (Oklab) would space the greys more evenly.
+        (SubtypeReading::Grey, Value::Percentage(PercentageValue(level)), ValueType::Color)
+        | (SubtypeReading::Grey, Value::Number(NumberValue(level)), ValueType::Color) => {
+            let encoded = ColorSpace::Srgb.channel_from_linear(*level as f32);
+            Value::Color(ColorValue::new(encoded, encoded, encoded, 1.))
+        }
+        // Straight, as a colour value holds it: the encoding conversion premultiplies it for a
+        // consumer that wants it so.
+        (SubtypeReading::WhiteAtAlpha, Value::Opacity(OpacityValue(opacity)), ValueType::Color) => {
+            Value::Color(ColorValue::new(1., 1., 1., *opacity as f32))
+        }
+        (SubtypeReading::Grey | SubtypeReading::WhiteAtAlpha, _, _) => return None,
+        (SubtypeReading::Kept, value, supertype) => kept_as_supertype(value, supertype)?,
     };
+    Some(converted)
+}
+
+/// `value` as the same value of `supertype`, one of its ValueType's supertypes it reads as
+/// [`SubtypeReading::Kept`]: `None` for any other.
+fn kept_as_supertype(value: &Value, supertype: ValueType) -> Option<Value> {
     let converted = match (value, supertype) {
         (Value::Integer(IntegerValue(integer)), ValueType::Number) => {
             Value::Number(NumberValue(*integer as f64))
         }
         (Value::Bool(BoolValue(value)), ValueType::Number) => {
             Value::Number(NumberValue(bool_as_number(*value)))
-        }
-        (Value::Percentage(PercentageValue(level)), ValueType::Color)
-        | (Value::Number(NumberValue(level)), ValueType::Color) => {
-            Value::Color(grey(*level as f32))
-        }
-        // White at that alpha, straight as a colour value holds it: the encoding conversion
-        // premultiplies it for a consumer that wants it so.
-        (Value::Opacity(OpacityValue(opacity)), ValueType::Color) => {
-            Value::Color(ColorValue::new(1., 1., 1., *opacity as f32))
         }
         (Value::Opacity(OpacityValue(opacity)), ValueType::Number) => {
             Value::Number(NumberValue(*opacity))
@@ -719,13 +723,13 @@ mod tests {
     #[test]
     fn every_supertype_is_a_step_a_value_takes() {
         for value_type in ValueType::iter() {
-            for supertype in value_type.supertypes() {
+            for &(supertype, reading) in value_type.supertypes() {
                 let Some(sample) = Value::default_of_value_type(value_type) else {
                     panic!("no {value_type:?} value to convert to {supertype:?}");
                 };
                 assert!(
-                    value_type.held_as() == *supertype
-                        || subtype_step(&sample, *supertype).is_some(),
+                    value_type.held_as() == supertype
+                        || subtype_step(&sample, (supertype, reading)).is_some(),
                     "a {value_type:?} value does not convert to {supertype:?}"
                 );
             }

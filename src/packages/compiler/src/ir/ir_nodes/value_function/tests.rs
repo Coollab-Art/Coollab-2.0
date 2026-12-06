@@ -365,7 +365,7 @@ fn a_function_computing_an_opacity_is_converted_into_colours() {
             encoding: Encoding::linear_float_color(alpha),
             form: Form::IMAGE,
         };
-        let conversion = ResolvedConversion::of_value_type_step(ValueTypeStep::WhiteAtAlpha);
+        let conversion = ResolvedConversion::of_value_type_step(ValueTypeStep::Subtype);
         let converted =
             convert_function_with(&mut graph, computed, colours.clone(), &conversion).unwrap();
         let mut reader = function(

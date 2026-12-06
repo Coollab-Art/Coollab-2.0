@@ -4,7 +4,7 @@ use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
     ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, REC_709_LUMINANCE_WEIGHTS,
     REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, ResolvedFit, ResolvedValueConversion,
-    Rounding, ValueType, ValueTypeStep, WireReading,
+    Rounding, SubtypeReading, ValueType, ValueTypeStep, WireReading,
 };
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;
@@ -205,11 +205,15 @@ enum ValueConversionFlag {
 }
 
 impl TexelValueConversion {
-    /// What an image encoded as `from` is converted by, per pixel. Errs on a
-    /// ValueType step no image is converted by.
-    pub fn new(value_conversion: &ResolvedValueConversion, from: &Encoding) -> Result<Self> {
+    /// What an image encoded as `from` is converted by, per pixel, into one encoded as `to`. Errs
+    /// on a ValueType step no image is converted by.
+    pub fn new(
+        value_conversion: &ResolvedValueConversion,
+        from: &Encoding,
+        to: &Encoding,
+    ) -> Result<Self> {
         let value_type_step = match &value_conversion.value_type_step {
-            Some(step) => pixel_value_type_step(step, from)?,
+            Some(step) => pixel_value_type_step(step, from, to)?,
             None => None,
         };
         Ok(Self {
@@ -269,26 +273,34 @@ fn affine_params(affine: Affine) -> [f32; 4] {
     [affine.scale.0 as f32, affine.offset.0 as f32, 0., 0.]
 }
 
-/// What `step` does to each pixel of an image encoded as `from`: nothing
-/// where only its type changes (a `Color` read as `Radiance` is decoded by
-/// its encoding conversion). Errs on a step no image is converted by, and
-/// on `Radiance` shown as a `Color`, which a conversion's `ColorLosses`
-/// carry.
+/// What `step` does to each pixel of an image encoded as `from` converted into one encoded as
+/// `to`: nothing where only its type changes (a `Color` read as `Radiance` is decoded by its
+/// encoding conversion). Errs on a step no image is converted by, and on `Radiance` shown as a
+/// `Color`, which a conversion's `ColorLosses` carry.
 fn pixel_value_type_step(
     step: &ValueTypeStep,
     from: &Encoding,
+    to: &Encoding,
 ) -> Result<Option<PixelValueTypeStep>> {
     Ok(match step {
-        // TODO(Conversions) an image of opacities into colours, white at each pixel's alpha: a step
-        // writing the alpha, which `apply_value_conversion` cannot yet.
-        ValueTypeStep::WhiteAtAlpha => {
-            return Err(unsupported_error!(
-                "converting an image of opacities into colours"
-            ));
-        }
-        ValueTypeStep::Subtype => {
-            (!from.value_type().is_color()).then_some(PixelValueTypeStep::Grey)
-        }
+        ValueTypeStep::Subtype => match from.value_type().subtype_reading(to.value_type()) {
+            Some(SubtypeReading::Kept) => None,
+            Some(SubtypeReading::Grey) => Some(PixelValueTypeStep::Grey),
+            // TODO(Conversions) an image of opacities into colours, white at each pixel's alpha:
+            // a step writing the alpha, which `apply_value_conversion` cannot yet.
+            Some(SubtypeReading::WhiteAtAlpha) => {
+                return Err(unsupported_error!(
+                    "converting an image of opacities into colours"
+                ));
+            }
+            None => {
+                return Err(internal_error!(
+                    "an image of {:?} converted as a subtype into one of {:?}",
+                    from.value_type(),
+                    to.value_type()
+                ));
+            }
+        },
         ValueTypeStep::ShaderStorage => {
             return Err(internal_error!(
                 "an image is never stored as another ValueType"
@@ -924,6 +936,7 @@ pub fn luminance_wgsl() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slots::prelude::ColorValue;
     use slots::{ChannelWidth, CoordinateSpace};
     use utils::FloatBits;
 
@@ -1161,7 +1174,7 @@ mod tests {
             fit: None,
         };
         let radiance = light(RadianceUnit::Relative, AlphaEncoding::Straight);
-        assert!(TexelValueConversion::new(&value_conversion, &radiance).is_err());
+        assert!(TexelValueConversion::new(&value_conversion, &radiance, &ColorValue::ENCODING).is_err());
     }
 
     const OVER_BLACK: ColorLosses = ColorLosses {
