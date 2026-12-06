@@ -3,7 +3,9 @@
 //! (`258-Scenes Hand Out a Graph.md`).
 
 use crate::encodings::{image_conversion, insert_conversions};
-use crate::gpu_helpers::{HirBake, HirPlot, HirRamp, encoding_read_as, is_a_ramp, is_plotted};
+use crate::gpu_helpers::{
+    HirBake, HirPlot, HirRamp, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
+};
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode};
 use crate::ir::{
     HirConvertImage, IrGraph, ValueFunctionType, codegen, verify_value_functions_stay_in_their_unit,
@@ -158,11 +160,11 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
                 fitted_and_encoded(&mut graph, plotted, name)?
             }
             Rendered::Ramp(mut ramp) => {
-                let shown = {
+                let ramp = {
                     ramp.function.connect(output.clone())?;
                     graph.add_node(*ramp)
                 };
-                fitted_and_encoded(&mut graph, shown, name)?
+                fitted_and_encoded(&mut graph, ramp, name)?
             }
             Rendered::Fitted => fitted_and_encoded(&mut graph, output.clone(), name)?,
             Rendered::AsIs => output.clone(),
@@ -207,10 +209,10 @@ impl Rendered {
     /// a value no image shows, and a Bundle holding an image.
     fn of(name: &str, pin_type: &PinType) -> Result<Self> {
         match pin_type {
-            PinType::ValueFunction(function_type) if is_plotted(function_type) => Ok(
+            PinType::ValueFunction(function_type) if is_shown_as_a_plot(function_type) => Ok(
                 Rendered::Plotted(Box::new(HirPlot::new(function_type.clone())?)),
             ),
-            PinType::ValueFunction(function_type) if is_a_ramp(function_type) => Ok(
+            PinType::ValueFunction(function_type) if is_shown_as_a_ramp(function_type) => Ok(
                 Rendered::Ramp(Box::new(HirRamp::new(function_type.clone())?)),
             ),
             // TODO(Editor) a value readout: the previews by type of the functions plan.
@@ -247,8 +249,8 @@ impl Rendered {
 /// Whether the root shows a ValueFunction of `function` along the arguments its driver gives:
 /// plotted, or as a ramp of colours. What a previewed UiNode passable as the function of its role
 /// inputs is shown as.
-pub fn is_shown_as_a_function_of_a_number(function: &ValueFunctionType) -> bool {
-    is_plotted(function) || is_a_ramp(function)
+pub fn is_shown_as_a_plot_or_ramp(function: &ValueFunctionType) -> bool {
+    is_shown_as_a_plot(function) || is_shown_as_a_ramp(function)
 }
 
 /// Whether a function computing `computed` reads as a colour: a colour, or a shape, drawn

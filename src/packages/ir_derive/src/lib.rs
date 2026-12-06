@@ -53,7 +53,9 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   `#[hir_node(accepts_parts = ..)]` (`InputPin::new_accepting_parts`);
 /// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
 ///   a struct literal, plus `None` for every optional pin, for exactly those
-///   hand-written constructors: `hir_fft_with_pins!({ label: None, output_bin_count })`;
+///   hand-written constructors: `hir_fft_with_pins!({ label: None, output_bin_count })`.
+///   A pin typed at construction (`InputPin<TypedAtConstruction>`) is left to the
+///   literal, which knows its type: `InputPin::new_typed`;
 /// - a `set_<field>` per `Option<InputPin<T>>` field, which is the only way such a
 ///   pin comes into being - so those names are field identifiers too. Opt out
 ///   with `#[hir_node(no_setter)]` on the field, for a pin the HirNode creates
@@ -233,11 +235,13 @@ fn pin_enumeration(
 /// What `_with_pins!` injects: each plain pin named from its field identifier, so the
 /// two can't drift, and each optional pin as `None` - the only state one can start in,
 /// since its `set_<field>` is the only way it comes into being. `Vec` pins are absent;
-/// their contents come from the data the constructor is holding.
+/// their contents come from the data the constructor is holding, and so is a pin typed at
+/// construction, whose type only the constructor knows.
 fn with_pins_initializers(pin_fields: &[(&syn::Field, PinShape)]) -> Vec<proc_macro2::TokenStream> {
     pin_fields
         .iter()
         .filter_map(|(field, shape)| match shape {
+            PinShape::One if is_typed_at_construction(&field.ty) => None,
             PinShape::One => Some(plain_pin_initializer(field)),
             PinShape::Optional => {
                 let ident = &field.ident;
@@ -791,6 +795,14 @@ fn inner_generic_argument(ty: &Type) -> Option<&Type> {
 }
 
 /// Whether a `Vec<_>` / `Option<_>` wraps an `InputPin`.
+/// An `InputPin<TypedAtConstruction>`.
+fn is_typed_at_construction(ty: &Type) -> bool {
+    inner_generic_argument(ty)
+        .and_then(last_segment_ident)
+        .as_deref()
+        == Some("TypedAtConstruction")
+}
+
 fn inner_type_is_pin(ty: &Type) -> bool {
     inner_generic_argument(ty)
         .and_then(last_segment_ident)

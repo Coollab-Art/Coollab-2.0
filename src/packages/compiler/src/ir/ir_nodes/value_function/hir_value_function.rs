@@ -9,6 +9,7 @@ use crate::wgsl_composer::{
     CodeEnvironment, FunctionSignature, PartFunction, PartItem, PartNames, SignatureArgument,
     WgslComposer,
 };
+use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::DataType;
 use slots::{
     Application, AppliedInput, Encoding, FloatWidth, Form, InputKind, LeafType, Parameter,
@@ -539,22 +540,27 @@ fn verify_signature(
 }
 
 /// The WGSL type a function's parameter of `value_type` is passed as.
+pub(crate) fn parameter_wgsl_type(value_type: ValueType) -> Result<&'static str> {
+    parameter_shader_type(value_type).map(ShaderType::wgsl)
+}
+
+/// The shader type a function's parameter of `value_type` is passed as.
 // TODO(Slots) from the parameter's encoding, once 3D positions have one too (`LengthUnit`): 2D
 // lengths and positions have a provisional one.
-pub(crate) fn parameter_wgsl_type(value_type: ValueType) -> Result<&'static str> {
+pub(crate) fn parameter_shader_type(value_type: ValueType) -> Result<ShaderType> {
     match value_type {
         ValueType::Number
         | ValueType::Percentage
         | ValueType::SignedPercentage
         | ValueType::Length
         | ValueType::SignedDistance
-        | ValueType::Frequency => Ok("f32"),
+        | ValueType::Frequency => Ok(ShaderType::F32),
         ValueType::Position2D
         | ValueType::Displacement2D
         | ValueType::Size2D
         | ValueType::Direction2D
-        | ValueType::Vector2 => Ok("vec2<f32>"),
-        ValueType::Position3D | ValueType::Vector3 => Ok("vec3<f32>"),
+        | ValueType::Vector2 => Ok(ShaderType::Vec2F32),
+        ValueType::Position3D | ValueType::Vector3 => Ok(ShaderType::Vec3F32),
         value_type => Err(unsupported_error!(
             "a function's parameter of a {}",
             value_type.label()

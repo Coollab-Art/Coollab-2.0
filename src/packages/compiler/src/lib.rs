@@ -101,7 +101,7 @@ pub mod text;
 pub use bound_slots::{BoundFunction, BoundSlots};
 pub use callee::{BuildFuture, Callee, Compiled};
 pub use compile::{
-    NotShownAsAnImage, compile_root, compile_unit, expand, is_shown_as_a_function_of_a_number,
+    NotShownAsAnImage, compile_root, compile_unit, expand, is_shown_as_a_plot_or_ramp,
     rendered_output_type,
 };
 pub use convert::{

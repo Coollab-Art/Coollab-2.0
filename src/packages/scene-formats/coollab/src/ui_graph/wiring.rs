@@ -270,7 +270,7 @@ fn is_shown_by_the_root(passed: &PassedAsFunction) -> bool {
     };
     (function.as_leaf())
         .and_then(|leaf| ValueFunctionType::in_working_encoding(leaf).ok())
-        .is_some_and(|function| compiler::is_shown_as_a_function_of_a_number(&function))
+        .is_some_and(|function| compiler::is_shown_as_a_plot_or_ramp(&function))
 }
 
 /// Connects each input of `node` that `wiring` wires or composes: from its

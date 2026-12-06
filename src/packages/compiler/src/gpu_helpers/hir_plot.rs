@@ -1,13 +1,10 @@
-use super::function_shader::{
-    FOOTPRINT_VARIABLE, FunctionShader, ImageFilter, UNIFORM_STRUCT, UNIFORM_VARIABLE,
-};
-use super::hir_bake::{FunctionPass, compose_with_size};
+use super::function_pass::FunctionPass;
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
-use crate::uniform_field::wgsl_type_of;
+use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyVector2};
-use slots::{AlphaEncoding, Encoding, Form, InheritedRole, LeafType, Role, SlotType};
+use slots::{AlphaEncoding, Encoding, Form, InheritedRole, LeafType, SlotType};
 use utils::{Result, internal_error};
 
 /// The uniform fields holding the arguments and the values shown, each a `(start, end)`.
@@ -29,32 +26,30 @@ pub struct HirPlot {
     pub label: Option<String>,
     pub function: InputPin<TypedAtConstruction>,
     /// The size of the image, playing the render size.
+    #[hir_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
+    #[hir_node(inherited_role = InheritedRole::ViewedArguments)]
     pub viewed_arguments: InputPin<DtyVector2>,
+    #[hir_node(inherited_role = InheritedRole::ViewedValues)]
     pub viewed_values: InputPin<DtyVector2>,
     function_type: ValueFunctionType,
 }
 
 impl HirPlot {
-    /// Errors unless `function_type` is a function of one number computing one ([`is_plotted`]).
+    /// Errors unless `function_type` is a function of one number computing one
+    /// ([`is_shown_as_a_plot`]).
     pub fn new(function_type: ValueFunctionType) -> Result<Self> {
-        if !is_plotted(&function_type) {
+        if !is_shown_as_a_plot(&function_type) {
             return Err(internal_error!(
                 "plotting a {}, which is no function of one number computing one",
                 function_type.pin_type()
             ));
         }
-        Ok(Self {
+        Ok(hir_plot_with_pins!({
             label: None,
             function: InputPin::new_typed("function", function_type.pin_type()),
-            render_size: InputPin::new("render_size")
-                .with_role(Role::Inherited(InheritedRole::render_size())),
-            viewed_arguments: InputPin::new(ARGUMENTS_FIELD)
-                .with_role(Role::Inherited(InheritedRole::ViewedArguments)),
-            viewed_values: InputPin::new(VALUES_FIELD)
-                .with_role(Role::Inherited(InheritedRole::ViewedValues)),
             function_type,
-        })
+        }))
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
@@ -65,8 +60,8 @@ impl HirPlot {
 
 /// Whether a ValueFunction of `function` is plotted: a function of one number - a `Number`, a
 /// `Percentage`, a `Length`... - computing one.
-pub(crate) fn is_plotted(function: &ValueFunctionType) -> bool {
-    is_of_one_number(function) && wgsl_type_of(&function.encoding).is_ok_and(|ty| ty == "f32")
+pub(crate) fn is_shown_as_a_plot(function: &ValueFunctionType) -> bool {
+    is_of_one_number(function) && ShaderType::of(&function.encoding) == Some(ShaderType::F32)
 }
 
 /// Whether `function` is a function of one number, which a plot or a ramp shows along its width.
@@ -74,7 +69,7 @@ pub(super) fn is_of_one_number(function: &ValueFunctionType) -> bool {
     match &function.form {
         Form::Function { parameters } => matches!(
             parameters.as_slice(),
-            [only] if parameter_wgsl_type(only.value_type).is_ok_and(|ty| ty == "f32")
+            [only] if parameter_shader_type(only.value_type).is_ok_and(|ty| ty == ShaderType::F32)
         ),
         Form::Value | Form::List => false,
     }
@@ -92,51 +87,26 @@ impl DataOutputNode for HirPlot {
 impl TypedHirNode for HirPlot {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
-        let render_size = self.render_size.require_producer()?;
-        let function = FunctionShader::of(
-            graph,
-            &self.function,
-            &self.function_type,
-            ImageFilter::default(),
-        )?;
-        let composed = compose_with_size(
-            &function,
-            &[(ARGUMENTS_FIELD, "vec2f"), (VALUES_FIELD, "vec2f")],
-            |written, size, root| {
-                let inputs = written.prelude_item(UNIFORM_VARIABLE)?;
-                let field = |name| -> Result<String> {
-                    Ok(format!(
-                        "{inputs}.{}",
-                        written.prelude_member(UNIFORM_STRUCT, name)?
-                    ))
-                };
-                Ok(fragment_wgsl(&PlotNames {
-                    size,
-                    arguments: &field(ARGUMENTS_FIELD)?,
-                    values: &field(VALUES_FIELD)?,
-                    footprint: written.prelude_item(FOOTPRINT_VARIABLE)?,
-                    root,
-                }))
-            },
-        )?;
         let pass = FunctionPass {
-            composed: &composed,
-            function: &function,
+            function: &self.function,
+            function_type: &self.function_type,
             encoding: PLOT_ENCODING,
-            render_size,
-            fields: vec![
-                (
-                    ARGUMENTS_FIELD,
-                    self.viewed_arguments.require_producer()?.into_output_pin(),
-                ),
-                (
-                    VALUES_FIELD,
-                    self.viewed_values.require_producer()?.into_output_pin(),
-                ),
+            render_size: &self.render_size,
+            vector_fields: vec![
+                (ARGUMENTS_FIELD, &self.viewed_arguments),
+                (VALUES_FIELD, &self.viewed_values),
             ],
-            label: self.label.unwrap_or_else(|| "Plot".to_owned()),
+            label: self.label.clone().unwrap_or_else(|| "Plot".to_owned()),
         };
-        pass.add_to(graph)
+        pass.add_to(graph, |names| {
+            Ok(fragment_wgsl(&PlotNames {
+                size: &names.size,
+                arguments: &names.field(ARGUMENTS_FIELD)?,
+                values: &names.field(VALUES_FIELD)?,
+                footprint: names.footprint()?,
+                root: names.root,
+            }))
+        })
     }
 }
 
@@ -208,7 +178,7 @@ mod tests {
     use crate::test_utils::compile_blocking;
     use crate::wgsl_composer::CodeEnvironment;
     use runtime::operations::prelude::Executable;
-    use slots::{FloatWidth, Parameter, Parameters, ValueType};
+    use slots::{FloatWidth, Parameter, Parameters, Role, ValueType};
     use std::borrow::Cow;
 
     fn of_a(parameter: ValueType, encoding: Encoding) -> ValueFunctionType {
@@ -232,16 +202,16 @@ mod tests {
     /// A function of a number computing one, or a percentage of one; never one of a position, nor
     /// one computing a colour, which a ramp shows.
     #[test]
-    fn only_a_function_of_one_number_computing_one_is_plotted() {
+    fn only_a_function_of_one_number_computing_one_is_shown_as_a_plot() {
         let number = Encoding::Number(FloatWidth::F32);
-        assert!(is_plotted(&of_a(ValueType::Number, number)));
-        assert!(is_plotted(&of_a(
+        assert!(is_shown_as_a_plot(&of_a(ValueType::Number, number)));
+        assert!(is_shown_as_a_plot(&of_a(
             ValueType::Percentage,
             Encoding::Percentage(slots::ChannelWidth::F32)
         )));
-        assert!(!is_plotted(&of_a(ValueType::Position2D, number)));
-        assert!(!is_plotted(&of_a(ValueType::Number, PLOT_ENCODING)));
-        assert!(!is_plotted(&ValueFunctionType {
+        assert!(!is_shown_as_a_plot(&of_a(ValueType::Position2D, number)));
+        assert!(!is_shown_as_a_plot(&of_a(ValueType::Number, PLOT_ENCODING)));
+        assert!(!is_shown_as_a_plot(&ValueFunctionType {
             encoding: number,
             form: Form::Value,
         }));

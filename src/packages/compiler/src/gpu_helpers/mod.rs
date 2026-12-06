@@ -8,6 +8,7 @@
 
 mod color_target;
 mod enum_position;
+mod function_pass;
 mod function_shader;
 mod hir_all_in_one_compute_pass;
 mod hir_bake;
@@ -40,9 +41,9 @@ pub use hir_initial_color_attachment::*;
 pub use hir_initial_depth_stencil_attachment::*;
 pub use hir_mesh_pass::*;
 pub use hir_plot::HirPlot;
-pub(crate) use hir_plot::is_plotted;
+pub(crate) use hir_plot::is_shown_as_a_plot;
 pub use hir_ramp::HirRamp;
-pub(crate) use hir_ramp::is_a_ramp;
+pub(crate) use hir_ramp::is_shown_as_a_ramp;
 pub(crate) use uniform_fields::UniformFields;
 
 pub use crate::shader_interface::TextureReads;

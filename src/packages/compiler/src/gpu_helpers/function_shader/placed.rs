@@ -1,7 +1,7 @@
 use crate::ir::{
-    HirValueFunction, ValueFunctionInput, ValueFunctionType, argument_name, parameter_wgsl_type,
+    HirValueFunction, ValueFunctionInput, ValueFunctionType, argument_name, parameter_shader_type,
 };
-use crate::uniform_field::wgsl_type_of;
+use crate::uniform_field::shader_type_of;
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, PartNames, WgslComposer};
 use slots::{Application, Form, ValueType};
 use std::collections::HashMap;
@@ -45,7 +45,7 @@ pub(super) fn add_placed_function(
         let value_type = *parameters
             .get(index)
             .with_internal_context(|| format!("no parameter for `{input}` to read"))?;
-        if wgsl_type_of(&read.encoding)? != parameter_wgsl_type(value_type)? {
+        if shader_type_of(&read.encoding)? != parameter_shader_type(value_type)? {
             return Err(unsupported_error!(
                 "reading a parameter, a {}, as `{input}`, a {}",
                 value_type.label(),
@@ -166,7 +166,7 @@ fn add_point_part(composer: &mut WgslComposer, parameters: &[ValueType]) -> Resu
     let mut arguments = Vec::with_capacity(parameters.len());
     let mut assignments = String::new();
     for (index, value_type) in parameters.iter().enumerate() {
-        let ty = parameter_wgsl_type(*value_type)?;
+        let ty = parameter_shader_type(*value_type)?.wgsl();
         wgsl += &format!(
             "var<private> point_value_{index}: {ty};
 fn point_{index}() -> {ty} {{ return point_value_{index}; }}
