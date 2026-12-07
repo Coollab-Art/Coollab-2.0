@@ -91,10 +91,13 @@ impl Document {
                 continue;
             }
             // A value its owner's default sets on an input feeds it, as a wire does.
-            let wired = self.wired_inputs(id);
+            // A wire the graph hides counts too: the document holds it.
             let is_fed = |input: &SlotId| {
-                wired.contains(&input_id(input.as_str()))
-                    || node.payload.declared_values().contains_key(input)
+                let into = InPin {
+                    node: id,
+                    input: input_id(input.as_str()),
+                };
+                self.holds_wire_into(into) || node.payload.declared_values().contains_key(input)
             };
             // TODO(Editor) the error of a default that cannot be placed (one placing itself) shown
             // on its UiNode; until then the compile says nothing is wired into its input.
@@ -117,9 +120,9 @@ impl Document {
             node: owner.node,
             input: input_id(owner.input.as_str()),
         };
-        (self.graph_of(owner.node).into_iter())
-            .flat_map(|graph| graph.wires())
-            .any(|wire| wire.to == into && wire.from.node == owned)
+        // Hidden or not: one whose owner's pins are not read yet is hidden.
+        self.wire_into(into)
+            .is_some_and(|wire| wire.from.node == owned)
     }
 
     /// Onto `edits`, the edits adding `default` as a UiNode of the scene `scene`, at `pos`, owned

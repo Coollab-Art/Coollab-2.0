@@ -36,9 +36,8 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, Document, Edit, NewVersion, NodeId, NodeIdMinter,
-    PortableAsset, PortableNode, PortableNodes, PortableScene, PortableWire, SceneId, UiNodeKind,
-    new_scene_id,
+    AssetFile, AssetId, AssetPlan, Document, Edit, NewVersion, NodeId, NodeIdMinter, PortableAsset,
+    PortableNode, PortableNodes, PortableScene, PortableWire, SceneId, UiNodeKind, new_scene_id,
 };
 use coollab_formats::ui_graph::{Owner, owned_id};
 use coollab_formats::{PlacedAs, default_particle_renderer, intrinsic_ui_node_entry};
@@ -633,7 +632,10 @@ fn pasted_ids(
             let Some(&owner_id) = added.get(&owner.node) else {
                 return true;
             };
-            added.insert(node.id, owned_id(owner_id, &owner.input, rename_scene(*scene)));
+            added.insert(
+                node.id,
+                owned_id(owner_id, &owner.input, rename_scene(*scene)),
+            );
             false
         });
         if owned.len() == before {
