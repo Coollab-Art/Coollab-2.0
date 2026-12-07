@@ -454,6 +454,8 @@ jobs:
           pattern: Coollab-*
           path: packages
           merge-multiple: true
+          # The packages as they were uploaded: a zip would otherwise be unpacked.
+          skip-decompress: true
       - name: Draft the GitHub release
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
