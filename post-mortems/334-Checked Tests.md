@@ -16,7 +16,7 @@ The first Windows CI run to reach the snapshot suite failed five particle collis
 
 **What a pile asserts: mean height, not its top particle.** The plan asserted the highest particle's height. Measured on NVIDIA and WARP, the top differed by 0.1 (-0.30 against -0.20 for `pile`; -0.30 against -0.42 at default bounciness): one GPU leaves a disk perched on two others where another rolls it into the gap. The mean height agreed to 0.01 on every pile (-0.700 against -0.699), and still tells `pile_in_one_pass` (-0.77, sunk into itself) from `pile` and `pile_of_boxes` (-0.57, stacked in columns), so the checks bound it instead.
 
-**At rest by displacement between frames 239 and 240, not by the velocity column.** The particle Table has a `velocity` column, but a settled pile's reads up to 1.08 while its particles move 0.003 a frame: the column holds the step's velocity before the constraints' pushes cancel it. So "settled" is the farthest any particle moved between the two frames, matched by `element_id`.
+**At rest by displacement between frames 239 and 240, not by the velocity column.** The particle Table has a `velocity` column, but a settled pile's reads up to 1.08 while its particles move 0.003 a frame, for a reason not yet found (an open question in the vault's `Particle.md`). So "settled" is the farthest any particle moved between the two frames, matched by `element_id`.
 
 **No overlap bound on the pool.** A pool's disks are born at the spray's origin, so the newborns overlap deeply (0.86 of their size on NVIDIA) whatever Particle Collision does; its check asserts the population (161 on both GPUs: births and deaths follow the clock), the box and the mean height instead.
 
