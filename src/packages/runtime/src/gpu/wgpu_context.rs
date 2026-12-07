@@ -133,7 +133,7 @@ pub struct WgpuContext {
 /// A wgpu instance taking wgpu's environment variables into account: `WGPU_BACKEND=vulkan`
 /// picks a backend (with `VK_DRIVER_FILES` naming lavapipe's ICD, CI's software GPU),
 /// `WGPU_VALIDATION` and the other `WGPU_*` flags turn on wgpu's debugging.
-fn new_instance() -> wgpu::Instance {
+pub fn new_instance() -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
 }
 
@@ -165,7 +165,50 @@ pub async fn request_gpu(
     instance: &wgpu::Instance,
     compatible_surface: Option<&wgpu::Surface<'_>>,
 ) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
-    let adapter = instance
+    #[cfg(not(target_arch = "wasm32"))]
+    let named = adapter_named_by_env(instance, compatible_surface).await?;
+    #[cfg(target_arch = "wasm32")]
+    let named = None;
+    let adapter = match named {
+        Some(adapter) => adapter,
+        None => request_adapter(instance, compatible_surface).await?,
+    };
+    let (device, queue) = adapter
+        .request_device(&device_descriptor(&adapter))
+        .await
+        .context("could not open the GPU")
+        .fix("update your graphics drivers")?;
+    Ok((adapter, device, queue))
+}
+
+/// The adapter whose name contains `WGPU_ADAPTER_NAME`, as wgpu's examples read it, when it is
+/// set: `WGPU_ADAPTER_NAME="basic render"` runs on Windows' software DX12 adapter (WARP), as a
+/// machine with no GPU does.
+#[cfg(not(target_arch = "wasm32"))]
+async fn adapter_named_by_env(
+    instance: &wgpu::Instance,
+    compatible_surface: Option<&wgpu::Surface<'_>>,
+) -> Result<Option<wgpu::Adapter>> {
+    let Ok(name) = std::env::var("WGPU_ADAPTER_NAME") else {
+        return Ok(None);
+    };
+    let name = name.to_lowercase();
+    let adapters = instance.enumerate_adapters(wgpu::Backends::all()).await;
+    let named = adapters.into_iter().find(|adapter| {
+        adapter.get_info().name.to_lowercase().contains(&name)
+            && compatible_surface.is_none_or(|surface| adapter.is_surface_supported(surface))
+    });
+    named
+        .with_context(|| format!("no GPU named like '{name}' (WGPU_ADAPTER_NAME)"))
+        .fix("unset WGPU_ADAPTER_NAME, or set it to a part of an adapter's name")
+        .map(Some)
+}
+
+async fn request_adapter(
+    instance: &wgpu::Instance,
+    compatible_surface: Option<&wgpu::Surface<'_>>,
+) -> Result<wgpu::Adapter> {
+    instance
         .request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
@@ -177,13 +220,7 @@ pub async fn request_gpu(
         })
         .await
         .context("no usable GPU was found")
-        .fix("update your graphics drivers")?;
-    let (device, queue) = adapter
-        .request_device(&device_descriptor(&adapter))
-        .await
-        .context("could not open the GPU")
-        .fix("update your graphics drivers")?;
-    Ok((adapter, device, queue))
+        .fix("update your graphics drivers")
 }
 
 /// See `27-Wgpu Error Handling.md`.

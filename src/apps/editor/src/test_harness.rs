@@ -21,7 +21,7 @@ use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use egui_kittest::{Harness, Node};
 use egui_noodle::Graph;
-use runtime::{OperationKind, Runtime, request_gpu};
+use runtime::{OperationKind, Runtime, new_instance, request_gpu};
 use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -42,7 +42,7 @@ static GPU: OnceLock<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> = OnceLock::new
 
 /// The GPU every test editor runs on, requested on first use.
 pub fn shared_gpu() -> &'static (wgpu::Adapter, wgpu::Device, wgpu::Queue) {
-    GPU.get_or_init(|| pollster::block_on(request_gpu(&wgpu::Instance::default(), None)).unwrap())
+    GPU.get_or_init(|| pollster::block_on(request_gpu(&new_instance(), None)).unwrap())
 }
 
 /// How long a test waits for the editor to settle - a compile on a worker,

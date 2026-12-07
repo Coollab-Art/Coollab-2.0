@@ -11,7 +11,7 @@ use crate::cursor;
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use crate::errors::StatusKey;
 use crate::frame_times::WindowPresence;
-use runtime::{Runtime, configure_default_surface, request_gpu};
+use runtime::{Runtime, configure_default_surface, new_instance, request_gpu};
 
 /// Whether the window is on screen. A hidden one draws nothing to its
 /// surface, but runs every frame and answers every command the same.
@@ -56,7 +56,7 @@ impl EditorWindow {
         window_mode: WindowMode,
         environment: EditorEnvironment,
     ) -> Result<Self> {
-        let instance = wgpu::Instance::default();
+        let instance = new_instance();
         let surface = instance
             .create_surface(window.clone())
             .context("could not create the window's surface")?;
