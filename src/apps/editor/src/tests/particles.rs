@@ -6,7 +6,7 @@
 
 use super::preview::export;
 use super::{forget_library_files, is_shown, open_nodes_menu, reload_entry, reload_rule_file};
-use crate::command::commands::graph::{self, AddNode, scenes_fitting_input};
+use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::runtime::ReadCounters;
 use crate::command::commands::scene::NewScene;
@@ -20,6 +20,7 @@ use crate::document::{
 use crate::errors::StatusKey;
 use crate::placeable;
 use crate::placeable::PlaceAt;
+use crate::placeable::scenes_fitting_input;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::particles::Dimension;

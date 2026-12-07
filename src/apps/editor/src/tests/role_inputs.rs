@@ -9,12 +9,13 @@
 use super::library_copies::render;
 use super::{reload_entry, undo, wires};
 use crate::command::CommandCompletion;
-use crate::command::commands::graph::{AddNode, Connect, Delete, PickScene, scenes_fitting_input};
+use crate::command::commands::graph::{AddNode, Connect, Delete, PickScene};
 use crate::command::commands::history::Batch;
 use crate::command::commands::{SceneToRun, canvas};
 use crate::document::test_support::{brick_entry, entry_id, input};
 use crate::document::{NodeId, WirePlug, input_id, output_id};
 use crate::placeable::PlaceAt;
+use crate::placeable::scenes_fitting_input;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use egui::accesskit::Role;

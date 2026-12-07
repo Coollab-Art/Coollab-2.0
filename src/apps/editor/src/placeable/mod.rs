@@ -4,6 +4,11 @@
 //! placing it reuses the project's copy of that version, and a copy of an
 //! older one only serves the UiNodes already placing it.
 
+mod fitting;
+
+pub(crate) use fitting::fits_in_place_of;
+pub use fitting::{FittingScene, scenes_fitting, scenes_fitting_input};
+
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, NodeId, SceneId};
 use coollab_formats::{AuthoredSceneKind, PlacementTarget, UiNodeKind, intrinsic_ui_node_entries};

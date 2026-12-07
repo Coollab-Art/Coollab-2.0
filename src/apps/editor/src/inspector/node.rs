@@ -2,9 +2,7 @@ use super::editing_spec::editing_spec_editor;
 use super::hint;
 use super::table_input::table_inputs;
 use super::value_widgets::value_widget;
-use crate::command::commands::graph::{
-    FittingScene, PLAYS_A_PART, SetPlacedAs, placed_as_label, scenes_fitting, scenes_fitting_input,
-};
+use crate::command::commands::graph::{PLAYS_A_PART, SetPlacedAs, placed_as_label};
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
@@ -14,6 +12,7 @@ use crate::document::{
 use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
 use crate::node_graph::node_toggles;
+use crate::placeable::{FittingScene, scenes_fitting, scenes_fitting_input};
 use crate::searchable_dropdown::{DropdownEntry, searchable_dropdown};
 use crate::widgets::{self, Enabled};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;

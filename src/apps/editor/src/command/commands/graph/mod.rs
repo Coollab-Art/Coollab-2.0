@@ -41,7 +41,7 @@ pub use move_node_into_wire::MoveNodeIntoWire;
 pub use move_nodes::MoveNodes;
 pub use move_nodes_by::MoveNodesBy;
 pub use paste::Paste;
-pub use pick_scene::{FittingScene, PickScene, scenes_fitting, scenes_fitting_input};
+pub use pick_scene::PickScene;
 pub use portable_nodes::PortableNodes;
 pub use recompose_pin::RecomposePin;
 pub use reset_wire_conversion::ResetWireConversion;

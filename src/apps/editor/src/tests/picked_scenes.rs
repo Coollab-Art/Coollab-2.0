@@ -10,12 +10,13 @@ use super::{click_label, is_shown, place, reload_entries, selection, undo};
 use crate::command::CommandCompletion;
 use crate::command::commands::SceneToRun;
 use crate::command::commands::graph::{
-    self, AddNode, CollapseIntoInput, Connect, PickScene, SetPinValue, scenes_fitting,
+    self, AddNode, CollapseIntoInput, Connect, PickScene, SetPinValue,
 };
 use crate::command::commands::{canvas, preview, scene};
 use crate::document::test_support::{PLOT_BRICK, brick_entry, entry_id, input};
 use crate::document::{NodeId, SceneId, input_id, output_id};
 use crate::placeable::PlaceAt;
+use crate::placeable::scenes_fitting;
 use crate::test_harness::TestEditor;
 use coollab_formats::built_in_scenes;
 use egui::Pos2;
