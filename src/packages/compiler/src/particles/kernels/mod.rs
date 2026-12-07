@@ -321,9 +321,13 @@ impl UpdatePart {
 }
 
 /// The kernels of a step's update (`UpdatePart`).
-#[expect(
-    clippy::large_enum_variant,
-    reason = "made once per compile and only borrowed after: its size costs nothing"
+// Only large where pointers are 64 bits: in a browser the variants are close enough.
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(
+        clippy::large_enum_variant,
+        reason = "made once per compile and only borrowed after: its size costs nothing"
+    )
 )]
 pub enum UpdateKernels {
     Whole(Kernel),
