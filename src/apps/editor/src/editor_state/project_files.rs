@@ -172,7 +172,10 @@ impl EditorState {
                     (
                         StatusKey::Origin(path.clone()),
                         error.clone(),
-                        Some(Location::Nodes(self.document.nodes_placing(&scenes))),
+                        Some(Location::shown_nodes(
+                            &self.document,
+                            self.document.nodes_placing(&scenes),
+                        )),
                     )
                 })
             })
@@ -312,7 +315,7 @@ impl EditorState {
             Some((
                 StatusKey::MissingFile(*asset),
                 error,
-                Some(Location::Nodes(nodes)),
+                Some(Location::shown_nodes(&self.document, nodes)),
             ))
         });
         let statuses: Vec<_> = statuses.collect();

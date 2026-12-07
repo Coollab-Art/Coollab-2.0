@@ -239,7 +239,10 @@ impl EditorState {
         if FAULT_COMPILE.is_on() {
             let error = user_error!("a pretend compile error, from the Debug menu")
                 .fix("turn off Fault: Compile error in the Debug menu");
-            return self.fail_to_start_compile(error, Some(Location::node(previewed)));
+            return self.fail_to_start_compile(
+                error,
+                Some(Location::shown_node(&self.document, previewed)),
+            );
         }
         let started = self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Preview,
@@ -351,7 +354,7 @@ impl EditorState {
                 Some(error) => self.errors.set_status(
                     StatusKey::Interface(id),
                     error.clone(),
-                    Some(Location::node(id)),
+                    Some(Location::shown_node(&self.document, id)),
                 ),
                 None => self.errors.clear_status(&StatusKey::Interface(id)),
             }
@@ -365,7 +368,11 @@ impl EditorState {
         let failures: Vec<_> = (self.document.nodes())
             .filter_map(|(id, node)| {
                 let error = node.payload.interface_state().failure()?.clone();
-                Some((StatusKey::Interface(id), error, Some(Location::node(id))))
+                Some((
+                    StatusKey::Interface(id),
+                    error,
+                    Some(Location::shown_node(&self.document, id)),
+                ))
             })
             .collect();
         self.errors
@@ -427,8 +434,11 @@ impl EditorState {
                 if said_on_node {
                     self.errors.clear_status(&StatusKey::Compile);
                 } else {
-                    self.errors
-                        .set_status(StatusKey::Compile, error, node.map(Location::node));
+                    self.errors.set_status(
+                        StatusKey::Compile,
+                        error,
+                        node.map(|node| Location::shown_node(&self.document, node)),
+                    );
                 }
             }
         }
@@ -449,7 +459,7 @@ impl EditorState {
             Some((
                 StatusKey::SceneWarning(node),
                 warning,
-                Some(Location::node(node)),
+                Some(Location::shown_node(&self.document, node)),
             ))
         });
         self.errors
@@ -502,7 +512,11 @@ impl EditorState {
         self.errors.replace_statuses(
             |key| matches!(key, StatusKey::PinValue(_)),
             projected.misfits.into_iter().map(|(node, error)| {
-                (StatusKey::PinValue(node), error, Some(Location::node(node)))
+                (
+                    StatusKey::PinValue(node),
+                    error,
+                    Some(Location::shown_node(&self.document, node)),
+                )
             }),
         );
         for error in projected.table_failures {

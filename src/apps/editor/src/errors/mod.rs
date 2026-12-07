@@ -23,7 +23,7 @@ mod window;
 pub use widget::{highlight_nodes, show_error_body, show_location_link, take_highlighted_nodes};
 pub use window::{show_errors_menu, show_errors_window};
 
-use crate::document::{AssetId, NodeId};
+use crate::document::{AssetId, Document, NodeId};
 use coollab_formats::ui_graph::ParticleHint;
 use coollab_scenes::EntryLocation;
 use std::collections::{BTreeMap, VecDeque};
@@ -42,8 +42,23 @@ pub enum Location {
 }
 
 impl Location {
-    pub fn node(node: NodeId) -> Self {
-        Location::Nodes(vec![node])
+    /// The UiNodes `nodes` of `document`, each shown as the UiNode the canvas shows it inside: a
+    /// UiNode another owns - a function picked for its input - as its outermost owner
+    /// (`Document::outermost_owner`).
+    pub fn shown_nodes(document: &Document, nodes: impl IntoIterator<Item = NodeId>) -> Self {
+        let mut shown: Vec<NodeId> = Vec::new();
+        for node in nodes {
+            let node = document.outermost_owner(node);
+            if !shown.contains(&node) {
+                shown.push(node);
+            }
+        }
+        Location::Nodes(shown)
+    }
+
+    /// [`Self::shown_nodes`] of one UiNode.
+    pub fn shown_node(document: &Document, node: NodeId) -> Self {
+        Self::shown_nodes(document, [node])
     }
 }
 
@@ -460,12 +475,12 @@ mod tests {
     fn node_errors_come_from_active_statuses_only() {
         let mut errors = Errors::default();
         let node = crate::document::NodeIdMinter::new().unwrap().mint();
-        errors.report(user_error!("once"), Some(Location::node(node)));
+        errors.report(user_error!("once"), Some(Location::Nodes(vec![node])));
         assert!(errors.node_errors().is_empty());
         errors.set_status(
             StatusKey::Compile,
             user_error!("broken"),
-            Some(Location::node(node)),
+            Some(Location::Nodes(vec![node])),
         );
         assert_eq!(errors.node_errors().len(), 1);
         errors.clear_status(&StatusKey::Compile);

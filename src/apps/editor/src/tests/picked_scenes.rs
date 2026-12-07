@@ -5,14 +5,14 @@
 //! and Double z to pick - and on Filter, its predicate picked.
 
 use super::tables::{authored, cell, new_table, node_placing};
-use super::{place, selection};
+use super::{place, reload_entries, selection};
 use crate::command::CommandCompletion;
 use crate::command::commands::SceneToRun;
 use crate::command::commands::graph::{
     self, AddNode, Connect, PickScene, SetPinValue, scenes_fitting,
 };
 use crate::command::commands::{preview, scene};
-use crate::document::test_support::{entry_id, input};
+use crate::document::test_support::{PLOT_BRICK, brick_entry, entry_id, input};
 use crate::document::{NodeId, SceneId, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
@@ -380,6 +380,46 @@ fn assert_copied_with_its_square(editor: &TestEditor, copy: NodeId, square: Node
     assert_eq!(scene_of(copied), scene_of(square));
     assert_eq!(pin_value(editor, copied, "size"), Some(QUARTER));
     assert!(!selection(editor).contains(&copied));
+}
+
+/// What fails in a UiNode another owns - a Plot picked, nothing wired into its curve - is shown on
+/// its owner, the UiNode the canvas shows it inside.
+#[test]
+fn what_fails_in_a_pick_is_shown_on_its_owner() {
+    let mut editor = TestEditor::new();
+    reload_entries(
+        &mut editor,
+        vec![brick_entry("Bricks/Plot.clbbrick", PLOT_BRICK)],
+    );
+    let outline = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
+    // Previewed alone, the Outline shows the curve of its role input, which reads no shape:
+    // something must read its value.
+    let soft_shape = place(
+        &mut editor,
+        "Bricks/Soft Shape.clbbrick",
+        Pos2::new(300.0, 0.0),
+    );
+    editor
+        .run_command(Connect {
+            from: egui_noodle::OutPin {
+                node: outline,
+                output: output_id("main"),
+            },
+            to: input(soft_shape, "shape"),
+            quick_fix: None,
+        })
+        .unwrap();
+    super::preview(&mut editor, soft_shape);
+    editor.settle();
+    assert!(editor.take_error().is_none());
+
+    pick_entry(&mut editor, outline, "shape", "Bricks/Plot.clbbrick");
+    let plot = owned(&editor, outline, "shape");
+    assert!(editor.take_error().is_some());
+    while editor.take_error().is_some() {}
+    let shown_on = editor.errors.node_errors();
+    assert!(shown_on.contains_key(&outline), "{shown_on:?}");
+    assert!(!shown_on.contains_key(&plot), "{shown_on:?}");
 }
 
 /// The one UiNode selected.
