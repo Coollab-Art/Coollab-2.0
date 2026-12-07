@@ -42,6 +42,10 @@ cargo run -p tests -- --refs-override refs-gltf --group core
 # Verbose output (prints each passing test)
 cargo run -p tests -- --verbose
 
+# On another GPU than the default, picked by a part of its adapter's name: here WARP, the
+# software GPU CI's Windows tests render on, to reproduce a failure only CI shows
+WGPU_ADAPTER_NAME="basic render" cargo run -p tests -- --test pile
+
 # Each compared frame in a RenderDoc capture, one per frame (guidelines/profiling.md)
 "C:/Program Files/RenderDoc/renderdoccmd.exe" capture -c captures/state -w target/debug/tests.exe --test state_difference --capture
 
