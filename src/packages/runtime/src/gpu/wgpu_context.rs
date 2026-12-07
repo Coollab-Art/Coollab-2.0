@@ -130,6 +130,13 @@ pub struct WgpuContext {
     uncaptured_error: Arc<Mutex<Option<Error>>>,
 }
 
+/// A wgpu instance taking wgpu's environment variables into account: `WGPU_BACKEND=vulkan`
+/// picks a backend (with `VK_DRIVER_FILES` naming lavapipe's ICD, CI's software GPU),
+/// `WGPU_VALIDATION` and the other `WGPU_*` flags turn on wgpu's debugging.
+fn new_instance() -> wgpu::Instance {
+    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
+}
+
 fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'_> {
     wgpu::DeviceDescriptor {
         label: Some("Device"),
@@ -210,7 +217,7 @@ impl WgpuContext {
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
-        let instance = wgpu::Instance::default();
+        let instance = new_instance();
         let surface = instance
             .create_surface(window)
             .context("creating the window's surface")?;
@@ -230,7 +237,7 @@ impl WgpuContext {
 
     /// For offline rendering (e.g. snapshot tests, image export).
     pub async fn new_headless() -> Result<Self> {
-        let instance = wgpu::Instance::default();
+        let instance = new_instance();
         Self::create(&instance, None).await
     }
 
