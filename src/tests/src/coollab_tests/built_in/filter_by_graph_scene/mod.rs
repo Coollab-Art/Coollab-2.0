@@ -13,7 +13,7 @@ use crate::coollab_tests::Project;
 use crate::coollab_tests::{ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
-use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
+use coollab_formats::ui_graph::{Owner, UiGraph, UiNodeIndex};
 use coollab_formats::{
     BuiltInSource, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, PlacedScene,
     UiNodeKind, ValueDeclaration, own_ui_node_value_key,
@@ -54,16 +54,28 @@ pub fn test() -> Result<Project> {
         ],
     };
 
-    let mut filter = PlacedScene::new(FILTER);
-    filter.picks.insert(SlotId::new("predicate")?, PAST_A_HALF);
+    let filtered = ui_node("filtered", UiNodeKind::Scene(PlacedScene::new(FILTER)));
+    // Picked for its predicate: a UiNode it owns, wired into it.
+    let mut predicate = ui_node(
+        "predicate",
+        UiNodeKind::Scene(PlacedScene::new(PAST_A_HALF)),
+    );
+    predicate.owner = Some(Owner {
+        node: filtered.id,
+        input: SlotId::new("predicate")?,
+    });
     Ok(Project {
         graph: UiGraph {
             scene: ROOT,
             nodes: vec![
                 ui_node("rows", UiNodeKind::Scene(PlacedScene::new(ROWS))),
-                ui_node("filtered", UiNodeKind::Scene(filter)),
+                filtered,
+                predicate,
             ],
-            connections: vec![wire(0, "table", 1, "table")?],
+            connections: vec![
+                wire(0, "table", 1, "table")?,
+                wire(2, "keep", 1, "predicate")?,
+            ],
         },
         shown: UiNodeIndex(1),
         scenes: scenes(past_a_half)?,

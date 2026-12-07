@@ -19,7 +19,6 @@ use slots::{
     LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, RadianceParts, Role, SlotId,
     SlotPath, SlotType, Stored, ValueType,
 };
-use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, LazyLock};
 use strum::IntoEnumIterator;
@@ -90,15 +89,6 @@ pub const VALUE_INPUT: &str = "own_value";
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
 pub struct PlacedScene {
     pub scene: SceneId,
-    /// The scene picked for each input of its scene taking one as a function
-    /// (`slots::FunctionSignature`), which it calls, and for each input placing a
-    /// function while nothing is wired into it (`places_a_function`: an
-    /// Outline's shape), placed there in place of its default: authored, so
-    /// picking another recompiles. One its scene no longer declares stays,
-    /// like a wire into a missing input; one into an input a wire feeds
-    /// waits for the wire to go.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub picks: BTreeMap<SlotId, SceneId>,
     pub placed_as: PlacedAs,
 }
 
@@ -330,12 +320,12 @@ pub struct OutputDeclaration {
 }
 
 impl UiNodeKind {
-    /// The project's scenes it runs: the one it places, and those picked
-    /// for its function inputs.
+    /// The project's scene it runs: the one it places. Those picked for its function inputs
+    /// are UiNodes of their own, which it owns (`UiNode::owner`).
     pub fn scenes(&self) -> Vec<SceneId> {
         self.as_placed_scene()
             .into_iter()
-            .flat_map(|call| std::iter::once(call.scene).chain(call.picks.values().copied()))
+            .map(|call| call.scene)
             .collect()
     }
 
@@ -439,12 +429,7 @@ impl UiNodeKind {
     /// moving it to another project does, where the entries have other ids.
     pub fn with_scenes_renamed(mut self, rename: impl Fn(SceneId) -> SceneId) -> Self {
         match &mut self {
-            UiNodeKind::Scene(call) => {
-                call.scene = rename(call.scene);
-                for picked in call.picks.values_mut() {
-                    *picked = rename(*picked);
-                }
-            }
+            UiNodeKind::Scene(call) => call.scene = rename(call.scene),
             UiNodeKind::Rule(rule) => rule.entry = RuleId::of_entry(rename(rule.entry.entry())),
             UiNodeKind::Input(_)
             | UiNodeKind::InheritedInput(_)
@@ -696,11 +681,10 @@ impl ValueDeclaration {
 }
 
 impl PlacedScene {
-    /// Running `scene`, no scene picked yet.
+    /// Running `scene`.
     pub fn new(scene: SceneId) -> Self {
         Self {
             scene,
-            picks: BTreeMap::new(),
             placed_as: PlacedAs::Scene,
         }
     }

@@ -141,6 +141,7 @@ impl Document {
             | Edit::SetFolder { .. }
             | Edit::SetMetadata { .. }
             | Edit::SetParticleShape { .. }
+            | Edit::SetOwner { .. }
             | Edit::MoveNode { .. } => {}
         }
     }

@@ -145,7 +145,7 @@ mod tests {
     use crate::document::{Document, NewVersion, SceneId};
     use compiler::NotShownAsAnImage;
     use compiler::hir_graph::HirGraph;
-    use compiler::ir::{HirConstantDyn, HirEmbeddedFile, HirParseCsv, UpdateRate};
+    use compiler::ir::{HirConstantDyn, HirEmbeddedFile, HirParseCsv};
     use compiler::particles::ParticleShape;
     use compiler::particles::{
         AttributeKey, Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRule,
@@ -153,7 +153,9 @@ mod tests {
         SystemSource, plan_particle_system,
     };
     use compiler::pin::PinType;
-    use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
+    use coollab_formats::ui_graph::{
+        UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
+    };
     use coollab_formats::{Audience, PlacedScene, RuleReflection, UiNodeKind};
     use coollab_scenes::{CopySource, EntryLocation, LibraryEntry, SceneCopySource};
     use runtime::{NodeId, UiNodePath};
@@ -344,23 +346,19 @@ void main() { gl_FragColor = vec4(1.0); }
                     }) {
                         continue;
                     }
-                    let ui_graph = UiGraph {
+                    let mut ui_graph = UiGraph {
                         // The graph placing it: any does.
                         scene: SceneId::from_raw(0),
-                        nodes: vec![UiNode {
-                            instance_label: entry.to_string(),
-                            id: NodeId::new(0, 0),
-                            kind: UiNodeKind::Scene(PlacedScene::new(scene)),
-                            update_rate: UpdateRate::EveryFrame,
-                            split_inputs: Default::default(),
-                            input_default: None,
-                            enabled: true,
-                            compile_time_values: Default::default(),
-                            filter: Default::default(),
-                        }],
+                        nodes: vec![UiNode::new(
+                            NodeId::new(0, 0),
+                            entry.to_string(),
+                            UiNodeKind::Scene(PlacedScene::new(scene)),
+                        )],
                         connections: vec![],
                     };
-                    let built = build_preview_graph(&ui_graph, UiNodeIndex(0), &scenes);
+                    // As the document holds it: its defaults placed into its inputs.
+                    let built = place_owned_defaults(&mut ui_graph, &scenes)
+                        .and_then(|()| build_preview_graph(&ui_graph, UiNodeIndex(0), &scenes));
                     let compiled = match built {
                         Ok((graph, _)) => compiler::compile_root(Box::new(graph), &task).await,
                         Err(error) => Err(error),

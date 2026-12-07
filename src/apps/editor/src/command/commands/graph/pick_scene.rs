@@ -3,13 +3,15 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, Edit, NodeId, UiNodeKind};
+use crate::document::{Document, Edit, NodeId, push_placed_for};
 use crate::placeable;
+use coollab_formats::ui_graph::owned_id;
 use coollab_formats::{DefaultFunctions, fits_in_place_of_default};
 use coollab_scenes::SceneLibrary;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{FunctionSignature, InputSlot, Interface, LibraryEntryId, SlotId};
+use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Pick the scene a node calls for one of its inputs taking a scene as a function, or places into
@@ -30,24 +32,39 @@ impl Command for PickScene {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let slot = SlotId::new(&self.slot)?;
         let scene = self.scene.scene(ctx)?;
-        let mut kind = ctx
-            .document
-            .node(self.node)
-            .with_internal_context(|| format!("picking a scene for node {}", self.node))?
-            .payload
-            .kind()
-            .clone();
-        let UiNodeKind::Scene(call) = &mut kind else {
+        let picked = owned_id(self.node, &slot, scene);
+        let replaced = ctx.document.owned_at(self.node, &slot);
+        if replaced == Some(picked) {
+            return Ok(CommandOutput::Nothing.into());
+        }
+        let owner = (ctx.document.node(self.node))
+            .with_internal_context(|| format!("picking a scene for node {}", self.node))?;
+        if owner.payload.kind().as_placed_scene().is_none() {
             return Err(internal_error!(
                 "picking a scene for node {}, which places no scene",
                 self.node
             ));
-        };
-        call.picks.insert(slot, scene);
-        ctx.apply(Edit::SetKind {
-            id: self.node,
-            kind,
-        })?;
+        }
+        let pos = owner.pos;
+        let in_scene = (ctx.document.scene_of(self.node))
+            .with_internal_context(|| format!("node {} is in no scene", self.node))?;
+        // The UiNode it replaces goes with the ones it owns, which the document's convergence
+        // removes once they are orphans; the scene picked comes with its own defaults.
+        if let Some(replaced) = replaced {
+            ctx.apply(Edit::RemoveNode(replaced))?;
+        }
+        let mut edits = Vec::new();
+        push_placed_for(
+            &mut edits,
+            ctx.document.compilable_scenes(),
+            (in_scene, pos),
+            (self.node, &slot),
+            (picked, scene),
+            BTreeMap::new(),
+        )?;
+        for edit in edits {
+            ctx.apply(edit)?;
+        }
         Ok(CommandOutput::Nothing.into())
     }
 

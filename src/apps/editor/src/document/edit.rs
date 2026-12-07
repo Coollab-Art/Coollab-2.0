@@ -9,13 +9,15 @@ use super::{
 };
 use compiler::particles::ParticleFilter;
 use compiler::particles::ParticleShape;
+use coollab_formats::ui_graph::Owner;
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, Wire};
 use runtime::ColumnId;
 use scene_format::EntryMetadata;
 use slots::prelude::Value;
-use slots::{Conversion, SlotPath};
+use slots::{Conversion, SlotId, SlotPath};
+use std::collections::BTreeMap;
 use table::{AuthoredTable, Column, Row, RowId, RowsLocation, TableSource};
 use utils::{OptionExt, Result, internal_error};
 
@@ -219,6 +221,14 @@ pub enum Edit {
     SetEnabled {
         id: NodeId,
         enabled: bool,
+    },
+    /// The input of another UiNode it feeds as the function placed there, and the values that
+    /// function's default sets on its inputs (`ui_graph::UiNode::owner`): set when it is placed
+    /// for its owner, `None` once it is a UiNode of its own. Recompiles.
+    SetOwner {
+        id: NodeId,
+        owner: Option<Owner>,
+        declared_values: BTreeMap<SlotId, serde_json::Value>,
     },
     /// Which particles a rule's stages run on, or a renderer draws.
     /// Recompiles.
@@ -585,6 +595,14 @@ impl Edit {
             }
             Edit::SetFilter { id, filter } => {
                 store::set_filter(loro, scene_of(id, "filtering")?, id, &filter)?;
+            }
+            Edit::SetOwner {
+                id,
+                owner,
+                declared_values,
+            } => {
+                let scene = scene_of(id, "setting the owner of")?;
+                store::set_owner(loro, scene, id, owner.as_ref(), &declared_values)?;
             }
             Edit::SetSplit { id, pin, split } => {
                 store::set_split(loro, scene_of(id, "splitting a pin of")?, id, &pin, split)?;

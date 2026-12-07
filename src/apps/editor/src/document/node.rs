@@ -8,6 +8,7 @@
 
 use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use compiler::particles::{ParticleFilter, drive_toggle_id};
+use coollab_formats::ui_graph::Owner;
 use coollab_formats::ui_graph::ParticleRole;
 use coollab_formats::{
     AuthoredSceneKind, PinsFrom, RuleCall, inherited_input_name, places_a_function,
@@ -66,6 +67,13 @@ pub struct UiNode {
     /// particle for any other UiNode. Beside `kind`, like `enabled`.
     /// Recompiles when it changes.
     pub(super) filter: ParticleFilter<NodeId>,
+    /// The input of another UiNode it feeds as the function placed there - its default, or a
+    /// scene picked (`ui_graph::UiNode::owner`) -, which the canvas hides it inside; `None` for a
+    /// UiNode the user placed. Recompiles when it changes.
+    pub(super) owner: Option<Owner>,
+    /// The values its owner's default sets on its inputs: what an input it holds no value of
+    /// takes, in place of its scene's default.
+    pub(super) declared_values: BTreeMap<SlotId, serde_json::Value>,
     /// The slots of the scene it places, of the rule it places, or an
     /// Input's or Output's own (`UiNodeKind::own_interface`). Derived, never
     /// edited: taken from the same `Scene` compilation places - the
@@ -193,10 +201,13 @@ pub struct AuthoredUiNode {
     pub tables: BTreeMap<SlotPath, AuthoredTable>,
     pub enabled: bool,
     pub filter: ParticleFilter<NodeId>,
+    pub owner: Option<Owner>,
+    pub declared_values: BTreeMap<SlotId, serde_json::Value>,
 }
 
 impl AuthoredUiNode {
-    /// A UiNode of `kind` as it is placed: nothing set on it, enabled, running on every particle.
+    /// A UiNode of `kind` as it is placed: nothing set on it, enabled, running on every particle,
+    /// owned by none.
     pub fn placing(kind: UiNodeKind) -> Self {
         Self {
             kind,
@@ -205,6 +216,8 @@ impl AuthoredUiNode {
             tables: BTreeMap::new(),
             enabled: true,
             filter: ParticleFilter::default(),
+            owner: None,
+            declared_values: BTreeMap::new(),
         }
     }
 }
@@ -227,6 +240,8 @@ impl UiNode {
             tables,
             enabled,
             filter,
+            owner,
+            declared_values,
         } = authored;
         let mut node = Self {
             kind,
@@ -235,6 +250,8 @@ impl UiNode {
             tables,
             enabled,
             filter,
+            owner,
+            declared_values,
             // Read just below.
             interface: InterfaceState::Pending,
             placed_in_dimension: None,
@@ -318,11 +335,11 @@ impl UiNode {
     }
 
     /// Reads again what its role inputs place while nothing is wired into them, as `entries`
-    /// now derives the scenes: the scene picked, else its default.
+    /// now derives the scenes: their defaults.
     fn refresh_role_defaults(&mut self, entries: &DerivedEntries) {
         self.role_defaults = match &self.kind {
             UiNodeKind::Scene(call) if self.interface().is_some() => {
-                role_default_types(&entries.scenes, &call.scene, &call.picks, &mut Vec::new())
+                role_default_types(&entries.scenes, &call.scene, &mut Vec::new())
                     // A default missing or not loading places none: its pins show the types its
                     // scene declares, and the compile of this UiNode reports the same error.
                     .unwrap_or_else(|_| BTreeMap::new())
@@ -486,8 +503,15 @@ impl UiNode {
     ) -> Option<(Cow<'a, Value>, Option<Error>)> {
         let dimension = self.dimension();
         let default = pin.fields(dimension).default.as_ref()?;
+        // What its owner's default declares, read as the scene's default is - one that no longer
+        // reads leaves the scene's.
+        let declared = (self.declared_values.get(&pin.contract.id))
+            .and_then(|written| pin.value_from_written(written).ok());
         Some(match self.pin_value(input_id(pin.contract.id.as_str())) {
-            None => (Cow::Borrowed(default), None),
+            None => match declared {
+                Some(declared) => (Cow::Owned(declared), None),
+                None => (Cow::Borrowed(default), None),
+            },
             Some(value) if !pin_takes(pin, value) => {
                 let of_another_type = user_error!(
                     "the value set on pin \"{}\" is a {}, but the pin now takes a {}",
@@ -555,13 +579,15 @@ impl UiNode {
         self.kind.scene()
     }
 
-    /// The scene picked for each function input of its scene; none for a
-    /// UiNode intrinsic to the scene.
-    pub fn picks(&self) -> &BTreeMap<SlotId, SceneId> {
-        static NO_PICKS: BTreeMap<SlotId, SceneId> = BTreeMap::new();
-        self.kind
-            .as_placed_scene()
-            .map_or(&NO_PICKS, |call| &call.picks)
+    /// The input of another UiNode it feeds as the function placed there; `None` for a UiNode
+    /// the user placed.
+    pub fn owner(&self) -> Option<&Owner> {
+        self.owner.as_ref()
+    }
+
+    /// The values its owner's default sets on its inputs.
+    pub fn declared_values(&self) -> &BTreeMap<SlotId, serde_json::Value> {
+        &self.declared_values
     }
 
     /// Whether its scene's input `slot` is an argument of the function every wire out of it

@@ -110,16 +110,14 @@ impl DefaultFunctions for Scenes {
 }
 
 /// The type of the function each role input of a single value of `holder` places while nothing
-/// is wired into it, by input: what its placement lifts, or reads by the domain rule - the
-/// function `picks` names for it, else its default, itself placed with its own defaults
-/// ([`placed_output_type`]). Where no graph is lowered: the compile places the functions
+/// is wired into it, by input: what its placement lifts, or reads by the domain rule - its
+/// default, itself placed with its own defaults ([`placed_output_type`]). Where no graph is lowered: the compile places the functions
 /// themselves. `placing` are the defaults being placed, the outermost first: one placing itself
 /// is left out, for the compile to refuse. An error where `holder` or a default is missing or
 /// does not load.
 pub fn role_default_types<D: DefaultFunctions>(
     defaults: &D,
     holder: &D::Id,
-    picks: &BTreeMap<SlotId, D::Id>,
     placing: &mut Vec<D::Id>,
 ) -> Result<BTreeMap<SlotId, SlotType>> {
     let interface = defaults.interface_of(holder)?;
@@ -129,8 +127,7 @@ pub fn role_default_types<D: DefaultFunctions>(
     };
     for slot in (interface.inputs.iter()).filter(lifts_or_reads_by_domain) {
         let id = &slot.contract.id;
-        let Some(default) = (picks.get(id).cloned()).or_else(|| defaults.default_of(holder, slot))
-        else {
+        let Some(default) = defaults.default_of(holder, slot) else {
             continue;
         };
         if placing.contains(&default) {
@@ -154,7 +151,7 @@ pub fn placed_output_type<D: DefaultFunctions>(
     id: &D::Id,
     placing: &mut Vec<D::Id>,
 ) -> Result<Option<SlotType>> {
-    let its_defaults = role_default_types(defaults, id, &BTreeMap::new(), placing)?;
+    let its_defaults = role_default_types(defaults, id, placing)?;
     let placement =
         (defaults.interface_of(id)?).placement(None, |input| its_defaults.get(input).cloned())?;
     Ok(placement.output_types.into_iter().next().flatten())

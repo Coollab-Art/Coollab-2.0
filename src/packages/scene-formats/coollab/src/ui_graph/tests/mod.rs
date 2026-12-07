@@ -193,9 +193,12 @@ struct Previewed {
     shown: UiNodeIndex,
 }
 
-/// `previewed` built as the preview shows it.
+/// `previewed` built as the preview shows it, each input left unwired fed the UiNodes its
+/// defaults place, as the editor's document holds them ([`place_owned_defaults`]).
 fn build_preview(previewed: &Previewed, scenes: &Scenes) -> Result<(HirGraph, Vec<Error>)> {
-    build_preview_graph(&previewed.graph, previewed.shown, scenes)
+    let mut graph = previewed.graph.clone();
+    place_owned_defaults(&mut graph, scenes)?;
+    build_preview_graph(&graph, previewed.shown, scenes)
 }
 
 fn ui_node(scene: SceneId, instance_label: &str) -> UiNode {
@@ -213,7 +216,20 @@ fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
         enabled: true,
         compile_time_values: Default::default(),
         filter: Default::default(),
+        owner: None,
+        declared_values: BTreeMap::new(),
     }
+}
+
+/// A UiNode of `scene` labelled `instance_label`, owned by `owner` as the function of its input
+/// `input`: picked for it.
+fn owned_by(owner: &UiNode, input: &str, scene: SceneId, instance_label: &str) -> UiNode {
+    let mut owned = ui_node(scene, instance_label);
+    owned.owner = Some(Owner {
+        node: owner.id,
+        input: SlotId::new(input).unwrap(),
+    });
+    owned
 }
 
 /// A wire from the only output of the UiNode at `from`, an image, into

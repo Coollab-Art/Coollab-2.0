@@ -37,7 +37,7 @@ mod wires;
 pub(super) use assets::{assets, insert_asset, missing, remove_asset, set_missing, update_asset};
 pub(super) use nodes::{
     StoredNode, insert_node, kind_with_field, node_read, parse_node, remove_node, set_enabled,
-    set_filter, set_kind, set_pin_value, set_pos, set_split,
+    set_filter, set_kind, set_owner, set_pin_value, set_pos, set_split,
 };
 pub(super) use tables::{
     add_column, convert_to_authored_table, insert_node_table, insert_row, insert_table_scene,
@@ -97,6 +97,10 @@ const SPLIT_PINS: &str = "split_pins";
 const TABLES: &str = "tables";
 const ENABLED: &str = "enabled";
 const FILTER: &str = "filter";
+/// The input of another UiNode a UiNode feeds as its function (`ui_graph::Owner`).
+const OWNER: &str = "owner";
+/// The values its owner's default sets on an owned UiNode's inputs.
+const DECLARED_VALUES: &str = "declared_values";
 const ASSETS: &str = "assets";
 const SESSIONS: &str = "sessions";
 const MISSING: &str = "missing";

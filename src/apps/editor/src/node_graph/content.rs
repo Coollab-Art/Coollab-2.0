@@ -92,6 +92,12 @@ impl NodeContent for GraphContent<'_> {
     type Node = UiNode;
     type Id = NodeId;
 
+    /// A UiNode another owns - the function placed into one of its inputs - is shown inside it,
+    /// in the Inspector.
+    fn is_shown(&mut self, node: &UiNode) -> bool {
+        node.owner().is_none()
+    }
+
     /// A split input's own pin is its rest, which its members' pins
     /// override. An inherited input's is dimmed: it takes what the graph
     /// holding the UiNode inherits, unless a wire overrides it. A role

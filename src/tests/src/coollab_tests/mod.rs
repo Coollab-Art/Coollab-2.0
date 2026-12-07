@@ -12,7 +12,9 @@ use crate::Result;
 use crate::graph_tests::verify_all_files_registered;
 use crate::test_definition::{Authored, IntoRoot, Root, TestDef};
 use compiler::SharedModuleResolver;
-use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph};
+use coollab_formats::ui_graph::{
+    UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
+};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind, shipped_modules,
 };
@@ -58,10 +60,12 @@ pub struct Project {
     pub authored: Authored,
 }
 
-/// The graph built as the preview builds it. A warning of the build fails the
+/// The graph built as the preview builds it, each input left unwired fed the UiNodes its
+/// defaults place, as the editor's document holds them. A warning of the build fails the
 /// test: a test shows what a scene gives, not what it degraded to.
 impl IntoRoot for Project {
-    fn into_root(self) -> Result<Root> {
+    fn into_root(mut self) -> Result<Root> {
+        place_owned_defaults(&mut self.graph, &self.scenes)?;
         let (graph, warnings) = build_preview_graph(&self.graph, self.shown, &self.scenes)
             .context("building the shown graph as the preview does")?;
         if let Some(warning) = warnings.into_iter().next() {

@@ -102,7 +102,7 @@ fn lower_particles(
     let compiled = parts.ui_graph;
     let system_nodes = ParticleSystemUiNodes::of(parts);
     system_nodes.verify()?;
-    let (scenes, mut warnings) = lower_scenes(&system_nodes, &mut graph, inputs)?;
+    let (mut scenes, mut warnings) = lower_scenes(&system_nodes, &mut graph, inputs)?;
     let rule_wires = wire_rules(&system_nodes, &mut graph, &scenes)?;
     let mut sources = system_nodes.sources()?;
     for rule in &mut sources.rules {
@@ -139,7 +139,7 @@ fn lower_particles(
     let (image, warned) = renderers_image(
         &system_nodes,
         &mut graph,
-        &scenes,
+        &mut scenes,
         &system_outputs,
         &drawn_ids,
     )?;
@@ -158,7 +158,7 @@ fn lower_particles(
 fn renderers_image(
     system_nodes: &ParticleSystemUiNodes,
     graph: &mut HirGraph,
-    scenes: &LoweredScenes,
+    scenes: &mut LoweredScenes,
     system_outputs: &OutputPins,
     drawn_ids: &[SlotId],
 ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
@@ -175,7 +175,8 @@ fn renderers_image(
                 .internal_context("a filtered renderer without its drawn Table")?,
             None => particles.clone(),
         };
-        let scene = lowered_scene(scenes, member.id().enclosing())?;
+        let scene = (scenes.get_mut(member.id().enclosing()))
+            .internal_context("a scene of a particle system not lowered")?;
         let located = at_member(compiled, member);
         let (image, warned) =
             place_renderer(scene, member.index, graph, drawn_particles).map_err(&located)?;
@@ -368,11 +369,14 @@ fn plug_unwired_rule_inputs(
         })?;
         let member = (system_nodes.member(rule))
             .with_internal_context(|| format!("the rule {rule} is no member"))?;
-        Ok(ValueKey::UnwiredNodeInput {
-            scene: member.parts.ui_graph.scene,
-            node: rule.own(),
-            slot: SlotPath::of_slot(slot.clone()),
-        })
+        Ok((
+            ValueKey::UnwiredNodeInput {
+                scene: member.parts.ui_graph.scene,
+                node: rule.own(),
+                slot: SlotPath::of_slot(slot.clone()),
+            },
+            None,
+        ))
     })
 }
 
@@ -431,16 +435,14 @@ fn rule_wires_of(
         RuleInputKind::of(input) == RuleInputKind::Function || input.default_function.is_some()
     });
     if may_place_a_function {
-        // TODO(Particles) A rule UiNode picks no scene in place of an input's default function, as
-        // a placed scene does (`PlacedScene::picks`): `RuleCall` holds none yet, nor does the
-        // Inspector offer the pick on a rule.
+        // TODO(Particles) A rule UiNode's defaults as UiNodes it owns, as a scene UiNode's are
+        // (`UiNode::owner`), which the user picks another scene in place of.
         let entry = scene.scenes.get(call.entry.entry())?;
         let defaults = scene.wired_default_functions(
             graph,
             (entry.interface().ready_or_error()?, &|default| {
                 entry.resolved_entry(default)
             }),
-            &BTreeMap::new(),
             &wired,
             None,
         )?;
@@ -518,7 +520,7 @@ fn connect_rule_inputs(
 /// The renderer UiNode at `index` of the scene `scene` lowers into the graph, drawing
 /// `particles`: its image, and its scene's warnings.
 fn place_renderer(
-    scene: &SceneLowering,
+    scene: &mut SceneLowering,
     index: UiNodeIndex,
     graph: &mut HirGraph,
     particles: OutputPin<TypedAtConstruction>,
@@ -534,7 +536,7 @@ fn place_renderer(
         id: particles_id,
         producer: particles,
     };
-    let (placed, warnings) = scene.place_scene(graph, index, Some(implicit))?;
+    let (placed, warnings) = scene.place_scene(graph, index, Some(implicit), None)?;
     let (_, image) = image_output(interface).internal_context("a renderer outputs no image")?;
     Ok((
         (placed.outputs).output_pin_named(image.contract.id.as_str())?,
@@ -586,7 +588,6 @@ fn place_implicit_renderer(
     let wired: BTreeMap<SlotPath, Wire> = (root.wired_default_functions(
         graph,
         (&interface, &resolver),
-        &BTreeMap::new(),
         &BTreeMap::new(),
         Some(&particles),
     )?)

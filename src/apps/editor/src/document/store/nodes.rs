@@ -1,13 +1,15 @@
 use super::{
-    ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, TABLES,
-    TableFields, child_map, from_loro, scene_child, to_loro,
+    DECLARED_VALUES, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, PIN_VALUES, POS,
+    SPLIT_PINS, TABLES, TableFields, child_map, from_loro, scene_child, to_loro,
 };
 use crate::document::{NodeId, PinAddress, SceneId, UiNodeKind};
 use compiler::particles::ParticleFilter;
+use coollab_formats::ui_graph::Owner;
 use egui::Pos2;
 use egui_noodle::InputId;
 use loro::{Container, LoroDoc, LoroMap, LoroValue, ValueOrContainer};
 use serde::{Deserialize, Deserializer};
+use slots::SlotId;
 use slots::SlotPath;
 use slots::prelude::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,6 +29,8 @@ pub(in crate::document) struct StoredNode {
     tables: BTreeMap<String, TableFields>,
     pub enabled: bool,
     pub filter: ParticleFilter<NodeId>,
+    pub owner: Option<Owner>,
+    pub declared_values: BTreeMap<SlotId, serde_json::Value>,
 }
 
 impl StoredNode {
@@ -65,7 +69,18 @@ pub(in crate::document) fn insert_node(
     node.insert_container(TABLES, LoroMap::new())
         .internal_context("could not write a node's tables")?;
     write_enabled(&node, true)?;
-    write_filter(&node, &ParticleFilter::default())
+    write_filter(&node, &ParticleFilter::default())?;
+    write_owner(&node, None, &BTreeMap::new())
+}
+
+pub(in crate::document) fn set_owner(
+    doc: &LoroDoc,
+    scene: SceneId,
+    id: NodeId,
+    owner: Option<&Owner>,
+    declared_values: &BTreeMap<SlotId, serde_json::Value>,
+) -> Result<()> {
+    write_owner(&node(doc, scene, id)?, owner, declared_values)
 }
 
 pub(in crate::document) fn set_enabled(
@@ -263,6 +278,19 @@ pub(in crate::document) fn kind_with_field(
 fn write_enabled(node: &LoroMap, enabled: bool) -> Result<()> {
     node.insert(ENABLED, enabled)
         .internal_context("could not write whether a node is enabled")
+}
+
+/// Written whole, with the values it declares: set together, when the UiNode is placed for its
+/// owner, or taken from it.
+fn write_owner(
+    node: &LoroMap,
+    owner: Option<&Owner>,
+    declared_values: &BTreeMap<SlotId, serde_json::Value>,
+) -> Result<()> {
+    node.insert(OWNER, to_loro(&owner)?)
+        .internal_context("could not write a node's owner")?;
+    node.insert(DECLARED_VALUES, to_loro(declared_values)?)
+        .internal_context("could not write the values a node's owner declares")
 }
 
 /// Written whole: an edit of it carries the whole filter.

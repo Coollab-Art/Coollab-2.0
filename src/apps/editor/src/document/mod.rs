@@ -18,6 +18,8 @@ mod edit;
 mod events;
 mod node;
 mod node_id;
+mod owned;
+pub(crate) use owned::{MAX_CONVERGING_ROUNDS, not_converging, push_placed_for};
 mod particles;
 mod person;
 mod plugging;
@@ -340,7 +342,12 @@ impl Document {
                 if placed.payload.tables().contains_key(&slot) {
                     continue;
                 }
-                let table = match &input.default_rows {
+                // The rows its owner's default sets, else those its input declares.
+                let declared = match placed.payload.declared_values().get(&input.contract.id) {
+                    Some(written) => Some(TableRows::read(&named, written)?),
+                    None => input.default_rows.clone(),
+                };
+                let table = match &declared {
                     Some(rows) => AuthoredTable::of_declared(&named, rows),
                     None => AuthoredTable::of_declared(&named, &TableRows::default()),
                 }
@@ -353,12 +360,19 @@ impl Document {
         Ok(edits)
     }
 
-    /// Applies [`Self::edits_holding_node_tables`] off the undo history: after what changes an
-    /// interface outside of a command - a rule reflected, another session's edits merged, a
-    /// project opened.
+    /// Applies [`Self::edits_converging_owned_nodes`], then [`Self::edits_holding_node_tables`],
+    /// off the undo history: after what changes an interface outside of a command - a rule
+    /// reflected, another session's edits merged, a project opened.
     pub(crate) fn hold_node_tables_unrecorded(&mut self) -> Result<()> {
-        let edits = self.edits_holding_node_tables()?;
-        self.apply_unrecorded(edits)
+        for _ in 0..MAX_CONVERGING_ROUNDS {
+            let edits = self.edits_converging_owned_nodes()?;
+            if edits.is_empty() {
+                let edits = self.edits_holding_node_tables()?;
+                return self.apply_unrecorded(edits);
+            }
+            self.apply_unrecorded(edits)?;
+        }
+        Err(not_converging())
     }
 
     /// The authored table at `table`; `None` once it is not there.

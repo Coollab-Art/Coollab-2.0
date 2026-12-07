@@ -81,8 +81,9 @@ fn placed_into(editor: &TestEditor, node: NodeId, slot: &str) -> Option<String> 
     let document = editor.document();
     let payload = &document.node(node)?.payload;
     let input = payload.scene_input(input_id(slot))?;
-    let scene = (payload.picks().get(&id(slot)).copied())
-        .or_else(|| document.default_function_of(node, input))?;
+    let picked = (document.owned_at(node, &id(slot)))
+        .and_then(|owned| document.node(owned)?.payload.scene());
+    let scene = picked.or_else(|| document.default_function_of(node, input))?;
     Some(document.scene(scene)?.name().to_owned())
 }
 

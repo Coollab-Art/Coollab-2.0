@@ -122,17 +122,18 @@ fn numbers(column: &runtime::BufferData) -> Vec<f64> {
         .collect()
 }
 
-/// The project's copy of the scene picked for `node`'s function.
+/// The project's copy of the scene picked for `node`'s function: the scene of the UiNode it owns.
 fn picked(editor: &TestEditor, node: NodeId) -> SceneId {
-    *editor
-        .document()
-        .node(node)
-        .unwrap()
-        .payload
-        .picks()
-        .values()
-        .next()
-        .unwrap()
+    let document = editor.document();
+    let (_, owned) = (document.nodes())
+        .find(|(_, owned)| {
+            owned
+                .payload
+                .owner()
+                .is_some_and(|owner| owner.node == node)
+        })
+        .unwrap();
+    owned.payload.scene().unwrap()
 }
 
 /// The dropdown lists the scenes reading what a row of the Table wired in

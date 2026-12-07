@@ -15,7 +15,7 @@ use egui_noodle::InPin;
 use egui_noodle::{IdInUse, UnknownNode, Wire};
 #[cfg(test)]
 use scene_format::EntryMetadata;
-use slots::{Interface, Placement, SlotId, SlotPath};
+use slots::{Interface, Placement, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
 use utils::{OptionExt, Result, internal_error};
@@ -549,17 +549,13 @@ enum NodeChange {
     Layout,
 }
 
-/// What the pins of a UiNode of `kind` come from. For one placing a scene: that scene, what it
-/// places it as (a pack's pins are a rule's) and the scenes picked for its inputs, which type
-/// its unwired role inputs (`UiNode::role_defaults`). Else its own interface
+/// What the pins of a UiNode of `kind` come from. For one placing a scene: that scene, and what
+/// it places it as (a pack's pins are a rule's). Else its own interface
 /// (`UiNodeKind::own_interface`), `None` for a kind whose pins cannot be drawn.
-fn pins_of(kind: &UiNodeKind) -> (Option<PinsFrom<'_>>, Option<Interface>) {
-    let placed = (kind.as_placed_scene()).map(|call| (call.scene, call.placed_as, &call.picks));
+fn pins_of(kind: &UiNodeKind) -> (Option<(SceneId, PlacedAs)>, Option<Interface>) {
+    let placed = (kind.as_placed_scene()).map(|call| (call.scene, call.placed_as));
     (placed, kind.own_interface().and_then(Result::ok))
 }
-
-/// What the pins of a UiNode placing a scene come from ([`pins_of`]).
-type PinsFrom<'a> = (SceneId, PlacedAs, &'a BTreeMap<SlotId, SceneId>);
 
 impl GraphSource {
     /// Adds the UiNode `id` as the document stores it, or changes it to that:
@@ -608,7 +604,9 @@ impl GraphSource {
                         || interface_changed
                         || compile_time_changed
                         || existing.payload.enabled != node.enabled
-                        || existing.payload.filter != node.filter,
+                        || existing.payload.filter != node.filter
+                        || existing.payload.owner != node.owner
+                        || existing.payload.declared_values != node.declared_values,
                 ) {
                     (true, _) => NodeChange::Pins,
                     (false, true) => NodeChange::Graph,
@@ -628,6 +626,8 @@ impl GraphSource {
                 existing.payload.tables = tables;
                 existing.payload.enabled = node.enabled;
                 existing.payload.filter = node.filter;
+                existing.payload.owner = node.owner;
+                existing.payload.declared_values = node.declared_values;
                 if pins_changed {
                     existing
                         .payload
@@ -646,6 +646,8 @@ impl GraphSource {
                     tables,
                     enabled: node.enabled,
                     filter: node.filter,
+                    owner: node.owner,
+                    declared_values: node.declared_values,
                 };
                 let payload = UiNode::new(entries, authored, id, placed_in);
                 self.graph

@@ -10,14 +10,12 @@ use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
-use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use runtime::{AuthoredTables, ColumnId, NodeId, TableId};
 use scene_format::{FileFormat, FileOnDisk, Scene, SceneHashes, SceneId, Scenes};
 use slots::{ElementRole, Role, ValueType};
-use std::collections::BTreeSet;
 use std::path::Path;
 use table::{AuthoredTable, Column, Row, RowId};
 
@@ -56,17 +54,11 @@ pub fn test_csv() -> Result<Project> {
 fn placing_words() -> UiGraph {
     UiGraph {
         scene: ROOT,
-        nodes: vec![UiNode {
-            input_default: None,
-            instance_label: "words".to_owned(),
-            id: NodeId::new(0, 0),
-            kind: UiNodeKind::Scene(PlacedScene::new(WORDS)),
-            update_rate: UpdateRate::EveryFrame,
-            split_inputs: BTreeSet::new(),
-            enabled: true,
-            compile_time_values: Default::default(),
-            filter: Default::default(),
-        }],
+        nodes: vec![UiNode::new(
+            NodeId::new(0, 0),
+            "words",
+            UiNodeKind::Scene(PlacedScene::new(WORDS)),
+        )],
         connections: Vec::new(),
     }
 }

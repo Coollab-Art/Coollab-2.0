@@ -3,8 +3,9 @@ use utils::{Error, OptionExt, Result};
 /// Identifies a UiNode for as long as its document exists, across saves and
 /// across peers: `site` is drawn at random once per session, `counter` counts
 /// up within it, so two sessions - or two people - can never make the same
-/// id. Never recycled. Made by the app (the editor's `NodeIdMinter`), never
-/// by the runtime or the compiler, which only carry it. See
+/// id. Never recycled. Made by the app (the editor's `NodeIdMinter`, or
+/// derived from another's, [`NodeId::derived`]), never by the runtime or the
+/// compiler, which only carry it. See
 /// `196-Node and Wire Identity.md` in `egui-noodle` for why identity is the
 /// application's. Serialized as its text (`Display`): a document stores a
 /// number as a float, which a 64-bit `site` does not survive.
@@ -22,6 +23,16 @@ impl NodeId {
     /// draws `site` at random, and for tests.
     pub fn new(site: u64, counter: u64) -> Self {
         Self { site, counter }
+    }
+
+    /// The id of what this UiNode makes for `key`, derived from both rather than minted, so two
+    /// peers making it each make the same one (a UiNode it owns, `coollab_formats::ui_graph::Owner`).
+    /// Of its site, and a counter a minter would take 2^64 ids to reach.
+    pub fn derived(self, key: &str) -> Self {
+        Self {
+            site: self.site,
+            counter: utils::stable_hash_two_strings(&self.counter.to_string(), key),
+        }
     }
 }
 

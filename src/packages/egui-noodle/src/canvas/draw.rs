@@ -29,7 +29,10 @@ impl<I: NodeIdentifier> Canvas<I> {
         let cull_bounds = viewport.expand(CULL_MARGIN);
         let mut nodes = BTreeMap::new();
         for id in &self.draw_order {
-            let Some(node) = graph.node(*id) else {
+            let Some(node) = graph
+                .node(*id)
+                .filter(|node| content.is_shown(&node.payload))
+            else {
                 continue;
             };
             let pos = self.drawn_pos(*id, node.pos);

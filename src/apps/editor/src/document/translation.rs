@@ -123,5 +123,7 @@ fn ui_node(id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
         enabled: node.payload.enabled(),
         compile_time_values: node.payload.compile_time_values(),
         filter: node.payload.filter().clone(),
+        owner: node.payload.owner().cloned(),
+        declared_values: node.payload.declared_values().clone(),
     }
 }

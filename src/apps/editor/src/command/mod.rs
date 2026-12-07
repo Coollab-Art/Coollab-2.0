@@ -28,7 +28,10 @@ pub use history::History;
 pub use palette::{Palette, PaletteRow};
 
 use crate::command::commands::table::RowAt;
-use crate::document::{Changes, Document, Edit, NodeId, NodeIdMinter, ParticleChanges, TableAt};
+use crate::document::{
+    Changes, Document, Edit, MAX_CONVERGING_ROUNDS, NodeId, NodeIdMinter, ParticleChanges, TableAt,
+    not_converging,
+};
 use crate::errors::Errors;
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -606,10 +609,25 @@ impl<'a> CommandContext<'a> {
         edit.apply(self.document)
     }
 
-    /// Makes each UiNode the command placed, or whose scene it gave a Table input, hold the table
-    /// of each, in its undo entry (`Document::edits_holding_node_tables`), whichever command made
-    /// it.
+    /// Makes each UiNode the command placed, or whose scene it gave an input placing a function
+    /// or a Table input, hold the UiNodes it owns (`Document::edits_converging_owned_nodes`) and
+    /// the table of each, in its undo entry (`Document::edits_holding_node_tables`), whichever
+    /// command made it.
     fn hold_node_tables(&mut self) -> Result<()> {
+        let mut converged = false;
+        for _ in 0..MAX_CONVERGING_ROUNDS {
+            let edits = self.document.edits_converging_owned_nodes()?;
+            if edits.is_empty() {
+                converged = true;
+                break;
+            }
+            for edit in edits {
+                self.apply(edit)?;
+            }
+        }
+        if !converged {
+            return Err(not_converging());
+        }
         for edit in self.document.edits_holding_node_tables()? {
             self.apply(edit)?;
         }

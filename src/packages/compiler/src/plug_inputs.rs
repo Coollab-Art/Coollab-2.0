@@ -19,10 +19,12 @@ use crate::hir_graph::HirGraph;
 use crate::ir::HirConstantDyn;
 use crate::pin::{InputPinGroup, IntoOutputPin, PinType};
 use runtime::{EntryDeclaration, ValueKey};
+use slots::prelude::Value;
 use utils::{OptionExt, Result};
 
 /// Plug every still-unwired value input of `node` with a read of the entry
-/// `key_of` gives for the pin's name, `graph`'s ([`HirGraph::stored_read`]) -
+/// `key_of` gives for the pin's name, `graph`'s ([`HirGraph::stored_read`]),
+/// starting at the value `key_of` gives with it, else at the pin's default -
 /// it carries the entry's declaration (the pin's type, label and default), so
 /// it reaches the function of whatever unit it lands in. Call before
 /// appending `node` to the graph. Pins without a default are left alone:
@@ -31,7 +33,7 @@ use utils::{OptionExt, Result};
 pub fn plug_unwired_value_inputs_with_stored_reads(
     graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
-    key_of: impl Fn(&str) -> Result<ValueKey>,
+    key_of: impl Fn(&str) -> Result<(ValueKey, Option<Value>)>,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {
         // An inherited role's pin is its caller's to fill (`HirGraph::add_node`).
@@ -41,6 +43,7 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
         let Some(default) = pin.default_value() else {
             continue;
         };
+        let (key, declared) = key_of(pin.name())?;
         // A ValueFunction input of a single value reads it as a constant function of it: one
         // uniform, so editing it never recompiles.
         let declaration = EntryDeclaration {
@@ -51,9 +54,9 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
                 )
             })?,
             label: pin.label().to_owned(),
-            default: default.clone(),
+            default: declared.unwrap_or_else(|| default.clone()),
         };
-        let producer = graph.stored_read(key_of(pin.name())?, declaration)?;
+        let producer = graph.stored_read(key, declaration)?;
         pin.connect(producer)?;
     }
     Ok(())
@@ -135,6 +138,10 @@ mod tests {
     use slots::{Encoding, Form, SlotId, SlotPath};
 
     /// Each pin's own entry, as a UiNode's unwired input is keyed.
+    fn at_its_default(pin: &str) -> Result<(ValueKey, Option<Value>)> {
+        Ok((key_of(pin)?, None))
+    }
+
     fn key_of(pin: &str) -> Result<ValueKey> {
         Ok(ValueKey::UnwiredNodeInput {
             scene: SceneId::from_raw(1),
@@ -174,7 +181,8 @@ mod tests {
             .with_default(default.clone())]);
 
         let mut parent = HirGraph::new();
-        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
+        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, at_its_default)
+            .unwrap();
 
         assert!(
             node.input_pins()[0].from().is_some(),
@@ -191,7 +199,8 @@ mod tests {
         let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::NUMBER)]);
 
         let mut parent = HirGraph::new();
-        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
+        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, at_its_default)
+            .unwrap();
 
         assert!(
             node.input_pins()[0].from().is_some(),
@@ -221,7 +230,8 @@ mod tests {
         ]);
 
         let mut parent = HirGraph::new();
-        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
+        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, at_its_default)
+            .unwrap();
 
         let plugged: Vec<bool> = (node.input_pins().iter())
             .map(|pin| pin.from().is_some())
@@ -241,7 +251,8 @@ mod tests {
         let mut node = node_with_ports([InputPin::new_typed("mode", DataType::ENUM)]);
 
         let mut parent = HirGraph::new();
-        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
+        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, at_its_default)
+            .unwrap();
 
         assert!(declared_reads(parent).is_empty());
         assert!(node.input_pins()[0].from().is_none());
@@ -333,7 +344,8 @@ mod tests {
         };
 
         let mut parent = HirGraph::new();
-        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
+        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, at_its_default)
+            .unwrap();
 
         assert!(declared_reads(parent).is_empty());
         assert!(

@@ -420,8 +420,12 @@ fn show_picks(
     wired: &BTreeSet<InputId>,
     commands: &mut CommandQueue,
 ) {
+    let picked_for = |slot: &SlotId| {
+        let owned = document.owned_at(id, slot)?;
+        document.node(owned)?.payload.scene()
+    };
     for (slot, signature) in node.function_inputs() {
-        let picked = node.picks().get(&slot.contract.id).copied();
+        let picked = picked_for(&slot.contract.id);
         let pick = Pick {
             slot: &slot.contract.id,
             label: &slot.label(node.dimension()),
@@ -432,12 +436,15 @@ fn show_picks(
             scenes_fitting(document, library, id, signature)
         });
     }
-    for input in (node.inputs_placing_a_function())
-        .filter(|input| !wired.contains(&input_id(input.contract.id.as_str())))
+    // An input a UiNode it owns feeds is fed by its pick, a wire of the user's hides it.
+    let fed_by_the_user = |slot: &SlotId| {
+        wired.contains(&input_id(slot.as_str())) && document.owned_at(id, slot).is_none()
+    };
+    for input in
+        (node.inputs_placing_a_function()).filter(|input| !fed_by_the_user(&input.contract.id))
     {
         let slot = &input.contract.id;
-        let picked =
-            (node.picks().get(slot).copied()).or_else(|| document.default_function_of(id, input));
+        let picked = picked_for(slot).or_else(|| document.default_function_of(id, input));
         let pick = Pick {
             slot,
             label: &input.label(node.dimension()),

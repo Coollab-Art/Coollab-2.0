@@ -49,6 +49,7 @@
 //! conversion HirNode here. A wire `plug` refuses is an error naming the
 //! UiNodes that could bridge it.
 
+mod owned;
 mod particles;
 mod place;
 #[cfg(test)]
@@ -56,6 +57,7 @@ mod tests;
 mod wiring;
 
 pub use compiler::particles::ColumnOverride;
+pub use owned::{DefaultToPlace, defaults_to_place, owned_id, place_owned_defaults};
 pub use particles::{
     INCLUDE_RENDERERS, MIN_RATE_INPUT, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff,
     build_particle_preview_graph, include_renderers_id, makes_no_particles, overridden_columns,
@@ -129,11 +131,28 @@ pub struct UiNode {
     /// Which particles a rule's stages run on, or a renderer draws, its sources by the UiNode
     /// placing each in its particle scene: every particle for any other UiNode.
     pub filter: ParticleFilter<NodeId>,
+    /// The input it feeds as the function placed there, a default or one picked: placed by its
+    /// owner, which its role inputs inherit from (a renderer's particle shape), hidden from the
+    /// canvas, and deleted, copied and undone with it. `None` for a UiNode the user placed.
+    pub owner: Option<Owner>,
+    /// The values its owner's default function sets on its inputs
+    /// ([`slots::DefaultInput::Value`]): what an input left unwired reads until edited, in place
+    /// of its scene's default.
+    pub declared_values: BTreeMap<SlotId, serde_json::Value>,
+}
+
+/// The input of a UiNode an owned UiNode feeds ([`UiNode::owner`]).
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub struct Owner {
+    pub node: NodeId,
+    pub input: SlotId,
 }
 
 impl UiNode {
     /// The UiNode `id` of `kind`, labelled `instance_label`, as placed: stepped every frame,
-    /// enabled, nothing split nor set on it.
+    /// enabled, nothing split nor set on it, owned by no UiNode.
     pub fn new(id: NodeId, instance_label: impl Into<String>, kind: UiNodeKind) -> Self {
         UiNode {
             instance_label: instance_label.into(),
@@ -145,6 +164,8 @@ impl UiNode {
             enabled: true,
             compile_time_values: BTreeMap::new(),
             filter: ParticleFilter::default(),
+            owner: None,
+            declared_values: BTreeMap::new(),
         }
     }
 
@@ -161,9 +182,14 @@ impl UiNode {
             enabled,
             compile_time_values,
             filter,
+            owner,
+            declared_values,
         } = self;
         (instance_label, id, update_rate.map(|_| ()), split_inputs).hash(compiled);
-        (enabled, filter).hash(compiled);
+        (enabled, filter, owner).hash(compiled);
+        for (slot, value) in declared_values {
+            (slot, value.to_string()).hash(compiled);
+        }
         for (slot, value) in compile_time_values {
             slot.hash(compiled);
             hash_value(value, compiled);
@@ -457,6 +483,16 @@ pub(crate) fn at_node(node: &UiNode) -> impl Fn(Error) -> Error + '_ {
     }
 }
 
+/// The UiNodes owned by the UiNode `owner` ([`UiNode::owner`]), with the input each feeds.
+pub(crate) fn owned_by(ui_graph: &UiGraph, owner: NodeId) -> Vec<(UiNodeIndex, &SlotId)> {
+    (ui_graph.nodes.iter().enumerate())
+        .filter_map(|(index, node)| {
+            let owned = node.owner.as_ref()?;
+            (owned.node == owner).then_some((UiNodeIndex(index), &owned.input))
+        })
+        .collect()
+}
+
 fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
     ui_graph
         .nodes
@@ -465,15 +501,29 @@ fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
 }
 
 /// The UiNodes `wanted` depend on, dependency-first (a post-order walk up
-/// the wires). Errors on a cycle, which a `HirGraph` cannot express.
+/// the wires). Errors on a cycle, which a `HirGraph` cannot express. An owned
+/// UiNode ([`UiNode::owner`]) is left out, unless wanted: its owner places it,
+/// what it depends on in its place.
 pub(crate) fn upstream_of(ui_graph: &UiGraph, wanted: &[UiNodeIndex]) -> Result<Vec<UiNodeIndex>> {
     let (order, cycle_at) = utils::producers_first(wanted.iter().copied(), |index| {
-        ui_graph
-            .connections
-            .iter()
-            .filter(|connection| connection.to == index)
-            .map(|connection| connection.from)
-            .collect()
+        let mut producers = Vec::new();
+        let mut owned = vec![index];
+        let mut visited = BTreeSet::new();
+        while let Some(reader) = owned.pop() {
+            if !visited.insert(reader) {
+                continue;
+            }
+            for connection in (ui_graph.connections.iter()).filter(|wire| wire.to == reader) {
+                let is_owned = node_at(ui_graph, connection.from)
+                    .is_ok_and(|producer| producer.owner.is_some());
+                if is_owned {
+                    owned.push(connection.from);
+                } else {
+                    producers.push(connection.from);
+                }
+            }
+        }
+        producers
     });
     if let Some(index) = cycle_at {
         let name = node_at(ui_graph, index).map_or("?", |node| &node.instance_label);

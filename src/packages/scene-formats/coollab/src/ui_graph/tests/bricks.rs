@@ -101,8 +101,8 @@ fn a_shape_into_a_brick_reading_one_crosses_its_call_as_code() {
 }
 
 /// An unwired role input of a shape places its type's default, the project's copy of the Disk,
-/// lifted into it, which no UiNode shows: its radius is no value the user edits, only the
-/// Outline's thickness is. A project holding no copy of it is told so.
+/// lifted into it: a UiNode the Outline owns, whose radius the user edits beside the Outline's
+/// thickness. A project holding no copy of it is told so.
 #[test]
 fn an_unwired_shape_input_places_the_projects_copy_of_its_default() {
     let outline = ui_node(OUTLINE_ID, "outline");
@@ -118,9 +118,13 @@ fn an_unwired_shape_input_places_the_projects_copy_of_its_default() {
     let scenes = brick_scenes_with_outline_default(DISK_ID);
     let executable = compile_against(&previewed, &scenes).unwrap();
     assert!(calls_a_scene(&executable));
+    let disk = owned_id(outline.id, &SlotId::new("shape").unwrap(), DISK_ID);
     assert_eq!(
         unwired_inputs_read(&executable),
-        [(outline.id, "thickness".to_owned())]
+        [
+            (disk, "radius".to_owned()),
+            (outline.id, "thickness".to_owned())
+        ]
     );
 }
 
@@ -571,12 +575,16 @@ fn an_unwired_point_places_its_default_read_by_the_domain_rule() {
 fn a_scene_picked_for_an_unwired_role_input_replaces_its_default() {
     let unpicked = shown_last(vec![ui_node(ROTATE_ID, "rotate")], vec![]);
     assert!(compile_against(&unpicked, &lifting_scenes()).is_err());
-    let mut rotate = PlacedScene::new(ROTATE_ID);
-    rotate.picks.insert(SlotId::new("point").unwrap(), DISK_ID);
-    let picked = shown_last(
-        vec![ui_node_of(UiNodeKind::Scene(rotate), "rotate")],
-        vec![],
-    );
+    let rotate = ui_node(ROTATE_ID, "rotate");
+    let disk = owned_by(&rotate, "point", DISK_ID, "disk");
+    let picked = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![rotate, disk],
+            connections: vec![connection(1, "main", 0, "point")],
+        },
+        shown: UiNodeIndex(0),
+    };
     compile_against(&picked, &lifting_scenes()).unwrap();
 }
 
@@ -782,14 +790,6 @@ fn main() -> f32 {
 "#;
 
 /// The reads of a table in `executable`, in any of its functions.
-/// How many rows `read` reads of its own; a panic for a read of the tables store.
-fn constant_rows(read: &OpReadTable) -> usize {
-    let TableCellsSource::Constant(cells) = &read.source else {
-        panic!("a read of the tables store");
-    };
-    cells.row_count
-}
-
 fn table_reads(executable: &Executable) -> Vec<&OpReadTable> {
     (executable.functions())
         .flat_map(|(_, function)| function.code.operations.iter())
@@ -825,7 +825,8 @@ fn an_unwired_table_input_reads_the_table_its_ui_node_holds() {
     assert_eq!(*table, TableId::of_unwired_input(GRAPH_ID, keyed.id, &keys));
 }
 
-/// A default function's Table input holds the rows its holder sets, which no UiNode shows.
+/// A default function is a UiNode its holder owns, declaring the rows its holder sets on its
+/// Table input, which it reads from the table it holds, as any UiNode does.
 #[test]
 fn a_default_function_reads_the_rows_its_holder_sets() {
     let ring = ui_node(RING_ID, "ring");
@@ -843,10 +844,23 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     scenes.insert_keeping_compiles(
         brick_scene(RING_ID, "Ring", RING).resolving_defaults_to(defaults.clone()),
     );
+    let keys = SlotId::new("keys").unwrap();
+    let mut owning = previewed.graph.clone();
+    place_owned_defaults(&mut owning, &scenes).unwrap();
+    let keyed = &owning.nodes[1];
+    let declared = keyed
+        .declared_values
+        .get(&keys)
+        .and_then(|rows| rows.as_array());
+    assert_eq!(declared.map(Vec::len), Some(2));
     let executable = compile_against(&previewed, &scenes).unwrap();
     let reads = table_reads(&executable);
     assert_eq!(reads.len(), 1);
-    assert_eq!(constant_rows(reads[0]), 2);
+    let TableCellsSource::Stored { table } = &reads[0].source else {
+        panic!("a constant table read");
+    };
+    let held = TableId::of_unwired_input(GRAPH_ID, keyed.id, &SlotPath::of_slot(keys));
+    assert_eq!(*table, held);
 
     let setting_no_input = RING.replace("inputs: {keys", "inputs: {knots");
     scenes.insert_keeping_compiles(
@@ -901,7 +915,8 @@ fn main(p: vec2f) -> f32 {
 "#;
 
 /// A function input whose default is a Brick of a role input is passed that Brick as the function
-/// of its role input - a Keyframes as a function of the age - its keys the rows the default sets.
+/// of its role input - a Keyframes as a function of the age - its keys the table the UiNode
+/// placing it holds.
 #[test]
 fn a_role_input_default_is_passed_as_the_function_of_its_role_input() {
     let previewed = shown_last(vec![ui_node(SIZED_ID, "sized")], vec![]);
@@ -913,8 +928,17 @@ fn a_role_input_default_is_passed_as_the_function_of_its_role_input() {
     );
     let executable = compile_against(&previewed, &scenes).unwrap();
     let reads = table_reads(&executable);
-    assert_eq!(reads.len(), 1);
-    assert_eq!(constant_rows(reads[0]), 2);
+    assert!(!reads.is_empty());
+    let curve = owned_id(
+        previewed.graph.nodes[0].id,
+        &SlotId::new("size").unwrap(),
+        KEYED_CURVE_ID,
+    );
+    let keys = SlotPath::of_slot(SlotId::new("keys").unwrap());
+    let held = TableId::of_unwired_input(GRAPH_ID, curve, &keys);
+    for read in reads {
+        assert!(matches!(&read.source, TableCellsSource::Stored { table } if *table == held));
+    }
 }
 
 const FADED_ID: SceneId = SceneId::from_raw(46);

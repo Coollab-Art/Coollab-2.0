@@ -26,6 +26,13 @@ pub trait NodeContent {
 
     fn title(&mut self, node: &Self::Node) -> String;
 
+    /// Whether `node` is drawn: a node hidden is neither drawn nor pointed at, nor is a wire
+    /// touching it. Defaults to shown.
+    fn is_shown(&mut self, node: &Self::Node) -> bool {
+        let _ = node;
+        true
+    }
+
     /// The header's fill, per node - a category colour, say. `None` takes the
     /// style's `header_fill`.
     fn header_color(&mut self, node: &Self::Node) -> Option<Color32> {

@@ -320,16 +320,19 @@ fn number_scenes() -> Scenes {
 /// Rows of a number `x` and an integer `n` into Call on each row,
 /// `picked` for its function.
 fn rows_on_each_row(picked: Option<SceneId>) -> Previewed {
-    let mut on_each_row = PlacedScene::new(ON_EACH_ROW_ID);
-    on_each_row
-        .picks
-        .extend(picked.map(|picked| (id("function"), picked)));
-    let on_each_row = ui_node_of(UiNodeKind::Scene(on_each_row), "on each row");
+    let on_each_row = ui_node(ON_EACH_ROW_ID, "on each row");
+    let mut nodes = vec![ui_node(ROWS_ID, "rows")];
+    let mut connections = vec![connection(0, "rows", 1, "table")];
+    if let Some(picked) = picked {
+        nodes.push(owned_by(&on_each_row, "function", picked, "picked"));
+        connections.push(connection(2, "main", 1, "function"));
+    }
+    nodes.insert(1, on_each_row);
     Previewed {
         graph: UiGraph {
             scene: GRAPH_ID,
-            nodes: vec![ui_node(ROWS_ID, "rows"), on_each_row],
-            connections: vec![connection(0, "rows", 1, "table")],
+            nodes,
+            connections,
         },
         shown: UiNodeIndex(1),
     }
@@ -1754,16 +1757,16 @@ mod graph_scenes {
         let (_, signature) = filter.function_inputs().next().unwrap();
         signature.fit(predicate, &bound).unwrap();
 
-        let mut filter_node = PlacedScene::new(FILTER_ID);
-        filter_node.picks.insert(id("predicate"), PREDICATE_ID);
+        let filter_node = ui_node(FILTER_ID, "filter");
+        let predicate_node = owned_by(&filter_node, "predicate", PREDICATE_ID, "predicate");
         let filtered = Previewed {
             graph: UiGraph {
                 scene: GRAPH_ID,
-                nodes: vec![
-                    ui_node(ROWS_ID, "rows"),
-                    ui_node_of(UiNodeKind::Scene(filter_node), "filter"),
+                nodes: vec![ui_node(ROWS_ID, "rows"), filter_node, predicate_node],
+                connections: vec![
+                    connection(0, "rows", 1, "table"),
+                    connection(2, "keep", 1, "predicate"),
                 ],
-                connections: vec![connection(0, "rows", 1, "table")],
             },
             shown: UiNodeIndex(1),
         };
