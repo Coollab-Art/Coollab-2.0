@@ -57,7 +57,7 @@ fn listed(editor: &TestEditor, node: NodeId, slot: &str) -> Vec<String> {
         .unwrap();
     scenes_fitting_input(editor.document(), editor.scene_library(), node, input)
         .into_iter()
-        .map(|(name, _)| name)
+        .map(|scene| scene.name)
         .collect()
 }
 

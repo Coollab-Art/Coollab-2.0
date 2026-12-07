@@ -19,6 +19,7 @@ use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use coollab_formats::built_in_scenes;
 use egui::Pos2;
+use egui_kittest::kittest::Queryable;
 use runtime::Data;
 use slots::prelude::{LengthValue, NumberValue, Value};
 use slots::{LibraryEntryId, SlotId};
@@ -88,7 +89,7 @@ fn listed(editor: &TestEditor, node: NodeId) -> Vec<String> {
     let (_, signature) = node.payload.function_inputs().next().unwrap();
     scenes_fitting(editor.document(), editor.scene_library(), id, signature)
         .into_iter()
-        .map(|(name, _)| name)
+        .map(|scene| scene.name)
         .collect()
 }
 
@@ -205,7 +206,7 @@ fn a_picked_scene_is_called_on_each_row() {
     assert_eq!(
         fitting
             .iter()
-            .filter(|(_, placing)| *placing == double_x)
+            .filter(|scene| scene.scene == double_x)
             .count(),
         1
     );
@@ -603,4 +604,33 @@ fn a_rule_places_its_default_and_picks_another_in_its_place() {
     assert_eq!(scene_of(&editor, square), "Square");
     assert!(editor.compiles_ended() > compiles);
     assert!(editor.take_error().is_none());
+}
+
+/// Typing in a pick's dropdown keeps the scenes whose name holds what is typed, and picking one
+/// of them picks it.
+#[test]
+fn typing_in_a_pick_s_dropdown_filters_its_list() {
+    let mut editor = TestEditor::new();
+    let outline = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
+    select(&mut editor, outline);
+    editor
+        .ui()
+        .get_by_role(egui::accesskit::Role::ComboBox)
+        .click_accesskit();
+    editor.settle();
+    assert!(is_shown(&editor, "Rings") && is_shown(&editor, "Square"));
+
+    editor.type_into("Search", "squ");
+    assert!(!is_shown(&editor, "Rings"));
+    editor.ui().get_by_label("Square").click_accesskit();
+    editor.settle();
+    let square = owned(&editor, outline, "shape");
+    let scene = editor
+        .document()
+        .node(square)
+        .unwrap()
+        .payload
+        .scene()
+        .unwrap();
+    assert_eq!(editor.document().scene(scene).unwrap().name(), "Square");
 }

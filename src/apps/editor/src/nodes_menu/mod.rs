@@ -9,6 +9,8 @@ mod masonry;
 mod search;
 mod tile;
 
+pub(crate) use tile::paint_thumbnail;
+
 use crate::attribute_icons::{CUSTOM_ATTRIBUTE_ICON, attribute_icon};
 use crate::command::commands::project::FileFilter;
 use crate::command::commands::scene::NewScene;

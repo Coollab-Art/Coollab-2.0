@@ -65,6 +65,7 @@ mod resource_monitor;
 mod runtime_jobs;
 mod scene_library;
 mod scope_recordings;
+mod searchable_dropdown;
 mod settings;
 mod slow_preview;
 mod sortable_table;

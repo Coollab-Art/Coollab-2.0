@@ -3,7 +3,7 @@ use super::hint;
 use super::table_input::table_inputs;
 use super::value_widgets::value_widget;
 use crate::command::commands::graph::{
-    PLAYS_A_PART, SetPlacedAs, placed_as_label, scenes_fitting, scenes_fitting_input,
+    FittingScene, PLAYS_A_PART, SetPlacedAs, placed_as_label, scenes_fitting, scenes_fitting_input,
 };
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
@@ -14,6 +14,7 @@ use crate::document::{
 use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
 use crate::node_graph::node_toggles;
+use crate::searchable_dropdown::{DropdownEntry, searchable_dropdown};
 use crate::widgets::{self, Enabled};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{AuthoredSceneKind, PlacedAs, PlacedScene, TableUse, places_a_function};
@@ -566,8 +567,8 @@ struct Pick<'a> {
     enabled: Enabled,
 }
 
-/// The scenes a pick offers, each by its name.
-type FittingScenes = Vec<(String, SceneToRun)>;
+/// The scenes a pick offers.
+type FittingScenes = Vec<FittingScene>;
 
 /// The dropdown of `pick`, listing what `fitting` gives only while open: it reads every scene's
 /// interface.
@@ -587,58 +588,56 @@ fn pick_dropdown(
             .scene(scene)
             .map_or_else(|| "(gone)".to_owned(), |scene| scene.name().to_owned()),
     };
+    // A library entry is picked through the project's copy of its version.
+    let is_picked = |placing: &SceneToRun| match placing {
+        SceneToRun::Scene(placed) => Some(*placed) == picked,
+        SceneToRun::Library(entry) => library.find(entry).is_some_and(|current| {
+            let origin = Origin::Library {
+                entry: entry.clone(),
+                version_hash: current.version_hash(),
+            };
+            picked.and_then(|picked| document.scene(picked)?.origin()) == Some(&origin)
+        }),
+    };
+    // Asked each frame while open: every scene is fit again only once the document or the
+    // library changed.
+    let cache = egui::Id::new(("scenes_fitting", id, pick.slot.as_str()));
+    let revisions = (document.revision(), library.revision());
+    let mut listed = None;
     ui.horizontal(|ui| {
         ui.label(pick.label);
         widgets::enabled_scope(ui, pick.enabled, |ui| {
-            egui::ComboBox::from_id_salt((id, pick.slot.as_str()))
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    // Shown each frame while open: every scene is fit again only once the
-                    // document or the library changed.
-                    let cache = egui::Id::new(("scenes_fitting", id, pick.slot.as_str()));
-                    let revisions = (document.revision(), library.revision());
-                    let cached = ui.data(|data| {
-                        data.get_temp::<((u64, u64), Arc<FittingScenes>)>(cache)
-                            .filter(|(at, _)| *at == revisions)
-                    });
-                    let fitting = match cached {
-                        Some((_, fitting)) => fitting,
-                        None => {
-                            let fitting = Arc::new(fitting());
-                            ui.data_mut(|data| {
-                                data.insert_temp(cache, (revisions, fitting.clone()));
-                            });
-                            fitting
-                        }
-                    };
-                    if fitting.is_empty() {
-                        ui.label("No scene fits");
-                    }
-                    // A library entry is picked through the project's copy of
-                    // its version.
-                    for (name, placing) in fitting.iter() {
-                        let is_picked = match placing {
-                            SceneToRun::Scene(placed) => Some(*placed) == picked,
-                            SceneToRun::Library(entry) => {
-                                library.find(entry).is_some_and(|current| {
-                                    let origin = Origin::Library {
-                                        entry: entry.clone(),
-                                        version_hash: current.version_hash(),
-                                    };
-                                    picked.and_then(|picked| document.scene(picked)?.origin())
-                                        == Some(&origin)
-                                })
-                            }
-                        };
-                        if ui.selectable_label(is_picked, name).clicked() {
-                            commands.push(graph::PickScene {
-                                node: id,
-                                slot: pick.slot.to_string(),
-                                scene: placing.clone(),
-                            });
-                        }
-                    }
-                })
+            let ctx = ui.ctx().clone();
+            let clicked = searchable_dropdown(ui, cache, &shown, "No scene fits", || {
+                let cached = ctx.data(|data| {
+                    data.get_temp::<((u64, u64), Arc<FittingScenes>)>(cache)
+                        .filter(|(at, _)| *at == revisions)
+                        .map(|(_, fitting)| fitting)
+                });
+                let fitting = cached.unwrap_or_else(|| {
+                    let fitting = Arc::new(fitting());
+                    ctx.data_mut(|data| data.insert_temp(cache, (revisions, fitting.clone())));
+                    fitting
+                });
+                let entries = (fitting.iter())
+                    .map(|scene| DropdownEntry {
+                        name: scene.name.clone(),
+                        is_selected: is_picked(&scene.scene),
+                        refused: scene.refused.as_ref().map(ToString::to_string),
+                    })
+                    .collect();
+                listed = Some(fitting);
+                entries
+            });
+            if let (Some(index), Some(listed)) = (clicked, &listed)
+                && let Some(chosen) = listed.get(index)
+            {
+                commands.push(graph::PickScene {
+                    node: id,
+                    slot: pick.slot.to_string(),
+                    scene: chosen.scene.clone(),
+                });
+            }
         });
     });
 }

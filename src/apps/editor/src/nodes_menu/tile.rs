@@ -18,12 +18,7 @@ pub fn show(ui: &mut egui::Ui, entry: &MenuEntry) -> (egui::Response, Option<Men
         ui.allocate_exact_size(egui::vec2(TILE_WIDTH, TILE_HEIGHT), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &entry.name));
     let thumbnail = egui::Rect::from_min_size(rect.min, egui::Vec2::splat(THUMBNAIL_SIZE));
-    // Placeholder until scenes carry real thumbnails (see `Roadmap
-    // Dev.md`, "Thumbnails"). The hue is derived from the name so an entry
-    // keeps the same swatch between frames and is easy to re-find.
-    let hue = stable_hash(&entry.name) as f32 / u64::MAX as f32;
-    let color = egui::Color32::from(egui::ecolor::Hsva::new(hue, 0.5, 0.35, 1.0));
-    ui.painter().rect_filled(thumbnail, 4.0, color);
+    paint_thumbnail(ui, thumbnail, &entry.name);
     if entry.belongs_to_project {
         let center = thumbnail.right_top() + egui::vec2(-2.0 * BADGE_RADIUS, 2.0 * BADGE_RADIUS);
         let badge = ui.visuals().selection.stroke.color;
@@ -71,4 +66,15 @@ pub fn show(ui: &mut egui::Ui, entry: &MenuEntry) -> (egui::Response, Option<Men
         response.clicked().then(|| entry.action(None))
     };
     (response, action)
+}
+
+/// The thumbnail of the entry `name` into `rect`: what the menu's tiles and the picks' dropdowns
+/// show it by.
+pub fn paint_thumbnail(ui: &egui::Ui, rect: egui::Rect, name: &str) {
+    // Placeholder until scenes carry real thumbnails (see `Roadmap
+    // Dev.md`, "Thumbnails"). The hue is derived from the name so an entry
+    // keeps the same swatch between frames and is easy to re-find.
+    let hue = stable_hash(name) as f32 / u64::MAX as f32;
+    let color = egui::Color32::from(egui::ecolor::Hsva::new(hue, 0.5, 0.35, 1.0));
+    ui.painter().rect_filled(rect, rect.width() / 30.0, color);
 }
