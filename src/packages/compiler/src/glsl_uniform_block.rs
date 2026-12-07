@@ -1,7 +1,7 @@
-//! What a GLSL importer (ISF, Shadertoy) declares in the uniform block it
-//! emits, and the builtins they share: each names them its own way (`TIME`,
-//! `iTime`), but declares them here, each read from the role parameter of
-//! its unit playing its role.
+//! What a GLSL importer (the ISF's) declares in the uniform block it emits,
+//! and the builtins an importer reads: each format names them its own way
+//! (`TIME`), but declares them here, each read from the role parameter of its
+//! unit playing its role.
 
 use crate::RoleProducers;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};

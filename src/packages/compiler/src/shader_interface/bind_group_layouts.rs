@@ -156,7 +156,7 @@ impl BindGroupLayouts {
                 .iter()
                 .any(|binding| binding.location.binding_index == layout_entry.entry.binding)
             {
-                // TODO(Error) An ISF or Shadertoy source that declares its own
+                // TODO(Error) An ISF source that declares its own
                 // uniform block (`uniform Name { ... };`) reaches this, and is
                 // offered to report a bug: `strip_unknown_uniforms` zeroes a
                 // bare uniform but leaves a block, which still needs a binding.

@@ -55,8 +55,9 @@
 //! scenes picked for its function slots - and a `HirCall`
 //! placing it links that executable in, each call keeping its own state; a
 //! `HirForEachRow` calls it once per row of a Table, each row keeping its
-//! own. A HirNode generating code it must compile (`HirSideBySide`'s ISF) is a call too, of a [`Callee`] of its own, so that
-//! build runs in a task rather than within `expand`.
+//! own. A HirNode generating code it must compile (`HirSideBySide`'s ISF) is
+//! a call too, of a [`Callee`] of its own, so that build runs in a task rather
+//! than within `expand`.
 //!
 //! **Functions crossing calls**: a ValueFunction never reaches codegen, so a function wired into
 //! a call, or returned by one, crosses it as its code (`FunctionCode`, composed where it is
@@ -114,8 +115,7 @@ pub mod text;
 pub use bound_slots::{BoundFunction, BoundSlots, OutputsAs};
 pub use callee::{BuildFuture, Built, Callee, Compiled, WeakCallees};
 pub use compile::{
-    NotShownAsAnImage, compile_root, compile_unit, is_shown_as_a_plot_or_ramp,
-    rendered_output_type,
+    NotShownAsAnImage, compile_root, compile_unit, is_shown_as_a_plot_or_ramp, rendered_output_type,
 };
 pub use convert::{
     convert, convert_function_with, convert_image_with, convert_implicitly, convert_with,

@@ -48,7 +48,7 @@ pub fn scene_from_uv(uv: DVec2, size: DVec2) -> DVec2 {
 }
 
 /// The GL normalized coordinate, from `(0, 0)` at the image's bottom-left corner to `(1, 1)` at
-/// its top-right - what foreign code (an ISF, a Shadertoy) shades a point at - of `position`, a
+/// its top-right - what foreign code (an ISF) shades a point at - of `position`, a
 /// point of the scene frame over an image `size` pixels large.
 pub fn gl_uv_from_scene(position: DVec2, size: DVec2) -> DVec2 {
     let uv = uv_from_scene(position, size);
