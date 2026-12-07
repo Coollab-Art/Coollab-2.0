@@ -21,15 +21,15 @@ pub struct CollapseIntoInput {
 impl Command for CollapseIntoInput {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let owner = collapsed_into(ctx.document, self.node)?;
-        let declared_values = (ctx.document.node(self.node))
+        let values_set_by_owner = (ctx.document.node(self.node))
             .with_internal_context(|| format!("collapsing node {}", self.node))?
             .payload
-            .declared_values()
+            .values_set_by_owner()
             .clone();
         ctx.apply(Edit::SetOwner {
             id: self.node,
             owner: Some(owner),
-            declared_values,
+            values_set_by_owner,
         })?;
         Ok(CommandOutput::Nothing.into())
     }

@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, Edit, NodeId, push_placed_for};
+use crate::document::{Document, Edit, NodeId, push_owned_node_edits};
 use crate::placeable;
 use coollab_formats::ui_graph::owned_id;
 use coollab_formats::{DefaultFunctions, fits_in_place_of_default};
@@ -39,7 +39,7 @@ impl Command for PickScene {
         }
         let owner = (ctx.document.node(self.node))
             .with_internal_context(|| format!("picking a scene for node {}", self.node))?;
-        if owner.payload.kind().entry_placed().is_none() {
+        if owner.payload.kind().scene_or_rule_entry().is_none() {
             return Err(internal_error!(
                 "picking a scene for node {}, which places neither a scene nor a rule",
                 self.node
@@ -54,7 +54,7 @@ impl Command for PickScene {
             ctx.apply(Edit::RemoveNode(replaced))?;
         }
         let mut edits = Vec::new();
-        push_placed_for(
+        push_owned_node_edits(
             &mut edits,
             ctx.document.compilable_scenes(),
             (in_scene, pos),

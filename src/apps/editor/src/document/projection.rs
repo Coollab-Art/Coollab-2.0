@@ -606,7 +606,7 @@ impl GraphSource {
                         || existing.payload.enabled != node.enabled
                         || existing.payload.filter != node.filter
                         || existing.payload.owner != node.owner
-                        || existing.payload.declared_values != node.declared_values,
+                        || existing.payload.values_set_by_owner != node.values_set_by_owner,
                 ) {
                     (true, _) => NodeChange::Pins,
                     (false, true) => NodeChange::Graph,
@@ -627,7 +627,7 @@ impl GraphSource {
                 existing.payload.enabled = node.enabled;
                 existing.payload.filter = node.filter;
                 existing.payload.owner = node.owner;
-                existing.payload.declared_values = node.declared_values;
+                existing.payload.values_set_by_owner = node.values_set_by_owner;
                 if pins_changed {
                     existing
                         .payload
@@ -647,7 +647,7 @@ impl GraphSource {
                     enabled: node.enabled,
                     filter: node.filter,
                     owner: node.owner,
-                    declared_values: node.declared_values,
+                    values_set_by_owner: node.values_set_by_owner,
                 };
                 let payload = UiNode::new(entries, authored, id, placed_in);
                 self.graph

@@ -13,7 +13,7 @@ use crate::graph_tests::verify_all_files_registered;
 use crate::test_definition::{Authored, IntoRoot, Root, TestDef};
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{
-    UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, declared_node_tables,
+    UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, placed_node_tables,
     place_owned_defaults,
 };
 use coollab_formats::{
@@ -89,7 +89,7 @@ pub(super) fn as_the_document_holds(
 ) -> Result<()> {
     place_owned_defaults(graph, scenes)?;
     let set: Vec<TableId> = tables.ids().collect();
-    for (node, slot, table) in declared_node_tables(graph, scenes)? {
+    for (node, slot, table) in placed_node_tables(graph, scenes)? {
         let id = TableId::of_unwired_input(graph.scene, node, &slot);
         if !set.contains(&id) {
             tables.set(id, table.cells()?);

@@ -19,7 +19,7 @@ mod events;
 mod node;
 mod node_id;
 mod owned;
-pub(crate) use owned::{MAX_CONVERGING_ROUNDS, not_converging, push_placed_for};
+pub(crate) use owned::{MAX_CONVERGING_ROUNDS, not_converging_error, push_owned_node_edits};
 mod particles;
 mod person;
 mod plugging;
@@ -57,7 +57,7 @@ pub use scene::*;
 pub use scene_file::*;
 pub use table_at::{TableAt, TableAtRef};
 
-use coollab_formats::ui_graph::{MIN_RATE_INPUT, declared_table};
+use coollab_formats::ui_graph::{MIN_RATE_INPUT, placed_table};
 use coollab_formats::{
     AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, RuleId,
     rule_wired_by_no_graph_error,
@@ -339,8 +339,8 @@ impl Document {
                 if placed.payload.tables().contains_key(&slot) {
                     continue;
                 }
-                let declared = placed.payload.declared_values().get(&input.contract.id);
-                let table = declared_table(input, declared)
+                let declared = placed.payload.values_set_by_owner().get(&input.contract.id);
+                let table = placed_table(input, declared)
                     .with_context(|| format!("node {node}"))?;
                 if let Some(table) = table {
                     edits.push(Edit::AddNodeTable { node, slot, table });
@@ -362,7 +362,7 @@ impl Document {
             }
             self.apply_unrecorded(edits)?;
         }
-        Err(not_converging())
+        Err(not_converging_error())
     }
 
     /// The authored table at `table`; `None` once it is not there.
@@ -574,7 +574,7 @@ impl Document {
         placements: &Placements,
     ) -> Result<()> {
         self.verify_may_hold(into, kind)?;
-        self.verify_places_no_cycle_in(placements, into, &kind.scenes())
+        self.verify_places_no_cycle_in(placements, into, kind.scene().as_slice())
     }
 
     /// Errs, as ours, when `into` is no authored scene, which holds no UiNode.
@@ -590,7 +590,7 @@ impl Document {
     /// is no particle scene.
     pub fn verify_may_hold(&self, scene: SceneId, kind: &UiNodeKind) -> Result<()> {
         let scene_kind = self.authored_kind_of(scene)?;
-        for entry in kind.scenes() {
+        if let Some(entry) = kind.scene() {
             if self.scene(entry).is_some() && !self.entry_to_place(entry)?.can_be_placed_as_scene()
             {
                 return Err(rule_wired_by_no_graph_error());

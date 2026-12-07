@@ -1416,7 +1416,7 @@ fn paste_rule_holding(
             enabled: true,
             filter: Default::default(),
             owner: None,
-            declared_values: Default::default(),
+            values_set_by_owner: Default::default(),
         }],
         ..PortableNodes::default()
     };

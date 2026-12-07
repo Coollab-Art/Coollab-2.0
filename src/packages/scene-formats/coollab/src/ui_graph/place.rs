@@ -381,7 +381,7 @@ impl<'a> SceneLowering<'a> {
             .or_else(|| inherited.and_then(|inherited| inherited.particles.clone()));
         if let Some(particles) = &particles {
             let unset = |id: &SlotId| {
-                !ui_node.declared_values.contains_key(id)
+                !ui_node.values_set_by_owner.contains_key(id)
                     && !wired.contains_key(&SlotPath::of_slot(id.clone()))
             };
             let shapes = particle_shapes(graph, interface, particles, unset)?;

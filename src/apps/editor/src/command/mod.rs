@@ -30,7 +30,7 @@ pub use palette::{Palette, PaletteRow};
 use crate::command::commands::table::RowAt;
 use crate::document::{
     Changes, Document, Edit, MAX_CONVERGING_ROUNDS, NodeId, NodeIdMinter, ParticleChanges, TableAt,
-    not_converging,
+    not_converging_error,
 };
 use crate::errors::Errors;
 use crate::feedback::Feedback;
@@ -626,7 +626,7 @@ impl<'a> CommandContext<'a> {
             }
         }
         if !converged {
-            return Err(not_converging());
+            return Err(not_converging_error());
         }
         for edit in self.document.edits_holding_node_tables()? {
             self.apply(edit)?;

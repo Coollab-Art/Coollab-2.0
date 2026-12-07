@@ -132,7 +132,7 @@ impl Document {
                 let placed: BTreeSet<SceneId> = source
                     .graph()
                     .nodes()
-                    .flat_map(|(_, node)| node.payload.scenes())
+                    .flat_map(|(_, node)| node.payload.kind().scene())
                     .filter(|scene| self.scene_graph(*scene).is_some())
                     .collect();
                 (id, placed.into_iter().collect())
@@ -178,7 +178,7 @@ impl Document {
             (entry.particle_settings()).and_then(|_| self.implicit_renderer_copy());
         let runs: BTreeSet<SceneId> = self.with_dependencies(
             (ui_graph.nodes.iter())
-                .flat_map(|node| node.kind.scenes())
+                .flat_map(|node| node.kind.scene())
                 .chain(implicit_renderer),
         );
         // The rules its UiNodes place too: a changed rule derives it again.

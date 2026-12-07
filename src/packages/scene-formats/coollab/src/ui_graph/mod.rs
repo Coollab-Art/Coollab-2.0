@@ -58,7 +58,7 @@ mod wiring;
 
 pub use compiler::particles::ColumnOverride;
 pub use owned::{
-    DefaultToPlace, declared_node_tables, declared_table, defaults_to_place, owned_id,
+    DefaultToPlace, placed_node_tables, placed_table, defaults_to_place, owned_id,
     place_owned_defaults,
 };
 pub use particles::{
@@ -141,7 +141,7 @@ pub struct UiNode {
     /// The values its owner's default function sets on its inputs
     /// ([`slots::DefaultInput::Value`]): what an input left unwired reads until edited, in place
     /// of its scene's default.
-    pub declared_values: BTreeMap<SlotId, serde_json::Value>,
+    pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
 }
 
 /// The input of a UiNode an owned UiNode feeds ([`UiNode::owner`]).
@@ -168,7 +168,7 @@ impl UiNode {
             compile_time_values: BTreeMap::new(),
             filter: ParticleFilter::default(),
             owner: None,
-            declared_values: BTreeMap::new(),
+            values_set_by_owner: BTreeMap::new(),
         }
     }
 
@@ -186,11 +186,11 @@ impl UiNode {
             compile_time_values,
             filter,
             owner,
-            declared_values,
+            values_set_by_owner,
         } = self;
         (instance_label, id, update_rate.map(|_| ()), split_inputs).hash(compiled);
         (enabled, filter, owner).hash(compiled);
-        for (slot, value) in declared_values {
+        for (slot, value) in values_set_by_owner {
             (slot, value.to_string()).hash(compiled);
         }
         for (slot, value) in compile_time_values {

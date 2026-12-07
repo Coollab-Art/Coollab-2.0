@@ -320,15 +320,6 @@ pub struct OutputDeclaration {
 }
 
 impl UiNodeKind {
-    /// The project's scene it runs: the one it places. Those picked for its function inputs
-    /// are UiNodes of their own, which it owns (`UiNode::owner`).
-    pub fn scenes(&self) -> Vec<SceneId> {
-        self.as_placed_scene()
-            .into_iter()
-            .map(|call| call.scene)
-            .collect()
-    }
-
     /// The project's entries it places: the scenes it runs, or its rule.
     pub fn entries(&self) -> Vec<SceneId> {
         match self {
@@ -338,7 +329,7 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Output(_)
             | UiNodeKind::Value(_)
-            | UiNodeKind::TableOfParticles(_) => self.scenes(),
+            | UiNodeKind::TableOfParticles(_) => self.scene().into_iter().collect(),
         }
     }
 
@@ -407,7 +398,7 @@ impl UiNodeKind {
     /// The entry whose inputs it takes, the scene it places or its rule's: the one whose defaults
     /// it places into its inputs left unwired, as UiNodes it owns (`ui_graph::defaults_to_place`).
     /// `None` for a UiNode intrinsic to the scene.
-    pub fn entry_placed(&self) -> Option<SceneId> {
+    pub fn scene_or_rule_entry(&self) -> Option<SceneId> {
         match self {
             UiNodeKind::Scene(call) => Some(call.scene),
             UiNodeKind::Rule(rule) => Some(rule.entry.entry()),

@@ -228,7 +228,7 @@ pub enum Edit {
     SetOwner {
         id: NodeId,
         owner: Option<Owner>,
-        declared_values: BTreeMap<SlotId, serde_json::Value>,
+        values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     },
     /// Which particles a rule's stages run on, or a renderer draws.
     /// Recompiles.
@@ -491,7 +491,7 @@ impl Edit {
                         "adding node {id}, which the document already holds"
                     ));
                 }
-                document.verify_places_no_cycle(scene, &kind.scenes())?;
+                document.verify_places_no_cycle(scene, kind.scene().as_slice())?;
                 document.verify_may_hold(scene, &kind)?;
                 store::insert_node(loro, scene, id, &kind, pos)?;
                 for (input, default) in document.defaults_copied_onto(&kind, None) {
@@ -578,7 +578,7 @@ impl Edit {
             }
             Edit::SetKind { id, kind } => {
                 let scene = scene_of(id, "editing")?;
-                document.verify_places_no_cycle(scene, &kind.scenes())?;
+                document.verify_places_no_cycle(scene, kind.scene().as_slice())?;
                 document.verify_may_hold(scene, &kind)?;
                 let placed = document.node(id).map(|node| &node.payload);
                 for (input, default) in document.defaults_copied_onto(&kind, placed) {
@@ -599,10 +599,10 @@ impl Edit {
             Edit::SetOwner {
                 id,
                 owner,
-                declared_values,
+                values_set_by_owner,
             } => {
                 let scene = scene_of(id, "setting the owner of")?;
-                store::set_owner(loro, scene, id, owner.as_ref(), &declared_values)?;
+                store::set_owner(loro, scene, id, owner.as_ref(), &values_set_by_owner)?;
             }
             Edit::SetSplit { id, pin, split } => {
                 store::set_split(loro, scene_of(id, "splitting a pin of")?, id, &pin, split)?;

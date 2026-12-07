@@ -244,7 +244,7 @@ fn widget_compile_key(document: &Document, scene: SceneId, node: NodeId) -> Resu
     let kind = placed.payload.kind();
     let mut hasher = DefaultHasher::new();
     (scene, kind.compile_hash()).hash(&mut hasher);
-    for placed_scene in kind.scenes() {
+    if let Some(placed_scene) = kind.scene() {
         document.compiled_scene_key(placed_scene)?.hash(&mut hasher);
     }
     Ok(hasher.finish())

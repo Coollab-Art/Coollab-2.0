@@ -1,5 +1,5 @@
 use super::{
-    DECLARED_VALUES, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, PIN_VALUES, POS,
+    VALUES_SET_BY_OWNER, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, PIN_VALUES, POS,
     SPLIT_PINS, TABLES, TableFields, child_map, from_loro, scene_child, to_loro,
 };
 use crate::document::{NodeId, PinAddress, SceneId, UiNodeKind};
@@ -30,7 +30,7 @@ pub(in crate::document) struct StoredNode {
     pub enabled: bool,
     pub filter: ParticleFilter<NodeId>,
     pub owner: Option<Owner>,
-    pub declared_values: BTreeMap<SlotId, serde_json::Value>,
+    pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
 }
 
 impl StoredNode {
@@ -78,9 +78,9 @@ pub(in crate::document) fn set_owner(
     scene: SceneId,
     id: NodeId,
     owner: Option<&Owner>,
-    declared_values: &BTreeMap<SlotId, serde_json::Value>,
+    values_set_by_owner: &BTreeMap<SlotId, serde_json::Value>,
 ) -> Result<()> {
-    write_owner(&node(doc, scene, id)?, owner, declared_values)
+    write_owner(&node(doc, scene, id)?, owner, values_set_by_owner)
 }
 
 pub(in crate::document) fn set_enabled(
@@ -285,11 +285,11 @@ fn write_enabled(node: &LoroMap, enabled: bool) -> Result<()> {
 fn write_owner(
     node: &LoroMap,
     owner: Option<&Owner>,
-    declared_values: &BTreeMap<SlotId, serde_json::Value>,
+    values_set_by_owner: &BTreeMap<SlotId, serde_json::Value>,
 ) -> Result<()> {
     node.insert(OWNER, to_loro(&owner)?)
         .internal_context("could not write a node's owner")?;
-    node.insert(DECLARED_VALUES, to_loro(declared_values)?)
+    node.insert(VALUES_SET_BY_OWNER, to_loro(values_set_by_owner)?)
         .internal_context("could not write the values a node's owner declares")
 }
 

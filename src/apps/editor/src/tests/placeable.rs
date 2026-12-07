@@ -61,7 +61,7 @@ fn once_the_library_entry_changes_only_its_new_version_is_listed() {
             .unwrap()
             .payload
             .kind()
-            .scenes()
+            .scene()
     };
     assert_ne!(placed(old), placed(new));
     assert!(

@@ -556,11 +556,11 @@ fn add_portable_nodes(
                 input: owner.input,
             })
         });
-        if owner.is_some() || !node.declared_values.is_empty() {
+        if owner.is_some() || !node.values_set_by_owner.is_empty() {
             ctx.apply(Edit::SetOwner {
                 id,
                 owner,
-                declared_values: node.declared_values,
+                values_set_by_owner: node.values_set_by_owner,
             })?;
         }
         if !node.filter.lets_every_particle_pass() {

@@ -72,7 +72,7 @@ pub struct UiNode {
     pub(super) owner: Option<Owner>,
     /// The values its owner's default sets on its inputs: what an input it holds no value of
     /// takes, in place of its scene's default.
-    pub(super) declared_values: BTreeMap<SlotId, serde_json::Value>,
+    pub(super) values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     /// The slots of the scene it places, of the rule it places, or an
     /// Input's or Output's own (`UiNodeKind::own_interface`). Derived, never
     /// edited: taken from the same `Scene` compilation places - the
@@ -201,7 +201,7 @@ pub struct AuthoredUiNode {
     pub enabled: bool,
     pub filter: ParticleFilter<NodeId>,
     pub owner: Option<Owner>,
-    pub declared_values: BTreeMap<SlotId, serde_json::Value>,
+    pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
 }
 
 impl AuthoredUiNode {
@@ -216,7 +216,7 @@ impl AuthoredUiNode {
             enabled: true,
             filter: ParticleFilter::default(),
             owner: None,
-            declared_values: BTreeMap::new(),
+            values_set_by_owner: BTreeMap::new(),
         }
     }
 }
@@ -240,7 +240,7 @@ impl UiNode {
             enabled,
             filter,
             owner,
-            declared_values,
+            values_set_by_owner,
         } = authored;
         let mut node = Self {
             kind,
@@ -250,7 +250,7 @@ impl UiNode {
             enabled,
             filter,
             owner,
-            declared_values,
+            values_set_by_owner,
             // Read just below.
             interface: InterfaceState::Pending,
             placed_in_dimension: None,
@@ -504,7 +504,7 @@ impl UiNode {
         let default = pin.fields(dimension).default.as_ref()?;
         // What its owner's default declares, read as the scene's default is - one that no longer
         // reads leaves the scene's.
-        let declared = (self.declared_values.get(&pin.contract.id))
+        let declared = (self.values_set_by_owner.get(&pin.contract.id))
             .and_then(|written| pin.value_from_written(written).ok());
         Some(match self.pin_value(input_id(pin.contract.id.as_str())) {
             None => match declared {
@@ -563,11 +563,6 @@ impl UiNode {
         })
     }
 
-    /// The project's scenes it runs: see [`UiNodeKind::scenes`].
-    pub fn scenes(&self) -> Vec<SceneId> {
-        self.kind.scenes()
-    }
-
     /// The project's entries it places: see [`UiNodeKind::entries`].
     pub fn entries(&self) -> Vec<SceneId> {
         self.kind.entries()
@@ -585,8 +580,8 @@ impl UiNode {
     }
 
     /// The values its owner's default sets on its inputs.
-    pub fn declared_values(&self) -> &BTreeMap<SlotId, serde_json::Value> {
-        &self.declared_values
+    pub fn values_set_by_owner(&self) -> &BTreeMap<SlotId, serde_json::Value> {
+        &self.values_set_by_owner
     }
 
     /// Whether its scene's input `slot` is an argument of the function every wire out of it

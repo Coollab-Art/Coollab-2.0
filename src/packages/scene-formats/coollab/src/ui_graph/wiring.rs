@@ -253,17 +253,17 @@ impl SceneLowering<'_> {
         self.wires_into_from(graph, index, reader, |_| true)
     }
 
-    /// [`Self::wires_into`], of the wires from the UiNodes `from` keeps alone.
+    /// [`Self::wires_into`], of the wires from the UiNodes `keep_producer` keeps alone.
     pub(super) fn wires_into_from(
         &self,
         graph: &mut HirGraph,
         index: UiNodeIndex,
         reader: Option<&Interface>,
-        from: impl Fn(UiNodeIndex) -> bool,
+        keep_producer: impl Fn(UiNodeIndex) -> bool,
     ) -> Result<BTreeMap<SlotPath, Wire>> {
         let mut wired = BTreeMap::new();
         let wires = (self.ui_graph.connections.iter()).filter(|wire| wire.to == index);
-        for connection in wires.filter(|wire| from(wire.from)) {
+        for connection in wires.filter(|wire| keep_producer(wire.from)) {
             let reads = reader.and_then(|reader| reader.input_contract_at(&connection.to_input));
             // A scene wired into an input taking it as a function is compiled into its reader's
             // (`BoundSlots::functions`): no data on the wire.
@@ -440,7 +440,7 @@ pub(super) struct NodeWires<'a> {
 enum UnwiredValues<'a> {
     /// The entry of the value store the authored scene `scene` keys by its UiNode `node`, which
     /// the app edits - or for a Table, the table the UiNode holds of it -, starting at what
-    /// `declared` sets, by input ([`UiNode::declared_values`]).
+    /// `declared` sets, by input ([`UiNode::values_set_by_owner`]).
     Stored {
         scene: SceneId,
         node: NodeId,
@@ -469,7 +469,7 @@ impl<'a> NodeWires<'a> {
             unwired: UnwiredValues::Stored {
                 scene: lowering.ui_graph.scene,
                 node: ui_node.id,
-                declared: &ui_node.declared_values,
+                declared: &ui_node.values_set_by_owner,
             },
             interface,
             wired,

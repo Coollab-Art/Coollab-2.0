@@ -98,7 +98,7 @@ pub struct PortableNode {
     /// The input of a UiNode beside it it feeds (`ui_graph::UiNode::owner`), which a paste maps
     /// to its copy's.
     pub owner: Option<Owner>,
-    pub declared_values: BTreeMap<SlotId, serde_json::Value>,
+    pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
 }
 
 impl SceneFile {
@@ -147,7 +147,7 @@ impl PortableNodes {
                     enabled: node.payload.enabled,
                     filter: node.payload.filter.clone(),
                     owner: node.payload.owner.clone(),
-                    declared_values: node.payload.declared_values.clone(),
+                    values_set_by_owner: node.payload.values_set_by_owner.clone(),
                 })
             })
             .collect();

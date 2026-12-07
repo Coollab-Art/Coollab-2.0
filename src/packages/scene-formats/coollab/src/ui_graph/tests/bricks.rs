@@ -849,7 +849,7 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     place_owned_defaults(&mut owning, &scenes).unwrap();
     let keyed = &owning.nodes[1];
     let declared = keyed
-        .declared_values
+        .values_set_by_owner
         .get(&keys)
         .and_then(|rows| rows.as_array());
     assert_eq!(declared.map(Vec::len), Some(2));

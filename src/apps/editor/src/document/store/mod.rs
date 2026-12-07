@@ -100,7 +100,7 @@ const FILTER: &str = "filter";
 /// The input of another UiNode a UiNode feeds as its function (`ui_graph::Owner`).
 const OWNER: &str = "owner";
 /// The values its owner's default sets on an owned UiNode's inputs.
-const DECLARED_VALUES: &str = "declared_values";
+const VALUES_SET_BY_OWNER: &str = "values_set_by_owner";
 const ASSETS: &str = "assets";
 const SESSIONS: &str = "sessions";
 const MISSING: &str = "missing";

@@ -31,11 +31,11 @@ impl Command for ExpandIntoNode {
         let owner_pos = (ctx.document.node(owner.node))
             .with_internal_context(|| format!("node {} is owned by a node gone", self.node))?
             .pos;
-        let declared_values = node.payload.declared_values().clone();
+        let values_set_by_owner = node.payload.values_set_by_owner().clone();
         ctx.apply(Edit::SetOwner {
             id: self.node,
             owner: None,
-            declared_values,
+            values_set_by_owner,
         })?;
         ctx.apply(Edit::MoveNode {
             id: self.node,

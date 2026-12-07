@@ -314,7 +314,7 @@ impl EditorState {
         }
         let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id).collect();
         let packs = (self.document.entries())
-            .particle_scenes_among(ui_graph.nodes.iter().flat_map(|node| node.kind.scenes()));
+            .particle_scenes_among(ui_graph.nodes.iter().flat_map(|node| node.kind.scene()));
         let started = self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Preview,
             ui_graph,

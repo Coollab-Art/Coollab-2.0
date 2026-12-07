@@ -19,7 +19,7 @@ use utils::{Result, ResultExt, user_error};
 pub struct DefaultToPlace {
     pub input: SlotId,
     pub scene: SceneId,
-    /// The values its default sets on its inputs ([`UiNode::declared_values`]).
+    /// The values its default sets on its inputs ([`UiNode::values_set_by_owner`]).
     pub values: BTreeMap<SlotId, serde_json::Value>,
     /// The functions placed into its own inputs, each owned by it.
     pub placed: Vec<DefaultToPlace>,
@@ -137,13 +137,13 @@ pub fn place_owned_defaults(ui_graph: &mut UiGraph, scenes: &Scenes) -> Result<(
         let owner = &ui_graph.nodes[index];
         // A scene gone or not loaded has no inputs to feed, which the compile says.
         let Some(placed) =
-            (owner.kind.entry_placed()).filter(|placed| scenes.interface(*placed).is_some())
+            (owner.kind.scene_or_rule_entry()).filter(|placed| scenes.interface(*placed).is_some())
         else {
             continue;
         };
         // A value its owner's default sets on an input feeds it, as a wire does.
         let is_fed = |input: &SlotId| {
-            owner.declared_values.contains_key(input)
+            owner.values_set_by_owner.contains_key(input)
                 || (ui_graph.connections.iter())
                     .any(|wire| wire.to == UiNodeIndex(index) && wire.to_input.slot == *input)
         };
@@ -158,21 +158,21 @@ pub fn place_owned_defaults(ui_graph: &mut UiGraph, scenes: &Scenes) -> Result<(
 }
 
 /// The table each Table input of each UiNode of `ui_graph` placing a scene or a rule holds as
-/// placed ([`declared_table`]), by its UiNode and its input: what the editor's document holds of
+/// placed ([`placed_table`]), by its UiNode and its input: what the editor's document holds of
 /// each, for a graph built without one, whose driver fills its tables store with them.
-pub fn declared_node_tables(
+pub fn placed_node_tables(
     ui_graph: &UiGraph,
     scenes: &Scenes,
 ) -> Result<Vec<(NodeId, SlotPath, AuthoredTable)>> {
     let mut tables = Vec::new();
     for node in &ui_graph.nodes {
-        let Some(interface) = (node.kind.entry_placed()).and_then(|entry| scenes.interface(entry))
+        let Some(interface) = (node.kind.scene_or_rule_entry()).and_then(|entry| scenes.interface(entry))
         else {
             continue;
         };
         for input in interface.positional_inputs() {
-            let declared = node.declared_values.get(&input.contract.id);
-            if let Some(table) = declared_table(input, declared)? {
+            let declared = node.values_set_by_owner.get(&input.contract.id);
+            if let Some(table) = placed_table(input, declared)? {
                 let slot = SlotPath::of_slot(input.contract.id.clone());
                 tables.push((node.id, slot, table));
             }
@@ -182,9 +182,9 @@ pub fn declared_node_tables(
 }
 
 /// The table the Table input `input` of a UiNode holds as placed: the rows `declared` - its
-/// owner's default sets them ([`UiNode::declared_values`]) -, else those its input declares, else
+/// owner's default sets them ([`UiNode::values_set_by_owner`]) -, else those its input declares, else
 /// none (`AuthoredTable::of_declared`). `None` for an input taking no Table.
-pub fn declared_table(
+pub fn placed_table(
     input: &InputSlot,
     declared: Option<&serde_json::Value>,
 ) -> Result<Option<AuthoredTable>> {
@@ -224,7 +224,7 @@ fn add_owned(
         node: owner.0,
         input: default.input.clone(),
     });
-    ui_node.declared_values = default.values.clone();
+    ui_node.values_set_by_owner = default.values.clone();
     let index = UiNodeIndex(ui_graph.nodes.len());
     ui_graph.nodes.push(ui_node);
     ui_graph.connections.push(UiConnection {

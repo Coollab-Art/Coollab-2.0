@@ -26,11 +26,11 @@ impl Document {
             .map(|(id, _)| id)
     }
 
-    /// The interface of the entry `node` places, as a scene ([`UiNodeKind::entry_placed`]): what
+    /// The interface of the entry `node` places, as a scene ([`UiNodeKind::scene_or_rule_entry`]): what
     /// says which of its inputs place a function. A rule's own pins, reflected for its kernels,
     /// keep none of its Brick's carriers. `None` for an intrinsic UiNode, or one not ready.
     pub fn entry_interface(&self, node: NodeId) -> Option<&Arc<Interface>> {
-        let entry = self.node(node)?.payload.kind().entry_placed()?;
+        let entry = self.node(node)?.payload.kind().scene_or_rule_entry()?;
         self.compilable_scenes().interface(entry)
     }
 
@@ -97,7 +97,7 @@ impl Document {
                     (node.payload.scene()).is_some_and(|scene| !self.contains_scene(scene));
                 node.payload
                     .owner()
-                    .is_some_and(|owner| scene_gone || !self.reads_owned(*id, owner))
+                    .is_some_and(|owner| scene_gone || !self.is_wired_into_its_owner(*id, owner))
             })
             .map(|(id, _)| Edit::RemoveNode(id))
             .collect();
@@ -106,7 +106,7 @@ impl Document {
         }
         let mut edits = Vec::new();
         for (id, node) in self.nodes() {
-            let Some(placed) = node.payload.kind().entry_placed() else {
+            let Some(placed) = node.payload.kind().scene_or_rule_entry() else {
                 continue;
             };
             if node.payload.interface().is_none() {
@@ -119,7 +119,7 @@ impl Document {
                     node: id,
                     input: input_id(input.as_str()),
                 };
-                self.holds_wire_into(into) || node.payload.declared_values().contains_key(input)
+                self.holds_wire_into(into) || node.payload.values_set_by_owner().contains_key(input)
             };
             // TODO(Editor) the error of a default that cannot be placed (one placing itself) shown
             // on its UiNode; until then the compile says nothing is wired into its input.
@@ -128,14 +128,14 @@ impl Document {
             };
             let scene = self.scene_of(id).internal_context("a node in no scene")?;
             for default in &defaults {
-                self.push_owned(&mut edits, (scene, node.pos), id, default)?;
+                self.push_owned_tree(&mut edits, (scene, node.pos), id, default)?;
             }
         }
         Ok(edits)
     }
 
     /// Whether `owner` holds a UiNode wired from `owned` into the input it owns it for.
-    fn reads_owned(&self, owned: NodeId, owner: &Owner) -> bool {
+    fn is_wired_into_its_owner(&self, owned: NodeId, owner: &Owner) -> bool {
         let into = InPin {
             node: owner.node,
             input: input_id(owner.input.as_str()),
@@ -147,7 +147,7 @@ impl Document {
 
     /// Onto `edits`, the edits adding `default` as a UiNode of the scene `scene`, at `pos`, owned
     /// by `owner` and wired into it, then its own.
-    fn push_owned(
+    fn push_owned_tree(
         &self,
         edits: &mut Vec<Edit>,
         (scene, pos): (SceneId, Pos2),
@@ -155,7 +155,7 @@ impl Document {
         default: &DefaultToPlace,
     ) -> Result<()> {
         let id = owned_id(owner, &default.input, default.scene);
-        push_placed_for(
+        push_owned_node_edits(
             edits,
             self.compilable_scenes(),
             (scene, pos),
@@ -164,7 +164,7 @@ impl Document {
             default.values.clone(),
         )?;
         for nested in &default.placed {
-            self.push_owned(edits, (scene, pos), id, nested)?;
+            self.push_owned_tree(edits, (scene, pos), id, nested)?;
         }
         Ok(())
     }
@@ -172,14 +172,14 @@ impl Document {
 
 /// Onto `edits`, the edits adding the UiNode `id`, placing `placed`, to the scene `scene` at
 /// `pos`, owned by `owner` for its input `input` - wired into it from its first output -, its
-/// inputs at `declared_values` where nothing sets them.
-pub(crate) fn push_placed_for(
+/// inputs at `values_set_by_owner` where nothing sets them.
+pub(crate) fn push_owned_node_edits(
     edits: &mut Vec<Edit>,
     scenes: &scene_format::Scenes,
     (scene, pos): (SceneId, Pos2),
     (owner, input): (NodeId, &SlotId),
     (id, placed): (NodeId, SceneId),
-    declared_values: BTreeMap<SlotId, serde_json::Value>,
+    values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
 ) -> Result<()> {
     let interface = scenes.get(placed)?.interface().ready_or_error()?;
     let output = (interface.outputs.first())
@@ -196,7 +196,7 @@ pub(crate) fn push_placed_for(
             node: owner,
             input: input.clone(),
         }),
-        declared_values,
+        values_set_by_owner,
     });
     edits.push(Edit::AddWire {
         wire: Wire {
@@ -219,6 +219,6 @@ pub(crate) fn push_placed_for(
 pub(crate) const MAX_CONVERGING_ROUNDS: usize = 64;
 
 /// The bug of a document whose owned UiNodes do not converge.
-pub(crate) fn not_converging() -> utils::Error {
+pub(crate) fn not_converging_error() -> utils::Error {
     utils::internal_error!("the nodes placed for the inputs of others do not settle")
 }

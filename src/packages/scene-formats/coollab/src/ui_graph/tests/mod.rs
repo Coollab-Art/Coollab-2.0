@@ -217,7 +217,7 @@ fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
         compile_time_values: Default::default(),
         filter: Default::default(),
         owner: None,
-        declared_values: BTreeMap::new(),
+        values_set_by_owner: BTreeMap::new(),
     }
 }
 
