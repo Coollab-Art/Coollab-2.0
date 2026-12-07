@@ -31,7 +31,7 @@ pub fn searchable_dropdown(
         .selected_text(selected)
         .show_ui(ui, |ui| {
             let mut filter: String = ui.data(|data| data.get_temp(filter_id)).unwrap_or_default();
-            let field = ui.add(TextEdit::singleline(&mut filter).hint_text("Search"));
+            let field = widgets::text_field(ui, TextEdit::singleline(&mut filter), "Search");
             if !field.has_focus() {
                 field.request_focus();
             }

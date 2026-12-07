@@ -506,7 +506,7 @@ fn add_portable_nodes(
     }
 
     let rename_scene = |old: SceneId| scenes.get(&old).copied().unwrap_or(old);
-    let added = pasted_ids(&nodes.nodes, rename_scene, &mut ctx.node_ids);
+    let added = pasted_ids(&nodes.nodes, rename_scene, ctx.node_ids);
     let mut filters = Vec::new();
     for node in nodes.nodes {
         let id = *(added.get(&node.id)).internal_context("a pasted node given no id")?;
