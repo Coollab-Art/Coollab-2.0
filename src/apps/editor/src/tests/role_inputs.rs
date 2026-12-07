@@ -287,7 +287,7 @@ fn a_dropped_wire_refused_on_an_argument_unplugs_it_and_connects() {
 const RING_BRICK: &str = r#"
 ```json5
 {
-    inputs: [{id: "shape", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    inputs: [{id: "shape", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, bounds: {dilate: "0.5"}}],
     outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
 }
 ```
