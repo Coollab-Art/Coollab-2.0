@@ -79,8 +79,10 @@ impl Command for Duplicate {
         for edit in incoming {
             ctx.apply(edit)?;
         }
-        ctx.node_graph
-            .set_selection(Selection::of_nodes(added.into_values()));
+        // The UiNodes they own are shown inside them, never selected.
+        let shown = (added.into_values())
+            .filter(|id| (ctx.document.node(*id)).is_some_and(|node| node.payload.owner().is_none()));
+        ctx.node_graph.set_selection(Selection::of_nodes(shown));
         Ok(CommandOutput::Nothing.into())
     }
 
@@ -102,15 +104,15 @@ impl Command for Duplicate {
 /// not shown, or just added by a client.
 fn height(ctx: &CommandContext, portable: &PortableNodes) -> f32 {
     let layout = &ctx.node_graph.canvas.layout().nodes;
-    let drawn: Option<Vec<Rect>> = portable
-        .nodes
-        .iter()
+    // Those another owns are drawn inside it.
+    let shown = || (portable.nodes.iter()).filter(|node| node.owner.is_none());
+    let drawn: Option<Vec<Rect>> = shown()
         .map(|node| layout.get(&node.id).map(|drawn| drawn.rect))
         .collect();
     match drawn.and_then(|rects| rects.into_iter().reduce(|a, b| a.union(b))) {
         Some(bounds) => bounds.height(),
         None => {
-            let positions: Vec<Pos2> = portable.nodes.iter().map(|node| node.pos).collect();
+            let positions: Vec<Pos2> = shown().map(|node| node.pos).collect();
             Rect::from_points(&positions).height() + UNDRAWN_NODE_HEIGHT
         }
     }

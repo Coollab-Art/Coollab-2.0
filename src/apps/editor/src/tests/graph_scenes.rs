@@ -48,6 +48,8 @@ fn paste(editor: &mut TestEditor, scene: SceneId, kind: UiNodeKind) {
             tables: Default::default(),
             enabled: true,
             filter: Default::default(),
+            owner: None,
+            declared_values: Default::default(),
         }],
         ..PortableNodes::default()
     };

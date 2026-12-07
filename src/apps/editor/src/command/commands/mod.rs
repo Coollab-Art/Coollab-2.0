@@ -36,9 +36,11 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, Document, Edit, NewVersion, NodeId, PortableAsset,
-    PortableNodes, PortableScene, PortableWire, SceneId, UiNodeKind, new_scene_id,
+    AssetFile, AssetId, AssetPlan, Document, Edit, NewVersion, NodeId, NodeIdMinter,
+    PortableAsset, PortableNode, PortableNodes, PortableScene, PortableWire, SceneId, UiNodeKind,
+    new_scene_id,
 };
+use coollab_formats::ui_graph::{Owner, owned_id};
 use coollab_formats::{PlacedAs, default_particle_renderer, intrinsic_ui_node_entry};
 use coollab_scenes::MainTab;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -504,11 +506,11 @@ fn add_portable_nodes(
         scenes.insert(id, kept);
     }
 
-    let mut added = BTreeMap::new();
+    let rename_scene = |old: SceneId| scenes.get(&old).copied().unwrap_or(old);
+    let added = pasted_ids(&nodes.nodes, rename_scene, &mut ctx.node_ids);
     let mut filters = Vec::new();
     for node in nodes.nodes {
-        let id = ctx.node_ids.mint();
-        added.insert(node.id, id);
+        let id = *(added.get(&node.id)).internal_context("a pasted node given no id")?;
         let mut kind = node
             .kind
             .with_scenes_renamed(|old| scenes.get(&old).copied().unwrap_or(old));
@@ -547,6 +549,20 @@ fn add_portable_nodes(
         }
         if !node.enabled {
             ctx.apply(Edit::SetEnabled { id, enabled: false })?;
+        }
+        // Owned by its owner's copy; one whose owner stays behind is a UiNode of its own.
+        let owner = (node.owner).and_then(|owner| {
+            Some(Owner {
+                node: *added.get(&owner.node)?,
+                input: owner.input,
+            })
+        });
+        if owner.is_some() || !node.declared_values.is_empty() {
+            ctx.apply(Edit::SetOwner {
+                id,
+                owner,
+                declared_values: node.declared_values,
+            })?;
         }
         if !node.filter.lets_every_particle_pass() {
             filters.push((id, node.filter));
@@ -589,6 +605,45 @@ fn add_portable_nodes(
         ctx.apply(Edit::SetFilter { id, filter })?;
     }
     Ok(added)
+}
+
+/// The id each of `nodes` takes once added, by its id there: minted - or for a UiNode another of
+/// them owns, derived from its owner's (`ui_graph::owned_id`) as every owned UiNode's is, from the
+/// scene it places once `rename_scene` names it here.
+fn pasted_ids(
+    nodes: &[PortableNode],
+    rename_scene: impl Fn(SceneId) -> SceneId,
+    minter: &mut NodeIdMinter,
+) -> BTreeMap<NodeId, NodeId> {
+    let is_pasted = |id: NodeId| nodes.iter().any(|node| node.id == id);
+    let mut added = BTreeMap::new();
+    let mut owned = Vec::new();
+    for node in nodes {
+        match (&node.owner, node.kind.scene()) {
+            (Some(owner), Some(scene)) if is_pasted(owner.node) => owned.push((node, owner, scene)),
+            _ => {
+                added.insert(node.id, minter.mint());
+            }
+        }
+    }
+    // Owners first: each round derives the ids of the UiNodes whose owner has one.
+    while !owned.is_empty() {
+        let before = owned.len();
+        owned.retain(|(node, owner, scene)| {
+            let Some(&owner_id) = added.get(&owner.node) else {
+                return true;
+            };
+            added.insert(node.id, owned_id(owner_id, &owner.input, rename_scene(*scene)));
+            false
+        });
+        if owned.len() == before {
+            // A cycle of owners, which only a bug makes: each gets an id of its own.
+            for (node, _, _) in owned.drain(..) {
+                added.insert(node.id, minter.mint());
+            }
+        }
+    }
+    added
 }
 
 /// The copies pasted UiNodes run, each kept as one of this project: the same, a copy this project

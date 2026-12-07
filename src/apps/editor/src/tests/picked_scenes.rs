@@ -5,19 +5,22 @@
 //! and Double z to pick - and on Filter, its predicate picked.
 
 use super::tables::{authored, cell, new_table, node_placing};
+use super::{place, selection};
 use crate::command::CommandCompletion;
 use crate::command::commands::SceneToRun;
-use crate::command::commands::graph::{AddNode, Connect, PickScene, scenes_fitting};
+use crate::command::commands::graph::{
+    self, AddNode, Connect, PickScene, SetPinValue, scenes_fitting,
+};
 use crate::command::commands::{preview, scene};
-use crate::document::test_support::input;
-use crate::document::{NodeId, SceneId, output_id};
+use crate::document::test_support::{entry_id, input};
+use crate::document::{NodeId, SceneId, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use coollab_formats::built_in_scenes;
 use egui::Pos2;
 use runtime::Data;
-use slots::LibraryEntryId;
-use slots::prelude::{NumberValue, Value};
+use slots::prelude::{LengthValue, NumberValue, Value};
+use slots::{LibraryEntryId, SlotId};
 use utils::ErrorKind;
 
 /// Where the library lists the built-in scene `id`.
@@ -324,4 +327,97 @@ fn a_pick_is_there_again_after_a_restart() {
         .unwrap();
     editor.settle();
     assert_eq!(preview_values(&mut editor), values);
+}
+
+/// Picks the library's `entry` for the input `slot` of `node`.
+fn pick_entry(editor: &mut TestEditor, node: NodeId, slot: &str, entry: &str) {
+    editor
+        .run_command(PickScene {
+            node,
+            slot: slot.to_owned(),
+            scene: entry_id(entry).into(),
+        })
+        .unwrap();
+    editor.settle();
+}
+
+/// The UiNode `owner` owns for its input `slot`.
+fn owned(editor: &TestEditor, owner: NodeId, slot: &str) -> NodeId {
+    let slot = SlotId::new(slot).unwrap();
+    editor.document().owned_at(owner, &slot).unwrap()
+}
+
+/// The value set on the input `pin` of `node`.
+fn pin_value(editor: &TestEditor, node: NodeId, pin: &str) -> Option<Value> {
+    let node = editor.document().node(node).unwrap();
+    node.payload.pin_value(input_id(pin)).cloned()
+}
+
+/// An Outline whose shape is a Square picked, its size edited.
+fn outline_of_an_edited_square(editor: &mut TestEditor) -> (NodeId, NodeId) {
+    let outline = place(editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
+    pick_entry(editor, outline, "shape", "Bricks/Square.clbbrick");
+    let square = owned(editor, outline, "shape");
+    editor
+        .run_command(SetPinValue {
+            node: square,
+            pin: SlotId::new("size").unwrap(),
+            value: Some(QUARTER),
+        })
+        .unwrap();
+    editor.settle();
+    (outline, square)
+}
+
+const QUARTER: Value = Value::Length(LengthValue(0.25));
+
+/// What the UiNode `copy`, a copy of an Outline of `square`, owns for its shape: a copy of
+/// `square`, placing its scene, its size as edited, hidden - never selected.
+fn assert_copied_with_its_square(editor: &TestEditor, copy: NodeId, square: NodeId) {
+    let copied = owned(editor, copy, "shape");
+    assert_ne!(copied, square);
+    let scene_of = |node: NodeId| editor.document().node(node).unwrap().payload.scene();
+    assert_eq!(scene_of(copied), scene_of(square));
+    assert_eq!(pin_value(editor, copied, "size"), Some(QUARTER));
+    assert!(!selection(editor).contains(&copied));
+}
+
+/// The one UiNode selected.
+fn selected(editor: &TestEditor) -> NodeId {
+    let selected: Vec<NodeId> = selection(editor).into_iter().collect();
+    let [node] = selected[..] else {
+        panic!("one node selected, not {selected:?}");
+    };
+    node
+}
+
+/// Copied and pasted, or duplicated, a UiNode carries the scene picked for its input and the
+/// values set on it, owned by its copy.
+#[test]
+fn a_copy_carries_its_pick_and_the_values_set_on_it() {
+    let mut editor = TestEditor::new();
+    let (outline, square) = outline_of_an_edited_square(&mut editor);
+
+    let text = editor.portable_text([outline].into());
+    let scene = editor.shown_scene();
+    editor
+        .run_command(graph::Paste {
+            scene,
+            at: Pos2::new(0.0, 500.0),
+            text,
+        })
+        .unwrap();
+    editor.settle();
+    let pasted = selected(&editor);
+    assert_ne!(pasted, outline);
+    assert_copied_with_its_square(&editor, pasted, square);
+
+    editor
+        .run_command(graph::Duplicate {
+            nodes: Some([outline].into()),
+        })
+        .unwrap();
+    editor.settle();
+    assert_copied_with_its_square(&editor, selected(&editor), square);
+    assert!(editor.take_error().is_none());
 }

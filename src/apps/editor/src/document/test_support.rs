@@ -395,13 +395,14 @@ fn main() -> f32 {
 pub const SQUARE_BRICK: &str = r#"
 ```json5
 {
+    inputs: [{id: "size", type: "Length", default: 0.4}],
     outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
 }
 ```
 
 ```wgsl
 fn main(p: vec2f) -> f32 {
-    return max(abs(p.x), abs(p.y)) - 0.4;
+    return max(abs(p.x), abs(p.y)) - size();
 }
 ```
 "#;

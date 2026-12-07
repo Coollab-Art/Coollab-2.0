@@ -10,13 +10,14 @@ use super::{
     PortableScene, SceneId, UiNodeKind,
 };
 use compiler::particles::ParticleFilter;
+use coollab_formats::ui_graph::Owner;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use persistence::Migration;
 use scene_format::EntryMetadata;
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
-use slots::{Conversion, SlotPath};
+use slots::{Conversion, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use table::AuthoredTable;
@@ -94,6 +95,10 @@ pub struct PortableNode {
     pub enabled: bool,
     /// Its sources by the ids of the UiNodes beside it, which a paste maps to their copies.
     pub filter: ParticleFilter<NodeId>,
+    /// The input of a UiNode beside it it feeds (`ui_graph::UiNode::owner`), which a paste maps
+    /// to its copy's.
+    pub owner: Option<Owner>,
+    pub declared_values: BTreeMap<SlotId, serde_json::Value>,
 }
 
 impl SceneFile {
@@ -120,10 +125,14 @@ impl SceneFile {
 }
 
 impl PortableNodes {
-    /// The UiNodes `nodes` of `document` - those still in it - with the wires
-    /// between them, hidden ones included. The files they use are in the
-    /// project at `folder`.
+    /// The UiNodes `nodes` of `document` - those still in it - and those they own, with the wires
+    /// between them, hidden ones included. The files they use are in the project at `folder`.
     pub fn of(document: &Document, nodes: &BTreeSet<NodeId>, folder: Option<&Path>) -> Self {
+        let mut nodes = nodes.clone();
+        for node in nodes.clone() {
+            nodes.extend(document.owned_descendants(node));
+        }
+        let nodes = &nodes;
         let portable: Vec<PortableNode> = nodes
             .iter()
             .filter_map(|id| {
@@ -137,6 +146,8 @@ impl PortableNodes {
                     tables: node.payload.tables.clone(),
                     enabled: node.payload.enabled,
                     filter: node.payload.filter.clone(),
+                    owner: node.payload.owner.clone(),
+                    declared_values: node.payload.declared_values.clone(),
                 })
             })
             .collect();

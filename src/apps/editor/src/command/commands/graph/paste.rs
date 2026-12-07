@@ -34,8 +34,10 @@ impl Command for Paste {
             .map_or(egui::Vec2::ZERO, |top_left| self.at - top_left);
         let added = add_portable_nodes(ctx, nodes, self.scene, offset, ArchetypeParts::Strip)?;
         ctx.node_graph.show_scene(self.scene);
-        ctx.node_graph
-            .set_selection(Selection::of_nodes(added.into_values()));
+        // The UiNodes they own are shown inside them, never selected.
+        let shown = (added.into_values())
+            .filter(|id| (ctx.document.node(*id)).is_some_and(|node| node.payload.owner().is_none()));
+        ctx.node_graph.set_selection(Selection::of_nodes(shown));
         Ok(CommandOutput::Nothing.into())
     }
 
