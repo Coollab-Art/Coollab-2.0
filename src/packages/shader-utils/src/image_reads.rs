@@ -4,7 +4,8 @@
 //! replaces by the function it composes.
 //!
 //! Every read is at the base level, as a host without mipmaps samples one - VVISF, the ISF
-//! reference: a bias, `textureLod`'s level or `textureGrad`'s gradients pick none.
+//! reference: a read with a bias reads over the fragment's footprint, one picking a level or
+//! gradients over one texel of the base level.
 // TODO(Shadertoy) its channels are mipmapped: its rewrite will need reads picking their level.
 // `ShaderToy.md` names the commits to restore them from.
 
@@ -34,8 +35,8 @@ pub enum ImageReadFunction {
     /// `vec4 (vec2 uv, vec2 footprint_uv)`: the image at `uv` over a footprint given per axis, in
     /// uv units.
     ReadAt,
-    /// `ivec2 (int lod)`: the resolution of the image at level `lod`, its size `>> lod`, at least
-    /// 1.
+    /// `ivec2 ()`: the resolution of the image, its base level's: the only level, so a query
+    /// of another, which GL leaves undefined past the last level, answers it too.
     Size,
 }
 
@@ -60,7 +61,7 @@ impl ImageReadFunction {
             Self::ReadAt => {
                 format!("vec4 {name}(vec2 uv, vec2 footprint_uv) {{ return vec4(0.0); }}")
             }
-            Self::Size => format!("ivec2 {name}(int lod) {{ return ivec2(1); }}"),
+            Self::Size => format!("ivec2 {name}() {{ return ivec2(1); }}"),
         }
     }
 }
@@ -583,11 +584,11 @@ fn rewritten_read(
     arguments: &[glsl_ast::Expr],
 ) -> Option<glsl_ast::Expr> {
     let read = |uv| ast::function_call(&ImageReadFunction::Read.name(image), vec![uv]);
-    let size = |lod| ast::function_call(&ImageReadFunction::Size.name(image), vec![lod]);
+    let size = || ast::function_call(&ImageReadFunction::Size.name(image), Vec::new());
     // The size of a texel of the base level, in uv units, is 1 over this.
-    let base_resolution = || ast::function_call("vec2", vec![size(int(0))]);
-    // At `uv`, over a texel of the base level: no derivative, which a read picking its level
-    // may be where none exists (non-uniform control flow, a loop).
+    let base_resolution = || ast::function_call("vec2", vec![size()]);
+    // Over one base texel rather than the fragment's footprint: a read that picked its level may
+    // run where derivatives are undefined (non-uniform control flow, a loop).
     let read_base_texel = |uv| {
         ast::function_call(
             &ImageReadFunction::ReadAt.name(image),
@@ -641,7 +642,7 @@ fn rewritten_read(
             texel.clone(),
             base_resolution(),
         )),
-        ("textureSize", [lod]) => size(lod.clone()),
+        ("textureSize", [_]) => size(),
         ("textureQueryLevels", []) => int(1),
         _ => return None,
     })
@@ -723,7 +724,7 @@ mod tests {
         assert_rewritten("vec4 c = texture(img, uv, 2.0);", "{read}(uv)");
         assert_rewritten(
             "vec4 c = textureOffset(img, uv, ivec2(1, 0), 1.0);",
-            "{read}(uv + vec2(ivec2(1, 0)) / vec2({size}(0)))",
+            "{read}(uv + vec2(ivec2(1, 0)) / vec2({size}()))",
         );
     }
 
@@ -736,7 +737,7 @@ mod tests {
             "vec4 c = texture2DLodEXT(img, uv, 2.0);",
             "vec4 c = textureGrad(img, uv, dx, dy);",
         ] {
-            assert_rewritten(body, "{read_at}(uv, 1. / vec2({size}(0)))");
+            assert_rewritten(body, "{read_at}(uv, 1. / vec2({size}()))");
         }
     }
 
@@ -744,7 +745,7 @@ mod tests {
     fn texel_fetch_reads_the_texel_center_of_the_base_level() {
         assert_rewritten(
             "vec4 c = texelFetch(img, p, 1);",
-            "{read_at}((vec2(p) + 0.5) / vec2({size}(0)), 1. / vec2({size}(0)))",
+            "{read_at}((vec2(p) + 0.5) / vec2({size}()), 1. / vec2({size}()))",
         );
     }
 
@@ -760,7 +761,7 @@ mod tests {
     fn texture_offset_shifts_by_base_texels() {
         assert_rewritten(
             "vec4 c = textureOffset(img, uv, ivec2(1, 0));",
-            "{read}(uv + vec2(ivec2(1, 0)) / vec2({size}(0)))",
+            "{read}(uv + vec2(ivec2(1, 0)) / vec2({size}()))",
         );
     }
 
@@ -778,13 +779,19 @@ mod tests {
     fn texture_2d_rect_reads_pixel_coordinates() {
         assert_rewritten(
             "vec4 c = texture2DRect(img, p);",
-            "{read}(p / vec2({size}(0)))",
+            "{read}(p / vec2({size}()))",
         );
     }
 
+    /// At any level: the base level is the only one.
     #[test]
-    fn queries_become_their_answers() {
-        assert_rewritten("ivec2 s = textureSize(img, 0);", "{size}(0)");
+    fn texture_size_calls_the_size_function() {
+        assert_rewritten("ivec2 s = textureSize(img, 0);", "{size}()");
+        assert_rewritten("ivec2 s = textureSize(img, 2);", "{size}()");
+    }
+
+    #[test]
+    fn texture_query_levels_is_one() {
         assert_rewritten("int n = textureQueryLevels(img);", "int n = 1;");
     }
 

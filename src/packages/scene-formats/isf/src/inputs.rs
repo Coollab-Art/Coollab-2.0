@@ -48,7 +48,7 @@ pub(super) fn add_isf_variable_inputs(
 }
 
 /// Every ISF image input is one of the scene's interface inputs: one the shader reads through
-/// its read functions (`ParsedStages::reads_as_function`) is a function every pass composes,
+/// its read functions (`ParsedStages::reads_image_as_function`) is a function every pass composes,
 /// the others a texture every pass binds directly, in the shared group. Returns the producers
 /// of the textures, then the function reads, each in INPUTS order.
 pub(super) fn add_isf_image_inputs(
@@ -65,7 +65,7 @@ pub(super) fn add_isf_image_inputs(
             continue;
         }
         let producer = producer_of_input(input_producers, &input.NAME)?;
-        if stages.reads_as_function(&input.NAME) {
+        if stages.reads_image_as_function(&input.NAME) {
             code_builder.add_function_read(&input.NAME);
             let read = ForeignImageRead {
                 image: input.NAME.clone(),

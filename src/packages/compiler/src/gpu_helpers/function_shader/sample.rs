@@ -42,57 +42,27 @@ pub(crate) fn premultiplied(encoding: Encoding) -> Encoding {
     }
 }
 
-/// What a function reads past the edge of an image it samples.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum ImageEdge {
-    /// What the image is outside its region, as its span says: what it is to the scene.
-    AsItsSpanSays,
-    /// Its edge texels, as a foreign host samples a texture.
-    Clamped,
-}
-
-/// What a function filters the texels of an image it samples as.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum TexelsFiltered {
-    /// A colour's texels each weighed by its alpha, the filtered colour divided back by it: a
-    /// texel's colour weighs as much as it covers, so a transparent one's, which it does not show,
-    /// bleeds into no neighbour.
-    WeightedByAlpha,
-    /// What it stores, as it stores it: a colour kept where its alpha is 0 included.
-    AsStored,
-}
-
 /// How a function reads an image it samples, always at its base level.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct ImageReading {
-    pub(crate) edge: ImageEdge,
-    pub(crate) texels: TexelsFiltered,
-}
-
-impl ImageReading {
-    /// An image read as it is to the scene.
-    pub(crate) const OF_THE_SCENE: Self = Self {
-        edge: ImageEdge::AsItsSpanSays,
-        texels: TexelsFiltered::WeightedByAlpha,
-    };
-
-    /// An image read as a foreign host samples a texture: clamped to its edge texels, as it
-    /// stores it, a colour where its alpha is 0 included.
-    pub(crate) const AS_A_FOREIGN_HOST: Self = Self {
-        edge: ImageEdge::Clamped,
-        texels: TexelsFiltered::AsStored,
-    };
+pub(crate) enum ImageReading {
+    /// As the image is to the scene: past its region what its span says, its texels filtered
+    /// weighted by their alpha, so a transparent texel's colour, which it does not show, bleeds
+    /// into no neighbour.
+    OfTheScene,
+    /// As a foreign host samples a texture: clamped to its edge texels, its texels filtered as it
+    /// stores them, a colour where its alpha is 0 included.
+    AsAForeignHost,
 }
 
 /// The body of a function of the point `argument_0` reading the texture `texture` there, the
 /// texture spanning the frame as the fields `span` names say - fields of `uniform_variable` -
-/// filtered by its sampler where `span` names one, else by hand - past its region as `reading`'s
-/// edge says, so its edge is filtered, never cut - and returning it in `encoding`: what the
-/// texture holds, premultiplied for a hardware sampler (`ImageFilter`) filtering it premultiplied;
-/// and the WGSL constants it compares what the image is outside its region with. A hardware
-/// sampler wraps as its address modes say, read from the same span, and fades out past the edge
-/// of an image transparent outside it as the hand filter does. It reads the base level, filtering
-/// its texels as `reading` says.
+/// filtered by its sampler where `span` names one, else by hand - past its region as `reading`
+/// says, so its edge is filtered, never cut - and returning it in `encoding`: what the texture
+/// holds, premultiplied for a hardware sampler (`ImageFilter`) filtering it premultiplied; and
+/// the WGSL constants it compares what the image is outside its region with. A hardware sampler
+/// wraps as its address modes say, read from the same span, and fades out past the edge of an
+/// image transparent outside it as the hand filter does. It reads the base level, filtering its
+/// texels as `reading` says.
 pub(crate) fn sample_body_wgsl(
     texture: &str,
     span: &ImageSpanNames,
@@ -102,28 +72,23 @@ pub(crate) fn sample_body_wgsl(
 ) -> Result<(String, String)> {
     let point = argument_name(0);
     let shader_type = shader_type_of(encoding)?;
-    let is_straight_colour = reading.texels == TexelsFiltered::WeightedByAlpha
+    let is_straight_colour = reading == ImageReading::OfTheScene
         && shader_type == ShaderType::Vec4F32
         && encoding.alpha() == Some(AlphaEncoding::Straight);
     let field = |name: &str| format!("{uniform_variable}.{name}");
     let constant = |option: Outside| option_constant(OUTSIDE_PREFIX, option.label());
-    let outside = match reading.edge {
-        ImageEdge::AsItsSpanSays => field(&span.outside),
-        ImageEdge::Clamped => constant(Outside::Clamp),
+    let outside = match reading {
+        ImageReading::OfTheScene => field(&span.outside),
+        ImageReading::AsAForeignHost => constant(Outside::Clamp),
     };
     let read_outside = FilterOutside::Read {
         position: &outside,
         constant: &constant,
     };
     let (min, max) = (field(&span.region_min), field(&span.region_max));
-    // The base level, a WGSL expression.
-    let level_expression = match span.sampler {
-        Some(_) => "0.0",
-        None => "0",
-    };
     let filtered = match &span.sampler {
         Some(sampler) => format!(
-            r"    let sampled = textureSampleLevel({texture}, {sampler}, uv, {level_expression});
+            r"    let sampled = textureSampleLevel({texture}, {sampler}, uv, 0.0);
     let size = vec2<f32>(textureDimensions({texture}));
     let at = uv * size;
     let coverage = clamp(at + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)) * clamp(size + 0.5 - at, vec2<f32>(0.0), vec2<f32>(1.0));
@@ -132,11 +97,11 @@ pub(crate) fn sample_body_wgsl(
             constant(Outside::Transparent)
         ),
         None if is_straight_colour => {
-            bilinear_filter_wgsl(texture, "uv", level_expression, read_outside, |texel| {
+            bilinear_filter_wgsl(texture, "uv", "0", read_outside, |texel| {
                 format!("vec4<f32>({texel}.rgb * {texel}.a, {texel}.a)")
             })
         }
-        None => bilinear_filter_wgsl(texture, "uv", level_expression, read_outside, str::to_owned),
+        None => bilinear_filter_wgsl(texture, "uv", "0", read_outside, str::to_owned),
     };
     let result = if is_straight_colour {
         // A fully transparent colour stays transparent black.

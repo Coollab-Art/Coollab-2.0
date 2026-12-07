@@ -10,13 +10,13 @@ mod tests;
 mod value_read;
 
 use placed::add_placed_function;
+pub(crate) use sample::ImageReading;
 pub(crate) use sample::reads_images_of;
-pub(crate) use sample::{ImageReading, TexelsFiltered};
 use sample::{premultiplied, sample_body_wgsl};
 use value_read::read_as;
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
-use super::foreign_reads::{ReadAdapters, SampledImage, add_foreign_module_part};
+use super::foreign_reads::{ReadAdapters, SampledRegion, add_foreign_module_part};
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
 use crate::hir_graph::GraphBuilder;
@@ -513,12 +513,12 @@ impl FunctionShader {
         read: &ValueFunctionType,
         filter: ImageFilter,
     ) -> Result<Self> {
-        Self::read_as(graph, pin, read, filter, ImageReading::OF_THE_SCENE)
+        Self::read_as(graph, pin, read, filter, ImageReading::OfTheScene)
     }
 
     /// [`Self::of`], an image wired straight into `pin` read as `reading` says. An image read
     /// through the read functions of foreign code is read as its host reads one
-    /// ([`ImageReading::AS_A_FOREIGN_HOST`]).
+    /// ([`ImageReading::AsAForeignHost`]).
     pub(crate) fn read_as(
         graph: &IrGraph,
         pin: &InputPin<TypedAtConstruction>,
@@ -919,28 +919,36 @@ struct Calls<'a> {
     /// How each image sampled is filtered.
     filter: ImageFilter,
     calls: Vec<Called>,
-    /// The index in `calls` of each producer, by the type it is read as and how the images it
-    /// samples are read: a ValueFunction read along several paths (a diamond) is resolved once.
-    resolved: HashMap<(OutputPinAddress, ValueFunctionType, ImageReading), usize>,
+    /// The index in `calls` of each producer, by the type it is read as and, for an image it is
+    /// or returns, how that image is read: a ValueFunction read along several paths (a diamond) is
+    /// resolved once.
+    resolved: HashMap<(OutputPinAddress, ValueFunctionType, Option<ImageReading>), usize>,
     leaves: Vec<FunctionLeaf>,
     /// [`FunctionShader::returned_by`].
     returned_by: Option<NodeId>,
 }
 
 impl Calls<'_> {
-    /// What is wired into `pin`, read as `read`, an image wired straight into it read as
-    /// `reading` says: its index in `calls`, those it calls before it.
+    /// What is wired into `pin`, read as `read`, an image it is or returns read as `reading`
+    /// says: its index in `calls`, those it calls before it.
     fn call(
         &mut self,
         pin: &InputPin<TypedAtConstruction>,
         read: &ValueFunctionType,
         reading: ImageReading,
     ) -> Result<usize> {
-        let key = (pin.require_producer()?.address, read.clone(), reading);
+        let wired = wired_into(self.graph, pin)?;
+        // Code and a value are one call however their reader reads images: each image the code
+        // reads is read as its own input says.
+        let image_reading = match wired {
+            Wired::Captured(_) | Wired::Sample(_) => Some(reading),
+            Wired::Code(_) | Wired::Value(_) => None,
+        };
+        let key = (pin.require_producer()?.address, read.clone(), image_reading);
         if let Some(&index) = self.resolved.get(&key) {
             return Ok(index);
         }
-        let called = match wired_into(self.graph, pin)? {
+        let called = match wired {
             Wired::Captured(captured) => {
                 // Walked from the root down: the first is the outermost.
                 self.returned_by = self.returned_by.or(captured.returned_by);
@@ -961,9 +969,9 @@ impl Calls<'_> {
                         let is_read_by_foreign_code = (foreign_reads.iter())
                             .any(|foreign| foreign.function_input == input.id);
                         let input_reading = if is_read_by_foreign_code {
-                            ImageReading::AS_A_FOREIGN_HOST
+                            ImageReading::AsAForeignHost
                         } else {
-                            ImageReading::OF_THE_SCENE
+                            ImageReading::OfTheScene
                         };
                         Ok((
                             input.id.to_string(),
@@ -1005,7 +1013,7 @@ impl Calls<'_> {
                         PinType::ValueFunction(read.clone())
                     ));
                 }
-                let accepts = sampled_accepts(self.filter, read.encoding, reading.texels);
+                let accepts = sampled_accepts(self.filter, read.encoding, reading);
                 Called::Sample {
                     leaf: self.leaf(image, LeafKind::Image(accepts), "image"),
                     read: read.clone(),
@@ -1047,7 +1055,7 @@ impl Calls<'_> {
                     leaf: of,
                     read,
                     reading,
-                } if *of == leaf => Some((read.encoding, reading.texels)),
+                } if *of == leaf => Some((read.encoding, *reading)),
                 _ => None,
             })
         };
@@ -1059,10 +1067,10 @@ impl Calls<'_> {
                 LeafKind::Value { .. } => (kind.clone(), "value"),
                 LeafKind::Rows(_) => (kind.clone(), "rows"),
                 LeafKind::Image(_) => {
-                    let (encoding, texels) = sampled_as(index)
+                    let (encoding, reading) = sampled_as(index)
                         .with_internal_context(|| format!("no call samples the image {index}"))?;
                     (
-                        LeafKind::Image(sampled_accepts(self.filter, encoding, texels)),
+                        LeafKind::Image(sampled_accepts(self.filter, encoding, reading)),
                         "image",
                     )
                 }
@@ -1138,13 +1146,13 @@ fn add_part(
                 let item = add_foreign_module_part(composer, foreign, |_, read| {
                     let (wired, root) = part_bound_to(&read.function_input)?;
                     let (_, size) = part_bound_to(&read.size_input)?;
-                    let sampled = (shader.sampled_binding_of(wired, names)).map(|texture| {
-                        SampledImage::of(&texture, names.uniform_variable, shader.filter)
+                    let sampled_region = (shader.sampled_binding_of(wired, names)).map(|texture| {
+                        SampledRegion::of(&texture, names.uniform_variable, shader.filter)
                     });
                     Ok(ReadAdapters {
                         root,
                         size,
-                        sampled,
+                        sampled_region,
                     })
                 })?;
                 accessors.push((foreign.function().to_owned(), item));
@@ -1197,21 +1205,22 @@ fn add_leaf_function(
     part.function(name)
 }
 
-/// What an image sampled as `encoding` is bound as, filtered by `filter`, its texels filtered as
-/// `texels` says: the hand filter premultiplies each texel itself; a hardware sampler filters what
-/// it is given. Filtered as it stores it, it is bound as it is read.
+/// What an image sampled as `encoding` is bound as, filtered by `filter`, read as `reading` says:
+/// weighting its texels by their alpha, the hand filter premultiplies each texel itself, and a
+/// hardware sampler filters what it is given. Read as a foreign host stores it, it is bound as
+/// it is read.
 // TODO(Color) a hardware sampler blends an sRGB-encoded image's colours in sRGB, not in linear
 // light: to settle with the conversions in files (the plan's step 8).
 fn sampled_accepts(
     filter: ImageFilter,
     encoding: Encoding,
-    texels: TexelsFiltered,
+    reading: ImageReading,
 ) -> AcceptedEncodings {
-    match (filter, texels) {
-        (ImageFilter::Hardware, TexelsFiltered::WeightedByAlpha) => {
+    match (filter, reading) {
+        (ImageFilter::Hardware, ImageReading::OfTheScene) => {
             AcceptedEncodings::only(premultiplied(encoding))
         }
-        (ImageFilter::ByHand, TexelsFiltered::WeightedByAlpha) | (_, TexelsFiltered::AsStored) => {
+        (ImageFilter::ByHand, ImageReading::OfTheScene) | (_, ImageReading::AsAForeignHost) => {
             AcceptedEncodings::only(encoding)
         }
     }

@@ -74,22 +74,21 @@ pub(crate) struct ParsedStages {
     /// image INPUTS, in INPUTS order, then for a function of a position
     /// ([`Self::is_a_function`]) its IMPORTED images and TARGET buffers. An INPUT the vertex
     /// stage reads, or whose reads the read functions cannot express, stays a texture.
-    pub function_reads: Vec<String>,
+    pub images_read_as_functions: Vec<String>,
     /// The image INPUTS of the fragment stage kept as textures, by ISF name, and why
     /// (`shader_utils::ImageReads::KeptAsTexture`).
     kept_as_textures: Vec<(String, String)>,
     /// Whether each pass is a function of a position (`function.rs`): with no vertex shader of
     /// its own, reading no audio, and every image - an INPUT, an IMPORTED one, a TARGET buffer -
-    /// through its read functions, which [`Self::function_reads`] then lists.
+    /// through its read functions, which [`Self::images_read_as_functions`] then lists.
     is_a_function: bool,
 }
 
 impl ParsedStages {
     /// Applies the fixes that don't need the names of the images bound as textures (see
-    /// `adapt_isf_glsl`), after rewriting the fragment stage's reads of its images, each at its
-    /// base level as VVISF, which has no mipmaps, reads them: every image of a shader that can
-    /// be a function ([`Self::is_a_function`]), else the image INPUTS of `isf` the vertex stage
-    /// does not read.
+    /// `adapt_isf_glsl`), after rewriting the fragment stage's reads of its images: every image of
+    /// a shader that can be a function ([`Self::is_a_function`]), else the image INPUTS of `isf`
+    /// the vertex stage does not read.
     pub fn parse(isf: &isf::ParsedIsf, vertex: Option<&str>) -> Result<Self> {
         let reads_audio = (isf.header.INPUTS.iter()).any(|input| {
             matches!(
@@ -157,11 +156,11 @@ impl ParsedStages {
             &rewritable,
             InitializerScope::ExcludesDeclaredNames,
         )?;
-        let mut function_reads = Vec::new();
+        let mut images_read_as_functions = Vec::new();
         let mut kept_as_textures = Vec::new();
         for (name, reads) in rewritable.into_iter().zip(reads) {
             match reads {
-                ImageReads::Rewritten => function_reads.push(name),
+                ImageReads::Rewritten => images_read_as_functions.push(name),
                 ImageReads::KeptAsTexture { reason } => kept_as_textures.push((name, reason)),
             }
         }
@@ -176,7 +175,7 @@ impl ParsedStages {
             fragment,
             vertex,
             variables_read,
-            function_reads,
+            images_read_as_functions,
             kept_as_textures,
         })
     }
@@ -203,13 +202,15 @@ impl ParsedStages {
 
     /// Whether the fragment stage reads the image input `name` through its read functions,
     /// rather than as a texture.
-    pub fn reads_as_function(&self, name: &str) -> bool {
-        self.function_reads.iter().any(|read| read == name)
+    pub fn reads_image_as_function(&self, name: &str) -> bool {
+        self.images_read_as_functions
+            .iter()
+            .any(|read| read == name)
     }
 
     /// Whether some image is read through its read functions.
-    pub fn reads_functions(&self) -> bool {
-        !self.function_reads.is_empty()
+    pub fn reads_some_image_as_function(&self) -> bool {
+        !self.images_read_as_functions.is_empty()
     }
 }
 
@@ -350,7 +351,7 @@ pub(super) enum PassTarget {
 /// What `pass` of `isf`, of `passes`, renders into: its TARGET buffer's format, else its
 /// explicit format, else the join of the ISF's image inputs, or 8 bits for a generator, which
 /// reads none. `reads_functions` when it reads an image input through its read functions
-/// (`ParsedStages::reads_functions`): what is wired there has no storage to join, and may
+/// (`ParsedStages::reads_some_image_as_function`): what is wired there has no storage to join, and may
 /// overshoot, so it renders in 16-bit floats.
 pub(super) fn pass_target(
     isf: &isf::ParsedIsf,
@@ -489,7 +490,7 @@ pub(crate) async fn add_isf_nodes(
         .fix("add a vertex shader named after the .fs file, with the .vs extension, beside it, then update the scene"));
     }
 
-    let reads_functions = stages.reads_functions();
+    let reads_functions = stages.reads_some_image_as_function();
     let passes = determine_passes(isf);
     let named_buffers = collect_named_buffers(&passes);
     // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),

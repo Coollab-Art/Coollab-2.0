@@ -43,7 +43,7 @@ pub(crate) fn interface_of(
     let mut isf_names = Vec::new();
     let mut image_inputs = Vec::new();
     for (input, id) in inputs.iter().zip(ids) {
-        let read_as_function = stages.reads_as_function(&input.NAME);
+        let read_as_function = stages.reads_image_as_function(&input.NAME);
         if input.input_type.is_image() && !read_as_function {
             image_inputs.push(id.clone());
         }
@@ -58,7 +58,7 @@ pub(crate) fn interface_of(
     input_slots.extend(role_inputs);
     let output = {
         let passes = determine_passes(isf);
-        let target = output_target(isf, stages.reads_functions(), &passes)
+        let target = output_target(isf, stages.reads_some_image_as_function(), &passes)
             .with_internal_context(|| "an ISF's last pass renders into its TARGET".to_owned())?;
         let outputs_a_buffer = (passes.last()).is_some_and(|last| last.TARGET.is_some());
         // ISF shaders output `Color`s, stored as they come: past 1 in a FLOAT

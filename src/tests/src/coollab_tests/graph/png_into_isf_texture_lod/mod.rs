@@ -1,5 +1,5 @@
 //! A PNG wired into an ISF reading it by `textureLod` at level 2, into an image Output: an ISF
-//! reads its base level whatever level it asks for, as VVISF, which has no mipmaps, does. The
+//! reads its base level whatever level it asks for, as VVISF does, having no mipmaps. The
 //! picture: the test pattern, sharp - not blurred as a read of level 2 would show it.
 
 use crate::Result;

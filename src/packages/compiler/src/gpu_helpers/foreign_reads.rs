@@ -44,16 +44,16 @@ pub(crate) fn foreign_read_size(
     })
 }
 
-/// An image sampled where foreign code reads it: the corners of the region of the scene it spans,
-/// as WGSL expressions of the prelude.
-pub(crate) struct SampledImage {
+/// The region of the scene an image sampled where foreign code reads it spans: its corners, as
+/// WGSL expressions of the prelude.
+pub(crate) struct SampledRegion {
     region_min: String,
     region_max: String,
 }
 
-impl SampledImage {
-    /// The image sampled from `texture`, its span the fields of `uniform_variable` its sampling
-    /// filtered by `filter` reads (`ImageSpanNames`).
+impl SampledRegion {
+    /// The region of the image sampled from `texture`: the fields of `uniform_variable` its
+    /// sampling filtered by `filter` reads (`ImageSpanNames`).
     pub(crate) fn of(texture: &str, uniform_variable: &str, filter: ImageFilter) -> Self {
         let span = ImageSpanNames::of(texture, filter);
         Self {
@@ -64,11 +64,12 @@ impl SampledImage {
 }
 
 /// What the read functions of one image call: what is wired into it, a function of a 2D position,
-/// a function returning the resolution it is read over, and the image it samples where it is one.
+/// a function returning the resolution it is read over, and the region the image it samples
+/// spans, where it is one.
 pub(crate) struct ReadAdapters {
     pub(crate) root: PartFunction,
     pub(crate) size: PartFunction,
-    pub(crate) sampled: Option<SampledImage>,
+    pub(crate) sampled_region: Option<SampledRegion>,
 }
 
 /// `foreign`'s module added to `composer` as a part, each of its reads' functions implemented
@@ -109,7 +110,7 @@ pub(crate) fn add_read_functions(
     adapters: ReadAdapters,
 ) -> Result<Vec<(String, PartItem)>> {
     let part = composer.add_part(
-        &read_functions_wgsl(adapters.sampled.as_ref(), read.filter),
+        &read_functions_wgsl(adapters.sampled_region.as_ref(), read.filter),
         &[
             (ROOT.to_owned(), adapters.root.into()),
             (SIZE.to_owned(), adapters.size.into()),
@@ -134,10 +135,10 @@ fn adapter_name(function: ImageReadFunction) -> &'static str {
 }
 
 /// The three functions of [`add_read_functions`], calling [`ROOT`] and [`SIZE`].
-fn read_functions_wgsl(sampled: Option<&SampledImage>, filter: SamplerFilter) -> String {
+fn read_functions_wgsl(sampled_region: Option<&SampledRegion>, filter: SamplerFilter) -> String {
     // Where a uv reads, before its filter snaps it; and what it spans in the scene.
-    let (uv, position, extent) = match sampled {
-        Some(SampledImage {
+    let (uv, position, extent) = match sampled_region {
+        Some(SampledRegion {
             region_min: min,
             region_max: max,
         }) => (
@@ -170,8 +171,8 @@ fn foreign_read(uv: vec2f) -> vec4f {{
     return foreign_read_at(uv, max(abs(dpdx(uv)), abs(dpdy(uv))));
 }}
 
-fn foreign_size(level: i32) -> vec2<i32> {{
-    return max(vec2<i32>({SIZE}()) >> vec2<u32>(u32(max(level, 0))), vec2<i32>(1));
+fn foreign_size() -> vec2<i32> {{
+    return vec2<i32>({SIZE}());
 }}
 "
     )
@@ -193,8 +194,9 @@ mod tests {
             .collect();
         let reads = (images.iter())
             .map(|(image, function)| match function {
+                ImageReadFunction::Read => format!("{}(uv)", function.name(image)),
                 ImageReadFunction::ReadAt => format!("{}(uv, vec2(0.25))", function.name(image)),
-                _ => format!("{}(uv)", ImageReadFunction::Read.name(image)),
+                ImageReadFunction::Size => panic!("`Size` reads no image"),
             })
             .collect::<Vec<_>>()
             .join(" + ");
@@ -253,7 +255,12 @@ void main() {{ color = shade(vec2(0.5)); }}"
         graph.set_output(image);
         let executable = compile_blocking(Box::new(graph)).unwrap();
         let operations = &executable.entry_function().code.operations;
-        let count = |is: fn(&Operation) -> bool| operations.iter().filter(|op| is(op)).count();
+        let count = |predicate: fn(&Operation) -> bool| {
+            operations
+                .iter()
+                .filter(|operation| predicate(operation))
+                .count()
+        };
         (
             count(|operation| matches!(operation, Operation::RenderPass(_))),
             count(|operation| matches!(operation, Operation::Mipmapped(_))),

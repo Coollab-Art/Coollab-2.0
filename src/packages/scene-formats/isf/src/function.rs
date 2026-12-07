@@ -73,7 +73,7 @@ pub(crate) async fn add_isf_functions(
     add_isf_variable_inputs(isf, &parameters.inputs, &mut code_builder, &mut uniforms)?;
     // Each pass's own render size feeds it.
     uniforms.add_field(Encoding::Vector2, RENDER_SIZE_FIELD, render_size, None)?;
-    for image in &stages.function_reads {
+    for image in &stages.images_read_as_functions {
         code_builder.add_function_read(image);
     }
 
@@ -109,7 +109,7 @@ pub(crate) async fn add_isf_functions(
         let reads = sources.pass_reads(
             graph,
             &module,
-            &stages.function_reads,
+            &stages.images_read_as_functions,
             IfUnwritten::Warn {
                 passes: &passes,
                 pass_index,

@@ -705,7 +705,7 @@ impl HirValueFunction {
                 Ok(ReadAdapters {
                     root: stub(&read.function_input)?,
                     size: stub(&read.size_input)?,
-                    sampled: None,
+                    sampled_region: None,
                 })
             })
             .context("checking the foreign code")?;

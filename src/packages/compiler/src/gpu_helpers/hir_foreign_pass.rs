@@ -5,7 +5,7 @@
 //! wired into it is read as code, never baked, at any resolution the code asks for.
 
 use super::foreign_reads::{
-    ReadAdapters, SampledImage, add_read_functions, foreign_read_size, foreign_read_type,
+    ReadAdapters, SampledRegion, add_read_functions, foreign_read_size, foreign_read_type,
 };
 use super::function_shader::{
     FunctionShader, ImageFilter, ImageReading, LeafNames, UNIFORM_STRUCT, UNIFORM_VARIABLE,
@@ -224,7 +224,7 @@ impl HirForeignPass {
                 function,
                 &foreign_read_type(),
                 ImageFilter::Hardware,
-                ImageReading::AS_A_FOREIGN_HOST,
+                ImageReading::AsAForeignHost,
             )?;
             resolved.push(ResolvedRead {
                 function,
@@ -266,10 +266,12 @@ impl HirForeignPass {
                         &CodeEnvironment::none(),
                     )?
                     .function("size")?,
-                sampled: (resolved
+                sampled_region: (resolved
                     .function
                     .sampled_image_binding(&resolved.leaf_names))
-                .map(|texture| SampledImage::of(&texture, UNIFORM_VARIABLE, ImageFilter::Hardware)),
+                .map(|texture| {
+                    SampledRegion::of(&texture, UNIFORM_VARIABLE, ImageFilter::Hardware)
+                }),
             };
             implementations.extend(add_read_functions(&mut composer, read, adapters)?);
         }
@@ -331,7 +333,6 @@ fn size_field(read_index: usize) -> String {
 }
 
 #[cfg(test)]
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_utils::{FILTERED_DISK, SHARP_DISK, compile_blocking, disk, loaded_image};
@@ -352,7 +353,7 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 layout(location = 0) out vec4 color;
 {}
 void main() {{
-    vec2 size = vec2(_coollab_size_img(0));
+    vec2 size = vec2(_coollab_size_img());
     color = _coollab_read_img(gl_FragCoord.xy / size)
         + _coollab_read_at_img(vec2(0.5), vec2(0.25));
 }}",
@@ -396,7 +397,12 @@ void main() {{
         graph.set_output(output);
         let executable = compile_blocking(Box::new(graph)).unwrap();
         let operations = &executable.entry_function().code.operations;
-        let count = |is: fn(&Operation) -> bool| operations.iter().filter(|op| is(op)).count();
+        let count = |predicate: fn(&Operation) -> bool| {
+            operations
+                .iter()
+                .filter(|operation| predicate(operation))
+                .count()
+        };
         (
             count(|operation| matches!(operation, Operation::RenderPass(_))),
             count(|operation| matches!(operation, Operation::Mipmapped(_))),
@@ -406,7 +412,7 @@ void main() {{
     /// Code is composed where the shader reads, never baked, and nothing it reads gets levels,
     /// even read at a footprint of its own: a foreign host has no mipmaps.
     #[test]
-    fn a_foreign_shader_reads_a_function_as_code_and_builds_no_levels() {
+    fn a_foreign_shader_reads_what_is_wired_in_without_levels() {
         for wgsl in [SHARP_DISK, FILTERED_DISK] {
             assert_eq!(
                 passes_and_mip_chains_reading(|graph| disk(graph, wgsl)),
@@ -426,8 +432,8 @@ layout(location = 0) out vec4 color;
 {}
 {}
 void main() {{
-    vec2 uv = gl_FragCoord.xy / vec2(_coollab_size_a(0));
-    color = _coollab_read_a(uv) + _coollab_read_b(uv / vec2(_coollab_size_b(0)));
+    vec2 uv = gl_FragCoord.xy / vec2(_coollab_size_a());
+    color = _coollab_read_a(uv) + _coollab_read_b(uv / vec2(_coollab_size_b()));
 }}",
             shader_utils::image_read_stubs_glsl("a"),
             shader_utils::image_read_stubs_glsl("b"),
