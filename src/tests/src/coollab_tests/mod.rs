@@ -13,13 +13,14 @@ use crate::graph_tests::verify_all_files_registered;
 use crate::test_definition::{Authored, IntoRoot, Root, TestDef};
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{
-    UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
+    UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, declared_node_tables,
+    place_owned_defaults,
 };
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::NodeId;
+use runtime::{AuthoredTables, NodeId, TableId};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{LeafType, SlotId, SlotType};
 use std::path::Path;
@@ -65,7 +66,7 @@ pub struct Project {
 /// test: a test shows what a scene gives, not what it degraded to.
 impl IntoRoot for Project {
     fn into_root(mut self) -> Result<Root> {
-        place_owned_defaults(&mut self.graph, &self.scenes)?;
+        as_the_document_holds(&mut self.graph, &self.scenes, &mut self.authored.tables)?;
         let (graph, warnings) = build_preview_graph(&self.graph, self.shown, &self.scenes)
             .context("building the shown graph as the preview does")?;
         if let Some(warning) = warnings.into_iter().next() {
@@ -76,6 +77,25 @@ impl IntoRoot for Project {
             authored: self.authored,
         })
     }
+}
+
+/// What the editor's document holds of `graph` that a graph built without one lacks, against
+/// `scenes`: its UiNodes' defaults placed into their inputs, as UiNodes they own, and the table
+/// each holds as placed, into `tables` - where the test sets none.
+pub(super) fn as_the_document_holds(
+    graph: &mut UiGraph,
+    scenes: &Scenes,
+    tables: &mut AuthoredTables,
+) -> Result<()> {
+    place_owned_defaults(graph, scenes)?;
+    let set: Vec<TableId> = tables.ids().collect();
+    for (node, slot, table) in declared_node_tables(graph, scenes)? {
+        let id = TableId::of_unwired_input(graph.scene, node, &slot);
+        if !set.contains(&id) {
+            tables.set(id, table.cells()?);
+        }
+    }
+    Ok(())
 }
 
 /// A UiNode labelled `label`, its id derived from the label.

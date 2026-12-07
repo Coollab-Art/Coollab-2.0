@@ -5,9 +5,10 @@
 //! young particles near the Spray's origin nearly opaque white, fading out higher up, those a
 //! second old half transparent.
 
-use super::{add_sprite_defaults, as_the_document_holds};
+use super::add_sprite_defaults;
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::as_the_document_holds;
 use crate::test_definition::Authored;
 use compiler::particles::{Dimension, ParticleShape};
 use coollab_formats::shipped_modules;

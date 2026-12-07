@@ -7,15 +7,13 @@ use crate::coollab_tests;
 use crate::coollab_tests::{Project, shipped_brick, shipped_brick_in};
 use crate::test_definition::Authored;
 use compiler::particles::{Dimension, ParticleShape};
-use coollab_formats::ui_graph::{
-    UiConnection, UiGraph, UiNode, UiNodeIndex, declared_node_tables, place_owned_defaults,
-};
+use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene,
     ParticleSceneSettings, ParticleScenes, PlacedScene, TableUse, UiNodeKind, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::{AuthoredTables, NodeId, TableId, ValueKey};
+use runtime::{NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, PercentageValue, Value};
 use slots::{LibraryEntryId, SlotId, SlotPath, SlotType};
@@ -162,22 +160,6 @@ impl TableParticles {
             },
         })
     }
-}
-
-/// What the editor's document holds of `particles` that a graph built without one lacks, against
-/// `scenes`: its UiNodes' defaults placed into their inputs, as UiNodes they own, and the table
-/// each holds as placed, into `tables`.
-pub(super) fn as_the_document_holds(
-    particles: &mut UiGraph,
-    scenes: &Scenes,
-    tables: &mut AuthoredTables,
-) -> Result<()> {
-    place_owned_defaults(particles, scenes)?;
-    for (node, slot, table) in declared_node_tables(particles, scenes)? {
-        let id = TableId::of_unwired_input(particles.scene, node, &slot);
-        tables.set(id, table.cells()?);
-    }
-    Ok(())
 }
 
 // The copies of the shipped Soft Shape and Particle Shape a Sprites draws by default.
