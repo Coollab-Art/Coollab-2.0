@@ -463,7 +463,8 @@ fn show_picks(
         let owned = document.owned_at(id, slot)?;
         document.node(owned)?.payload.scene()
     };
-    // An input a UiNode it owns feeds is fed by its pick, a wire of the user's hides it.
+    // Whether a UiNode of the user's feeds `slot`, rather than one this UiNode owns: the input
+    // then shows the wire instead of a pick.
     let fed_by_the_user = |slot: &SlotId| {
         wired.contains(&input_id(slot.as_str())) && document.owned_at(id, slot).is_none()
     };

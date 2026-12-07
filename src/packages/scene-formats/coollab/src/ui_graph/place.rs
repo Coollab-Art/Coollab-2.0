@@ -562,7 +562,8 @@ fn particle_shapes(
 
 /// A user error where an input of `interface`, `scene`'s, reading a function `wired` wires
 /// nothing into: nothing stands in for it, unless it is an image of colours, which reads
-/// transparent, or a role input of a single value, which reads its value.
+/// transparent, or a role input of a single value, which reads its value. Also, whatever its
+/// type, one whose default function the project holds no copy of.
 pub(super) fn verify_functions_wired(
     (interface, scene): (&Interface, &Scene),
     wired: &BTreeMap<SlotPath, Wire>,

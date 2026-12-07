@@ -56,9 +56,9 @@ pub(super) fn shape_member() -> Result<Member> {
     })
 }
 
-/// `shape` as the value [`shape_member`] holds, added to `graph`: its option and its position
-/// among [`shape_member_contract`]'s, which code reading it as an Enum of its own options of the
-/// same order compares with (the shipped Particle Shape).
+/// `shape` added to `graph` as the Enum value [`shape_member`] holds: its option, at its position
+/// among [`shape_member_contract`]'s options. Code reading it compares that position with its own
+/// options, which list the shapes in the same order (the shipped Particle Shape).
 pub(super) fn add_shape_value(
     graph: &mut impl GraphBuilder,
     shape: ParticleShape,
