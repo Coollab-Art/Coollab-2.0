@@ -47,7 +47,7 @@ use scene_format::FileOnDisk;
 use schemars::JsonSchema;
 use slots::LibraryEntryId;
 use slots::{Dimension, Interface};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
@@ -431,14 +431,15 @@ enum ArchetypeParts {
 
 /// Adds the UiNodes `nodes` to `scene`, moved by `offset`, with their pin
 /// values and the wires between them, under fresh ids - so the same UiNodes can
-/// be added twice - sharing the scenes and files the project already holds and
-/// adding the others. Returns each UiNode's new id by its old one.
+/// be added twice - but those `given`, sharing the scenes and files the project
+/// already holds and adding the others. Returns each UiNode's new id by its old one.
 fn add_portable_nodes(
     ctx: &mut CommandContext,
     nodes: PortableNodes,
     scene: SceneId,
     offset: egui::Vec2,
     parts: ArchetypeParts,
+    given: &BTreeMap<NodeId, NodeId>,
 ) -> Result<BTreeMap<NodeId, NodeId>> {
     // The files first: the scenes name them.
     let mut assets = BTreeMap::new();
@@ -499,7 +500,7 @@ fn add_portable_nodes(
     }
 
     let rename_scene = |old: SceneId| scenes.get(&old).copied().unwrap_or(old);
-    let added = pasted_ids(&nodes.nodes, rename_scene, ctx.node_ids);
+    let added = pasted_ids(&nodes.nodes, rename_scene, given, ctx.node_ids);
     let mut filters = Vec::new();
     for node in nodes.nodes {
         let id = *(added.get(&node.id)).internal_context("a pasted node given no id")?;
@@ -599,12 +600,13 @@ fn add_portable_nodes(
     Ok(added)
 }
 
-/// The id each of `nodes` takes once added, by its id there: minted - or for a UiNode another of
-/// them owns, derived from its owner's (`ui_graph::owned_id`) as every owned UiNode's is, from the
-/// scene it places once `rename_scene` names it here.
+/// The id each of `nodes` takes once added, by its id there: the one `given`, else minted - or for
+/// a UiNode another of them owns, derived from its owner's (`ui_graph::owned_id`) as every owned
+/// UiNode's is, from the scene it places once `rename_scene` names it here.
 fn pasted_ids(
     nodes: &[PortableNode],
     rename_scene: impl Fn(SceneId) -> SceneId,
+    given: &BTreeMap<NodeId, NodeId>,
     minter: &mut NodeIdMinter,
 ) -> BTreeMap<NodeId, NodeId> {
     let is_pasted = |id: NodeId| nodes.iter().any(|node| node.id == id);
@@ -621,7 +623,8 @@ fn pasted_ids(
                 owned.push((node, (*owner, input), scene));
             }
             _ => {
-                added.insert(node.id, minter.mint());
+                let id = given.get(&node.id).copied();
+                added.insert(node.id, id.unwrap_or_else(|| minter.mint()));
             }
         }
     }
@@ -643,6 +646,77 @@ fn pasted_ids(
         }
     }
     added
+}
+
+/// Gives the UiNode `id` the id `new_id`, and what `change` makes of it: removed with the UiNodes
+/// it owns, then added again as they were, each it owns under the id derived from its new owner's
+/// (`ui_graph::owned_id`), the wires into and out of them and the filters naming them following
+/// them. An owned UiNode's id derives from its owner, so one expanded into a UiNode of its own, or
+/// collapsed into an input, takes another, which no UiNode placed there later can take again.
+fn add_again_under_id(
+    ctx: &mut CommandContext,
+    id: NodeId,
+    new_id: NodeId,
+    change: impl FnOnce(&mut PortableNode),
+) -> Result<()> {
+    let scene = (ctx.document.scene_of(id))
+        .with_internal_context(|| format!("node {id} is in no scene"))?;
+    let mut portable = PortableNodes::of(ctx.document, &BTreeSet::from([id]), project_folder(ctx));
+    let root = (portable.nodes.iter_mut().find(|node| node.id == id))
+        .with_internal_context(|| format!("node {id} is gone"))?;
+    change(root);
+    let (owner, values_set_by_owner) = (root.owner.clone(), root.values_set_by_owner.clone());
+    let moved: BTreeSet<NodeId> = portable.nodes.iter().map(|node| node.id).collect();
+    let outside: BTreeSet<Wire<NodeId>> = (moved.iter())
+        .flat_map(|node| ctx.document.wires_of(*node))
+        .filter(|wire| !moved.contains(&wire.from.node) || !moved.contains(&wire.to.node))
+        .collect();
+    let outside: Vec<_> = (outside.into_iter())
+        .map(|wire| (wire, ctx.document.wire_conversion(wire.to).cloned()))
+        .collect();
+    let filters: Vec<_> = (ctx.document.nodes())
+        .filter(|(node, _)| !moved.contains(node))
+        .filter(|(_, node)| (node.payload.filter().sources.iter()).any(|it| moved.contains(it)))
+        .map(|(node, it)| (node, it.payload.filter().clone()))
+        .collect();
+    for node in &moved {
+        ctx.apply(Edit::RemoveNode(*node))?;
+    }
+    let added = add_portable_nodes(
+        ctx,
+        portable,
+        scene,
+        egui::Vec2::ZERO,
+        ArchetypeParts::Keep,
+        &BTreeMap::from([(id, new_id)]),
+    )?;
+    // Its owner is none of those added, which a paste takes for an owner left behind.
+    if owner.is_some() {
+        ctx.apply(Edit::SetOwner {
+            id: new_id,
+            owner,
+            values_set_by_owner,
+        })?;
+    }
+    let renamed = |node: NodeId| added.get(&node).copied().unwrap_or(node);
+    for (wire, conversion) in outside {
+        let wire = Wire {
+            from: OutPin {
+                node: renamed(wire.from.node),
+                ..wire.from
+            },
+            to: InPin {
+                node: renamed(wire.to.node),
+                ..wire.to
+            },
+        };
+        ctx.apply(Edit::AddWire { wire, conversion })?;
+    }
+    for (node, mut filter) in filters {
+        filter.sources = filter.sources.into_iter().map(renamed).collect();
+        ctx.apply(Edit::SetFilter { id: node, filter })?;
+    }
+    Ok(())
 }
 
 /// The copies pasted UiNodes run, each kept as one of this project: the same, a copy this project

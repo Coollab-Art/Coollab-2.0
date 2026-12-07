@@ -9,6 +9,7 @@ use egui::Pos2;
 use egui_noodle::Selection;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use utils::Result;
 
 // Why outside wires are dropped: `207-Project Document and Sync.md`.
@@ -32,7 +33,14 @@ impl Command for Paste {
         let offset = nodes
             .top_left()
             .map_or(egui::Vec2::ZERO, |top_left| self.at - top_left);
-        let added = add_portable_nodes(ctx, nodes, self.scene, offset, ArchetypeParts::Strip)?;
+        let added = add_portable_nodes(
+            ctx,
+            nodes,
+            self.scene,
+            offset,
+            ArchetypeParts::Strip,
+            &BTreeMap::new(),
+        )?;
         ctx.node_graph.show_scene(self.scene);
         ctx.node_graph
             .set_selection(ctx.document, Selection::of_nodes(added.into_values()));

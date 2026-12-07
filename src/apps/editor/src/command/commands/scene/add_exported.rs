@@ -6,6 +6,7 @@ use crate::command::{
 use crate::document::{Edit, SceneFile, new_scene_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use utils::Result;
 
 /// Add a scene from its exported form - what `scene.import` reads from a
@@ -35,6 +36,7 @@ impl Command for AddExported {
             scene,
             egui::Vec2::ZERO,
             ArchetypeParts::Keep,
+            &BTreeMap::new(),
         )?;
         ctx.node_graph.show_scene(scene);
         Ok(CommandOutput::Json(serde_json::json!({ "scene": scene })).into())

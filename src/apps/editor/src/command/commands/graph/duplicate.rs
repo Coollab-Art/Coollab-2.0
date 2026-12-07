@@ -9,7 +9,7 @@ use egui::{Pos2, Rect};
 use egui_noodle::{InPin, Selection, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result};
 
 // Why, unlike a paste, incoming wires are kept: `207-Project Document and Sync.md`.
@@ -55,6 +55,7 @@ impl Command for Duplicate {
             scene,
             egui::vec2(0.0, height + GAP),
             ArchetypeParts::Strip,
+            &BTreeMap::new(),
         )?;
 
         // What fed the originals from outside them feeds their copies, converted as it was.

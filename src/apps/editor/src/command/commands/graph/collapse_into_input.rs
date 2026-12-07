@@ -1,10 +1,11 @@
 use super::require_nodes;
+use crate::command::commands::add_again_under_id;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, Edit, NodeId, input_id};
-use coollab_formats::ui_graph::{OwnedAs, Owner};
+use crate::document::{Document, NodeId, input_id};
+use coollab_formats::ui_graph::{OwnedAs, Owner, owned_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
@@ -21,16 +22,13 @@ pub struct CollapseIntoInput {
 impl Command for CollapseIntoInput {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let owner = collapsed_into(ctx.document, self.node)?;
-        let values_set_by_owner = (ctx.document.node(self.node))
-            .with_internal_context(|| format!("collapsing node {}", self.node))?
-            .payload
-            .values_set_by_owner()
-            .clone();
-        ctx.apply(Edit::SetOwner {
-            id: self.node,
-            owner: Some(owner),
-            values_set_by_owner,
-        })?;
+        let scene = (ctx.document.node(self.node))
+            .and_then(|node| node.payload.scene())
+            .with_internal_context(|| format!("collapsing node {}, placing no scene", self.node))?;
+        let (owner_node, input) = owner.fed().internal_context("collapsing into no input")?;
+        // Derived, as the id of every UiNode an input owns is.
+        let id = owned_id(owner_node, input, scene);
+        add_again_under_id(ctx, self.node, id, |node| node.owner = Some(owner))?;
         Ok(CommandOutput::Nothing.into())
     }
 

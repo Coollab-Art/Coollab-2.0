@@ -1,13 +1,16 @@
 use super::require_nodes;
+use crate::command::commands::add_again_under_id;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NodeId};
+use crate::document::{NodeId, PortableNode, input_id};
+use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::Owner;
 use egui::Vec2;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use slots::{Interface, SlotPath};
 use utils::{OptionExt, Result};
 
 /// Turn a node shown inside the input of another - the scene picked for it, or its default - into
@@ -32,15 +35,13 @@ impl Command for ExpandIntoNode {
         let owner_pos = (ctx.document.node(owner))
             .with_internal_context(|| format!("node {} is owned by a node gone", self.node))?
             .pos;
-        let values_set_by_owner = node.payload.values_set_by_owner().clone();
-        ctx.apply(Edit::SetOwner {
-            id: self.node,
-            owner: None,
-            values_set_by_owner,
-        })?;
-        ctx.apply(Edit::MoveNode {
-            id: self.node,
-            to: owner_pos + EXPANDED_OFFSET,
+        let interface = ctx.document.entry_interface(self.node).cloned();
+        // Minted: the id derived from its owner is for what the input places once it is gone.
+        let id = ctx.node_ids.mint();
+        add_again_under_id(ctx, self.node, id, |node| {
+            node.owner = None;
+            node.pos = owner_pos + EXPANDED_OFFSET;
+            write_values_set_by_owner_onto_pins(node, interface.as_deref());
         })?;
         Ok(CommandOutput::Nothing.into())
     }
@@ -74,4 +75,36 @@ impl Command for ExpandIntoNode {
 
 impl StaticRisk for ExpandIntoNode {
     const RISK: Risk = Risk::Undoable;
+}
+
+/// `node`, of `interface`, with the values its owner's default set on it written onto its pins
+/// where none is set, so a UiNode of its own carries no value the canvas does not show. Kept only
+/// what a pin value cannot stand for: a value on an input placing a function, which keeps its
+/// default function from being placed, and the rows of a Table it holds no table for yet. All of
+/// them while its interface is not ready.
+fn write_values_set_by_owner_onto_pins(node: &mut PortableNode, interface: Option<&Interface>) {
+    let Some(interface) = interface else {
+        return;
+    };
+    let set = std::mem::take(&mut node.values_set_by_owner);
+    for (slot, written) in set {
+        let Some(input) = interface.input(slot.as_str()) else {
+            continue;
+        };
+        let is_a_table = input.contract.slot_type().named_table().is_some();
+        if is_a_table {
+            if !node.tables.contains_key(&SlotPath::of_slot(slot.clone())) {
+                node.values_set_by_owner.insert(slot, written);
+            }
+            continue;
+        }
+        if places_a_function(input) {
+            node.values_set_by_owner.insert(slot, written);
+            continue;
+        }
+        // One that no longer reads was left for the scene's default already.
+        if let Ok(value) = input.value_from_written(&written) {
+            node.pin_values.entry(input_id(slot.as_str())).or_insert(value);
+        }
+    }
 }

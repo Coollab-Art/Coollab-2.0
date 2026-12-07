@@ -493,6 +493,74 @@ fn is_wired_from(editor: &TestEditor, from: NodeId, node: NodeId, slot: &str) ->
     wire.is_some_and(|wire| wire.from.node == from)
 }
 
+/// The UiNode wired into the input `slot` of `node`.
+fn wired_into(editor: &TestEditor, node: NodeId, slot: &str) -> NodeId {
+    editor.document().wire_into(input(node, slot)).unwrap().from.node
+}
+
+/// A pick expanded into a UiNode of its own takes an id of its own: unwired, its input places its
+/// default again, and picking the same scene again places another UiNode beside it.
+#[test]
+fn a_pick_expanded_then_unwired_leaves_its_input_free_for_the_same_scene() {
+    let mut editor = TestEditor::new();
+    let (outline, square) = outline_of_an_edited_square(&mut editor);
+    editor
+        .run_command(graph::ExpandIntoNode { node: square })
+        .unwrap();
+    editor.settle();
+    let expanded = wired_into(&editor, outline, "shape");
+    let shape = SlotId::new("shape").unwrap();
+    editor
+        .run_command(graph::Delete::unplugging(
+            editor.document(),
+            outline,
+            &shape,
+        ))
+        .unwrap();
+    editor.settle();
+    assert!(editor.take_error().is_none());
+
+    pick_entry(&mut editor, outline, "shape", "Bricks/Square.clbbrick");
+    let picked = owned(&editor, outline, "shape");
+    assert_ne!(picked, expanded);
+    assert!(editor.document().node(expanded).is_some());
+    assert!(editor.take_error().is_none());
+}
+
+/// Expanded, the Soft Shape a Sprites places for its sprite sets on its pins the values the
+/// Sprites' default set on it, which then show, and keeps the Particle Shape it owns.
+#[test]
+fn an_expanded_default_carries_the_values_its_owner_set_as_its_own() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
+    let sprites = editor.node(AddNode {
+        placing: built_in("particles.sprites").into(),
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::new(300.0, 0.0),
+        },
+        input: None,
+    });
+    editor.settle();
+    let soft_shape = owned(&editor, sprites, "sprite");
+    let set_by_owner = |editor: &TestEditor, node: NodeId| {
+        let node = editor.document().node(node).unwrap();
+        node.payload.values_set_by_owner().clone()
+    };
+    assert!(set_by_owner(&editor, soft_shape).contains_key(&SlotId::new("align").unwrap()));
+
+    editor
+        .run_command(graph::ExpandIntoNode { node: soft_shape })
+        .unwrap();
+    editor.settle();
+    let expanded = wired_into(&editor, sprites, "sprite");
+    assert!(set_by_owner(&editor, expanded).is_empty());
+    assert!(pin_value(&editor, expanded, "align").is_some());
+    owned(&editor, expanded, "shape");
+    assert!(editor.take_error().is_none());
+}
+
 /// Under the pick of an Outline's shape, the Inspector shows the inputs of the Square picked,
 /// folded; expanding the Square makes it a node of its own, still wired into the shape, its size
 /// kept. Undo hides it inside the Outline again.
@@ -506,10 +574,11 @@ fn a_pick_is_edited_in_its_owner_s_inspector_and_expanded_into_a_node() {
     assert!(is_shown(&editor, "Size"));
 
     click_label(&mut editor, "Expand into a node");
-    let node = editor.document().node(square).unwrap();
+    let expanded = wired_into(&editor, outline, "shape");
+    assert!(editor.document().node(square).is_none());
+    let node = editor.document().node(expanded).unwrap();
     assert!(node.payload.owner().is_none());
-    assert_eq!(pin_value(&editor, square, "size"), Some(QUARTER));
-    assert!(is_wired_from(&editor, square, outline, "shape"));
+    assert_eq!(pin_value(&editor, expanded, "size"), Some(QUARTER));
     let shape = SlotId::new("shape").unwrap();
     assert!(editor.document().owned_at(outline, &shape).is_none());
     assert!(editor.take_error().is_none());
@@ -552,12 +621,14 @@ fn a_node_wired_into_a_function_input_collapses_into_it() {
         .run_command(CollapseIntoInput { node: square })
         .unwrap();
     editor.settle();
-    assert_eq!(owned(&editor, outline, "shape"), square);
-    assert!(is_wired_from(&editor, square, outline, "shape"));
+    let collapsed = owned(&editor, outline, "shape");
+    assert_eq!(wired_into(&editor, outline, "shape"), collapsed);
+    assert!(editor.document().node(square).is_none());
     assert!(editor.take_error().is_none());
 
     undo(&mut editor);
     editor.settle();
+    assert!(is_wired_from(&editor, square, outline, "shape"));
     assert!(
         editor
             .document()
