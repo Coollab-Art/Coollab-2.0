@@ -9,7 +9,7 @@ use crate::Result;
 use crate::coollab_tests::Project;
 use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
-use coollab_formats::ui_graph::{OwnedAs, Owner, UiGraph, UiNode, UiNodeIndex, owned_id};
+use coollab_formats::ui_graph::{Owner, UiGraph, UiNode, UiNodeIndex, owned_id};
 use coollab_formats::{GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, PlacedScene, UiNodeKind};
 use runtime::ValueKey;
 use scene_format::{Scene, SceneHashes};
@@ -46,7 +46,6 @@ pub fn test() -> Result<Project> {
     picked.owner = Some(Owner::Input {
         node: outline.id,
         input: shape,
-        kind: OwnedAs::Picked,
     });
     let radius = (
         ValueKey::UnwiredNodeInput {
