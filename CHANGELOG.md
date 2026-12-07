@@ -15,12 +15,14 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratch to go beyond what Coollab 1 could do. It's early, so expect few nodes and rough edges - here is what you can already do:
 
-- **A node editor**: find nodes in a searchable menu, wire them together, and see the result live in the preview.
-- **28 effects to play with**: generators, feedback trails, glitches, blurs... All of them are ISF shaders, the open format of VDMX and other VJ tools.
+- **A node editor**: find nodes in a searchable menu, by name, keyword or category, wire them together, and see the result live in the preview.
+- **About 50 effects to play with**: generators, feedback trails, glitches, blurs, fluids and reaction-diffusion, visuals reacting to your microphone... All of them are ISF shaders, the open format of VDMX and other VJ tools.
+- **Shapes that flow from node to node**, as in Coollab 1: a Disk wired into an Outline is drawn as one image, and moving a slider never recompiles. Pick the shape an Outline draws, or the image an effect reads, from a list showing each node's thumbnail, and edit its settings right below it - and write such nodes yourself, in a few lines of WGSL.
+- **Curves and gradients**: shape a curve by hand with Keyframes, or colours along a line with Color Gradient, editing their keys right on the curve, and drive any value with them.
 - **Scenes and transitions**: switch between several setups, with a crossfade between them.
-- **Your own images and shaders**: drop images and ISF shaders on the canvas; they are copied into the project, which keeps working wherever you take it.
+- **Your own images and shaders**: drop images and ISF shaders on the canvas; they are copied into the project, which keeps working wherever you take it. Edit one in another app and the nodes using it update live.
 - **Work on a project together**: put the project folder in a shared Google Drive, Dropbox or OneDrive folder, and everyone's changes show in the others' Coollab within a minute.
-- **Fluid editing**: undo and redo your edits, find any action in the command palette, use keyboard shortcuts, and keep working while Coollab recompiles your graph in the background - the interface doesn't freeze - and animations and feedback trails keep running through your edits.
+- **Fluid editing**: undo and redo your edits, find any action in the command palette, use keyboard shortcuts, drag numbers as in Blender, and keep working while Coollab recompiles your graph in the background - the interface doesn't freeze - and animations and feedback trails keep running through your edits. A light theme too, for those who prefer it.
 - **Shortcuts and gestures** (Ctrl is Cmd on macOS):
   - **Keyboard**: `A` add a node at the mouse, `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+Shift+P` command palette, `Ctrl+E` export an image, `Delete`/`Backspace` delete the selection, `Ctrl+C` / `Ctrl+X` / `Ctrl+V` copy, cut and paste it (even into another project), `Ctrl+D` duplicate it, arrow keys nudge the selected nodes.
   - **Navigate**: drag with the middle or right button to pan, the wheel (or `Ctrl` + wheel, or a pinch) to zoom around the mouse, `Shift` + wheel and `Alt` + wheel to pan sideways and up and down; dragging anything to the edge of the canvas scrolls it.
@@ -35,8 +37,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - **Tables**: make one or import a CSV, edit it together, and work on it with nodes - sort, filter, keep the first rows, join two, or run any node once per row.
 - **Particles**: build particle effects from ready-made rules from the library - sprays, gravity, drag, attractors, vortices, flocks, bouncing or wrapping in a box, colliding into piles, colours and sizes changing over a particle's life - or write your own.
 - **Your work is always saved**: every change is written as you make it, and your project reopens where you left it.
-- **Shapes that flow from node to node**, as in Coollab 1: a Disk wired into an Outline is drawn as one image, and moving a slider never recompiles - and you can write such nodes yourself, in a few lines of WGSL.
 - **Export images** of your creations.
+- **Tell us what goes wrong**: the Feedback button in the menu bar sends us an idea or a complaint, a bug of ours offers to send its report in one click, and after a crash Coollab offers to send what happened - nothing leaves your computer unless you press Send.
 - **A first step towards accessibility**: menus and panels work with screen readers (the node canvas doesn't yet).
 - **Scriptable**: tools and AI agents can drive Coollab (over HTTP and MCP).
 - **Ready to install** on Windows, macOS and Linux.
@@ -223,7 +225,6 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Emoji are drawn in colour everywhere in the interface
 - ✨ An ISF shader that loads an image by an absolute path, which works only on the computer it was written on, says so
 - ✨ After a hard crash, the log offered for the report now goes up to its very last line
-- ✨ A video with no frame rate says so in the Errors window, as long as it plays (at 30 fps)
 - 🤏 Menu items that can't run right now are greyed out, saying why on hover, as in the command palette
 - ✨ Coollab writes a log file per session (Windows: `%LOCALAPPDATA%\Coollab2\logs`), with the build, the machine, the GPU, every action and what the libraries it uses print - what a bug report needs. `log.read` and `log.reveal` for agents and the palette
 - ✨ F shows the selected nodes, or the whole graph when nothing is selected, and Home always the whole graph, moving the canvas there smoothly
