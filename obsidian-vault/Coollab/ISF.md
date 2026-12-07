@@ -83,5 +83,4 @@
 
 ## Function passes (11a2)
 
-- **`gl_FragCoord` of a function pass is rebuilt from its position**, through the scene frame and back, which rounds a pixel's centre off its half-integer; a shader hashing its bits (time_glitch_rgb) then differs per pixel. Snapped to 1/256 of a pixel in `function.rs`: computing it from the position with `pixel_from_scene` instead does not make the snap unneeded (time_glitch_rgb fell to SSIM 0.87 without it). A function evaluated at the exact pixel its bake draws could be handed the pixel itself instead of a position?
 - **A buffer read at a level its code picks (`textureLod`) is read premultiplied** (`TexelsFiltered::Premultiplied`, `foreign_reading`), so a colour kept where its alpha is 0 is lost there; an implicit-level read keeps it (`TexelsFiltered::AsStored`). See [[Compiler]] for why the two differ.
