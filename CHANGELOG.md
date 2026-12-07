@@ -13,6 +13,12 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### Highlights
 
+### All changes
+
+## 2.0.0-alpha.1
+
+### Highlights
+
 The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratch to go beyond what Coollab 1 could do. It's early, so expect few nodes and rough edges - here is what you can already do:
 
 - **A node editor**: find nodes in a searchable menu, by name, keyword or category, wire them together, and see the result live in the preview.
