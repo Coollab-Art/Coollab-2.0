@@ -22,7 +22,7 @@ Two mechanisms passed a scene as a function: function slots (`FunctionSlot`, pic
 
 **The particle shape inherited down the ownership chain, vs a hidden wire kept in step.** A Particle Shape owned by a Sprites must read the shape of the particles that Sprites draws, which a lowering placing it on its own does not know. The owner passes it down as it places its owned UiNodes (`Inherited { particles }`), the way an inherited role flows into what a placement places; a hidden wire mirroring the renderer's would be state copied from another, free to drift.
 
-**An owned UiNode's errors, statuses, costs and updates shown on its outermost visible owner.** A hidden UiNode's status would be on something nobody can see, so `Document::outermost_owner` maps them up (`Location::shown_node`), and its library entries are its outermost owner's: offered, updated and split with it.
+**An owned UiNode's errors, statuses, costs and updates shown on its outermost visible owner.** A hidden UiNode's status would be on something nobody can see, so `Document::outermost_owner` maps them up where they are shown (`node_graph::shown_nodes`: the badge, the highlight; the selection maps its own), the error keeping the hidden UiNode it is on, and its library entries are its outermost owner's: offered, updated and split with it.
 
 **Deleting the picked scene falls back to the default, vs keeping a dead hidden UiNode.** Convergence removes an owned UiNode whose scene is gone and places the input's default again; with no default, the owner shows that nothing is picked. A dead hidden UiNode would need its interface error routed to the owner for nothing the user could act on there.
 
