@@ -1,0 +1,5 @@
+Optional values flowing through a graph, in the [[Compiler]]. See also [[Optional in shaders]].
+
+- A HirNode that maps over an Option: applies a subgraph to what an Option holds, giving an Option (None stays None). Today the only way to use what an Option holds is `HirMatchOption`, which needs a value for None too.
+	- Hit in the tests: `HirReadBack` gives an Option (None until the GPU copy lands), and `HirSortRows` takes a [[Tables]] Table, not an Option of one. So the four compared particle tests whose CSV needs a stable row order (`deaths_in_substeps`, `kept_in_a_circle_read_back`, `burst_beyond_capacity`, `rows_kept_at_birth`) still wrap the readback in `HirMatchOption` with a hand-built empty Table, `no_rows` (~50 lines guessing how each column is stored), in `read_back_sorted` (`src/tests/src/graph_tests/particles/mod.rs`, a `TODO(Tests)`). With an option map they would read back, then sort inside the option, and `no_rows` disappears.
+	- The editor would want it too, wherever a readback feeds a UiNode taking a Table.
