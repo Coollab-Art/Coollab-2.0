@@ -277,7 +277,11 @@ A function input, or a role input, nothing is wired into places a default functi
 
 An entry's id is the one it declares (`id` in its json5 block, or in a `.clbmeta` sidecar beside the file), else its file's name without the extension: moving the file into another folder never changes it.
 
-The Inspector shows such an input as a dropdown of what it places, its default until another Brick fitting it is picked there. The default's own inputs, or the picked Brick's, stay at their defaults: they are not shown, nor editable. To change them, place it yourself and wire it in.
+A default may also set the inputs of the function it places, each to a value or to a function of its own, nested as deep as needed: `default: {function: "coollab::Soft Shape", inputs: {align: "inside", shape: {function: "coollab::Particle Shape"}}}` - Sprites' default, a Soft Shape of the particles' own shape. An Enum's value names its option (`"inside"`), a Table's is its rows.
+
+The Inspector shows such an input as a dropdown of every scene fitting it - Bricks, graph scenes, any scene whose interface matches it the way a wire would - its default until another is picked there, searchable as you type. Below the dropdown, the inputs of what it places are shown and edited, nested for its own function inputs; "Expand into a node" makes it a node of its own on the canvas, wired into the input, and a node wired into a function input alone collapses back into it. A node can also be wired into a function input directly: its scene is then called as the function.
+
+An input playing the `particle_shape` role (`{id: "shape", type: "Enum", options: ["disk", "square"], role: "particle_shape"}`, as the shipped Particle Shape declares) takes, while nothing is wired into it, the shape of the particles drawn by the renderer it is a default of, or picked for: what their particle scene collides them as.
 
 When a Brick is placed, the default functions it may use are copied into the project, at the library's version, unless the project holds that version already. They are listed nowhere - a project shows only what the user placed - but a newer version of one in the library is offered on the nodes using it, with their Update button: for every node using it, or for that node only, which then runs copies of its own. One saved while the project is open is taken at once instead (hot reload, see [Modules](Modules.md#versions-and-updates)).
 

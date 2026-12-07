@@ -50,6 +50,10 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ An ISF can be wired into anything reading an image, which reads it exactly at every point, past its own frame too - effects and multi-pass ISFs included, with no intermediate image between an effect and what reads it
 - ✨ An ISF whose own functions take an image to read (`blur(inputImage, uv)`) reads what is wired into it exactly too
 - 🐛 An ISF's buffers, its feedback trails included, are stored in 8 bits unless it asks for `FLOAT`, as in VDMX and the other ISF hosts, so feedback effects look as their authors made them
+- ✨ An input taking a shape, an image or a function (Outline's shape, Filter's condition) takes any node wired into it, or one picked from a searchable list showing each node's thumbnail
+- ✨ The inputs of the node picked for an input are edited right below it in the Inspector, nested as deep as needed, and a pick can be expanded into a node of its own on the canvas, or a node collapsed back into the input it feeds
+- 🟦 Particle Rules pick the shape or the image they read like any node does
+- 🟦 Sprites draw each particle by default as a Soft Shape of its particle shape, a disk or a square, whose softness and alignment you can now edit
 - 💥 3D is Z up, so a 2D scene placed in 3D lies on the ground as a map seen from above; models are turned and scaled into meters when they load
 - ✨ A Brick can give a field two values, one for 2D and one for 3D (`{"2d": .., "3d": ..}`): a default, a label, a range...; the shipped particle rules point "up" along each dimension's up
 - 🤏 A number wired into a length says what 1 means: half the image's height in 2D, a meter in 3D
