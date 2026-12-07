@@ -57,7 +57,7 @@ pub use scene::*;
 pub use scene_file::*;
 pub use table_at::{TableAt, TableAtRef};
 
-use coollab_formats::ui_graph::MIN_RATE_INPUT;
+use coollab_formats::ui_graph::{MIN_RATE_INPUT, declared_table};
 use coollab_formats::{
     AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, RuleId,
     rule_wired_by_no_graph_error,
@@ -70,7 +70,7 @@ use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
 use runtime::{TableId, ValueKey};
 use scene_format::{InterfaceState, Scenes};
 use slots::prelude::Value;
-use slots::{InputSlot, Interface, SlotId, SlotPath, TableRows};
+use slots::{InputSlot, Interface, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
@@ -335,26 +335,16 @@ impl Document {
         let mut edits = Vec::new();
         for (node, placed) in self.nodes() {
             for input in placed.payload.scene_inputs() {
-                let Some(named) = input.contract.slot_type().named_table() else {
-                    continue;
-                };
                 let slot = SlotPath::of_slot(input.contract.id.clone());
                 if placed.payload.tables().contains_key(&slot) {
                     continue;
                 }
-                // The rows its owner's default sets, else those its input declares.
-                let declared = match placed.payload.declared_values().get(&input.contract.id) {
-                    Some(written) => Some(TableRows::read(&named, written)?),
-                    None => input.default_rows.clone(),
-                };
-                let table = match &declared {
-                    Some(rows) => AuthoredTable::of_declared(&named, rows),
-                    None => AuthoredTable::of_declared(&named, &TableRows::default()),
+                let declared = placed.payload.declared_values().get(&input.contract.id);
+                let table = declared_table(input, declared)
+                    .with_context(|| format!("node {node}"))?;
+                if let Some(table) = table {
+                    edits.push(Edit::AddNodeTable { node, slot, table });
                 }
-                .with_context(|| {
-                    format!("creating the table of the input '{slot}' of node {node}")
-                })?;
-                edits.push(Edit::AddNodeTable { node, slot, table });
             }
         }
         Ok(edits)

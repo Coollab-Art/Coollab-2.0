@@ -5,7 +5,7 @@
 //! alpha, never grey. Frame 60, a second in, shows the young particles near the Spray's origin
 //! nearly opaque white, fading out higher up, those a second old half transparent.
 
-use super::add_sprite_defaults;
+use super::{add_sprite_defaults, as_the_document_holds};
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
@@ -16,7 +16,7 @@ use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene,
     ParticleSceneSettings, ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
-use runtime::{NodeId, ValueKey};
+use runtime::{AuthoredTables, NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{NumberValue, Value};
 use slots::{SlotId, SlotPath, SlotType};
@@ -52,13 +52,14 @@ pub fn test() -> Result<Project> {
         ],
         connections: vec![],
     };
+    let mut tables = AuthoredTables::new();
     Ok(Project {
         graph: root()?,
         shown: UiNodeIndex(1),
-        scenes: scenes(particles)?,
+        scenes: scenes(particles, &mut tables)?,
         authored: Authored {
             values: vec![size],
-            tables: Default::default(),
+            tables,
         },
     })
 }
@@ -97,7 +98,7 @@ fn root() -> Result<UiGraph> {
 /// Opacity over Life's opacity defaults to, and the particle scene using them. Each rule is a
 /// scene too, as the project's entry holding it, where its function input's default is looked
 /// for.
-fn scenes(particles: UiGraph) -> Result<Scenes> {
+fn scenes(mut particles: UiGraph, tables: &mut AuthoredTables) -> Result<Scenes> {
     let modules = shipped_modules();
     let mut rules = ParticleRules::new();
     let mut scenes = Scenes::new();
@@ -120,6 +121,8 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
     }
     let keyframes = BrickText::read(&shipped("Bricks/Keyframes"))?;
     scenes.insert_keeping_compiles(brick_scene(KEYFRAMES, "Keyframes", keyframes, &modules));
+    // As the document holds it: the rules' defaults placed into their inputs.
+    as_the_document_holds(&mut particles, &scenes, tables)?;
     let particles = ParticleScene::new(
         particles,
         ParticleSceneSettings {

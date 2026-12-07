@@ -521,7 +521,7 @@ impl<'a> SceneLowering<'a> {
     /// ([`Scene::resolved_entry`]) -, placed in `graph`. A user error where none stands in for
     /// its type. `particles` is the Table a renderer placing them draws, whose shape an input of
     /// theirs playing `particle_shape` reads (`Role::ParticleShape`). What places the defaults
-    /// no UiNode owns: a rule's, and the implicit renderer's.
+    /// no UiNode owns: the implicit renderer's.
     pub(super) fn wired_default_functions(
         &self,
         graph: &mut HirGraph,
@@ -772,7 +772,7 @@ fn particle_shapes(
 /// A user error where an input of `interface`, `scene`'s, reading a function `wired` wires
 /// nothing into: nothing stands in for it, unless it is an image of colours, which reads
 /// transparent, or a role input of a single value, which reads its value.
-fn verify_functions_wired(
+pub(super) fn verify_functions_wired(
     (interface, scene): (&Interface, &Scene),
     wired: &BTreeMap<SlotPath, Wire>,
 ) -> Result<()> {

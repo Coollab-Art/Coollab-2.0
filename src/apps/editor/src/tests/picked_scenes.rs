@@ -4,6 +4,7 @@
 //! the test built-ins - Call on each row, its function picked, and Double x
 //! and Double z to pick - and on Filter, its predicate picked.
 
+use super::particles::{add_particle_scene, place_spray};
 use super::tables::{authored, cell, new_table, node_placing};
 use super::{click_label, is_shown, place, reload_entries, selection, undo};
 use crate::command::CommandCompletion;
@@ -564,4 +565,42 @@ fn a_node_wired_into_a_function_input_collapses_into_it() {
         .try_run_command(CollapseIntoInput { node: square })
         .unwrap();
     assert!(matches!(refused, CommandCompletion::Unavailable { .. }));
+}
+
+/// A rule places its input's default and picks another scene in its place as a scene UiNode does:
+/// a UiNode it owns, which the particle scene compiles with it.
+#[test]
+fn a_rule_places_its_default_and_picks_another_in_its_place() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
+    let attract = editor.node(AddNode {
+        placing: entry_id("attract.clbbrick").into(),
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::new(0.0, 300.0),
+        },
+        input: None,
+    });
+    editor.settle();
+    assert!(editor.take_error().is_none());
+    let scene_of = |editor: &TestEditor, node: NodeId| {
+        let scene = editor
+            .document()
+            .node(node)
+            .unwrap()
+            .payload
+            .scene()
+            .unwrap();
+        editor.document().scene(scene).unwrap().name().to_owned()
+    };
+    let disk = owned(&editor, attract, "shape");
+    assert_eq!(scene_of(&editor, disk), "Disk");
+
+    let compiles = editor.compiles_ended();
+    pick_entry(&mut editor, attract, "shape", "Bricks/Square.clbbrick");
+    let square = owned(&editor, attract, "shape");
+    assert_eq!(scene_of(&editor, square), "Square");
+    assert!(editor.compiles_ended() > compiles);
+    assert!(editor.take_error().is_none());
 }

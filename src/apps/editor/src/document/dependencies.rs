@@ -154,7 +154,7 @@ impl Document {
     /// nothing is wired into it and nothing is picked for it; `None` for an input placing none,
     /// or one the project holds no copy of.
     pub fn default_function_of(&self, node: NodeId, slot: &InputSlot) -> Option<SceneId> {
-        let scene = self.node(node)?.payload.scene()?;
+        let scene = self.node(node)?.payload.kind().entry_placed()?;
         (self.compilable_scenes().get(scene).ok()?).default_function(&slot.contract.id)
     }
 

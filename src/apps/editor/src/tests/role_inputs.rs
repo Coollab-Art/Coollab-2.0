@@ -51,8 +51,8 @@ fn id(text: &str) -> SlotId {
 
 /// What the dropdown of the input `slot` of `node` lists, by name.
 fn listed(editor: &TestEditor, node: NodeId, slot: &str) -> Vec<String> {
-    let payload = &editor.document().node(node).unwrap().payload;
-    let input = (payload.inputs_placing_a_function())
+    let inputs = editor.document().inputs_placing_a_function(node);
+    let input = (inputs.into_iter())
         .find(|input| input.contract.id.as_str() == slot)
         .unwrap();
     scenes_fitting_input(editor.document(), editor.scene_library(), node, input)
@@ -96,9 +96,11 @@ fn an_unwired_role_input_places_its_default_until_another_is_picked() {
     let payload = &editor.document().node(outline).unwrap().payload;
     let shape = payload.scene_input(input_id("shape")).unwrap();
     assert!(
-        payload
-            .inputs_placing_a_function()
-            .any(|input| input == shape)
+        (editor
+            .document()
+            .inputs_placing_a_function(outline)
+            .into_iter())
+        .any(|input| input == shape)
     );
     assert_eq!(
         placed_into(&editor, outline, "shape").as_deref(),

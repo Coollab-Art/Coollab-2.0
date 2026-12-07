@@ -1018,7 +1018,8 @@ fn main(p: vec2f) -> f32 {
 "#;
 
 /// A rule's function input nothing is wired into places the scene its rule's entry resolved its
-/// default to, as a Brick placed as a scene does; a project holding no copy of it is told so.
+/// default to, as a UiNode it owns, as a Brick placed as a scene does; a project holding no copy
+/// of it is told so.
 #[test]
 fn an_unwired_function_input_of_a_rule_places_its_default() {
     let brick_scene = |id: SceneId, name: &str, text: &str| {
@@ -1027,11 +1028,12 @@ fn an_unwired_function_input_of_a_rule_places_its_default() {
     };
     let mut rules = rules();
     rules.insert(ATTRACTOR, Ok(particle_rule(ATTRACTOR_RULE).into()));
-    let ui_graph = graph(vec![
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-        UiNodeKind::Rule(RuleCall { entry: ATTRACTOR }),
-    ]);
     let built = |scenes: &Scenes| {
+        let mut ui_graph = graph(vec![
+            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+            UiNodeKind::Rule(RuleCall { entry: ATTRACTOR }),
+        ]);
+        crate::ui_graph::place_owned_defaults(&mut ui_graph, scenes)?;
         build_particle_preview_graph(parts(&ui_graph, scenes, &rules, &ParticleScenes::new()))
     };
 

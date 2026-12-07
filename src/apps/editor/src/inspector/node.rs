@@ -112,7 +112,7 @@ pub(super) fn show_node(
         + table_inputs(ui, document, id, node, wired, widget_renders, commands);
     if shown == 0
         && node.function_inputs().next().is_none()
-        && node.inputs_placing_a_function().next().is_none()
+        && document.inputs_placing_a_function(id).is_empty()
     {
         hint(
             ui,
@@ -448,7 +448,7 @@ fn show_picks(
         });
         nested_inspector(ui, document, library, (id, slot), depth, commands);
     }
-    for input in node.inputs_placing_a_function() {
+    for input in document.inputs_placing_a_function(id) {
         let label = input.label(node.dimension());
         let slot = &input.contract.id;
         if fed_by_the_user(slot) {

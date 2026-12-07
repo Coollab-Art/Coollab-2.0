@@ -57,7 +57,10 @@ mod tests;
 mod wiring;
 
 pub use compiler::particles::ColumnOverride;
-pub use owned::{DefaultToPlace, defaults_to_place, owned_id, place_owned_defaults};
+pub use owned::{
+    DefaultToPlace, declared_node_tables, declared_table, defaults_to_place, owned_id,
+    place_owned_defaults,
+};
 pub use particles::{
     INCLUDE_RENDERERS, MIN_RATE_INPUT, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff,
     build_particle_preview_graph, include_renderers_id, makes_no_particles, overridden_columns,

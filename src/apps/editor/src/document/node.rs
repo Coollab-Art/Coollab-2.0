@@ -11,8 +11,7 @@ use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::Owner;
 use coollab_formats::ui_graph::ParticleRole;
 use coollab_formats::{
-    AuthoredSceneKind, PinsFrom, RuleCall, inherited_input_name, places_a_function,
-    role_default_types,
+    AuthoredSceneKind, PinsFrom, RuleCall, inherited_input_name, role_default_types,
 };
 pub use coollab_formats::{PlacedScene, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
@@ -600,13 +599,6 @@ impl UiNode {
     /// Whether every wire out of it passes its Brick as the function of its role inputs.
     pub fn is_passed_as_function(&self) -> bool {
         self.is_passed_as_function
-    }
-
-    /// Its scene's inputs placing a function while nothing is wired into them
-    /// (`coollab_formats::places_a_function`), each taking a scene picked in place of its
-    /// default; none while it is not ready.
-    pub fn inputs_placing_a_function(&self) -> impl Iterator<Item = &InputSlot> {
-        self.scene_inputs().filter(|slot| places_a_function(slot))
     }
 
     /// Its scene's inputs taking a scene as a function, each with the signature it calls it

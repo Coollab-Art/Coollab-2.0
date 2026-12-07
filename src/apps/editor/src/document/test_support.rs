@@ -279,6 +279,26 @@ fn force() -> Vector { var down = Vector(); down.y = -strength(); return down; }
 ```
 "#;
 
+/// A force pulling the particles onto a shape, a Disk until another is picked: a rule placing a
+/// function.
+pub const ATTRACT: &str = r#"
+```json5
+{
+    inputs: [{id: "shape", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, default: {function: "coollab::Disk"}}],
+    outputs: [{role: "force", type: {parameters: [{role: "position"}]}}],
+}
+```
+
+```wgsl
+fn force(position: Vector) -> Vector {
+    var pull = Vector();
+    pull.x = -shape(position.xy) * position.x;
+    pull.y = -shape(position.xy) * position.y;
+    return pull;
+}
+```
+"#;
+
 /// [`SPHERE`] edited: every newborn starts twice as far.
 pub const SPHERE_FARTHER: &str = r#"
 ```json5
@@ -526,6 +546,7 @@ pub fn library() -> SceneLibrary {
     library.add_or_replace_entry(rule_entry("kill_old.clbbrick", KILL_OLD).0);
     library.add_or_replace_entry(rule_entry("never_die.clbbrick", NEVER_DIE).0);
     library.add_or_replace_entry(rule_entry("gravity.clbbrick", GRAVITY).0);
+    library.add_or_replace_entry(rule_entry("attract.clbbrick", ATTRACT).0);
     library.add_or_replace_entry(brick_entry("Bricks/Disk.clbbrick", DISK_BRICK));
     library.add_or_replace_entry(brick_entry("Bricks/Outline.clbbrick", OUTLINE_BRICK));
     for (path, text) in [

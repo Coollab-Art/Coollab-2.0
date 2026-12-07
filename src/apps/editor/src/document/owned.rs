@@ -4,12 +4,14 @@
 //! off the history ([`Document::edits_converging_owned_nodes`]).
 
 use super::{Document, Edit, NodeId, PlacedScene, UiNodeKind, input_id, output_id};
+use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::{DefaultToPlace, Owner, defaults_to_place, owned_id};
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::SceneId;
-use slots::SlotId;
+use slots::{InputSlot, Interface, SlotId};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use utils::{OptionExt, Result};
 
 impl Document {
@@ -22,6 +24,26 @@ impl Document {
         (self.graph_of(owner)?.nodes())
             .find(|(_, node)| node.payload.owner() == Some(&owned))
             .map(|(id, _)| id)
+    }
+
+    /// The interface of the entry `node` places, as a scene ([`UiNodeKind::entry_placed`]): what
+    /// says which of its inputs place a function. A rule's own pins, reflected for its kernels,
+    /// keep none of its Brick's carriers. `None` for an intrinsic UiNode, or one not ready.
+    pub fn entry_interface(&self, node: NodeId) -> Option<&Arc<Interface>> {
+        let entry = self.node(node)?.payload.kind().entry_placed()?;
+        self.compilable_scenes().interface(entry)
+    }
+
+    /// The inputs of the entry `node` places that place a function while nothing is wired into
+    /// them (`coollab_formats::places_a_function`), each taking a scene picked in place of its
+    /// default; none while it is not ready.
+    pub fn inputs_placing_a_function(&self, node: NodeId) -> Vec<&InputSlot> {
+        let Some(interface) = self.entry_interface(node) else {
+            return Vec::new();
+        };
+        (interface.positional_inputs())
+            .filter(|slot| places_a_function(slot))
+            .collect()
     }
 
     /// The UiNodes `owner` owns, and those they own in turn, outermost first.
@@ -63,7 +85,7 @@ impl Document {
 
     /// What makes the document hold the UiNodes each UiNode owns, and no other: each one whose
     /// owner is gone, or no longer reads it, or whose scene is gone, removed - its owner then
-    /// places its default, or says nothing is picked; and for each input of a scene UiNode
+    /// places its default, or says nothing is picked; and for each input of a UiNode placing a scene or a rule
     /// nothing is wired into that places a function, the UiNodes its default places
     /// (`ui_graph::defaults_to_place`), each owned by the one it feeds and wired into it. Applied
     /// until it makes none: removing an owned UiNode orphans the ones it owns. A UiNode whose
@@ -84,7 +106,7 @@ impl Document {
         }
         let mut edits = Vec::new();
         for (id, node) in self.nodes() {
-            let Some(placed_scene) = node.payload.kind().as_placed_scene() else {
+            let Some(placed) = node.payload.kind().entry_placed() else {
                 continue;
             };
             if node.payload.interface().is_none() {
@@ -101,9 +123,7 @@ impl Document {
             };
             // TODO(Editor) the error of a default that cannot be placed (one placing itself) shown
             // on its UiNode; until then the compile says nothing is wired into its input.
-            let Ok(defaults) =
-                defaults_to_place(self.compilable_scenes(), placed_scene.scene, is_fed)
-            else {
+            let Ok(defaults) = defaults_to_place(self.compilable_scenes(), placed, is_fed) else {
                 continue;
             };
             let scene = self.scene_of(id).internal_context("a node in no scene")?;

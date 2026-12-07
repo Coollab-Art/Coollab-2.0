@@ -8,8 +8,9 @@ use crate::default_function::places_a_function;
 use crate::{PlacedScene, UiNodeKind};
 use runtime::NodeId;
 use scene_format::{Scene, SceneId, Scenes};
-use slots::{DefaultInput, SlotId, SlotPath};
+use slots::{DefaultInput, InputSlot, SlotId, SlotPath, TableRows};
 use std::collections::BTreeMap;
+use table::AuthoredTable;
 use utils::{Result, ResultExt, user_error};
 
 /// A function to place into the input `input`, as a UiNode owned by the UiNode holding it.
@@ -126,15 +127,16 @@ pub fn owned_id(owner: NodeId, input: &SlotId, scene: SceneId) -> NodeId {
     owner.derived(&format!("{input}/{scene}"))
 }
 
-/// Each scene UiNode of `ui_graph` given, for each input nothing is wired into, the UiNodes its
-/// defaults place there ([`defaults_to_place`]), owned by it and wired into it ([`owned_id`]):
-/// what the editor's document holds of every UiNode it shows, for a graph built without one.
+/// Each UiNode of `ui_graph` placing a scene or a rule given, for each input nothing is wired
+/// into, the UiNodes its defaults place there ([`defaults_to_place`]), owned by it and wired into
+/// it ([`owned_id`]): what the editor's document holds of every UiNode it shows, for a graph
+/// built without one.
 pub fn place_owned_defaults(ui_graph: &mut UiGraph, scenes: &Scenes) -> Result<()> {
     for index in 0..ui_graph.nodes.len() {
         let owner = &ui_graph.nodes[index];
         // A scene gone or not loaded has no inputs to feed, which the compile says.
-        let Some(placed_scene) = (owner.kind.as_placed_scene())
-            .filter(|placed| scenes.interface(placed.scene).is_some())
+        let Some(placed) =
+            (owner.kind.entry_placed()).filter(|placed| scenes.interface(*placed).is_some())
         else {
             continue;
         };
@@ -144,7 +146,7 @@ pub fn place_owned_defaults(ui_graph: &mut UiGraph, scenes: &Scenes) -> Result<(
                 || (ui_graph.connections.iter())
                     .any(|wire| wire.to == UiNodeIndex(index) && wire.to_input.slot == *input)
         };
-        let defaults = defaults_to_place(scenes, placed_scene.scene, is_fed)
+        let defaults = defaults_to_place(scenes, placed, is_fed)
             .with_context(|| format!("the node '{}'", owner.instance_label))?;
         let owner = owner.id;
         for default in &defaults {
@@ -152,6 +154,49 @@ pub fn place_owned_defaults(ui_graph: &mut UiGraph, scenes: &Scenes) -> Result<(
         }
     }
     Ok(())
+}
+
+/// The table each Table input of each UiNode of `ui_graph` placing a scene or a rule holds as
+/// placed ([`declared_table`]), by its UiNode and its input: what the editor's document holds of
+/// each, for a graph built without one, whose driver fills its tables store with them.
+pub fn declared_node_tables(
+    ui_graph: &UiGraph,
+    scenes: &Scenes,
+) -> Result<Vec<(NodeId, SlotPath, AuthoredTable)>> {
+    let mut tables = Vec::new();
+    for node in &ui_graph.nodes {
+        let Some(interface) = (node.kind.entry_placed()).and_then(|entry| scenes.interface(entry))
+        else {
+            continue;
+        };
+        for input in interface.positional_inputs() {
+            let declared = node.declared_values.get(&input.contract.id);
+            if let Some(table) = declared_table(input, declared)? {
+                let slot = SlotPath::of_slot(input.contract.id.clone());
+                tables.push((node.id, slot, table));
+            }
+        }
+    }
+    Ok(tables)
+}
+
+/// The table the Table input `input` of a UiNode holds as placed: the rows `declared` - its
+/// owner's default sets them ([`UiNode::declared_values`]) -, else those its input declares, else
+/// none (`AuthoredTable::of_declared`). `None` for an input taking no Table.
+pub fn declared_table(
+    input: &InputSlot,
+    declared: Option<&serde_json::Value>,
+) -> Result<Option<AuthoredTable>> {
+    let Some(named) = input.contract.slot_type().named_table() else {
+        return Ok(None);
+    };
+    let rows = match declared {
+        Some(written) => TableRows::read(&named, written)?,
+        None => input.default_rows.clone().unwrap_or_default(),
+    };
+    let table = AuthoredTable::of_declared(&named, &rows)
+        .with_context(|| format!("creating the table of the input '{}'", input.contract.id))?;
+    Ok(Some(table))
 }
 
 /// `default` into `ui_graph` as a UiNode owned by `owner`, at its index, wired into it, and its

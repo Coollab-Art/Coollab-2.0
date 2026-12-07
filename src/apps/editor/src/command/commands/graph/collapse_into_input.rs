@@ -93,7 +93,8 @@ fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
     let is_this_input = |slot: &SlotId| input_id(slot.as_str()) == wire.to.input;
     let function_input =
         (owner.function_inputs()).find(|(slot, _)| is_this_input(&slot.contract.id));
-    let placing = (owner.inputs_placing_a_function()).find(|slot| is_this_input(&slot.contract.id));
+    let placing = (document.inputs_placing_a_function(wire.to.node).into_iter())
+        .find(|slot| is_this_input(&slot.contract.id));
     let input = match (function_input, placing) {
         (Some((slot, _)), _) | (None, Some(slot)) => slot.contract.id.clone(),
         (None, None) => {

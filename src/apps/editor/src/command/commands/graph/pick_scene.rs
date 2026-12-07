@@ -39,9 +39,9 @@ impl Command for PickScene {
         }
         let owner = (ctx.document.node(self.node))
             .with_internal_context(|| format!("picking a scene for node {}", self.node))?;
-        if owner.payload.kind().as_placed_scene().is_none() {
+        if owner.payload.kind().entry_placed().is_none() {
             return Err(internal_error!(
-                "picking a scene for node {}, which places no scene",
+                "picking a scene for node {}, which places neither a scene nor a rule",
                 self.node
             ));
         }
@@ -76,8 +76,11 @@ impl Command for PickScene {
         let function_signature = (node.function_inputs())
             .find(|(slot, _)| slot.contract.id.as_str() == self.slot)
             .map(|(_, signature)| signature);
-        let function_input = (node.inputs_placing_a_function())
-            .find(|input| input.contract.id.as_str() == self.slot);
+        let function_input = (ctx
+            .document
+            .inputs_placing_a_function(self.node)
+            .into_iter())
+        .find(|input| input.contract.id.as_str() == self.slot);
         if function_signature.is_none() && function_input.is_none() {
             return Availability::unavailable(format!(
                 "node {} has no input taking or placing a function \"{}\" to pick a scene for",
@@ -88,7 +91,11 @@ impl Command for PickScene {
             return self.scene.require(ctx);
         };
         let does_not_fit = || format!("{} does not fit \"{}\"", self.scene.name(), self.slot);
-        let fits = match (function_signature, function_input, node.interface()) {
+        let fits = match (
+            function_signature,
+            function_input,
+            ctx.document.entry_interface(self.node),
+        ) {
             (Some(signature), _, _) => signature
                 .fit(interface, node.bound_types())
                 .with_context(does_not_fit)
@@ -155,7 +162,7 @@ pub fn scenes_fitting_input(
     id: NodeId,
     input: &InputSlot,
 ) -> Vec<(String, SceneToRun)> {
-    let Some(holder) = document.node(id).and_then(|node| node.payload.interface()) else {
+    let Some(holder) = document.entry_interface(id) else {
         return Vec::new();
     };
     sorted_by_fit(document, library, id, |scene, _| {

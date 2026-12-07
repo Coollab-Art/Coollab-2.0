@@ -4,7 +4,7 @@ use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
 use crate::built_in::default_particle_renderer;
-use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of};
+use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of, verify_functions_wired};
 use crate::ui_graph::wiring::{NodeWires, Target, Wire, connect_and_plug, converted_producer};
 use crate::ui_graph::{InputsFrom, UiNodeIndex, interface_of};
 use crate::ui_node_kind::{UiNodeKind, graph_ui_node_pin_id};
@@ -387,8 +387,8 @@ type RuleWires = HashMap<UiNodePath, Vec<RuleWire>>;
 type RuleWire = (SlotId, SlotPath, Wire);
 
 /// What is wired into each rule member of `system_nodes`, each a UiNode of a scene of `scenes`,
-/// into `graph`: each a wire into one of its inputs - a function input nothing is wired into fed
-/// its default function, as a Brick placed as a scene is. A user error, naming its UiNode, on a
+/// into `graph`: each a wire into one of its inputs - a function input the user wires nothing
+/// into fed by the UiNode it owns there, as a Brick placed as a scene is. A user error, naming its UiNode, on a
 /// wire into an input it no longer declares, or that takes none.
 fn wire_rules(
     system_nodes: &ParticleSystemUiNodes,
@@ -417,36 +417,23 @@ fn rule_wires_of(
     let (_, reflected) = (member.rule())
         .internal_context("wiring the inputs of a member placing no rule")?
         .reflected()?;
-    let UiNodeKind::Rule(call) = &scene.ui_node(member.index)?.kind else {
-        return Err(internal_error!("a rule member of a UiNode placing no rule"));
-    };
     // Its entry's Brick, as a scene, where the project holds it: what tells a Brick wired into one
     // of its function inputs to pass the function of its role inputs (a Keyframes). A rule is
     // reflected from its own source (`ParticleRules`), so a project holding no scene of its entry
-    // still steps it - its inputs then read no function, and one placing its default says so
-    // below (`wired_default_functions`).
+    // still steps it - its inputs then read no function, and its defaults are not placed: the
+    // UiNodes it owns are placed from its scene (`defaults_to_place`).
     // TODO(Particles) a scene of every rule's entry, the one place its interface is read from:
     // the `.ok()` then becomes an error.
     let reader = interface_of(&scene.ui_node(member.index)?.kind, scene.scenes).ok();
-    let mut wired = scene.wires_into(graph, member.index, reader.as_deref())?;
-    // Its scene is where its defaults resolve, which only an input that may place a function reads
-    // (`places_a_function`, which reads the carrier its scene's interface declares).
-    let may_place_a_function = (reflected.inputs().iter()).any(|input| {
-        RuleInputKind::of(input) == RuleInputKind::Function || input.default_function.is_some()
-    });
-    if may_place_a_function {
-        // TODO(Particles) A rule UiNode's defaults as UiNodes it owns, as a scene UiNode's are
-        // (`UiNode::owner`), which the user picks another scene in place of.
-        let entry = scene.scenes.get(call.entry.entry())?;
-        let defaults = scene.wired_default_functions(
-            graph,
-            (entry.interface().ready_or_error()?, &|default| {
-                entry.resolved_entry(default)
-            }),
-            &wired,
-            None,
-        )?;
-        wired.extend(defaults);
+    // The functions placed into its inputs left unwired are UiNodes it owns, wired into it.
+    let wired = scene.wires_into(graph, member.index, reader.as_deref())?;
+    let UiNodeKind::Rule(call) = &scene.ui_node(member.index)?.kind else {
+        return Err(internal_error!("a rule member of a UiNode placing no rule"));
+    };
+    if let Ok(entry) = scene.scenes.get(call.entry.entry())
+        && let Some(interface) = entry.interface().ready()
+    {
+        verify_functions_wired((interface, entry), &wired)?;
     }
     let mut wires = Vec::new();
     for (path, wire) in wired {
