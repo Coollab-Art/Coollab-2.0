@@ -62,9 +62,14 @@ jobs:
       # silently skipped on restore breaking libblas3's update-alternatives
       # symlink). Plain apt installs in ~30s; reliability over speed for a
       # job run once per plan.
+      #
+      # Mesa from the kisak-mesa PPA, not Ubuntu 22.04's 23.2: that lavapipe
+      # gave GPU conversions their input back, a different few each run, where
+      # a current one and every hardware GPU convert.
       - name: Install system libraries (Linux)
         if: runner.os == 'Linux'
         run: |
+          sudo add-apt-repository -y ppa:kisak/kisak-mesa
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri \
