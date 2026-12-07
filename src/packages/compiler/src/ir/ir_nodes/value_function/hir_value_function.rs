@@ -1,8 +1,8 @@
 use super::RowLayout;
 use crate::FRAME_WGSL;
 use crate::gpu_helpers::{
-    FOOTPRINT_VARIABLE, ReadAdapters, add_foreign_module_part, footprint_wgsl,
-    foreign_read_size_type, foreign_read_type, option_constants_wgsl, wire_foreign_read,
+    FOOTPRINT_VARIABLE, ReadAdapters, add_foreign_module_part, footprint_wgsl, foreign_read_size,
+    foreign_read_size_type, foreign_read_type, option_constants_wgsl,
 };
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
@@ -19,7 +19,6 @@ use crate::wgsl_composer::{
 };
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::{DataType, SamplerFilter};
-use shader_utils::ReadLevels;
 use slots::prelude::EnumOption;
 use slots::{
     Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter, Parameters, SlotId,
@@ -128,11 +127,10 @@ fn module_hash(module: &naga::Module) -> u64 {
 }
 
 /// An image foreign code reads through its read functions: its name in the code, which its read
-/// functions are named after, at the levels its reads pick, through `filter`.
+/// functions are named after, through `filter`.
 #[derive(Debug, Clone, Hash)]
 pub struct ForeignImageRead {
     pub image: String,
-    pub levels: ReadLevels,
     /// `Nearest` reads each texel of its resolution whole: an image read pixel for pixel, whose
     /// texels a linear filter would blend where rounding moves a read off their centre.
     pub filter: SamplerFilter,
@@ -140,7 +138,7 @@ pub struct ForeignImageRead {
 
 /// A [`ForeignImageRead`] of a ValueFunction: the input taking what it reads - a
 /// [`foreign_read_type`] - and the one taking the resolution it reads it over, a
-/// [`foreign_read_size_type`], wired when the ValueFunction expands (`wire_foreign_read`).
+/// [`foreign_read_size_type`], wired when the ValueFunction expands (`foreign_read_size`).
 #[derive(Debug, Clone, Hash)]
 pub(crate) struct ForeignRead {
     pub(crate) read: ForeignImageRead,
@@ -674,6 +672,13 @@ impl HirValueFunction {
 
     /// Whether its own code reads the footprint it is evaluated over (`footprint()`), so filters
     /// itself at it. What is wired into its inputs is not its code: each is asked on its own.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "no reader picks a level since the ISF reads its base level; kept for the Shadertoy rewrite, whose channels are mipmapped"
+        )
+    )]
     pub(crate) fn reads_footprint(&self) -> Result<bool> {
         // Foreign code never reads it: its read functions set it for the functions they call.
         if self.foreign.is_some() {
@@ -799,6 +804,12 @@ impl HirValueFunction {
         (self.inputs.iter()).find(|input| input.application == Application::ByDomainRule)
     }
 
+    fn input(&self, id: &str) -> Result<&ValueFunctionInput> {
+        (self.inputs.iter())
+            .find(|input| input.id.as_str() == id)
+            .with_internal_context(|| format!("the ValueFunction has no input `{id}`"))
+    }
+
     fn input_mut(&mut self, id: &str) -> Result<&mut ValueFunctionInput> {
         (self.inputs.iter_mut())
             .find(|input| input.id.as_str() == id)
@@ -918,17 +929,13 @@ impl DynOutputNode for HirValueFunction {
 
 impl TypedHirNode for HirValueFunction {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
-    /// Its foreign reads wired to what they read, with its resolution (`wire_foreign_read`).
+    /// Each of its foreign reads given the resolution it reads over (`foreign_read_size`).
     fn expand_into(mut self, graph: &mut IrGraph) -> Self::Outputs {
         let foreign_reads =
             (self.foreign.as_ref()).map_or_else(Vec::new, |foreign| foreign.reads.clone());
         for read in foreign_reads {
-            let label = match &self.label {
-                Some(label) => format!("'{}' of {label}", read.read.image),
-                None => format!("'{}'", read.read.image),
-            };
-            let function = &mut self.input_mut(read.function_input.as_str())?.pin;
-            let size = wire_foreign_read(graph, function, read.read.levels, &label)?;
+            let function = &self.input(read.function_input.as_str())?.pin;
+            let size = foreign_read_size(graph, function)?;
             (self.input_pin(read.size_input.as_str())?).connect(size.into_output_pin())?;
         }
         Ok(graph.add_atomic(self))

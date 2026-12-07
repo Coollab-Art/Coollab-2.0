@@ -5,8 +5,8 @@
 //! wired into it is read as code, never baked, at any resolution the code asks for.
 
 use super::foreign_reads::{
-    ReadAdapters, SampledImage, add_read_functions, foreign_read_type, foreign_reading,
-    wire_foreign_read,
+    ReadAdapters, SampledImage, add_read_functions, foreign_read_size, foreign_read_type,
+    foreign_reading,
 };
 use super::function_shader::{
     FunctionShader, ImageFilter, ImageLevels, LeafNames, UNIFORM_STRUCT, UNIFORM_VARIABLE,
@@ -44,7 +44,7 @@ struct DeclaredField {
 /// One render pass of foreign code into an image of `size`, through the vertex stage given, which
 /// reads none of the images read as functions. Its pins are the foreign shader's own bindings and
 /// uniform fields, reflected, then one per image it reads as a function ([`Self::add_read`]),
-/// named after the image, wired as any foreign read is (`wire_foreign_read`). Code read with no
+/// named after the image, read over its resolution (`foreign_read_size`). Code read with no
 /// resolution of its own reads the unit's render size, which the unit then takes
 /// (`IrGraph::render_size`).
 #[derive(Debug, Clone, HirNode)]
@@ -194,7 +194,7 @@ impl UniformFields for HirForeignPass {
 
 impl TypedHirNode for HirForeignPass {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
-    fn expand_into(mut self, graph: &mut IrGraph) -> Self::Outputs {
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let pass_size = self.size.require_producer()?;
         let reads = self.resolved_reads(graph)?;
         let fragment = self.composed_fragment(&reads)?;
@@ -212,22 +212,21 @@ impl TypedHirNode for HirForeignPass {
 }
 
 impl HirForeignPass {
-    /// Each read, wired (`wire_foreign_read`), its function resolved in `graph`, its leaves named
-    /// apart from the other reads'.
+    /// Each read, its function resolved in `graph`, with the resolution it is read over
+    /// (`foreign_read_size`), its leaves named apart from the other reads'.
     // TODO(Compiler) a heavy function read at many taps (a blur reading code) is composed and run
     // at each: baking it once may cost less, which step 7's cost model decides.
-    fn resolved_reads(&mut self, graph: &mut IrGraph) -> Result<Vec<ResolvedRead>> {
+    fn resolved_reads(&self, graph: &mut IrGraph) -> Result<Vec<ResolvedRead>> {
         let mut resolved = Vec::with_capacity(self.reads.len());
-        for (index, PassRead { read, function }) in self.reads.iter_mut().enumerate() {
-            let label = format!("'{}'", read.image);
-            let size = wire_foreign_read(graph, function, read.levels, &label)?;
+        for (index, PassRead { function, .. }) in self.reads.iter().enumerate() {
+            let size = foreign_read_size(graph, function)?;
             let function = FunctionShader::read_as(
                 graph,
                 function,
                 &foreign_read_type(),
                 ImageFilter::Hardware,
                 // Read by a root, at the levels of the pixel it is drawn at.
-                foreign_reading(read.levels, ImageLevels::Base),
+                foreign_reading(ImageLevels::Base),
             )?;
             resolved.push(ResolvedRead {
                 function,
@@ -272,7 +271,7 @@ impl HirForeignPass {
                 sampled: (resolved
                     .function
                     .sampled_image_binding(&resolved.leaf_names))
-                .map(|texture| SampledImage::of(texture, UNIFORM_VARIABLE, ImageFilter::Hardware)),
+                .map(|texture| SampledImage::of(&texture, UNIFORM_VARIABLE, ImageFilter::Hardware)),
             };
             implementations.extend(add_read_functions(&mut composer, read, adapters)?);
         }
@@ -334,11 +333,11 @@ fn size_field(read_index: usize) -> String {
 }
 
 #[cfg(test)]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_utils::{FILTERED_DISK, SHARP_DISK, compile_blocking, disk, loaded_image};
     use runtime::operations::prelude::Operation;
-    use shader_utils::ReadLevels;
     use slots::Stored;
     use slots::prelude::IntegerValue;
 
@@ -356,9 +355,8 @@ layout(location = 0) out vec4 color;
 {}
 void main() {{
     vec2 size = vec2(_coollab_size_img(0));
-    color = _coollab_read_img(gl_FragCoord.xy / size, 1.0)
-        + _coollab_read_at_img(vec2(0.5), vec2(0.25))
-        + vec4(float(_coollab_levels_img()));
+    color = _coollab_read_img(gl_FragCoord.xy / size)
+        + _coollab_read_at_img(vec2(0.5), vec2(0.25));
 }}",
             shader_utils::image_read_stubs_glsl("img")
         );
@@ -370,21 +368,18 @@ void main() {{
         .expect("test fixture should compile")
     }
 
-    /// The read of `image` at `levels`, filtered linearly.
-    fn read(image: &str, levels: ReadLevels) -> ForeignImageRead {
+    /// The read of `image`, filtered linearly.
+    fn read(image: &str) -> ForeignImageRead {
         ForeignImageRead {
             image: image.to_owned(),
-            levels,
             filter: SamplerFilter::Linear,
         }
     }
 
-    /// The pass reading `wired` through `img` at `levels`, codegened; how many mip chains it
-    /// builds.
-    fn mip_chains_reading(
+    /// The pass reading `wired` through `img`, codegened: its render passes and its mip chains.
+    fn passes_and_mip_chains_reading(
         wired: impl FnOnce(&mut HirGraph) -> OutputPin<TypedAtConstruction>,
-        levels: ReadLevels,
-    ) -> usize {
+    ) -> (usize, usize) {
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
         let mut pass = HirForeignPass::new(
@@ -395,41 +390,32 @@ void main() {{
         )
         .unwrap();
         let wired = wired(&mut graph);
-        pass.add_read(read("img", levels), wired).unwrap();
+        pass.add_read(read("img"), wired).unwrap();
         pass.size.connect(render_size);
         pass.vertex_end
             .connect(graph.add_node(HirConstant::new(IntegerValue(3))));
         let output = graph.add_node(pass);
         graph.set_output(output);
         let executable = compile_blocking(Box::new(graph)).unwrap();
-        (executable.entry_function().code.operations.iter())
-            .filter(|operation| matches!(operation, Operation::Mipmapped(_)))
-            .count()
+        let operations = &executable.entry_function().code.operations;
+        let count = |is: fn(&Operation) -> bool| operations.iter().filter(|op| is(op)).count();
+        (
+            count(|operation| matches!(operation, Operation::RenderPass(_))),
+            count(|operation| matches!(operation, Operation::Mipmapped(_))),
+        )
     }
 
-    /// Code is composed where the shader reads: nothing is baked, unless the shader picks a
-    /// coarser level than code ignoring its footprint can give, which is then baked with levels.
+    /// Code is composed where the shader reads, never baked, and nothing it reads gets levels,
+    /// even read at a footprint of its own: a foreign host has no mipmaps.
     #[test]
-    fn a_foreign_shader_reads_a_function_as_code_and_bakes_it_only_for_its_levels() {
-        assert_eq!(
-            mip_chains_reading(|graph| disk(graph, SHARP_DISK), ReadLevels::Implicit),
-            0
-        );
-        assert_eq!(
-            mip_chains_reading(|graph| disk(graph, FILTERED_DISK), ReadLevels::Explicit),
-            0
-        );
-        assert_eq!(
-            mip_chains_reading(|graph| disk(graph, SHARP_DISK), ReadLevels::Explicit),
-            1
-        );
-    }
-
-    /// An image wired in is sampled; read at the levels its reads pick, it has them.
-    #[test]
-    fn a_foreign_shader_reads_an_image_wired_in_at_the_levels_it_picks() {
-        assert_eq!(mip_chains_reading(loaded_image, ReadLevels::Implicit), 0);
-        assert_eq!(mip_chains_reading(loaded_image, ReadLevels::Explicit), 1);
+    fn a_foreign_shader_reads_a_function_as_code_and_builds_no_levels() {
+        for wgsl in [SHARP_DISK, FILTERED_DISK] {
+            assert_eq!(
+                passes_and_mip_chains_reading(|graph| disk(graph, wgsl)),
+                (1, 0)
+            );
+        }
+        assert_eq!(passes_and_mip_chains_reading(loaded_image).1, 0);
     }
 
     /// Each read composes a shader of its own, uniforms of the same names included: linked into
@@ -443,7 +429,7 @@ layout(location = 0) out vec4 color;
 {}
 void main() {{
     vec2 uv = gl_FragCoord.xy / vec2(_coollab_size_a(0));
-    color = _coollab_read_a(uv, 1.0) + _coollab_read_b(uv / vec2(_coollab_size_b(0)), 1.0);
+    color = _coollab_read_a(uv) + _coollab_read_b(uv / vec2(_coollab_size_b(0)));
 }}",
             shader_utils::image_read_stubs_glsl("a"),
             shader_utils::image_read_stubs_glsl("b"),
@@ -465,8 +451,8 @@ void main() {{
         .unwrap();
         let a = disk(&mut graph, SHARP_DISK);
         let b = loaded_image(&mut graph);
-        pass.add_read(read("a", ReadLevels::Implicit), a).unwrap();
-        pass.add_read(read("b", ReadLevels::Implicit), b).unwrap();
+        pass.add_read(read("a"), a).unwrap();
+        pass.add_read(read("b"), b).unwrap();
         pass.size.connect(render_size);
         pass.vertex_end
             .connect(graph.add_node(HirConstant::new(IntegerValue(3))));

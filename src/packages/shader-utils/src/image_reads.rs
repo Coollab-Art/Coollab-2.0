@@ -1,7 +1,12 @@
 //! A foreign shader's reads of its image inputs made calls to functions of a position, so that
 //! its host can give each input any function instead of a texture. Each read becomes a call to
-//! one of four functions per input, declared as stubs ([`image_read_stubs_glsl`]) the host
+//! one of three functions per input, declared as stubs ([`image_read_stubs_glsl`]) the host
 //! replaces by the function it composes.
+//!
+//! Every read is at the base level, as a host without mipmaps samples one - VVISF, the ISF
+//! reference: a bias, `textureLod`'s level or `textureGrad`'s gradients pick none.
+// TODO(Shadertoy) its channels are mipmapped: its rewrite will need reads picking their level,
+// which `330-ISF Reads as Functions.md` once built.
 
 use crate::ast::{
     self, Host as _, HostMut as _, Visit, Visitor, VisitorMut, ast as glsl_ast, binary, float,
@@ -14,29 +19,17 @@ use utils::{Error, OptionExt as _, Result, ResultExt as _};
 /// How [`rewrite_image_reads`] left the reads of one image input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageReads {
-    /// Every read now calls the input's read functions. An input never read is rewritten too,
-    /// with `ReadLevels::Implicit`.
-    Rewritten { levels: ReadLevels },
+    /// Every read now calls the input's read functions. An input never read is rewritten too.
+    Rewritten,
     /// Every read left as it was, a texture: one of its uses is none the read functions express.
     KeptAsTexture { reason: String },
 }
 
-/// Which level of detail the reads of an input sample.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ReadLevels {
-    /// Each read's footprint is the fragment's own.
-    Implicit,
-    /// Some read picks its level (a bias, `textureLod`, `textureGrad`, `texelFetch`,
-    /// `textureQueryLevels`): the input must be mipmapped, or filter itself.
-    Explicit,
-}
-
-/// One of the four functions each image input's reads are rewritten into calls of.
+/// One of the three functions each image input's reads are rewritten into calls of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageReadFunction {
-    /// `vec4 (vec2 uv, float footprint_scale)`: the image at the GL normalized coordinate `uv`
-    /// ((0, 0) bottom-left, as the shader wrote it), over a footprint the fragment's own times
-    /// `footprint_scale`.
+    /// `vec4 (vec2 uv)`: the image at the GL normalized coordinate `uv` ((0, 0) bottom-left, as
+    /// the shader wrote it), over the fragment's own footprint.
     Read,
     /// `vec4 (vec2 uv, vec2 footprint_uv)`: the image at `uv` over a footprint given per axis, in
     /// uv units.
@@ -44,12 +37,10 @@ pub enum ImageReadFunction {
     /// `ivec2 (int lod)`: the resolution of the image at level `lod`, its size `>> lod`, at least
     /// 1.
     Size,
-    /// `int ()`: the number of mip levels of the image, as if mipmapped.
-    Levels,
 }
 
 impl ImageReadFunction {
-    pub const ALL: [Self; 4] = [Self::Read, Self::ReadAt, Self::Size, Self::Levels];
+    pub const ALL: [Self; 3] = [Self::Read, Self::ReadAt, Self::Size];
 
     /// Its name for the image `image`.
     pub fn name(self, image: &str) -> String {
@@ -57,7 +48,6 @@ impl ImageReadFunction {
             Self::Read => "read",
             Self::ReadAt => "read_at",
             Self::Size => "size",
-            Self::Levels => "levels",
         };
         format!("_coollab_{function}_{image}")
     }
@@ -66,19 +56,16 @@ impl ImageReadFunction {
     fn stub_glsl(self, image: &str) -> String {
         let name = self.name(image);
         match self {
-            Self::Read => {
-                format!("vec4 {name}(vec2 uv, float footprint_scale) {{ return vec4(0.0); }}")
-            }
+            Self::Read => format!("vec4 {name}(vec2 uv) {{ return vec4(0.0); }}"),
             Self::ReadAt => {
                 format!("vec4 {name}(vec2 uv, vec2 footprint_uv) {{ return vec4(0.0); }}")
             }
             Self::Size => format!("ivec2 {name}(int lod) {{ return ivec2(1); }}"),
-            Self::Levels => format!("int {name}() {{ return 1; }}"),
         }
     }
 }
 
-/// The GLSL declaring the four read functions of the image `image` as stubs, to prepend to a
+/// The GLSL declaring the three read functions of the image `image` as stubs, to prepend to a
 /// shader [`rewrite_image_reads`] rewrote.
 pub fn image_read_stubs_glsl(image: &str) -> String {
     let stubs: Vec<String> = (ImageReadFunction::ALL.iter())
@@ -96,8 +83,7 @@ pub fn image_read_stubs_glsl(image: &str) -> String {
 /// assigned, ...) keeps all its reads untouched. Runs before the Y-flip of the reads left as
 /// textures: the coordinates it passes on are as the shader wrote them.
 ///
-/// `texelFetch`'s level is pasted twice into its rewrite, so an expression with a side effect
-/// there runs twice.
+/// A read's level or bias is dropped, so an expression with a side effect there no longer runs.
 ///
 /// Returns how each of `image_names` was left, in their order.
 pub fn rewrite_image_reads(
@@ -467,9 +453,8 @@ impl Visitor for CollectNames {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Usage {
-    levels: ReadLevels,
     /// Every use.
     uses: usize,
     /// The uses that are an argument of a call, which the call accounted for: a use it did not is
@@ -477,17 +462,6 @@ struct Usage {
     call_arguments: usize,
     /// The first use the read functions cannot express.
     refusal: Option<String>,
-}
-
-impl Default for Usage {
-    fn default() -> Self {
-        Self {
-            levels: ReadLevels::Implicit,
-            uses: 0,
-            call_arguments: 0,
-            refusal: None,
-        }
-    }
 }
 
 impl Usage {
@@ -501,9 +475,7 @@ impl Usage {
             None if self.uses > self.call_arguments => ImageReads::KeptAsTexture {
                 reason: "used as a value (assigned, indexed, in a ternary...), not read".to_owned(),
             },
-            None => ImageReads::Rewritten {
-                levels: self.levels,
-            },
+            None => ImageReads::Rewritten,
         }
     }
 }
@@ -540,10 +512,7 @@ impl Visitor for Classify<'_> {
                         .filter(|_| index == 0)
                         .and_then(|function| rewritten_read(function, image_name, &arguments[1..]));
                     match (read, function) {
-                        (Some((_, ReadLevels::Explicit)), _) => {
-                            usage.levels = ReadLevels::Explicit;
-                        }
-                        (Some((_, ReadLevels::Implicit)), _) => {}
+                        (Some(_), _) => {}
                         (None, Some(function)) if is_builtin_read(function) => usage.refuse(
                             format!("read by `{function}` with arguments we cannot express"),
                         ),
@@ -578,13 +547,11 @@ impl VisitorMut for Rewrite<'_> {
             glsl_ast::ExprData::FunCall(fun_identifier, arguments) => arguments
                 .first()
                 .and_then(|sampler| marker_of(self.markers, sampler))
-                .filter(|image| {
-                    matches!(self.reads.get(*image), Some(ImageReads::Rewritten { .. }))
-                })
+                .filter(|image| matches!(self.reads.get(*image), Some(ImageReads::Rewritten)))
                 .zip(function_name(fun_identifier))
                 .and_then(|(image, function)| {
                     let image_name = self.image_names.get(image)?;
-                    let (read, _) = rewritten_read(function, image_name, &arguments[1..])?;
+                    let read = rewritten_read(function, image_name, &arguments[1..])?;
                     self.needs_projected_uv_helper |= is_projective(function);
                     Some(read)
                 }),
@@ -608,46 +575,39 @@ fn is_projective(function: &str) -> bool {
 }
 
 /// The call of the read functions of `image` that the builtin `function` reading it with
-/// `arguments` (the sampler left out) becomes, and whether it picks its level; `None` for a
-/// function, or a number of arguments, that has none.
+/// `arguments` (the sampler left out) becomes; `None` for a function, or a number of arguments,
+/// that has none. A level or a bias is dropped: the base level is the only one.
 fn rewritten_read(
     function: &str,
     image: &str,
     arguments: &[glsl_ast::Expr],
-) -> Option<(glsl_ast::Expr, ReadLevels)> {
-    use ReadLevels::{Explicit, Implicit};
-    let read = |uv, footprint_scale| {
-        ast::function_call(
-            &ImageReadFunction::Read.name(image),
-            vec![uv, footprint_scale],
-        )
-    };
-    let read_at = |uv, footprint_uv| {
-        ast::function_call(
-            &ImageReadFunction::ReadAt.name(image),
-            vec![uv, footprint_uv],
-        )
-    };
+) -> Option<glsl_ast::Expr> {
+    let read = |uv| ast::function_call(&ImageReadFunction::Read.name(image), vec![uv]);
     let size = |lod| ast::function_call(&ImageReadFunction::Size.name(image), vec![lod]);
     // The size of a texel of the base level, in uv units, is 1 over this.
     let base_resolution = || ast::function_call("vec2", vec![size(int(0))]);
-    let fetch = |texel: glsl_ast::Expr, lod: &glsl_ast::Expr| {
+    // At `uv`, over a texel of the base level: no derivative, which a read picking its level
+    // may be where none exists (non-uniform control flow, a loop).
+    let read_base_texel = |uv| {
+        ast::function_call(
+            &ImageReadFunction::ReadAt.name(image),
+            vec![
+                uv,
+                binary(glsl_ast::BinaryOpData::Div, float(1.0), base_resolution()),
+            ],
+        )
+    };
+    let fetch = |texel: glsl_ast::Expr| {
         let center = binary(
             glsl_ast::BinaryOpData::Add,
             ast::function_call("vec2", vec![texel]),
             float(0.5),
         );
-        let uv = binary(
+        read_base_texel(binary(
             glsl_ast::BinaryOpData::Div,
             center,
-            ast::function_call("vec2", vec![size(lod.clone())]),
-        );
-        let level_scale =
-            ast::function_call("exp2", vec![ast::function_call("float", vec![lod.clone()])]);
-        read_at(
-            uv,
-            binary(glsl_ast::BinaryOpData::Div, level_scale, base_resolution()),
-        )
+            base_resolution(),
+        ))
     };
     let offset_uv = |uv: &glsl_ast::Expr, offset: &glsl_ast::Expr| {
         binary(
@@ -660,65 +620,29 @@ fn rewritten_read(
             ),
         )
     };
-    let exp2 = |exponent: &glsl_ast::Expr| ast::function_call("exp2", vec![exponent.clone()]);
     let projected =
         |coord: &glsl_ast::Expr| ast::function_call(PROJECTED_UV_FUNCTION, vec![coord.clone()]);
 
     Some(match (function, arguments) {
-        ("texture" | "texture2D", [uv]) => (read(uv.clone(), float(1.0)), Implicit),
-        ("texture" | "texture2D", [uv, bias]) => (read(uv.clone(), exp2(bias)), Explicit),
-        ("textureLod" | "texture2DLod" | "texture2DLodEXT", [uv, lod]) => (
-            read_at(
-                uv.clone(),
-                binary(glsl_ast::BinaryOpData::Div, exp2(lod), base_resolution()),
-            ),
-            Explicit,
-        ),
-        ("textureGrad" | "texture2DGradEXT", [uv, uv_per_x, uv_per_y]) => {
-            let footprint = ast::function_call(
-                "max",
-                vec![
-                    ast::function_call("length", vec![uv_per_x.clone()]),
-                    ast::function_call("length", vec![uv_per_y.clone()]),
-                ],
-            );
-            (
-                read_at(uv.clone(), ast::function_call("vec2", vec![footprint])),
-                Explicit,
-            )
-        }
-        ("texelFetch", [texel, lod]) => (fetch(texel.clone(), lod), Explicit),
-        ("texelFetchOffset", [texel, lod, offset]) => {
-            let texel = binary(glsl_ast::BinaryOpData::Add, texel.clone(), offset.clone());
-            (fetch(texel, lod), Explicit)
-        }
-        ("textureOffset", [uv, offset]) => (read(offset_uv(uv, offset), float(1.0)), Implicit),
-        ("textureOffset", [uv, offset, bias]) => {
-            (read(offset_uv(uv, offset), exp2(bias)), Explicit)
-        }
-        ("textureProj" | "texture2DProj", [coord]) => {
-            (read(projected(coord), float(1.0)), Implicit)
-        }
-        ("textureProj" | "texture2DProj", [coord, bias]) => {
-            (read(projected(coord), exp2(bias)), Explicit)
-        }
+        ("texture" | "texture2D", [uv] | [uv, _]) => read(uv.clone()),
+        ("textureLod" | "texture2DLod" | "texture2DLodEXT", [uv, _])
+        | ("textureGrad" | "texture2DGradEXT", [uv, _, _]) => read_base_texel(uv.clone()),
+        ("texelFetch", [texel, _]) => fetch(texel.clone()),
+        ("texelFetchOffset", [texel, _, offset]) => fetch(binary(
+            glsl_ast::BinaryOpData::Add,
+            texel.clone(),
+            offset.clone(),
+        )),
+        ("textureOffset", [uv, offset] | [uv, offset, _]) => read(offset_uv(uv, offset)),
+        ("textureProj" | "texture2DProj", [coord] | [coord, _]) => read(projected(coord)),
         // Pixel coordinates.
-        ("texture2DRect", [texel]) => (
-            read(
-                binary(
-                    glsl_ast::BinaryOpData::Div,
-                    texel.clone(),
-                    base_resolution(),
-                ),
-                float(1.0),
-            ),
-            Implicit,
-        ),
-        ("textureSize", [lod]) => (size(lod.clone()), Implicit),
-        ("textureQueryLevels", []) => (
-            ast::function_call(&ImageReadFunction::Levels.name(image), Vec::new()),
-            Explicit,
-        ),
+        ("texture2DRect", [texel]) => read(binary(
+            glsl_ast::BinaryOpData::Div,
+            texel.clone(),
+            base_resolution(),
+        )),
+        ("textureSize", [lod]) => size(lod.clone()),
+        ("textureQueryLevels", []) => int(1),
         _ => return None,
     })
 }
@@ -750,26 +674,25 @@ mod tests {
             .collect()
     }
 
-    /// `template` with the names of `img`'s read functions in place of `{read}`, `{read_at}`,
-    /// `{size}` and `{levels}`, and of `other`'s first in place of `{read_other}`.
+    /// `template` with the names of `img`'s read functions in place of `{read}`, `{read_at}` and
+    /// `{size}`, and of `other`'s first in place of `{read_other}`.
     fn named(template: &str) -> String {
         let mut named = template.replace("{read_other}", &ImageReadFunction::Read.name("other"));
         for (placeholder, function) in [
             ("{read_at}", ImageReadFunction::ReadAt),
             ("{read}", ImageReadFunction::Read),
             ("{size}", ImageReadFunction::Size),
-            ("{levels}", ImageReadFunction::Levels),
         ] {
             named = named.replace(placeholder, &function.name("img"));
         }
         named
     }
 
-    /// Asserts `body`'s reads of `img` were rewritten, at `levels`, into code holding `expected`
-    /// ([`named`], whitespace ignored), and that no read of `img` is left.
-    fn assert_rewritten(body: &str, expected: &str, levels: ReadLevels) {
+    /// Asserts `body`'s reads of `img` were rewritten into code holding `expected` ([`named`],
+    /// whitespace ignored), and that no read of `img` is left.
+    fn assert_rewritten(body: &str, expected: &str) {
         let (code, reads) = rewrite_body(body);
-        assert_eq!(reads, ImageReads::Rewritten { levels }, "{code}");
+        assert_eq!(reads, ImageReads::Rewritten, "{code}");
         assert!(
             compact(&code).contains(&compact(&named(expected))),
             "{code}"
@@ -790,56 +713,38 @@ mod tests {
 
     #[test]
     fn texture_reads_at_the_fragments_footprint() {
+        assert_rewritten("vec4 c = texture(img, uv);", "{read}(uv)");
+        assert_rewritten("vec4 c = texture2D(img, uv);", "{read}(uv)");
+    }
+
+    /// A bias picks among levels a host without mipmaps has none of.
+    #[test]
+    fn a_bias_is_dropped() {
+        assert_rewritten("vec4 c = texture(img, uv, 2.0);", "{read}(uv)");
         assert_rewritten(
-            "vec4 c = texture(img, uv);",
-            "{read}(uv, 1.",
-            ReadLevels::Implicit,
-        );
-        assert_rewritten(
-            "vec4 c = texture2D(img, uv);",
-            "{read}(uv, 1.",
-            ReadLevels::Implicit,
+            "vec4 c = textureOffset(img, uv, ivec2(1, 0), 1.0);",
+            "{read}(uv + vec2(ivec2(1, 0)) / vec2({size}(0)))",
         );
     }
 
+    /// A level picked, by `textureLod` or by gradients, reads the base level over one of its
+    /// texels.
     #[test]
-    fn a_bias_scales_the_footprint() {
-        assert_rewritten(
-            "vec4 c = texture(img, uv, 2.0);",
-            "{read}(uv, exp2(2.",
-            ReadLevels::Explicit,
-        );
-    }
-
-    #[test]
-    fn texture_lod_reads_at_an_absolute_footprint() {
-        assert_rewritten(
+    fn a_level_picked_reads_a_texel_of_the_base_level() {
+        for body in [
             "vec4 c = textureLod(img, uv, 2.0);",
-            "{read_at}(uv, exp2(2.) / vec2({size}(0)))",
-            ReadLevels::Explicit,
-        );
-        assert_rewritten(
             "vec4 c = texture2DLodEXT(img, uv, 2.0);",
-            "{read_at}(uv,",
-            ReadLevels::Explicit,
-        );
-    }
-
-    #[test]
-    fn texture_grad_reads_at_the_longest_gradient() {
-        assert_rewritten(
             "vec4 c = textureGrad(img, uv, dx, dy);",
-            "{read_at}(uv, vec2(max(length(dx), length(dy))))",
-            ReadLevels::Explicit,
-        );
+        ] {
+            assert_rewritten(body, "{read_at}(uv, 1. / vec2({size}(0)))");
+        }
     }
 
     #[test]
-    fn texel_fetch_reads_the_texel_center_at_its_level() {
+    fn texel_fetch_reads_the_texel_center_of_the_base_level() {
         assert_rewritten(
             "vec4 c = texelFetch(img, p, 1);",
-            "{read_at}((vec2(p) + 0.5) / vec2({size}(1)), exp2(float(1)) / vec2({size}(0)))",
-            ReadLevels::Explicit,
+            "{read_at}((vec2(p) + 0.5) / vec2({size}(0)), 1. / vec2({size}(0)))",
         );
     }
 
@@ -848,7 +753,6 @@ mod tests {
         assert_rewritten(
             "vec4 c = texelFetchOffset(img, p, 0, ivec2(1, 0));",
             "vec2(p + ivec2(1, 0))",
-            ReadLevels::Explicit,
         );
     }
 
@@ -856,13 +760,7 @@ mod tests {
     fn texture_offset_shifts_by_base_texels() {
         assert_rewritten(
             "vec4 c = textureOffset(img, uv, ivec2(1, 0));",
-            "{read}(uv + vec2(ivec2(1, 0)) / vec2({size}(0)), 1.",
-            ReadLevels::Implicit,
-        );
-        assert_rewritten(
-            "vec4 c = textureOffset(img, uv, ivec2(1, 0), 1.0);",
-            "exp2(1.",
-            ReadLevels::Explicit,
+            "{read}(uv + vec2(ivec2(1, 0)) / vec2({size}(0)))",
         );
     }
 
@@ -870,7 +768,7 @@ mod tests {
     fn texture_proj_divides_by_the_last_component() {
         let (code, _) = rewrite_body("vec4 c = textureProj(img, v);");
         assert!(
-            compact(&code).contains(&named("{read}(_coollab_projected_uv(v),1.")),
+            compact(&code).contains(&named("{read}(_coollab_projected_uv(v))")),
             "{code}"
         );
         assert!(code.contains("vec2 _coollab_projected_uv(vec3"), "{code}");
@@ -880,23 +778,14 @@ mod tests {
     fn texture_2d_rect_reads_pixel_coordinates() {
         assert_rewritten(
             "vec4 c = texture2DRect(img, p);",
-            "{read}(p / vec2({size}(0)), 1.",
-            ReadLevels::Implicit,
+            "{read}(p / vec2({size}(0)))",
         );
     }
 
     #[test]
-    fn queries_become_their_functions() {
-        assert_rewritten(
-            "ivec2 s = textureSize(img, 0);",
-            "{size}(0)",
-            ReadLevels::Implicit,
-        );
-        assert_rewritten(
-            "int n = textureQueryLevels(img);",
-            "{levels}()",
-            ReadLevels::Explicit,
-        );
+    fn queries_become_their_answers() {
+        assert_rewritten("ivec2 s = textureSize(img, 0);", "{size}(0)");
+        assert_rewritten("int n = textureQueryLevels(img);", "int n = 1;");
     }
 
     #[test]
@@ -908,11 +797,11 @@ mod tests {
         assert!(
             reads
                 .iter()
-                .all(|reads| matches!(reads, ImageReads::Rewritten { .. })),
+                .all(|reads| matches!(reads, ImageReads::Rewritten)),
             "{reads:?}"
         );
         assert!(
-            compact(&code).contains(&named("{read}({read_other}(uv,1.)")),
+            compact(&code).contains(&named("{read}({read_other}(uv)")),
             "{code}"
         );
     }
@@ -920,12 +809,7 @@ mod tests {
     #[test]
     fn a_shadowed_name_is_left_alone() {
         let (code, reads) = rewrite_body("vec4 img = vec4(0.); vec4 c = texture(img, uv);");
-        assert_eq!(
-            reads,
-            ImageReads::Rewritten {
-                levels: ReadLevels::Implicit
-            }
-        );
+        assert_eq!(reads, ImageReads::Rewritten);
         assert!(code.contains("texture(img, uv)"), "{code}");
         assert!(!code.contains("_coollab"), "{code}");
     }
@@ -971,7 +855,7 @@ mod tests {
         assert!(
             reads
                 .iter()
-                .all(|reads| matches!(reads, ImageReads::Rewritten { .. })),
+                .all(|reads| matches!(reads, ImageReads::Rewritten)),
             "{reads:?} {code}"
         );
     }
@@ -983,14 +867,8 @@ mod tests {
               void main() { vec4 c = texture(img, uv) + blur(img, uv); }",
             &["img"],
         );
-        assert_eq!(
-            reads,
-            vec![ImageReads::Rewritten {
-                levels: ReadLevels::Explicit
-            }],
-            "{code}"
-        );
-        let [copy] = functions_holding(&code, "{read}(p, 1.").try_into().unwrap();
+        assert_eq!(reads, vec![ImageReads::Rewritten], "{code}");
+        let [copy] = functions_holding(&code, "{read}(p)").try_into().unwrap();
         assert!(
             functions_holding(&code, "{read_at}(p,").contains(&copy),
             "{code}"
@@ -1008,7 +886,7 @@ mod tests {
             &["img"],
         );
         assert_all_rewritten(&reads, &code);
-        let [copy] = functions_holding(&code, "{read}(p, 1.").try_into().unwrap();
+        let [copy] = functions_holding(&code, "{read}(p)").try_into().unwrap();
         assert_eq!(calls_in_main(&code, &copy), 2, "{code}");
     }
 
@@ -1020,8 +898,8 @@ mod tests {
             &["img", "other"],
         );
         assert_all_rewritten(&reads, &code);
-        let [img_copy] = functions_holding(&code, "{read}(p, 1.").try_into().unwrap();
-        let [other_copy] = functions_holding(&code, "{read_other}(p, 1.")
+        let [img_copy] = functions_holding(&code, "{read}(p)").try_into().unwrap();
+        let [other_copy] = functions_holding(&code, "{read_other}(p)")
             .try_into()
             .unwrap();
         assert_ne!(img_copy, other_copy);
@@ -1037,8 +915,8 @@ mod tests {
             &["img", "other"],
         );
         assert_all_rewritten(&reads, &code);
-        let img_first = functions_holding(&code, "{read}(p, 1.) - {read_other}(p, 1.)");
-        let other_first = functions_holding(&code, "{read_other}(p, 1.) - {read}(p, 1.)");
+        let img_first = functions_holding(&code, "{read}(p) - {read_other}(p)");
+        let other_first = functions_holding(&code, "{read_other}(p) - {read}(p)");
         let ([img_first], [other_first]) = (img_first.as_slice(), other_first.as_slice()) else {
             panic!("{code}")
         };
@@ -1055,7 +933,7 @@ mod tests {
             &["img"],
         );
         assert_all_rewritten(&reads, &code);
-        let [tap_copy] = functions_holding(&code, "{read}(p, 1.").try_into().unwrap();
+        let [tap_copy] = functions_holding(&code, "{read}(p)").try_into().unwrap();
         let [blur_copy] = functions_holding(&code, &format!("{tap_copy}(p + 0.1)"))
             .try_into()
             .unwrap();
@@ -1072,14 +950,11 @@ mod tests {
         );
         assert_all_rewritten(&reads, &code);
         assert_eq!(
-            functions_holding(&code, "{read_other}(p, 1.").len(),
+            functions_holding(&code, "{read_other}(p)").len(),
             1,
             "{code}"
         );
-        assert!(
-            functions_holding(&code, "{read}(p, 1.").is_empty(),
-            "{code}"
-        );
+        assert!(functions_holding(&code, "{read}(p)").is_empty(), "{code}");
     }
 
     #[test]
@@ -1091,7 +966,7 @@ mod tests {
             &["img"],
         );
         assert_all_rewritten(&reads, &code);
-        let [copy] = functions_holding(&code, "{read}(p, 1.) * texture(b, p)")
+        let [copy] = functions_holding(&code, "{read}(p) * texture(b, p)")
             .try_into()
             .unwrap();
         assert!(
@@ -1147,12 +1022,7 @@ mod tests {
     #[test]
     fn an_input_never_read_is_rewritten_with_no_reads() {
         let (_, reads) = rewrite_body("vec4 c = vec4(0.);");
-        assert_eq!(
-            reads,
-            ImageReads::Rewritten {
-                levels: ReadLevels::Implicit
-            }
-        );
+        assert_eq!(reads, ImageReads::Rewritten);
     }
 
     /// The stubs and every rewritten form lower through naga's GLSL front end.

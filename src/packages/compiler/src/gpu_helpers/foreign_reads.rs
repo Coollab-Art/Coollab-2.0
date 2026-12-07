@@ -1,18 +1,18 @@
 //! How foreign code - an ISF's - reads an image through the read functions its reads were
-//! rewritten into (`shader_utils::rewrite_image_reads`): four adapters per image calling what is
+//! rewritten into (`shader_utils::rewrite_image_reads`): three adapters per image calling what is
 //! wired into it, each a part of the one composer the foreign code is a part or the entry of. See
 //! `331-Foreign Code Composed as Functions.md`.
 
 use super::function_shader::{
-    FOOTPRINT_VARIABLE, FunctionShader, ImageEdge, ImageFilter, ImageLevels, ImageReading,
-    ImageSpanNames, TexelsFiltered, sampled_image_wired_into,
+    FOOTPRINT_VARIABLE, ImageEdge, ImageFilter, ImageLevels, ImageReading, ImageSpanNames,
+    TexelsFiltered, sampled_image_wired_into,
 };
 use crate::ir::*;
 use crate::pin::*;
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, WgslComposer};
 use runtime::operations::prelude::*;
-use shader_utils::{ImageReadFunction, ReadLevels, foreign_read_encoding};
-use slots::{AlphaEncoding, Encoding, Form, ResolutionSource, Stored};
+use shader_utils::{ImageReadFunction, foreign_read_encoding};
+use slots::{Encoding, Form};
 use utils::Result;
 
 /// What a foreign shader reads of an image input: a colour in sRGB with straight alpha, an
@@ -24,7 +24,7 @@ pub fn foreign_read_type() -> ValueFunctionType {
     }
 }
 
-/// The resolution a foreign shader reads an image over, in pixels ([`wire_foreign_read`]).
+/// The resolution a foreign shader reads an image over, in pixels ([`foreign_read_size`]).
 pub fn foreign_read_size_type() -> ValueFunctionType {
     ValueFunctionType {
         encoding: Encoding::Vector2,
@@ -32,63 +32,33 @@ pub fn foreign_read_size_type() -> ValueFunctionType {
     }
 }
 
-/// How foreign code reads an image at `levels` through its read functions, as its host samples a
-/// texture - clamped to its edge texels - where its reader reads the code at `inherited`.
-pub(crate) fn foreign_reading(levels: ReadLevels, inherited: ImageLevels) -> ImageReading {
-    match levels {
-        // At the levels it picks, from a function baked with them premultiplied: baked straight,
-        // its levels darken at every edge (`checkerboard_into_isf_lod_blur`).
-        // TODO(ISF) so a buffer keeping a colour where its alpha is 0 loses it there, which
-        // `TexelsFiltered::AsStored` keeps, but over levels built straight.
-        ReadLevels::Explicit => ImageReading {
-            levels: ImageLevels::ByFootprint,
-            edge: ImageEdge::Clamped,
-            texels: TexelsFiltered::Premultiplied,
-        },
-        // As its host stores it, a colour where its alpha is 0 included; at the levels its reader
-        // reads the code at, as any function reads the images it samples.
-        ReadLevels::Implicit => ImageReading {
-            levels: inherited,
-            edge: ImageEdge::Clamped,
-            texels: TexelsFiltered::AsStored,
-        },
+/// How foreign code reads an image through its read functions, as its host samples a texture:
+/// clamped to its edge texels, as it stores it, a colour where its alpha is 0 included; at the
+/// levels its reader reads the code at, `inherited`, as any function reads the images it samples.
+pub(crate) fn foreign_reading(inherited: ImageLevels) -> ImageReading {
+    ImageReading {
+        levels: inherited,
+        edge: ImageEdge::Clamped,
+        texels: TexelsFiltered::AsStored,
     }
 }
 
-/// Wires what foreign code reads at `levels` through `pin`, from what is wired into it, labelled
-/// `label`: read at the levels it picks (`ReadLevels::Explicit`), a function that does not filter
-/// itself at the footprint it is read over (`FunctionShader::filters_itself`) is read as an image
-/// with levels, in linear light premultiplied, which `insert_bakes` bakes at the render size, and
-/// `pin` reads that. Returns the resolution it is read over - what `IMG_SIZE`, `textureSize` and
-/// `texelFetch`'s grid read: an image's own, else the render size. Run as the reader expands, before
-/// anything composes it.
-pub(crate) fn wire_foreign_read(
+/// The resolution foreign code reads what is wired into `pin` over - what `IMG_SIZE`,
+/// `textureSize` and `texelFetch`'s grid read: an image's own, else the render size. Run as the
+/// reader expands, before anything composes it.
+pub(crate) fn foreign_read_size(
     graph: &mut IrGraph,
-    pin: &mut InputPin<TypedAtConstruction>,
-    levels: ReadLevels,
-    label: &str,
+    pin: &InputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<DtyImageSize>> {
-    let size = match sampled_image_wired_into(graph, pin)? {
+    Ok(match sampled_image_wired_into(graph, pin)? {
         Some(image) => graph.add_node(HirImageSize::new(image)),
         None => graph.render_size(),
-    };
-    if levels == ReadLevels::Explicit
-        && !FunctionShader::of(graph, pin, &foreign_read_type(), ImageFilter::Hardware)?
-            .filters_itself()?
-    {
-        let working = Stored::working_color(AlphaEncoding::Premultiplied);
-        let mut image = HirAsImage::stored_as(working, ResolutionSource::RenderSize)?;
-        image.label = Some(format!("{label} read at its levels"));
-        image.image.connect(pin.require_producer()?)?;
-        pin.connect(graph.add_node(image))?;
-    }
-    Ok(size)
+    })
 }
 
-/// An image sampled where foreign code reads it: its texture, and the corners of the region of the
-/// scene it spans, as WGSL expressions of the prelude.
+/// An image sampled where foreign code reads it: the corners of the region of the scene it spans,
+/// as WGSL expressions of the prelude.
 pub(crate) struct SampledImage {
-    texture: String,
     region_min: String,
     region_max: String,
 }
@@ -96,12 +66,11 @@ pub(crate) struct SampledImage {
 impl SampledImage {
     /// The image sampled from `texture`, its span the fields of `uniform_variable` its sampling
     /// filtered by `filter` reads (`ImageSpanNames`).
-    pub(crate) fn of(texture: String, uniform_variable: &str, filter: ImageFilter) -> Self {
-        let span = ImageSpanNames::of(&texture, filter);
+    pub(crate) fn of(texture: &str, uniform_variable: &str, filter: ImageFilter) -> Self {
+        let span = ImageSpanNames::of(texture, filter);
         Self {
             region_min: format!("{uniform_variable}.{}", span.region_min),
             region_max: format!("{uniform_variable}.{}", span.region_max),
-            texture,
         }
     }
 }
@@ -137,23 +106,22 @@ const ROOT: &str = "root";
 /// The name they call its resolution by, in pixels.
 const SIZE: &str = "size";
 
-/// Adds to `composer` the four functions implementing the read functions of an image `read`
+/// Adds to `composer` the three functions implementing the read functions of an image `read`
 /// reads (`shader_utils::image_read_stubs_glsl`), each under the stub's name for it, by calling
 /// what is wired into it - its `adapters`' root - at the point of its frame a GL normalized
 /// coordinate (`(0, 0)` bottom-left) reads, over the frame of the resolution its size returns: an
 /// image's own, the render size for code. An image sampled is read over the region it spans,
-/// clamped to its edge texels, as a foreign host samples one, and has the levels its texture has -
-/// one where the reads pick none, so querying them asks for no mip chain; code is read over the
-/// frame, past its edge, and has the levels of a mipmapped image of its size. Read through
-/// `read`'s filter: `Nearest` reads each texel of its size whole. The prelude declares
-/// [`FOOTPRINT_VARIABLE`] and the frame's functions. Returns the items binding the stubs.
+/// clamped to its edge texels, as a foreign host samples one; code is read over the frame, past
+/// its edge. Read through `read`'s filter: `Nearest` reads each texel of its size whole. The
+/// prelude declares [`FOOTPRINT_VARIABLE`] and the frame's functions. Returns the items binding
+/// the stubs.
 pub(crate) fn add_read_functions(
     composer: &mut WgslComposer,
     read: &ForeignImageRead,
     adapters: ReadAdapters,
 ) -> Result<Vec<(String, PartItem)>> {
     let part = composer.add_part(
-        &read_functions_wgsl(adapters.sampled.as_ref(), read.levels, read.filter),
+        &read_functions_wgsl(adapters.sampled.as_ref(), read.filter),
         &[
             (ROOT.to_owned(), adapters.root.into()),
             (SIZE.to_owned(), adapters.size.into()),
@@ -174,36 +142,25 @@ fn adapter_name(function: ImageReadFunction) -> &'static str {
         ImageReadFunction::Read => "foreign_read",
         ImageReadFunction::ReadAt => "foreign_read_at",
         ImageReadFunction::Size => "foreign_size",
-        ImageReadFunction::Levels => "foreign_levels",
     }
 }
 
-/// The four functions of [`add_read_functions`], calling [`ROOT`] and [`SIZE`].
-fn read_functions_wgsl(
-    sampled: Option<&SampledImage>,
-    levels: ReadLevels,
-    filter: SamplerFilter,
-) -> String {
-    // Where a uv reads, before its filter snaps it; what it spans in the scene; and the levels.
-    let (uv, position, extent, level_count) = match sampled {
+/// The three functions of [`add_read_functions`], calling [`ROOT`] and [`SIZE`].
+fn read_functions_wgsl(sampled: Option<&SampledImage>, filter: SamplerFilter) -> String {
+    // Where a uv reads, before its filter snaps it; and what it spans in the scene.
+    let (uv, position, extent) = match sampled {
         Some(SampledImage {
-            texture,
             region_min: min,
             region_max: max,
         }) => (
             "clamp(uv, 0.5 / size, 1.0 - 0.5 / size)",
             format!("scene_from_uv_in_region(vec2f(read_uv.x, 1.0 - read_uv.y), {min}, {max})"),
             format!("abs({max} - {min})"),
-            match levels {
-                ReadLevels::Explicit => format!("i32(textureNumLevels({texture}))"),
-                ReadLevels::Implicit => "1".to_owned(),
-            },
         ),
         None => (
             "uv",
             "scene_from_gl_uv(read_uv, size)".to_owned(),
             "size / pixels_per_scene_unit(size)".to_owned(),
-            format!("i32(floor(log2(max({SIZE}().x, {SIZE}().y)))) + 1"),
         ),
     };
     let read_uv = match filter {
@@ -220,20 +177,13 @@ fn foreign_read_at(uv: vec2f, footprint_uv: vec2f) -> vec4f {{
     return {ROOT}({position});
 }}
 
-fn foreign_read(uv: vec2f, footprint_scale: f32) -> vec4f {{
-    // As a GPU picks a level: by how much the uv changes between neighbouring fragments. The
-    // scale is capped, so a huge bias where the uv does not change reads the finest level, as
-    // a GPU does, rather than NaN.
-    let change = max(abs(dpdx(uv)), abs(dpdy(uv)));
-    return foreign_read_at(uv, change * min(footprint_scale, 1e30));
+fn foreign_read(uv: vec2f) -> vec4f {{
+    // As a GPU picks a footprint: by how much the uv changes between neighbouring fragments.
+    return foreign_read_at(uv, max(abs(dpdx(uv)), abs(dpdy(uv))));
 }}
 
 fn foreign_size(level: i32) -> vec2<i32> {{
     return max(vec2<i32>({SIZE}()) >> vec2<u32>(u32(max(level, 0))), vec2<i32>(1));
-}}
-
-fn foreign_levels() -> i32 {{
-    return {level_count};
 }}
 "
     )
@@ -247,15 +197,16 @@ mod tests {
     use runtime::operations::prelude::Operation;
 
     /// Foreign code lowered by naga: `shade`, a function of a GL uv reading each of `images`
-    /// there through its read functions, at the levels each says.
-    fn reading(images: &[(&str, ReadLevels)]) -> naga::Module {
+    /// there through the read function each says: `Read`, over the fragment's footprint, or
+    /// `ReadAt`, over one it gives.
+    fn reading(images: &[(&str, ImageReadFunction)]) -> naga::Module {
         let stubs: String = (images.iter())
             .map(|(image, _)| shader_utils::image_read_stubs_glsl(image))
             .collect();
         let reads = (images.iter())
-            .map(|(image, levels)| match levels {
-                ReadLevels::Implicit => format!("_coollab_read_{image}(uv, 1.0)"),
-                ReadLevels::Explicit => format!("_coollab_read_at_{image}(uv, vec2(0.25))"),
+            .map(|(image, function)| match function {
+                ImageReadFunction::ReadAt => format!("{}(uv, vec2(0.25))", function.name(image)),
+                _ => format!("{}(uv)", ImageReadFunction::Read.name(image)),
             })
             .collect::<Vec<_>>()
             .join(" + ");
@@ -276,10 +227,10 @@ void main() {{ color = shade(vec2(0.5)); }}"
         module
     }
 
-    /// The ValueFunction of foreign code reading each image of `reads` at its levels from what
-    /// it is given.
+    /// The ValueFunction of foreign code reading each image of `reads` through its read function
+    /// from what it is given.
     fn foreign_function(
-        reads: Vec<(&str, ReadLevels, OutputPin<TypedAtConstruction>)>,
+        reads: Vec<(&str, ImageReadFunction, OutputPin<TypedAtConstruction>)>,
     ) -> HirValueFunction {
         let mut function = HirValueFunction::new(
             "fn main(position: vec2f) -> vec4f { return shade(position); }",
@@ -289,20 +240,19 @@ void main() {{ color = shade(vec2(0.5)); }}"
             crate::wgsl_composer::CodeEnvironment::none(),
         )
         .unwrap();
-        let levels: Vec<(&str, ReadLevels)> = (reads.iter())
-            .map(|(image, levels, _)| (*image, *levels))
+        let calls: Vec<(&str, ImageReadFunction)> = (reads.iter())
+            .map(|(image, function, _)| (*image, *function))
             .collect();
         let foreign_reads = (reads.into_iter())
-            .map(|(image, levels, wired)| {
+            .map(|(image, _, wired)| {
                 let read = ForeignImageRead {
                     image: image.to_owned(),
-                    levels,
                     filter: SamplerFilter::Linear,
                 };
                 (read, wired)
             })
             .collect();
-        (function.set_foreign_code(reading(&levels), "shade", foreign_reads)).unwrap();
+        (function.set_foreign_code(reading(&calls), "shade", foreign_reads)).unwrap();
         function
     }
 
@@ -322,35 +272,30 @@ void main() {{ color = shade(vec2(0.5)); }}"
         )
     }
 
-    /// Foreign code reading a function is one shader with it, no image between: unless it picks
-    /// a coarser level than code ignoring its footprint can give, which is then baked with
-    /// levels.
+    /// Foreign code reading a function is one shader with it, no image between, whatever
+    /// footprint it reads over, and an image wired in gets no levels: a foreign host has no
+    /// mipmaps.
     #[test]
-    fn foreign_code_composes_the_function_it_reads_and_bakes_it_only_for_its_levels() {
-        for (wgsl, levels, expected) in [
-            (SHARP_DISK, ReadLevels::Implicit, (1, 0)),
-            (FILTERED_DISK, ReadLevels::Explicit, (1, 0)),
-            (SHARP_DISK, ReadLevels::Explicit, (2, 1)),
-        ] {
-            let mut graph = HirGraph::new();
-            let wired = disk(&mut graph, wgsl);
-            let function = foreign_function(vec![("img", levels, wired)]);
-            assert_eq!(
-                passes_and_mip_chains(graph, function),
-                expected,
-                "{levels:?}"
-            );
-        }
-    }
-
-    /// An image wired in is sampled; read at the levels its reads pick, it has them.
-    #[test]
-    fn foreign_code_reads_an_image_at_the_levels_it_picks() {
-        for (levels, mip_chains) in [(ReadLevels::Implicit, 0), (ReadLevels::Explicit, 1)] {
+    fn foreign_code_composes_what_it_reads_and_builds_no_levels() {
+        for function in [ImageReadFunction::Read, ImageReadFunction::ReadAt] {
+            for wgsl in [SHARP_DISK, FILTERED_DISK] {
+                let mut graph = HirGraph::new();
+                let wired = disk(&mut graph, wgsl);
+                let foreign = foreign_function(vec![("img", function, wired)]);
+                assert_eq!(
+                    passes_and_mip_chains(graph, foreign),
+                    (1, 0),
+                    "{function:?}"
+                );
+            }
             let mut graph = HirGraph::new();
             let wired = loaded_image(&mut graph);
-            let function = foreign_function(vec![("img", levels, wired)]);
-            assert_eq!(passes_and_mip_chains(graph, function).1, mip_chains);
+            let foreign = foreign_function(vec![("img", function, wired)]);
+            assert_eq!(
+                passes_and_mip_chains(graph, foreign),
+                (1, 0),
+                "{function:?}"
+            );
         }
     }
 
@@ -362,23 +307,23 @@ void main() {{ color = shade(vec2(0.5)); }}"
         let a = disk(&mut graph, SHARP_DISK);
         let b = loaded_image(&mut graph);
         let function = foreign_function(vec![
-            ("a", ReadLevels::Implicit, a),
-            ("b", ReadLevels::Explicit, b),
+            ("a", ImageReadFunction::Read, a),
+            ("b", ImageReadFunction::ReadAt, b),
         ]);
-        assert_eq!(passes_and_mip_chains(graph, function), (1, 1));
+        assert_eq!(passes_and_mip_chains(graph, function), (1, 0));
     }
 
-    /// A read picking no level picks it from its derivatives, which only a fragment stage has:
-    /// a compute kernel reading the foreign code bakes it.
+    /// A read over the fragment's footprint takes it from its derivatives, which only a fragment
+    /// stage has: a compute kernel reading the foreign code bakes it.
     #[test]
-    fn foreign_code_reading_at_the_implicit_level_needs_the_fragment_stage() {
-        let fragment_stage_uses = |levels| {
+    fn foreign_code_reading_at_the_fragments_footprint_needs_the_fragment_stage() {
+        let fragment_stage_uses = |function| {
             let mut graph = HirGraph::new();
             let wired = disk(&mut graph, SHARP_DISK);
-            let function = foreign_function(vec![("img", levels, wired)]);
-            function.fragment_stage_uses().unwrap().len()
+            let foreign = foreign_function(vec![("img", function, wired)]);
+            foreign.fragment_stage_uses().unwrap().len()
         };
-        assert!(fragment_stage_uses(ReadLevels::Implicit) > 0);
-        assert_eq!(fragment_stage_uses(ReadLevels::Explicit), 0);
+        assert!(fragment_stage_uses(ImageReadFunction::Read) > 0);
+        assert_eq!(fragment_stage_uses(ImageReadFunction::ReadAt), 0);
     }
 }

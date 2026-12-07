@@ -1,5 +1,5 @@
 /*{
-    "DESCRIPTION": "Blurs its image by reading it at the level 2, 4 texels across",
+    "DESCRIPTION": "Reads its image at the level 2, which a host without mipmaps reads at its base level",
     "ISFVSN": "2.0",
     "INPUTS": [
         {

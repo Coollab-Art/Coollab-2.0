@@ -18,7 +18,7 @@ use slots::prelude::{EnumOption, EnumValue, LengthValue, Position2DValue, Value}
 use slots::{SlotId, SlotPath};
 
 coollab_tests!(
-    checkerboard_into_isf_lod_blur,
+    checkerboard_into_isf_texture_lod,
     colors_mixed_toward_transparent,
     disk_into_isf {
         test_by_macro,

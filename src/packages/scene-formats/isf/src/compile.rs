@@ -20,8 +20,8 @@ use compiler::{GlslUniformBlock, RoleProducers};
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use shader_utils::{
-    ImageReads, InitializerScope, ReadLevels, apply_foreign_glsl_fixes, ast,
-    has_varying_declarations, rewrite_image_reads, unshadowed_variables_read,
+    ImageReads, InitializerScope, apply_foreign_glsl_fixes, ast, has_varying_declarations,
+    rewrite_image_reads, unshadowed_variables_read,
 };
 use slots::prelude::ColorValue;
 use slots::{AcceptedEncodings, Format, InheritedRole};
@@ -62,16 +62,6 @@ pub(crate) struct IsfParameters {
     pub roles: RoleProducers,
 }
 
-/// The levels an ISF reads its images at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IsfLevels {
-    /// The levels its reads pick.
-    Picked,
-    /// Level 0 whatever its reads pick, as VVISF, which has no mipmaps, reads them: for the
-    /// parity tests against it.
-    Base,
-}
-
 /// An ISF's stages, parsed and adapted once, the variables they read
 /// that they do not declare: the builtins (`TIME`, `DATE`...) its host
 /// provides, and how its fragment stage reads each image input.
@@ -80,26 +70,27 @@ pub(crate) struct ParsedStages {
     pub vertex: Option<ast::TranslationUnit>,
     pub variables_read: HashSet<String>,
     /// The images the fragment stage reads through their read functions
-    /// (`shader_utils::rewrite_image_reads`), by ISF name, at the levels their reads pick, each
-    /// a function of a position: its image INPUTS, in INPUTS order, then for a function of a
-    /// position ([`Self::is_a_function`]) its IMPORTED images and TARGET buffers. An INPUT the
-    /// vertex stage reads, or whose reads the read functions cannot express, stays a texture.
-    pub function_read_levels: Vec<(String, ReadLevels)>,
+    /// (`shader_utils::rewrite_image_reads`), by ISF name, each a function of a position: its
+    /// image INPUTS, in INPUTS order, then for a function of a position
+    /// ([`Self::is_a_function`]) its IMPORTED images and TARGET buffers. An INPUT the vertex
+    /// stage reads, or whose reads the read functions cannot express, stays a texture.
+    pub function_reads: Vec<String>,
     /// The image INPUTS of the fragment stage kept as textures, by ISF name, and why
     /// (`shader_utils::ImageReads::KeptAsTexture`).
     kept_as_textures: Vec<(String, String)>,
     /// Whether each pass is a function of a position (`function.rs`): with no vertex shader of
     /// its own, reading no audio, and every image - an INPUT, an IMPORTED one, a TARGET buffer -
-    /// through its read functions, which [`Self::function_read_levels`] then lists.
+    /// through its read functions, which [`Self::function_reads`] then lists.
     is_a_function: bool,
 }
 
 impl ParsedStages {
     /// Applies the fixes that don't need the names of the images bound as textures (see
-    /// `adapt_isf_glsl`), after rewriting the fragment stage's reads of its images, read at
-    /// `levels`: every image of a shader that can be a function ([`Self::is_a_function`]),
-    /// else the image INPUTS of `isf` the vertex stage does not read.
-    pub fn parse(isf: &isf::ParsedIsf, vertex: Option<&str>, levels: IsfLevels) -> Result<Self> {
+    /// `adapt_isf_glsl`), after rewriting the fragment stage's reads of its images, each at its
+    /// base level as VVISF, which has no mipmaps, reads them: every image of a shader that can
+    /// be a function ([`Self::is_a_function`]), else the image INPUTS of `isf` the vertex stage
+    /// does not read.
+    pub fn parse(isf: &isf::ParsedIsf, vertex: Option<&str>) -> Result<Self> {
         let reads_audio = (isf.header.INPUTS.iter()).any(|input| {
             matches!(
                 input.input_type,
@@ -122,7 +113,7 @@ impl ParsedStages {
                     rewritable.push(image);
                 }
             }
-            let mut stages = Self::parse_rewriting(isf, None, levels, rewritable)?;
+            let mut stages = Self::parse_rewriting(isf, None, rewritable)?;
             if stages.kept_as_textures.is_empty() {
                 stages.is_a_function = true;
                 return Ok(stages);
@@ -144,16 +135,15 @@ impl ParsedStages {
             .map(|input| input.NAME.clone())
             .filter(|name| !read_by_the_vertex_stage.contains(name))
             .collect();
-        Self::parse_rewriting(isf, vertex, levels, rewritable)
+        Self::parse_rewriting(isf, vertex, rewritable)
     }
 
     /// The stages of `isf`, its vertex stage `vertex` parsed, the fragment stage's reads of the
-    /// images `rewritable` rewritten into their read functions, read at `levels`; not a function
-    /// of a position, which its caller decides.
+    /// images `rewritable` rewritten into their read functions; not a function of a position,
+    /// which its caller decides.
     fn parse_rewriting(
         isf: &isf::ParsedIsf,
         vertex: Option<ast::TranslationUnit>,
-        levels: IsfLevels,
         rewritable: Vec<String>,
     ) -> Result<Self> {
         let mut fragment = parse_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
@@ -167,17 +157,11 @@ impl ParsedStages {
             &rewritable,
             InitializerScope::ExcludesDeclaredNames,
         )?;
-        let mut function_read_levels = Vec::new();
+        let mut function_reads = Vec::new();
         let mut kept_as_textures = Vec::new();
         for (name, reads) in rewritable.into_iter().zip(reads) {
             match reads {
-                ImageReads::Rewritten { levels: picked } => function_read_levels.push((
-                    name,
-                    match levels {
-                        IsfLevels::Picked => picked,
-                        IsfLevels::Base => ReadLevels::Implicit,
-                    },
-                )),
+                ImageReads::Rewritten => function_reads.push(name),
                 ImageReads::KeptAsTexture { reason } => kept_as_textures.push((name, reason)),
             }
         }
@@ -192,7 +176,7 @@ impl ParsedStages {
             fragment,
             vertex,
             variables_read,
-            function_read_levels,
+            function_reads,
             kept_as_textures,
         })
     }
@@ -217,17 +201,15 @@ impl ParsedStages {
             .collect()
     }
 
-    /// The levels the fragment stage reads the image input `name` at through its read
-    /// functions; `None` for one it reads as a texture.
-    pub fn function_read_levels(&self, name: &str) -> Option<ReadLevels> {
-        (self.function_read_levels.iter())
-            .find(|(read, _)| read == name)
-            .map(|(_, levels)| *levels)
+    /// Whether the fragment stage reads the image input `name` through its read functions,
+    /// rather than as a texture.
+    pub fn reads_as_function(&self, name: &str) -> bool {
+        self.function_reads.iter().any(|read| read == name)
     }
 
     /// Whether some image is read through its read functions.
     pub fn reads_functions(&self) -> bool {
-        !self.function_read_levels.is_empty()
+        !self.function_reads.is_empty()
     }
 }
 

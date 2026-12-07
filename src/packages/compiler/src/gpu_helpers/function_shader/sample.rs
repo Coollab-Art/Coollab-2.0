@@ -49,6 +49,13 @@ pub(crate) enum ImageLevels {
     Base,
     /// The level its footprint gives - a reader asking for a coarse footprint reads a coarse
     /// level - so the image it reads is built with levels (`place_mip_chains`).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "no reader picks a level since the ISF reads its base level; kept for the Shadertoy rewrite, whose channels are mipmapped"
+        )
+    )]
     ByFootprint,
 }
 
@@ -64,8 +71,10 @@ pub(crate) enum ImageEdge {
 /// What a function filters the texels of an image it samples as.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum TexelsFiltered {
-    /// A colour premultiplied, so a texel's colour weighs as much as it covers.
-    Premultiplied,
+    /// A colour's texels each weighed by its alpha, the filtered colour divided back by it: a
+    /// texel's colour weighs as much as it covers, so a transparent one's, which it does not show,
+    /// bleeds into no neighbour.
+    WeightedByAlpha,
     /// What it stores, as it stores it: a colour kept where its alpha is 0 included.
     AsStored,
 }
@@ -83,7 +92,7 @@ impl ImageReading {
     pub(crate) const OF_THE_SCENE: Self = Self {
         levels: ImageLevels::Base,
         edge: ImageEdge::AsItsSpanSays,
-        texels: TexelsFiltered::Premultiplied,
+        texels: TexelsFiltered::WeightedByAlpha,
     };
 
     /// It, at its footprint's level where `levels` says so.
@@ -113,7 +122,7 @@ pub(crate) fn sample_body_wgsl(
 ) -> Result<(String, String)> {
     let point = argument_name(0);
     let shader_type = shader_type_of(encoding)?;
-    let is_straight_colour = reading.texels == TexelsFiltered::Premultiplied
+    let is_straight_colour = reading.texels == TexelsFiltered::WeightedByAlpha
         && shader_type == ShaderType::Vec4F32
         && encoding.alpha() == Some(AlphaEncoding::Straight);
     let field = |name: &str| format!("{uniform_variable}.{name}");

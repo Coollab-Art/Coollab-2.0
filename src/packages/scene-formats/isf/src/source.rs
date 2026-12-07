@@ -2,7 +2,7 @@
 //! an import hold, how it is read beside its file, and the graph of its own it
 //! builds, which the compiler compiles (`208-Project Assets.md`).
 
-use crate::compile::{IsfLevels, IsfParameters, ParsedStages, add_isf_nodes};
+use crate::compile::{IsfParameters, ParsedStages, add_isf_nodes};
 use crate::function::add_isf_functions;
 use crate::interface::interface_of;
 use crate::parse_isf;
@@ -105,77 +105,6 @@ impl IsfSource<FileOnDisk> {
             files,
         })
     }
-
-    /// [`SceneFormat::interface`], its images read at `levels`.
-    pub fn interface_reading_at(&self, levels: IsfLevels) -> Result<(Interface, Vec<Error>)> {
-        let isf = parse_isf(&self.fragment)?;
-        let stages = ParsedStages::parse(&isf, self.vertex.as_deref(), levels)?;
-        Ok((interface_of(&isf, &stages)?.0, isf.warnings))
-    }
-
-    /// [`SceneFormat::build_graph`], its images read at `levels`.
-    pub async fn build_graph_reading_at(
-        &self,
-        levels: IsfLevels,
-        scene_name: &str,
-        bound: &BoundSlots,
-        task: &TaskContext,
-    ) -> Result<(HirGraph, Vec<Error>)> {
-        let isf = parse_isf(&self.fragment)?;
-        let stages = ParsedStages::parse(&isf, self.vertex.as_deref(), levels)?;
-        let (interface, isf_names) = interface_of(&isf, &stages)?;
-        let mut graph = HirGraph::new();
-        // Parameter `i` reads the interface's `i`th input, which a call passes as
-        // its `i`th argument; the shader reads an ISF input by its ISF name, the
-        // passes and the builtins a role by its role.
-        let (inputs, roles) = graph.declare_parameters(&interface.inputs, &bound.types)?;
-        let wired_a_function = |name: &str| {
-            (isf_names.iter().zip(&interface.inputs))
-                .find(|(isf_name, _)| *isf_name == name)
-                .and_then(|(_, input)| bound.types.type_of(&input.contract.id))
-                .and_then(|wired| wired.as_leaf())
-                .is_some_and(|wired| matches!(wired.form(), Form::Function { .. }))
-        };
-        let kept_as_textures = stages.kept_as_texture_warnings(wired_a_function);
-        let parameters = IsfParameters {
-            inputs: isf_names.into_iter().zip(inputs).collect(),
-            roles,
-        };
-        if stages.is_a_function() {
-            let (output, warnings) = add_isf_functions(
-                task,
-                &mut graph,
-                stages,
-                &isf,
-                &self.files,
-                scene_name,
-                &parameters,
-            )
-            .await?;
-            let output_slot =
-                (interface.outputs.first()).internal_context("an ISF outputs its image")?;
-            graph.add_output(output_slot.contract.id.as_str(), output);
-            return Ok((
-                graph,
-                kept_as_textures.into_iter().chain(warnings).collect(),
-            ));
-        }
-        let (image, warnings) = add_isf_nodes(
-            task,
-            &mut graph,
-            &isf,
-            stages,
-            &self.files,
-            scene_name,
-            &parameters,
-        )
-        .await?;
-        graph.set_output(image);
-        Ok((
-            graph,
-            kept_as_textures.into_iter().chain(warnings).collect(),
-        ))
-    }
 }
 
 impl FileFormat for IsfSource<FileOnDisk> {
@@ -233,7 +162,9 @@ impl FileFormat for IsfSource<FileOnDisk> {
 
 impl SceneFormat for IsfSource<FileOnDisk> {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        self.interface_reading_at(IsfLevels::Picked)
+        let isf = parse_isf(&self.fragment)?;
+        let stages = ParsedStages::parse(&isf, self.vertex.as_deref())?;
+        Ok((interface_of(&isf, &stages)?.0, isf.warnings))
     }
 
     /// `scene_name` labels its passes. Its `PERSISTENT` buffers' states are
@@ -246,8 +177,60 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         bound: &BoundSlots,
         task: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
-        self.build_graph_reading_at(IsfLevels::Picked, scene_name, bound, task)
-            .await
+        let isf = parse_isf(&self.fragment)?;
+        let stages = ParsedStages::parse(&isf, self.vertex.as_deref())?;
+        let (interface, isf_names) = interface_of(&isf, &stages)?;
+        let mut graph = HirGraph::new();
+        // Parameter `i` reads the interface's `i`th input, which a call passes as
+        // its `i`th argument; the shader reads an ISF input by its ISF name, the
+        // passes and the builtins a role by its role.
+        let (inputs, roles) = graph.declare_parameters(&interface.inputs, &bound.types)?;
+        let wired_a_function = |name: &str| {
+            (isf_names.iter().zip(&interface.inputs))
+                .find(|(isf_name, _)| *isf_name == name)
+                .and_then(|(_, input)| bound.types.type_of(&input.contract.id))
+                .and_then(|wired| wired.as_leaf())
+                .is_some_and(|wired| matches!(wired.form(), Form::Function { .. }))
+        };
+        let kept_as_textures = stages.kept_as_texture_warnings(wired_a_function);
+        let parameters = IsfParameters {
+            inputs: isf_names.into_iter().zip(inputs).collect(),
+            roles,
+        };
+        if stages.is_a_function() {
+            let (output, warnings) = add_isf_functions(
+                task,
+                &mut graph,
+                stages,
+                &isf,
+                &self.files,
+                scene_name,
+                &parameters,
+            )
+            .await?;
+            let output_slot =
+                (interface.outputs.first()).internal_context("an ISF outputs its image")?;
+            graph.add_output(output_slot.contract.id.as_str(), output);
+            return Ok((
+                graph,
+                kept_as_textures.into_iter().chain(warnings).collect(),
+            ));
+        }
+        let (image, warnings) = add_isf_nodes(
+            task,
+            &mut graph,
+            &isf,
+            stages,
+            &self.files,
+            scene_name,
+            &parameters,
+        )
+        .await?;
+        graph.set_output(image);
+        Ok((
+            graph,
+            kept_as_textures.into_iter().chain(warnings).collect(),
+        ))
     }
 }
 

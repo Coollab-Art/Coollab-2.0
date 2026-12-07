@@ -614,6 +614,13 @@ impl FunctionShader {
     /// calls reads `footprint()`, or it calls no code - an image, sampled at the level its
     /// footprint gives where it has levels, or a value. A function never reading it shows every
     /// detail at any footprint, so a reader asking for a coarser level bakes it with levels.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "no reader picks a level since the ISF reads its base level; kept for the Shadertoy rewrite, whose channels are mipmapped"
+        )
+    )]
     pub(crate) fn filters_itself(&self) -> Result<bool> {
         let mut has_code = false;
         for called in &self.calls {
@@ -986,14 +993,15 @@ impl Calls<'_> {
                                 input.wired_type()?
                             }
                         };
-                        let foreign = (foreign_reads.iter())
-                            .find(|foreign| foreign.function_input == input.id);
-                        let input_reading = match foreign {
-                            Some(foreign) => foreign_reading(foreign.read.levels, reading.levels),
-                            None => ImageReading {
+                        let is_read_by_foreign_code = (foreign_reads.iter())
+                            .any(|foreign| foreign.function_input == input.id);
+                        let input_reading = if is_read_by_foreign_code {
+                            foreign_reading(reading.levels)
+                        } else {
+                            ImageReading {
                                 levels: reading.levels,
                                 ..ImageReading::OF_THE_SCENE
-                            },
+                            }
                         };
                         Ok((
                             input.id.to_string(),
@@ -1178,7 +1186,7 @@ fn add_part(
                     let (wired, root) = part_bound_to(&read.function_input)?;
                     let (_, size) = part_bound_to(&read.size_input)?;
                     let sampled = (shader.sampled_binding_of(wired, names)).map(|texture| {
-                        SampledImage::of(texture, names.uniform_variable, shader.filter)
+                        SampledImage::of(&texture, names.uniform_variable, shader.filter)
                     });
                     Ok(ReadAdapters {
                         root,
@@ -1247,10 +1255,10 @@ fn sampled_accepts(
     texels: TexelsFiltered,
 ) -> AcceptedEncodings {
     match (filter, texels) {
-        (ImageFilter::Hardware, TexelsFiltered::Premultiplied) => {
+        (ImageFilter::Hardware, TexelsFiltered::WeightedByAlpha) => {
             AcceptedEncodings::only(premultiplied(encoding))
         }
-        (ImageFilter::ByHand, TexelsFiltered::Premultiplied) | (_, TexelsFiltered::AsStored) => {
+        (ImageFilter::ByHand, TexelsFiltered::WeightedByAlpha) | (_, TexelsFiltered::AsStored) => {
             AcceptedEncodings::only(encoding)
         }
     }

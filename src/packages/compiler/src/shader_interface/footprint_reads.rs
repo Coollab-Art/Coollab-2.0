@@ -5,6 +5,13 @@ use naga::{Expression, Function, Handle, Module};
 /// footprint a ValueFunction is evaluated over (`function_shader`'s `FOOTPRINT_VARIABLE`, which
 /// `footprint()` and `footprint_per_axis()` read): what filters a function at the footprint it is
 /// read over. One that never reads it shows every detail at any footprint.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "no reader picks a level since the ISF reads its base level; kept for the Shadertoy rewrite, whose channels are mipmapped"
+    )
+)]
 pub(crate) fn reads_footprint(
     module: &Module,
     function: Handle<Function>,

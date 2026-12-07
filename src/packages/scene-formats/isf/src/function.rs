@@ -20,9 +20,7 @@ use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction
 use compiler::{CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize, SamplerFilter};
 use scene_format::FileOnDisk;
-use shader_utils::{
-    ImageReadFunction, ReadLevels, ast, foreign_color_convention, glsl_to_naga_module,
-};
+use shader_utils::{ImageReadFunction, ast, foreign_color_convention, glsl_to_naga_module};
 use slots::{
     Encoding, Form, InheritedRole, InputKind, LeafType, ResolutionSource, SlotId, SlotType, Stored,
 };
@@ -75,7 +73,7 @@ pub(crate) async fn add_isf_functions(
     add_isf_variable_inputs(isf, &parameters.inputs, &mut code_builder, &mut uniforms)?;
     // Each pass's own render size feeds it.
     uniforms.add_field(Encoding::Vector2, RENDER_SIZE_FIELD, render_size, None)?;
-    for (image, _) in &stages.function_read_levels {
+    for image in &stages.function_reads {
         code_builder.add_function_read(image);
     }
 
@@ -111,7 +109,7 @@ pub(crate) async fn add_isf_functions(
         let reads = sources.pass_reads(
             graph,
             &module,
-            &stages.function_read_levels,
+            &stages.function_reads,
             IfUnwritten::Warn {
                 passes: &passes,
                 pass_index,
@@ -185,15 +183,14 @@ struct ImageSources<'i, 'b> {
 }
 
 impl ImageSources<'_, '_> {
-    /// What the pass compiled into `module` reads through its read functions: each image of
-    /// `read_levels`, at its levels, from what it is; a buffer no pass wrote yet this frame
-    /// warned about in `warnings` as `if_unwritten` says, where the pass calls a read function
-    /// of it.
+    /// What the pass compiled into `module` reads through its read functions: each of `images`,
+    /// from what it is; a buffer no pass wrote yet this frame warned about in `warnings` as
+    /// `if_unwritten` says, where the pass calls a read function of it.
     fn pass_reads(
         &mut self,
         graph: &mut HirGraph,
         module: &naga::Module,
-        read_levels: &[(String, ReadLevels)],
+        images: &[String],
         if_unwritten: IfUnwritten,
         warnings: &mut Vec<Error>,
     ) -> Result<Vec<WiredRead>> {
@@ -201,8 +198,8 @@ impl ImageSources<'_, '_> {
             .find(|(_, function)| function.name.as_deref() == Some(SHADE_FUNCTION))
             .with_internal_context(|| format!("an ISF's function has no `{SHADE_FUNCTION}`"))?;
         let reached = functions_reached(module, shade);
-        let mut reads = Vec::with_capacity(read_levels.len());
-        for (image, levels) in read_levels {
+        let mut reads = Vec::with_capacity(images.len());
+        for image in images {
             let input = (self.inputs.get(image)).or_else(|| self.imported.get(image));
             let (producer, filter) = match input {
                 Some(producer) => (producer.clone(), SamplerFilter::Linear),
@@ -222,7 +219,6 @@ impl ImageSources<'_, '_> {
             };
             let read = ForeignImageRead {
                 image: image.clone(),
-                levels: *levels,
                 filter,
             };
             reads.push((read, producer));

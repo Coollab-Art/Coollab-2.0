@@ -43,7 +43,7 @@ pub(crate) fn interface_of(
     let mut isf_names = Vec::new();
     let mut image_inputs = Vec::new();
     for (input, id) in inputs.iter().zip(ids) {
-        let read_as_function = stages.function_read_levels(&input.NAME).is_some();
+        let read_as_function = stages.reads_as_function(&input.NAME);
         if input.input_type.is_image() && !read_as_function {
             image_inputs.push(id.clone());
         }
@@ -194,7 +194,7 @@ pub(super) fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
 mod tests {
     use super::*;
     use crate::compile::ParsedStages;
-    use crate::{IsfLevels, parse_isf};
+    use crate::parse_isf;
     use slots::{Archetype, ClockRole};
     use slots::{Format, Held, LeafOutput, OptionId};
 
@@ -209,7 +209,7 @@ mod tests {
 
     fn interface_of_source(source: &str) -> (Interface, Vec<String>) {
         let isf = parse_isf(source).unwrap();
-        let stages = ParsedStages::parse(&isf, None, IsfLevels::Picked).unwrap();
+        let stages = ParsedStages::parse(&isf, None).unwrap();
         interface_of(&isf, &stages).unwrap()
     }
 
@@ -363,7 +363,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }"#;
         );
         let isf = parse_isf(&source).unwrap();
         let vertex = "void main() { isf_vertShaderInit(); }";
-        let stages = ParsedStages::parse(&isf, Some(vertex), IsfLevels::Picked).unwrap();
+        let stages = ParsedStages::parse(&isf, Some(vertex)).unwrap();
         assert!(!stages.is_a_function());
     }
 
