@@ -2,6 +2,8 @@
 
 *2026 March 15*
 
+*The mechanism below (`named_buffer_sources`, ping-pong textures) is gone: a persistent target is now a state (`331-Foreign Code Composed as Functions.md`). The ordering it established is kept - a pass reading the buffer before its write this frame reads the last frame's, after it this frame's.*
+
 ## Problem
 
 In multi-pass ISF shaders with persistent (ping-pong) buffers, the first frame was transparent. Pass 1 (which reads a persistent buffer written by Pass 0) had no dependency edge on Pass 0, so `petgraph::algo::toposort` could execute them in the wrong order.
