@@ -6,7 +6,7 @@
 
 use super::preview::export;
 use super::{forget_library_files, is_shown, open_nodes_menu, reload_entry, reload_rule_file};
-use crate::command::commands::graph::{self, AddNode};
+use crate::command::commands::graph::{self, AddNode, scenes_fitting_input};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::runtime::ReadCounters;
 use crate::command::commands::scene::NewScene;
@@ -228,9 +228,69 @@ fn never_die_and_init_lifetime_turn_each_other_off() {
     }
 }
 
+/// The shipped rules reading a shape list the shipped Disk and Square for it, though the
+/// parameter their shape is called with is not named as the shapes name theirs: a function is
+/// fitted by its parameters' positions, never their ids.
+#[test]
+fn the_shape_of_a_shipped_rule_lists_the_shipped_shapes() {
+    let mut editor = TestEditor::new();
+    let shipped = load_shipped_bricks(&mut editor, |_| true);
+    let named = |name: &str| {
+        (shipped.iter())
+            .find(|(shipped_name, _)| shipped_name == name)
+            .map(|(_, id)| id.clone())
+            .unwrap()
+    };
+    let particles = add_particle_scene(&mut editor);
+    // A system without a spawner does not compile.
+    editor.node(AddNode {
+        placing: named("Spawn at Rate").into(),
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
+    });
+    for rule in ["Attractor to an SDF", "Constrain to an SDF"] {
+        let node = editor.node(AddNode {
+            placing: named(rule).into(),
+            place_at: PlaceAt::Free {
+                scene: particles,
+                top_left: Pos2::ZERO,
+            },
+            input: None,
+        });
+        editor.settle();
+        let inputs = editor.document().inputs_placing_a_function(node);
+        let shape = (inputs.into_iter())
+            .find(|input| input.contract.id.as_str() == "shape")
+            .unwrap();
+        let listed: Vec<String> =
+            scenes_fitting_input(editor.document(), editor.scene_library(), node, shape)
+                .into_iter()
+                .map(|scene| scene.name)
+                .collect();
+        assert!(
+            listed.contains(&"Disk".to_owned()) && listed.contains(&"Square".to_owned()),
+            "{rule}: {listed:?}"
+        );
+    }
+}
+
 /// Every rule we ship, read into the editor's library with the modules they import: their names
 /// and their ids.
 fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryEntryId)> {
+    load_shipped_bricks(editor, |entry| {
+        entry.to_place().is_ok_and(|to_place| to_place.is_rule())
+    })
+}
+
+/// The Bricks we ship that `keep` keeps, read into the editor's library with every module we
+/// ship: their names and their ids.
+fn load_shipped_bricks(
+    editor: &mut TestEditor,
+    keep: impl Fn(&LibraryEntry) -> bool,
+) -> Vec<(String, LibraryEntryId)> {
     let root = crate::scene_library::shipped_library_folder().unwrap();
     let mut ids = Vec::new();
     let mut changes = Vec::new();
@@ -246,7 +306,7 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryE
         let location = EntryLocation::from_path(file.path(), Package::Coollab, &root).unwrap();
         let (entry, warnings) = LibraryEntry::read(&root, &location, &shipped_modules()).unwrap();
         if !is_module {
-            if !entry.to_place().is_ok_and(|to_place| to_place.is_rule()) {
+            if !keep(&entry) {
                 continue;
             }
             ids.push((entry.display_name().to_owned(), entry.id().clone()));

@@ -102,6 +102,17 @@ impl Form {
         }
     }
 
+    /// The same form, a function's parameters compared by their ValueTypes in order: their ids
+    /// only name them, a function of `p` is a function of `position`.
+    pub fn is_same_as(&self, other: &Form) -> bool {
+        match (self, other) {
+            (Form::Function { parameters }, Form::Function { parameters: others }) => {
+                parameters.value_types().eq(others.value_types())
+            }
+            (own, other) => own == other,
+        }
+    }
+
     /// Whether a function of it is called as a function of `other` with no code between them:
     /// each argument a caller of `other` passes its own parameter as it is - of its type, or a
     /// percentage its Number reads as is. Any other form, only as the same form.

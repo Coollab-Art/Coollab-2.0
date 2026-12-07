@@ -318,6 +318,25 @@ mod tests {
         )
     }
 
+    /// A function fits an input reading a function of the same parameters by position, whatever
+    /// their ids: a Disk of its `p` where a shape of a `position` is read.
+    #[test]
+    fn a_function_fits_whatever_its_parameters_are_named() {
+        let holder = brick(
+            r#"{
+                inputs: [{id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, bounds: {dilate: "0.5"}}],
+                outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+            }"#,
+            "fn main(p: vec2f) -> f32 { return shape(p); }",
+        );
+        assert!(fits(
+            &entries(),
+            "coollab::Disk",
+            &holder,
+            input(&holder, "shape")
+        ));
+    }
+
     /// Entries by their library id, each role input's default the one its interface names.
     struct Entries(BTreeMap<String, Interface>);
 

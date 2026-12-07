@@ -639,6 +639,13 @@ impl LeafType {
         self.wrappers
     }
 
+    /// The same type, whatever its parameters are named ([`Form::is_same_as`]).
+    pub fn is_same_type_as(&self, other: &LeafType) -> bool {
+        self.value_type == other.value_type
+            && self.wrappers == other.wrappers
+            && self.form.is_same_as(&other.form)
+    }
+
     /// Wrappers only added, a subtype, and a form fitting the other's
     /// ([`Form::fits_into`]): a function's ValueType is its output, covariant.
     pub fn is_subtype_of(&self, other: &LeafType) -> bool {
