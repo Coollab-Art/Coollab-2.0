@@ -185,7 +185,7 @@ impl SceneLowering<'_> {
         keep_producer: impl Fn(UiNodeIndex) -> bool,
     ) -> Result<BTreeMap<SlotPath, Wire>> {
         let mut wired = BTreeMap::new();
-        let wires = (self.ui_graph.connections.iter()).filter(|wire| wire.to == index);
+        let wires = self.connections_into(index).iter();
         for connection in wires.filter(|wire| keep_producer(wire.from)) {
             let reads = reader.and_then(|reader| reader.input_contract_at(&connection.to_input));
             // A scene wired into an input taking it as a function is compiled into its reader's
@@ -241,10 +241,8 @@ impl SceneLowering<'_> {
         if self.previewed == Some(index) && is_shown_by_the_root(passed) {
             return true;
         }
-        (self.ui_graph.connections.iter())
-            .filter(|connection| {
-                connection.from == index && connection.from_output.member.is_root()
-            })
+        (self.connections_out_of(index).iter())
+            .filter(|connection| connection.from_output.member.is_root())
             .any(|connection| {
                 let Ok(reader) = self.ui_node(connection.to) else {
                     return false;

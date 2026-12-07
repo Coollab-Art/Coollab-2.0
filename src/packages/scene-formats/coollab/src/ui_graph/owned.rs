@@ -210,14 +210,14 @@ fn at(node: NodeId) -> String {
     format!("node {node}")
 }
 
-/// Whether `node` of `graph` is a renderer drawing the particles of the scene holding it: one
-/// enabled, placing a scene with a Table of particles nothing is wired into.
 /// Whether the particle scene of `graph` places a renderer of its own, drawing its particles: else
 /// it draws with its implicit one ([`ImplicitRenderer`]).
 pub fn places_a_renderer(graph: &impl OwnedNodesView, scenes: &Scenes) -> bool {
     (graph.ui_nodes().iter()).any(|node| node.owner.is_none() && is_renderer(graph, node, scenes))
 }
 
+/// Whether `node` of `graph` is a renderer drawing the particles of the scene holding it: one
+/// enabled, placing a scene with a Table of particles nothing is wired into.
 fn is_renderer(graph: &impl OwnedNodesView, node: &UiNodeView, scenes: &Scenes) -> bool {
     let Some(placed) = node.kind.as_placed_scene() else {
         return false;

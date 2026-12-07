@@ -532,16 +532,6 @@ pub(crate) fn at_node(node: &UiNode) -> impl Fn(Error) -> Error + '_ {
     }
 }
 
-/// The UiNodes owned by the UiNode `owner` ([`UiNode::owner`]), with the input each feeds.
-pub(crate) fn owned_by(ui_graph: &UiGraph, owner: NodeId) -> Vec<(UiNodeIndex, &SlotId)> {
-    (ui_graph.nodes.iter().enumerate())
-        .filter_map(|(index, node)| {
-            let (node, input) = node.owner.as_ref()?.fed()?;
-            (node == owner).then_some((UiNodeIndex(index), input))
-        })
-        .collect()
-}
-
 fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
     ui_graph
         .nodes

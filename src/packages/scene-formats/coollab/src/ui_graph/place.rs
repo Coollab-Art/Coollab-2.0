@@ -2,7 +2,7 @@ use super::wiring::{
     NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image, wired_slot_type,
 };
 use super::{
-    InputsFrom, Owner, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at, owned_by,
+    InputsFrom, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at,
     renderer_table_input,
 };
 use crate::default_function::places_a_function;
@@ -52,6 +52,37 @@ pub(super) struct SceneLowering<'a> {
     /// The owners whose owned UiNodes are being placed, the outermost first: an owner owned,
     /// through its own, by an owned UiNode it is placing is refused.
     placing_owned_of: Vec<UiNodeIndex>,
+    index: GraphIndex<'a>,
+}
+
+/// The wires of a scene's UiNodes, and what each UiNode owns, indexed once per lowering: placing
+/// each UiNode asks them.
+struct GraphIndex<'a> {
+    into: HashMap<UiNodeIndex, Vec<&'a UiConnection>>,
+    out_of: HashMap<UiNodeIndex, Vec<&'a UiConnection>>,
+    /// The UiNodes each UiNode owns ([`UiNode::owner`]), with the input each feeds.
+    owned_by: HashMap<NodeId, Vec<(UiNodeIndex, &'a SlotId)>>,
+}
+
+impl<'a> GraphIndex<'a> {
+    fn of(ui_graph: &'a UiGraph) -> Self {
+        let mut index = Self {
+            into: HashMap::new(),
+            out_of: HashMap::new(),
+            owned_by: HashMap::new(),
+        };
+        for wire in &ui_graph.connections {
+            index.into.entry(wire.to).or_default().push(wire);
+            index.out_of.entry(wire.from).or_default().push(wire);
+        }
+        for (at, node) in ui_graph.nodes.iter().enumerate() {
+            if let Some((owner, input)) = node.owner.as_ref().and_then(Owner::fed) {
+                let owned = index.owned_by.entry(owner).or_default();
+                owned.push((UiNodeIndex(at), input));
+            }
+        }
+        index
+    }
 }
 
 /// What a UiNode placed gives.
@@ -101,7 +132,24 @@ impl<'a> SceneLowering<'a> {
             producers: HashMap::new(),
             previewed: None,
             placing_owned_of: Vec::new(),
+            index: GraphIndex::of(ui_graph),
         }
+    }
+
+    /// The wires into the UiNode at `index`.
+    pub(super) fn connections_into(&self, index: UiNodeIndex) -> &[&'a UiConnection] {
+        self.index.into.get(&index).map_or(&[], Vec::as_slice)
+    }
+
+    /// The wires out of the UiNode at `index`.
+    pub(super) fn connections_out_of(&self, index: UiNodeIndex) -> &[&'a UiConnection] {
+        self.index.out_of.get(&index).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether a wire goes into the input `slot` of the UiNode at `index`, whole or into one of
+    /// its members.
+    fn is_wired(&self, index: UiNodeIndex, slot: &SlotId) -> bool {
+        (self.connections_into(index).iter()).any(|wire| wire.to_input.slot == *slot)
     }
 
     /// The UiNodes `wanted` depend on into `graph`, producers first: their warnings, each
@@ -258,8 +306,7 @@ impl<'a> SceneLowering<'a> {
         index: UiNodeIndex,
         interface: &Interface,
     ) -> Result<()> {
-        let wired: BTreeSet<&SlotId> = (self.ui_graph.connections.iter())
-            .filter(|wire| wire.to == index)
+        let wired: BTreeSet<&SlotId> = (self.connections_into(index).iter())
             .map(|wire| &wire.to_input.slot)
             .collect();
         interface.placement(None, |id| {
@@ -363,7 +410,7 @@ impl<'a> SceneLowering<'a> {
         let placed_scene = (ui_node.kind.as_placed_scene()).internal_context("placing no scene")?;
         let scene = self.scenes.get(placed_scene.scene)?;
         let interface = scene.interface().ready_or_error()?;
-        let owned = owned_by(self.ui_graph, ui_node.id);
+        let owned = (self.index.owned_by.get(&ui_node.id).cloned()).unwrap_or_default();
         let ui_graph = self.ui_graph;
         let owned_as = |from: UiNodeIndex| {
             let is_owned = owned.iter().any(|(index, _)| *index == from);
@@ -406,7 +453,7 @@ impl<'a> SceneLowering<'a> {
         // in a graph, it draws nothing.
         let draws_nothing = self.kind == AuthoredSceneKind::Graph
             && renderer_table_input(interface)
-                .is_some_and(|table| !is_wired(self.ui_graph, index, &table.contract.id));
+                .is_some_and(|table| !self.is_wired(index, &table.contract.id));
         let pointing_to_a_particle_scene = |error: Error| {
             if draws_nothing {
                 error.fix(
@@ -662,8 +709,7 @@ impl SceneLowering<'_> {
                 continue;
             };
             let id = &input.contract.id;
-            let wire = (self.ui_graph.connections.iter())
-                .find(|wire| wire.to == index && wire.to_input.slot == *id);
+            let wire = (self.connections_into(index).iter()).find(|wire| wire.to_input.slot == *id);
             let Some(wire) = wire else {
                 let label = input.label(placement.bound_types.dimension());
                 return Err(
@@ -712,10 +758,9 @@ impl SceneLowering<'_> {
         let interface = scene.interface().ready_or_error()?;
         // TODO(Functions) the inputs of a scene fed to a function input that are none of its
         // parameters as captures: what is wired into them, or set on them.
-        let captured = (self.ui_graph.connections.iter()).find(|wire| {
-            wire.to == index
-                && (interface.input(wire.to_input.slot.as_str()))
-                    .is_some_and(|input| input.contract.function_signature().is_none())
+        let captured = (self.connections_into(index).iter()).find(|wire| {
+            (interface.input(wire.to_input.slot.as_str()))
+                .is_some_and(|input| input.contract.function_signature().is_none())
         });
         if let Some(captured) = captured {
             return Err(unsupported_error!(
@@ -742,10 +787,8 @@ impl SceneLowering<'_> {
     /// Whether every wire out of the UiNode at `index` goes into an input taking a scene as a
     /// function, and one does.
     fn feeds_only_function_inputs(&self, index: UiNodeIndex) -> Result<bool> {
-        let mut wires = (self.ui_graph.connections.iter())
-            .filter(|wire| wire.from == index)
-            .peekable();
-        if wires.peek().is_none() {
+        let wires = self.connections_out_of(index);
+        if wires.is_empty() {
             return Ok(false);
         }
         for wire in wires {
