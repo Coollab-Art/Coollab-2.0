@@ -61,7 +61,10 @@ impl<K: Eq + Hash> WeakCallees<K> {
         key: K,
         make: impl FnOnce() -> std::result::Result<Callee, E>,
     ) -> std::result::Result<Callee, E> {
-        if let Some(callee) = utils::lock(&self.callees).get(&key).and_then(WeakCallee::upgrade) {
+        if let Some(callee) = utils::lock(&self.callees)
+            .get(&key)
+            .and_then(WeakCallee::upgrade)
+        {
             return Ok(callee);
         }
         let made = make()?;
@@ -99,12 +102,8 @@ struct CalleeData {
     /// code: by the identity of that code (`HirCall`'s specialization).
     specializations: WeakCallees<u64>,
     /// The callee it is a specialization of, kept alive by it, so a specialization found again
-    /// is found where it was made.
+    /// is found where it was made; and whose build's warnings its compile reports.
     #[derivative(Debug = "ignore")]
-    #[expect(
-        dead_code,
-        reason = "held only to keep the callee it specializes alive"
-    )]
     specialized_from: Option<Callee>,
 }
 
@@ -395,7 +394,14 @@ impl Callee {
                 if compiled.as_ref().is_err_and(is_cancelled) {
                     *utils::lock(graph) = Some(expanded);
                 }
-                compiled
+                let (executable, compile_warnings) = compiled?;
+                // What building the callee it specializes degraded, which it compiles.
+                let built_warnings = (self.0.specialized_from.as_ref())
+                    .and_then(Callee::built)
+                    .and_then(|built| built.ok())
+                    .map(|built| built.warnings.clone())
+                    .unwrap_or_default();
+                Ok((executable, [built_warnings, compile_warnings].concat()))
             }
             Unit::ToBuild(_) => {
                 let Built { node, mut warnings } = match self.built() {
@@ -555,11 +561,9 @@ impl<S: Stage> Task for StageTask<S> {
             Ok(done) => Ok(done),
             // Not the callee's: a later build runs it again.
             Err(error) if is_cancelled(&error) => return Err(error),
-            Err(error) => Err(error.context(format!(
-                "{} does not {}",
-                self.callee.0.name,
-                S::FAILED
-            ))),
+            Err(error) => {
+                Err(error.context(format!("{} does not {}", self.callee.0.name, S::FAILED)))
+            }
         };
         Ok(S::cell(&self.callee.0).get_or_init(|| done).clone())
     }
