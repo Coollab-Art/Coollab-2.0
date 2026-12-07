@@ -106,16 +106,12 @@ fn the_op_profile_answers_the_previews_ops_and_nodes() {
     let node = place(&mut editor, "float_then_image.fs", egui::Pos2::ZERO);
     // The GPU times come back a few frames late.
     let mut profile = serde_json::Value::Null;
-    for _ in 0..100 {
-        editor.step();
+    editor.step_until("the profile has the node's time", |editor| {
         profile = editor.run_command_json(ReadPreviewCosts);
-        if profile["nodes"]
+        profile["nodes"]
             .as_array()
             .is_some_and(|nodes| !nodes.is_empty())
-        {
-            break;
-        }
-    }
+    });
     assert!(
         profile["nodes"]
             .as_array()
@@ -170,16 +166,9 @@ fn the_op_profile_window_and_the_performance_badges_draw() {
     editor.ui().get_by_label("Performance").click();
     editor.settle();
     // The GPU times come back a few frames late.
-    for _ in 0..100 {
-        editor.step();
-        if editor.ui().query_by_label_contains(" ms - ").is_some() {
-            break;
-        }
-    }
-    assert!(
-        editor.ui().query_by_label_contains(" ms - ").is_some(),
-        "the node's badge reads its time"
-    );
+    editor.step_until("the node's badge reads its time", |editor| {
+        editor.ui().query_by_label_contains(" ms - ").is_some()
+    });
 }
 
 #[test]
