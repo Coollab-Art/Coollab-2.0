@@ -142,9 +142,17 @@ impl Watcher {
         let (sender, receiver) = channel();
         let on_change: Arc<OnceLock<OnChange>> = Arc::new(OnceLock::new());
         let filter = Arc::new(filter);
+        let resolved = Arc::new(ResolvedFolders::of(folders.iter().map(|(path, _)| path)));
         let handler = |sender: Sender<notify::Result<notify::Event>>| {
-            let (on_change, filter) = (on_change.clone(), filter.clone());
+            let (on_change, filter, resolved) =
+                (on_change.clone(), filter.clone(), resolved.clone());
             move |event: notify::Result<notify::Event>| {
+                let event = event.map(|mut event| {
+                    for path in &mut event.paths {
+                        resolved.as_watched(path);
+                    }
+                    event
+                });
                 // Only for a file reported, or an error: a change to anything
                 // else would wake the consumer for nothing.
                 let is_reported = event.as_ref().map_or(true, |event| {
@@ -269,6 +277,37 @@ impl Watcher {
             })
             .collect();
         (events, errors)
+    }
+}
+
+/// The watched folders whose path goes through a symbolic link, each with the path the OS
+/// resolves it to: a native watcher reports the resolved paths (macOS's FSEvents reports
+/// `/private/var/..` for a folder watched as `/var/..`), which neither the filter nor the
+/// caller would recognize.
+struct ResolvedFolders(Vec<(PathBuf, PathBuf)>);
+
+impl ResolvedFolders {
+    fn of<'a>(folders: impl IntoIterator<Item = &'a PathBuf>) -> Self {
+        Self(
+            folders
+                .into_iter()
+                .filter_map(|folder| {
+                    let resolved = std::fs::canonicalize(folder).ok()?;
+                    (resolved != *folder).then(|| (resolved, folder.clone()))
+                })
+                .collect(),
+        )
+    }
+
+    /// `path` under the folder as it is watched, where it is under the path that folder
+    /// resolves to.
+    fn as_watched(&self, path: &mut PathBuf) {
+        for (resolved, watched) in &self.0 {
+            if let Ok(relative) = path.strip_prefix(resolved) {
+                *path = watched.join(relative);
+                return;
+            }
+        }
     }
 }
 
@@ -640,5 +679,22 @@ mod tests {
         std::fs::write(folder.path("c.fs"), "theirs").unwrap();
         wait_for(&watcher, &[folder.path("c.fs")]);
         assert!(woken.load(Ordering::SeqCst));
+    }
+
+    /// A folder watched through a symbolic link reports its files under the link, as it
+    /// was asked for, whatever path the OS resolves it to.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_watched_through_a_link_reports_its_files_under_the_link() {
+        let folder = Folder::new();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let link = elsewhere.path().join("link");
+        std::os::unix::fs::symlink(folder.directory.path(), &link).unwrap();
+        let watcher = Watcher::new([&link], ["fs"]).unwrap();
+        let (events, _) = watcher.take_events();
+        assert_eq!(events, [(link.join("a.fs"), Event::Added)]);
+
+        std::fs::write(folder.path("b.fs"), "new").unwrap();
+        wait_for(&watcher, &[link.join("b.fs")]);
     }
 }
