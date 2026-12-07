@@ -181,9 +181,19 @@ impl Document {
     }
 
     /// The entries the UiNode `node` runs: those it places, the modules their code imports, and
-    /// the default functions its unwired inputs place, with everything those depend on. Each of
+    /// the default functions its unwired inputs place, with everything those depend on - and
+    /// those of the UiNodes it owns (`ui_graph::UiNode::owner`), which run inside it. Each of
     /// them changing changes what it renders: a newer version of one is offered on it.
     pub fn entries_used_by(&self, node: NodeId) -> BTreeSet<SceneId> {
+        let mut used = self.entries_used_by_itself(node);
+        for owned in self.owned_descendants(node) {
+            used.extend(self.entries_used_by_itself(owned));
+        }
+        used
+    }
+
+    /// [`Self::entries_used_by`] `node`, without the UiNodes it owns.
+    fn entries_used_by_itself(&self, node: NodeId) -> BTreeSet<SceneId> {
         let Some(placed) = self.node(node).map(|node| &node.payload) else {
             return BTreeSet::new();
         };
@@ -246,9 +256,10 @@ impl Document {
     }
 
     /// The UiNodes running one of `entries` ([`Self::entries_used_by`]): those an update of them
-    /// changes.
+    /// changes. A UiNode another owns counts as its outermost owner, which runs it.
     pub fn nodes_using_any(&self, entries: &[SceneId]) -> Vec<NodeId> {
         (self.nodes())
+            .filter(|(_, node)| node.payload.owner().is_none())
             .map(|(id, _)| id)
             .filter(|id| {
                 let used = self.entries_used_by(*id);

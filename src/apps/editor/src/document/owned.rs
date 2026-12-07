@@ -24,6 +24,43 @@ impl Document {
             .map(|(id, _)| id)
     }
 
+    /// The UiNodes `owner` owns, and those they own in turn, outermost first.
+    pub fn owned_descendants(&self, owner: NodeId) -> Vec<NodeId> {
+        let Some(graph) = self.graph_of(owner) else {
+            return Vec::new();
+        };
+        let mut descendants = Vec::new();
+        let mut owners = vec![owner];
+        while let Some(owner) = owners.pop() {
+            let owned = (graph.nodes())
+                .filter(|(_, node)| node.payload.owner().is_some_and(|it| it.node == owner))
+                .map(|(id, _)| id);
+            for id in owned {
+                // A cycle of owners, which only a bug makes, ends here.
+                if id != owner && !descendants.contains(&id) {
+                    descendants.push(id);
+                    owners.push(id);
+                }
+            }
+        }
+        descendants
+    }
+
+    /// The UiNode the canvas shows `node` inside: the owner of its owner, up to one no UiNode
+    /// owns; `node` itself when none owns it.
+    pub fn outermost_owner(&self, node: NodeId) -> NodeId {
+        let mut outermost = node;
+        let mut visited = vec![node];
+        while let Some(owner) = (self.node(outermost)).and_then(|it| it.payload.owner()) {
+            if visited.contains(&owner.node) {
+                break;
+            }
+            visited.push(owner.node);
+            outermost = owner.node;
+        }
+        outermost
+    }
+
     /// What makes the document hold the UiNodes each UiNode owns, and no other: each one whose
     /// owner is gone, or no longer reads it, or whose scene is gone, removed - its owner then
     /// places its default, or says nothing is picked; and for each input of a scene UiNode

@@ -411,8 +411,9 @@ impl Document {
     /// The edits that bring the UiNode `node` alone to `version`, the newer version of the copy
     /// `outdated` it runs ([`Self::entries_used_by`]), every other UiNode running it left as it
     /// is: a new copy of `version`, and a copy of each entry between the UiNode and `outdated` -
-    /// a Brick whose default it is - depending on it instead, which the UiNode then runs. The
-    /// project entry splits, as two ISFs share an image until one updates it.
+    /// a Brick whose default it is - depending on it instead, which the UiNode then runs, and
+    /// the UiNodes it owns too. The project entry splits, as two ISFs share an image until one
+    /// updates it.
     pub fn update_only_edits(
         &self,
         node: NodeId,
@@ -420,11 +421,16 @@ impl Document {
         version: NewVersion,
         library: &SceneLibrary,
     ) -> Result<Vec<Edit>> {
-        let kind = (self.node(node))
-            .with_internal_context(|| format!("updating node {node}, which is not there"))?
-            .payload
-            .kind()
-            .clone();
+        let kinds = (std::iter::once(node).chain(self.owned_descendants(node)))
+            .map(|id| {
+                let kind = (self.node(id))
+                    .with_internal_context(|| format!("updating node {id}, which is not there"))?
+                    .payload
+                    .kind()
+                    .clone();
+                Ok((id, kind))
+            })
+            .collect::<Result<Vec<_>>>()?;
         let name = (self.scene(outdated))
             .with_internal_context(|| format!("updating scene {outdated}, which is not there"))?
             .name()
@@ -435,13 +441,20 @@ impl Document {
             renamed: BTreeMap::from([(outdated, Some(updated))]),
             edits,
         };
-        for entry in kind.entries() {
-            self.split_toward(entry, &mut split)?;
+        for (_, kind) in &kinds {
+            for entry in kind.entries() {
+                self.split_toward(entry, &mut split)?;
+            }
         }
-        let kind = kind.with_scenes_renamed(|id| split.renamed(id));
-        let mut edits = split.edits;
-        edits.push(Edit::SetKind { id: node, kind });
-        Ok(edits)
+        let mut edits = Vec::new();
+        for (id, kind) in kinds {
+            let renamed = kind.clone().with_scenes_renamed(|id| split.renamed(id));
+            if renamed != kind {
+                edits.push(Edit::SetKind { id, kind: renamed });
+            }
+        }
+        split.edits.extend(edits);
+        Ok(split.edits)
     }
 
     /// Whether `update`, the origin of a newer version of the copy `scene` of a user's file,
