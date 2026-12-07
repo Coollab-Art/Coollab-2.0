@@ -34,7 +34,6 @@ use slots::{
     Role, SlotId, ValueType,
 };
 use std::path::Path;
-use std::sync::Arc;
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt};
 
@@ -315,10 +314,7 @@ impl SceneFormat for TableSource<FileOnDisk> {
                         Ok((*id, name.to_owned()))
                     })
                     .collect::<Result<Vec<_>>>()?;
-                let source = TableCellsSource::Stored {
-                    table: *table,
-                    cells_while_absent: Arc::default(),
-                };
+                let source = TableCellsSource::Stored { table: *table };
                 let mut read = HirReadTable::new(source, table_type, &read_as)?;
                 read.label = Some(scene_name.to_owned());
                 graph.add_node(read)

@@ -24,10 +24,7 @@ fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Executable> {
         .collect();
     let entry = DataFunctionCode {
         operations: vec![Operation::ReadTable(OpReadTable {
-            source: TableCellsSource::Stored {
-                table: TABLE,
-                cells_while_absent: Arc::default(),
-            },
+            source: TableCellsSource::Stored { table: TABLE },
             schema,
         })],
         outputs: (0..columns.len())
@@ -120,6 +117,18 @@ fn an_executable_asking_a_column_the_table_lacks_reads_it_as_cells_nobody_wrote(
         .set(TABLE, cells(&["1", "2"], &["star", "moon"]));
     let columns = columns(&mut runtime, &mut simulation);
     assert_eq!(columns[1].elements::<i64>().unwrap(), [0, 0]);
+}
+
+/// The owner fills in every table its executable reads before a frame does: one the store lacks
+/// is a bug, never read as some other table.
+#[test]
+fn a_table_the_store_lacks_is_an_internal_error() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(reading(&[(X, ValueType::Number)]))
+        .unwrap();
+    let stepped = runtime.step::<Await>(&mut simulation, &roles_at(size()), None);
+    assert_eq!(stepped.unwrap_err().kind(), utils::ErrorKind::Internal);
 }
 
 /// The tables are the simulation's owner's: a recompile keeps them.

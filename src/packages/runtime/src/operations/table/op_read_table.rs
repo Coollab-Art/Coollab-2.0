@@ -47,11 +47,12 @@ pub struct TableColumn {
 impl ExecuteJob for OpReadTable {
     fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
         let cells = match &self.source {
-            TableCellsSource::Stored {
-                table,
-                cells_while_absent,
-            } => (ctx.shared.tables.get(*table))
-                .map_or_else(|| cells_while_absent.clone(), |(_, cells)| cells.clone()),
+            TableCellsSource::Stored { table } => {
+                let (_, cells) = (ctx.shared.tables.get(*table)).with_internal_context(|| {
+                    format!("the tables store lacks {table}: its app fills it in before a frame")
+                })?;
+                cells.clone()
+            }
             TableCellsSource::Constant(cells) => cells.clone(),
         };
         let keys = (0..self.schema.len())
@@ -166,7 +167,6 @@ mod tests {
             let op = OpReadTable {
                 source: TableCellsSource::Stored {
                     table: crate::TableId::from_raw(1),
-                    cells_while_absent: Arc::default(),
                 },
                 schema: vec![TableColumn {
                     name: name.to_owned(),

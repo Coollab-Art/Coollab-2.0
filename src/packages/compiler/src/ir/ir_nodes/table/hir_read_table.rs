@@ -105,14 +105,12 @@ impl IntoIrNode for HirReadTable {
 mod tests {
     use super::*;
     use crate::test_utils::codegen_blocking;
-    use runtime::{TableCells, TableId};
+    use runtime::TableId;
     use slots::{Member, SlotId, SlotType, ValueType};
-    use std::sync::Arc;
 
     fn stored() -> TableCellsSource {
         TableCellsSource::Stored {
             table: TableId::from_raw(1),
-            cells_while_absent: Arc::new(TableCells::default()),
         }
     }
 

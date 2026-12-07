@@ -29,10 +29,7 @@ fn read_table(table: TableId, with_ids: bool) -> Operation {
         schema.push(column(ID, ValueType::Integer));
     }
     Operation::ReadTable(OpReadTable {
-        source: crate::TableCellsSource::Stored {
-            table,
-            cells_while_absent: std::sync::Arc::default(),
-        },
+        source: crate::TableCellsSource::Stored { table },
         schema,
     })
 }

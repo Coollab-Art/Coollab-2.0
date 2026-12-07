@@ -86,9 +86,9 @@ fn plug_unwired_values(
 }
 
 /// Plugs each input of `node` taking a named Table (`KeyframeTable<T>`) left unwired, the input
-/// `path` gives for its pin's id, with a read of the table its UiNode holds of it - while the app
-/// holds none, the rows its scene declares - or for a default function, which no UiNode shows,
-/// those rows, or the ones its holder sets: the inputs it read rows set on.
+/// `path` gives for its pin's id, with a read of the table its UiNode holds of it, which its
+/// placement created - or for a default function, which no UiNode shows, the rows its scene
+/// declares, or the ones its holder sets: the inputs it read rows set on.
 fn plug_unwired_tables(
     graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
@@ -108,14 +108,13 @@ fn plug_unwired_tables(
             continue;
         };
         let slot = path(SlotId::new(pin.name())?);
-        let declared = (wiring.interface.input(slot.slot.as_str()))
-            .and_then(|input| input.default_rows.clone());
         let source = match wiring.unwired {
             UnwiredValues::Stored { scene, node } => TableCellsSource::Stored {
                 table: TableId::of_unwired_input(scene, node, &slot),
-                cells_while_absent: Arc::new(cells_of_rows(&named, &declared.unwrap_or_default())?),
             },
             UnwiredValues::Defaults { set_inputs } => {
+                let declared = (wiring.interface.input(slot.slot.as_str()))
+                    .and_then(|input| input.default_rows.clone());
                 let rows = match set_inputs.get(&slot.slot) {
                     Some(written) => {
                         read_set.insert(slot.slot.clone());

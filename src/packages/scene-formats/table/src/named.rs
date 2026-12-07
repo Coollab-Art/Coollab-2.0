@@ -1,6 +1,6 @@
 //! The table a UiNode holds of an input taking a named Table (`KeyframeTable<T>`): authored as a
 //! table scene's, cell by cell, its columns its type's members, and read from the tables store
-//! under an id the input gives it - or, while the store lacks it, as the rows the input declares.
+//! under an id the input gives it, created of the rows the input declares when its UiNode is placed.
 
 use crate::{AuthoredTable, Column, ColumnAlpha, Row, RowId, cell_text};
 use compiler::ir::HirReadTable;
@@ -17,8 +17,8 @@ pub fn named_column_id(member: &SlotId) -> ColumnId {
 
 impl AuthoredTable {
     /// A table of the named Table `named` holding `rows`, the rows a declaration gives, the row
-    /// `i` (from 1) under the id `i`: the same whatever reads them, so a row keeps its id once a
-    /// UiNode holds them, and two people holding them at once hold the same rows.
+    /// `i` (from 1) under the id `i`: the same whoever makes it, so two people creating the table
+    /// of one UiNode at once hold the same rows.
     pub fn of_declared(named: &NamedTable, rows: &TableRows) -> Result<Self> {
         let columns: Vec<Column> = (named.columns()?.into_iter().enumerate())
             .map(|(rank, (id, leaf, _))| Column {

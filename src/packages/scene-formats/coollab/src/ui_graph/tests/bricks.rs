@@ -798,8 +798,8 @@ fn table_reads(executable: &Executable) -> Vec<&OpReadTable> {
         .collect()
 }
 
-/// An unwired Table input reads the table its UiNode holds of it - while the app holds none, the
-/// rows it declares - from the tables store, so editing a key recompiles nothing.
+/// An unwired Table input reads the table its UiNode holds of it from the tables store, so editing
+/// a key recompiles nothing.
 #[test]
 fn an_unwired_table_input_reads_the_table_its_ui_node_holds() {
     let keyed = ui_node(KEYED_DISK_ID, "keyed disk");
@@ -817,15 +817,10 @@ fn an_unwired_table_input_reads_the_table_its_ui_node_holds() {
     let keys = SlotPath::of_slot(SlotId::new("keys").unwrap());
     let reads = table_reads(&executable);
     assert_eq!(reads.len(), 1);
-    let TableCellsSource::Stored {
-        table,
-        cells_while_absent,
-    } = &reads[0].source
-    else {
+    let TableCellsSource::Stored { table } = &reads[0].source else {
         panic!("a constant table read");
     };
     assert_eq!(*table, TableId::of_unwired_input(GRAPH_ID, keyed.id, &keys));
-    assert_eq!(cells_while_absent.row_count, 1);
 }
 
 /// A default function's Table input holds the rows its holder sets, which no UiNode shows.

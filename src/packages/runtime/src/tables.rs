@@ -36,13 +36,10 @@ utils::hex_id!(
 /// Where a read of an authored table (`OpReadTable`) finds its cells.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TableCellsSource {
-    /// The table the store holds under `table`, keyed by its version; `cells_while_absent` until
-    /// it holds it: no row for a table scene's, which its app fills in; the rows an input declares
-    /// for the table a UiNode holds of it, which its app writes only once edited.
-    Stored {
-        table: TableId,
-        cells_while_absent: Arc<TableCells>,
-    },
+    /// The table the store holds under `table`, keyed by its version: a table scene's, or the one
+    /// a UiNode holds of an input, which its app fills in before a frame reads it - one the store
+    /// lacks is an internal error.
+    Stored { table: TableId },
     /// Cells of its own, which no app edits: the rows a default function sets on the function it
     /// places.
     Constant(Arc<TableCells>),
