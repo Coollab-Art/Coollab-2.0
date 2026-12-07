@@ -6,12 +6,13 @@
 
 mod fitting;
 
-pub(crate) use fitting::fits_in_place_of;
-pub use fitting::{FittingScene, scenes_fitting, scenes_fitting_input};
+pub use fitting::FittingScene;
 
 use crate::command::commands::{Placing, SceneToRun};
-use crate::document::{Document, NodeId, SceneId};
-use coollab_formats::{AuthoredSceneKind, PlacementTarget, UiNodeKind, intrinsic_ui_node_entries};
+use crate::document::{Document, NodeId, Placements, SceneId};
+use coollab_formats::{
+    AuthoredSceneKind, EntryToPlace, PlacementTarget, UiNodeKind, intrinsic_ui_node_entries,
+};
 use coollab_scenes::{EntryLocation, EntrySpot, SceneLibrary, intrinsic_ui_node_spot, pack_spot};
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -328,9 +329,8 @@ pub fn entries<'a>(
                 }),
                 metadata: entry.metadata(),
                 spots: Cow::Borrowed(entry.spots()),
-                placeable_here: placed.and_then(|(to_place, target)| {
-                    to_place.is_placed_as_rule_in(target.kind).map(|_| ())
-                }),
+                placeable_here: placed
+                    .and_then(|(to_place, target)| library_entry_placeable(&to_place, target)),
             }
         })
         .collect();
@@ -350,6 +350,46 @@ pub fn entries<'a>(
     }));
     entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
     entries
+}
+
+/// Why a UiNode placing `scene` can't be placed into the authored scene `into`, if it can't: what
+/// [`entries`] says of it ([`PlaceableEntry::placeable_here`]).
+pub fn verify_placeable(
+    document: &Document,
+    library: &SceneLibrary,
+    into: SceneId,
+    scene: &SceneToRun,
+) -> Result<()> {
+    let target = document.placement_target(into)?;
+    match scene {
+        SceneToRun::Library(id) => {
+            let entry = (library.find(id))
+                .with_context(|| format!("the library holds no entry '{id}'"))?;
+            library_entry_placeable(&entry.to_place()?, target)
+        }
+        SceneToRun::Scene(id) => {
+            let to_place = document.entry_to_place(*id)?;
+            let placements = document.placements();
+            project_scene_placeable(document, (*id, &to_place), (into, target), &placements)
+        }
+    }
+}
+
+/// Why the library entry `to_place` can't be placed at `target`, if it can't.
+fn library_entry_placeable(to_place: &EntryToPlace, target: PlacementTarget) -> Result<()> {
+    to_place.is_placed_as_rule_in(target.kind).map(|_| ())
+}
+
+/// Why the project's entry `id`, `to_place`, can't be placed into `into` at `target`, if it
+/// can't, a cycle of placements found in `placements`.
+fn project_scene_placeable(
+    document: &Document,
+    (id, to_place): (SceneId, &EntryToPlace),
+    (into, target): (SceneId, PlacementTarget),
+    placements: &Placements,
+) -> Result<()> {
+    let kind = to_place.ui_node_placing(id, target.kind)?;
+    document.verify_may_place(into, &kind, placements)
 }
 
 /// The project's own entries: the scenes the user made and what they brought
@@ -381,9 +421,9 @@ fn project_entries<'a>(
             metadata: scene.metadata(),
             spots: (document.entries().spots.get(&id))
                 .map_or(Cow::Owned(Vec::new()), |spots| Cow::Borrowed(spots)),
-            placeable_here: placed
-                .and_then(|(to_place, target)| to_place.ui_node_placing(id, target.kind))
-                .and_then(verify_placeable_here),
+            placeable_here: placed.and_then(|(to_place, target)| {
+                project_scene_placeable(document, (id, &to_place), (into, target), &placements)
+            }),
         });
         // A particle scene runs as a scene of its own, or joins a particle
         // scene's system as a pack: one entry each, in their own places.

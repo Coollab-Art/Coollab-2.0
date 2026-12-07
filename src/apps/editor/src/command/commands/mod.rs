@@ -190,7 +190,7 @@ impl From<LibraryEntryId> for Placing {
 impl SceneToRun {
     /// What a command's name calls it: a library entry by its package and its id
     /// (`coollab::Disk`), which tell a user's entry from a shipped one of its id.
-    fn name(&self) -> String {
+    pub(crate) fn name(&self) -> String {
         match self {
             SceneToRun::Library(entry) => entry.to_string(),
             SceneToRun::Scene(scene) => format!("scene {scene}"),

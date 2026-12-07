@@ -16,10 +16,35 @@ use coollab_scenes::SceneLibrary;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::SceneId;
-use slots::{InputSlot, Interface, SlotId, SlotPath};
+use slots::{BoundTypes, FunctionSignature, InputSlot, Interface, SlotId, SlotPath};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, internal_error};
+
+/// An input of a UiNode taking a function ([`Document::function_inputs`]): what a scene picked
+/// for it, or wired into it, must fit.
+pub struct FunctionInput<'a> {
+    pub node: NodeId,
+    pub slot: &'a InputSlot,
+    pub takes: TakesAFunction<'a>,
+}
+
+/// How an input takes a function, which says what fits it.
+pub enum TakesAFunction<'a> {
+    /// Calls a scene through `signature`, at the types its UiNode is bound to.
+    Called {
+        signature: &'a FunctionSignature,
+        bound: &'a BoundTypes,
+    },
+    /// Places a scene in place of its default, as an input of `holder`, its UiNode's entry.
+    InPlaceOfDefault { holder: &'a Interface },
+}
+
+impl FunctionInput<'_> {
+    pub fn id(&self) -> &SlotId {
+        &self.slot.contract.id
+    }
+}
 
 impl Document {
     /// The UiNode `owner` owns for its input `input`.
@@ -42,16 +67,43 @@ impl Document {
         self.compilable_scenes().interface(entry)
     }
 
-    /// The inputs of the entry `node` places that place a function while nothing is wired into
-    /// them (`coollab_formats::places_a_function`), each taking a scene picked in place of its
-    /// default; none while it is not ready.
-    pub fn inputs_placing_a_function(&self, node: NodeId) -> Vec<&InputSlot> {
-        let Some(interface) = self.entry_interface(node) else {
+    /// The inputs of `node` taking a function, which a scene is picked for or wired into: those
+    /// calling it through their signature, then those of the entry it places placing a function
+    /// while nothing is wired into them (`coollab_formats::places_a_function`), in place of their
+    /// default - none of these while it is not ready.
+    pub fn function_inputs(&self, node: NodeId) -> Vec<FunctionInput<'_>> {
+        let Some(placed) = self.node(node) else {
             return Vec::new();
         };
-        (interface.positional_inputs())
-            .filter(|slot| places_a_function(slot))
-            .collect()
+        let placed = &placed.payload;
+        let mut inputs: Vec<FunctionInput> = (placed.function_inputs())
+            .map(|(slot, signature)| FunctionInput {
+                node,
+                slot,
+                takes: TakesAFunction::Called {
+                    signature,
+                    bound: placed.bound_types(),
+                },
+            })
+            .collect();
+        if let Some(holder) = self.entry_interface(node) {
+            let placing: Vec<FunctionInput> = (holder.positional_inputs())
+                .filter(|slot| places_a_function(slot))
+                .filter(|slot| !inputs.iter().any(|it| it.id() == &slot.contract.id))
+                .map(|slot| FunctionInput {
+                    node,
+                    slot,
+                    takes: TakesAFunction::InPlaceOfDefault { holder },
+                })
+                .collect();
+            inputs.extend(placing);
+        }
+        inputs
+    }
+
+    /// The input `slot` of `node` taking a function ([`Self::function_inputs`]).
+    pub fn function_input(&self, node: NodeId, slot: &SlotId) -> Option<FunctionInput<'_>> {
+        (self.function_inputs(node).into_iter()).find(|input| input.id() == slot)
     }
 
     /// The UiNodes `owner` owns, and those they own in turn, outermost first. A cycle of owners

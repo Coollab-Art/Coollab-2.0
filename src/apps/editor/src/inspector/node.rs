@@ -12,7 +12,7 @@ use crate::document::{
 use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
 use crate::node_graph::node_toggles;
-use crate::placeable::{FittingScene, scenes_fitting, scenes_fitting_input};
+use crate::placeable::FittingScene;
 use crate::searchable_dropdown::{DropdownEntry, searchable_dropdown};
 use crate::widgets::{self, Enabled};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
@@ -468,11 +468,10 @@ fn show_picks(
     let fed_by_the_user = |slot: &SlotId| {
         wired.contains(&input_id(slot.as_str())) && document.owned_at(id, slot).is_none()
     };
-    let mut shown = 0;
-    for (slot, signature) in node.function_inputs() {
-        shown += 1;
-        let label = slot.label(node.dimension());
-        let slot = &slot.contract.id;
+    let inputs = document.function_inputs(id);
+    for input in &inputs {
+        let label = input.slot.label(node.dimension());
+        let slot = input.id();
         if fed_by_the_user(slot) {
             collapse_row(ui, document, (id, slot), &label, commands);
             continue;
@@ -481,33 +480,14 @@ fn show_picks(
             slot,
             label: &label,
             picked: picked_for(slot),
-            enabled: Enabled::Yes,
+            enabled: Enabled::when(!node.is_function_argument(input.slot), ARGUMENT_HINT),
         };
         pick_dropdown(ui, document, library, id, pick, commands, || {
-            scenes_fitting(document, library, id, signature)
+            input.fitting_scenes(document, library)
         });
         nested_inspector(ui, context, (id, slot), widget_renders, commands);
     }
-    for input in document.inputs_placing_a_function(id) {
-        shown += 1;
-        let label = input.label(node.dimension());
-        let slot = &input.contract.id;
-        if fed_by_the_user(slot) {
-            collapse_row(ui, document, (id, slot), &label, commands);
-            continue;
-        }
-        let pick = Pick {
-            slot,
-            label: &label,
-            picked: picked_for(slot),
-            enabled: Enabled::when(!node.is_function_argument(input), ARGUMENT_HINT),
-        };
-        pick_dropdown(ui, document, library, id, pick, commands, || {
-            scenes_fitting_input(document, library, id, input)
-        });
-        nested_inspector(ui, context, (id, slot), widget_renders, commands);
-    }
-    shown
+    inputs.len()
 }
 
 /// How deep [`nested_inspector`]s nest: past it, a UiNode owned that deep is set expanded.

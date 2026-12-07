@@ -13,9 +13,8 @@ use crate::command::commands::graph::{AddNode, Connect, Delete, PickScene};
 use crate::command::commands::history::Batch;
 use crate::command::commands::{SceneToRun, canvas};
 use crate::document::test_support::{brick_entry, entry_id, input};
-use crate::document::{NodeId, WirePlug, input_id, output_id};
+use crate::document::{NodeId, TakesAFunction, WirePlug, input_id, output_id};
 use crate::placeable::PlaceAt;
-use crate::placeable::scenes_fitting_input;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use egui::accesskit::Role;
@@ -52,11 +51,10 @@ fn id(text: &str) -> SlotId {
 
 /// What the dropdown of the input `slot` of `node` lists, by name.
 fn listed(editor: &TestEditor, node: NodeId, slot: &str) -> Vec<String> {
-    let inputs = editor.document().inputs_placing_a_function(node);
-    let input = (inputs.into_iter())
-        .find(|input| input.contract.id.as_str() == slot)
+    let input = (editor.document())
+        .function_input(node, &id(slot))
         .unwrap();
-    scenes_fitting_input(editor.document(), editor.scene_library(), node, input)
+    (input.fitting_scenes(editor.document(), editor.scene_library()))
         .into_iter()
         .map(|scene| scene.name)
         .collect()
@@ -92,15 +90,11 @@ fn placed_into(editor: &TestEditor, node: NodeId, slot: &str) -> Option<String> 
 fn an_unwired_role_input_places_its_default_until_another_is_picked() {
     let mut editor = TestEditor::new();
     let outline = add(&mut editor, "Outline", 0.0);
-    let payload = &editor.document().node(outline).unwrap().payload;
-    let shape = payload.scene_input(input_id("shape")).unwrap();
-    assert!(
-        (editor
-            .document()
-            .inputs_placing_a_function(outline)
-            .into_iter())
-        .any(|input| input == shape)
-    );
+    let shape = editor.document().function_input(outline, &id("shape"));
+    assert!(shape.is_some_and(|shape| matches!(
+        shape.takes,
+        TakesAFunction::InPlaceOfDefault { .. }
+    )));
     assert_eq!(
         placed_into(&editor, outline, "shape").as_deref(),
         Some("Disk")

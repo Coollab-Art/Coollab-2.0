@@ -20,7 +20,6 @@ use crate::document::{
 use crate::errors::StatusKey;
 use crate::placeable;
 use crate::placeable::PlaceAt;
-use crate::placeable::scenes_fitting_input;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::particles::Dimension;
@@ -262,15 +261,13 @@ fn the_shape_of_a_shipped_rule_lists_the_shipped_shapes() {
             input: None,
         });
         editor.settle();
-        let inputs = editor.document().inputs_placing_a_function(node);
-        let shape = (inputs.into_iter())
-            .find(|input| input.contract.id.as_str() == "shape")
+        let shape = (editor.document())
+            .function_input(node, &SlotId::new("shape").unwrap())
             .unwrap();
-        let listed: Vec<String> =
-            scenes_fitting_input(editor.document(), editor.scene_library(), node, shape)
-                .into_iter()
-                .map(|scene| scene.name)
-                .collect();
+        let listed: Vec<String> = (shape.fitting_scenes(editor.document(), editor.scene_library()))
+            .into_iter()
+            .map(|scene| scene.name)
+            .collect();
         assert!(
             listed.contains(&"Disk".to_owned()) && listed.contains(&"Square".to_owned()),
             "{rule}: {listed:?}"

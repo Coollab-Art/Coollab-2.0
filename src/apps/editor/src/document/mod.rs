@@ -40,7 +40,7 @@ pub(crate) mod test_support;
 mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
-use authored_scenes::Placements;
+pub(crate) use authored_scenes::Placements;
 pub use compilable::{DerivedEntries, ReflectionLanded, RuleToReflect, derive_entries, table_id};
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
@@ -48,6 +48,7 @@ pub use dependencies::Dependencies;
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId, new_scene_id};
+pub use owned::{FunctionInput, TakesAFunction};
 pub(crate) use particles::TranslatedParticleScene;
 pub use particles::{ParticleChanges, PlacingRule, imagined_node};
 pub use person::{Person, session_name};

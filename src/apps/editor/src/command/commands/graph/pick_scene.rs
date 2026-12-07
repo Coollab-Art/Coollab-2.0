@@ -4,13 +4,13 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Edit, NodeId};
-use crate::placeable::fits_in_place_of;
+use crate::placeable::verify_placeable;
 use coollab_formats::ui_graph::{OwnedAs, OwnedNode, Owner, output_feeding, owned_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// Pick the scene a node calls for one of its inputs taking a scene as a function, or places into
 /// one of its inputs placing a function while nothing is wired into it (an
@@ -83,50 +83,23 @@ impl Command for PickScene {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(node) = ctx.document.node(self.node) else {
+        let Some(into) = ctx.document.scene_of(self.node) else {
             return require_nodes(ctx, [&self.node]);
         };
-        let node = &node.payload;
-        let function_signature = (node.function_inputs())
-            .find(|(slot, _)| slot.contract.id.as_str() == self.slot)
-            .map(|(_, signature)| signature);
-        let function_input = (ctx
-            .document
-            .inputs_placing_a_function(self.node)
-            .into_iter())
-        .find(|input| input.contract.id.as_str() == self.slot);
-        if function_signature.is_none() && function_input.is_none() {
+        let input = (SlotId::new(&self.slot).ok())
+            .and_then(|slot| ctx.document.function_input(self.node, &slot));
+        let Some(input) = input else {
             return Availability::unavailable(format!(
                 "node {} has no input taking or placing a function \"{}\" to pick a scene for",
                 self.node, self.slot
             ));
-        }
+        };
         let Some(interface) = self.scene.scene_interface(ctx) else {
             return self.scene.require(ctx);
         };
-        let does_not_fit = || format!("{} does not fit \"{}\"", self.scene.name(), self.slot);
-        let fits = match (
-            function_signature,
-            function_input,
-            ctx.document.entry_interface(self.node),
-        ) {
-            (Some(signature), _, _) => signature
-                .fit(interface, node.bound_types())
-                .with_context(does_not_fit)
-                .map(|_| ()),
-            (None, Some(input), Some(holder)) => {
-                if fits_in_place_of(ctx.document, ctx.library, &self.scene, holder, input) {
-                    Ok(())
-                } else {
-                    Err(user_error!("{}", does_not_fit()))
-                }
-            }
-            (None, _, _) => Err(internal_error!(
-                "node {} has an input \"{}\" but no interface",
-                self.node,
-                self.slot
-            )),
-        };
+        // Refused as its dropdown greys it.
+        let fits = (input.fit(ctx.document, ctx.library, &self.scene, interface))
+            .and_then(|()| verify_placeable(ctx.document, ctx.library, into, &self.scene));
         match fits.fix("pick one of the scenes its dropdown lists") {
             Ok(()) => Availability::Available,
             Err(error) => Availability::from(&error),

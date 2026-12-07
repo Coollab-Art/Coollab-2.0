@@ -16,7 +16,6 @@ use crate::command::commands::{canvas, preview, scene};
 use crate::document::test_support::{PLOT_BRICK, brick_entry, entry_id, input};
 use crate::document::{NodeId, SceneId, input_id, output_id};
 use crate::placeable::PlaceAt;
-use crate::placeable::scenes_fitting;
 use crate::test_harness::TestEditor;
 use coollab_formats::built_in_scenes;
 use egui::Pos2;
@@ -85,10 +84,8 @@ fn placed(editor: &mut TestEditor, id: &str, wired: bool) -> (NodeId, Option<Sce
 
 /// What the dropdown of the function input of `node` lists, by name.
 fn listed(editor: &TestEditor, node: NodeId) -> Vec<String> {
-    let id = node;
-    let node = editor.document().node(node).unwrap();
-    let (_, signature) = node.payload.function_inputs().next().unwrap();
-    scenes_fitting(editor.document(), editor.scene_library(), id, signature)
+    let inputs = editor.document().function_inputs(node);
+    (inputs[0].fitting_scenes(editor.document(), editor.scene_library()))
         .into_iter()
         .map(|scene| scene.name)
         .collect()
@@ -195,14 +192,8 @@ fn a_picked_scene_is_called_on_each_row() {
     assert_eq!(preview_values(&mut editor), doubled);
 
     // The library entry stands for the project's copy of it.
-    let node = editor.document().node(on_each_row).unwrap();
-    let (_, signature) = node.payload.function_inputs().next().unwrap();
-    let fitting = scenes_fitting(
-        editor.document(),
-        editor.scene_library(),
-        on_each_row,
-        signature,
-    );
+    let inputs = editor.document().function_inputs(on_each_row);
+    let fitting = inputs[0].fitting_scenes(editor.document(), editor.scene_library());
     let double_x: SceneToRun = built_in("test.double_x").into();
     assert_eq!(
         fitting

@@ -4,11 +4,10 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, NodeId, input_id};
+use crate::document::{Document, NodeId};
 use coollab_formats::ui_graph::{OwnedAs, Owner, owned_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::SlotId;
 use utils::{OptionExt, Result, user_error};
 
 /// Show a node wired only into one input taking a function inside that input, as a scene picked
@@ -82,22 +81,15 @@ fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
     };
     let owner = (document.node(wire.to.node))
         .with_internal_context(|| format!("node {id} is wired into a node gone"))?;
-    let owner = &owner.payload;
-    let is_this_input = |slot: &SlotId| input_id(slot.as_str()) == wire.to.input;
-    let function_input =
-        (owner.function_inputs()).find(|(slot, _)| is_this_input(&slot.contract.id));
-    let placing = (document.inputs_placing_a_function(wire.to.node).into_iter())
-        .find(|slot| is_this_input(&slot.contract.id));
-    let input = match (function_input, placing) {
-        (Some((slot, _)), _) | (None, Some(slot)) => slot.contract.id.clone(),
-        (None, None) => {
-            return Err(user_error!("the input it is wired into takes no function")
-                .fix("wire it into an input taking a function, then collapse it"));
-        }
+    let input = (owner.payload.scene_input(wire.to.input))
+        .and_then(|slot| document.function_input(wire.to.node, &slot.contract.id));
+    let Some(input) = input else {
+        return Err(user_error!("the input it is wired into takes no function")
+            .fix("wire it into an input taking a function, then collapse it"));
     };
     Ok(Owner::Input {
         node: wire.to.node,
-        input,
+        input: input.id().clone(),
         kind: OwnedAs::Picked,
     })
 }
