@@ -142,9 +142,28 @@ pub(super) fn add_imported_images(
     shared_image_entries: &mut Vec<SharedImageEntry>,
     graph: &mut HirGraph,
 ) -> Result<()> {
+    // Uses 1:1 UV sampling (`add_texture_2d`); see `73-IMPORTED Image Sampling.md`.
+    for (name, image) in load_imported_images(isf, files, graph)? {
+        code_builder.add_texture_2d(&name, SHARED_BIND_GROUP);
+        shared_image_entries.push(SharedImageEntry {
+            name,
+            producer: image,
+            accepts: foreign_image_accepts(),
+        });
+    }
+    Ok(())
+}
+
+/// Each IMPORTED image of `isf`, by name, loaded from the file of `files` its PATH names.
+pub(super) fn load_imported_images(
+    isf: &isf::ParsedIsf,
+    files: &BTreeMap<String, FileOnDisk>,
+    graph: &mut HirGraph,
+) -> Result<Vec<(String, OutputPin<TypedAtConstruction>)>> {
     let Some(imported) = &isf.header.IMPORTED else {
-        return Ok(());
+        return Ok(Vec::new());
     };
+    let mut images = Vec::with_capacity(imported.len());
     for (name, image) in imported {
         // Every file `read_beside` or a project's copy found: one missing is
         // ours to have dropped.
@@ -154,42 +173,15 @@ pub(super) fn add_imported_images(
                 image.PATH
             )
         })?;
-        add_image_node(
-            code_builder,
-            name,
-            format!("IMPORTED image '{name}'"),
-            file,
-            shared_image_entries,
-            graph,
-        )?;
+        let path_source = graph.add_node(HirConstant::new(PathValue::new(file.path.clone())));
+        // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
+        let mut load_image = HirLoadImage::new();
+        load_image.label = Some(format!("IMPORTED image '{name}'"));
+        load_image.content_hash = file.content_hash;
+        load_image.path.connect(path_source);
+        images.push((name.clone(), graph.add_node(load_image)));
     }
-    Ok(())
-}
-
-/// Uses 1:1 UV sampling (`add_texture_2d`); see `73-IMPORTED Image Sampling.md`.
-fn add_image_node(
-    code_builder: &mut ShaderCodeBuilder,
-    name: &str,
-    label: String,
-    file: &FileOnDisk,
-    entries: &mut Vec<SharedImageEntry>,
-    graph: &mut HirGraph,
-) -> Result<()> {
-    let path_source = graph.add_node(HirConstant::new(PathValue::new(file.path.clone())));
-    // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
-    let mut load_image = HirLoadImage::new();
-    load_image.label = Some(label);
-    load_image.content_hash = file.content_hash;
-    load_image.path.connect(path_source);
-    let image = graph.add_node(load_image);
-    entries.push(SharedImageEntry {
-        name: name.to_owned(),
-        producer: image,
-        accepts: foreign_image_accepts(),
-    });
-
-    code_builder.add_texture_2d(name, SHARED_BIND_GROUP);
-    Ok(())
+    Ok(images)
 }
 
 #[derive(Clone, Copy)]

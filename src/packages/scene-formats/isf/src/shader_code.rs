@@ -130,6 +130,12 @@ impl ShaderCodeBuilder {
         self.read_function_stubs += &image_read_stubs_glsl(name);
     }
 
+    /// The stubs of the read functions of the images read as functions
+    /// ([`Self::add_function_read`]).
+    pub(super) fn read_function_stubs(&self) -> &str {
+        &self.read_function_stubs
+    }
+
     fn allocate_binding(&mut self, group_index: u32) -> u32 {
         let next = self.next_binding_per_group.entry(group_index).or_default();
         let binding = *next;

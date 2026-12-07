@@ -88,13 +88,45 @@ pub(crate) struct ParsedStages {
     /// The image INPUTS of the fragment stage kept as textures, by ISF name, and why
     /// (`shader_utils::ImageReads::KeptAsTexture`).
     kept_as_textures: Vec<(String, String)>,
+    /// Whether each pass is a function of a position (`function.rs`): with no vertex shader of
+    /// its own, reading no audio, and every image - an INPUT, an IMPORTED one, a TARGET buffer -
+    /// through its read functions, which [`Self::function_read_levels`] then lists.
+    is_a_function: bool,
 }
 
 impl ParsedStages {
     /// Applies the fixes that don't need the names of the images bound as textures (see
-    /// `adapt_isf_glsl`), after rewriting the fragment stage's reads of the image
-    /// INPUTS of `isf` the vertex stage does not read, read at `levels`.
+    /// `adapt_isf_glsl`), after rewriting the fragment stage's reads of its images, read at
+    /// `levels`: every image of a shader that can be a function ([`Self::is_a_function`]),
+    /// else the image INPUTS of `isf` the vertex stage does not read.
     pub fn parse(isf: &isf::ParsedIsf, vertex: Option<&str>, levels: IsfLevels) -> Result<Self> {
+        let reads_audio = (isf.header.INPUTS.iter()).any(|input| {
+            matches!(
+                input.input_type,
+                isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. }
+            )
+        });
+        if vertex.is_none() && !reads_audio {
+            let images = (isf.header.INPUTS.iter())
+                .filter(|input| input.input_type.is_image())
+                .map(|input| input.NAME.clone())
+                .chain((isf.header.IMPORTED.iter()).flat_map(|imported| imported.keys().cloned()))
+                .chain(
+                    determine_passes(isf)
+                        .into_iter()
+                        .filter_map(|pass| pass.TARGET),
+                );
+            let mut rewritable: Vec<String> = Vec::new();
+            for image in images {
+                if !rewritable.contains(&image) {
+                    rewritable.push(image);
+                }
+            }
+            let stages = Self::parse_rewriting(isf, None, levels, rewritable, true)?;
+            if stages.kept_as_textures.is_empty() {
+                return Ok(stages);
+            }
+        }
         let vertex = vertex
             .map(|code| {
                 let mut translation_unit = parse_isf_glsl(code, naga::ShaderStage::Vertex)?;
@@ -111,6 +143,19 @@ impl ParsedStages {
             .map(|input| input.NAME.clone())
             .filter(|name| !read_by_the_vertex_stage.contains(name))
             .collect();
+        Self::parse_rewriting(isf, vertex, levels, rewritable, false)
+    }
+
+    /// The stages of `isf`, its vertex stage `vertex` parsed, the fragment stage's reads of the
+    /// images `rewritable` rewritten into their read functions, read at `levels`; a function of
+    /// a position where `is_a_function` and every read is rewritten.
+    fn parse_rewriting(
+        isf: &isf::ParsedIsf,
+        vertex: Option<ast::TranslationUnit>,
+        levels: IsfLevels,
+        rewritable: Vec<String>,
+        is_a_function: bool,
+    ) -> Result<Self> {
         let mut fragment = parse_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
         // Before the Y-flip and the `texture2D` rename of `adapt_isf_glsl`: a read rewritten keeps
         // the coordinates the shader wrote.
@@ -143,12 +188,19 @@ impl ParsedStages {
             .flat_map(unshadowed_variables_read)
             .collect();
         Ok(Self {
+            is_a_function: is_a_function && kept_as_textures.is_empty(),
             fragment,
             vertex,
             variables_read,
             function_read_levels,
             kept_as_textures,
         })
+    }
+
+    /// Whether each of its passes is a function of a position, composed by its reader, its
+    /// TARGET buffers baked, rather than a render pass (`function.rs`).
+    pub fn is_a_function(&self) -> bool {
+        self.is_a_function
     }
 
     /// A warning for each image input the fragment stage reads as a texture, why, which a
@@ -173,7 +225,7 @@ impl ParsedStages {
             .map(|(_, levels)| *levels)
     }
 
-    /// Whether some image input is read through its read functions.
+    /// Whether some image is read through its read functions.
     pub fn reads_functions(&self) -> bool {
         !self.function_read_levels.is_empty()
     }
@@ -371,7 +423,7 @@ fn has_image_input(isf: &isf::ParsedIsf) -> bool {
     (isf.header.INPUTS.iter()).any(|input| input.input_type.is_image())
 }
 
-fn collect_named_buffers(
+pub(super) fn collect_named_buffers(
     isf: &isf::ParsedIsf,
     reads_functions: bool,
     passes: &[isf::Pass],

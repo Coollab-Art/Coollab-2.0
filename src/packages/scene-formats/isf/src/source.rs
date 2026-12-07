@@ -3,7 +3,7 @@
 //! builds, which the compiler compiles (`208-Project Assets.md`).
 
 use crate::compile::{IsfLevels, IsfParameters, ParsedStages, add_isf_nodes};
-use crate::function::{add_isf_function, is_a_function};
+use crate::function::add_isf_functions;
 use crate::interface::interface_of;
 use crate::parse_isf;
 use compiler::BoundSlots;
@@ -141,12 +141,24 @@ impl IsfSource<FileOnDisk> {
             inputs: isf_names.into_iter().zip(inputs).collect(),
             roles,
         };
-        if is_a_function(&isf, &stages) {
-            let function = add_isf_function(task, &mut graph, stages, &isf, &parameters).await?;
-            let output =
+        if stages.is_a_function() {
+            let (output, warnings) = add_isf_functions(
+                task,
+                &mut graph,
+                stages,
+                &isf,
+                &self.files,
+                scene_name,
+                &parameters,
+            )
+            .await?;
+            let output_slot =
                 (interface.outputs.first()).internal_context("an ISF outputs its image")?;
-            graph.add_output(output.contract.id.as_str(), function);
-            return Ok((graph, kept_as_textures));
+            graph.add_output(output_slot.contract.id.as_str(), output);
+            return Ok((
+                graph,
+                kept_as_textures.into_iter().chain(warnings).collect(),
+            ));
         }
         let (image, warnings) = add_isf_nodes(
             task,
@@ -242,8 +254,10 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use compiler::ir::{HirAsImage, UpdateRate};
     use runtime::operations::Executable;
-    use runtime::operations::prelude::Operation;
+    use runtime::operations::prelude::{DataType, Operation};
+    use scene_format::{Scene, SceneHashes, SceneId};
     use shader_utils::NAGA_STACK_SIZE;
     use tasks::{Config, Tasks};
 
@@ -265,8 +279,9 @@ void main() { gl_FragColor = vec4(1.0); }"#
         assert_eq!(metadata.description.as_deref(), Some("Softens"));
     }
 
-    /// Compiled as the app compiles it: its graph built in a task, on workers
-    /// with the stack naga needs, then compiled by the compiler.
+    /// Compiled as the app compiles it: placed in a graph showing its image, its graph built in
+    /// a task, on workers with the stack naga needs, then compiled by the compiler. With what
+    /// building its graph warned about.
     fn compile(isf: &IsfSource<FileOnDisk>) -> Result<(Executable, Vec<Error>)> {
         let tasks = Tasks::new(Config {
             worker_stack_size: Some(NAGA_STACK_SIZE),
@@ -274,12 +289,23 @@ void main() { gl_FragColor = vec4(1.0); }"#
         })?;
         let isf = isf.clone();
         let compiled = tasks.run_and_wait("compile", |task| async move {
-            let (graph, mut warnings) = isf
+            let (_, warnings) = isf
                 .build_graph("a.fs", &BoundSlots::default(), &task)
                 .await?;
-            let (executable, compile_warnings) =
-                compiler::compile_unit(Box::new(graph), &task).await?;
-            warnings.extend(compile_warnings);
+            let scene = Scene::from_source(
+                SceneId::from_raw(1),
+                "a.fs",
+                SceneHashes::of_whole_source(1),
+                isf,
+            );
+            let (placed, _) = scene.place("a", &BoundSlots::default(), UpdateRate::EveryFrame)?;
+            let mut graph = HirGraph::new();
+            let placed = graph.add_node(placed).output_pin()?;
+            let mut image = HirAsImage::at_render_size(DataType::COLOR_IMAGE)?;
+            image.image.connect(placed)?;
+            let image = graph.add_node(image);
+            graph.set_output(image);
+            let (executable, _) = compiler::compile_unit(Box::new(graph), &task).await?;
             Ok((executable, warnings))
         });
         tasks.shutdown();
@@ -357,10 +383,9 @@ void main() {
         assert!(compile_warnings(CHAIN).is_empty());
     }
 
-    /// What a pass renders is in the encoding of its attachment, which the
+    /// What a pass renders is in the encoding of its buffer, which the
     /// compiler reads along the wires: a pass reading another's buffer, or a
-    /// buffer no pass wrote yet, gets no conversion, not even one checked at
-    /// runtime.
+    /// buffer no pass wrote yet, gets no conversion checked at runtime.
     #[test]
     fn a_pass_reading_another_pass_buffer_is_not_converted() {
         const CHAIN: &str = r#"/*{ "PASSES": [{ "TARGET": "first" }, { "TARGET": "second" }, {}] }*/
@@ -382,7 +407,7 @@ void main() {
                 .code
                 .operations
                 .iter()
-                .any(|operation| matches!(operation, Operation::ConvertImage(_)))
+                .any(|operation| matches!(operation, Operation::ConvertImage(convert) if convert.also_accepted.is_some()))
         );
     }
 

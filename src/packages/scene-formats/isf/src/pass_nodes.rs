@@ -27,7 +27,7 @@ pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
 /// render-size expression.
 pub(super) type RenderSizeKey = (Option<String>, Option<String>);
 /// The deduplicated `HirIsfRenderSizeExpression` producer per distinct size.
-type RenderSizeExpressions = HashMap<RenderSizeKey, OutputPin<DtyImageSize>>;
+pub(super) type RenderSizeExpressions = HashMap<RenderSizeKey, OutputPin<DtyImageSize>>;
 
 pub(super) fn render_size_key(pass: &isf::Pass) -> RenderSizeKey {
     (pass.WIDTH.clone(), pass.HEIGHT.clone())
@@ -128,7 +128,7 @@ impl<'a> IsfExpansion<'a> {
 /// and output-pass RENDERSIZE fields). Pure graph construction - needs no shader.
 /// `input_producers` feeds each ISF input, by name.
 /// See `100-Render Pass Output Size Pin.md`.
-fn create_render_size_expressions(
+pub(super) fn create_render_size_expressions(
     scene_name: &str,
     passes: &[isf::Pass],
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
@@ -301,7 +301,7 @@ impl IsfExpansion<'_> {
             reads.extend(vertex_reads);
             // A buffer's producer depends on which passes ran before this one.
             let buffer_bindings =
-                buffers.binding_entries(graph, passes, pass_index, &reads, &mut warnings);
+                buffers.binding_entries(graph, passes, pass_index, &reads, &mut warnings)?;
             let mut foreign_pass = HirForeignPass::new(
                 &vertex_wgsl,
                 fragment_module,
@@ -382,7 +382,7 @@ fn pass_label(scene_name: &str, passes: &[isf::Pass], pass_index: usize) -> Stri
 }
 
 /// What each named buffer reads as, as the passes are added in order.
-struct NamedBufferReads<'b> {
+pub(super) struct NamedBufferReads<'b> {
     buffers: Vec<BufferRead<'b>>,
     /// By buffer name: the pass that last wrote it this frame, or, until one
     /// does, a persistent buffer's last frame. Pointing at the pass's HirNode is
@@ -396,13 +396,14 @@ struct NamedBufferReads<'b> {
 /// One named buffer, as the passes read it.
 struct BufferRead<'b> {
     buffer: &'b NamedBuffer,
+    filter: SamplerFilter,
     /// Shared by every pass.
     sampler: OutputPin<DtySampler>,
     size: OutputPin<DtyImageSize>,
 }
 
 impl<'b> NamedBufferReads<'b> {
-    fn new(
+    pub(super) fn new(
         graph: &mut HirGraph,
         buffers: &'b [NamedBuffer],
         render_size_expressions: &RenderSizeExpressions,
@@ -420,6 +421,7 @@ impl<'b> NamedBufferReads<'b> {
                 };
                 BufferRead {
                     buffer,
+                    filter,
                     sampler: graph.add_node(isf_sampler(filter)),
                     size: render_size_expressions[&buffer.size],
                 }
@@ -447,12 +449,42 @@ impl<'b> NamedBufferReads<'b> {
         })
     }
 
-    fn named(&self, name: &str) -> Result<&'b NamedBuffer> {
-        self.buffers
-            .iter()
-            .map(|read| read.buffer)
-            .find(|buffer| buffer.name == name)
+    pub(super) fn named(&self, name: &str) -> Result<&'b NamedBuffer> {
+        self.read_of(name).map(|read| read.buffer)
+    }
+
+    /// How the buffer `name` is filtered where it is read.
+    pub(super) fn filter_of(&self, name: &str) -> Result<SamplerFilter> {
+        self.read_of(name).map(|read| read.filter)
+    }
+
+    fn read_of(&self, name: &str) -> Result<&BufferRead<'b>> {
+        (self.buffers.iter())
+            .find(|read| read.buffer.name == name)
             .with_internal_context(|| format!("no named buffer for the pass TARGET '{name}'"))
+    }
+
+    /// What the pass `pass_index` reads of the buffer `name`: what a pass wrote into it this
+    /// frame, else a persistent buffer's last frame, else transparent, which is warned about
+    /// where `is_read`.
+    pub(super) fn source_of(
+        &mut self,
+        graph: &mut HirGraph,
+        (passes, pass_index): (&[isf::Pass], usize),
+        name: &str,
+        is_read: bool,
+        warnings: &mut Vec<Error>,
+    ) -> Result<OutputPin<DtyColorImage>> {
+        if let Some(source) = self.sources.get(name) {
+            return Ok(*source);
+        }
+        if is_read {
+            warnings.push(read_before_written(passes, pass_index, name));
+        }
+        let read = self.read_of(name)?;
+        let (key, size) = (read.buffer.size.clone(), read.size);
+        Ok(*(self.unwritten.entry(key))
+            .or_insert_with(|| flat_color_image(graph, size, ColorValue::TRANSPARENT)))
     }
 
     /// Group 1's entries for the pass `pass_index`, which reads the textures
@@ -465,29 +497,19 @@ impl<'b> NamedBufferReads<'b> {
         pass_index: usize,
         reads: &HashSet<String>,
         warnings: &mut Vec<Error>,
-    ) -> Vec<(String, OutputPin<TypedAtConstruction>)> {
+    ) -> Result<Vec<(String, OutputPin<TypedAtConstruction>)>> {
         let mut entries = Vec::new();
-        for read in &self.buffers {
-            let name = &read.buffer.name;
-            let texture_name = texture_binding_name(name);
-            let producer = match self.sources.get(name) {
-                Some(source) => *source,
-                None => {
-                    if reads.contains(&texture_name) {
-                        warnings.push(read_before_written(passes, pass_index, name));
-                    }
-                    *self
-                        .unwritten
-                        .entry(read.buffer.size.clone())
-                        .or_insert_with(|| {
-                            flat_color_image(graph, read.size, ColorValue::TRANSPARENT)
-                        })
-                }
-            };
+        let buffers: Vec<(String, OutputPin<DtySampler>)> = (self.buffers.iter())
+            .map(|read| (read.buffer.name.clone(), read.sampler))
+            .collect();
+        for (name, sampler) in buffers {
+            let texture_name = texture_binding_name(&name);
+            let is_read = reads.contains(&texture_name);
+            let producer = self.source_of(graph, (passes, pass_index), &name, is_read, warnings)?;
             entries.push((texture_name, producer.into_output_pin()));
-            entries.push((sampler_binding_name(name), read.sampler.into_output_pin()));
+            entries.push((sampler_binding_name(&name), sampler.into_output_pin()));
         }
-        entries
+        Ok(entries)
     }
 
     /// The pass `pass_index` rendered `node` into its TARGET, if it has one:
@@ -495,7 +517,7 @@ impl<'b> NamedBufferReads<'b> {
     /// into a persistent buffer, its state for the next frame. An earlier
     /// pass into it only feeds the later ones this frame: a state has one
     /// writer.
-    fn written(
+    pub(super) fn written(
         &mut self,
         graph: &mut HirGraph,
         passes: &[isf::Pass],
@@ -523,7 +545,7 @@ impl<'b> NamedBufferReads<'b> {
 
 /// A pass reading `buffer`, which no pass wrote yet this frame, reads it
 /// transparent: what it tells the user.
-fn read_before_written(passes: &[isf::Pass], pass_index: usize, buffer: &str) -> Error {
+pub(super) fn read_before_written(passes: &[isf::Pass], pass_index: usize, buffer: &str) -> Error {
     let writer = passes
         .iter()
         .position(|pass| pass.TARGET.as_deref() == Some(buffer));
@@ -557,7 +579,7 @@ fn vertex_shaders_wgsl(
 /// A sampler filtering both ways with `filter` and never reading the mip chain -
 /// the reference ISF implementation has no mipmaps, so a shader's LOD bias is a
 /// no-op there. See `132-Texture Sampling and VVISF Parity.md`.
-fn isf_sampler(filter: SamplerFilter) -> HirConstantSampler {
+pub(super) fn isf_sampler(filter: SamplerFilter) -> HirConstantSampler {
     HirConstantSampler::new(
         filter,
         MipmapMode::Off,

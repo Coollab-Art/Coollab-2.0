@@ -393,11 +393,11 @@ fn unwired_post_process_compiles() {
     compile(&previewed).unwrap();
 }
 
-/// Two placements of an ISF with a `PERSISTENT` buffer and `TIME` call
-/// one function, whose builtins it declares once, each call keeping its
-/// own state.
+/// Two placements of an ISF with a `PERSISTENT` buffer and `TIME`, the second reading the first,
+/// compile to one function more than one placement: the second's specialization for the first's
+/// code, each call keeping its own state.
 #[test]
-fn two_placements_of_a_stateful_scene_call_one_function() {
+fn a_stateful_scene_placed_twice_compiles_one_specialization_more() {
     let scenes = scenes();
     let alone = Previewed {
         graph: UiGraph {
@@ -421,9 +421,9 @@ fn two_placements_of_a_stateful_scene_call_one_function() {
             .functions()
             .count()
     };
-    // The graph's own, and the ISF's, the same whether it is placed once
-    // or twice.
-    assert_eq!(function_count(&twice), function_count(&alone));
+    // The ISF is a function, a call of it specialized for the code wired into it: the second
+    // placement, reading the first, is one more function, the first the same as alone.
+    assert_eq!(function_count(&twice), function_count(&alone) + 1);
 }
 
 /// A scene's states are named after what they are, not after the scene:

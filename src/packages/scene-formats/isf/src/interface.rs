@@ -3,7 +3,7 @@
 //! matches ISF names. See `248-Scenes Declare Slots.md`.
 
 use super::compile::{ParsedStages, PassTarget, determine_passes, output_target};
-use super::function::is_a_function;
+use super::function::output_buffer_format;
 use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
@@ -63,10 +63,24 @@ pub(crate) fn interface_of(
         // ISF shaders output `Color`s, stored as they come: past 1 in a FLOAT
         // or PERSISTENT pass, in [0, 1] in a generator's 8 bits, else in the
         // join of what its image inputs received.
-        let output = if is_a_function(isf, stages) {
-            // A function of a position returns its code, which its reader composes.
-            let function = foreign_read_type();
-            OutputSlotContract::computed_by_code(output_id, function.leaf_type(), function.encoding)
+        let output = if stages.is_a_function() {
+            match output_buffer_format(isf) {
+                // Its last pass renders into a buffer, stored as its host stores one.
+                Some(format) => OutputSlotContract::stored(
+                    output_id,
+                    LeafType::COLOR_IMAGE,
+                    foreign_color_convention(format)?,
+                ),
+                // A function of a position returns its code, which its reader composes.
+                None => {
+                    let function = foreign_read_type();
+                    OutputSlotContract::computed_by_code(
+                        output_id,
+                        function.leaf_type(),
+                        function.encoding,
+                    )
+                }
+            }
         } else {
             match target {
                 PassTarget::Format(format) => OutputSlotContract::stored(
@@ -326,55 +340,80 @@ mod tests {
         .encoding
     }
 
-    /// An image read only through the reads a function of a position can stand for is one:
-    /// the filter takes the function, and renders in 16-bit floats, since what it reads has
-    /// no storage to join and may overshoot.
+    /// A filter reading its image only through the reads a function of a position can stand
+    /// for is a function of a position too: it takes a function, and returns its code.
     #[test]
-    fn a_filter_reading_its_image_as_a_function_takes_one_and_renders_in_floats() {
+    fn a_filter_reading_its_image_as_a_function_is_one() {
         let source = r#"/*{ "INPUTS": [{ "NAME": "inputImage", "TYPE": "image" }] }*/
 void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }"#;
         let (interface, _) = interface_of_source(source);
         let input = interface.inputs[0].contract.leaf().unwrap();
         assert_eq!(input.carrier, slots::Carrier::Code);
-        let ProducedEncoding::Fixed(held) = &interface.outputs[0].contract.leaf().unwrap().encoding
-        else {
-            panic!("a filter of functions renders in a fixed format");
-        };
-        assert_eq!(held.format(), Some(Format::F16));
+        let output = interface.outputs[0].contract.leaf().unwrap();
+        assert_eq!(output.carrier, slots::Carrier::Code);
     }
 
-    /// A single-pass ISF reading no image is a function of a position, returned as its code;
-    /// one of several passes renders an image.
+    /// A user function taking a sampler is specialised for the image passed to it, its reads
+    /// rewritten: the ISF stays a function. One reading an image in a way no read function
+    /// stands for (`textureGather`), or with a vertex shader of its own, renders an image.
     #[test]
-    fn a_single_pass_isf_returns_a_function_and_a_multi_pass_one_an_image() {
-        let single_pass = output("", "{}");
-        assert_eq!(single_pass.carrier, slots::Carrier::Code);
+    fn what_a_function_cannot_read_makes_an_isf_render_an_image() {
+        let input = r#"{ "NAME": "inputImage", "TYPE": "image" }"#;
+        let through_a_function = output_of_code(
+            input,
+            "{}",
+            r"vec4 read(sampler2D image, vec2 uv) { return texture2D(image, uv); }
+              void main() { gl_FragColor = read(inputImage, isf_FragNormCoord); }",
+        );
+        assert_eq!(through_a_function.carrier, slots::Carrier::Code);
+        let gathered = output_of_code(
+            input,
+            "{}",
+            "void main() { gl_FragColor = textureGather(inputImage, isf_FragNormCoord); }",
+        );
+        assert_eq!(gathered.carrier, slots::Carrier::Data);
+        let source = format!(
+            r#"/*{{ "INPUTS": [{input}] }}*/ void main() {{ gl_FragColor = IMG_THIS_PIXEL(inputImage); }}"#
+        );
+        let isf = parse_isf(&source).unwrap();
+        let vertex = "void main() { isf_vertShaderInit(); }";
+        let stages = ParsedStages::parse(&isf, Some(vertex), IsfLevels::Picked).unwrap();
+        assert!(!stages.is_a_function());
+    }
+
+    /// An ISF of functions returns the function of its last pass, whatever passes into buffers
+    /// come before it; a last pass into a buffer returns the buffer, an image.
+    #[test]
+    fn an_isf_returns_a_function_unless_its_last_pass_renders_into_a_buffer() {
+        for passes in ["{}", r#"{ "TARGET": "a" }, {}"#] {
+            let function = output("", passes);
+            assert_eq!(function.carrier, slots::Carrier::Code, "{passes}");
+            assert!(matches!(
+                function.encoding,
+                ProducedEncoding::Fixed(Held::Value(_))
+            ));
+        }
+        let buffer = output("", r#"{}, { "TARGET": "a" }"#);
+        assert_eq!(buffer.carrier, slots::Carrier::Data);
         assert!(matches!(
-            single_pass.encoding,
-            ProducedEncoding::Fixed(Held::Value(_))
-        ));
-        let multi_pass = output("", r#"{ "TARGET": "a" }, {}"#);
-        assert_eq!(multi_pass.carrier, slots::Carrier::Data);
-        assert!(matches!(
-            multi_pass.encoding,
+            buffer.encoding,
             ProducedEncoding::Fixed(Held::Stored(_))
         ));
     }
 
-    /// A generator of several passes renders in 8 bits unless its last pass asks for floats,
-    /// which keep an overshoot.
+    /// A buffer is stored in 8 bits, as its host stores one, unless the pass into it asks for
+    /// floats, which keep an overshoot.
     #[test]
-    fn a_generator_overshoots_only_when_its_last_pass_renders_floats() {
-        let eight_bits = output("", r#"{ "TARGET": "a" }, {}"#);
+    fn a_buffer_overshoots_only_when_its_pass_renders_floats() {
+        let eight_bits = output("", r#"{ "TARGET": "a" }"#);
         let ProducedEncoding::Fixed(held) = eight_bits.encoding else {
-            panic!("a generator's output encoding is fixed");
+            panic!("a buffer's encoding is fixed");
         };
         assert!(held.encoding().is_in_range());
         assert_eq!(held.format(), Some(Format::UNORM8));
-        let ProducedEncoding::Fixed(floats) =
-            produced("", r#"{ "TARGET": "a" }, { "FLOAT": true }"#)
+        let ProducedEncoding::Fixed(floats) = produced("", r#"{ "TARGET": "a", "FLOAT": true }"#)
         else {
-            panic!("a FLOAT pass's output encoding is fixed");
+            panic!("a FLOAT buffer's encoding is fixed");
         };
         assert!(!floats.encoding().is_in_range(), "a float pass overshoots");
     }
