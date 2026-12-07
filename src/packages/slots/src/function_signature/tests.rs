@@ -299,10 +299,10 @@ fn distance_field() -> FunctionSignature {
     })
 }
 
-/// An unroled parameter is the candidate's unroled input at its position, whatever its id: a
+/// An unroled parameter is the candidate's unroled input of its type, whatever its id: a
 /// shape taking its `point` fits a function of a `position`.
 #[test]
-fn an_unroled_parameter_is_found_by_position_not_by_id() {
+fn an_unroled_parameter_is_found_by_type_not_by_id() {
     let mut shape = predicate(&["point"]);
     shape.outputs = vec![output("sdf", LeafType::single(ValueType::Number))];
     fit(&distance_field(), &shape, &BoundTypes::default()).unwrap();
@@ -329,4 +329,58 @@ fn roled_slots_do_not_count_among_the_positions() {
         fit(&distance_field(), &shape, &BoundTypes::default()).unwrap(),
         1
     );
+}
+
+/// `(position, label) -> Number`, its parameters and its output unroled.
+fn of_a_number_and_a_text() -> FunctionSignature {
+    FunctionSignature::Of(Signature {
+        inputs: vec![
+            input("position", ValueType::Number).contract,
+            input("label", ValueType::Text).contract,
+        ],
+        outputs: vec![output("distance", LeafType::single(ValueType::Number)).contract],
+    })
+}
+
+/// Unroled parameters of different types are each found by type, whatever the order the
+/// candidate declares its inputs in.
+#[test]
+fn unroled_inputs_declared_in_another_order_fit_by_type() {
+    let mut reversed = predicate(&[]);
+    reversed.inputs = vec![
+        input("name", ValueType::Text),
+        input("point", ValueType::Number),
+    ];
+    reversed.outputs = vec![output("sdf", LeafType::single(ValueType::Number))];
+    fit(&of_a_number_and_a_text(), &reversed, &BoundTypes::default()).unwrap();
+    assert_eq!(
+        wired_inputs(&of_a_number_and_a_text(), &reversed),
+        [id("point"), id("name")]
+    );
+}
+
+/// Several inputs of one type are paired in order with the parameters of that type.
+#[test]
+fn unroled_inputs_of_one_type_are_paired_in_order() {
+    let two_numbers = FunctionSignature::Of(Signature {
+        inputs: vec![
+            input("x", ValueType::Number).contract,
+            input("y", ValueType::Number).contract,
+        ],
+        outputs: vec![output("sum", LeafType::single(ValueType::Number)).contract],
+    });
+    let mut candidate = predicate(&["a", "b"]);
+    candidate.inputs[0].contract.id = id("first");
+    candidate.inputs[1].contract.id = id("second");
+    candidate.outputs = vec![output("sum", LeafType::single(ValueType::Number))];
+    let wired = wired_inputs(&two_numbers, &candidate);
+    assert_eq!(wired, [id("first"), id("second")]);
+}
+
+fn wired_inputs(signature: &FunctionSignature, candidate: &Interface) -> Vec<SlotId> {
+    let FunctionSignature::Of(signature) = signature else {
+        panic!("a signature of named parameters");
+    };
+    let wired = signature.wired_into(candidate).unwrap();
+    wired.into_iter().map(|(input, _)| input).collect()
 }

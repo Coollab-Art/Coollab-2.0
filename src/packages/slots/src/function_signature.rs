@@ -5,8 +5,8 @@
 //! is fed. See `333-Function Inputs and Owned Picks.md`.
 
 use crate::{
-    Archetype, BoundTypes, Carrier, Interface, Member, OutputSlot, OutputSlotContract, Placement,
-    Signature, SlotId, SlotType,
+    Archetype, BoundTypes, Carrier, InputSlotContract, Interface, Member, OutputSlot,
+    OutputSlotContract, Placement, Signature, SlotId, SlotType,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -17,10 +17,10 @@ use utils::{Result, ResultExt, unsupported_error, user_error};
 #[serde(rename_all = "snake_case")]
 pub enum FunctionSignature {
     /// Called with these inputs, each found among the scene's by its role where it has one,
-    /// else by its position among the unroled ones: the k-th unroled parameter is the scene's
-    /// k-th unroled positional input, whatever its id. Its outputs are found the same way: a
-    /// transition's `from`, `to` and `progress` to an image. Inputs of the scene it does not
-    /// list keep what they are set to.
+    /// else by its type, whatever its id: the scene's unroled positional input a wire of the
+    /// parameter's type goes into, several such paired in order. Its outputs are found the same
+    /// way: a transition's `from`, `to` and `progress` to an image. Inputs of the scene it does
+    /// not list keep what they are set to.
     Of(Signature),
     /// Called on each row of the Table the generic input `table` is bound to, each input of
     /// the scene reading the member of the row standing for it, as the implicit map finds one
@@ -82,51 +82,80 @@ impl FunctionSignature {
 /// [`FunctionSignature::fit`] for [`FunctionSignature::Of`]: `candidate` placed with each
 /// parameter wired into the input standing for it, as a wire places it.
 fn fit_of(signature: &Signature, candidate: &Interface) -> Result<(usize, BoundTypes)> {
-    let mut wired = Vec::new();
-    {
-        let mut unroled =
-            (candidate.positional_inputs()).filter(|input| input.contract.role.is_none());
-        for parameter in &signature.inputs {
-            let found = match &parameter.role {
-                Some(role) => (candidate.inputs.iter())
-                    .find(|input| input.contract.role.as_ref() == Some(role)),
-                None => unroled.next(),
-            };
-            let Some(found) = found else {
-                return Err(user_error!("it takes no '{}'", parameter.id));
-            };
-            wired.push((found.contract.id.clone(), parameter.slot_type()));
-        }
-    }
+    let wired = signature.wired_into(candidate)?;
     let placement = candidate.placement(None, |id| {
         (wired.iter())
             .find(|(wired, _)| wired == id)
             .map(|(_, slot_type)| slot_type.clone())
     })?;
     let mut first = 0;
-    let mut unroled = (candidate.outputs.iter().enumerate())
-        .filter(|(_, output)| output.contract.role.is_none())
-        .map(|(index, _)| index);
+    let mut taken = Vec::new();
     for (rank, wanted) in signature.outputs.iter().enumerate() {
+        let wanted_type = wanted.slot_type();
         let found = match &wanted.role {
-            Some(role) => (candidate.outputs.iter())
-                .position(|output| output.contract.role.as_ref() == Some(role)),
-            None => unroled.next(),
+            Some(role) => {
+                let found = (candidate.outputs.iter())
+                    .position(|output| output.contract.role.as_ref() == Some(role));
+                if let Some(found) = found {
+                    fit_of_output(&candidate.outputs[found], &placement, found, &wanted_type)?;
+                }
+                found
+            }
+            None => (candidate.outputs.iter().enumerate()).position(|(index, output)| {
+                output.contract.role.is_none()
+                    && !taken.contains(&index)
+                    && fit_of_output(output, &placement, index, &wanted_type).is_ok()
+            }),
         };
         let Some(found) = found else {
-            return Err(user_error!("it gives no '{}'", wanted.id));
+            return Err(user_error!("it gives no '{}', a {wanted_type}", wanted.id));
         };
-        fit_of_output(
-            &candidate.outputs[found],
-            &placement,
-            found,
-            &wanted.slot_type(),
-        )?;
+        taken.push(found);
         if rank == 0 {
             first = found;
         }
     }
     Ok((first, placement.bound_types))
+}
+
+impl Signature {
+    /// The input of `candidate` each of its parameters is wired into, with the parameter's
+    /// type, in its order: the input playing its role where it has one, else the first unroled
+    /// positional input not taken that takes its type, as it is or lifted, never converted.
+    /// Errs, as the user's, on a parameter no input takes.
+    pub fn wired_into(&self, candidate: &Interface) -> Result<Vec<(SlotId, SlotType)>> {
+        let mut wired: Vec<(SlotId, SlotType)> = Vec::new();
+        for parameter in &self.inputs {
+            let slot_type = parameter.slot_type();
+            let found = match &parameter.role {
+                Some(role) => (candidate.inputs.iter())
+                    .find(|input| input.contract.role.as_ref() == Some(role)),
+                None => (candidate.positional_inputs()).find(|input| {
+                    input.contract.role.is_none()
+                        && !wired.iter().any(|(wired, _)| *wired == input.contract.id)
+                        && takes(candidate, &input.contract, &slot_type)
+                }),
+            };
+            let Some(found) = found else {
+                return Err(user_error!("it takes no '{}', a {slot_type}", parameter.id));
+            };
+            wired.push((found.contract.id.clone(), slot_type));
+        }
+        Ok(wired)
+    }
+}
+
+/// `input`, of `candidate`, takes a wire of `slot_type` as it is, a subtype, or lifted: its
+/// code applying a function of it.
+fn takes(candidate: &Interface, input: &InputSlotContract, slot_type: &SlotType) -> bool {
+    let placed = candidate.placement(None, |id| (*id == input.id).then(|| slot_type.clone()));
+    let Ok(placed) = placed else {
+        return false;
+    };
+    let dimension = placed.bound_types.dimension();
+    input.applied(slot_type, dimension).is_some()
+        || (input.bound_type(&placed.bound_types))
+            .is_ok_and(|bound| slot_type.is_subtype_of(&bound))
 }
 
 /// [`FunctionSignature::fit`] for [`FunctionSignature::OnRowsOf`], `row` the Table its rows
