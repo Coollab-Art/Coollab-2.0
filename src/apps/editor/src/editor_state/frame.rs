@@ -252,7 +252,7 @@ impl EditorState {
         match warning {
             Ok(()) => self.errors.clear_status(&StatusKey::RenderWarning),
             Err(warning) => {
-                let location = (!located.is_empty()).then(|| Location::Nodes(located));
+                let location = (!located.is_empty()).then_some(Location::Nodes(located));
                 self.errors
                     .set_status(StatusKey::RenderWarning, warning, location);
             }

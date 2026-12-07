@@ -546,11 +546,11 @@ impl Document {
     /// is no particle scene.
     pub fn verify_may_hold(&self, scene: SceneId, kind: &UiNodeKind) -> Result<()> {
         let scene_kind = self.authored_kind_of(scene)?;
-        if let Some(entry) = kind.scene() {
-            if self.scene(entry).is_some() && !self.entry_to_place(entry)?.can_be_placed_as_scene()
-            {
-                return Err(rule_wired_by_no_graph_error());
-            }
+        if let Some(entry) = kind.scene()
+            && self.scene(entry).is_some()
+            && !self.entry_to_place(entry)?.can_be_placed_as_scene()
+        {
+            return Err(rule_wired_by_no_graph_error());
         }
         if let Some(rule) = kind.rule()
             && self.scene(rule.entry()).is_some()

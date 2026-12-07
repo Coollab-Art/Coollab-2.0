@@ -246,9 +246,9 @@ fn adapt_isf_glsl(
     translation_unit: &mut ast::TranslationUnit,
     stage: naga::ShaderStage,
 ) -> Result<()> {
-    // ISF shaders are OpenGL-style GLSL, with OpenGL's bottom-left Y origin (`41-Sampler Alias
-    // and Inline Y-Flip.md`), from a fixed input set, so any bare `uniform` is never fed; location
-    // 0 is reserved for the host's isf_FragNormCoord varying.
+    // ISF shaders are OpenGL-style GLSL, with OpenGL's bottom-left Y origin
+    // (`41-Sampler Alias and Inline Y-Flip.md`), from a fixed input set, so any bare `uniform` is
+    // never fed; location 0 is reserved for the host's isf_FragNormCoord varying.
     apply_foreign_glsl_fixes(translation_unit, stage, 1)?;
     // ISF-specific aliases: `vv_*` from v1 stay valid in v2 shaders that still ship
     // them, but naga doesn't know about that history. See `20-ISF Versions.md`.
