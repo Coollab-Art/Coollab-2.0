@@ -388,9 +388,13 @@ impl GraphSource {
         self.project_read_as_function();
     }
 
-    /// The function of its role inputs each UiNode's Brick may be passed as, from what is wired
-    /// into it: what every wire out of it asks of it.
+    /// The function of its role inputs each UiNode's Brick may be passed as, from what the user
+    /// wired into it - never what it owns, a default or a pick, which a wire reading it as a
+    /// function ignores: what every wire out of it asks of it.
     fn project_passed_as_function(&mut self) {
+        let is_owned = |node: NodeId| {
+            (self.graph.node(node)).is_some_and(|node| node.payload.owner().is_some())
+        };
         let passed: Vec<(NodeId, Option<PassedAsFunction>)> = (self.graph.nodes())
             .map(|(id, node)| {
                 let payload = &node.payload;
@@ -398,7 +402,11 @@ impl GraphSource {
                     interface.passed_as_function(
                         &payload.instance_label,
                         payload.bound_types().dimension(),
-                        |input| self.wired_type(id, input),
+                        |input| {
+                            let from = self.source_of(id, input)?;
+                            (!is_owned(from.node)).then_some(())?;
+                            self.output_type(from)
+                        },
                     )
                 });
                 (id, passed)

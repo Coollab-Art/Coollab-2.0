@@ -5,7 +5,7 @@ use crate::command::{
 };
 use crate::document::{Edit, NodeId};
 use crate::placeable::verify_placeable;
-use coollab_formats::ui_graph::{OwnedAs, OwnedNode, Owner, output_feeding, owned_id};
+use coollab_formats::ui_graph::{OwnedNode, Owner, output_feeding, owned_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
@@ -71,7 +71,6 @@ impl Command for PickScene {
             owner: Owner::Input {
                 node: self.node,
                 input: slot,
-                kind: OwnedAs::Picked,
             },
             values_set_by_owner: BTreeMap::new(),
             output: Some(output),

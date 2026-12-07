@@ -1,5 +1,6 @@
 use super::wiring::{
-    NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image, wired_slot_type,
+    NodeWires, Target, Wire, connect_and_plug, converted_producer, is_shown_by_the_root,
+    unwired_image, wired_slot_type,
 };
 use super::{
     InputsFrom, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at,
@@ -42,9 +43,9 @@ pub(super) struct SceneLowering<'a> {
     enclosing: Vec<NodeId>,
     inputs: InputsFrom,
     producers: HashMap<UiNodeIndex, Placed>,
-    /// The UiNode previewed, which the root shows as the function of its role inputs where that
-    /// function is plotted or shown as a ramp (`compiler::is_shown_as_a_plot_or_ramp`): a Sine
-    /// previewed plots its wave.
+    /// The UiNode previewed, which the root shows as the function of its role inputs where
+    /// nothing fills them and that function is plotted or shown as a ramp
+    /// (`compiler::is_shown_as_a_plot_or_ramp`): a Sine previewed plots its wave.
     // TODO(Functions) the preview root as a reader with an input contract - a function of one
     // number, shown as a plot or a ramp - read through `function_read_by` like any other reader,
     // instead of a field of its own; needs an `AcceptedEncodings` kind for it.
@@ -91,8 +92,11 @@ pub(super) struct Placed {
     /// A Brick as the function of its role inputs, decided by what the user wired into it alone,
     /// which a wire reads in place of its value where its reader takes that function.
     pub(super) passed_as_function: Option<PassedAsFunction>,
-    /// That function, built only where a wire reads it.
+    /// That function, built only where a wire reads it, or the preview shows it.
     pub(super) function: Option<OutputPin<TypedAtConstruction>>,
+    /// Whether the preview shows that function rather than its value: previewed, nothing fills
+    /// its role inputs, and the function is plotted or shown as a ramp.
+    pub(super) previewed_as_function: bool,
 }
 
 impl Placed {
@@ -101,6 +105,7 @@ impl Placed {
             outputs,
             passed_as_function: None,
             function: None,
+            previewed_as_function: false,
         }
     }
 }
@@ -411,36 +416,36 @@ impl<'a> SceneLowering<'a> {
         let scene = self.scenes.get(placed_scene.scene)?;
         let interface = scene.interface().ready_or_error()?;
         let owned = (self.index.owned_by.get(&ui_node.id).cloned()).unwrap_or_default();
-        let ui_graph = self.ui_graph;
-        let owned_as = |from: UiNodeIndex| {
-            let is_owned = owned.iter().any(|(index, _)| *index == from);
-            (node_at(ui_graph, from).ok())
-                .and_then(|node| node.owner.as_ref())
-                .filter(|_| is_owned)
-                .map(Owner::is_picked)
-        };
+        let is_owned = |from: UiNodeIndex| owned.iter().any(|(index, _)| *index == from);
         // The wires of UiNodes it does not own, which it places after: a renderer's Table of
         // particles is one, which what it owns reads the shape of.
-        let mut wired = self.wires_into_from(graph, index, Some(interface), |from| {
-            owned_as(from).is_none()
-        })?;
+        let mut wired =
+            self.wires_into_from(graph, index, Some(interface), |from| !is_owned(from))?;
         let particles = drawn_particles(interface, &wired, implicit.as_ref())
             .or_else(|| inherited.and_then(|inherited| inherited.particles.clone()));
         let inherited_by_owned = Inherited {
             particles: particles.clone(),
         };
         let mut warnings = self.place_owned(graph, &owned, &inherited_by_owned)?;
-        // The user's wires, picks included, alone decide whether it is passed as a function: its
-        // role inputs' defaults are only for what reads its value, which a wire passing the Brick
-        // as a function does not.
-        let is_picked = |from| owned_as(from) == Some(true);
-        wired.extend(self.wires_into_from(graph, index, Some(interface), is_picked)?);
+        // The user's wires alone decide whether it can be passed as a function: what it owns - a
+        // default or a pick, alike - fills its role inputs only for what reads its value, while a
+        // wire reading it as a function takes them as arguments.
         let wired_type = |input: &SlotId| wired_slot_type(&wired, input);
         let dimension = (interface.bound_dimension(None, wired_type)?).unwrap_or_default();
         let passed_as_function =
             interface.passed_as_function(&ui_node.instance_label, dimension, wired_type);
-        let is_a_default = |from| owned_as(from) == Some(false);
-        wired.extend(self.wires_into_from(graph, index, Some(interface), is_a_default)?);
+        wired.extend(self.wires_into_from(graph, index, Some(interface), is_owned)?);
+        // Previewed, it shows its function only while nothing fills its role inputs: a Sine plots
+        // its wave, an Outline outlines its Disk.
+        let fills_a_role_input = owned.iter().any(|(_, input)| {
+            (interface.input(input.as_str()))
+                .is_some_and(|input| input.contract.input_kind() == InputKind::Role)
+        });
+        let previewed_as_function = self.previewed == Some(index)
+            && !fills_a_role_input
+            && passed_as_function
+                .as_ref()
+                .is_some_and(is_shown_by_the_root);
         if let Some(particles) = &particles {
             let unset = |id: &SlotId| {
                 !ui_node.values_set_by_owner.contains_key(id)
@@ -489,7 +494,7 @@ impl<'a> SceneLowering<'a> {
             graph.add_node(call)
         };
         let function = match &passed_as_function {
-            Some(passed) if self.is_read_as_function(index, passed) => {
+            Some(passed) if previewed_as_function || self.is_read_as_function(index, passed) => {
                 Some(self.place_as_function(graph, ui_node, scene, &wired, &bound, passed)?)
             }
             Some(_) | None => None,
@@ -498,6 +503,7 @@ impl<'a> SceneLowering<'a> {
             outputs,
             passed_as_function,
             function,
+            previewed_as_function,
         };
         Ok((placed, warnings))
     }

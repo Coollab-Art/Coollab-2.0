@@ -228,7 +228,6 @@ fn owned_by(owner: &UiNode, input: &str, scene: SceneId, instance_label: &str) -
     owned.owner = Some(Owner::Input {
         node: owner.id,
         input: SlotId::new(input).unwrap(),
-        kind: OwnedAs::Picked,
     });
     owned
 }

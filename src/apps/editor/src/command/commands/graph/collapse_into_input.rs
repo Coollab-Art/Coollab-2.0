@@ -5,7 +5,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Document, NodeId};
-use coollab_formats::ui_graph::{OwnedAs, Owner, owned_id};
+use coollab_formats::ui_graph::{Owner, owned_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{OptionExt, Result, user_error};
@@ -90,6 +90,5 @@ fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
     Ok(Owner::Input {
         node: wire.to.node,
         input: input.id().clone(),
-        kind: OwnedAs::Picked,
     })
 }

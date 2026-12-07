@@ -650,6 +650,54 @@ fn passing_a_brick_as_a_function_wins_over_its_role_default() {
     compile_against(&outlined, &scenes).unwrap();
 }
 
+/// Outline and Bands, the Outline's shape defaulting to a Disk.
+fn outline_scenes() -> Scenes {
+    let defaults = BTreeMap::from([(DISK_ENTRY.parse().unwrap(), DISK_ID)]);
+    let mut scenes = lifting_scenes();
+    scenes.insert_keeping_compiles(
+        brick_scene(OUTLINE_ID, "Outline", OUTLINE).with_resolved_entries(defaults),
+    );
+    scenes.insert_keeping_compiles(brick_scene(BANDS_ID, "Bands", BANDS));
+    scenes
+}
+
+/// A scene picked for an Outline's shape is no wire of the user's: a wire reading the Outline as
+/// a function of its shape takes it as its argument, ignoring the pick.
+#[test]
+fn a_brick_whose_role_input_is_picked_is_still_passed_as_a_function() {
+    let outline = ui_node(OUTLINE_ID, "outline");
+    let square = owned_by(&outline, "shape", DISK_ID, "picked");
+    let passed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![square, outline, ui_node(BANDS_ID, "bands")],
+            connections: vec![
+                connection(0, "main", 1, "shape"),
+                connection(1, "main", 2, "profile"),
+            ],
+        },
+        shown: UiNodeIndex(2),
+    };
+    compile_against(&passed, &outline_scenes()).unwrap();
+}
+
+/// Previewed alone, an Outline shows the Disk its shape defaults to, outlined - a shape - not the
+/// function of its shape: what fills its role inputs is what its value reads.
+#[test]
+fn a_brick_whose_role_input_is_filled_previewed_is_its_value() {
+    let previewed = shown_last(vec![ui_node(OUTLINE_ID, "outline")], vec![]);
+    let scenes = outline_scenes();
+    let (graph, _) = build_preview(&previewed, &scenes).unwrap();
+    let PinType::ValueFunction(shown) = &graph.output_pin_specs()[0].pin_type else {
+        panic!("the Outline previewed is shown as no shape");
+    };
+    assert!(
+        shown.form.is_function_of(slots::ValueType::Position2D),
+        "{shown:?}"
+    );
+    compile_against(&previewed, &scenes).unwrap();
+}
+
 /// Previewed alone, a Brick whose role input is a number is shown as the function of it, which
 /// the root plots: a Sine shows its wave, not its value at its default.
 #[test]

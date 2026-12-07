@@ -232,15 +232,12 @@ impl SceneLowering<'_> {
     }
 
     /// Whether a wire out of the UiNode at `index`, a Brick `passed` as a function, reads that
-    /// function ([`Self::wires_into`]): what it is built for.
+    /// function ([`Self::wires_into`]): what it is built for, besides the preview.
     pub(super) fn is_read_as_function(
         &self,
         index: UiNodeIndex,
         passed: &PassedAsFunction,
     ) -> bool {
-        if self.previewed == Some(index) && is_shown_by_the_root(passed) {
-            return true;
-        }
         (self.connections_out_of(index).iter())
             .filter(|connection| connection.from_output.member.is_root())
             .any(|connection| {
@@ -258,7 +255,7 @@ impl SceneLowering<'_> {
 
 /// Whether the root shows the function `passed` would be passed as: plotted, or as a ramp. One of
 /// a value no working encoding holds (a text) is shown neither way.
-fn is_shown_by_the_root(passed: &PassedAsFunction) -> bool {
+pub(super) fn is_shown_by_the_root(passed: &PassedAsFunction) -> bool {
     let Passability::Passable(function) = &passed.passability else {
         return false;
     };

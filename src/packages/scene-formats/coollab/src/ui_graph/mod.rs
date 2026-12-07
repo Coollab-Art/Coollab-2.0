@@ -151,29 +151,13 @@ pub struct UiNode {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Owner {
-    /// The UiNode `node`, whose input `input` it feeds.
-    Input {
-        node: NodeId,
-        input: SlotId,
-        kind: OwnedAs,
-    },
+    /// The UiNode `node`, whose input `input` it feeds: the input's default function, or one
+    /// the user picked or collapsed into it, alike. Never a wire of the user's: a wire reading
+    /// its owner as a function takes the input as an argument, ignoring it.
+    Input { node: NodeId, input: SlotId },
     /// The particle scene holding it: the renderer drawing its particles while it places none
     /// of its own ([`implicit_renderer_id`]).
     Scene,
-}
-
-/// How an owned UiNode came to feed its owner's input.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum OwnedAs {
-    /// The input's default function, placed by the document converging: read as a function only
-    /// where its reader reads one, never deciding whether its owner is passed as a function.
-    Default,
-    /// A scene the user picked, or a UiNode they collapsed into the input: a choice of theirs,
-    /// which counts as a wire of theirs.
-    Picked,
 }
 
 impl Owner {
@@ -188,17 +172,6 @@ impl Owner {
     /// The UiNode owning it; `None` for the scene's own.
     pub fn node(&self) -> Option<NodeId> {
         self.fed().map(|(node, _)| node)
-    }
-
-    /// Whether it is a pick of the user's ([`OwnedAs::Picked`]).
-    pub fn is_picked(&self) -> bool {
-        matches!(
-            self,
-            Owner::Input {
-                kind: OwnedAs::Picked,
-                ..
-            }
-        )
     }
 }
 
@@ -484,8 +457,10 @@ pub fn build_preview_graph(
     );
     lowering.previewed = Some(previewed);
     let warnings = lowering.lower(&mut graph, &[previewed])?;
-    if let Some(function) = (lowering.placed(previewed)).and_then(|placed| placed.function.clone())
-    {
+    let shown_function = (lowering.placed(previewed))
+        .filter(|placed| placed.previewed_as_function)
+        .and_then(|placed| placed.function.clone());
+    if let Some(function) = shown_function {
         graph.set_output(function);
         return Ok((graph, warnings));
     }

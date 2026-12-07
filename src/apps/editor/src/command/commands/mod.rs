@@ -543,10 +543,9 @@ fn add_portable_nodes(
         }
         // Owned by its owner's copy; one whose owner stays behind is a UiNode of its own.
         let owner = (node.owner).and_then(|owner| match owner {
-            Owner::Input { node, input, kind } => Some(Owner::Input {
+            Owner::Input { node, input } => Some(Owner::Input {
                 node: *added.get(&node)?,
                 input,
-                kind,
             }),
             Owner::Scene => Some(Owner::Scene),
         });

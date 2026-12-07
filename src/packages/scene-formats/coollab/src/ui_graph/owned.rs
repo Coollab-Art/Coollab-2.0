@@ -6,7 +6,7 @@
 //! and what [`place_owned_defaults`] does to a [`UiGraph`] built without an editor. See
 //! `333-Function Inputs and Owned Picks.md`.
 
-use super::{OwnedAs, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, renderer_table_input};
+use super::{Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, renderer_table_input};
 use crate::default_function::places_a_function;
 use crate::{PlacedAs, PlacedScene, UiNodeKind};
 use runtime::NodeId;
@@ -256,7 +256,6 @@ fn push_owned_tree(
             owner: Owner::Input {
                 node: owner,
                 input: default.input.clone(),
-                kind: OwnedAs::Default,
             },
             values_set_by_owner: default.values.clone(),
             output: Some(default.output.clone()),
