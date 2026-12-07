@@ -1,4 +1,4 @@
-use crate::{Graph, NodeIdentifier, Wire};
+use crate::{Graph, NodeContent, NodeIdentifier, Wire};
 use std::collections::BTreeSet;
 
 /// What is selected: nodes and wires alike, so one Delete removes both.
@@ -68,9 +68,18 @@ impl<I: NodeIdentifier> Selection<I> {
         self.wires.extend(other.wires.iter().copied());
     }
 
-    /// Drops what the graph no longer holds.
-    pub(super) fn retain_present<N>(&mut self, graph: &Graph<N, I>) {
-        self.nodes.retain(|id| graph.contains(*id));
-        self.wires.retain(|wire| graph.wires().contains(wire));
+    /// Drops what the graph no longer holds, and what `content` hides: a node hidden since it
+    /// was selected, a wire touching one.
+    pub(super) fn retain_shown<N, C: NodeContent<Node = N, Id = I>>(
+        &mut self,
+        graph: &Graph<N, I>,
+        content: &mut C,
+    ) {
+        let mut is_shown =
+            |id: I| (graph.node(id)).is_some_and(|node| content.is_shown(&node.payload));
+        self.nodes.retain(|id| is_shown(*id));
+        self.wires.retain(|wire| {
+            graph.wires().contains(wire) && is_shown(wire.from.node) && is_shown(wire.to.node)
+        });
     }
 }

@@ -54,7 +54,8 @@ impl Command for AddImported {
                 nodes.push(add_node(ctx, &placing(*other), beside, None)?);
             }
             ctx.node_graph.show_scene(scene);
-            ctx.node_graph.set_selection(Selection::of_nodes(nodes));
+            ctx.node_graph
+                .set_selection(ctx.document, Selection::of_nodes(nodes));
         }
         Ok(CommandOutput::Json(serde_json::json!({ "scenes": added })).into())
     }

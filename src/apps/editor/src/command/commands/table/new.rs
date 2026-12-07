@@ -76,7 +76,7 @@ impl Command for New {
                 None,
             )?;
             ctx.node_graph.show_scene(placed_in);
-            ctx.node_graph.select_only(id);
+            ctx.node_graph.select_only(ctx.document, id);
             node = Some(id);
         }
         Ok(CommandOutput::Json(serde_json::json!({ "scene": scene, "node": node })).into())

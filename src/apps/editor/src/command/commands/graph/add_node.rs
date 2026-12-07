@@ -39,7 +39,7 @@ impl Command for AddNode {
         let id = add_node(ctx, &self.placing, self.place_at, self.input.as_ref())?;
         // What the user just made is what they want to set in the Inspector,
         // whichever end of a wire it landed on.
-        ctx.node_graph.select_only(id);
+        ctx.node_graph.select_only(ctx.document, id);
         Ok(CommandOutput::Node(id).into())
     }
 

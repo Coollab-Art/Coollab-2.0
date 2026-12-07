@@ -12,7 +12,9 @@ use std::collections::BTreeSet;
 use utils::Result;
 
 /// Select these nodes and wires and nothing else - both empty deselects
-/// everything. Selection is view state, so this is not undoable; it exists
+/// everything. A node hidden inside another (a function picked for its input)
+/// selects the one showing it, and a wire touching it is left out.
+/// Selection is view state, so this is not undoable; it exists
 /// so a script or an agent can drive the selection-dependent commands, the
 /// Inspector and the Table tab. The preview does not follow it:
 /// `preview.show_node` picks what it shows.
@@ -26,10 +28,13 @@ pub struct Select {
 
 impl Command for Select {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        ctx.node_graph.set_selection(Selection {
-            nodes: self.nodes,
-            wires: self.wires,
-        });
+        ctx.node_graph.set_selection(
+            ctx.document,
+            Selection {
+                nodes: self.nodes,
+                wires: self.wires,
+            },
+        );
         Ok(CommandOutput::Nothing.into())
     }
 

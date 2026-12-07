@@ -252,12 +252,22 @@ impl NodeGraphState {
         }
     }
 
-    pub fn select_only(&mut self, id: NodeId) {
-        self.canvas.select_only(id);
-        self.last_single_selection = Some(id);
+    pub fn select_only(&mut self, document: &Document, id: NodeId) {
+        self.set_selection(document, Selection::of_nodes([id]));
     }
 
-    pub fn set_selection(&mut self, selection: Selection<NodeId>) {
+    /// Selects what the canvas shows of `selection`: a UiNode another owns is never selected, its
+    /// outermost owner is in its place, and a wire touching it is dropped.
+    pub fn set_selection(&mut self, document: &Document, selection: Selection<NodeId>) {
+        let is_owned = |node: NodeId| document.outermost_owner(node) != node;
+        let selection = Selection {
+            nodes: (selection.nodes.into_iter())
+                .map(|node| document.outermost_owner(node))
+                .collect(),
+            wires: (selection.wires.into_iter())
+                .filter(|wire| !is_owned(wire.from.node) && !is_owned(wire.to.node))
+                .collect(),
+        };
         if let Some(&only) = single(&selection.nodes) {
             self.last_single_selection = Some(only);
         }

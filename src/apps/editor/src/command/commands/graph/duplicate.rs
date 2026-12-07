@@ -79,11 +79,8 @@ impl Command for Duplicate {
         for edit in incoming {
             ctx.apply(edit)?;
         }
-        // The UiNodes they own are shown inside them, never selected.
-        let shown = (added.into_values()).filter(|id| {
-            (ctx.document.node(*id)).is_some_and(|node| node.payload.owner().is_none())
-        });
-        ctx.node_graph.set_selection(Selection::of_nodes(shown));
+        ctx.node_graph
+            .set_selection(ctx.document, Selection::of_nodes(added.into_values()));
         Ok(CommandOutput::Nothing.into())
     }
 

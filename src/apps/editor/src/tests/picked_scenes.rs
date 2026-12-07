@@ -465,6 +465,16 @@ fn a_copy_carries_its_pick_and_the_values_set_on_it() {
     assert!(editor.take_error().is_none());
 }
 
+/// A pick is shown inside its owner, never on its own: selecting it, as "Show me where" on its
+/// error does, selects its owner.
+#[test]
+fn selecting_a_pick_selects_its_owner() {
+    let mut editor = TestEditor::new();
+    let (outline, square) = outline_of_an_edited_square(&mut editor);
+    select(&mut editor, square);
+    assert_eq!(selected(&editor), outline);
+}
+
 /// Selects `node` alone, the Inspector showing it.
 fn select(editor: &mut TestEditor, node: NodeId) {
     editor

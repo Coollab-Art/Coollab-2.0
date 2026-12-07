@@ -39,6 +39,7 @@ fn show_changes(ctx: &mut CommandContext, mut changes: Changes) {
     if let Some(edited) = changes.edited.remove(&scene)
         && !edited.is_empty()
     {
-        ctx.node_graph.set_selection(Selection::of_nodes(edited));
+        ctx.node_graph
+            .set_selection(ctx.document, Selection::of_nodes(edited));
     }
 }
