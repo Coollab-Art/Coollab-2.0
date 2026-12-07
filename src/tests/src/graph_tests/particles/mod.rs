@@ -3,34 +3,135 @@
 //! tests' own; `attractor`, `attractor_to_disk`, `boids`, `bouncing`, `burst_on_finishing`,
 //! `collision_in_a_pool`, `color_from_image`, `constrained_to_disk`, `fireworks`, `fountain`,
 //! `particles_from_image`, `pile`, `pile_at_default_bounciness`, `pile_in_one_pass`,
-//! `pile_of_boxes`, `push_by_image`, `spawn_from_table` and `wrapping` read the shipped ones
-//! (`res/Library`).
+//! `pile_of_boxes`, `push_by_image`, `spawn_from_table`, `wrapping` and the checked tests of the
+//! piles (`*_settles`, `collision_in_a_pool_steady`) read the shipped ones (`res/Library`).
 
 use crate::graph_tests;
-use compiler::hir_graph::HirGraph;
-use compiler::particles::{Dimension, ParticleRule, ParticleRuleInstance};
+use crate::graph_tests::add_shape_drawing;
+use compiler::hir_graph::*;
+use compiler::ir::*;
+use compiler::particles::{
+    Dimension, HirParticleSprites, HirParticleSystem, ParticleRule, ParticleRuleInstance,
+    ParticleShape,
+};
+use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::plug_unwired_value_inputs_with_constants;
+use compiler::table::HirSortRows;
 use coollab_formats::{read_rule_source, shipped_modules};
+use glam::DVec2;
+use runtime::operations::prelude::{DataType, DtyColorImage};
 use runtime::{NodeId, UiNodePath};
+use slots::Table;
+use slots::prelude::*;
 use std::sync::Arc;
 
 /// The rule file `text`, its imports resolved through the shipped modules, placed by the UiNode
 /// `counter` in a 2D system, driving every role and filtering nothing.
 pub(crate) fn rule_instance(counter: u64, text: &str) -> crate::Result<ParticleRuleInstance> {
     let rule = ParticleRule::new(read_rule_source(text, &shipped_modules())?)?;
-    ParticleRuleInstance::new(
-        UiNodePath::of_ui_node(NodeId::new(0, counter)),
-        Arc::new(rule),
-        Dimension::Two,
-    )
+    ParticleRuleInstance::new(ui_node_path(counter), Arc::new(rule), Dimension::Two)
+}
+
+/// The path of the UiNode `counter` of the test's graph.
+pub(crate) fn ui_node_path(counter: u64) -> UiNodePath {
+    UiNodePath::of_ui_node(NodeId::new(0, counter))
+}
+
+/// Each value input of each rule of `system` fed its value in `values`, by its rule's UiNode
+/// counter and its slot, else its default.
+pub(crate) fn feed_inputs(
+    graph: &mut HirGraph,
+    system: &mut HirParticleSystem,
+    rules: &[ParticleRuleInstance],
+    values: &[(u64, &str, Value)],
+) -> crate::Result<()> {
+    for rule in rules {
+        let inputs = rule.reflected.inputs();
+        for input in inputs.iter().filter(|input| !input.contract.compile_time) {
+            let slot = &input.contract.id;
+            let value = (values.iter())
+                .find(|(counter, id, _)| ui_node_path(*counter) == rule.id && *id == slot.as_str())
+                .map(|(_, _, value)| value.clone())
+                .or_else(|| input.fields(Dimension::Two).default.clone())
+                .expect("a rule's value input has a default");
+            system
+                .rule_input(&rule.id, slot)?
+                .connect(graph.add_node(HirConstantDyn::new(value)))?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn number(value: f64) -> Value {
+    Value::Number(NumberValue(value))
+}
+
+pub(crate) fn vector(x: f64, y: f64) -> Value {
+    Value::Vector2(Vector2Value(DVec2::new(x, y)))
+}
+
+/// `particles`, a particle Table of type `table`, drawn: each particle as `shape`, softened as
+/// a Soft Shape is by default.
+pub(crate) fn draw(
+    graph: &mut HirGraph,
+    particles: OutputPin<TypedAtConstruction>,
+    table: Table,
+    shape: ParticleShape,
+) -> crate::Result<OutputPin<DtyColorImage>> {
+    let mut sprites = HirParticleSprites::new(table)?;
+    sprites.particles.connect(particles)?;
+    sprites.sprite.connect(add_shape_drawing(graph, shape)?)?;
+    plug_unwired_value_inputs_with_constants(graph, &mut sprites)?;
+    Ok(graph.add_node(sprites))
+}
+
+/// `rows`, a Table of type `table` the GPU gives, read back whole (`HirReadBack`), its columns
+/// with their count in one readback, so the CPU knows how many rows it has, and sorted by
+/// `element_id`, since the GPU may append them in no fixed order. Nothing is read back before
+/// the readback lands, which a test, awaiting it, never shows: the match's case without a Table
+/// gives an empty one.
+pub(crate) fn read_back(
+    graph: &mut HirGraph,
+    rows: OutputPin<TypedAtConstruction>,
+    table: &Table,
+) -> crate::Result<OutputPin<TypedAtConstruction>> {
+    let table_type = rows.pin_type().into_data_type()?;
+    let read_back = graph.add_node(HirReadBack::of(rows)?);
+    let mut sorted = HirMatchOption::new(
+        table_type.clone(),
+        table_type.clone(),
+        Box::new(sorted_by_id(table, table_type)?),
+        Box::new(no_rows(table)?),
+    );
+    sorted.option.connect(read_back)?;
+    Ok(graph.add_node(sorted))
+}
+
+/// The Table it is called with, sorted by `element_id`.
+fn sorted_by_id(table: &Table, table_type: DataType) -> crate::Result<HirGraph> {
+    let mut graph = HirGraph::new();
+    let read_back = graph.add_parameter_dyn("table", table_type);
+    let sorted = {
+        let mut sorted = HirSortRows::new(table.clone());
+        sorted.table.connect(read_back)?;
+        sorted
+            .key
+            .connect(graph.add_node(HirConstant::new(TextValue("element_id".to_owned()))));
+        sorted
+            .descending
+            .connect(graph.add_node(HirConstant::new(BoolValue(false))));
+        graph.add_node(sorted)
+    };
+    graph.set_output(sorted);
+    Ok(graph)
 }
 
 /// A Table of type `table` with no row: each column an empty buffer of the encoding a particle
-/// system stores it in - a role's, else what a Table's column of its type holds - for the branch
-/// of a readback with no particle. Not a CSV of its header alone: a CSV holds no duration nor
-/// opacity.
-fn no_rows(table: &slots::Table) -> crate::Result<compiler::hir_graph::HirGraph> {
-    use compiler::ir::{BufferLengthSlot, HirBundle, HirZeroedBuffer};
-    use compiler::particles::{Dimension, attribute_stored, role_encoding};
+/// system stores it in - a role's, else what a Table's column of its type holds - and each
+/// table-wide member its default, for the branch of a readback with no particle. Not a CSV of
+/// its header alone: a CSV holds no duration nor opacity.
+fn no_rows(table: &Table) -> crate::Result<HirGraph> {
+    use compiler::particles::{attribute_stored, role_encoding};
     use compiler::pin::InputPinGroup;
     use slots::{Bundle, ElementRole, Held, Role};
     use strum::IntoEnumIterator;
@@ -56,6 +157,21 @@ fn no_rows(table: &slots::Table) -> crate::Result<compiler::hir_graph::HirGraph>
         bundle
             .input_pin(column.id.as_str())?
             .connect(graph.add_node(empty))?;
+    }
+    // A particle Table's shape, whichever: no particle reads it.
+    let table_wide =
+        (table.members().iter()).filter(|member| member.slot_type.column_type().is_none());
+    for member in table_wide {
+        assert_eq!(
+            member.slot_type.single_value_type(),
+            Some(&slots::ValueType::Enum),
+            "a particle Table's one table-wide member is its shape"
+        );
+        let options = ParticleShape::dropdown_options();
+        let shape = Value::Enum(EnumValue::from_option(&options[0]));
+        bundle
+            .input_pin(member.id.as_str())?
+            .connect(graph.add_node(HirConstantDyn::new(shape)))?;
     }
     let empty = graph.add_node(bundle);
     graph.set_output(empty);
@@ -88,6 +204,7 @@ graph_tests!(
         test_first_run,
         test_second_run
     },
+    collision_in_a_pool_steady(check),
     color_from_image {
         test_first_run,
         test_second_run
@@ -138,14 +255,18 @@ graph_tests!(
         test_first_run,
         test_second_run
     },
+    pile_at_default_bounciness_settles(check),
     pile_in_one_pass {
         test_first_run,
         test_second_run
     },
+    pile_in_one_pass_settles(check),
     pile_of_boxes {
         test_first_run,
         test_second_run
     },
+    pile_of_boxes_settles(check),
+    pile_settles(check),
     placements {
         test_first_run,
         test_second_run

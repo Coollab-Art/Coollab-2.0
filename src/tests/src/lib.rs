@@ -31,6 +31,7 @@ mod isf_tests;
 mod load_variants;
 mod model_tests;
 mod parse_cli_args;
+mod particle_properties;
 mod reference_files;
 mod run_tests;
 mod test_definition;

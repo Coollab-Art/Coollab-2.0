@@ -2,122 +2,153 @@
 //! box, falling (Gravity) into it (Bounce in Bounds, which keeps them in) and piling up at its
 //! bottom instead of passing through each other, their constraints run four times a step, as the
 //! rule asks. Their sizes differ, so the pile is uneven. Frame 45 shows them falling, the bottom
-//! rows landed, frame 240 the pile settled, holding its height: compare `pile_in_one_pass`. The
-//! second run draws the same images: the constraints' grid orders every cell's particles the same
-//! on every run, so every sum over neighbours is the same.
+//! rows landed. The second run draws the same images: the constraints' grid orders every cell's
+//! particles the same on every run, so every sum over neighbours is the same. How the pile
+//! settles is `pile_settles`'s to check: past the first landings, the float precision of each
+//! GPU sends every particle somewhere else, in a pile of the same shape.
+//!
+//! The other piles are this one with one thing changed ([`Pile`]).
 
-use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{draw, feed_inputs, number, read_back, rule_instance};
+use crate::graph_tests::particles::{ui_node_path, vector};
+use crate::particle_properties::Particles;
+use crate::run_tests::CheckRun;
+use crate::{Result, verify};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, ParticleShape, ParticleSources,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRule,
+    ParticleRuleInstance, ParticleShape, ParticleSources, RoleOptions,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::plug_unwired_value_inputs_with_constants;
-use glam::DVec2;
-use runtime::{NodeId, UiNodePath};
+use coollab_formats::{read_rule_source, shipped_modules};
+use runtime::Counter;
 use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::fmt::Write;
 use std::sync::Arc;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
-    pile()
+    drawn(&PILE)
 }
 
 /// The same scene again, in the same process: it draws the same images.
 pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
-    pile()
+    drawn(&PILE)
 }
 
-fn pile() -> Result<Box<dyn ErasedHirNode>> {
+/// What sets a pile apart from another.
+pub(crate) struct Pile {
+    pub(crate) shape: ParticleShape,
+    /// Bounce in Bounds' bounciness, its default when `None`.
+    pub(crate) bounciness: Option<f64>,
+    /// Particle Collision's constraints run once a step, rather than the four times it asks.
+    pub(crate) collision_once_a_step: bool,
+}
+
+/// Disks, on a floor that does not bounce.
+pub(crate) const PILE: Pile = Pile {
+    shape: ParticleShape::Disk,
+    bounciness: Some(0.0),
+    collision_once_a_step: false,
+};
+
+/// The box's size, centred on the origin, which keeps the particles' centres in.
+pub(crate) const BOX_SIZE: (f64, f64) = (2.4, 1.8);
+
+/// The pile drawn, each particle as its shape.
+pub(crate) fn drawn(pile: &Pile) -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
-    let (points, table) = points(&mut graph)?;
-    let rules = vec![
-        rule_instance(1, shipped!("Gravity"))?,
-        rule_instance(2, shipped!("Bounce in Bounds"))?,
-        rule_instance(3, shipped!("Particle Collision"))?,
-    ];
-    let particles = {
-        let mut system = HirParticleSystem::new(
-            Dimension::Two,
-            ParticleSources {
-                shape: ParticleShape::Disk,
-                rules: rules.clone(),
-                populations: vec![ParticlePopulation {
-                    id: ui_node_path(4),
-                    table,
-                }],
-                ..ParticleSources::default()
-            },
-            MinRateFrom::Rules,
-        )?;
-        system.population()?.connect(points)?;
-        feed_inputs(
-            &mut graph,
-            &mut system,
-            &rules,
-            &[
-                (1, "strength", number(3.0)),
-                (2, "size", vector(2.4, 1.8)),
-                (2, "bounciness", Value::Percentage(PercentageValue(0.0))),
-            ],
-        )?;
-        system
-    };
-    let particle_table = particles.output_table().clone();
-    let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(particle_table)?;
-        sprites.particles.connect(particles)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
-    graph.set_output(sprites);
+    let (particles, table) = particles(&mut graph, pile)?;
+    let drawn = draw(&mut graph, particles, table, pile.shape)?;
+    graph.set_output(drawn);
     Ok(Box::new(graph))
 }
 
-fn ui_node_path(counter: u64) -> UiNodePath {
-    UiNodePath::of_ui_node(NodeId::new(0, counter))
+/// The pile's particle Table, read back (`read_back`) for a check to assert on.
+pub(crate) fn read_back_particles(pile: &Pile) -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
+    let (particles, table) = particles(&mut graph, pile)?;
+    let read = read_back(&mut graph, particles, &table)?;
+    graph.set_output(read);
+    Ok(Box::new(graph))
 }
 
-/// Each value input of each rule of `system` fed its value in `values`, by its rule and its
-/// slot, else its default.
-fn feed_inputs(
-    graph: &mut HirGraph,
-    system: &mut HirParticleSystem,
-    rules: &[ParticleRuleInstance],
-    values: &[(u64, &str, Value)],
-) -> Result<()> {
-    for rule in rules {
-        let inputs = rule.reflected.inputs();
-        for input in inputs.iter().filter(|input| !input.contract.compile_time) {
-            let slot = &input.contract.id;
-            let value = (values.iter())
-                .find(|(counter, id, _)| ui_node_path(*counter) == rule.id && *id == slot.as_str())
-                .map(|(_, _, value)| value.clone())
-                .or_else(|| input.fields(Dimension::Two).default.clone())
-                .expect("a rule's value input has a default");
-            system
-                .rule_input(&rule.id, slot)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
+/// What a settled pile's check allows: what NVIDIA and WARP measured, with a margin.
+pub(crate) struct Settled {
+    /// How deep two particles overlap at most, as a fraction of the smaller one's size.
+    pub(crate) overlap: f64,
+    /// The particles' mean height, from and to.
+    pub(crate) height: (f64, f64),
+    /// How far a particle moves at most in a frame.
+    pub(crate) moved: f64,
+}
+
+/// The pile four seconds along, frame 240: all of its particles in the box, settled - moving
+/// less than `settled.moved` in a frame - piled up rather than passing through each other, as
+/// high as `settled.height` says. Each step builds the grid of the constraints on the positions
+/// the integration predicted, and every pass of the constraints writes the attributes in place:
+/// none of them copied.
+pub(crate) fn verify_settled(run: &mut CheckRun, pile: &Pile, settled: &Settled) -> Result<()> {
+    let before = Particles::of(&run.advance_to(239)?)?;
+    let particles = Particles::of(&run.advance_to(240)?)?;
+    let copies = run.counted()?.get(Counter::BufferCopies);
+    verify!(copies == 0, "{copies} buffer copies, expected none");
+    particles.count_between(120, 120)?;
+    particles.all_inside(BOX_SIZE)?;
+    particles.overlap_at_most(pile.shape, settled.overlap)?;
+    particles.mean_height_between(settled.height.0, settled.height.1)?;
+    particles.moved_at_most(&before, settled.moved)
+}
+
+/// The system's particle Table, and its type.
+fn particles(graph: &mut HirGraph, pile: &Pile) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+    let (points, table) = points(graph)?;
+    let collision = {
+        let mut source = read_rule_source(shipped!("Particle Collision"), &shipped_modules())?;
+        if pile.collision_once_a_step {
+            for output in &mut source.outputs {
+                if let RoleOptions::Constraint { options, .. } = &mut output.options {
+                    options.iterations = None;
+                }
+            }
         }
+        Arc::new(ParticleRule::new(source)?)
+    };
+    let rules = vec![
+        rule_instance(1, shipped!("Gravity"))?,
+        rule_instance(2, shipped!("Bounce in Bounds"))?,
+        ParticleRuleInstance::new(ui_node_path(3), collision, Dimension::Two)?,
+    ];
+    let mut system = HirParticleSystem::new(
+        Dimension::Two,
+        ParticleSources {
+            shape: pile.shape,
+            rules: rules.clone(),
+            populations: vec![ParticlePopulation {
+                id: ui_node_path(4),
+                table,
+            }],
+            ..ParticleSources::default()
+        },
+        MinRateFrom::Rules,
+    )?;
+    system.population()?.connect(points)?;
+    let mut values = vec![
+        (1, "strength", number(3.0)),
+        (2, "size", vector(BOX_SIZE.0, BOX_SIZE.1)),
+    ];
+    if let Some(bounciness) = pile.bounciness {
+        values.push((
+            2,
+            "bounciness",
+            Value::Percentage(PercentageValue(bounciness)),
+        ));
     }
-    Ok(())
-}
-
-fn number(value: f64) -> Value {
-    Value::Number(NumberValue(value))
-}
-
-fn vector(x: f64, y: f64) -> Value {
-    Value::Vector2(Vector2Value(DVec2::new(x, y)))
+    feed_inputs(graph, &mut system, &rules, &values)?;
+    let particle_table = system.output_table().clone();
+    let particles = graph.add_node(system).output_pin_named("particles")?;
+    Ok((particles, particle_table))
 }
 
 /// 120 particles in 10 rows of 12 over the box's upper half, each moved off its lattice point by

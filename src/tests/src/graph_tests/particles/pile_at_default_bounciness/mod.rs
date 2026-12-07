@@ -1,149 +1,23 @@
 //! `pile` on a floor bouncing as Bounce in Bounds does by default, keeping 0.8 of a particle's
-//! speed: the particles landing first bounce, but the pile settles all the same, holding its
-//! height at frame 240 as `pile`'s does: Particle Collision changes a particle's velocity once its
-//! passes are done, so Bounce in Bounds never bounces a push back as if it were the particle's
-//! own speed. The second run draws the same images.
+//! speed: the particles landing first bounce, but the pile settles all the same, as
+//! `pile_at_default_bounciness_settles` checks: Particle Collision changes a particle's velocity
+//! once its passes are done, so Bounce in Bounds never bounces a push back as if it were the
+//! particle's own speed. The second run draws the same images.
 
+use super::pile::{PILE, Pile, drawn};
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
-use compiler::ir::*;
-use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, ParticleShape, ParticleSources,
-};
-use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::plug_unwired_value_inputs_with_constants;
-use glam::DVec2;
-use runtime::{NodeId, UiNodePath};
-use slots::prelude::*;
-use slots::{Member, SlotId, SlotType, Table, ValueType};
-use std::fmt::Write;
-use std::sync::Arc;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
-    pile()
+    drawn(&PILE_AT_DEFAULT_BOUNCINESS)
 }
 
 /// The same scene again, in the same process: it draws the same images.
 pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
-    pile()
+    drawn(&PILE_AT_DEFAULT_BOUNCINESS)
 }
 
-fn pile() -> Result<Box<dyn ErasedHirNode>> {
-    let mut graph = HirGraph::new();
-    let (points, table) = points(&mut graph)?;
-    let rules = vec![
-        rule_instance(1, shipped!("Gravity"))?,
-        rule_instance(2, shipped!("Bounce in Bounds"))?,
-        rule_instance(3, shipped!("Particle Collision"))?,
-    ];
-    let particles = {
-        let mut system = HirParticleSystem::new(
-            Dimension::Two,
-            ParticleSources {
-                shape: ParticleShape::Disk,
-                rules: rules.clone(),
-                populations: vec![ParticlePopulation {
-                    id: ui_node_path(4),
-                    table,
-                }],
-                ..ParticleSources::default()
-            },
-            MinRateFrom::Rules,
-        )?;
-        system.population()?.connect(points)?;
-        feed_inputs(
-            &mut graph,
-            &mut system,
-            &rules,
-            &[(1, "strength", number(3.0)), (2, "size", vector(2.4, 1.8))],
-        )?;
-        system
-    };
-    let particle_table = particles.output_table().clone();
-    let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(particle_table)?;
-        sprites.particles.connect(particles)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
-    graph.set_output(sprites);
-    Ok(Box::new(graph))
-}
-
-fn ui_node_path(counter: u64) -> UiNodePath {
-    UiNodePath::of_ui_node(NodeId::new(0, counter))
-}
-
-/// Each value input of each rule of `system` fed its value in `values`, by its rule and its
-/// slot, else its default.
-fn feed_inputs(
-    graph: &mut HirGraph,
-    system: &mut HirParticleSystem,
-    rules: &[ParticleRuleInstance],
-    values: &[(u64, &str, Value)],
-) -> Result<()> {
-    for rule in rules {
-        let inputs = rule.reflected.inputs();
-        for input in inputs.iter().filter(|input| !input.contract.compile_time) {
-            let slot = &input.contract.id;
-            let value = (values.iter())
-                .find(|(counter, id, _)| ui_node_path(*counter) == rule.id && *id == slot.as_str())
-                .map(|(_, _, value)| value.clone())
-                .or_else(|| input.fields(Dimension::Two).default.clone())
-                .expect("a rule's value input has a default");
-            system
-                .rule_input(&rule.id, slot)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
-    }
-    Ok(())
-}
-
-fn number(value: f64) -> Value {
-    Value::Number(NumberValue(value))
-}
-
-fn vector(x: f64, y: f64) -> Value {
-    Value::Vector2(Vector2Value(DVec2::new(x, y)))
-}
-
-/// 120 particles in 10 rows of 12 over the box's upper half, each moved off its lattice point by
-/// a fixed amount of its own, of sizes from 0.08 to 0.14, and their Table's type.
-fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
-    let column = |id: &str, value_type| -> Result<Member> {
-        Ok(Member::deducing_role(
-            SlotId::new(id)?,
-            SlotType::column_of(value_type),
-        ))
-    };
-    let table = Table::new(
-        vec![
-            column("position", ValueType::Vector2)?,
-            column("size", ValueType::Vector2)?,
-        ],
-        vec![],
-    )?;
-    let mut csv = String::from("position_x,position_y,size_x,size_y\n");
-    for row in 0..10 {
-        for column in 0..12 {
-            // A wobble of a few hundredths, the same on every run.
-            let wobble = |seed: i32| f64::from((row * 7 + column * 13 + seed) % 11 - 5) * 0.006;
-            let x = -1.0 + 2.0 * f64::from(column) / 11.0 + wobble(0);
-            let y = -0.1 + 0.95 * f64::from(row) / 9.0 + wobble(3);
-            let side = 0.08 + 0.015 * f64::from((row * 3 + column * 5) % 5);
-            writeln!(csv, "{x:.4},{y:.4},{side:.4},{side:.4}").expect("writing to a String");
-        }
-    }
-    let mut parse = HirParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(csv.into_bytes()))));
-    Ok((graph.add_node(parse), table))
-}
+pub(crate) const PILE_AT_DEFAULT_BOUNCINESS: Pile = Pile {
+    bounciness: None,
+    ..PILE
+};

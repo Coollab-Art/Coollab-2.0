@@ -1,7 +1,8 @@
 [
   {
-    // The first disks landing, then the pile in its steady state, the
-    // oldest disks gone.
-    clock: { frames: [30, 150] },
+    // The first disks landing. Later, each GPU's float precision sends every
+    // disk somewhere else: the steady state is `collision_in_a_pool_steady`'s
+    // to check.
+    clock: { frames: [30] },
   },
 ]
