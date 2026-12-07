@@ -4,6 +4,7 @@
 //! wide, tall, a round one, a thin one, one a few pixels across - their edges crisp all around,
 //! where an ellipse's distance scaled by one side would blur its narrow ends.
 
+use super::add_sprite_defaults;
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::coollab_tests::wire;
@@ -69,6 +70,7 @@ pub fn test() -> Result<Project> {
 /// disks using it.
 fn scenes(particles: UiGraph) -> Result<Scenes> {
     let mut scenes = Scenes::new();
+    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
     let sizes = SceneCopySource::read(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src/coollab_tests/particles/ellipses/sizes.csv"),
@@ -89,7 +91,8 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         scenes.clone(),
         ParticleRules::new(),
         ParticleScenes::new(),
-    );
+    )
+    .drawing_by_default_with(drawn_by_default.clone());
     scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",

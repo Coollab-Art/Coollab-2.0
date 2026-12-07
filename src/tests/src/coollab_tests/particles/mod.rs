@@ -4,7 +4,7 @@
 
 use crate::Result;
 use crate::coollab_tests;
-use crate::coollab_tests::{Project, shipped_brick};
+use crate::coollab_tests::{Project, shipped_brick, shipped_brick_in};
 use crate::test_definition::Authored;
 use compiler::particles::{Dimension, ParticleShape};
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
@@ -16,7 +16,8 @@ use coollab_scenes::SceneCopySource;
 use runtime::{NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, PercentageValue, Value};
-use slots::{SlotId, SlotPath, SlotType};
+use slots::{LibraryEntryId, SlotId, SlotPath, SlotType};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 coollab_tests!(
@@ -32,10 +33,6 @@ coollab_tests!(
     recoloured_when_old,
     rectangles,
     sized_over_life_by_keyframes,
-    soft_squares_by_default {
-        test_default,
-        test_soft_shape
-    },
     sprites_drawing_a_checkerboard,
     sprites_drawing_a_star,
     squares_by_default,
@@ -101,18 +98,15 @@ impl TableParticles {
                 .join(test)
                 .join(csv),
         )?;
-        let sprites = SceneCopySource::BuiltIn(BuiltInSource {
-            id: "particles.sprites".to_owned(),
-        });
-        for (id, name, source) in [(SIZES, "sizes", table), (SPRITES, "Sprites", sprites)] {
-            let hashes = SceneHashes::of_whole_source(source.version_hash());
-            scenes.insert_keeping_compiles(Scene::from_source(
-                id,
-                name,
-                hashes,
-                source.with_modules(shipped_modules()),
-            ));
-        }
+        let hashes = SceneHashes::of_whole_source(table.version_hash());
+        scenes.insert_keeping_compiles(Scene::from_source(
+            SIZES,
+            "sizes",
+            hashes,
+            table.with_modules(shipped_modules()),
+        ));
+        let drawn_by_default = add_sprite_defaults(&mut scenes)?;
+        scenes.insert_keeping_compiles(sprites(SPRITES, &drawn_by_default)?);
         let particles = ParticleScene::new(
             particles,
             ParticleSceneSettings {
@@ -122,7 +116,8 @@ impl TableParticles {
             scenes.clone(),
             ParticleRules::new(),
             ParticleScenes::new(),
-        );
+        )
+        .drawing_by_default_with(drawn_by_default);
         scenes.insert_keeping_compiles(Scene::from_source(
             PARTICLES,
             "particles",
@@ -165,6 +160,48 @@ impl TableParticles {
             },
         })
     }
+}
+
+// The copies of the shipped Soft Shape and Particle Shape a Sprites draws by default.
+const DEFAULT_SOFT_SHAPE: SceneId = SceneId::from_raw(52);
+const DEFAULT_PARTICLE_SHAPE: SceneId = SceneId::from_raw(53);
+
+/// Adds to `scenes` the copies of what a Sprites draws by default, a Soft Shape of a Particle
+/// Shape, as a project copies them along with it, answering the scene each entry its default
+/// names resolves to: a Sprites' ([`sprites`]), and a particle scene's implicit renderer's
+/// (`ParticleScene::drawing_by_default_with`).
+pub(super) fn add_sprite_defaults(
+    scenes: &mut Scenes,
+) -> Result<BTreeMap<LibraryEntryId, SceneId>> {
+    scenes.insert_keeping_compiles(shipped_brick(DEFAULT_SOFT_SHAPE, "Soft Shape")?);
+    scenes.insert_keeping_compiles(shipped_brick_in(
+        DEFAULT_PARTICLE_SHAPE,
+        "Particles",
+        "Particle Shape",
+    )?);
+    Ok(BTreeMap::from([
+        ("coollab::Soft Shape".parse()?, DEFAULT_SOFT_SHAPE),
+        ("coollab::Particle Shape".parse()?, DEFAULT_PARTICLE_SHAPE),
+    ]))
+}
+
+/// The built-in Sprites as the scene `id`, the entries its default sprite names resolving as
+/// `drawn_by_default` says ([`add_sprite_defaults`]).
+pub(super) fn sprites(
+    id: SceneId,
+    drawn_by_default: &BTreeMap<LibraryEntryId, SceneId>,
+) -> Result<Scene> {
+    let source = SceneCopySource::BuiltIn(BuiltInSource {
+        id: "particles.sprites".to_owned(),
+    });
+    let hashes = SceneHashes::of_whole_source(source.version_hash());
+    let scene = Scene::from_source(
+        id,
+        "Sprites",
+        hashes,
+        source.with_modules(shipped_modules()),
+    );
+    Ok(scene.resolving_defaults_to(drawn_by_default.clone()))
 }
 
 // The shipped Disk and Soft Shape, which `SoftDisk` places.

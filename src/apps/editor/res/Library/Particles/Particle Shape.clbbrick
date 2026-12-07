@@ -1,0 +1,33 @@
+```md
+The shape a particle collides as, filling its sprite: a disk, or a square. What Sprites draw each particle as by default, softened by a Soft Shape, so a particle looks like what it bumps into.
+
+- **Shape**: a disk or a square. While nothing is wired into it, the shape of the particles drawn: their particle scene's.
+
+Tip: wire it into a Soft Shape, then into a Sprites' sprite, to draw each particle as its own shape with an edge of your choice.
+```
+
+```json5
+{
+    inputs: [
+        {id: "shape", type: "Enum", options: ["disk", "square"], role: "particle_shape"},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "generator.output"}],
+    categories: ["Shapes"],
+    keywords: ["sprite", "disk", "square", "circle", "box"],
+}
+```
+
+```wgsl
+import coollab::particle_shape::SQUARE;
+
+// Of radius 1, so it fills a sprite, whose frame goes from -1 to 1 on both axes.
+fn main(p: vec2f) -> f32 {
+    // Its options in the order of `coollab::particle_shape`'s, which numbers them as a particle
+    // scene does.
+    if u32(shape()) == SQUARE {
+        let q = abs(p) - vec2f(1.0);
+        return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0);
+    }
+    return length(p) - 1.0;
+}
+```

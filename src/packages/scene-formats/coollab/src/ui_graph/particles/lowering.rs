@@ -1,5 +1,5 @@
 use super::interface::{image_output, particle_scene_interface, particle_system};
-use super::role::{carried_shape_drawings, renderer_table_input};
+use super::role::renderer_table_input;
 use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at_member, at_pack};
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
@@ -18,12 +18,12 @@ use compiler::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, OutputPin, OutputPins,
     TypedAtConstruction,
 };
-use compiler::plug_unwired_value_inputs_with_constants;
 use compiler::plug_unwired_value_inputs_with_stored_reads;
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
 use runtime::{NodeId, UiNodePath, ValueKey};
+use scene_format::SceneId;
 use slots::prelude::Value;
-use slots::{Dimension, Interface, SlotId, SlotPath, refused_wire_into_value_only};
+use slots::{Dimension, Interface, LibraryEntryId, SlotId, SlotPath, refused_wire_into_value_only};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
@@ -183,7 +183,8 @@ fn renderers_image(
         images.push(image);
     }
     let image = if images.is_empty() {
-        place_implicit_renderer(graph, particles)?
+        let root = lowered_scene(scenes, &[])?;
+        place_implicit_renderer(root, system_nodes.parts.drawn_by_default, graph, particles)?
     } else {
         added_images(graph, images)?
     };
@@ -433,12 +434,15 @@ fn rule_wires_of(
         // TODO(Particles) A rule UiNode picks no scene in place of an input's default function, as
         // a placed scene does (`PlacedScene::picks`): `RuleCall` holds none yet, nor does the
         // Inspector offer the pick on a rule.
+        let entry = scene.scenes.get(call.entry.entry())?;
         let defaults = scene.wired_default_functions(
             graph,
-            scene.scenes.get(call.entry.entry())?,
+            (entry.interface().ready_or_error()?, &|default| {
+                entry.resolved_entry(default)
+            }),
             &BTreeMap::new(),
             &wired,
-            &mut Vec::new(),
+            None,
         )?;
         wired.extend(defaults);
     }
@@ -553,9 +557,12 @@ fn added_images(
     })
 }
 
-/// [`default_particle_renderer`] into the graph at all its defaults, drawing
-/// `particles`, each particle drawn as the shape its Table carries: its image.
+/// [`default_particle_renderer`] into the graph at all its defaults, drawing `particles`, each
+/// particle drawn as its default sprite draws it, the entries it names resolving as
+/// `drawn_by_default` says, placed as `root` places a default function: its image.
 fn place_implicit_renderer(
+    root: &SceneLowering,
+    drawn_by_default: &BTreeMap<LibraryEntryId, SceneId>,
     graph: &mut HirGraph,
     particles: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -575,12 +582,24 @@ fn place_implicit_renderer(
     })?;
     // Its render size, playing an inherited role, it asks its graph for.
     let mut node = renderer.hir_node(&BoundSlots::of_types(placement.bound_types))?;
-    for (id, drawing) in carried_shape_drawings(graph, &interface, &particles, |_| false)? {
-        node.input_pin(id.as_str())?.connect(drawing)?;
-    }
+    let resolver = |entry: &LibraryEntryId| drawn_by_default.get(entry).copied();
+    let wired: BTreeMap<SlotPath, Wire> = (root.wired_default_functions(
+        graph,
+        (&interface, &resolver),
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        Some(&particles),
+    )?)
+    .into_iter()
+    .collect();
     node.input_pin(particles_id.as_str())?.connect(particles)?;
     // Nothing edits them: each other input is its default, a constant.
-    plug_unwired_value_inputs_with_constants(graph, &mut *node)?;
+    let set = BTreeMap::new();
+    connect_and_plug(
+        graph,
+        &mut *node,
+        &NodeWires::of_default_function(&interface, &wired, &set),
+    )?;
     let (index, _) = image_output(&interface).internal_context("a renderer outputs no image")?;
     graph.add_erased_node(node).at(index)
 }

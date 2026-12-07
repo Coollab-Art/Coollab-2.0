@@ -1,25 +1,24 @@
 //! A minimal sprite renderer: an image per row of any Table, tinted by the row's colour.
 
 use super::roles::column_playing;
-use super::shape::carried_shape;
-use super::{Dimension, ParticleShape, attribute_wgsl_type, role_default_wgsl};
+use super::{Dimension, attribute_wgsl_type, role_default_wgsl};
 use crate::gpu_helpers::{
     FunctionShader, HEIGHT_FIELD, HirInitialColorAttachment, HirMeshPass, ImageFilter, LeafNames,
-    UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformFields, WIDTH_FIELD, enum_position_constants_wgsl,
-    enum_position_pin, option_constant, set_footprint_wgsl,
+    UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformFields, WIDTH_FIELD, set_footprint_wgsl,
 };
-use crate::hir_graph::{HirGraph, HirNode, TypedHirNode};
+use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::image::ADDED_LIGHT;
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::table::HirRowCount;
-use crate::wgsl_composer::{CodeEnvironment, WrittenNames};
+#[cfg(test)]
+use crate::wgsl_composer::CodeEnvironment;
+use crate::wgsl_composer::WrittenNames;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use slots::prelude::{IntegerValue, PercentageValue};
+use slots::prelude::IntegerValue;
 use slots::{
-    AlphaEncoding, Bundle, ElementRole, Encoding, EnumValueBridge, Form, InheritedRole, InputKind,
-    Role, SlotId, Stored, Table,
+    AlphaEncoding, Bundle, ElementRole, Encoding, Form, InheritedRole, Role, SlotId, Stored, Table,
 };
 use utils::{Result, user_error};
 
@@ -41,8 +40,7 @@ const READ_ROLES: [ElementRole; 4] = [
 ///
 /// The sprite is read in its own frame, as any image is in its own: from -1 to 1 across the quad
 /// on both axes, `y` up - stretched to its sides, so a Disk of radius 1 fills a sprite as an
-/// ellipse. Its particles' shape is drawn by default ([`particle_shape_drawing`]), as their Table
-/// carries it.
+/// ellipse.
 ///
 /// In 2D, a position is in the scene frame (`slots`'s `frame.rs`), so a sprite of equal sides
 /// stays square at any image size.
@@ -290,139 +288,26 @@ fn main(
     ))
 }
 
-/// The hardness a particle scene draws its particles' shape with: crisp enough that small
-/// particles no longer look blurry, yet short of 1 on purpose, to keep a thin soft rim.
-pub const PARTICLE_SHAPE_HARDNESS: PercentageValue = PercentageValue(0.9);
-
-/// What a particle scene draws its particles as when nothing is wired into its Sprites' `sprite`
-/// ([`HirParticleSprites::sprite`]): their shape, numbered as [`add_shape_position`] numbers it in
-/// its `shape` input, of radius 1 so it fills the sprite, softened inward by its `hardness` input,
-/// a [`Percentage`](slots::ValueType::Percentage). Its edge is measured along each axis of the
-/// footprint (`footprint_per_axis()`), a stretched sprite's pixels included.
-pub fn particle_shape_drawing() -> Result<HirValueFunction> {
-    // The shipped Bricks compute the same - `Soft Shape` at `align: Inside` of a `Disk` or a
-    // `Square` of radius 1 - kept in step by hand (`soft_squares_by_default`): a default function
-    // sets no function nested in the one it places. But it measures its edge along each axis of a
-    // pixel, where Soft Shape's `footprint()`, the widest side, blurs the narrow ends of a
-    // stretched sprite. See `324-Sprites Draw Any Image.md`.
-    let shape_constants = enum_position_constants_wgsl::<ParticleShape>("SHAPE");
-    let square = option_constant("SHAPE", ParticleShape::Square.label());
-    let mut drawing = HirValueFunction::new(
-        format!(
-            r"
-{shape_constants}
-fn main(position: vec2f) -> f32 {{
-    // The shape's distance, and the direction it grows fastest in, of length 1, its signs
-    // dropped; anything at the centre, where it has none.
-    var distance: f32;
-    var gradient: vec2f;
-    if shape() == {square} {{
-        let q = abs(position) - vec2f(1.0);
-        let outside = max(q, vec2f(0.0));
-        distance = length(outside) + min(max(q.x, q.y), 0.0);
-        let nearest_side = select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), q.x > q.y);
-        gradient = select(nearest_side, outside / max(length(outside), 1e-20), distance > 0.0);
-    }} else {{
-        distance = length(position) - 1.0;
-        gradient = abs(position) / max(length(position), 1e-6);
-    }}
-    let pixel_extent = footprint_per_axis();
-    // How much `distance` changes over a pixel, across the edge there; at the centre, where the
-    // gradient vanishes, a pixel of the widest side.
-    let pixel_width = select(
-        min(pixel_extent.x, pixel_extent.y),
-        length(gradient * pixel_extent),
-        length(gradient) > 0.5,
-    );
-    // The edge fades over a band inside the shape, `1 - hardness` of its radius wide, about a
-    // pixel at a hardness of 1.
-    let band = 1.0 - hardness() * max(1.0 - pixel_width, 0.0);
-    return 1.0 - smoothstep(-band, 0.0, distance);
-}}
-"
-        ),
+/// A disk filling the sprite, opaque inside: what a test draws particles as.
+#[cfg(test)]
+pub(crate) fn test_sprite() -> HirValueFunction {
+    HirValueFunction::new(
+        "fn main(position: vec2f) -> vec4f { return vec4f(f32(length(position) < 1.0)); }",
         "main",
-        ValueFunctionType {
-            encoding: Encoding::Opacity,
-            form: Form::IMAGE,
-        },
-        vec![
-            (
-                SlotId::new(SHAPE_INPUT)?,
-                ValueFunctionType {
-                    encoding: Encoding::Integer,
-                    form: Form::Value,
-                },
-                InputKind::Ordinary,
-            ),
-            (
-                SlotId::new(HARDNESS_INPUT)?,
-                ValueFunctionType {
-                    encoding: Encoding::Percentage,
-                    form: Form::Value,
-                },
-                InputKind::Ordinary,
-            ),
-        ],
+        HirParticleSprites::SPRITE_TYPE,
+        vec![],
         CodeEnvironment::none(),
-    )?;
-    drawing.label = Some("the particles' shape".to_owned());
-    Ok(drawing)
-}
-
-const SHAPE_INPUT: &str = "shape";
-const HARDNESS_INPUT: &str = "hardness";
-
-/// [`particle_shape_drawing`] added to `graph` at [`PARTICLE_SHAPE_HARDNESS`], drawing `shape`.
-pub fn add_shape_drawing(
-    graph: &mut HirGraph,
-    shape: ParticleShape,
-) -> Result<OutputPin<TypedAtConstruction>> {
-    let shape_position = add_shape_position(graph, shape)?;
-    add_drawing_of(graph, shape_position)
-}
-
-/// [`particle_shape_drawing`] added to `graph` at [`PARTICLE_SHAPE_HARDNESS`], drawing the shape
-/// `particles` carries (`carried_shape`): a Disk when it carries none, a Table not of particles.
-pub fn add_carried_shape_drawing(
-    graph: &mut HirGraph,
-    particles: &OutputPin<TypedAtConstruction>,
-) -> Result<OutputPin<TypedAtConstruction>> {
-    let Some(carried) = carried_shape(graph, particles) else {
-        return add_shape_drawing(graph, ParticleShape::Disk);
-    };
-    let shape_position = enum_position_pin::<ParticleShape>(graph, carried?)?;
-    add_drawing_of(graph, shape_position)
-}
-
-/// The position of `shape`'s option among [`ParticleShape`]'s, which [`particle_shape_drawing`]'s
-/// `shape` input takes.
-pub fn add_shape_position(
-    graph: &mut HirGraph,
-    shape: ParticleShape,
-) -> Result<OutputPin<DtyInteger>> {
-    let shape = graph.add_node(HirConstant::new(shape));
-    enum_position_pin::<ParticleShape>(graph, shape)
-}
-
-/// [`particle_shape_drawing`] added to `graph` at [`PARTICLE_SHAPE_HARDNESS`], drawing the shape
-/// whose position [`add_shape_position`] gives.
-fn add_drawing_of(
-    graph: &mut HirGraph,
-    shape_position: OutputPin<DtyInteger>,
-) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut drawing = particle_shape_drawing()?;
-    drawing.input_pin(SHAPE_INPUT)?.connect(shape_position)?;
-    (drawing.input_pin(HARDNESS_INPUT)?)
-        .connect(graph.add_node(HirConstant::new(PARTICLE_SHAPE_HARDNESS)))?;
-    Ok(graph.add_node(drawing))
+    )
+    .unwrap()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hir_graph::HirGraph;
     use crate::plug_unwired_value_inputs_with_constants;
     use crate::test_utils::compile_blocking;
+    use slots::InputKind;
     use slots::prelude::ColorValue;
     use slots::{Member, SlotType, ValueType};
 
@@ -439,7 +324,7 @@ mod tests {
         )
         .unwrap();
         let mut graph = HirGraph::new();
-        let drawing = add_shape_drawing(&mut graph, ParticleShape::Disk).unwrap();
+        let drawing = graph.add_node(test_sprite());
         compile_sprites(graph, table, drawing).unwrap();
     }
 
@@ -467,14 +352,6 @@ mod tests {
         sprite.input_pin("tint").unwrap().connect(tint).unwrap();
         let sprite = graph.add_node(sprite);
         compile_sprites(graph, positions_and_sizes(), sprite).unwrap();
-    }
-
-    /// The Square drawn, antialiased over each axis of the footprint, composes.
-    #[test]
-    fn a_square_drawn_composes() {
-        let mut graph = HirGraph::new();
-        let drawing = add_shape_drawing(&mut graph, ParticleShape::Square).unwrap();
-        compile_sprites(graph, positions_and_sizes(), drawing).unwrap();
     }
 
     /// Composed into the fragment stage, a sprite may take derivatives.

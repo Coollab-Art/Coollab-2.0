@@ -32,7 +32,10 @@ mod ui_node_kind;
 pub use brick::{
     Brick, BrickOutput, BrickSource, BrickText, ParsedBrick, RuleId, read_brick, read_rule_source,
 };
-pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
+pub use built_in::{
+    Audience, BuiltInScene, BuiltInSource, built_in_scenes, default_particle_renderer,
+    scene_for_quick_fix,
+};
 pub use default_function::{
     DefaultFunctions, fits_in_place_of_default, places_a_function, role_default_types,
     type_default_function,

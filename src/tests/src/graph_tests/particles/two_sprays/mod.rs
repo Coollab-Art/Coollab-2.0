@@ -5,13 +5,14 @@
 //! first: the two fountains show, side by side, each as dense as its count.
 
 use crate::Result;
+use crate::graph_tests::particles::add_shape_drawing;
 use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
+use compiler::particles::ParticleShape;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
 };
-use compiler::particles::{ParticleShape, add_shape_drawing};
 use compiler::plug_unwired_value_inputs_with_constants;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};

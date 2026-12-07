@@ -5,7 +5,7 @@ The outline of a shape, as thick as `thickness`, centred on its edge.
 ```json5
 {
     inputs: [
-        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+        {id: "shape", type: "SignedDistance", role: "modifier.input", default: "coollab::Disk"},
         {id: "thickness", type: "Length", default: 0.1},
     ],
     outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],

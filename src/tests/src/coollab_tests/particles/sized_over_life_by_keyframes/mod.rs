@@ -5,6 +5,7 @@
 //! the Spray's origin at their full size, and the older ones higher up all at 0.4 of it, none in
 //! between.
 
+use super::add_sprite_defaults;
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
@@ -128,6 +129,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
     let modules = shipped_modules();
     let mut rules = ParticleRules::new();
     let mut scenes = Scenes::new();
+    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
     for (id, path) in [
         (SPRAY, beside_the_test("spray.clbbrick")),
         (LIFETIME, shipped("Particles/Init Lifetime")),
@@ -149,7 +151,8 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         scenes.clone(),
         rules,
         ParticleScenes::new(),
-    );
+    )
+    .drawing_by_default_with(drawn_by_default.clone());
     scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",

@@ -8,13 +8,14 @@
 //! be white; a pattern upside down or squashed would show the image function placing it wrong.
 
 use crate::Result;
+use crate::graph_tests::particles::add_shape_drawing;
 use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
+use compiler::particles::ParticleShape;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
 };
-use compiler::particles::{ParticleShape, add_shape_drawing};
 use compiler::plug_unwired_value_inputs_with_constants;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};

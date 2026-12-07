@@ -14,7 +14,7 @@ use compiler::{
 use runtime::operations::prelude::{DataType, DtyColorImage};
 use runtime::{NodeId, TableCellsSource, TableId, ValueKey};
 use scene_format::SceneId;
-use slots::prelude::{ColorValue, Value};
+use slots::prelude::ColorValue;
 use slots::{
     AcceptedEncodings, Bundle, Carrier, Conversion, ConvertedInto, InputSlotContract, Interface,
     LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd, PlugTo,
@@ -154,10 +154,9 @@ fn plug_inputs_set(
         else {
             continue;
         };
-        let value_type = (interface.input(slot.slot.as_str()))
-            .and_then(|input| Some(*input.contract.slot_type().as_leaf()?.value_type()))
-            .with_internal_context(|| format!("'{}' is set on no input of a value", slot.slot))?;
-        let value = Value::from_payload(value_type, written)
+        let value = (interface.input(slot.slot.as_str()))
+            .with_internal_context(|| format!("'{}' is set on no input", slot.slot))?
+            .value_from_written(written)
             .with_context(|| format!("in the value set on '{}'", slot.slot))?;
         let constant = graph.add_node(HirConstantDyn::new(value));
         pin.connect(constant)?;

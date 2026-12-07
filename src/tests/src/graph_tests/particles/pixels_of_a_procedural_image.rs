@@ -5,11 +5,12 @@
 //! instead would show the bake taken at the render size.
 
 use crate::Result;
+use crate::graph_tests::particles::add_shape_drawing;
 use compiler::CodeEnvironment;
 use compiler::hir_graph::*;
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
-use compiler::particles::{HirParticleSprites, ParticleShape, add_shape_drawing};
+use compiler::particles::{HirParticleSprites, ParticleShape};
 use compiler::plug_unwired_value_inputs_with_constants;
 use slots::prelude::*;
 use slots::{AlphaEncoding, Encoding, Form};

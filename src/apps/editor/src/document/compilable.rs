@@ -64,17 +64,11 @@ fn derive_scene(
     assets: &BTreeMap<AssetId, Asset>,
     source_hash: u64,
 ) -> Scene {
-    let loaded = locate_on_disk(name, source, assets).and_then(|on_disk| {
+    let loaded = locate_on_disk(name, source, assets).map(|on_disk| {
         let on_disk = on_disk.with_modules(resolver_of(modules, &dependencies.modules));
         let scene =
             Scene::from_source(id, name, SceneHashes::of_whole_source(source_hash), on_disk);
-        let default_functions = (scene.interface().ready_or_error()?.inputs.iter())
-            .filter_map(|input| {
-                let copy = dependencies.default_functions.get(input.default_entry()?)?;
-                Some((input.contract.id.clone(), *copy))
-            })
-            .collect();
-        Ok(scene.resolving_defaults_to(default_functions))
+        scene.resolving_defaults_to(dependencies.default_functions.clone())
     });
     loaded.unwrap_or_else(|error| {
         let error = error

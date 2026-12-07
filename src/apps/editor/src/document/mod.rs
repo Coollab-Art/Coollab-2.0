@@ -245,10 +245,17 @@ impl Document {
     }
 
     /// What the project holds and nothing uses, for a cleanup. What an entry a UiNode places
-    /// depends on - a default function, a module - is used, though no UiNode shows it.
+    /// depends on - a default function, a module - is used, though no UiNode shows it, and so is
+    /// the renderer drawing a particle scene placing none ([`Self::implicit_renderer_copy`]).
     pub fn unused(&self) -> Unused {
-        let used_scenes: BTreeSet<SceneId> =
-            self.with_dependencies(self.nodes().flat_map(|(_, node)| node.payload.entries()));
+        let has_particle_scenes =
+            (self.scenes.values()).any(|scene| scene.particle_settings().is_some());
+        let implicit_renderer = has_particle_scenes
+            .then(|| self.implicit_renderer_copy())
+            .flatten();
+        let used_scenes: BTreeSet<SceneId> = self.with_dependencies(
+            (self.nodes().flat_map(|(_, node)| node.payload.entries())).chain(implicit_renderer),
+        );
         let mut unused = Unused {
             imported: Vec::new(),
             library: Vec::new(),

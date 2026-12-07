@@ -5,7 +5,7 @@
 //! Tables of a population or a Table spawner its rules override, and the
 //! hints about what their rules leave to defaults.
 
-use super::{Document, Edit, EntryInProject, NodeId, SceneId, input_id};
+use super::{Document, Edit, EntryInProject, NodeId, Origin, SceneId, input_id};
 use compiler::particles::{ParticleFilter, RuleDeclaration, drive_toggle_id};
 use coollab_formats::ui_graph::{
     self, ColumnOverride, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff, UiGraph,
@@ -13,10 +13,12 @@ use coollab_formats::ui_graph::{
 };
 use coollab_formats::{
     HeldRule, ParticleRules, ParticleSceneSettings, RuleCall, RuleId, RuleReflection, UiNodeKind,
+    default_particle_renderer,
 };
 use slots::Dimension;
+use slots::LibraryEntryId;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use utils::Result;
 
@@ -347,7 +349,27 @@ impl Document {
             ui_graph,
             rules,
             settings,
+            drawn_by_default: self.implicit_renderer_defaults(),
         }))
+    }
+
+    /// The project's copy of the renderer drawing the particles of a particle scene placing none
+    /// ([`default_particle_renderer`]), which adding a particle scene copies along; `None` while
+    /// the project holds none.
+    pub(crate) fn implicit_renderer_copy(&self) -> Option<SceneId> {
+        let renderer = default_particle_renderer().entry_id().ok()?;
+        (self.copies_and_tables())
+            .find(|(_, scene)| scene.origin().and_then(Origin::entry) == Some(&renderer))
+            .map(|(id, _)| id)
+    }
+
+    /// The copies the default functions of the renderer drawing a particle scene placing none
+    /// resolve to: its copy's ([`Self::implicit_renderer_copy`]).
+    pub(crate) fn implicit_renderer_defaults(&self) -> BTreeMap<LibraryEntryId, SceneId> {
+        (self.implicit_renderer_copy())
+            .and_then(|copy| self.dependencies(copy))
+            .map(|dependencies| dependencies.default_functions.clone())
+            .unwrap_or_default()
     }
 
     /// The label of `node`, or its id once it is gone.
@@ -375,6 +397,9 @@ pub(crate) struct TranslatedParticleScene {
     pub ui_graph: UiGraph,
     pub rules: ParticleRules,
     pub settings: ParticleSceneSettings,
+    /// What the default functions of its implicit renderer resolve to
+    /// ([`Document::implicit_renderer_defaults`]).
+    pub drawn_by_default: BTreeMap<LibraryEntryId, SceneId>,
 }
 
 impl TranslatedParticleScene {
@@ -386,6 +411,7 @@ impl TranslatedParticleScene {
             rules: &self.rules,
             packs: &document.entries().particle_scenes,
             settings: self.settings,
+            drawn_by_default: &self.drawn_by_default,
         }
     }
 

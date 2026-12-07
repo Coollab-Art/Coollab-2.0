@@ -147,8 +147,15 @@ fn copied_scene(id: SceneId, path: &str) -> Result<Scene> {
 
 /// The shipped Brick named `name`, as a project copies it, as the scene `id`.
 fn shipped_brick(id: SceneId, name: &str) -> Result<Scene> {
+    shipped_brick_in(id, "Bricks", name)
+}
+
+/// The shipped Brick named `name` of the library's folder `folder`, as a project copies it, as
+/// the scene `id`.
+fn shipped_brick_in(id: SceneId, folder: &str, name: &str) -> Result<Scene> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../apps/editor/res/Library/Bricks")
+        .join("../apps/editor/res/Library")
+        .join(folder)
         .join(format!("{name}.clbbrick"));
     let source = BrickText::read(&path)?;
     Ok(Scene::from_source(

@@ -5,6 +5,7 @@
 //! young particles near the Spray's origin nearly opaque white, fading out higher up, those a
 //! second old half transparent.
 
+use super::add_sprite_defaults;
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
@@ -100,6 +101,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
     let modules = shipped_modules();
     let mut rules = ParticleRules::new();
     let mut scenes = Scenes::new();
+    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
     for (id, name) in [
         (SPRAY, "Spray"),
         (LIFETIME, "Init Lifetime"),
@@ -109,7 +111,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         let text = BrickText::read(&shipped(&format!("Particles/{name}")))?;
         rules.insert(id, Ok(Arc::new(text.reflect_rule(&modules)?).into()));
         let defaults = match id {
-            COLOR_OVER_LIFE => BTreeMap::from([(SlotId::new("color")?, GRADIENT)]),
+            COLOR_OVER_LIFE => BTreeMap::from([("coollab::Color Gradient".parse()?, GRADIENT)]),
             _ => BTreeMap::new(),
         };
         scenes.insert_keeping_compiles(
@@ -127,7 +129,8 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         scenes.clone(),
         rules,
         ParticleScenes::new(),
-    );
+    )
+    .drawing_by_default_with(drawn_by_default.clone());
     scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",

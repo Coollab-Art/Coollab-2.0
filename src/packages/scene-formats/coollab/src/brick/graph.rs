@@ -166,9 +166,10 @@ pub(super) fn brick_outputs(
                     .with_context(in_input)?
                     .form()
                     .clone();
-                let kind = match input.role {
-                    Some(_) => InputKind::Role,
-                    None => InputKind::Ordinary,
+                let kind = if input.plays_a_part() {
+                    InputKind::Role
+                } else {
+                    InputKind::Ordinary
                 };
                 Ok((input.id.clone(), ValueFunctionType { encoding, form }, kind))
             })

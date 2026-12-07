@@ -7,7 +7,7 @@ use super::kernels::{
     BoundInput, Kernel, PLACEMENT, ROW_COUNT, population_birth, population_columns, seed_kernel,
     update_kernels,
 };
-use super::shape::{is_shape_member, shape_member, shape_member_contract};
+use super::shape::{add_shape_value, is_shape_member, shape_member, shape_member_contract};
 use super::step::{
     AttributeBuffers, RuleArgument, add_update, attribute_buffer, buffer_state,
     connect_random_seeds, parameter, parameters_by_slot, rule_argument, rule_arguments_from,
@@ -355,7 +355,7 @@ pub(super) fn callee_graph(parts: CalleeParts) -> Result<HirGraph> {
             if is_shape_member(member_type) {
                 bundle
                     .input_pin(member_type.id.as_str())?
-                    .connect(graph.add_node(HirConstant::new(parts.source.shape)))?;
+                    .connect(add_shape_value(&mut graph, parts.source.shape)?)?;
                 continue;
             }
             let holding = match member_type.role {

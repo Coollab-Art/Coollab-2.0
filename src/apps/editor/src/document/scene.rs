@@ -14,8 +14,8 @@ use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::{EntryMetadata, FileOnDisk, read_sidecar_of};
 use serde::{Deserialize, Serialize};
-use slots::LibraryEntryId;
 use slots::{Conversion, Interface};
+use slots::{DefaultFunction, LibraryEntryId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use table::AuthoredTable;
@@ -491,9 +491,12 @@ impl FileContent {
     }
 }
 
-/// The library entries the inputs of `interface` place as their default functions.
+/// The library entries the inputs of `interface` place as their default functions, and those
+/// nested in them.
 pub(super) fn default_functions_of(interface: &Interface) -> Vec<LibraryEntryId> {
     (interface.inputs.iter())
-        .filter_map(|input| input.default_entry().cloned())
+        .filter_map(|input| input.default_function.as_ref())
+        .flat_map(DefaultFunction::entries)
+        .cloned()
         .collect()
 }

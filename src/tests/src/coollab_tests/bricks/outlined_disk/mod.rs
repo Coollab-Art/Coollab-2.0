@@ -120,7 +120,7 @@ fn scenes() -> Result<Scenes> {
     let folder =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/coollab_tests/bricks/outlined_disk");
     let mut scenes = Scenes::new();
-    let outline_defaults = BTreeMap::from([(SlotId::new("shape")?, DISK)]);
+    let outline_defaults = BTreeMap::from([("coollab::Disk".parse()?, DISK)]);
     for (id, name, defaults) in [
         (DISK, "disk", BTreeMap::new()),
         (OUTLINE, "outline", outline_defaults),

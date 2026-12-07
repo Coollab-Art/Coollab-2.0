@@ -1,16 +1,14 @@
-//! The hardness of the Disk a particle scene's Sprites draw by default (`particle_shape_drawing`),
-//! the root's input each variant gives: at 0 each disk fades from its centre to its edge, at 1 it
+//! The hardness of a disk drawn as a particle scene's Sprites draw it by default, a Soft Shape of
+//! a Particle Shape (`soft_shape_sprite`), the root's input each variant gives: at 0 each disk fades from its centre to its edge, at 1 it
 //! is solid up to its edge, anti-aliased over about a pixel.
 //! The disks range from a few pixels to a quarter of the image's height across, so both the
 //! smallest and the largest show the difference; the two overlapping ones add up their light.
 
 use crate::Result;
+use crate::graph_tests::particles::{SOFT_SHAPE_HARDNESS, soft_shape_sprite};
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use compiler::particles::{
-    HirParticleSprites, PARTICLE_SHAPE_HARDNESS, ParticleShape, add_shape_position,
-    particle_shape_drawing,
-};
+use compiler::particles::{HirParticleSprites, ParticleShape};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::*;
@@ -21,16 +19,14 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let hardness = graph.add_parameter_with_default::<DtyPercentage>(
         "hardness",
-        Value::Percentage(PARTICLE_SHAPE_HARDNESS),
+        Value::Percentage(SOFT_SHAPE_HARDNESS),
         EditingSpec::default(),
     );
     let (points, table) = points(&mut graph)?;
     let sprites = {
         let mut sprites = HirParticleSprites::new(table)?;
         sprites.particles.connect(points)?;
-        let mut disk = particle_shape_drawing()?;
-        disk.input_pin("shape")?
-            .connect(add_shape_position(&mut graph, ParticleShape::Disk)?)?;
+        let mut disk = soft_shape_sprite(ParticleShape::Disk)?;
         disk.input_pin("hardness")?.connect(hardness)?;
         sprites.sprite.connect(graph.add_node(disk))?;
         graph.add_node(sprites)

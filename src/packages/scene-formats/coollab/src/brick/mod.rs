@@ -216,14 +216,15 @@ impl ParsedBrick {
         imported_modules(&self.wgsl).context("in the wgsl block")
     }
 
-    /// The entries its inputs place as their default functions
+    /// The entries its inputs place as their default functions, and those nested in them
     /// (`slots::InputSlot::default_function`), read from its json5 block alone: no naga parse, no
     /// import resolved. A Brick none of whose outputs a graph wires lists its inputs' too: they
     /// are the rule's, which places them.
     pub fn default_functions(&self) -> Result<Vec<LibraryEntryId>> {
         let inputs = graph_inputs(&self.unbound_inputs()?)?;
         Ok((inputs.into_iter())
-            .filter_map(|input| input.default_entry().cloned())
+            .filter_map(|input| input.default_function)
+            .flat_map(|default| default.entries().cloned().collect::<Vec<_>>())
             .collect())
     }
 

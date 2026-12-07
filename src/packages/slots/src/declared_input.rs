@@ -8,7 +8,7 @@ use crate::{
     LeafInput, LeafType, OptionId, RadianceUnit, Role, SlotId, SlotType, TimeEncodingUnit,
     Transfer, ValueType, ValueTypeFamily, read_by_dimension, read_optional_by_dimension,
 };
-use crate::{DefaultEntry, DefaultFunction, NamedTable, TableRows};
+use crate::{DefaultFunction, DefaultInput, NamedTable, TableRows};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
@@ -28,9 +28,9 @@ pub struct DeclaredInput {
     pub description: Option<ByDimension<String>>,
     #[serde(rename = "type")]
     pub declared_type: DeclaredType,
-    /// The archetype part it plays.
+    /// The role it plays: an archetype's part, or `particle_shape`.
     #[serde(default)]
-    pub role: Option<InputPart>,
+    pub role: Option<DeclaredInputRole>,
     /// What it starts at, as written ([`DeclaredInput::default`]).
     #[serde(
         default,
@@ -64,6 +64,42 @@ pub struct DeclaredInput {
     pub encoding: DeclaredEncoding,
 }
 
+/// A role an input declares it plays, written by its name: an archetype's input part
+/// (`modifier.input`), or `particle_shape` ([`Role::ParticleShape`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[serde(try_from = "String")]
+pub enum DeclaredInputRole {
+    Part(InputPart),
+    ParticleShape,
+}
+
+impl DeclaredInputRole {
+    pub fn role(self) -> Role {
+        match self {
+            DeclaredInputRole::Part(part) => Role::Archetype(part.part()),
+            DeclaredInputRole::ParticleShape => Role::ParticleShape,
+        }
+    }
+
+    /// The archetype part it is, if one.
+    pub fn part(self) -> Option<InputPart> {
+        match self {
+            DeclaredInputRole::Part(part) => Some(part),
+            DeclaredInputRole::ParticleShape => None,
+        }
+    }
+}
+
+impl TryFrom<String> for DeclaredInputRole {
+    type Error = utils::Error;
+    fn try_from(name: String) -> Result<Self> {
+        if name == Role::ParticleShape.to_string() {
+            return Ok(DeclaredInputRole::ParticleShape);
+        }
+        InputPart::try_from(name).map(DeclaredInputRole::Part)
+    }
+}
+
 /// What an input declares it starts at ([`DeclaredInput::default`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum DeclaredDefault<'a> {
@@ -75,8 +111,9 @@ pub enum DeclaredDefault<'a> {
     Value(&'a serde_json::Value),
     /// The entry a function input, or a role input, places while nothing is wired into it,
     /// written with its package (`"coollab::Disk"`), and what it sets of that function's unwired
-    /// inputs (`{function: "coollab::Keyframes", inputs: {keys: [..]}}`).
-    Function(DefaultEntry),
+    /// inputs (`{function: "coollab::Keyframes", inputs: {keys: [..]}}`), a function input of its
+    /// own to a function written the same way, nested.
+    Function(DefaultFunction),
 }
 
 /// A default function as a file writes it whole: `{function: "coollab::Keyframes", inputs: {..}}`.
@@ -86,6 +123,42 @@ struct WrittenDefaultFunction {
     function: String,
     #[serde(default)]
     inputs: BTreeMap<SlotId, serde_json::Value>,
+}
+
+/// The default function `written` names, a string or an object `{function, inputs}`, each of
+/// whose inputs written as such an object is a function of its own, nested.
+fn read_default_function(written: &serde_json::Value) -> Result<DefaultFunction> {
+    let fix = r#"name the function it places with its package, `default: "coollab::Disk"`, or `default: {function: "coollab::Keyframes", inputs: {keys: [..]}}` to set its inputs"#;
+    match written {
+        serde_json::Value::String(reference) => Ok(DefaultFunction::of_entry(
+            reference.parse().context("its default names no entry")?,
+        )),
+        serde_json::Value::Object(object) => {
+            let written: WrittenDefaultFunction =
+                serde_json::from_value(serde_json::Value::Object(object.clone()))
+                    .context("reading its default function")
+                    .fix(fix)?;
+            let mut inputs = BTreeMap::new();
+            for (id, value) in written.inputs {
+                let nests =
+                    (value.as_object()).is_some_and(|object| object.contains_key("function"));
+                let input = if nests {
+                    DefaultInput::Function(
+                        read_default_function(&value)
+                            .with_context(|| format!("the function its input '{id}' places"))?,
+                    )
+                } else {
+                    DefaultInput::Value(value)
+                };
+                inputs.insert(id, input);
+            }
+            Ok(DefaultFunction {
+                entry: (written.function.parse()).context("its default names no entry")?,
+                inputs,
+            })
+        }
+        _ => Err(user_error!("its default names no entry").fix(fix)),
+    }
 }
 
 /// The parts of an encoding a file declares its code reads a value in: what a WGSL type cannot
@@ -412,6 +485,11 @@ impl DeclaredInput {
         (self.declared_type).leaf_type(&self.declared_encoding(dimension)?, dimension)
     }
 
+    /// Whether it plays an archetype's input part.
+    pub fn plays_a_part(&self) -> bool {
+        self.role.is_some_and(|role| role.part().is_some())
+    }
+
     /// What it starts at in `dimension`, its `default` told by its type: a function input's, and
     /// a role input's written as a string or an object `{function, inputs}`, names an entry - the
     /// second setting some of its unwired inputs. A user error for a function input's naming none.
@@ -422,29 +500,11 @@ impl DeclaredInput {
         let written = written.get(dimension);
         let is_function = matches!(self.declared_type, DeclaredType::Function(_));
         let names_a_function =
-            is_function || (self.role.is_some() && (written.is_string() || written.is_object()));
+            is_function || (self.plays_a_part() && (written.is_string() || written.is_object()));
         if !names_a_function {
             return Ok(DeclaredDefault::Value(written));
         }
-        let fix = r#"name the function it places with its package, `default: "coollab::Disk"`, or `default: {function: "coollab::Keyframes", inputs: {keys: [..]}}` to set its inputs"#;
-        let (reference, inputs) = match written {
-            serde_json::Value::String(reference) => (reference.as_str(), BTreeMap::new()),
-            serde_json::Value::Object(object) => {
-                let written: WrittenDefaultFunction =
-                    serde_json::from_value(serde_json::Value::Object(object.clone()))
-                        .context("reading its default function")
-                        .fix(fix)?;
-                return Ok(DeclaredDefault::Function(DefaultEntry {
-                    entry: (written.function.parse()).context("its default names no entry")?,
-                    inputs: written.inputs,
-                }));
-            }
-            _ => return Err(user_error!("its default names no entry").fix(fix)),
-        };
-        Ok(DeclaredDefault::Function(DefaultEntry {
-            entry: reference.parse().context("its default names no entry")?,
-            inputs,
-        }))
+        read_default_function(written).map(DeclaredDefault::Function)
     }
 
     /// What it declares of its encoding in `dimension`: beside its type for a single value,
@@ -497,8 +557,8 @@ impl DeclaredInput {
                 self.slot_without_role()?
             }
         };
-        if let Some(part) = self.role {
-            slot.contract = slot.contract.with_role(Role::Archetype(part.part()));
+        if let Some(role) = self.role {
+            slot.contract = slot.contract.with_role(role.role());
         }
         if let Some(ByDimension::Each(_)) = &self.written_default {
             let places_a_function = |dimension| {
@@ -513,7 +573,7 @@ impl DeclaredInput {
             }
         }
         if let DeclaredDefault::Function(entry) = self.default(Dimension::Two)? {
-            slot.default_function = Some(DefaultFunction::Entry(entry));
+            slot.default_function = Some(entry);
         }
         Ok(slot)
     }
@@ -1183,6 +1243,52 @@ mod tests {
             r#"[{"id": "shape", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "SignedDistance"}, "default": 1}]"#,
         );
         assert!(declared_input_slots(&unnamed).is_err());
+    }
+
+    /// A default function may set a function input of its own to a function of its own, nested
+    /// as deep as written; its other inputs keep their values as written.
+    #[test]
+    fn a_default_function_nests_the_defaults_of_its_function_inputs() {
+        let declared = read(
+            r#"[{"id": "sprite", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "Opacity"}, "default": {
+                "function": "coollab::Soft Shape",
+                "inputs": {"align": "inside", "shape": {"function": "coollab::Particle Shape"}}
+            }}]"#,
+        );
+        let slots = declared_input_slots(&declared).unwrap();
+        let default = slots[0].default_function.as_ref().unwrap();
+        assert_eq!(default.entry.to_string(), "coollab::Soft Shape");
+        assert_eq!(
+            default.inputs[&SlotId::new("align").unwrap()],
+            DefaultInput::Value(serde_json::json!("inside"))
+        );
+        let DefaultInput::Function(shape) = &default.inputs[&SlotId::new("shape").unwrap()] else {
+            panic!("the shape is set to no function");
+        };
+        assert_eq!(shape.entry.to_string(), "coollab::Particle Shape");
+        let entries: Vec<String> = default.entries().map(ToString::to_string).collect();
+        assert_eq!(entries, ["coollab::Soft Shape", "coollab::Particle Shape"]);
+    }
+
+    /// A value a default function sets on an Enum names its option by its id, as the Enum's own
+    /// default does; an id none of its options has is refused.
+    #[test]
+    fn a_value_set_on_an_enum_names_its_option() {
+        let declared =
+            read(r#"[{"id": "align", "type": "Enum", "options": ["centered", "inside"]}]"#);
+        let align = &declared_input_slots(&declared).unwrap()[0];
+        let Value::Enum(inside) = align
+            .value_from_written(&serde_json::json!("inside"))
+            .unwrap()
+        else {
+            panic!("an Enum set to no Enum");
+        };
+        assert_eq!(inside.as_int(), Some(1));
+        assert!(
+            align
+                .value_from_written(&serde_json::json!("outside"))
+                .is_err()
+        );
     }
 
     /// A ValueType named without its dimension is each dimension's own, its default held in its

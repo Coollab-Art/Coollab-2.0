@@ -8,9 +8,7 @@ use compiler::particles::{
 use compiler::pin::{InputPinGroup, PinType};
 use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
-use slots::{
-    BoundTypes, DeclaredInput, DefaultFunction, Form, SimulationRole, SlotId, SlotType, ValueType,
-};
+use slots::{BoundTypes, DeclaredInput, Form, SimulationRole, SlotId, SlotType, ValueType};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
@@ -900,7 +898,7 @@ fn main() -> f32 { return size(0.5); }
 ```
 "#;
     let brick = read(sized).unwrap();
-    let Some(DefaultFunction::Entry(default)) = brick.inputs[0].default_function.clone() else {
+    let Some(default) = brick.inputs[0].default_function.clone() else {
         panic!("no library entry as its default");
     };
     assert_eq!(default.entry.to_string(), "coollab::Keyframes");

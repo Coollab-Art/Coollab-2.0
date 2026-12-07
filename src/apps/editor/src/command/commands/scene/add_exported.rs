@@ -1,9 +1,9 @@
-use crate::command::commands::{ArchetypeParts, add_portable_nodes};
+use crate::command::commands::{ArchetypeParts, add_portable_nodes, ensure_implicit_renderer};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, SceneFile, new_scene_id};
+use crate::document::{AuthoredSceneSpec, Edit, SceneFile, new_scene_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -23,12 +23,16 @@ impl Command for AddExported {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let file = self.scene;
         let scene = new_scene_id()?;
+        let is_particles = matches!(file.spec, AuthoredSceneSpec::Particles(_));
         ctx.apply(Edit::AddScene {
             id: scene,
             name: file.name,
             spec: file.spec,
             metadata: file.metadata,
         })?;
+        if is_particles {
+            ensure_implicit_renderer(ctx)?;
+        }
         add_portable_nodes(
             ctx,
             file.nodes,

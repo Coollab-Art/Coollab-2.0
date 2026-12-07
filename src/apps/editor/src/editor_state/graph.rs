@@ -28,6 +28,7 @@ use runtime::{
     WriteOrigin,
 };
 use scene_format::Scenes;
+use slots::LibraryEntryId;
 use slots::prelude::{EventValue, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -101,6 +102,7 @@ pub(super) enum ShownPart {
         settings: ParticleSceneSettings,
         rules: ParticleRules,
         packs: ParticleScenes,
+        drawn_by_default: BTreeMap<LibraryEntryId, SceneId>,
     },
 }
 
@@ -184,12 +186,14 @@ impl Task for GraphCompile {
                     settings,
                     rules,
                     packs,
+                    drawn_by_default,
                 } => build_particle_preview_graph(ParticleSceneParts {
                     ui_graph: &self.ui_graph,
                     scenes: &self.compilable_scenes,
                     rules,
                     packs,
                     settings: *settings,
+                    drawn_by_default,
                 })?,
             }
         };
@@ -297,6 +301,7 @@ impl EditorState {
             ui_graph,
             rules,
             settings,
+            drawn_by_default,
         } = translated;
         let roles = (ui_graph.nodes.iter())
             .filter_map(|node| self.document.node(node.id))
@@ -314,6 +319,7 @@ impl EditorState {
                 settings,
                 rules,
                 packs,
+                drawn_by_default,
             },
             compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),

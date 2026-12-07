@@ -3,6 +3,7 @@
 
 use super::*;
 use compiler::SharedModuleResolver;
+use coollab_formats::shipped_modules;
 use coollab_scenes::{EntryLocation, LibraryEntry, SceneLibrary};
 use egui::Pos2;
 use egui_noodle::Wire;
@@ -537,6 +538,24 @@ pub fn library() -> SceneLibrary {
     ] {
         library.add_or_replace_entry(brick_entry(path, text));
     }
+    // What a Sprites draws by default, which adding a particle scene copies along.
+    for (path, text) in [
+        (
+            "Bricks/Soft Shape.clbbrick",
+            include_str!("../../res/Library/Bricks/Soft Shape.clbbrick"),
+        ),
+        (
+            "Particles/Particle Shape.clbbrick",
+            include_str!("../../res/Library/Particles/Particle Shape.clbbrick"),
+        ),
+    ] {
+        let entry = LibraryEntry::of_brick(&location(path), text, &shipped_modules()).unwrap();
+        library.add_or_replace_entry(entry.0);
+    }
+    let particle_shape = include_str!("../../res/Library/Modules/particle_shape.wgsl");
+    library.add_or_replace_entry(
+        LibraryEntry::of_module(&location("Modules/particle_shape.wgsl"), particle_shape).unwrap(),
+    );
     library
 }
 

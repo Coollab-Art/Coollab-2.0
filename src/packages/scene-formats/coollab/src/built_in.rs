@@ -27,9 +27,9 @@ use scene_format::{EntryDeclaration, EntryMetadata, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
-    AcceptedEncodings, ArchetypePart, BundleContract, DefaultFunction, Encoding, Form,
-    FunctionSlot, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
-    OutputSlotContract, QuickFix, Role, SlotId, Table, ValueType,
+    AcceptedEncodings, ArchetypePart, BundleContract, DefaultFunction, DefaultInput, Encoding,
+    Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
+    OutputSlot, OutputSlotContract, QuickFix, Role, SlotId, Table, ValueType,
 };
 use slots::{EditingSpec, EntryId, LibraryEntryId};
 use tasks::TaskContext;
@@ -167,8 +167,9 @@ const PARTICLES_INPUT: &str = "particles";
 const SPRITE_INPUT: &str = "sprite";
 
 /// What draws a particle scene's particles when no renderer is placed in it,
-/// at all its defaults.
-pub(crate) fn default_particle_renderer() -> &'static BuiltInScene {
+/// at all its defaults: a project holds a copy of it for each particle scene to
+/// resolve its default functions through.
+pub fn default_particle_renderer() -> &'static BuiltInScene {
     &PARTICLE_SPRITES
 }
 
@@ -460,13 +461,38 @@ fn image_pixels_interface() -> Result<Interface> {
     })
 }
 
+/// What Sprites draw each particle as by default: the shipped Soft Shape, `align: inside` so it
+/// stays inside the sprite's quad, of the shipped Particle Shape, the shape the particles collide
+/// as.
+fn soft_particle_shape() -> Result<DefaultFunction> {
+    let entry = |id: &str| -> Result<LibraryEntryId> {
+        let id = EntryId::new(id).internal_context("the default sprite")?;
+        Ok(LibraryEntryId::coollab(id))
+    };
+    let particle_shape = DefaultFunction::of_entry(entry("Particle Shape")?);
+    Ok(DefaultFunction {
+        entry: entry("Soft Shape")?,
+        inputs: [
+            (
+                SlotId::new("align")?,
+                DefaultInput::Value(serde_json::json!("inside")),
+            ),
+            (
+                SlotId::new("shape")?,
+                DefaultInput::Function(particle_shape),
+            ),
+        ]
+        .into(),
+    })
+}
+
 /// Any Table, the particles it draws, the sprite it draws each as - an image,
 /// a function of a point of the sprite read by its code - and the size of its
 /// image; the image out: a Renderer. Inside a particle scene, while no wire
-/// feeds its particles, they are its system's. While nothing feeds its sprite
-/// nor a scene is picked for it, it draws the shape the Table it draws carries
-/// (`DefaultFunction::ParticlesShape`), a Disk for a Table of no particles,
-/// and nothing while no Table is wired into it.
+/// feeds its particles, they are its system's. While nothing feeds its sprite,
+/// it draws a Soft Shape, softened inward, of the Particle Shape, which reads the
+/// shape the Table it draws carries (`Role::ParticleShape`): a Disk for a Table
+/// of no particles.
 fn particle_sprites_interface() -> Result<Interface> {
     let particles =
         any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::RendererInput));
@@ -479,7 +505,7 @@ fn particle_sprites_interface() -> Result<Interface> {
         )
         .carried_as_code()?;
         InputSlot {
-            default_function: Some(DefaultFunction::ParticlesShape),
+            default_function: Some(soft_particle_shape()?),
             ..InputSlot::new(contract)
         }
     };

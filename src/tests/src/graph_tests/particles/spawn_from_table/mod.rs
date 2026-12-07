@@ -7,14 +7,15 @@
 //! `weight` column is copied into each particle at its birth, unread by the sprites.
 
 use crate::Result;
+use crate::graph_tests::particles::add_shape_drawing;
 use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
+use compiler::particles::ParticleShape;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
     ParticleTableSpawner,
 };
-use compiler::particles::{ParticleShape, add_shape_drawing};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use runtime::{NodeId, UiNodePath};

@@ -3,20 +3,21 @@
 //! `299-Particle Size and Shape.md`.
 
 use crate::hir_graph::GraphBuilder;
-use crate::ir::HirBundleMember;
+use crate::ir::{HirBundleMember, HirConstantDyn};
 use crate::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::EnumDataType;
 use serde::{Deserialize, Serialize};
 
+use slots::prelude::{EnumValue, Value};
 use slots::{
     Bundle, ByDimension, Encoding, EnumValueBridge, Held, LeafOutput, LeafType, Member, OptionId,
     OutputSlotContract, ProducedEncoding, SlotId, SlotType, Table, ValueType,
 };
-use utils::Result;
+use utils::{OptionExt, Result};
 
 /// The shape every particle of a system has for its physics, its `size` the sides of the box it
 /// fits in: a setting of its particle scene, beside its dimension. Its particle Table carries it
-/// ([`shape_member`]), for Sprites to draw by default (`particle_shape_drawing`).
+/// ([`shape_member`]), for what Sprites draw it as to read (`slots::Role::ParticleShape`).
 #[derive(
     Clone,
     Copy,
@@ -55,8 +56,25 @@ pub(super) fn shape_member() -> Result<Member> {
     })
 }
 
+/// `shape` as the value [`shape_member`] holds, added to `graph`: its option and its position
+/// among [`shape_member_contract`]'s, which code reading it as an Enum of its own options of the
+/// same order compares with (the shipped Particle Shape).
+pub(super) fn add_shape_value(
+    graph: &mut impl GraphBuilder,
+    shape: ParticleShape,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    // TODO(Functions) an Enum wired into an input of code reaches it as the position of its option
+    // among the producer's options, not the reader's: remap it by option id at the wire, and
+    // `label_only` values (a rust-native enum's) would need no position here.
+    let options = ParticleShape::dropdown_options();
+    let option =
+        (options.get(shape.index() as usize)).internal_context("a particle shape has no option")?;
+    let value = Value::Enum(EnumValue::from_option(option));
+    Ok(graph.add_dyn_node(HirConstantDyn::new(value)))
+}
+
 /// The output contract of [`shape_member`].
-pub(super) fn shape_member_contract() -> Result<OutputSlotContract> {
+pub fn shape_member_contract() -> Result<OutputSlotContract> {
     let mut leaf = LeafOutput::new(
         LeafType::single(ValueType::Enum),
         ProducedEncoding::Fixed(Held::Value(Encoding::Enum)),
@@ -78,7 +96,7 @@ pub(super) fn shape_member_of(table: &Table) -> Option<&Member> {
 
 /// The shape `particles` carries ([`shape_member`]), its member taken in `graph`; `None` when it
 /// carries none: a Table not of particles, or no Table.
-pub(super) fn carried_shape(
+pub fn carried_shape(
     graph: &mut impl GraphBuilder,
     particles: &OutputPin<TypedAtConstruction>,
 ) -> Option<Result<OutputPin<TypedAtConstruction>>> {

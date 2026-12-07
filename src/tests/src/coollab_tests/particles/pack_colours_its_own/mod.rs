@@ -4,6 +4,7 @@
 //! right fountain is red and falls under both Gravities, the left one keeps the default white and
 //! falls under the host's alone. Frame 60 is a second in.
 
+use super::add_sprite_defaults;
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
@@ -112,16 +113,20 @@ fn scenes(host: UiGraph, fountain: UiGraph) -> Result<Scenes> {
         );
     }
     let mut scenes = Scenes::new();
-    let fountain = Arc::new(ParticleScene::new(
-        fountain,
-        ParticleSceneSettings {
-            dimension: Dimension::Two,
-            shape: ParticleShape::Disk,
-        },
-        scenes.clone(),
-        rules.clone(),
-        ParticleScenes::new(),
-    ));
+    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
+    let fountain = Arc::new(
+        ParticleScene::new(
+            fountain,
+            ParticleSceneSettings {
+                dimension: Dimension::Two,
+                shape: ParticleShape::Disk,
+            },
+            scenes.clone(),
+            rules.clone(),
+            ParticleScenes::new(),
+        )
+        .drawing_by_default_with(drawn_by_default.clone()),
+    );
     scenes.insert_keeping_compiles(Scene::from_shared_source(
         FOUNTAIN,
         "fountain",
@@ -138,7 +143,8 @@ fn scenes(host: UiGraph, fountain: UiGraph) -> Result<Scenes> {
         scenes.clone(),
         rules,
         packs,
-    );
+    )
+    .drawing_by_default_with(drawn_by_default.clone());
     scenes.insert_keeping_compiles(Scene::from_source(
         HOST,
         "host",

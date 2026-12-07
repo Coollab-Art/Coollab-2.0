@@ -10,6 +10,7 @@
 //! test `particles/falling_words` without its drag, through the lowering of
 //! the particle scene instead of a hand-built system.
 
+use super::add_sprite_defaults;
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::coollab_tests::wire;
@@ -78,6 +79,7 @@ pub fn test() -> Result<Project> {
 /// the library, and the particle scene using them.
 fn scenes(particles: UiGraph) -> Result<Scenes> {
     let mut scenes = Scenes::new();
+    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
     let words = SceneCopySource::read(&beside_the_test("words.csv"))?;
     let hashes = SceneHashes::of_whole_source(words.version_hash());
     scenes.insert_keeping_compiles(Scene::from_source(
@@ -100,7 +102,8 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         scenes.clone(),
         rules,
         ParticleScenes::new(),
-    );
+    )
+    .drawing_by_default_with(drawn_by_default.clone());
     scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",

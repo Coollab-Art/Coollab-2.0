@@ -31,6 +31,12 @@ pub enum Role {
     Channel(ChannelRole),
     /// What an output's function is to a simulation, which calls it where its step calls the role.
     Simulation(SimulationRole),
+    /// The shape of the particles a renderer draws, an Enum of a particle shape's options
+    /// (`disk`, `square`): an input playing it in a function a renderer draws its particles as,
+    /// placed there by default, reads the shape the Table it draws carries while nothing is wired
+    /// into it - the Particle Shape a Sprites draws by default, so its drawing follows the shape
+    /// its particles collide as.
+    ParticleShape,
 }
 
 /// The canonical parts of an element, which HirNodes find a Table's columns by.
@@ -243,16 +249,20 @@ impl Role {
             | Role::Archetype(_)
             | Role::Element(_)
             | Role::Channel(_)
-            | Role::Simulation(_) => None,
+            | Role::Simulation(_)
+            | Role::ParticleShape => None,
         }
     }
 
     /// The side a slot of this role must be on; `None` when either fits.
     pub fn side(&self) -> Option<Side> {
         match self {
-            Role::Inherited(_) | Role::Seed | Role::Mask | Role::Intensity | Role::RequestExit => {
-                Some(Side::Input)
-            }
+            Role::Inherited(_)
+            | Role::Seed
+            | Role::Mask
+            | Role::Intensity
+            | Role::RequestExit
+            | Role::ParticleShape => Some(Side::Input),
             Role::Finished | Role::Simulation(_) => Some(Side::Output),
             Role::SurfaceNormal | Role::MotionVectors | Role::Element(_) | Role::Channel(_) => None,
             Role::Archetype(part) => Some(part.side()),
@@ -285,6 +295,7 @@ impl Role {
             }
             Role::SurfaceNormal => *leaf.value_type() == ValueType::Direction3D,
             Role::MotionVectors => *leaf.value_type() == ValueType::Displacement2D,
+            Role::ParticleShape => single(ValueType::Enum),
             Role::Channel(_) => {
                 matches!(leaf.form(), Form::List | Form::Value)
                     && *leaf.value_type() == ValueType::Number
@@ -448,6 +459,7 @@ impl fmt::Display for Role {
             Role::Element(part) => write!(formatter, "element.{}", part.slot_id()),
             Role::Channel(channel) => write!(formatter, "channel.{}", channel.slot_id()),
             Role::Simulation(role) => write!(formatter, "simulation.{role}"),
+            Role::ParticleShape => formatter.write_str("particle_shape"),
         }
     }
 }

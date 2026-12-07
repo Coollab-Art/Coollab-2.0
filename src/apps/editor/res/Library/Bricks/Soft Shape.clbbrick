@@ -21,9 +21,11 @@ A shape made into a mask: opaque inside it, fading to transparent across its edg
 
 ```wgsl
 fn main() -> f32 {
-    // The fade's width: `1 - hardness`, about a pixel at a hardness of 1. Particles drawn as their
-    // shape compute the same fade at `inside`, measured per axis there (`particle_shape_drawing`
-    // in the compiler).
+    // The fade's width: `1 - hardness`, about a pixel at a hardness of 1.
+    // TODO(Functions) measure the pixel across the edge from `footprint_per_axis()` and the
+    // shape's gradient: `footprint()`, the widest side, blurs the narrow ends of a stretched
+    // sprite, which Sprites draw by default as a Soft Shape of their Particle Shape - needed once
+    // velocity-stretched streaks exist.
     let band = 1.0 - hardness() * max(1.0 - footprint(), 0.0);
     let align = align();
     var start = -0.5 * band;

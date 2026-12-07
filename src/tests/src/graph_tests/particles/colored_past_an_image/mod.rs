@@ -8,14 +8,15 @@
 //! clamping where the hand filter mirrors would show the pattern's edge stretched instead.
 
 use crate::Result;
+use crate::graph_tests::particles::add_shape_drawing;
 use crate::graph_tests::particles::rule_instance;
 use compiler::gpu_helpers::ImageFilter;
 use compiler::hir_graph::*;
 use compiler::ir::*;
+use compiler::particles::ParticleShape;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
 };
-use compiler::particles::{ParticleShape, add_shape_drawing};
 use compiler::plug_unwired_value_inputs_with_constants;
 use glam::DVec2;
 use runtime::operations::prelude::{DataType, DtyOutside, Outside};

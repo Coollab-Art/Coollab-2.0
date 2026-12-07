@@ -5,6 +5,7 @@
 //! Frame 60 is a second in.
 
 use super::SoftDisk;
+use super::{add_sprite_defaults, sprites};
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
@@ -14,10 +15,9 @@ use coollab_formats::ParticleSceneSettings;
 use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BrickText, BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene,
-    ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
+    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleScenes,
+    PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
-use coollab_scenes::SceneCopySource;
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
@@ -117,17 +117,9 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         Ok(Arc::new(spray.reflect_rule(&shipped_modules())?).into()),
     )]);
     let mut scenes = Scenes::new();
+    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
     SoftDisk::add_scenes(&mut scenes)?;
-    let sprites = SceneCopySource::BuiltIn(BuiltInSource {
-        id: "particles.sprites".to_owned(),
-    });
-    let hashes = SceneHashes::of_whole_source(sprites.version_hash());
-    scenes.insert_keeping_compiles(Scene::from_source(
-        SPRITES,
-        "Sprites",
-        hashes,
-        sprites.with_modules(shipped_modules()),
-    ));
+    scenes.insert_keeping_compiles(sprites(SPRITES, &drawn_by_default)?);
     let particles = ParticleScene::new(
         particles,
         ParticleSceneSettings {
@@ -137,7 +129,8 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         scenes.clone(),
         rules,
         ParticleScenes::new(),
-    );
+    )
+    .drawing_by_default_with(drawn_by_default.clone());
     scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",

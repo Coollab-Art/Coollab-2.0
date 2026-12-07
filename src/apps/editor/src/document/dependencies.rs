@@ -12,7 +12,7 @@ use compiler::{
 };
 use coollab_scenes::CopySource;
 use serde::{Deserialize, Serialize};
-use slots::{InputSlot, LibraryEntryId};
+use slots::{DefaultFunction, InputSlot, LibraryEntryId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
@@ -196,7 +196,8 @@ impl Document {
                 let wired = self.wired_inputs(node);
                 inputs
                     .filter(|input| !wired.contains(&input_id(input.contract.id.as_str())))
-                    .filter_map(InputSlot::default_entry)
+                    .filter_map(|input| input.default_function.as_ref())
+                    .flat_map(DefaultFunction::entries)
                     .collect()
             };
         let placed = placed.entries();

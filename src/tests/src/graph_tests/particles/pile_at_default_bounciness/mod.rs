@@ -5,10 +5,10 @@
 //! own speed. The second run draws the same images.
 
 use crate::Result;
+use crate::graph_tests::particles::add_shape_drawing;
 use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use compiler::particles::add_shape_drawing;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleShape, ParticleSources,

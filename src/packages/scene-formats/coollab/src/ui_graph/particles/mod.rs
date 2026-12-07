@@ -21,18 +21,19 @@ pub(crate) use lowering::build_particle_scene_graph;
 pub use resolution::{
     ParticleHint, TurnOff, overridden_columns, resolve_particle_conflicts, turn_off_in,
 };
+pub(crate) use role::particle_sources;
 pub use role::{
     ParticleRole, makes_no_particles, particle_role, renderer_table_input,
     shows_only_with_its_particle_scene,
 };
-pub(crate) use role::{carried_shape_drawings, particle_sources};
 pub(crate) use system_ui_nodes::ParticleSystemUiNodes;
 
 use crate::UiNodeKind;
 use crate::particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 use crate::ui_graph::UiGraph;
-use scene_format::Scenes;
-use slots::SlotId;
+use scene_format::{SceneId, Scenes};
+use slots::{LibraryEntryId, SlotId};
+use std::collections::BTreeMap;
 
 /// The id of every particle scene's input of its minimum rate.
 // TODO(Particles) its value overridden in the particle scene's own preview, and mapped to MIDI
@@ -67,6 +68,10 @@ pub struct ParticleSceneParts<'a> {
     /// A pack's shape is its host's: its rules read it through their `particle_shape`
     /// parameters, and its Sprites draw it by default.
     pub settings: ParticleSceneSettings,
+    /// The scene each library entry the default functions of its implicit renderer name resolves
+    /// to - what draws its particles while no renderer is placed: its holder's copies of them
+    /// (`309-Default Functions.md`).
+    pub drawn_by_default: &'a BTreeMap<LibraryEntryId, SceneId>,
 }
 
 impl<'a> ParticleSceneParts<'a> {

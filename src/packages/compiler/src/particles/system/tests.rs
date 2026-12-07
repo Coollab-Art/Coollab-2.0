@@ -1,6 +1,5 @@
 use super::*;
 use crate::particles::ParticleRule;
-use crate::particles::add_shape_drawing;
 use crate::particles::shape::{is_shape_member, shape_member};
 use crate::particles::ui_node_path;
 use crate::particles::{RADIUS_INPUT, TestRule, test_rule, test_rule_source};
@@ -121,7 +120,7 @@ fn a_colour_column_plays_the_colour_role_and_a_number_one_the_opacity() {
     sprites.particles.connect(particles).unwrap();
     sprites
         .sprite
-        .connect(add_shape_drawing(&mut graph, ParticleShape::Disk).unwrap())
+        .connect(graph.add_node(crate::particles::sprites::test_sprite()))
         .unwrap();
     crate::plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites).unwrap();
     let image = graph.add_node(sprites);
@@ -1153,7 +1152,8 @@ fn compiled_with_each_wired<'a>(
     )
     .unwrap();
     for (slot, form) in lifted {
-        rule.lift_into(&SlotId::new(*slot).unwrap(), form.clone()).unwrap();
+        rule.lift_into(&SlotId::new(*slot).unwrap(), form.clone())
+            .unwrap();
     }
     let mut system = HirParticleSystem::new(
         Dimension::Two,
@@ -1319,7 +1319,10 @@ fn a_function_lifted_into_what_a_dilation_reads_is_the_users_error() {
             vec![("image", calling_a_derivative(graph)), ("reach", reach)]
         },
     );
-    assert_eq!(compiled.map_err(|error| error.kind()).err(), Some(ErrorKind::User));
+    assert_eq!(
+        compiled.map_err(|error| error.kind()).err(),
+        Some(ErrorKind::User)
+    );
 }
 
 /// A function needing the fragment stage that nothing bakes - of a Number - is refused, naming

@@ -7,9 +7,15 @@
 //! (`res/Library`).
 
 use crate::graph_tests;
-use compiler::particles::{Dimension, ParticleRule, ParticleRuleInstance};
+use compiler::CodeEnvironment;
+use compiler::hir_graph::HirGraph;
+use compiler::ir::{HirConstant, HirValueFunction, ValueFunctionType};
+use compiler::particles::{Dimension, ParticleRule, ParticleRuleInstance, ParticleShape};
+use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use coollab_formats::{read_rule_source, shipped_modules};
 use runtime::{NodeId, UiNodePath};
+use slots::prelude::PercentageValue;
+use slots::{Encoding, Form, InputKind, SlotId};
 use std::sync::Arc;
 
 /// The rule file `text`, its imports resolved through the shipped modules, placed by the UiNode
@@ -23,12 +29,69 @@ pub(crate) fn rule_instance(counter: u64, text: &str) -> crate::Result<ParticleR
     )
 }
 
+/// What these tests draw each particle as: `shape` of radius 1, filling its sprite, softened
+/// inward by its `hardness` input - the look of a particle scene's Sprites by default, a Soft
+/// Shape aligned inside of a Particle Shape.
+pub(crate) fn soft_shape_sprite(shape: ParticleShape) -> crate::Result<HirValueFunction> {
+    let distance = match shape {
+        ParticleShape::Disk => "return length(position) - 1.0;",
+        ParticleShape::Square => {
+            r"let q = abs(position) - vec2f(1.0);
+    return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0);"
+        }
+    };
+    let code = format!(
+        r"
+fn shape_distance(position: vec2f) -> f32 {{
+    {distance}
+}}
+
+fn main(position: vec2f) -> f32 {{
+    let band = 1.0 - hardness() * max(1.0 - footprint(), 0.0);
+    return 1.0 - smoothstep(-band, 0.0, shape_distance(position));
+}}
+"
+    );
+    let hardness = (
+        SlotId::new("hardness")?,
+        ValueFunctionType {
+            encoding: Encoding::Percentage,
+            form: Form::Value,
+        },
+        InputKind::Ordinary,
+    );
+    let opacity = ValueFunctionType {
+        encoding: Encoding::Opacity,
+        form: Form::IMAGE,
+    };
+    HirValueFunction::new(
+        code,
+        "main",
+        opacity,
+        vec![hardness],
+        CodeEnvironment::none(),
+    )
+}
+
+/// [`soft_shape_sprite`] of `shape` added to `graph`, at the hardness a Soft Shape defaults to.
+pub(crate) fn add_shape_drawing(
+    graph: &mut HirGraph,
+    shape: ParticleShape,
+) -> crate::Result<OutputPin<TypedAtConstruction>> {
+    let mut sprite = soft_shape_sprite(shape)?;
+    (sprite.input_pin("hardness")?)
+        .connect(graph.add_node(HirConstant::new(SOFT_SHAPE_HARDNESS)))?;
+    Ok(graph.add_node(sprite))
+}
+
+/// The hardness the shipped Soft Shape defaults to.
+pub(crate) const SOFT_SHAPE_HARDNESS: PercentageValue = PercentageValue(0.9);
+
 /// A Table of type `table` with no row: each column an empty buffer of the encoding a particle
 /// system stores it in - a role's, else what a Table's column of its type holds - for the branch
 /// of a readback with no particle. Not a CSV of its header alone: a CSV holds no duration nor
 /// opacity.
 fn no_rows(table: &slots::Table) -> crate::Result<compiler::hir_graph::HirGraph> {
-    use compiler::hir_graph::HirGraph;
     use compiler::ir::{BufferLengthSlot, HirBundle, HirZeroedBuffer};
     use compiler::particles::{Dimension, attribute_stored, role_encoding};
     use compiler::pin::InputPinGroup;

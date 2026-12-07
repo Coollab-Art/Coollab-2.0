@@ -3,13 +3,10 @@ use crate::particle_scene::{ParticleRules, ParticleScene, ParticleScenes};
 use crate::ui_graph::place::is_wired;
 use crate::ui_graph::{UiGraph, UiNodeIndex, upstream_of};
 use crate::{PlacedAs, RuleId, TableUse, UiNodeKind};
-use compiler::hir_graph::HirGraph;
-use compiler::particles::add_carried_shape_drawing;
-use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::NodeId;
 use scene_format::{InterfaceState, Scenes};
 use slots::{Archetype, ArchetypePart, InputSlot, Interface, SlotId, SlotType};
-use utils::{Error, Result, user_error};
+use utils::{Error, user_error};
 
 /// What a UiNode is to the system of the particle scene it is placed in ([`particle_role`]). A
 /// pack holds the scene it places, `Scene`, or nothing once [`Self::without_scene`] drops it.
@@ -206,24 +203,6 @@ pub fn renderer_table_input(interface: &Interface) -> Option<&InputSlot> {
     }
     (interface.input_playing(ArchetypePart::RendererInput))
         .filter(|input| matches!(input.contract.slot_type(), SlotType::Bundle { .. }))
-}
-
-/// The shape `particles` carries, drawn for each input of `interface` drawing the particles' shape
-/// (`slots::DefaultFunction::ParticlesShape`) that `is_fed` says nothing else feeds: each such
-/// input, and its drawing.
-pub fn carried_shape_drawings<'a>(
-    graph: &mut HirGraph,
-    interface: &'a Interface,
-    particles: &OutputPin<TypedAtConstruction>,
-    is_fed: impl Fn(&SlotId) -> bool,
-) -> Result<Vec<(&'a SlotId, OutputPin<TypedAtConstruction>)>> {
-    (interface.inputs.iter())
-        .filter(|input| input.draws_the_particles_shape() && !is_fed(&input.contract.id))
-        .map(|input| {
-            let drawing = add_carried_shape_drawing(graph, particles)?;
-            Ok((&input.contract.id, drawing))
-        })
-        .collect()
 }
 
 /// Whether the UiNode at `index` of the particle scene `parts` shows only

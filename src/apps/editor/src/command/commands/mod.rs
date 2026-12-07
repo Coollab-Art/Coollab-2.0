@@ -39,7 +39,7 @@ use crate::document::{
     AssetFile, AssetId, AssetPlan, Document, Edit, NewVersion, NodeId, PortableAsset,
     PortableNodes, PortableScene, PortableWire, SceneId, UiNodeKind, new_scene_id,
 };
-use coollab_formats::{PlacedAs, intrinsic_ui_node_entry};
+use coollab_formats::{PlacedAs, default_particle_renderer, intrinsic_ui_node_entry};
 use coollab_scenes::MainTab;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
@@ -369,6 +369,13 @@ fn ensure_copy(ctx: &mut CommandContext, entry_id: &LibraryEntryId) -> Result<Sc
         ctx.apply(edit)?;
     }
     Ok(id)
+}
+
+/// The project's copy of what draws a particle scene's particles while it places no renderer
+/// (`coollab_formats::default_particle_renderer`), copied along with what its defaults name when
+/// a particle scene is added (`Document::implicit_renderer_copy`).
+fn ensure_implicit_renderer(ctx: &mut CommandContext) -> Result<SceneId> {
+    ensure_copy(ctx, &default_particle_renderer().entry_id()?)
 }
 
 /// Adds `scene`, renamed when a scene of the project already has its name

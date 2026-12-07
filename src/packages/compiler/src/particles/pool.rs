@@ -21,7 +21,7 @@ use super::kernels::{
     gather_kernel, pool_kills, push_slots_wgsl, rows_binding, spawn_kernel, spawner_births,
     stored_roles, update_kernels,
 };
-use super::shape::{shape_member, shape_member_contract};
+use super::shape::{add_shape_value, shape_member, shape_member_contract};
 use super::step::{
     AttributeBuffers, RuleArgument, RuleArguments, add_update, attribute_buffer, buffer_state,
     connect_random_seeds, parameter, parameters_by_slot, rule_argument, rule_arguments_from,
@@ -792,7 +792,7 @@ fn particle_table_output(
         }
         particles
             .input_pin(shape_member()?.id.as_str())?
-            .connect(graph.add_node(HirConstant::new(parts.source.shape)))?;
+            .connect(add_shape_value(graph, parts.source.shape)?)?;
         graph.add_node(particles)
     };
     let sources_column = (gathered.iter().zip(&gather_kernel.columns))

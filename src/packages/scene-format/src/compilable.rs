@@ -4,7 +4,7 @@ use compiler::ir::HirCall;
 use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee, OutputsAs, WeakCallees};
 use derivative::Derivative;
-use slots::{Interface, SlotId, SlotType};
+use slots::{Interface, LibraryEntryId, SlotId, SlotType};
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -34,9 +34,10 @@ pub struct Scene {
     interface_warnings: Vec<Error>,
     hashes: SceneHashes,
     callees: Callees,
-    /// The scene each of its function inputs places while nothing is wired into it, by input:
-    /// what its holder resolved the default it names to (`slots::InputSlot::default_function`).
-    default_functions: BTreeMap<SlotId, SceneId>,
+    /// The scene each library entry its default functions name - those of its function inputs
+    /// and the functions nested in them (`slots::DefaultFunction::entries`) - resolves to: what
+    /// its holder resolved them to.
+    default_functions: BTreeMap<LibraryEntryId, SceneId>,
 }
 
 /// The compiles of a scene.
@@ -218,9 +219,12 @@ impl Scene {
         }
     }
 
-    /// It, each of its function inputs placing the scene `default_functions` gives it while
-    /// nothing is wired into it: what its holder resolved their defaults to.
-    pub fn resolving_defaults_to(mut self, default_functions: BTreeMap<SlotId, SceneId>) -> Self {
+    /// It, each library entry its default functions name resolving to the scene
+    /// `default_functions` gives it: what its holder resolved them to.
+    pub fn resolving_defaults_to(
+        mut self,
+        default_functions: BTreeMap<LibraryEntryId, SceneId>,
+    ) -> Self {
         self.default_functions = default_functions;
         self
     }
@@ -228,11 +232,18 @@ impl Scene {
     /// The scene its function input `input` places while nothing is wired into it; `None` when
     /// its holder resolved none.
     pub fn default_function(&self, input: &SlotId) -> Option<SceneId> {
-        self.default_functions.get(input).copied()
+        let interface = self.interface.ready()?;
+        self.resolved_entry(interface.input(input.as_str())?.default_entry()?)
     }
 
-    /// The scenes its function inputs place while nothing is wired into them, by input.
-    pub fn default_functions(&self) -> &BTreeMap<SlotId, SceneId> {
+    /// The scene `entry`, which one of its default functions names, resolves to; `None` when its
+    /// holder resolved none.
+    pub fn resolved_entry(&self, entry: &LibraryEntryId) -> Option<SceneId> {
+        self.default_functions.get(entry).copied()
+    }
+
+    /// The scene each library entry its default functions name resolves to.
+    pub fn default_functions(&self) -> &BTreeMap<LibraryEntryId, SceneId> {
         &self.default_functions
     }
 

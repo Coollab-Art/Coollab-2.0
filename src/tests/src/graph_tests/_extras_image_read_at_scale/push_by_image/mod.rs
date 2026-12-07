@@ -6,6 +6,7 @@
 //! white field, both filters giving the same one.
 
 use crate::Result;
+use crate::graph_tests::particles::add_shape_drawing;
 use crate::graph_tests::particles::rule_instance;
 use compiler::gpu_helpers::{
     HirFullscreenPass, HirInitialColorAttachment, ImageFilter, TextureReads,
@@ -13,11 +14,11 @@ use compiler::gpu_helpers::{
 use compiler::hir_graph::*;
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
+use compiler::particles::ParticleShape;
 use compiler::particles::{
     Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleSources,
 };
-use compiler::particles::{ParticleShape, add_shape_drawing};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use runtime::{NodeId, UiNodePath};

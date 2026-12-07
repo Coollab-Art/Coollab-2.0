@@ -7,6 +7,8 @@ use runtime::{TableCellsSource, TableId};
 use std::collections::BTreeMap;
 
 const DISK_ID: SceneId = SceneId::from_raw(30);
+/// The library entry the inputs below default to, resolved to the Disk.
+const DISK_ENTRY: &str = "coollab::Disk";
 const OUTLINE_ID: SceneId = SceneId::from_raw(31);
 
 const DISK: &str = r#"
@@ -28,7 +30,7 @@ const OUTLINE: &str = r#"
 ```json5
 {
     inputs: [
-        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+        {id: "shape", type: "SignedDistance", role: "modifier.input", default: "coollab::Disk"},
         {id: "thickness", type: "Number", default: 0.05},
     ],
     outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],
@@ -60,7 +62,7 @@ fn brick_scene(id: SceneId, name: &str, text: &str) -> Scene {
 /// [`brick_scenes`], the Outline's unwired shape input placing `default`.
 fn brick_scenes_with_outline_default(default: SceneId) -> Scenes {
     let mut scenes = brick_scenes();
-    let defaults = BTreeMap::from([(SlotId::new("shape").unwrap(), default)]);
+    let defaults = BTreeMap::from([(DISK_ENTRY.parse().unwrap(), default)]);
     scenes.insert_keeping_compiles(
         brick_scene(OUTLINE_ID, "Outline", OUTLINE).resolving_defaults_to(defaults),
     );
@@ -445,7 +447,7 @@ const ROTATE: &str = r#"
 ```json5
 {
     inputs: [
-        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "point", type: "Position2D", role: "modifier.input", default: "coollab::Disk"},
         {id: "angle", type: "Number", default: 0.5},
     ],
     outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
@@ -554,7 +556,7 @@ fn a_disk_rotated_twice_is_a_shape() {
 /// A Rotate whose point nothing is wired into turns its default, an image.
 #[test]
 fn an_unwired_point_places_its_default_read_by_the_domain_rule() {
-    let defaults = BTreeMap::from([(SlotId::new("point").unwrap(), DISK_ID)]);
+    let defaults = BTreeMap::from([(DISK_ENTRY.parse().unwrap(), DISK_ID)]);
     let mut scenes = lifting_scenes();
     scenes.insert_keeping_compiles(
         brick_scene(ROTATE_ID, "Rotate", ROTATE).resolving_defaults_to(defaults),
@@ -625,7 +627,7 @@ fn main(p: vec2f) -> f32 {
 /// which still outlines the Disk.
 #[test]
 fn passing_a_brick_as_a_function_wins_over_its_role_default() {
-    let defaults = BTreeMap::from([(SlotId::new("shape").unwrap(), DISK_ID)]);
+    let defaults = BTreeMap::from([(DISK_ENTRY.parse().unwrap(), DISK_ID)]);
     let mut scenes = lifting_scenes();
     scenes.insert_keeping_compiles(
         brick_scene(OUTLINE_ID, "Outline", OUTLINE).resolving_defaults_to(defaults),
@@ -837,7 +839,7 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     };
     let mut scenes = scenes();
     scenes.insert_keeping_compiles(brick_scene(KEYED_DISK_ID, "Keyed Disk", KEYED_DISK));
-    let defaults = BTreeMap::from([(SlotId::new("shape").unwrap(), KEYED_DISK_ID)]);
+    let defaults = BTreeMap::from([("coollab::KeyedDisk".parse().unwrap(), KEYED_DISK_ID)]);
     scenes.insert_keeping_compiles(
         brick_scene(RING_ID, "Ring", RING).resolving_defaults_to(defaults.clone()),
     );
@@ -905,7 +907,7 @@ fn a_role_input_default_is_passed_as_the_function_of_its_role_input() {
     let previewed = shown_last(vec![ui_node(SIZED_ID, "sized")], vec![]);
     let mut scenes = scenes();
     scenes.insert_keeping_compiles(brick_scene(KEYED_CURVE_ID, "Keyed Curve", KEYED_CURVE));
-    let defaults = BTreeMap::from([(SlotId::new("size").unwrap(), KEYED_CURVE_ID)]);
+    let defaults = BTreeMap::from([("coollab::KeyedCurve".parse().unwrap(), KEYED_CURVE_ID)]);
     scenes.insert_keeping_compiles(
         brick_scene(SIZED_ID, "Sized", SIZED).resolving_defaults_to(defaults),
     );
@@ -947,7 +949,7 @@ fn a_default_function_of_another_value_type_is_converted() {
     let previewed = shown_last(vec![ui_node(FADED_ID, "faded")], vec![]);
     let mut scenes = scenes();
     scenes.insert_keeping_compiles(brick_scene(KEYED_CURVE_ID, "Keyed Curve", KEYED_CURVE));
-    let defaults = BTreeMap::from([(SlotId::new("fade").unwrap(), KEYED_CURVE_ID)]);
+    let defaults = BTreeMap::from([("coollab::KeyedCurve".parse().unwrap(), KEYED_CURVE_ID)]);
     scenes.insert_keeping_compiles(
         brick_scene(FADED_ID, "Faded", FADED).resolving_defaults_to(defaults),
     );
@@ -961,7 +963,7 @@ fn a_value_set_on_an_input_nothing_plugs_is_an_error() {
     let previewed = shown_last(vec![ui_node(SIZED_ID, "sized")], vec![]);
     let mut scenes = scenes();
     scenes.insert_keeping_compiles(brick_scene(KEYED_CURVE_ID, "Keyed Curve", KEYED_CURVE));
-    let defaults = BTreeMap::from([(SlotId::new("size").unwrap(), KEYED_CURVE_ID)]);
+    let defaults = BTreeMap::from([("coollab::KeyedCurve".parse().unwrap(), KEYED_CURVE_ID)]);
     let setting_the_role_input = SIZED.replace("inputs: {keys", "inputs: {t: 0.3, keys");
     scenes.insert_keeping_compiles(
         brick_scene(SIZED_ID, "Sized", &setting_the_role_input).resolving_defaults_to(defaults),

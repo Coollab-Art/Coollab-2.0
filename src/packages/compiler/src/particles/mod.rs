@@ -45,12 +45,9 @@ pub use roles::{
     attribute_wgsl_type, force_encoding, role_at_birth, role_code_encoding, role_default_wgsl,
     role_encoding,
 };
-pub use shape::{DtyParticleShape, ParticleShape};
+pub use shape::{DtyParticleShape, ParticleShape, carried_shape, shape_member_contract};
 pub use slots::Dimension;
-pub use sprites::{
-    HirParticleSprites, PARTICLE_SHAPE_HARDNESS, add_carried_shape_drawing, add_shape_drawing,
-    add_shape_position, particle_shape_drawing,
-};
+pub use sprites::HirParticleSprites;
 pub use system::{ColumnOverride, HirParticleSystem};
 pub use system_plan::{
     Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, DeclaredInstance,

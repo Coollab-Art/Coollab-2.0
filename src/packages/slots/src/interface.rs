@@ -1,5 +1,5 @@
 use crate::TableRows;
-use crate::prelude::Value;
+use crate::prelude::{EnumValue, Value};
 use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, ByDimension, Dimension, Domain, EditingSpec,
     Encoding, EnumValueBridge, FunctionSlot, InheritedRole, InputContent, InputSlotContract,
@@ -20,10 +20,9 @@ pub struct InputSlot {
     /// the same in both otherwise. Read with [`Self::fields`].
     pub fields: ByDimension<InputFields>,
     /// What a function input, or a role input, places while nothing is wired into it: a library
-    /// entry (`coollab::Disk`), the function it declares, else its type's; or the drawing of the
-    /// particles' shape. `None` for any other input of a single value, one of a ValueType no
-    /// function stands in for (a role `Number`), and one placing nothing (an ISF's image,
-    /// transparent). Outside the contract for the reason `default` is: a project resolves an
+    /// entry (`coollab::Disk`), the function it declares, else its type's. `None` for any other
+    /// input of a single value, one of a ValueType no function stands in for (a role `Number`),
+    /// and one placing nothing (an ISF's image, transparent). Outside the contract for the reason `default` is: a project resolves an
     /// entry against the copies it holds.
     pub default_function: Option<DefaultFunction>,
     /// The rows a Table input starts as where nothing is wired into it; `None` for any other
@@ -57,50 +56,43 @@ pub struct OutputFields {
     pub description: Option<String>,
 }
 
-/// The function an input places while nothing is wired into it.
+/// The function an input places while nothing is wired into it: a library entry, and what it
+/// sets of that entry's own unwired inputs - a Size over Life's Keyframes, and its keys; a
+/// Sprites' Soft Shape, and the Particle Shape it softens.
 #[derive(Clone, PartialEq, Debug)]
-pub enum DefaultFunction {
-    /// A library entry.
-    Entry(DefaultEntry),
-    /// The drawing of the shape the particles a renderer draws carry, fed from the Table wired
-    /// into the renderer, so the particles choose it (a Sprites' sprite): nothing while no Table
-    /// is wired. See `324-Sprites Draw Any Image.md`.
-    ParticlesShape,
-}
-
-/// A library entry an input places while nothing is wired into it, and what it sets of that
-/// entry's own unwired inputs: a Size over Life's Keyframes, and its keys.
-#[derive(Clone, PartialEq, Debug)]
-pub struct DefaultEntry {
+pub struct DefaultFunction {
     pub entry: LibraryEntryId,
     /// By input id, as written: read against the inputs of the function where it is placed (a
     /// value as its ValueType holds it, a Table's rows), which only then are known.
-    pub inputs: BTreeMap<SlotId, serde_json::Value>,
+    pub inputs: BTreeMap<SlotId, DefaultInput>,
+}
+
+/// What a [`DefaultFunction`] sets one of its entry's inputs to.
+#[derive(Clone, PartialEq, Debug)]
+pub enum DefaultInput {
+    /// A value, or a Table's rows, as written.
+    Value(serde_json::Value),
+    /// A function of its own, placed into it: nested defaults.
+    Function(DefaultFunction),
 }
 
 impl DefaultFunction {
     /// `entry`, its inputs at their own defaults.
     pub fn of_entry(entry: LibraryEntryId) -> Self {
-        DefaultFunction::Entry(DefaultEntry {
+        Self {
             entry,
             inputs: BTreeMap::new(),
-        })
-    }
-
-    /// The library entry it places, if it is one.
-    pub fn as_entry(&self) -> Option<&DefaultEntry> {
-        match self {
-            DefaultFunction::Entry(entry) => Some(entry),
-            DefaultFunction::ParticlesShape => None,
         }
     }
 
-    /// For a user, what it places where no library entry names it.
-    pub fn label(&self) -> Option<&'static str> {
-        match self {
-            DefaultFunction::Entry(_) => None,
-            DefaultFunction::ParticlesShape => Some("the particles' shape, softened inward"),
-        }
+    /// Its entry, then those of the functions nested in it, depth first: what a project holding
+    /// its holder needs copies of.
+    pub fn entries(&self) -> Box<dyn Iterator<Item = &LibraryEntryId> + '_> {
+        let nested = self.inputs.values().flat_map(|input| match input {
+            DefaultInput::Function(function) => function.entries(),
+            DefaultInput::Value(_) => Box::new(std::iter::empty()),
+        });
+        Box::new(std::iter::once(&self.entry).chain(nested))
     }
 }
 
@@ -126,16 +118,9 @@ pub struct Interface {
 }
 
 impl InputSlot {
-    /// Whether it draws the particles' shape while nothing feeds it
-    /// ([`DefaultFunction::ParticlesShape`]).
-    pub fn draws_the_particles_shape(&self) -> bool {
-        matches!(self.default_function, Some(DefaultFunction::ParticlesShape))
-    }
-
-    /// The library entry it places while nothing is wired into it, if its default function is
-    /// one ([`DefaultFunction::as_entry`]).
+    /// The library entry it places while nothing is wired into it, if any.
     pub fn default_entry(&self) -> Option<&LibraryEntryId> {
-        Some(&self.default_function.as_ref()?.as_entry()?.entry)
+        Some(&self.default_function.as_ref()?.entry)
     }
 
     pub fn new(contract: InputSlotContract) -> Self {
@@ -163,6 +148,28 @@ impl InputSlot {
     /// Its label, description, default, identity and editing in `dimension`.
     pub fn fields(&self, dimension: Dimension) -> &InputFields {
         self.fields.get(dimension)
+    }
+
+    /// A value set on it as a file writes one: its payload ([`Value::from_payload`]), an Enum's
+    /// option by its id, as an Enum's default is.
+    pub fn value_from_written(&self, written: &serde_json::Value) -> Result<Value> {
+        let value_type = (self.contract.slot_type().as_leaf())
+            .map(|leaf| *leaf.value_type())
+            .with_internal_context(|| format!("a value set on '{}', no value", self.contract.id))?;
+        if value_type != ValueType::Enum {
+            return Value::from_payload(value_type, written);
+        }
+        let options = self.fields(Dimension::default()).editing_spec.options();
+        let option = (written.as_str())
+            .and_then(|id| options.iter().find(|option| option.as_string == id))
+            .ok_or_else(|| {
+                let listed: Vec<&str> = (options.iter())
+                    .map(|option| option.as_string.as_str())
+                    .collect();
+                user_error!("{written} is none of the options of '{}'", self.contract.id)
+                    .fix(format!("set one of {}", listed.join(", ")))
+            })?;
+        Ok(Value::Enum(EnumValue::from_option(option)))
     }
 
     /// It with `label` and `description`, the same in both dimensions.

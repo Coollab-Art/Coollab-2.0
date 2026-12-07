@@ -1,11 +1,11 @@
 use super::*;
-use crate::built_in_scenes;
 use crate::particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 use crate::ui_graph::UiConnection;
 use crate::ui_graph::tests::{PACK, particle_rule, with_pack, with_pack_of};
 use crate::ui_graph::{UiGraph, UiNodeIndex};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{BrickText, BuiltInScene, PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind};
+use crate::{built_in_scenes, shipped_modules};
 use compiler::SharedModuleResolver;
 use compiler::hir_graph::HirGraph;
 use compiler::particles::ParticleShape;
@@ -19,7 +19,7 @@ use shader_utils::NAGA_STACK_SIZE;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{ElementRole, Interface, Role, SlotId, SlotPath, SlotType, ValueType};
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use table::{ColumnDeclaration, RowsLocation, TableSource};
 use tasks::{Config, Tasks};
 use utils::{Result, user_error};
@@ -28,6 +28,9 @@ const SCENE: SceneId = SceneId::from_raw(10);
 const SPRAY: RuleId = RuleId::from_raw(11);
 const SPRITES: SceneId = SceneId::from_raw(12);
 const WORDS: SceneId = SceneId::from_raw(13);
+/// The copies of the shipped Soft Shape and Particle Shape, what a Sprites draws by default.
+const SOFT_SHAPE: SceneId = SceneId::from_raw(30);
+const PARTICLE_SHAPE: SceneId = SceneId::from_raw(31);
 
 /// A spawner, its force asking for at least 60 steps a second.
 const SPRAY_RULE: &str = r#"
@@ -58,12 +61,33 @@ fn scenes() -> Scenes {
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();
     let mut scenes = Scenes::new();
-    scenes.insert_keeping_compiles(Scene::from_source(
-        SPRITES,
-        "sprites",
-        SceneHashes::of_whole_source(0),
-        sprites.source(),
-    ));
+    scenes.insert_keeping_compiles(
+        Scene::from_source(
+            SPRITES,
+            "sprites",
+            SceneHashes::of_whole_source(0),
+            sprites.source(),
+        )
+        .resolving_defaults_to(DRAWN_BY_DEFAULT.clone()),
+    );
+    for (id, name, text) in [
+        (
+            SOFT_SHAPE,
+            "Soft Shape",
+            include_str!("../../../../../../apps/editor/res/Library/Bricks/Soft Shape.clbbrick"),
+        ),
+        (
+            PARTICLE_SHAPE,
+            "Particle Shape",
+            include_str!(
+                "../../../../../../apps/editor/res/Library/Particles/Particle Shape.clbbrick"
+            ),
+        ),
+    ] {
+        let source = BrickText::new(text.to_owned()).with_modules(shipped_modules());
+        let hashes = SceneHashes::of_whole_source(0);
+        scenes.insert_keeping_compiles(Scene::from_source(id, name, hashes, source));
+    }
     let words = TableSource {
         columns: vec![
             ColumnDeclaration {
@@ -132,8 +156,18 @@ fn parts<'a>(
         rules,
         packs,
         settings: disks(),
+        drawn_by_default: &DRAWN_BY_DEFAULT,
     }
 }
+
+/// What the default sprite of a Sprites names resolves to, as a project resolves it: the copies
+/// [`scenes`] holds.
+static DRAWN_BY_DEFAULT: LazyLock<BTreeMap<LibraryEntryId, SceneId>> = LazyLock::new(|| {
+    BTreeMap::from([
+        ("coollab::Soft Shape".parse().unwrap(), SOFT_SHAPE),
+        ("coollab::Particle Shape".parse().unwrap(), PARTICLE_SHAPE),
+    ])
+});
 
 /// A pool gives its image first, an Image Generator's, then its Table, its deaths Table and the
 /// event of its finishing, and
@@ -954,7 +988,7 @@ const DISK: SceneId = SceneId::from_raw(15);
 const ATTRACTOR_RULE: &str = r#"
 ```json5
 {
-    inputs: [{id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}}],
+    inputs: [{id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, default: "coollab::Disk"}],
     outputs: [{role: "force", type: {parameters: [{role: "position"}]}}],
 }
 ```
@@ -1006,7 +1040,7 @@ fn an_unwired_function_input_of_a_rule_places_its_default() {
     assert!(built(&scenes).is_err());
 
     scenes.insert_keeping_compiles(brick_scene(DISK, "Disk", DISK_BRICK));
-    let defaults = BTreeMap::from([(SlotId::new("shape").unwrap(), DISK)]);
+    let defaults = BTreeMap::from([("coollab::Disk".parse().unwrap(), DISK)]);
     scenes.insert_keeping_compiles(
         brick_scene(ATTRACTOR.entry(), "Attractor", ATTRACTOR_RULE).resolving_defaults_to(defaults),
     );
