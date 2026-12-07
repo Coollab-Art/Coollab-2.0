@@ -112,7 +112,8 @@ pub(super) fn pending_conversion_of(
                 || produced_encoding(graph, known, from),
             )?
         }
-        DataType::Slot(SlotType::Bundle { .. }) | DataType::Plumbing { .. } => return Ok(None),
+        DataType::Slot(SlotType::Bundle { .. } | SlotType::Function(_))
+        | DataType::Plumbing { .. } => return Ok(None),
     };
     Ok(conversion.map(|conversion| PendingConversion::new(from, conversion)))
 }

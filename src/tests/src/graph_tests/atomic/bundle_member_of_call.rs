@@ -24,7 +24,6 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             SlotId::new("images")?,
             images,
         ))],
-        functions: Vec::new(),
     };
     let mut graph = HirGraph::new();
     let call = graph.add_node(HirCall::new(

@@ -64,6 +64,7 @@ impl Signature {
                         .with_context(|| format!("in member `{}`", member.id))?;
                 }
             }
+            InputContent::Function(signature) => signature.verify()?,
         }
         if let Some(role) = &input.role {
             self.verify_role(&slot_type, role, Side::Input)?;

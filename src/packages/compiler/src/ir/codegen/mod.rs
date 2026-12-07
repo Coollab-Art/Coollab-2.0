@@ -303,7 +303,7 @@ pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
             .into_iter()
             .map(|leaf| DataType::Slot(leaf.into()))
             .collect(),
-        DataType::Slot(SlotType::Leaf(_))
+        DataType::Slot(SlotType::Leaf(_) | SlotType::Function(_))
         | DataType::Plumbing { .. }
         | DataType::AnyImage { .. } => {
             vec![data_type.clone()]

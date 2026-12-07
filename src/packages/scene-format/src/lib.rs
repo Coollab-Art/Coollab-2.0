@@ -4,7 +4,7 @@
 //! reads ([`FileOnDisk`]), and a scene ready to be placed in a graph
 //! ([`Scene`]), compiled once to an `Executable` of its own that every
 //! placement calls - once per [`BoundSlots`]: the types its generic inputs
-//! are bound to, the scenes picked for its function slots, and once per code of the functions
+//! are bound to, the scenes fed to its function inputs, and once per code of the functions
 //! wired into it (`compiler`'s functions crossing calls). A format - an
 //! ISF, an image file, a HirNode built in, Coollab's own graph - is
 //! the implementation detail behind a scene, which the user sees as a black

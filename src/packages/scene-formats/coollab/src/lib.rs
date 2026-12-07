@@ -3,8 +3,8 @@
 //! Output UiNodes are its interface, so a graph places another, and its
 //! Value UiNodes values local to it), the scenes
 //! defined in Rust (`built_in`: a HirNode of `compiler` built against what
-//! its placement binds - its generic inputs' types, the scenes picked for
-//! its function slots), the Brick files (`brick`: a json5 and a wgsl block,
+//! its placement binds - its generic inputs' types, the scenes fed to
+//! its function inputs), the Brick files (`brick`: a json5 and a wgsl block,
 //! a scene placed as the ValueFunctions its code computes, whose outputs
 //! playing simulation roles a particle scene places as a rule, read into
 //! what `compiler::particles` reflects), the modules Bricks import

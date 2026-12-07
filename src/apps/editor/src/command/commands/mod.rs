@@ -196,7 +196,7 @@ impl SceneToRun {
         }
     }
 
-    /// The interface of the scene it runs - a function slot picking it takes it as one, a
+    /// The interface of the scene it runs - a function input picking it takes it as one, a
     /// particle rule's too; `None` when it is gone, or does not load. A UiNode placing it in a
     /// particle scene may have other pins ([`Placing::interface`]).
     fn scene_interface<'a>(&self, ctx: &'a CommandContext) -> Option<&'a Interface> {

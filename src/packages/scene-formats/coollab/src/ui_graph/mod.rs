@@ -31,7 +31,7 @@
 //! placed first, so each is already bound, and a chain of UiNodes keeping
 //! "the same Table" carries its exact type through. A scene calling a
 //! function is bound to the scene the user picked for each of its function
-//! slots (`slots::FunctionSlot`), which must fit it, at the types bound.
+//! inputs, which must fit its signature (`slots::FunctionSignature`), at the types bound.
 //!
 //! A Table, or one of its columns, wired into an input taking one value
 //! applies the UiNode to every row (an implicit map, `HirForEachRow`): that

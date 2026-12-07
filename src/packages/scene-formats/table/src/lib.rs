@@ -274,7 +274,6 @@ impl SceneFormat for TableSource<FileOnDisk> {
             Interface {
                 inputs: Vec::new(),
                 outputs: vec![OutputSlot::new(table)],
-                functions: Vec::new(),
             },
             left_out,
         ))

@@ -441,7 +441,6 @@ mod tests {
                 LeafType::COLOR_IMAGE,
                 ProducedEncoding::AtRuntime,
             ))],
-            functions: Vec::new(),
         };
 
         let mut graph = IrGraph::new();
@@ -555,7 +554,6 @@ mod tests {
                 LeafType::COLOR_IMAGE,
                 ProducedEncoding::SameAs(SlotId::new("image").unwrap()),
             ))],
-            functions: Vec::new(),
         };
         let callee = {
             let mut graph = HirGraph::new();
@@ -765,7 +763,6 @@ mod tests {
                 LeafType::COLOR_IMAGE,
                 ProducedEncoding::SameAs(SlotId::new("image").unwrap()),
             ))],
-            functions: Vec::new(),
         };
         let callee = {
             let mut graph = HirGraph::new();
@@ -837,7 +834,6 @@ mod tests {
                     SlotId::new("mask").unwrap(),
                 ]),
             ))],
-            functions: Vec::new(),
         };
         interface.signature().verify().unwrap();
         let callee = {
@@ -964,7 +960,6 @@ mod tests {
                 LeafType::RADIANCE_IMAGE,
                 ProducedEncoding::SameAs(SlotId::new("first").unwrap()),
             ))],
-            functions: Vec::new(),
         };
         let callee = {
             let mut graph = HirGraph::new();
@@ -1043,7 +1038,6 @@ mod tests {
                 LeafType::single(ValueType::Number).optional(),
                 ProducedEncoding::Fixed(Held::Value(Encoding::Number)),
             ))],
-            functions: Vec::new(),
         };
 
         let mut graph = IrGraph::new();

@@ -1,6 +1,6 @@
 //! How Coollab's UiNodes look on the canvas: which pins they have, their
 //! title, which wires may be drawn, and what a wire's badge says. What a
-//! UiNode is set to - its values, the scenes picked for its function slots -
+//! UiNode is set to - its values, the scenes picked for its function inputs -
 //! is edited in the Inspector, not in its body.
 //!
 //! A UiNode's pins are read off the UiNode itself - the interface the payload

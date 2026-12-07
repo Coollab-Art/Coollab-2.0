@@ -518,7 +518,6 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
             point.leaf_type(),
             point.encoding,
         ))],
-        functions: Vec::new(),
     };
     let bound = BoundTypes::binding(SlotId::new("point").unwrap(), SlotType::Leaf(heading));
     let output = callee_output_spec(&interface, &interface.outputs[0], &bound).unwrap();

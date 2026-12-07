@@ -59,7 +59,6 @@ fn every_interface() -> Result<Interface> {
             InputSlot::of_inherited_role(InheritedRole::Clock(ClockRole::CurrentTime)),
         ],
         outputs: vec![event_output("tick")?],
-        functions: Vec::new(),
     })
 }
 
@@ -123,7 +122,6 @@ fn flip_flop_interface() -> Result<Interface> {
                 ProducedEncoding::AtRuntime,
             )),
         ],
-        functions: Vec::new(),
     })
 }
 

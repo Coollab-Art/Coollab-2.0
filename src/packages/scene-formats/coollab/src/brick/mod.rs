@@ -151,7 +151,6 @@ impl Brick {
             outputs: (self.outputs.iter())
                 .map(|output| output.slot.clone())
                 .collect(),
-            functions: Vec::new(),
         }
     }
 }

@@ -42,6 +42,7 @@ impl SlotType {
                 Some(column) => (column.clone(), 0, None),
                 None => return Ok(None),
             },
+            SlotType::Function(_) => return Ok(None),
             SlotType::Bundle { .. } => {
                 let Some(table) = self.as_table() else {
                     return Ok(None);
@@ -96,7 +97,7 @@ impl SlotType {
             SlotType::Leaf(leaf) if *leaf.form() == Form::Value => {
                 Ok(leaf.clone().in_form(Form::List))
             }
-            SlotType::Leaf(_) | SlotType::Bundle { .. } => {
+            SlotType::Leaf(_) | SlotType::Bundle { .. } | SlotType::Function(_) => {
                 Err(refused(&format!("values of a {self}")))
             }
         }

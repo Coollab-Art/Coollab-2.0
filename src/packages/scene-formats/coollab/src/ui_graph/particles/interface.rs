@@ -42,7 +42,6 @@ pub(crate) fn pack_pins(
     let interface = Interface {
         inputs,
         outputs: Vec::new(),
-        functions: Vec::new(),
     };
     interface
         .verify()
@@ -237,7 +236,6 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
     let interface = Interface {
         inputs,
         outputs,
-        functions: Vec::new(),
     };
     interface
         .verify()

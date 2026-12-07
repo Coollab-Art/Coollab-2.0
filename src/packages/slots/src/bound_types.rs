@@ -263,7 +263,9 @@ fn binding_of(input: &InputSlotContract, generic: &Generic, wired: &SlotType) ->
             value.filter(|value_type| generic.bound.admits(*value_type))
         }
         (SlotType::Leaf(_), SlotType::Bundle { .. })
-        | (SlotType::Bundle { .. }, SlotType::Leaf(_)) => None,
+        | (SlotType::Bundle { .. }, SlotType::Leaf(_))
+        | (SlotType::Function(_), _)
+        | (_, SlotType::Function(_)) => None,
     };
     binding.ok_or_else(|| {
         user_error!(
@@ -289,6 +291,9 @@ fn bound_to(declared: &SlotType, bound: GenericBound, binding: ValueType) -> Res
                 .slot_type()?
                 .optional_if(*optional))
         }
+        SlotType::Function(_) => Err(internal_error!(
+            "a {declared}, a function's signature, names a generic parameter"
+        )),
     }
 }
 
@@ -383,7 +388,7 @@ impl InputSlotContract {
                     AcceptedEncodings::only(working_shader_encoding(leaf)?),
                     None,
                 )]),
-                SlotType::Bundle { .. } => Ok(self.leaf_accepts()),
+                SlotType::Bundle { .. } | SlotType::Function(_) => Ok(self.leaf_accepts()),
             };
         }
         if let Some(leaf) = leaf {
@@ -524,7 +529,6 @@ mod tests {
         Interface {
             inputs: vec![InputSlot::new(of_t("a")), InputSlot::new(of_t("b"))],
             outputs: vec![OutputSlot::new(mixed)],
-            functions: Vec::new(),
         }
     }
 
@@ -604,7 +608,6 @@ mod tests {
         Interface {
             inputs: vec![InputSlot::new(table)],
             outputs: vec![OutputSlot::new(sorted)],
-            functions: Vec::new(),
         }
     }
 
@@ -670,7 +673,6 @@ mod tests {
         Interface {
             inputs: vec![InputSlot::new(table), InputSlot::new(added)],
             outputs: vec![OutputSlot::new(merged)],
-            functions: Vec::new(),
         }
     }
 
@@ -773,7 +775,6 @@ mod tests {
         Interface {
             inputs: vec![InputSlot::new(image)],
             outputs: vec![OutputSlot::new(blurred)],
-            functions: Vec::new(),
         }
     }
 
@@ -963,7 +964,6 @@ mod tests {
         Interface {
             inputs: crate::declared_input_slots(&declared).unwrap(),
             outputs: Vec::new(),
-            functions: Vec::new(),
         }
     }
 

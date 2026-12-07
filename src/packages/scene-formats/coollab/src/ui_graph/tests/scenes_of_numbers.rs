@@ -63,17 +63,14 @@ impl SceneFormat for NumberScene {
             NumberScene::Pair => Interface {
                 inputs: Vec::new(),
                 outputs: vec![pair_output()],
-                functions: Vec::new(),
             },
             NumberScene::Five => Interface {
                 inputs: Vec::new(),
                 outputs: vec![OutputSlot::new(number_output("n"))],
-                functions: Vec::new(),
             },
             NumberScene::TakesNumber => Interface {
                 inputs: vec![InputSlot::new(number_input("x"))],
                 outputs: vec![OutputSlot::new(number_output("out"))],
-                functions: Vec::new(),
             },
             NumberScene::TakesRangedNumber => Interface {
                 inputs: vec![
@@ -81,7 +78,6 @@ impl SceneFormat for NumberScene {
                         .with_editing_spec(EditingSpec::of_soft_range(2.0, 10.0)),
                 ],
                 outputs: vec![OutputSlot::new(number_output("out"))],
-                functions: Vec::new(),
             },
             NumberScene::TakesNumberAndFactor => Interface {
                 inputs: vec![
@@ -89,7 +85,6 @@ impl SceneFormat for NumberScene {
                     InputSlot::new(number_input("factor")),
                 ],
                 outputs: vec![OutputSlot::new(number_output("out"))],
-                functions: Vec::new(),
             },
             NumberScene::TakesLevel => Interface {
                 inputs: vec![InputSlot::new(InputSlotContract::new(
@@ -102,12 +97,10 @@ impl SceneFormat for NumberScene {
                     LeafType::single(ValueType::Percentage),
                     ProducedEncoding::AtRuntime,
                 ))],
-                functions: Vec::new(),
             },
             NumberScene::TakesPair => Interface {
                 inputs: vec![InputSlot::new(pair_input())],
                 outputs: vec![pair_output()],
-                functions: Vec::new(),
             },
             NumberScene::TakesNested => Interface {
                 inputs: vec![InputSlot::new(InputSlotContract::bundle(
@@ -115,7 +108,6 @@ impl SceneFormat for NumberScene {
                     BundleContract::new(vec![pair_input(), number_input("c")], false).unwrap(),
                 ))],
                 outputs: vec![OutputSlot::new(number_output("out"))],
-                functions: Vec::new(),
             },
             NumberScene::Rows => Interface {
                 inputs: Vec::new(),
@@ -130,7 +122,6 @@ impl SceneFormat for NumberScene {
                     )
                     .unwrap(),
                 ))],
-                functions: Vec::new(),
             },
         };
         Ok((interface, Vec::new()))
@@ -344,7 +335,7 @@ fn rows_on_each_row(picked: Option<SceneId>) -> Previewed {
     }
 }
 
-/// The scene picked for a function slot is called: it compiles with
+/// The scene picked for a function input is called: it compiles with
 /// the graph, whichever fitting scene is picked.
 #[test]
 fn the_scene_picked_for_a_function_slot_is_called() {
@@ -1645,7 +1636,6 @@ mod graph_scenes {
         let interface = Interface {
             inputs: Vec::new(),
             outputs: Vec::new(),
-            functions: Vec::new(),
         };
         let error = verify_reads_only_declared_roles(&graph, &interface).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::Internal);
@@ -1727,10 +1717,8 @@ mod graph_scenes {
             .contract
             .slot_type();
         let bound = BoundTypes::binding(id("table"), rows);
-        filter.functions[0]
-            .constraint
-            .fit(predicate, &bound)
-            .unwrap();
+        let (_, signature) = filter.function_inputs().next().unwrap();
+        signature.fit(predicate, &bound).unwrap();
 
         let mut filter_node = PlacedScene::new(FILTER_ID);
         filter_node.picks.insert(id("predicate"), PREDICATE_ID);

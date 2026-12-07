@@ -90,8 +90,8 @@ pub const VALUE_INPUT: &str = "own_value";
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
 pub struct PlacedScene {
     pub scene: SceneId,
-    /// The scene picked for each function slot of its scene
-    /// (`slots::FunctionSlot`), which it calls, and for each input placing a
+    /// The scene picked for each input of its scene taking one as a function
+    /// (`slots::FunctionSignature`), which it calls, and for each input placing a
     /// function while nothing is wired into it (`places_a_function`: an
     /// Outline's shape), placed there in place of its default: authored, so
     /// picking another recompiles. One its scene no longer declares stays,
@@ -278,7 +278,7 @@ pub struct InputDeclaration {
     /// minted from the label when it is made (`SlotId::normalized_not_in`
     /// the graph's other inputs' and outputs'), and kept when the label
     /// changes. Read from the label, so a predicate's inputs find a Table's
-    /// columns of the same name (`FunctionConstraint::OnRow`).
+    /// columns of the same name (`FunctionSignature::OnRowsOf`).
     pub id: SlotId,
     pub label: String,
     pub slot_type: SlotType,
@@ -331,7 +331,7 @@ pub struct OutputDeclaration {
 
 impl UiNodeKind {
     /// The project's scenes it runs: the one it places, and those picked
-    /// for its function slots.
+    /// for its function inputs.
     pub fn scenes(&self) -> Vec<SceneId> {
         self.as_placed_scene()
             .into_iter()
@@ -475,7 +475,6 @@ impl UiNodeKind {
             output.map(|output| Interface {
                 inputs: value.into_iter().collect(),
                 outputs: vec![output],
-                functions: Vec::new(),
             })
         };
         let holding = |label: &str, slot_type: &SlotType, editing_spec: &EditingSpec| {
@@ -487,7 +486,6 @@ impl UiNodeKind {
             UiNodeKind::TableOfParticles(_) => table_pin().map(|input| Interface {
                 inputs: vec![input],
                 outputs: Vec::new(),
-                functions: Vec::new(),
             }),
             UiNodeKind::Input(input) => holding("Default", &input.slot_type, &input.editing_spec)
                 .and_then(|value| giving(value, input.ui_node_pin())),
@@ -497,7 +495,6 @@ impl UiNodeKind {
             UiNodeKind::Output(output) => output.ui_node_pin().map(|input| Interface {
                 inputs: vec![input],
                 outputs: Vec::new(),
-                functions: Vec::new(),
             }),
         })
     }
@@ -808,7 +805,6 @@ impl OutputDeclaration {
         let interface = Interface {
             inputs: vec![pin],
             outputs: Vec::new(),
-            functions: Vec::new(),
         };
         let bound_types = interface.bind(None, |_| wired.clone()).ok()?;
         let bound = bound_types.type_of(&graph_ui_node_pin_id())?;

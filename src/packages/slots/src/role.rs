@@ -686,7 +686,6 @@ mod tests {
                 .map(|(index, part)| input(index, *part))
                 .collect(),
             outputs: vec![OutputSlot::new(output_contract)],
-            functions: Vec::new(),
         }
     }
 

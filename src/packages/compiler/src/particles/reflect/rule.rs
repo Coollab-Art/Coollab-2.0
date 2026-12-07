@@ -183,7 +183,6 @@ impl ParticleRule {
                 .chain(declaration.drive_toggles.iter().cloned())
                 .collect(),
             outputs: Vec::new(),
-            functions: Vec::new(),
         };
         interface.verify()?;
         let reflected_in = |dimension: Dimension, reflection: Result<CodeReflection>| {

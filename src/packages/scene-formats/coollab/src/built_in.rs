@@ -3,7 +3,7 @@
 //! Filter, Add columns - work on any Table, and so does the sprite renderer,
 //! drawing its rows; Image pixels makes a Table of an image's pixels; Every
 //! and Flip Flop, in `events`, fire events, keeping a state of their own; a
-//! scene with a function slot, Filter's predicate, calls the scene picked for
+//! scene with a function input, Filter's predicate, calls the scene fed to
 //! it):
 //! the *built-in* format. Its source is a scene's id, which a project stores, and
 //! [`built_in_scenes`] is every scene this build defines, which the library
@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
     AcceptedEncodings, ArchetypePart, BundleContract, DefaultFunction, DefaultInput, Encoding,
-    Form, FunctionSlot, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
+    Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
     OutputSlot, OutputSlotContract, QuickFix, Role, SlotId, Table, ValueType,
 };
 use slots::{EditingSpec, EntryId, LibraryEntryId};
@@ -235,7 +235,9 @@ impl BuiltInScene {
         let mut node = self.hir_node(bound)?;
         node.set_label(label);
         let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
-        for (input, parameter) in interface.positional_inputs().zip(parameters) {
+        let arguments = (interface.positional_inputs())
+            .filter(|input| input.contract.function_signature().is_none());
+        for (input, parameter) in arguments.zip(parameters) {
             node.input_pin(input.contract.id.as_str())?
                 .connect(parameter)?;
         }
@@ -352,7 +354,6 @@ fn keep_first_rows_interface() -> Result<Interface> {
     Ok(Interface {
         inputs: vec![InputSlot::new(table), count],
         outputs: vec![OutputSlot::new(kept)],
-        functions: Vec::new(),
     })
 }
 
@@ -382,23 +383,21 @@ fn sort_interface() -> Result<Interface> {
     Ok(Interface {
         inputs: vec![InputSlot::new(table), key, descending],
         outputs: vec![OutputSlot::new(sorted)],
-        functions: Vec::new(),
     })
 }
 
-/// Any Table, and a predicate picked among the scenes reading a row of it
-/// and giving a Bool; the same Table out.
+/// Any Table, and a predicate: a scene reading a row of it and giving a Bool; the same Table
+/// out.
 fn filter_interface() -> Result<Interface> {
     let table = modifier_input_table()?;
     let kept = as_modifier_output(OutputSlotContract::same_as(SlotId::new("kept")?, &table));
-    let predicate = FunctionSlot::new(
+    let predicate = InputSlotContract::function(
         SlotId::new("predicate")?,
-        HirFilterRows::predicate_constraint()?,
+        HirFilterRows::predicate_signature()?,
     );
     Ok(Interface {
-        inputs: vec![InputSlot::new(table)],
+        inputs: vec![InputSlot::new(table), InputSlot::new(predicate)],
         outputs: vec![OutputSlot::new(kept)],
-        functions: vec![predicate],
     })
 }
 
@@ -414,7 +413,6 @@ fn add_columns_interface() -> Result<Interface> {
     Ok(Interface {
         inputs: vec![InputSlot::new(table), InputSlot::new(added)],
         outputs: vec![OutputSlot::new(merged)],
-        functions: Vec::new(),
     })
 }
 
@@ -457,7 +455,6 @@ fn image_pixels_interface() -> Result<Interface> {
     Ok(Interface {
         inputs: vec![image, keep_by, threshold, stride, resolution],
         outputs: vec![OutputSlot::new(HirImagePixels::output_contract()?)],
-        functions: Vec::new(),
     })
 }
 
@@ -522,7 +519,6 @@ fn particle_sprites_interface() -> Result<Interface> {
             InputSlot::of_inherited_role(InheritedRole::render_size()),
         ],
         outputs: vec![OutputSlot::new(image)],
-        functions: Vec::new(),
     })
 }
 
@@ -540,7 +536,7 @@ mod test_scenes {
     use compiler::table::HirCallOnEachRow;
     use runtime::operations::Comparison;
     use slots::{
-        AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, FunctionConstraint, FunctionSlot,
+        AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, FunctionSignature,
         InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
         ProducedEncoding, QuickFix, SlotId, Stored, Transfer, ValueType,
     };
@@ -564,7 +560,6 @@ mod test_scenes {
                 color,
                 ProducedEncoding::AtRuntime,
             ))],
-            functions: Vec::new(),
         })
     }
 
@@ -639,17 +634,20 @@ mod test_scenes {
             LeafType::list(ValueType::Number),
             ProducedEncoding::stored(Stored::NUMBER_F64),
         );
-        let function = FunctionSlot::new(
+        let function = InputSlotContract::function(
             SlotId::new("function")?,
-            FunctionConstraint::OnRow {
+            FunctionSignature::OnRowsOf {
                 table: table.id.clone(),
-                gives: vec![number()],
+                returns: vec![OutputSlotContract::new(
+                    SlotId::new("value")?,
+                    number(),
+                    ProducedEncoding::AtRuntime,
+                )],
             },
         );
         Ok(Interface {
-            inputs: vec![InputSlot::new(table)],
+            inputs: vec![InputSlot::new(table), InputSlot::new(function)],
             outputs: vec![OutputSlot::new(values)],
-            functions: vec![function],
         })
     }
 
@@ -677,7 +675,6 @@ mod test_scenes {
                 LeafType::single(ValueType::Bool),
                 ProducedEncoding::AtRuntime,
             ))],
-            functions: Vec::new(),
         })
     }
 
@@ -694,7 +691,6 @@ mod test_scenes {
                 number(),
                 ProducedEncoding::AtRuntime,
             ))],
-            functions: Vec::new(),
         })
     }
 }
@@ -748,7 +744,7 @@ mod tests {
             .filter(|scene| scene.audience == Audience::Users);
         for scene in shipped {
             let interface = scene.interface().unwrap();
-            if !interface.functions.is_empty() {
+            if interface.function_inputs().next().is_some() {
                 continue;
             }
             // Each generic input bound to a Table of a column of its own.

@@ -250,9 +250,9 @@ impl HirCall {
         callee: Callee,
         update_rate: UpdateRate,
     ) -> Result<Self> {
-        let arguments = interface
-            .inputs
-            .iter()
+        // A scene fed to a function input is compiled into the callee: no argument.
+        let arguments = (interface.inputs.iter())
+            .filter(|slot| slot.contract.function_signature().is_none())
             .map(|slot| argument_pin(slot, bound_types))
             .collect::<Result<_>>()?;
         let outputs = interface

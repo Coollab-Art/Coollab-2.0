@@ -287,7 +287,7 @@ impl Scene {
     }
 
     /// It placed in a graph, labelled `label`, its generic slots bound as
-    /// `bound` says (`Interface::bind`, a scene picked per function slot): a
+    /// `bound` says (`Interface::bind`, a scene per function input): a
     /// `HirCall` compiling with the graph holding the call, once for those, stepping its callee
     /// at `update_rate`. Also what its interface loaded
     /// differently from what its source asked for, for the app to show on
@@ -459,7 +459,6 @@ mod tests {
                     LeafType::single(ValueType::Number),
                     ProducedEncoding::AtRuntime,
                 ))],
-                functions: Vec::new(),
             };
             Ok((interface, Vec::new()))
         }
@@ -511,7 +510,6 @@ mod tests {
         Interface {
             inputs: vec![InputSlot::new(any_table), InputSlot::new(count)],
             outputs: vec![OutputSlot::new(kept)],
-            functions: Vec::new(),
         }
     }
 

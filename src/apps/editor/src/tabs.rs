@@ -26,7 +26,7 @@ pub enum Tab {
 pub struct TabViewerImpl<'a> {
     pub node_graph: &'a mut NodeGraphState,
     pub document: &'a Document,
-    /// What the Inspector's function slot dropdowns list, with the
+    /// What the Inspector's function input dropdowns list, with the
     /// project's scenes.
     pub library: &'a SceneLibrary,
     /// Where every tab puts what the user asked for. Read-only document,

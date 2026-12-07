@@ -626,7 +626,7 @@ pub(crate) fn image_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result
 pub(crate) fn image_leaf_type(data_type: &DataType) -> Option<&LeafType> {
     match data_type.as_slot()? {
         SlotType::Leaf(leaf) if leaf.is_image() => Some(leaf),
-        SlotType::Leaf(_) | SlotType::Bundle { .. } => None,
+        SlotType::Leaf(_) | SlotType::Bundle { .. } | SlotType::Function(_) => None,
     }
 }
 

@@ -176,7 +176,6 @@ mod tests {
         let blur = Interface {
             inputs: vec![InputSlot::new(image)],
             outputs: vec![OutputSlot::new(blurred)],
-            functions: Vec::new(),
         };
         let bound_value_type = |file: &str| {
             let source = ImageSource {

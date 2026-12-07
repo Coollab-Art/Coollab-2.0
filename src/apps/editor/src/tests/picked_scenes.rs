@@ -1,4 +1,4 @@
-//! Scenes picked for a function slot: the dropdown lists the scenes that fit
+//! Scenes picked for a function input: the dropdown lists the scenes that fit
 //! it, a pick is an authored edit that recompiles and is saved with the
 //! project, and a picked scene gone is an error on the UiNode. Placed on
 //! the test built-ins - Call on each row, its function picked, and Double x
@@ -76,29 +76,30 @@ fn placed(editor: &mut TestEditor, id: &str, wired: bool) -> (NodeId, Option<Sce
     (on_each_row, table)
 }
 
-/// What the dropdown of the function slot of `node` lists, by name.
+/// What the dropdown of the function input of `node` lists, by name.
 fn listed(editor: &TestEditor, node: NodeId) -> Vec<String> {
     let id = node;
     let node = editor.document().node(node).unwrap();
-    let slot = node.payload.function_slots().next().unwrap();
-    scenes_fitting(editor.document(), editor.scene_library(), id, slot)
+    let (_, signature) = node.payload.function_inputs().next().unwrap();
+    scenes_fitting(editor.document(), editor.scene_library(), id, signature)
         .into_iter()
         .map(|(name, _)| name)
         .collect()
 }
 
-/// Picks `scene` for the function slot of `node`.
+/// Picks `scene` for the function input of `node`.
 fn pick(editor: &mut TestEditor, node: NodeId, scene: SceneToRun) {
     let pick = pick_scene(editor, node, scene);
     editor.run_command(pick).unwrap();
     editor.settle();
 }
 
-/// The command picking `scene` for the function slot of `node`.
+/// The command picking `scene` for the function input of `node`.
 fn pick_scene(editor: &TestEditor, node: NodeId, scene: SceneToRun) -> PickScene {
     let slot = {
         let node = editor.document().node(node).unwrap();
-        node.payload.function_slots().next().unwrap().id.to_string()
+        let (slot, _) = node.payload.function_inputs().next().unwrap();
+        slot.contract.id.to_string()
     };
     PickScene { node, slot, scene }
 }
@@ -187,8 +188,8 @@ fn a_picked_scene_is_called_on_each_row() {
 
     // The library entry stands for the project's copy of it.
     let node = editor.document().node(on_each_row).unwrap();
-    let slot = node.payload.function_slots().next().unwrap();
-    let fitting = scenes_fitting(editor.document(), editor.scene_library(), on_each_row, slot);
+    let (_, signature) = node.payload.function_inputs().next().unwrap();
+    let fitting = scenes_fitting(editor.document(), editor.scene_library(), on_each_row, signature);
     let double_x: SceneToRun = built_in("test.double_x").into();
     assert_eq!(
         fitting

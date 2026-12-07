@@ -254,7 +254,6 @@ mod tests {
         let interface = Interface {
             inputs: vec![number_input("x"), number_input("y")],
             outputs: vec![output("x", number.clone()), output("y", number)],
-            functions: Vec::new(),
         };
         (interface, Box::new(body))
     }
@@ -379,7 +378,6 @@ mod tests {
         let interface = Interface {
             inputs: vec![number_input("x")],
             outputs: vec![output("image", LeafType::RADIANCE_IMAGE)],
-            functions: Vec::new(),
         };
         let per_row = rows_read(&interface, &["x"]);
         let made = HirForEachRow::new(call(&interface, Box::new(HirGraph::new())), &per_row);
@@ -405,7 +403,6 @@ mod tests {
         let interface = Interface {
             inputs: vec![number_input("x")],
             outputs: vec![output("width", LeafType::single(ValueType::Integer))],
-            functions: Vec::new(),
         };
         let mut graph = HirGraph::new();
         let rows = graph.add_node(HirParameterDyn::new(0, DataType::Slot(table())));

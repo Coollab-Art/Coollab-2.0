@@ -45,14 +45,14 @@
 //!   the table operations `HirKeepFirstRows`, `HirSortRows`, `HirFilterRows`,
 //!   `HirAddColumns`), unrolled per column as they expand, each built
 //!   against the Table it is given, whatever its columns, and
-//!   `HirCallOnEachRow`, a function picked for a function slot called per
+//!   `HirCallOnEachRow`, a scene fed to a function input called per
 //!   row. An operation choosing rows chooses them once, as indices, then
 //!   gathers each column at them (`HirGatherElements`).
 //!
 //! A scene - an ISF, an image file - is not a composite: its format builds
 //! its graph, a `HirGraph`, which compiles to an `Executable` of its own, once -
 //! once per [`BoundSlots`]: the types its generic inputs are bound to, the
-//! scenes picked for its function slots - and a `HirCall`
+//! scenes fed to its function inputs - and a `HirCall`
 //! placing it links that executable in, each call keeping its own state; a
 //! `HirForEachRow` calls it once per row of a Table, each row keeping its
 //! own. A HirNode generating code it must compile (`HirSideBySide`'s ISF) is

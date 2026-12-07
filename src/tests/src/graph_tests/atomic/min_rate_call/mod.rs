@@ -54,7 +54,6 @@ fn interface() -> Result<Interface> {
             LeafType::single(ValueType::Number),
             ProducedEncoding::AtRuntime,
         ))],
-        functions: Vec::new(),
     })
 }
 

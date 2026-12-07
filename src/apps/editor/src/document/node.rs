@@ -19,7 +19,7 @@ use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
 use slots::prelude::{BoolValue, Value};
 use slots::{
-    BoundTypes, Dimension, ElementRole, FunctionSlot, InputKind, InputSlot, Interface, OutputSlot,
+    BoundTypes, Dimension, ElementRole, FunctionSignature, InputKind, InputSlot, Interface, OutputSlot,
     PassedAsFunction, Placement, Role, Side, SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
@@ -555,7 +555,7 @@ impl UiNode {
         self.kind.scene()
     }
 
-    /// The scene picked for each function slot of its scene; none for a
+    /// The scene picked for each function input of its scene; none for a
     /// UiNode intrinsic to the scene.
     pub fn picks(&self) -> &BTreeMap<SlotId, SceneId> {
         static NO_PICKS: BTreeMap<SlotId, SceneId> = BTreeMap::new();
@@ -583,14 +583,14 @@ impl UiNode {
         self.scene_inputs().filter(|slot| places_a_function(slot))
     }
 
-    /// The function slots of its scene, each taking a scene picked for it;
-    /// none while it is not ready.
-    pub fn function_slots(&self) -> impl Iterator<Item = &FunctionSlot> {
-        (self.interface().into_iter()).flat_map(|interface| interface.functions.iter())
+    /// Its scene's inputs taking a scene as a function, each with the signature it calls it
+    /// with; none while it is not ready.
+    pub fn function_inputs(&self) -> impl Iterator<Item = (&InputSlot, &FunctionSignature)> {
+        (self.scene_inputs()).filter_map(|slot| Some((slot, slot.contract.function_signature()?)))
     }
 
     /// The types its scene's generic inputs are bound to: what a scene
-    /// picked for a function slot is checked against.
+    /// picked for a function input is checked against.
     pub fn bound_types(&self) -> &BoundTypes {
         &self.placement.bound_types
     }

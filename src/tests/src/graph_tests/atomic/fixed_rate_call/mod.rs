@@ -45,7 +45,6 @@ fn interface() -> Result<Interface> {
             slots::LeafType::COLOR_IMAGE,
             ProducedEncoding::AtRuntime,
         ))],
-        functions: Vec::new(),
     })
 }
 

@@ -9,10 +9,10 @@ use coollab_formats::{DefaultFunctions, fits_in_place_of_default};
 use coollab_scenes::SceneLibrary;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::{FunctionSlot, InputSlot, Interface, LibraryEntryId, SlotId};
+use slots::{FunctionSignature, InputSlot, Interface, LibraryEntryId, SlotId};
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 
-/// Pick the scene a node calls for one of its function slots, or places into
+/// Pick the scene a node calls for one of its inputs taking a scene as a function, or places into
 /// one of its inputs placing a function while nothing is wired into it (an
 /// Outline's shape, a Disk until another is picked), from the library or
 /// among the project's scenes: one whose inputs and outputs fit it. The node
@@ -21,7 +21,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 #[serde(deny_unknown_fields)]
 pub struct PickScene {
     pub node: NodeId,
-    /// The function slot's or the input's id, as its scene declares it.
+    /// The input's id, as its scene declares it.
     pub slot: String,
     pub scene: SceneToRun,
 }
@@ -56,12 +56,14 @@ impl Command for PickScene {
             return require_nodes(ctx, [&self.node]);
         };
         let node = &node.payload;
-        let function_slot = (node.function_slots()).find(|slot| slot.id.as_str() == self.slot);
+        let function_signature = (node.function_inputs())
+            .find(|(slot, _)| slot.contract.id.as_str() == self.slot)
+            .map(|(_, signature)| signature);
         let function_input = (node.inputs_placing_a_function())
             .find(|input| input.contract.id.as_str() == self.slot);
-        if function_slot.is_none() && function_input.is_none() {
+        if function_signature.is_none() && function_input.is_none() {
             return Availability::unavailable(format!(
-                "node {} has neither a function slot nor an input placing a function \"{}\" to pick a scene for",
+                "node {} has no input taking or placing a function \"{}\" to pick a scene for",
                 self.node, self.slot
             ));
         }
@@ -69,8 +71,8 @@ impl Command for PickScene {
             return self.scene.require(ctx);
         };
         let does_not_fit = || format!("{} does not fit \"{}\"", self.scene.name(), self.slot);
-        let fits = match (function_slot, function_input, node.interface()) {
-            (Some(slot), _, _) => (slot.constraint)
+        let fits = match (function_signature, function_input, node.interface()) {
+            (Some(signature), _, _) => signature
                 .fit(interface, node.bound_types())
                 .with_context(does_not_fit)
                 .map(|_| ()),
@@ -106,7 +108,7 @@ impl StaticRisk for PickScene {
     const RISK: Risk = Risk::Undoable;
 }
 
-/// The scenes `slot`, a function slot of the UiNode `id`, may be given,
+/// The scenes an input of the UiNode `id` calling them as functions of `signature` may be given,
 /// each by its name, those fitting it closest first, then by name
 /// ([`slots::FunctionFit`]): what the nodes menu offers for the
 /// UiNode's scene (`placeable::entries`) that fits it - a library entry at
@@ -117,15 +119,13 @@ pub fn scenes_fitting(
     document: &Document,
     library: &SceneLibrary,
     id: NodeId,
-    slot: &FunctionSlot,
+    signature: &FunctionSignature,
 ) -> Vec<(String, SceneToRun)> {
     let Some(node) = document.node(id) else {
         return Vec::new();
     };
     sorted_by_fit(document, library, id, |_, interface| {
-        (slot.constraint)
-            .fit(interface, node.payload.bound_types())
-            .ok()
+        (signature.fit(interface, node.payload.bound_types()).ok()).map(|(fit, _)| fit)
     })
 }
 

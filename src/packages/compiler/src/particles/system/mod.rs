@@ -666,7 +666,6 @@ impl CallSlots {
                 .chain(self.roles.iter().cloned())
                 .collect(),
             outputs: self.outputs.clone(),
-            functions: Vec::new(),
         }
     }
 }

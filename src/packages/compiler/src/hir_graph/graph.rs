@@ -210,9 +210,9 @@ impl HirGraph {
         producer
     }
 
-    /// One parameter per input of `inputs`, in order, each declared as the pin a call passes it
-    /// through (`argument_pin`) at a placement binding it `bound_types`: the
-    /// graph of a scene of that interface, compiled for those types, which a
+    /// One parameter per input of `inputs` but those taking a scene as a function, in order, each
+    /// declared as the pin a call passes it through (`argument_pin`) at a placement binding it
+    /// `bound_types`: the graph of a scene of that interface, compiled for those types, which a
     /// call passes one argument per input. Returns the producers of the inputs
     /// playing no inherited role, in order, and what plays each inherited
     /// role. Errs on an input playing no inherited role after one that
@@ -225,7 +225,8 @@ impl HirGraph {
         let mut positional = Vec::new();
         let mut roles = RoleProducers::new();
         let mut after_a_role = false;
-        for slot in inputs {
+        // A scene fed to a function input is compiled into the graph: no parameter.
+        for slot in (inputs.iter()).filter(|slot| slot.contract.function_signature().is_none()) {
             let contract = &slot.contract;
             match contract.role.as_ref().and_then(Role::inherited) {
                 Some(role) => {

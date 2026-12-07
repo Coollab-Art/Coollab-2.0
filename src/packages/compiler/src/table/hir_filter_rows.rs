@@ -4,11 +4,14 @@ use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirIndicesOfTrue, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
-use slots::{BoundTypes, FunctionConstraint, LeafType, SlotId, Table, ValueType};
+use slots::{
+    BoundTypes, FunctionSignature, LeafType, OutputSlotContract, ProducedEncoding, SlotId, Table,
+    ValueType,
+};
 use utils::{Result, ResultExt};
 
 /// Keeps the rows of a Table, whatever its columns, for which a predicate -
-/// a scene picked for its function slot, reading a row and giving a Bool -
+/// a scene fed to its function input, reading a row and giving a Bool -
 /// is true: built against the Table it is placed on, it calls the predicate
 /// on each row (`HirCallOnEachRow`), then gathers each column at the rows
 /// it kept (`HirIndicesOfTrue`, `HirGatherElements`), carrying the
@@ -28,9 +31,9 @@ pub struct HirFilterRows {
 impl HirFilterRows {
     /// Built against `table`, the type it is placed on, calling `predicate`.
     /// A user error when the predicate does not fit
-    /// [`Self::predicate_constraint`].
+    /// [`Self::predicate_signature`].
     pub fn new(table: Table, predicate: &BoundFunction) -> Result<Self> {
-        Self::predicate_constraint()?
+        Self::predicate_signature()?
             .fit(
                 &predicate.interface,
                 &BoundTypes::binding(SlotId::new(TABLE)?, table.slot_type()),
@@ -47,10 +50,14 @@ impl HirFilterRows {
 
     /// What its predicate is: called on each row of its input `table`, it
     /// gives one Bool.
-    pub fn predicate_constraint() -> Result<FunctionConstraint> {
-        Ok(FunctionConstraint::OnRow {
+    pub fn predicate_signature() -> Result<FunctionSignature> {
+        Ok(FunctionSignature::OnRowsOf {
             table: SlotId::new(TABLE)?,
-            gives: vec![LeafType::single(ValueType::Bool)],
+            returns: vec![OutputSlotContract::new(
+                SlotId::new("passes")?,
+                LeafType::single(ValueType::Bool),
+                ProducedEncoding::AtRuntime,
+            )],
         })
     }
 
@@ -115,7 +122,6 @@ mod tests {
                 LeafType::single(ValueType::Bool),
                 ProducedEncoding::AtRuntime,
             ))],
-            functions: Vec::new(),
         };
         let callee = crate::Callee::new("x is positive", Some("x is positive".to_owned()), |_| {
             let mut body = HirGraph::new();

@@ -337,10 +337,10 @@ void main() { gl_FragColor = vec4(1.0); }
                         continue;
                     }
                     // Only what is wired into it binds a generic scene, and
-                    // only a pick a function slot: the built-in ones' own
+                    // only a pick a function input: the built-in ones' own
                     // tests place them on a Table, their functions picked.
                     if scenes.interface(scene).is_some_and(|interface| {
-                        interface.is_generic() || !interface.functions.is_empty()
+                        interface.is_generic() || interface.function_inputs().next().is_some()
                     }) {
                         continue;
                     }

@@ -51,7 +51,6 @@ fn brick(inputs: Vec<InputSlot>, output: LeafType) -> Interface {
             output,
             Encoding::Number,
         ))],
-        functions: Vec::new(),
     }
 }
 

@@ -1,0 +1,286 @@
+use super::*;
+use crate::{
+    AcceptedEncodings, ArchetypePart, BundleContract, Dimension, Encoding, Generic, GenericBound,
+    GenericName, InputSlot, InputSlotContract, LeafType, OutputSlot, OutputSlotContract,
+    ProducedEncoding, Role, Table, ValueType,
+};
+
+fn id(text: &str) -> SlotId {
+    SlotId::new(text).unwrap()
+}
+
+fn input(name: &str, value_type: ValueType) -> InputSlot {
+    InputSlot::new(InputSlotContract::new(
+        id(name),
+        LeafType::single(value_type),
+        AcceptedEncodings::only(Encoding::Number),
+    ))
+}
+
+fn output(name: &str, leaf: LeafType) -> OutputSlot {
+    OutputSlot::new(OutputSlotContract::new(
+        id(name),
+        leaf,
+        ProducedEncoding::AtRuntime,
+    ))
+}
+
+/// Takes `inputs`, numbers, and gives one Bool.
+fn predicate(inputs: &[&str]) -> Interface {
+    Interface {
+        inputs: inputs
+            .iter()
+            .map(|name| input(name, ValueType::Number))
+            .collect(),
+        outputs: vec![output("passes", LeafType::single(ValueType::Bool))],
+    }
+}
+
+/// A Filter's predicate: one Bool from a row of `table`.
+fn on_rows() -> FunctionSignature {
+    on_rows_giving(ValueType::Bool)
+}
+
+fn on_rows_giving(value_type: ValueType) -> FunctionSignature {
+    FunctionSignature::OnRowsOf {
+        table: id("table"),
+        returns: vec![output("passes", LeafType::single(value_type)).contract],
+    }
+}
+
+/// `table` bound to a Table of the numbers `size` and `weight`.
+fn bound_to_sizes_and_weights() -> BoundTypes {
+    let column = |name: &str| Member {
+        id: id(name),
+        slot_type: SlotType::column_of(ValueType::Number),
+        role: None,
+    };
+    let table =
+        SlotType::bundle(Table::new(vec![column("size"), column("weight")], vec![]).unwrap());
+    filter().bind(None, |_| Some(table.clone())).unwrap()
+}
+
+/// A Filter: any Table, its predicate on each row.
+fn filter() -> Interface {
+    let any_table =
+        InputSlotContract::bundle(id("table"), BundleContract::new(Vec::new(), true).unwrap())
+            .generic();
+    let kept = OutputSlotContract::same_as(id("kept"), &any_table);
+    Interface {
+        inputs: vec![
+            InputSlot::new(any_table),
+            InputSlot::new(InputSlotContract::function(id("predicate"), on_rows())),
+        ],
+        outputs: vec![OutputSlot::new(kept)],
+    }
+}
+
+fn fit(signature: &FunctionSignature, candidate: &Interface, bound: &BoundTypes) -> Result<FunctionFit> {
+    signature.fit(candidate, bound).map(|(fit, _)| fit)
+}
+
+#[test]
+fn a_function_reading_some_members_of_the_row_fits() {
+    let bound_types = bound_to_sizes_and_weights();
+    fit(&on_rows(), &predicate(&["weight"]), &bound_types).unwrap();
+    fit(&on_rows(), &predicate(&["size", "weight"]), &bound_types).unwrap();
+}
+
+/// The row's members follow what is wired into the Table input: a function reading a member
+/// it lacks does not fit.
+#[test]
+fn a_function_reading_a_member_the_row_lacks_does_not_fit() {
+    let bound_types = bound_to_sizes_and_weights();
+    let missing = fit(&on_rows(), &predicate(&["size", "colour"]), &bound_types);
+    assert_eq!(missing.unwrap_err().kind(), utils::ErrorKind::User);
+    // A member of the right name but of another type does not either.
+    let mut text = predicate(&[]);
+    text.inputs.push(input("size", ValueType::Text));
+    assert!(fit(&on_rows(), &text, &bound_types).is_err());
+}
+
+/// A function giving a Bool where a number is asked fits, behind one giving a number.
+#[test]
+fn a_function_giving_a_subtype_fits_less_closely() {
+    let bound_types = bound_to_sizes_and_weights();
+    let gives_a_number = on_rows_giving(ValueType::Number);
+    let mut number = predicate(&["size"]);
+    number.outputs = vec![output("doubled", LeafType::single(ValueType::Number))];
+    let fit_of = |candidate: &Interface| fit(&gives_a_number, candidate, &bound_types).unwrap();
+    assert_eq!(fit_of(&number), FunctionFit::Exact);
+    assert_eq!(fit_of(&predicate(&["size"])), FunctionFit::Subtype);
+    assert!(FunctionFit::Exact < FunctionFit::Subtype);
+}
+
+#[test]
+fn a_function_giving_another_type_does_not_fit() {
+    let bound_types = bound_to_sizes_and_weights();
+    let mut number = predicate(&["size"]);
+    number.outputs = vec![output("passes", LeafType::single(ValueType::Number))];
+    assert!(fit(&on_rows(), &number, &bound_types).is_err());
+    let mut two = predicate(&["size"]);
+    two.outputs
+        .push(output("also", LeafType::single(ValueType::Bool)));
+    assert!(fit(&on_rows(), &two, &bound_types).is_err());
+}
+
+/// A Brick computes its outputs by code alone, which nothing runs once per row yet: refused as
+/// unsupported, with its reason, whatever it reads and gives.
+#[test]
+fn a_row_predicate_of_code_alone_is_refused_with_its_reason() {
+    let mut brick = predicate(&["size"]);
+    let output = &mut brick.outputs[0].contract;
+    let leaf = output.leaf_in(Dimension::Two).unwrap().slot_type.clone();
+    *output = OutputSlotContract::computed_by_code(output.id.clone(), leaf, Encoding::Bool);
+    let refused = fit(&on_rows(), &brick, &bound_to_sizes_and_weights()).unwrap_err();
+    assert_eq!(refused.kind(), utils::ErrorKind::Unsupported);
+    assert!(!refused.fixes().is_empty());
+}
+
+/// Before a Table is wired, its row is unknown: any function reading single values fits, one
+/// taking a whole image does not.
+#[test]
+fn an_unbound_row_takes_any_single_value() {
+    let unbound = BoundTypes::default();
+    fit(&on_rows(), &predicate(&["anything"]), &unbound).unwrap();
+    let mut image = predicate(&[]);
+    image.inputs.push(InputSlot::new(InputSlotContract::new(
+        id("image"),
+        LeafType::RADIANCE_IMAGE,
+        AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
+    )));
+    assert!(fit(&on_rows(), &image, &unbound).is_err());
+}
+
+fn playing(slot: InputSlotContract, part: ArchetypePart) -> InputSlotContract {
+    slot.with_role(Role::Archetype(part))
+}
+
+fn color_input(name: &str, leaf: LeafType) -> InputSlotContract {
+    InputSlotContract::new(
+        id(name),
+        leaf,
+        AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
+    )
+}
+
+fn transition_output(leaf: LeafType) -> OutputSlotContract {
+    OutputSlotContract::new(id("image"), leaf, ProducedEncoding::AtRuntime)
+        .with_role(Role::Archetype(ArchetypePart::TransitionOutput))
+}
+
+/// `(from, to, progress) -> image`, each of `leaf` but the progress.
+fn transition_of(leaf: LeafType) -> Signature {
+    Signature {
+        inputs: vec![
+            playing(color_input("from", leaf.clone()), ArchetypePart::TransitionFrom),
+            playing(color_input("to", leaf.clone()), ArchetypePart::TransitionTo),
+            playing(
+                input("progress", ValueType::Number).contract,
+                ArchetypePart::TransitionProgress,
+            ),
+        ],
+        outputs: vec![transition_output(leaf)],
+    }
+}
+
+fn as_interface(signature: Signature) -> Interface {
+    Interface {
+        inputs: signature.inputs.into_iter().map(InputSlot::new).collect(),
+        outputs: signature.outputs.into_iter().map(OutputSlot::new).collect(),
+    }
+}
+
+fn image_transition() -> FunctionSignature {
+    FunctionSignature::Of(transition_of(LeafType::COLOR_IMAGE))
+}
+
+#[test]
+fn a_transition_fits_only_a_transition() {
+    let unbound = BoundTypes::default();
+    let transition = as_interface(transition_of(LeafType::COLOR_IMAGE));
+    assert_eq!(
+        fit(&image_transition(), &transition, &unbound).unwrap(),
+        FunctionFit::Exact
+    );
+    let modifier = Interface {
+        inputs: vec![InputSlot::new(playing(
+            color_input("from", LeafType::COLOR_IMAGE),
+            ArchetypePart::ModifierInput,
+        ))],
+        outputs: vec![OutputSlot::new(
+            OutputSlotContract::new(id("image"), LeafType::COLOR_IMAGE, ProducedEncoding::AtRuntime)
+                .with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
+        )],
+    };
+    assert!(fit(&image_transition(), &modifier, &unbound).is_err());
+}
+
+/// A Brick blending two colours fits a transition between two images: wired the images, it is
+/// lifted over their position, as a wire lifts it, and gives an image.
+#[test]
+fn a_colour_transition_brick_fits_an_image_transition_by_lifting() {
+    let color = LeafType::single(ValueType::Color).with_alpha();
+    let mut brick = transition_of(color.clone());
+    for input in &mut brick.inputs {
+        *input = input.clone().carried_as_code().unwrap();
+    }
+    brick.outputs = vec![
+        OutputSlotContract::computed_by_code(id("image"), color, Encoding::SRGB_STRAIGHT_IN_RANGE)
+            .with_role(Role::Archetype(ArchetypePart::TransitionOutput)),
+    ];
+    let (_, bound) = image_transition()
+        .fit(&as_interface(brick), &BoundTypes::default())
+        .unwrap();
+    assert!(bound.type_of(&id("from")).is_some_and(SlotType::is_image));
+}
+
+/// A generic candidate is bound by the signature's parameters, as by a wire: a Mix of any `T`
+/// called with two colours mixes colours.
+#[test]
+fn a_generic_candidate_binds_to_the_signature_s_types() {
+    let t = GenericName::new("T").unwrap();
+    let of_t = |name: &str| {
+        input(name, ValueType::Number)
+            .contract
+            .generic_over(Generic::new(t.clone(), GenericBound::Interpolable))
+    };
+    let mixed = OutputSlotContract::new(
+        id("mixed"),
+        LeafType::single(ValueType::Number),
+        ProducedEncoding::AtRuntime,
+    )
+    .generic_over(Generic::new(t.clone(), GenericBound::Interpolable));
+    let mix = Interface {
+        inputs: vec![
+            InputSlot::new(of_t("from")),
+            InputSlot::new(of_t("to")),
+            input("progress", ValueType::Number),
+        ],
+        outputs: vec![OutputSlot::new(mixed)],
+    };
+    let color = LeafType::single(ValueType::Color).with_alpha();
+    let mut colors = transition_of(color.clone());
+    for parameter in &mut colors.inputs {
+        parameter.role = None;
+    }
+    colors.outputs = vec![OutputSlotContract::new(id("mixed"), color, ProducedEncoding::AtRuntime)];
+    let (_, bound) = FunctionSignature::Of(colors)
+        .fit(&mix, &BoundTypes::default())
+        .unwrap();
+    assert_eq!(bound.parameter(&t), Some(ValueType::Color));
+}
+
+#[test]
+fn a_function_input_is_called_on_the_rows_of_a_generic_input() {
+    filter().verify().unwrap();
+    let mut not_generic = filter();
+    not_generic.inputs[1] = InputSlot::new(InputSlotContract::function(
+        id("predicate"),
+        FunctionSignature::OnRowsOf {
+            table: id("kept"),
+            returns: Vec::new(),
+        },
+    ));
+    assert!(not_generic.verify().is_err());
+}

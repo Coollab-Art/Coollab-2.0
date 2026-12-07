@@ -2,7 +2,7 @@ use crate::TableRows;
 use crate::prelude::{EnumValue, Value};
 use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, ByDimension, Dimension, Domain, EditingSpec,
-    Encoding, EnumValueBridge, FunctionSlot, InheritedRole, InputContent, InputSlotContract,
+    Encoding, EnumValueBridge, InheritedRole, InputContent, InputSlotContract,
     LeafOutput, LeafType, LibraryEntryId, OptionId, OutputContent, OutputSlotContract,
     ProducedEncoding, Role, Signature, SlotId, SlotPath, SlotType, SoftRange, ValueType,
 };
@@ -112,9 +112,6 @@ pub struct OutputSlot {
 pub struct Interface {
     pub inputs: Vec<InputSlot>,
     pub outputs: Vec<OutputSlot>,
-    /// The functions it calls, each a scene picked when it is placed: no
-    /// data it receives, so no pin and no parameter.
-    pub functions: Vec<FunctionSlot>,
 }
 
 impl InputSlot {
@@ -355,7 +352,6 @@ impl Interface {
         Ok(Self {
             inputs: Vec::new(),
             outputs: vec![OutputSlot::new(output)],
-            functions: Vec::new(),
         })
     }
 
@@ -413,10 +409,10 @@ impl Interface {
     }
 
     /// Errors on the first slot that breaks a rule a declaration must
-    /// follow: its [`Signature`]'s, then its function slots'.
+    /// follow: its [`Signature`]'s, then its function inputs'.
     pub fn verify(&self) -> Result<()> {
         self.signature().verify()?;
-        self.verify_function_slots()?;
+        self.verify_function_inputs()?;
         self.verify_values()
     }
 

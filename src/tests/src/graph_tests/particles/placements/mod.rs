@@ -122,7 +122,6 @@ fn scene() -> Result<(HirGraph, Interface, Table)> {
             .map(|role| InputSlot::of_inherited_role(role.clone()))
             .collect(),
         outputs,
-        functions: Vec::new(),
     };
     Ok((scene, interface, particle_table))
 }

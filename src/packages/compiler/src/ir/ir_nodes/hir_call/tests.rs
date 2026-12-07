@@ -47,7 +47,6 @@ fn drawing_scene() -> (Callee, Interface) {
             LeafType::COLOR_IMAGE,
             ProducedEncoding::AtRuntime,
         ))],
-        functions: Vec::new(),
     };
     (Callee::compiling("drawing", graph), interface)
 }
@@ -205,7 +204,6 @@ fn a_function_a_callee_returns_is_composed_by_its_caller() {
                 AcceptedEncodings::only(Encoding::Number),
             ))],
             outputs: vec![returned("passed"), returned("computed")],
-            functions: Vec::new(),
         };
         (Callee::compiling("returning", graph), interface)
     };

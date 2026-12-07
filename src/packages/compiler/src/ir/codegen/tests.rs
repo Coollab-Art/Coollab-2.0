@@ -1767,7 +1767,6 @@ fn red_scene() -> (Callee, Interface) {
     let interface = Interface {
         inputs: vec![render_size_slot()],
         outputs: vec![output_slot("image", DataType::COLOR_IMAGE)],
-        functions: Vec::new(),
     };
     (scene, interface)
 }
@@ -1817,7 +1816,6 @@ fn a_call_disagreeing_with_its_executable_is_refused() {
     let wrong_output = Interface {
         inputs: vec![render_size_slot()],
         outputs: vec![output_slot("image", DataType::NUMBER)],
-        functions: Vec::new(),
     };
     assert!(codegen_call(&wrong_output).is_err());
 
@@ -1833,7 +1831,6 @@ fn a_call_disagreeing_with_its_executable_is_refused() {
         &Interface {
             inputs: vec![input_slot("progress", DataType::INTEGER, Encoding::Integer)],
             outputs: vec![output_slot("output", DataType::NUMBER)],
-            functions: Vec::new(),
         },
         &BoundTypes::default(),
         reads_a_float,
@@ -1939,7 +1936,6 @@ fn a_callee_returning_an_image_fits_a_call_declaring_its_colour_kind() {
         let interface = Interface {
             inputs: vec![render_size_slot()],
             outputs: vec![output_slot("output", output)],
-            functions: Vec::new(),
         };
         let mut graph = IrGraph::new();
         let call = graph.add_forwarding(
@@ -2025,7 +2021,6 @@ fn a_call_outputs_each_output_of_its_callee() {
             output_slot("number", DataType::NUMBER),
             output_slot("integer", DataType::INTEGER),
         ],
-        functions: Vec::new(),
     };
     let mut graph = HirGraph::new();
     let call = graph.add_node(
@@ -2256,7 +2251,6 @@ fn pair_scene() -> (Callee, Interface) {
             slot_id("pair"),
             BundleContract::new(members, false).unwrap(),
         ))],
-        functions: Vec::new(),
     };
     (Callee::compiling("a pair", graph), interface)
 }
@@ -2346,7 +2340,6 @@ fn reads_b() -> (Callee, Interface) {
             BundleContract::new(vec![member], false).unwrap(),
         ))],
         outputs: vec![output_slot("output", DataType::INTEGER)],
-        functions: Vec::new(),
     };
     (Callee::compiling("reads b", graph), interface)
 }

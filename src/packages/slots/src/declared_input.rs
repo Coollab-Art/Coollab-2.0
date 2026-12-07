@@ -454,7 +454,6 @@ pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>
     Interface {
         inputs: unconditioned,
         outputs: Vec::new(),
-        functions: Vec::new(),
     }
     .verify()?;
     Ok(inputs)

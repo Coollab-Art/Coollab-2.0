@@ -259,7 +259,6 @@ mod tests {
                 LeafType::single(ValueType::Number),
                 ProducedEncoding::AtRuntime,
             ))],
-            functions: Vec::new(),
         }
     }
 
@@ -289,7 +288,6 @@ mod tests {
                 InputSlotContract::bundle(id("table"), any_table).generic(),
             )],
             outputs: Vec::new(),
-            functions: Vec::new(),
         };
         let table = SlotPath::of_slot(id("table"));
         let plugged = interface.plug_into(

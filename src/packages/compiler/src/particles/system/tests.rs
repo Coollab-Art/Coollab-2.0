@@ -231,7 +231,6 @@ fn two_placements_of_a_scene_drawing_random_numbers_share_its_function() {
             .map(|role| InputSlot::of_inherited_role(role.clone()))
             .collect(),
         outputs: outputs.into_iter().take(1).collect(),
-        functions: Vec::new(),
     };
     let callee = Callee::compiling("a particle scene", scene);
     let mut graph = HirGraph::new();

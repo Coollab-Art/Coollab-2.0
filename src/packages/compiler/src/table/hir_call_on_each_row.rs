@@ -8,7 +8,7 @@ use runtime::operations::prelude::DataType;
 use slots::{BoundTypes, SlotId, Table};
 use utils::{Result, ResultExt};
 
-/// Calls a function - a scene picked for a function slot - on each row of a
+/// Calls a function - a scene fed to a function input - on each row of a
 /// Table, built against the Table it is placed on: each input of the
 /// function reads the member of the row standing for it, as the implicit map
 /// finds one (`SlotType::row_source_for`), and each of its outputs is

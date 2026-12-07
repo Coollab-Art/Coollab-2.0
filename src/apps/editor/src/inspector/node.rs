@@ -111,7 +111,7 @@ pub(super) fn show_node(
     let shown = value_grid(ui, document, id, node, wired, commands)
         + table_inputs(ui, document, id, node, wired, widget_renders, commands);
     if shown == 0
-        && node.function_slots().next().is_none()
+        && node.function_inputs().next().is_none()
         && node.inputs_placing_a_function().next().is_none()
     {
         hint(
@@ -407,7 +407,7 @@ fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueu
 /// not read there.
 const ARGUMENT_HINT: &str = "An argument of the function a wire passes this node as, which takes it from what calls it: remove that wire to set it here.";
 
-/// A dropdown per function slot of its scene, and per input placing a
+/// A dropdown per input of its scene taking a scene as a function, and per input placing a
 /// function nothing is wired into (an Outline's shape) - showing its default
 /// until another is picked - listing the scenes that fit it: picking one
 /// issues `graph.pick_scene`.
@@ -420,16 +420,16 @@ fn show_picks(
     wired: &BTreeSet<InputId>,
     commands: &mut CommandQueue,
 ) {
-    for slot in node.function_slots() {
-        let picked = node.picks().get(&slot.id).copied();
+    for (slot, signature) in node.function_inputs() {
+        let picked = node.picks().get(&slot.contract.id).copied();
         let pick = Pick {
-            slot: &slot.id,
-            label: &slot.label(),
+            slot: &slot.contract.id,
+            label: &slot.label(node.dimension()),
             picked,
             enabled: Enabled::Yes,
         };
         pick_dropdown(ui, document, library, id, pick, commands, || {
-            scenes_fitting(document, library, id, slot)
+            scenes_fitting(document, library, id, signature)
         });
     }
     for input in (node.inputs_placing_a_function())

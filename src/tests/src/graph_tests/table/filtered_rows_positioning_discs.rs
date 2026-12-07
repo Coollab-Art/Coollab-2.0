@@ -65,7 +65,6 @@ fn x_past_six_tenths() -> Result<BoundFunction> {
             LeafType::single(ValueType::Bool),
             ProducedEncoding::AtRuntime,
         ))],
-        functions: Vec::new(),
     };
     let predicate = {
         let mut predicate = HirGraph::new();

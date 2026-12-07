@@ -398,7 +398,6 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
         .into_iter()
         .chain(drawn)
         .collect(),
-        functions: Vec::new(),
     })
 }
 

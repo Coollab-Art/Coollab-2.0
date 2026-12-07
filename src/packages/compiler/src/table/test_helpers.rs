@@ -31,7 +31,6 @@ pub(super) fn doubling_x() -> BoundFunction {
             number,
             ProducedEncoding::AtRuntime,
         ))],
-        functions: Vec::new(),
     };
     let callee = crate::Callee::new("doubling x", Some("doubling x".to_owned()), |_| {
         let mut body = HirGraph::new();

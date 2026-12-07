@@ -6,9 +6,9 @@ use std::sync::Arc;
 use utils::{OptionExt, Result};
 
 /// What a placement binds its scene's generic slots to: each generic
-/// input's type (`Interface::bind`), and the function picked for each
-/// function slot (`slots::FunctionSlot`), and what it reads at its outputs. A compiled scene is
-/// compiled once per `BoundSlots`, a function picked being part of its code.
+/// input's type (`Interface::bind`), and the scene fed to each input taking one as a function
+/// (`slots::FunctionSignature`), and what it reads at its outputs. A compiled scene is
+/// compiled once per `BoundSlots`, a scene fed being part of its code.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct BoundSlots {
     pub types: BoundTypes,
@@ -28,7 +28,7 @@ pub enum OutputsAs {
     FunctionOfRoleInputs,
 }
 
-/// A scene picked for a function slot, ready to be called: its interface,
+/// A scene fed to an input taking it as a function, ready to be called: its interface,
 /// and its compile. Told apart from another by its compile's key.
 #[derive(Clone, Debug)]
 pub struct BoundFunction {
@@ -51,7 +51,7 @@ impl BoundSlots {
         self.types.is_empty() && self.functions.is_empty() && self.outputs == OutputsAs::Computed
     }
 
-    /// The function picked for the slot `id`.
+    /// The scene fed to the function input `id`.
     pub fn picked_function(&self, id: &SlotId) -> Result<&BoundFunction> {
         self.functions
             .get(id)

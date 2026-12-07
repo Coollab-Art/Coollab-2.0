@@ -144,6 +144,7 @@ fn pin_shape(slot_type: &SlotType) -> PinShape {
     let leaf = match slot_type {
         SlotType::Bundle { .. } if slot_type.is_table() => return PinShape::Stack,
         SlotType::Bundle { .. } => return PinShape::Circle,
+        SlotType::Function(_) => return PinShape::Diamond,
         SlotType::Leaf(leaf) => leaf,
     };
     match leaf.form() {

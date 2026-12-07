@@ -2,7 +2,7 @@
 //! to, edited through the same commands as everywhere else. A wire shows
 //! the conversion it applies; a UiNode its scene's name, the values of its
 //! inputs nothing is wired into, the scene picked for each of its
-//! function slots, and the table it holds for each Table input
+//! function inputs, and the table it holds for each Table input
 //! (`table_input`); a Value UiNode its label, its value and the range a drag
 //! of it spans, an Input its label, default and range, an Output its label.
 //! A Value's value and an Input's default are inputs of their own nobody

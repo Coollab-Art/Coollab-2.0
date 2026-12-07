@@ -783,10 +783,10 @@ fn bound_slots_of(
     })
 }
 
-/// The scene `picks` names for each function slot of `interface`, at a
-/// placement binding its generic inputs `bound_types`. A user error on a
-/// slot with no scene picked, or one gone, or that does not load or fit the
-/// slot.
+/// The scene `picks` names for each input of `interface` taking a scene as a function, at a
+/// placement binding its generic inputs `bound_types`, compiled for the types its signature
+/// binds it to. A user error on an input with no scene picked, or one gone, or that does not
+/// load or fit its signature.
 fn picked_functions(
     scenes: &Scenes,
     picks: &BTreeMap<SlotId, SceneId>,
@@ -794,27 +794,30 @@ fn picked_functions(
     bound_types: &BoundTypes,
 ) -> Result<BTreeMap<SlotId, BoundFunction>> {
     let mut functions = BTreeMap::new();
-    for slot in &interface.functions {
-        let Some(&picked) = picks.get(&slot.id) else {
-            return Err(user_error!("no scene is picked for '{}'", slot.label())
+    for input in &interface.inputs {
+        let Some(signature) = input.contract.function_signature() else {
+            continue;
+        };
+        let id = &input.contract.id;
+        let label = input.label(bound_types.dimension());
+        let Some(&picked) = picks.get(id) else {
+            return Err(user_error!("no scene is picked for '{label}'")
                 .fix("pick one in its dropdown"));
         };
         let Some(name) = scenes.name(picked) else {
-            return Err(
-                user_error!("the scene picked for '{}' is gone", slot.label())
-                    .fix("pick another one in its dropdown"),
-            );
+            return Err(user_error!("the scene picked for '{label}' is gone")
+                .fix("pick another one in its dropdown"));
         };
-        let picked_as = || format!("'{name}', picked for '{}'", slot.label());
+        let picked_as = || format!("'{name}', picked for '{label}'");
         let scene = scenes.get(picked)?;
         let picked_interface = scene.interface().ready_or_error().with_context(picked_as)?;
-        slot.constraint
+        let (_, picked_types) = signature
             .fit(picked_interface, bound_types)
             .with_context(|| format!("{} does not fit it", picked_as()))
             .fix("pick another scene in its dropdown")?;
-        let callee = scene.callee_for(&BoundSlots::default());
+        let callee = scene.callee_for(&BoundSlots::of_types(picked_types));
         let function = BoundFunction::new(picked_interface.clone(), callee)?;
-        functions.insert(slot.id.clone(), function);
+        functions.insert(id.clone(), function);
     }
     Ok(functions)
 }

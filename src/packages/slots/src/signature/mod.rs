@@ -2,10 +2,11 @@ use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, Encoding,
-    Generic, Genericity, Held, LeafType, Member, MemberPath, NamedTable, OptionId,
+    FunctionSignature, Generic, Genericity, Held, LeafType, Member, MemberPath, NamedTable, OptionId,
     ProducedEncoding, Role, SlotId, SlotType, StorageRequirement, Stored,
 };
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use utils::Result;
 
 mod verify;
@@ -66,6 +67,9 @@ pub enum InputContent {
     /// (`Value::as_family_member`).
     Leaf(Box<ByDimension<LeafInput>>),
     Bundle(BundleContract<InputSlotContract>),
+    /// A scene, called as a function of this signature: no data on a wire, but code compiled
+    /// into the scene calling it.
+    Function(Arc<FunctionSignature>),
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -308,6 +312,19 @@ impl InputSlotContract {
         Self::with_content(id, InputContent::Bundle(members))
     }
 
+    /// An input taking a scene, called as a function of `signature`.
+    pub fn function(id: SlotId, signature: FunctionSignature) -> Self {
+        Self::with_content(id, InputContent::Function(Arc::new(signature)))
+    }
+
+    /// The signature it calls the scene fed to it with, for one taking a scene as a function.
+    pub fn function_signature(&self) -> Option<&FunctionSignature> {
+        match &self.content {
+            InputContent::Function(signature) => Some(signature),
+            InputContent::Leaf(_) | InputContent::Bundle(_) => None,
+        }
+    }
+
     fn with_content(id: SlotId, content: InputContent) -> Self {
         Self {
             id,
@@ -413,7 +430,7 @@ impl InputSlotContract {
                 ByDimension::Same(leaf) => Some(leaf),
                 ByDimension::Each(_) => None,
             },
-            InputContent::Bundle(_) => None,
+            InputContent::Bundle(_) | InputContent::Function(_) => None,
         }
     }
 
@@ -424,7 +441,7 @@ impl InputSlotContract {
                 ByDimension::Same(leaf) => Some(leaf),
                 ByDimension::Each(_) => None,
             },
-            InputContent::Bundle(_) => None,
+            InputContent::Bundle(_) | InputContent::Function(_) => None,
         }
     }
 
@@ -433,7 +450,7 @@ impl InputSlotContract {
     pub fn leaf_in(&self, dimension: Dimension) -> Option<&LeafInput> {
         match &self.content {
             InputContent::Leaf(leaves) => Some(leaves.get(dimension)),
-            InputContent::Bundle(_) => None,
+            InputContent::Bundle(_) | InputContent::Function(_) => None,
         }
     }
 
@@ -442,7 +459,7 @@ impl InputSlotContract {
     pub fn leaves(&self) -> impl Iterator<Item = &LeafInput> {
         let leaves = match &self.content {
             InputContent::Leaf(leaves) => Some(leaves.iter()),
-            InputContent::Bundle(_) => None,
+            InputContent::Bundle(_) | InputContent::Function(_) => None,
         };
         leaves.into_iter().flatten()
     }
@@ -451,7 +468,7 @@ impl InputSlotContract {
     pub fn leaves_mut(&mut self) -> impl Iterator<Item = &mut LeafInput> {
         let leaves = match &mut self.content {
             InputContent::Leaf(leaves) => Some(leaves.iter_mut()),
-            InputContent::Bundle(_) => None,
+            InputContent::Bundle(_) | InputContent::Function(_) => None,
         };
         leaves.into_iter().flatten()
     }
@@ -467,7 +484,7 @@ impl InputSlotContract {
     pub fn follows_dimension(&self) -> bool {
         match &self.content {
             InputContent::Leaf(leaves) => leaves.follows_dimension(),
-            InputContent::Bundle(_) => false,
+            InputContent::Bundle(_) | InputContent::Function(_) => false,
         }
     }
 
@@ -484,6 +501,7 @@ impl InputSlotContract {
                 SlotType::Leaf(leaves.get(Dimension::default()).slot_type.clone())
             }
             InputContent::Bundle(bundle) => bundle.slot_type(),
+            InputContent::Function(signature) => SlotType::Function(signature.clone()),
         }
     }
 
@@ -512,6 +530,11 @@ impl SlotTree for InputSlotContract {
             InputContent::Bundle(bundle) => Split::Bundle {
                 members: &bundle.members,
                 optional: bundle.optional,
+            },
+            // A scene called as a function: no data, so no leaf.
+            InputContent::Function(_) => Split::Bundle {
+                members: &[],
+                optional: false,
             },
         }
     }
@@ -792,7 +815,7 @@ pub fn columns_added_produces(
         SlotType::Bundle { bundle, .. } => {
             bundle.members().iter().map(|member| &member.id).collect()
         }
-        SlotType::Leaf(_) => Vec::new(),
+        SlotType::Leaf(_) | SlotType::Function(_) => Vec::new(),
     };
     slot_type
         .leaves()

@@ -101,7 +101,6 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface>
     let interface = Interface {
         inputs,
         outputs,
-        functions: Vec::new(),
     };
     interface
         .verify()

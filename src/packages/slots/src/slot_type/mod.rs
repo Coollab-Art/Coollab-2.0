@@ -6,19 +6,22 @@ pub use form::*;
 pub use paths::*;
 pub use value_type::*;
 
-use crate::{AlphaEncoding, ElementRole, Encoding, NamedTable, Role, SlotId};
+use crate::{AlphaEncoding, ElementRole, Encoding, FunctionSignature, NamedTable, Role, SlotId};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 use utils::{Result, first_duplicate, user_error};
 
-/// What a slot holds: values of one ValueType in a form, wrapped, or a Bundle of
-/// named members. See `247-Slot Types.md`.
+/// What a slot holds: values of one ValueType in a form, wrapped, a Bundle of
+/// named members, or a scene called as a function. See `247-Slot Types.md`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum SlotType {
     Leaf(LeafType),
     Bundle { bundle: Bundle, optional: bool },
+    /// A scene called as a function of a signature: no data, but code compiled into the scene
+    /// calling it, so it has no leaf.
+    Function(Arc<FunctionSignature>),
 }
 
 /// A ValueType, a form, and the wrappers as flags so they never nest. Built
@@ -174,6 +177,7 @@ impl SlotType {
                 bundle,
                 optional: already || optional,
             },
+            SlotType::Function(signature) => SlotType::Function(signature),
         }
     }
 
@@ -181,14 +185,15 @@ impl SlotType {
         match self {
             SlotType::Leaf(leaf) => leaf.wrappers.optional,
             SlotType::Bundle { optional, .. } => *optional,
+            SlotType::Function(_) => false,
         }
     }
 
-    /// The leaf type, unless this is a Bundle.
+    /// The leaf type, unless this is a Bundle or a function's signature.
     pub fn as_leaf(&self) -> Option<&LeafType> {
         match self {
             SlotType::Leaf(leaf) => Some(leaf),
-            SlotType::Bundle { .. } => None,
+            SlotType::Bundle { .. } | SlotType::Function(_) => None,
         }
     }
 
@@ -255,6 +260,7 @@ impl SlotType {
                 .iter()
                 .flat_map(|member| member.slot_type.leaf_roles(member.role.as_ref()))
                 .collect(),
+            SlotType::Function(_) => Vec::new(),
         }
     }
 
@@ -267,6 +273,7 @@ impl SlotType {
                 .iter()
                 .map(|member| member.slot_type.leaf_count())
                 .sum(),
+            SlotType::Function(_) => 0,
         }
     }
 
@@ -405,8 +412,13 @@ impl SlotType {
                 }
                 Some(())
             }
-            (SlotType::Leaf(_), SlotType::Bundle { .. })
-            | (SlotType::Bundle { .. }, SlotType::Leaf(_)) => None,
+            // A function is a subtype only of its own signature, and has no leaf to match.
+            (SlotType::Function(signature), SlotType::Function(wanted)) => {
+                (signature == wanted).then_some(())
+            }
+            (SlotType::Leaf(_), SlotType::Bundle { .. } | SlotType::Function(_))
+            | (SlotType::Bundle { .. }, SlotType::Leaf(_) | SlotType::Function(_))
+            | (SlotType::Function(_), SlotType::Leaf(_) | SlotType::Bundle { .. }) => None,
         }
     }
 }
@@ -470,6 +482,7 @@ impl fmt::Display for SlotType {
                 };
                 (*optional, described)
             }
+            SlotType::Function(signature) => (false, signature.to_string()),
         };
         if optional {
             write!(formatter, "optional {described}")

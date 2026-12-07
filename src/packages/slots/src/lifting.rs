@@ -302,7 +302,7 @@ impl PassedAsFunction {
 
 impl Interface {
     /// It as the function of its role inputs its one output computes, of `function_type` in
-    /// `dimension` ([`Self::passed_as_function`]): its other inputs, its functions, and that output
+    /// `dimension` ([`Self::passed_as_function`]): its other inputs, and that output
     /// returning the function. An internal error on one of several outputs, or one no code
     /// computes.
     pub fn as_function_of_role_inputs(
@@ -334,7 +334,6 @@ impl Interface {
                 function.clone(),
                 encoding,
             ))],
-            functions: self.functions.clone(),
         })
     }
 

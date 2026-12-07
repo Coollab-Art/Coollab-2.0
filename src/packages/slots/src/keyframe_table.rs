@@ -270,7 +270,7 @@ impl SlotType {
     pub fn named_table(&self) -> Option<NamedTable> {
         match self {
             SlotType::Bundle { bundle, .. } => bundle.name(),
-            SlotType::Leaf(_) => None,
+            SlotType::Leaf(_) | SlotType::Function(_) => None,
         }
     }
 }

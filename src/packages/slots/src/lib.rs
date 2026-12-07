@@ -7,8 +7,9 @@
 //! to slots. An interface may be generic, an input (a Bundle, or any
 //! colour) bound to the type wired into it when placed, an output the same as it or two Tables merged
 //! ([`BoundTypes`]: what a placement makes of it is one [`Placement`], which
-//! the compile and the editor share), and may call a function, a scene
-//! picked when placed ([`FunctionSlot`]). Whether a slot plugs into another,
+//! the compile and the editor share), and may call a scene as a function, fed to an input
+//! whose type is the signature it calls it with ([`FunctionSignature`]). Whether a slot plugs
+//! into another,
 //! and through which [`Conversion`], is [`plug`]'s to answer. See
 //! `247-Slot Types.md` and `248-Scenes Declare Slots.md`.
 
@@ -26,7 +27,7 @@ mod domain;
 mod editing_spec;
 mod encoding;
 mod frame;
-mod function_slot;
+mod function_signature;
 mod generics;
 mod interface;
 mod keyframe_table;
@@ -101,7 +102,7 @@ pub use domain::*;
 pub use editing_spec::*;
 pub use encoding::*;
 pub use frame::*;
-pub use function_slot::*;
+pub use function_signature::*;
 pub use generics::*;
 pub use interface::*;
 pub use keyframe_table::*;
