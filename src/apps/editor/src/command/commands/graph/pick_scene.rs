@@ -142,7 +142,7 @@ pub struct FittingScene {
 }
 
 /// The scenes an input of the UiNode `id` calling them as functions of `signature` may be given,
-/// sorted by name ([`slots::FunctionFit`]): what the nodes menu offers for the UiNode's scene
+/// sorted by name: what the nodes menu offers for the UiNode's scene
 /// (`placeable::entries`) that fits it - a library entry at its current version, never an older
 /// copy. Fit at the types the UiNode is bound to now: a Table not wired yet lets any scene
 /// reading single values in.

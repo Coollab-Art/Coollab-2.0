@@ -75,12 +75,8 @@ fn filter() -> Interface {
     }
 }
 
-fn fit(
-    signature: &FunctionSignature,
-    candidate: &Interface,
-    bound: &BoundTypes,
-) -> Result<FunctionFit> {
-    signature.fit(candidate, bound).map(|(fit, _)| fit)
+fn fit(signature: &FunctionSignature, candidate: &Interface, bound: &BoundTypes) -> Result<usize> {
+    signature.fit(candidate, bound).map(|(output, _)| output)
 }
 
 #[test]
@@ -103,17 +99,15 @@ fn a_function_reading_a_member_the_row_lacks_does_not_fit() {
     assert!(fit(&on_rows(), &text, &bound_types).is_err());
 }
 
-/// A function giving a Bool where a number is asked fits, behind one giving a number.
+/// A function giving a Bool fits where a number is asked, as one giving a number does.
 #[test]
-fn a_function_giving_a_subtype_fits_less_closely() {
+fn a_function_giving_a_subtype_fits() {
     let bound_types = bound_to_sizes_and_weights();
     let gives_a_number = on_rows_giving(ValueType::Number);
     let mut number = predicate(&["size"]);
     number.outputs = vec![output("doubled", LeafType::single(ValueType::Number))];
-    let fit_of = |candidate: &Interface| fit(&gives_a_number, candidate, &bound_types).unwrap();
-    assert_eq!(fit_of(&number), FunctionFit::Exact);
-    assert_eq!(fit_of(&predicate(&["size"])), FunctionFit::Subtype);
-    assert!(FunctionFit::Exact < FunctionFit::Subtype);
+    fit(&gives_a_number, &number, &bound_types).unwrap();
+    fit(&gives_a_number, &predicate(&["size"]), &bound_types).unwrap();
 }
 
 #[test]
@@ -206,10 +200,7 @@ fn image_transition() -> FunctionSignature {
 fn a_transition_fits_only_a_transition() {
     let unbound = BoundTypes::default();
     let transition = as_interface(transition_of(LeafType::COLOR_IMAGE));
-    assert_eq!(
-        fit(&image_transition(), &transition, &unbound).unwrap(),
-        FunctionFit::Exact
-    );
+    fit(&image_transition(), &transition, &unbound).unwrap();
     let modifier = Interface {
         inputs: vec![InputSlot::new(playing(
             color_input("from", LeafType::COLOR_IMAGE),
@@ -298,4 +289,44 @@ fn a_function_input_is_called_on_the_rows_of_a_generic_input() {
         },
     ));
     assert!(not_generic.verify().is_err());
+}
+
+/// `(position) -> Number`, its parameter and its output unroled.
+fn distance_field() -> FunctionSignature {
+    FunctionSignature::Of(Signature {
+        inputs: vec![input("position", ValueType::Number).contract],
+        outputs: vec![output("distance", LeafType::single(ValueType::Number)).contract],
+    })
+}
+
+/// An unroled parameter is the candidate's unroled input at its position, whatever its id: a
+/// shape taking its `point` fits a function of a `position`.
+#[test]
+fn an_unroled_parameter_is_found_by_position_not_by_id() {
+    let mut shape = predicate(&["point"]);
+    shape.outputs = vec![output("sdf", LeafType::single(ValueType::Number))];
+    fit(&distance_field(), &shape, &BoundTypes::default()).unwrap();
+    let mut takes_nothing = predicate(&[]);
+    takes_nothing.outputs = shape.outputs.clone();
+    assert!(fit(&distance_field(), &takes_nothing, &BoundTypes::default()).is_err());
+}
+
+/// Roled inputs and outputs are skipped by the positional count: the first unroled output is
+/// the one returned, its index in all the outputs given.
+#[test]
+fn roled_slots_do_not_count_among_the_positions() {
+    let mut shape = predicate(&[]);
+    shape.inputs.push(InputSlot::new(playing(
+        color_input("image", LeafType::COLOR_IMAGE),
+        ArchetypePart::ModifierInput,
+    )));
+    shape.inputs.push(input("point", ValueType::Number));
+    shape.outputs = vec![
+        OutputSlot::new(transition_output(LeafType::COLOR_IMAGE)),
+        output("sdf", LeafType::single(ValueType::Number)),
+    ];
+    assert_eq!(
+        fit(&distance_field(), &shape, &BoundTypes::default()).unwrap(),
+        1
+    );
 }

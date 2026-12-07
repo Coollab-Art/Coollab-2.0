@@ -5,8 +5,8 @@
 //! is fed. See `333-Function Inputs and Owned Picks.md`.
 
 use crate::{
-    BoundTypes, Carrier, Interface, Member, OutputSlot, OutputSlotContract, Placement, Signature,
-    SlotId, SlotType,
+    Archetype, BoundTypes, Carrier, Interface, Member, OutputSlot, OutputSlotContract, Placement,
+    Signature, SlotId, SlotType,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -17,8 +17,10 @@ use utils::{Result, ResultExt, unsupported_error, user_error};
 #[serde(rename_all = "snake_case")]
 pub enum FunctionSignature {
     /// Called with these inputs, each found among the scene's by its role where it has one,
-    /// else by its id; its outputs found the same way: a transition's `from`, `to` and
-    /// `progress` to an image. Inputs of the scene it does not list keep what they are set to.
+    /// else by its position among the unroled ones: the k-th unroled parameter is the scene's
+    /// k-th unroled positional input, whatever its id. Its outputs are found the same way: a
+    /// transition's `from`, `to` and `progress` to an image. Inputs of the scene it does not
+    /// list keep what they are set to.
     Of(Signature),
     /// Called on each row of the Table the generic input `table` is bound to, each input of
     /// the scene reading the member of the row standing for it, as the implicit map finds one
@@ -29,28 +31,17 @@ pub enum FunctionSignature {
     },
 }
 
-/// How closely a scene fitting a [`FunctionSignature`] fits it, closest first: a list of the
-/// scenes fitting an input puts the exact ones first.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum FunctionFit {
-    /// Each output of the type asked.
-    Exact,
-    /// An output of a subtype of the one asked, for one at least: a Bool where a number is
-    /// asked.
-    Subtype,
-}
-
 impl FunctionSignature {
-    /// How closely `candidate`, the interface of a scene fed to an input of this signature,
-    /// fits it, at a placement binding the input's scene `bound_types`, with the types the
-    /// candidate is bound to once called: what a scene calling it compiles it for. Errs, as the
-    /// user's, when it does not fit. A Table not bound yet leaves its row unknown: any input
-    /// taking one value may read one of its members.
+    /// Errs, as the user's, unless `candidate` fits this signature; else gives the index in
+    /// `candidate.outputs` of the output its first returned output is (where a wire from the
+    /// candidate into the input comes from), and the types the candidate is bound to once
+    /// called. `bound_types` are those of the scene owning the input: a Table not bound yet
+    /// leaves its row unknown, so any input taking one value may read one of its members.
     pub fn fit(
         &self,
         candidate: &Interface,
         bound_types: &BoundTypes,
-    ) -> Result<(FunctionFit, BoundTypes)> {
+    ) -> Result<(usize, BoundTypes)> {
         match self {
             FunctionSignature::Of(signature) => fit_of(signature, candidate),
             FunctionSignature::OnRowsOf { table, returns } => {
@@ -80,7 +71,7 @@ impl FunctionSignature {
     }
 
     /// The archetype its parts make, for a signature listing them.
-    pub fn archetype(&self) -> Option<crate::Archetype> {
+    pub fn archetype(&self) -> Option<Archetype> {
         match self {
             FunctionSignature::Of(signature) => signature.archetype(),
             FunctionSignature::OnRowsOf { .. } => None,
@@ -90,41 +81,52 @@ impl FunctionSignature {
 
 /// [`FunctionSignature::fit`] for [`FunctionSignature::Of`]: `candidate` placed with each
 /// parameter wired into the input standing for it, as a wire places it.
-fn fit_of(signature: &Signature, candidate: &Interface) -> Result<(FunctionFit, BoundTypes)> {
+fn fit_of(signature: &Signature, candidate: &Interface) -> Result<(usize, BoundTypes)> {
     let mut wired = Vec::new();
-    for parameter in &signature.inputs {
-        let found = (candidate.inputs.iter()).find(|input| match &parameter.role {
-            Some(role) => input.contract.role.as_ref() == Some(role),
-            None => input.contract.id == parameter.id,
-        });
-        let Some(found) = found else {
-            return Err(user_error!("it takes no '{}'", parameter.id));
-        };
-        wired.push((found.contract.id.clone(), parameter.slot_type()));
+    {
+        let mut unroled =
+            (candidate.positional_inputs()).filter(|input| input.contract.role.is_none());
+        for parameter in &signature.inputs {
+            let found = match &parameter.role {
+                Some(role) => (candidate.inputs.iter())
+                    .find(|input| input.contract.role.as_ref() == Some(role)),
+                None => unroled.next(),
+            };
+            let Some(found) = found else {
+                return Err(user_error!("it takes no '{}'", parameter.id));
+            };
+            wired.push((found.contract.id.clone(), parameter.slot_type()));
+        }
     }
     let placement = candidate.placement(None, |id| {
         (wired.iter())
             .find(|(wired, _)| wired == id)
             .map(|(_, slot_type)| slot_type.clone())
     })?;
-    let mut fit = FunctionFit::Exact;
-    for (index, wanted) in signature.outputs.iter().enumerate() {
+    let mut first = 0;
+    let mut unroled = (candidate.outputs.iter().enumerate())
+        .filter(|(_, output)| output.contract.role.is_none())
+        .map(|(index, _)| index);
+    for (rank, wanted) in signature.outputs.iter().enumerate() {
         let found = match &wanted.role {
             Some(role) => (candidate.outputs.iter())
                 .position(|output| output.contract.role.as_ref() == Some(role)),
-            None => (index < candidate.outputs.len()).then_some(index),
+            None => unroled.next(),
         };
         let Some(found) = found else {
             return Err(user_error!("it gives no '{}'", wanted.id));
         };
-        fit = fit.max(fit_of_output(
+        fit_of_output(
             &candidate.outputs[found],
             &placement,
             found,
             &wanted.slot_type(),
-        )?);
+        )?;
+        if rank == 0 {
+            first = found;
+        }
     }
-    Ok((fit, placement.bound_types))
+    Ok((first, placement.bound_types))
 }
 
 /// [`FunctionSignature::fit`] for [`FunctionSignature::OnRowsOf`], `row` the Table its rows
@@ -133,7 +135,7 @@ fn fit_on_rows(
     candidate: &Interface,
     row: Option<&SlotType>,
     returns: &[OutputSlotContract],
-) -> Result<(FunctionFit, BoundTypes)> {
+) -> Result<(usize, BoundTypes)> {
     // TODO(Functions) bind a generic candidate's inputs to the members of the row they read.
     if candidate.is_generic() {
         return Err(unsupported_error!(
@@ -159,26 +161,20 @@ fn fit_on_rows(
     }
     candidate.verify_reads_rows(row)?;
     let placement = candidate.unbound_placement();
-    let mut fit = FunctionFit::Exact;
     for (index, (output, wanted)) in candidate.outputs.iter().zip(returns).enumerate() {
-        fit = fit.max(fit_of_output(
-            output,
-            &placement,
-            index,
-            &wanted.slot_type(),
-        )?);
+        fit_of_output(output, &placement, index, &wanted.slot_type())?;
     }
-    Ok((fit, placement.bound_types))
+    Ok((0, placement.bound_types))
 }
 
-/// How closely `output`, the `index`th of a scene placed at `placement`, fits `wanted`; errs
-/// when it gives no subtype of it.
+/// Errs unless `output`, the `index`th of a scene placed at `placement`, gives a subtype of
+/// `wanted`.
 fn fit_of_output(
     output: &OutputSlot,
     placement: &Placement,
     index: usize,
     wanted: &SlotType,
-) -> Result<FunctionFit> {
+) -> Result<()> {
     let id = &output.contract.id;
     let Some(given) = placement.output_types.get(index).cloned().flatten() else {
         return Err(user_error!(
@@ -190,11 +186,7 @@ fn fit_of_output(
             "its output '{id}' is a {given}, where a {wanted} is wanted"
         ));
     }
-    Ok(if &given == wanted {
-        FunctionFit::Exact
-    } else {
-        FunctionFit::Subtype
-    })
+    Ok(())
 }
 
 /// `member` reads one value of each row of `row`, a Table, or, while `row` is unknown, takes
