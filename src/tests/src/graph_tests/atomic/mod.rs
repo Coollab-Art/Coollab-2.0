@@ -58,9 +58,10 @@ pub(super) fn isf_generator_image(
             files: BTreeMap::new(),
         },
     );
-    let (generator, _) = scene.place("generator", &BoundSlots::default(), UpdateRate::EveryFrame)?;
+    let (generator, _) =
+        scene.place("generator", &BoundSlots::default(), UpdateRate::EveryFrame)?;
     let generator = graph.add_node(generator).output_pin()?;
     let mut image = HirAsImage::at_render_size(DataType::COLOR_IMAGE)?;
     image.image.connect(generator)?;
-    Ok(graph.add_node(image).try_typed::<DtyColorImage>()?)
+    graph.add_node(image).try_typed::<DtyColorImage>()
 }
