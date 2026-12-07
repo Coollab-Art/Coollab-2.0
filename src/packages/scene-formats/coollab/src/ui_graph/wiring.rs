@@ -210,13 +210,18 @@ impl SceneLowering<'_> {
     ) -> Result<BTreeMap<SlotPath, Wire>> {
         let mut wired = BTreeMap::new();
         for connection in (self.ui_graph.connections.iter()).filter(|wire| wire.to == index) {
+            let reads = reader.and_then(|reader| reader.input_contract_at(&connection.to_input));
+            // A scene wired into an input taking it as a function is compiled into its reader's
+            // (`BoundSlots::functions`): no data on the wire.
+            if reads.is_some_and(|reads| reads.function_signature().is_some()) {
+                continue;
+            }
             let in_the_wire = || format!("reading the wire into '{}'", connection.to_input);
             let placed = self
                 .placed(connection.from)
                 .internal_context("it is fed by a node that has not been built yet")?;
             let value = output_at(graph, &placed.outputs, &connection.from_output)
                 .with_context(in_the_wire)?;
-            let reads = reader.and_then(|reader| reader.input_contract_at(&connection.to_input));
             let reads_function = match (&placed.passed_as_function, reads) {
                 (Some(passed), Some(reads)) if connection.from_output.member.is_root() => {
                     let read = passed.function_read_by(reads).map_err(|refusal| {

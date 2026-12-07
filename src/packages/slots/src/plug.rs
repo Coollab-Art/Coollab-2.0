@@ -377,6 +377,19 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
 // TODO(Slots) a wire into a Bundle whose members need a conversion, member
 // by member.
 fn connect_as_is(from: &SlotType, to: &SlotType) -> Plug {
+    // A wire into an input taking a scene as a function passes its producer's scene: what it
+    // gives must be what the function returns, its inputs checked where it is compiled
+    // (`FunctionSignature::fit`).
+    // TODO(Functions) the whole fit where the wire is drawn, lifting included: a Brick giving a
+    // colour fits a function returning an image.
+    if let SlotType::Function(signature) = to {
+        let returns = |returned: &crate::OutputSlotContract| from.is_subtype_of(&returned.slot_type());
+        return if signature.returns().iter().any(returns) {
+            Plug::Allowed(Offer::NOTHING)
+        } else {
+            Plug::Refused(Refusal::Types(vec![]))
+        };
+    }
     if from.connects_as_is(to) {
         Plug::Allowed(Offer::NOTHING)
     } else if from.clone().optional() == to.clone().optional() {

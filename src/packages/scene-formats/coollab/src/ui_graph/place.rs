@@ -25,7 +25,8 @@ use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, SceneId, Scenes};
 use slots::{
     AcceptedEncodings, BoundTypes, DefaultFunction, DefaultInput, Dimension, InputKind,
-    InputSlotContract, Interface, LibraryEntryId, OutputSlotContract, Passability,
+    FunctionSignature, InputSlot, InputSlotContract, Interface, LibraryEntryId, OutputSlotContract,
+    Passability,
     PassedAsFunction, Placement, Role, SlotId, SlotPath,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -140,8 +141,13 @@ impl<'a> SceneLowering<'a> {
         node_at(self.ui_graph, index)
     }
 
-    /// One UiNode into the graph, its outputs recorded: its warnings.
+    /// One UiNode into the graph, its outputs recorded: its warnings. One fed only to inputs
+    /// taking a scene as a function is compiled into the scene calling it, never placed - unless
+    /// it is previewed.
     fn place_ui_node(&mut self, graph: &mut HirGraph, index: UiNodeIndex) -> Result<Vec<Error>> {
+        if self.previewed != Some(index) && self.feeds_only_function_inputs(index)? {
+            return Ok(Vec::new());
+        }
         let ui_node = self.ui_node(index)?;
         let (placed, warnings) = match &ui_node.kind {
             UiNodeKind::Scene(_) => self.place_scene(graph, index, None)?,
@@ -384,7 +390,7 @@ impl<'a> SceneLowering<'a> {
         // No UiNode name in these errors: `lower` adds it.
         let placement = placement_of(interface, &wired, implicit.as_ref())
             .map_err(pointing_to_a_particle_scene)?;
-        let bound = bound_slots_of(self.scenes, placed_scene, interface, &placement)?;
+        let bound = self.bound_slots_of(index, placed_scene, interface, &placement)?;
         let update_rate = ui_node
             .update_rate
             .map(|rate| graph.add_node(HirConstant::new(rate.clone())));
@@ -762,62 +768,141 @@ pub(super) fn is_wired(ui_graph: &UiGraph, index: UiNodeIndex, slot: &SlotId) ->
     (ui_graph.connections.iter()).any(|wire| wire.to == index && wire.to_input.slot == *slot)
 }
 
-/// What `placed_scene`, placing a scene of `interface` as `placement` says,
-/// binds it to: its types, and the scene picked for each of its function
-/// slots.
-fn bound_slots_of(
-    scenes: &Scenes,
-    placed_scene: &PlacedScene,
-    interface: &Interface,
-    placement: &Placement,
-) -> Result<BoundSlots> {
-    Ok(BoundSlots {
-        functions: picked_functions(
-            scenes,
-            &placed_scene.picks,
+impl SceneLowering<'_> {
+    /// What `placed_scene`, the UiNode at `index` placing a scene of `interface` as `placement`
+    /// says, binds it to: its types, and the scene fed to each of its function inputs - the one
+    /// wired into it, else the one picked.
+    fn bound_slots_of(
+        &self,
+        index: UiNodeIndex,
+        placed_scene: &PlacedScene,
+        interface: &Interface,
+        placement: &Placement,
+    ) -> Result<BoundSlots> {
+        let mut functions = BTreeMap::new();
+        for input in &interface.inputs {
+            let Some(signature) = input.contract.function_signature() else {
+                continue;
+            };
+            let id = &input.contract.id;
+            let wire = (self.ui_graph.connections.iter())
+                .find(|wire| wire.to == index && wire.to_input.slot == *id);
+            let function = match wire {
+                Some(wire) => self
+                    .wired_function(wire.from, signature, &placement.bound_types)
+                    .with_context(|| format!("the scene wired into '{id}'"))?,
+                None => picked_function(
+                    self.scenes,
+                    placed_scene.picks.get(id).copied(),
+                    (input, signature),
+                    &placement.bound_types,
+                )?,
+            };
+            functions.insert(id.clone(), function);
+        }
+        Ok(BoundSlots {
+            functions,
+            types: placement.bound_types.clone(),
+            outputs: OutputsAs::Computed,
+        })
+    }
+
+    /// The scene of the UiNode at `index`, wired into an input calling it as a function of
+    /// `signature` on a placement binding `bound_types`: compiled for the types its signature
+    /// binds it to, and the scenes fed to its own function inputs. A user error where it fits
+    /// not, or where a wire feeds one of its inputs that is no function input: a scene fed to a
+    /// function input reads its arguments from what calls it.
+    fn wired_function(
+        &self,
+        index: UiNodeIndex,
+        signature: &FunctionSignature,
+        bound_types: &BoundTypes,
+    ) -> Result<BoundFunction> {
+        let ui_node = self.ui_node(index)?;
+        let Some(placed_scene) = ui_node.kind.as_placed_scene() else {
+            return Err(user_error!(
+                "'{}' places no scene to call as a function",
+                ui_node.instance_label
+            ));
+        };
+        let scene = self.scenes.get(placed_scene.scene)?;
+        let interface = scene.interface().ready_or_error()?;
+        // TODO(Functions) the inputs of a scene fed to a function input that are none of its
+        // parameters as captures: what is wired into them, or set on them.
+        let captured = (self.ui_graph.connections.iter()).find(|wire| {
+            wire.to == index
+                && (interface.input(wire.to_input.slot.as_str()))
+                    .is_some_and(|input| input.contract.function_signature().is_none())
+        });
+        if let Some(captured) = captured {
+            return Err(unsupported_error!(
+                "'{}' is called as a function, and a wire feeds its input '{}'",
+                ui_node.instance_label,
+                captured.to_input
+            )
+            .fix("unwire it: a scene called as a function takes its inputs from what calls it"));
+        }
+        let (_, types) = signature
+            .fit(interface, bound_types)
+            .with_context(|| format!("'{}' does not fit it", ui_node.instance_label))?;
+        let own = self.bound_slots_of(
+            index,
+            placed_scene,
             interface,
-            &placement.bound_types,
-        )?,
-        types: placement.bound_types.clone(),
-        outputs: OutputsAs::Computed,
-    })
+            &Placement {
+                bound_types: types,
+                ..interface.unbound_placement()
+            },
+        )?;
+        BoundFunction::new(interface.clone(), scene.callee_for(&own))
+    }
+
+    /// Whether every wire out of the UiNode at `index` goes into an input taking a scene as a
+    /// function, and one does.
+    fn feeds_only_function_inputs(&self, index: UiNodeIndex) -> Result<bool> {
+        let mut wires = (self.ui_graph.connections.iter())
+            .filter(|wire| wire.from == index)
+            .peekable();
+        if wires.peek().is_none() {
+            return Ok(false);
+        }
+        for wire in wires {
+            let reader = interface_of(&self.ui_node(wire.to)?.kind, self.scenes)?;
+            let takes_a_scene = (reader.input_contract_at(&wire.to_input))
+                .is_some_and(|input| input.function_signature().is_some());
+            if !takes_a_scene {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
 }
 
-/// The scene `picks` names for each input of `interface` taking a scene as a function, at a
-/// placement binding its generic inputs `bound_types`, compiled for the types its signature
-/// binds it to. A user error on an input with no scene picked, or one gone, or that does not
-/// load or fit its signature.
-fn picked_functions(
+/// The scene `picked` for `input`, which calls it as a function of `signature`, at a placement
+/// binding its generic inputs `bound_types`, compiled for the types its signature binds it to.
+/// A user error when none is picked, or it is gone, or does not load or fit the signature.
+fn picked_function(
     scenes: &Scenes,
-    picks: &BTreeMap<SlotId, SceneId>,
-    interface: &Interface,
+    picked: Option<SceneId>,
+    (input, signature): (&InputSlot, &FunctionSignature),
     bound_types: &BoundTypes,
-) -> Result<BTreeMap<SlotId, BoundFunction>> {
-    let mut functions = BTreeMap::new();
-    for input in &interface.inputs {
-        let Some(signature) = input.contract.function_signature() else {
-            continue;
-        };
-        let id = &input.contract.id;
-        let label = input.label(bound_types.dimension());
-        let Some(&picked) = picks.get(id) else {
-            return Err(user_error!("no scene is picked for '{label}'")
-                .fix("pick one in its dropdown"));
-        };
-        let Some(name) = scenes.name(picked) else {
-            return Err(user_error!("the scene picked for '{label}' is gone")
-                .fix("pick another one in its dropdown"));
-        };
-        let picked_as = || format!("'{name}', picked for '{label}'");
-        let scene = scenes.get(picked)?;
-        let picked_interface = scene.interface().ready_or_error().with_context(picked_as)?;
-        let (_, picked_types) = signature
-            .fit(picked_interface, bound_types)
-            .with_context(|| format!("{} does not fit it", picked_as()))
-            .fix("pick another scene in its dropdown")?;
-        let callee = scene.callee_for(&BoundSlots::of_types(picked_types));
-        let function = BoundFunction::new(picked_interface.clone(), callee)?;
-        functions.insert(id.clone(), function);
-    }
-    Ok(functions)
+) -> Result<BoundFunction> {
+    let label = input.label(bound_types.dimension());
+    let Some(picked) = picked else {
+        return Err(user_error!("no scene is wired into or picked for '{label}'")
+            .fix("wire one into it, or pick one in its dropdown"));
+    };
+    let Some(name) = scenes.name(picked) else {
+        return Err(user_error!("the scene picked for '{label}' is gone")
+            .fix("pick another one in its dropdown"));
+    };
+    let picked_as = || format!("'{name}', picked for '{label}'");
+    let scene = scenes.get(picked)?;
+    let picked_interface = scene.interface().ready_or_error().with_context(picked_as)?;
+    let (_, picked_types) = signature
+        .fit(picked_interface, bound_types)
+        .with_context(|| format!("{} does not fit it", picked_as()))
+        .fix("pick another scene in its dropdown")?;
+    let callee = scene.callee_for(&BoundSlots::of_types(picked_types));
+    BoundFunction::new(picked_interface.clone(), callee)
 }

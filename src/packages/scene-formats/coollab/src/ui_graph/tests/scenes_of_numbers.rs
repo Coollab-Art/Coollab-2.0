@@ -1690,10 +1690,8 @@ mod graph_scenes {
         }
     }
 
-    /// A graph of number inputs giving a Bool fits a Filter's
-    /// predicate, and the Filter calls it on each row.
-    #[test]
-    fn a_graph_giving_a_bool_is_a_filters_predicate() {
+    /// The scenes of a Filter of the rows of `ROWS_ID`, and of its predicate.
+    fn filter_scenes() -> Scenes {
         let mut scenes = number_scenes();
         for (id, built_in) in [
             (FILTER_ID, "table.filter"),
@@ -1709,7 +1707,43 @@ mod graph_scenes {
                 source,
             ));
         }
-        let scenes = with_scene(scenes, PREDICATE_ID, predicate_graph());
+        with_scene(scenes, PREDICATE_ID, predicate_graph())
+    }
+
+    /// A UiNode wired into a Filter's predicate is called as it on each row, never placed on
+    /// its own: a scene passed by wire, as a pick is.
+    #[test]
+    fn a_scene_wired_into_a_function_input_is_called_as_it() {
+        let scenes = filter_scenes();
+        let filtered = |connections| Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![
+                    ui_node(ROWS_ID, "rows"),
+                    ui_node(FILTER_ID, "filter"),
+                    ui_node(PREDICATE_ID, "predicate"),
+                    number_value("threshold"),
+                ],
+                connections,
+            },
+            shown: UiNodeIndex(1),
+        };
+        let wired = vec![
+            connection(0, "rows", 1, "table"),
+            connection(2, "keep", 1, "predicate"),
+        ];
+        compile_against(&filtered(wired.clone()), &scenes).unwrap();
+        // Its own inputs are its arguments, which the rows give: a wire into one is refused.
+        let mut capturing = wired;
+        capturing.push(connection(3, GRAPH_UI_NODE_PIN, 2, "x"));
+        assert!(compile_against(&filtered(capturing), &scenes).is_err());
+    }
+
+    /// A graph of number inputs giving a Bool fits a Filter's
+    /// predicate, and the Filter calls it on each row.
+    #[test]
+    fn a_graph_giving_a_bool_is_a_filters_predicate() {
+        let scenes = filter_scenes();
 
         let predicate = scenes.interface(PREDICATE_ID).unwrap();
         let filter = scenes.interface(FILTER_ID).unwrap();

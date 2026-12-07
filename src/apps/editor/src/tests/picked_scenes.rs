@@ -254,6 +254,50 @@ fn a_filter_keeps_the_rows_its_picked_predicate_is_true_of() {
     assert_eq!(numbers(xs), kept);
 }
 
+/// A node wired into the predicate of a Filter is called as it, as a picked scene is: the wire
+/// passes its scene.
+#[test]
+fn a_node_wired_into_a_filter_s_predicate_is_called_on_each_row() {
+    let mut editor = TestEditor::new();
+    let (filter, table) = placed(&mut editor, "table.filter", true);
+    let table = table.unwrap();
+    editor.take_error();
+    let predicate = editor.node(AddNode {
+        placing: built_in("test.x_greater_than_y").into(),
+        place_at: PlaceAt::Free {
+            scene: editor.shown_scene(),
+            top_left: Pos2::new(0.0, 300.0),
+        },
+        input: None,
+    });
+    editor
+        .run_command(Connect {
+            from: egui_noodle::OutPin {
+                node: predicate,
+                output: output_id("passes"),
+            },
+            to: input(filter, "predicate"),
+            quick_fix: None,
+        })
+        .unwrap();
+    editor
+        .run_command(preview::ShowNode { node: Some(filter) })
+        .unwrap();
+    editor.settle();
+    assert!(editor.take_error().is_none());
+    let rows = authored(&editor, table).rows.len();
+    let cell = |row, column| cell(&editor, table, row, column).parse::<f64>().unwrap();
+    let kept: Vec<f64> = (0..rows)
+        .filter(|&row| cell(row, "x") > cell(row, "y"))
+        .map(|row| cell(row, "x"))
+        .collect();
+    let outputs = editor.render_preview_outputs().unwrap().unwrap();
+    let Data::Buffer(xs) = &outputs[0] else {
+        panic!("a Table's column is a buffer, not {:?}", outputs[0]);
+    };
+    assert_eq!(numbers(xs), kept);
+}
+
 /// A pick is saved with the project: it is there again after a restart,
 /// still called.
 #[test]
