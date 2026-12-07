@@ -362,7 +362,7 @@ A test whose GPU lacks a feature or a limit it needs - subgroup operations, whic
 
 ## Checked tests
 
-A frame whose right answer is a property rather than a picture gets a **checked test**: a chaotic simulation's late frame first, which every GPU's float precision sends somewhere else while the property holds on all of them (a pile settled in its box, its particles not overlapping, its mean height). A reference cannot hold such a frame, and a looser SSIM would hide the regressions it is there to catch.
+A frame whose right answer is a property rather than a picture gets a **checked test**: a chaotic simulation's late frame first, which every GPU's float precision sends somewhere else while the property holds on all of them (a pile settled in its box, its particles not overlapping, its mean height). A reference cannot hold such a frame, and a looser SSIM would hide the regressions it is there to catch. Design rationale: `334-Checked Tests.md`.
 
 Its module exposes, beside its `test()` builder, `pub fn check(run: &mut CheckRun) -> Result<()>`, and its group lists it as `<name>(check)` in `graph_tests!`. The check drives the simulation itself: `run.advance_to(frame)` runs every frame up to that one and gives what the root output on it, each value by name - a Table's columns by their members' ids - and `run.counted()` what the runtime counted making it. The runner reads nothing back for it: what the check asserts on, the graph reads back itself (`graph_tests::particles::read_back`). A check fails through `verify!(condition, "what was measured, and what was expected", ..)`, which returns the error.
 

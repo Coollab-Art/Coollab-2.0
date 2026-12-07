@@ -77,6 +77,10 @@ Known open risk when this landed: with `refs-ci/` gone, CI compares every test a
 
 *2026 July 30 - the cleanup actually finished.* The section above described the deletions as done, but only the *use* of the flags had been removed: `--refs`, `--refs-override` and their `Args` fields were still parsed (silently ignored, since `main` hardcoded `refs/`), the write-mode `verify_args` guard was still there, and CI still passed `--refs-override refs-ci` plus the by-then-deleted `--ssim 0.98` - which made the snapshot job fail at argument parsing, so **the weekly CI snapshot run had been broken since**. Two lessons, both about this doc rather than the design: a post-mortem written at decision time can drift ahead of the code, and a dead CLI flag is invisible until something depends on it. When deleting a flag, grep the workflows in the same change.
 
+### Which lavapipe: the tests on ubuntu-24.04, the releases on 22.04
+
+*2026 December 7.* The 2.0.0-alpha.1 run on `ubuntu-22.04` failed GPU conversions at random, a different few each run: its lavapipe (Mesa 23.2) gave a conversion its input back, where every hardware GPU and a current lavapipe convert. Tried first: a current Mesa on 22.04 from the kisak-mesa PPA (aeb292577), dropped within the day when the PPA stopped serving 22.04. Chose: the `tests` job runs on `ubuntu-24.04` and its own Mesa, with no third-party repository to break, while the release builds stay on 22.04 for its older glibc (`201-Cross-Platform Release Builds.md`). The test machine and the build machine differing is accepted: what the tests check is our rendering, not the binary's glibc. Rejected: moving the release builds to 24.04 too (the packages would no longer start on 22.04).
+
 ### Snapshot tests run in debug, not release
 
 CI runs `cargo run -p tests` (no `--release`). Two reasons:
