@@ -80,3 +80,9 @@
 - Low priority - the current per-pass-define approach works and renders correctly. Only worth it if multi-pass compile time becomes a concern.
 - When users can add their own ISF shaders, announce it in the release notes (`CHANGELOG.md`): any shader from https://editor.isf.video/shaders can be imported, and editing a shader file updates its node live. Kept out of `2.0.0-alpha.1`'s notes since only the shipped nodes are loaded.
 
+
+## Function passes (11a2)
+
+- **PERSISTENT buffers are stored in F16, VVISF stores them in 8 bits** unless `FLOAT`: kept F16 because the references were made with it (weird_worms and time_glitch_rgb move in 8 bits), and because a trail fading in 8 bits never reaches 0. Matching VVISF exactly would regenerate those references - which do we want?
+- **`gl_FragCoord` of a function pass is rebuilt from its position**, through the scene frame and back, which rounds a pixel's centre off its half-integer; a shader hashing its bits (time_glitch_rgb) then differs per pixel. Snapped to 1/256 of a pixel in `function.rs`. A function evaluated at the exact pixel its bake draws could pass the pixel itself instead of a position?
+- **A buffer read at a level its code picks (`textureLod`) is read premultiplied** (`FilteredAs::ClampedPremultiplied`), so a colour kept where its alpha is 0 is lost there; an implicit-level read keeps it (`FilteredAs::Stored`). See [[Compiler]] for why the two differ.
