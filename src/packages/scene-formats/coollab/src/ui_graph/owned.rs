@@ -1,7 +1,8 @@
 //! The functions a UiNode places into its inputs left unwired, as UiNodes it owns
 //! ([`UiNode::owner`]): an input's default function, the functions nested in it, and the scene
 //! the user picks in its place. What the editor keeps its document converged to, after each
-//! command, and what [`place_owned_defaults`] does to a [`UiGraph`] built without an editor.
+//! command, and what [`place_owned_defaults`] does to a [`UiGraph`] built without an editor. See
+//! `333-Function Inputs and Owned Picks.md`.
 
 use super::{Owner, UiConnection, UiGraph, UiNode, UiNodeIndex};
 use crate::default_function::places_a_function;

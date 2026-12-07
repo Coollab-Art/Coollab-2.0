@@ -2,7 +2,7 @@
 //! Switcher between two scenes. A scene fits it when a wire would accept it - its parameters
 //! wired into the scene's inputs, lifting included, then its outputs of the types returned
 //! ([`FunctionSignature::fit`]) - and is compiled into the scene calling it, once per scene it
-//! is fed. See `262-Function Slots.md`.
+//! is fed. See `333-Function Inputs and Owned Picks.md`.
 
 use crate::{
     BoundTypes, Carrier, Interface, Member, OutputSlot, OutputSlotContract, Placement, Signature,

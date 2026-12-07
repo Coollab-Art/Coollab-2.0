@@ -2,6 +2,8 @@
 
 *2026 November 20*
 
+*Superseded by [333-Function Inputs and Owned Picks.md](333-Function%20Inputs%20and%20Owned%20Picks.md) - describes the old function slots, now function inputs whose type is a signature, picks hidden UiNodes.*
+
 Filter needs a predicate, and the Switcher a transition: a scene a UiNode calls, chosen by the user. Now an interface declares function slots (`Interface::functions`, `FunctionSlot`), each with a constraint a picked scene must fit (`FunctionConstraint::{OnRow, Archetype}`, one ~~`verify_fit`~~ `fit`), the UiNode stores its picks (`SceneNode.picks`), the compile calls the picked scene (`compiler::BoundSlots`), and the UiNode shows a dropdown of the fitting scenes (`graph.pick_scene`).
 
 ## Alternatives considered
