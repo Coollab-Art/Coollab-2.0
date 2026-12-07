@@ -198,7 +198,9 @@ fn editing_a_module_recompiles_only_the_shaders_importing_it() {
     );
 }
 
-/// An ISF reading three images, which each Brick wired into it is baked into.
+/// An ISF reading three images, which each Brick wired into it is baked into: passed to an
+/// overloaded function, which no function of a position stands for - read through
+/// `IMG_THIS_PIXEL`, the ISF would be a function composing the three Bricks into its one shader.
 const THREE_IMAGES: &str = r#"/*
 {
   "DESCRIPTION": "three images added",
@@ -209,7 +211,12 @@ const THREE_IMAGES: &str = r#"/*
   ]
 }
 */
-void main() { gl_FragColor = IMG_THIS_PIXEL(a) + IMG_THIS_PIXEL(b) + IMG_THIS_PIXEL(c); }
+vec4 read(sampler2D image, vec2 uv) { return texture(image, uv); }
+vec4 read(sampler2D image, vec3 uv) { return texture(image, uv.xy); }
+void main() {
+    gl_FragColor = read(a, isf_FragNormCoord) + read(b, isf_FragNormCoord)
+        + read(c, isf_FragNormCoord);
+}
 "#;
 
 const GEOMETRY: &str = "Modules/geometry.wgsl";

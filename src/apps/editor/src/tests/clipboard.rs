@@ -1,7 +1,10 @@
 //! Copy, cut, paste and duplicate: the UiNodes land under new ids with the
 //! wires between them, here or in another project, in one undo step.
 
-use super::{add_intrinsic, connect, nodes, place, redo, reload_entries, selection, undo, wires};
+use super::{
+    add_intrinsic, connect, nodes, place, redo, reload_entries, reload_library_file, selection,
+    undo, wires,
+};
 use crate::command::commands::{graph, project};
 use crate::document::test_support::{DISK_BRICK, brick_entry, entry_id};
 use crate::document::{NodeId, input_id, output_id};
@@ -343,8 +346,9 @@ fn a_wire_s_conversion_is_pasted_and_duplicated_with_it() {
 #[test]
 fn a_wire_s_resolution_is_undone_and_pasted_with_it() {
     let mut editor = TestEditor::new();
+    reload_library_file(&mut editor, "read_as_a_texture.fs", READ_AS_A_TEXTURE);
     let disk = place(&mut editor, "Bricks/Disk.clbbrick", Pos2::ZERO);
-    let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
+    let post = place(&mut editor, "read_as_a_texture.fs", Pos2::new(300.0, 0.0));
     let wire = Wire {
         from: OutPin {
             node: disk,
@@ -393,3 +397,10 @@ fn a_wire_s_resolution_is_undone_and_pasted_with_it() {
         .unwrap();
     assert_eq!(chosen(&editor, copy), Some(at_render_size));
 }
+
+/// An ISF passing its image to an overloaded function, which no function of a position stands
+/// for: it takes an image, which a function wired into it is baked into.
+const READ_AS_A_TEXTURE: &str = r#"/*{ "INPUTS": [{ "NAME": "inputImage", "TYPE": "image" }] }*/
+vec4 read(sampler2D image, vec2 uv) { return texture(image, uv); }
+vec4 read(sampler2D image, vec3 uv) { return texture(image, uv.xy); }
+void main() { gl_FragColor = read(inputImage, isf_FragNormCoord); }"#;

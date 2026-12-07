@@ -295,7 +295,12 @@ impl HirForeignPass {
         }
         let mut pass = HirMeshPass::new(&self.vertex_wgsl, &fragment.wgsl, texture_reads)?;
         pass.label = self.label;
+        // Composing drops what the composed shader reads none of - the size field of an image it
+        // reads as a texture, whose size `textureSize` gives -: no pin of the pass.
         for field in self.declared_fields {
+            if !pass.has_input_pin(&field.name) {
+                continue;
+            }
             pass.declare_uniform_field_taking(
                 &field.name,
                 field.taken_value_type,
@@ -304,7 +309,9 @@ impl HirForeignPass {
             )?;
         }
         for input in &self.inputs {
-            if let Some(producer) = input.producer() {
+            if let Some(producer) = input.producer()
+                && pass.has_input_pin(&input.name)
+            {
                 pass.input_pin(&input.name)?.connect(producer)?;
             }
         }
