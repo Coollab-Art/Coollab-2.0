@@ -13,7 +13,7 @@ on:
       only_os:
         description: Run the tests on this OS only, and skip the OS-independent checks - to save minutes while chasing one platform's failure. A run like this doesn't count as green for a release.
         type: choice
-        options: [all, ubuntu-22.04, windows-latest, macos-latest]
+        options: [all, ubuntu-24.04, windows-latest, macos-latest]
         default: all
       skip_extras:
         description: Skip the slow `_extras*` snapshot groups (~150 heavy 3D models, most of the 30+ minutes Windows and Linux spend rendering on the CPU). A run like this doesn't count as green for a release.
@@ -38,9 +38,11 @@ jobs:
         # Linux on lavapipe (software Vulkan), Windows on WARP (the DX12
         # software adapter every Windows image has), macOS on the runner's
         # paravirtualized Metal device. The same setups wgpu's own CI uses.
-        # ubuntu-22.04 rather than -latest: it is also where releases are
-        # built, for its older glibc (see release-build.yml).
-        os: ${{ fromJSON((inputs.only_os == '' || inputs.only_os == 'all') && '["ubuntu-22.04", "windows-latest", "macos-latest"]' || format('["{0}"]', inputs.only_os)) }}
+        # ubuntu-24.04, not the 22.04 releases are built on (for its older
+        # glibc, see release-build.yml): 22.04's lavapipe (Mesa 23.2) gave
+        # GPU conversions their input back, a different few each run, where
+        # a current one and every hardware GPU convert.
+        os: ${{ fromJSON((inputs.only_os == '' || inputs.only_os == 'all') && '["ubuntu-24.04", "windows-latest", "macos-latest"]' || format('["{0}"]', inputs.only_os)) }}
     runs-on: ${{ matrix.os }}
     env:
       CARGO_INCREMENTAL: 0
@@ -62,14 +64,9 @@ jobs:
       # silently skipped on restore breaking libblas3's update-alternatives
       # symlink). Plain apt installs in ~30s; reliability over speed for a
       # job run once per plan.
-      #
-      # Mesa from the kisak-mesa PPA, not Ubuntu 22.04's 23.2: that lavapipe
-      # gave GPU conversions their input back, a different few each run, where
-      # a current one and every hardware GPU convert.
       - name: Install system libraries (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo add-apt-repository -y ppa:kisak/kisak-mesa
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri \
@@ -126,9 +123,9 @@ jobs:
           path: src/tests/tmp/
           if-no-files-found: ignore
 
-  # The checks that don't depend on the OS, once. Not ubuntu-22.04 like the
-  # Linux test leg: its FFmpeg (4.4) is too old for the `video` clippy step's
-  # bindings, which need 5.1+.
+  # The checks that don't depend on the OS, once. Not ubuntu-22.04: its
+  # FFmpeg (4.4) is too old for the `video` clippy step's bindings, which
+  # need 5.1+.
   checks:
     if: inputs.only_os == '' || inputs.only_os == 'all'
     runs-on: ubuntu-latest
