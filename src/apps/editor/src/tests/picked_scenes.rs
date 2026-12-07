@@ -616,6 +616,39 @@ fn a_rule_places_its_default_and_picks_another_in_its_place() {
     assert!(editor.take_error().is_none());
 }
 
+/// The keys of a scene of keys a function input places are edited under its pick, as those of
+/// one placed on its own.
+#[test]
+fn the_keys_of_a_pick_are_edited_in_its_owner_s_inspector() {
+    let mut editor = TestEditor::new();
+    reload_entries(
+        &mut editor,
+        vec![brick_entry("Bricks/Painted.clbbrick", PAINTED_BRICK)],
+    );
+    let painted = place(&mut editor, "Bricks/Painted.clbbrick", Pos2::ZERO);
+    select(&mut editor, painted);
+    assert!(!is_shown(&editor, "Keys"));
+    click_label(&mut editor, "Inputs of Keyed");
+    assert!(is_shown(&editor, "Keys"));
+    assert!(editor.take_error().is_none());
+}
+
+/// An image painted by the function of a position wired into its `paint`, a Keyed by default.
+const PAINTED_BRICK: &str = r#"
+```json5
+{
+    inputs: [{id: "paint", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}}, default: {function: "coollab::Keyed"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    return paint(p);
+}
+```
+"#;
+
 /// Typing in a pick's dropdown keeps the scenes whose name holds what is typed, and picking one
 /// of them picks it.
 #[test]

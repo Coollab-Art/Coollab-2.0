@@ -20,7 +20,8 @@ use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{AuthoredSceneKind, PlacedAs, PlacedScene, TableUse, places_a_function};
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
-use egui_noodle::InputId;
+use egui_noodle::{InPin, InputId};
+use scene_format::InterfaceState;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{ArchetypePart, SlotId};
 use std::collections::BTreeSet;
@@ -105,21 +106,56 @@ pub(super) fn show_node(
             );
         }
     }
-    if node.interface().is_none() {
-        return hint(ui, "Its scene does not load: nothing to set.");
+    if let Some(why) = why_nothing_loaded(node) {
+        return hint(ui, why);
     }
-    show_picks(ui, document, library, (id, node), wired, 0, commands);
-    let shown = value_grid(ui, document, id, node, wired, commands)
-        + table_inputs(ui, document, id, node, wired, widget_renders, commands);
-    if shown == 0
-        && node.function_inputs().next().is_none()
-        && document.inputs_placing_a_function(id).is_empty()
-    {
+    let context = InspectorContext {
+        document,
+        library,
+        depth: 0,
+    };
+    let shown = show_inputs(ui, &context, (id, node), wired, widget_renders, commands);
+    if shown == 0 {
         hint(
             ui,
             "Nothing to set: each of its inputs is wired, or takes what only a wire gives.",
         );
     }
+}
+
+/// Why `node` shows no input to set while its interface is not ready: still loading, or its
+/// scene does not load. `None` once it is ready.
+fn why_nothing_loaded(node: &UiNode) -> Option<&'static str> {
+    match node.interface_state() {
+        InterfaceState::Ready(_) => None,
+        InterfaceState::Pending => Some("Loading its inputs..."),
+        InterfaceState::Failed(_) => Some("Its scene does not load: nothing to set."),
+    }
+}
+
+/// What the inspector of a UiNode, or of one nested in it, reads.
+#[derive(Clone, Copy)]
+struct InspectorContext<'a> {
+    document: &'a Document,
+    library: &'a SceneLibrary,
+    /// How deep in [`nested_inspector`]s it is shown: 0 for a UiNode shown on its own.
+    depth: usize,
+}
+
+/// Each input of `node` set in the inspector: the picks of its function inputs, the inputs of
+/// the UiNodes they own nested under them, its values and its tables. Returns how many it shows.
+fn show_inputs(
+    ui: &mut Ui,
+    context: &InspectorContext,
+    (id, node): (NodeId, &UiNode),
+    wired: &BTreeSet<InputId>,
+    widget_renders: &mut WidgetRenders,
+    commands: &mut CommandQueue,
+) -> usize {
+    let document = context.document;
+    show_picks(ui, context, (id, node), wired, widget_renders, commands)
+        + value_grid(ui, document, id, node, wired, commands)
+        + table_inputs(ui, document, id, node, wired, widget_renders, commands)
 }
 
 /// For a particle scene placed in a particle scene: whether it runs on its
@@ -409,20 +445,21 @@ fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueu
 const ARGUMENT_HINT: &str = "An argument of the function a wire passes this node as, which takes it from what calls it: remove that wire to set it here.";
 
 /// A dropdown per input of its scene taking a scene as a function, and per input placing a
-/// function nothing is wired into (an Outline's shape) - showing its default
-/// until another is picked - listing the scenes that fit it: picking one
-/// issues `graph.pick_scene`. Under each, the inputs of the UiNode it owns for it, nested
-/// `depth` deep; for an input a wire of the user's feeds, the button collapsing what it is wired
-/// from into it.
+/// function nothing is wired into (an Outline's shape) - showing its default until another is
+/// picked - listing the scenes that fit it: picking one issues `graph.pick_scene`. Under each, the
+/// inputs of the UiNode it owns for it, nested one deeper; for an input a wire of the user's
+/// feeds, the button collapsing what it is wired from into it. Returns how many inputs it shows.
 fn show_picks(
     ui: &mut Ui,
-    document: &Document,
-    library: &SceneLibrary,
+    context: &InspectorContext,
     (id, node): (NodeId, &UiNode),
     wired: &BTreeSet<InputId>,
-    depth: usize,
+    widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
-) {
+) -> usize {
+    let InspectorContext {
+        document, library, ..
+    } = *context;
     let picked_for = |slot: &SlotId| {
         let owned = document.owned_at(id, slot)?;
         document.node(owned)?.payload.scene()
@@ -431,7 +468,9 @@ fn show_picks(
     let fed_by_the_user = |slot: &SlotId| {
         wired.contains(&input_id(slot.as_str())) && document.owned_at(id, slot).is_none()
     };
+    let mut shown = 0;
     for (slot, signature) in node.function_inputs() {
+        shown += 1;
         let label = slot.label(node.dimension());
         let slot = &slot.contract.id;
         if fed_by_the_user(slot) {
@@ -447,9 +486,10 @@ fn show_picks(
         pick_dropdown(ui, document, library, id, pick, commands, || {
             scenes_fitting(document, library, id, signature)
         });
-        nested_inspector(ui, document, library, (id, slot), depth, commands);
+        nested_inspector(ui, context, (id, slot), widget_renders, commands);
     }
     for input in document.inputs_placing_a_function(id) {
+        shown += 1;
         let label = input.label(node.dimension());
         let slot = &input.contract.id;
         if fed_by_the_user(slot) {
@@ -465,24 +505,25 @@ fn show_picks(
         pick_dropdown(ui, document, library, id, pick, commands, || {
             scenes_fitting_input(document, library, id, input)
         });
-        nested_inspector(ui, document, library, (id, slot), depth, commands);
+        nested_inspector(ui, context, (id, slot), widget_renders, commands);
     }
+    shown
 }
 
 /// How deep [`nested_inspector`]s nest: past it, a UiNode owned that deep is set expanded.
 /// Arbitrary, and a guard against a cycle of owners, which only a bug makes.
 const MAX_NESTED_DEPTH: usize = 8;
 
-/// The inputs of the UiNode `owner` owns for its input `slot`, collapsible, and the button
-/// expanding it into a UiNode of its own; nothing when it owns none.
+/// The inputs of the UiNode `owner` owns for its input `slot`, collapsible, one deeper than
+/// `context`, and the button expanding it into a UiNode of its own; nothing when it owns none.
 fn nested_inspector(
     ui: &mut Ui,
-    document: &Document,
-    library: &SceneLibrary,
+    context: &InspectorContext,
     (owner, slot): (NodeId, &SlotId),
-    depth: usize,
+    widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) {
+    let document = context.document;
     let Some(owned) = document.owned_at(owner, slot) else {
         return;
     };
@@ -490,7 +531,7 @@ fn nested_inspector(
         return;
     };
     let node = &node.payload;
-    if depth >= MAX_NESTED_DEPTH {
+    if context.depth >= MAX_NESTED_DEPTH {
         return hint(
             ui,
             "Nested too deep to show here: expand its owner into a node.",
@@ -510,20 +551,15 @@ fn nested_inspector(
             .on_hover_text(
                 "Shows it on the canvas as a node of its own, still wired into this input.",
             );
-            if node.interface().is_none() {
-                return hint(ui, "Its scene does not load: nothing to set.");
+            if let Some(why) = why_nothing_loaded(node) {
+                return hint(ui, why);
             }
+            let deeper = InspectorContext {
+                depth: context.depth + 1,
+                ..*context
+            };
             let wired = &document.wired_inputs(owned);
-            show_picks(
-                ui,
-                document,
-                library,
-                (owned, node),
-                wired,
-                depth + 1,
-                commands,
-            );
-            value_grid(ui, document, owned, node, wired, commands);
+            show_inputs(ui, &deeper, (owned, node), wired, widget_renders, commands);
         });
 }
 
@@ -536,7 +572,7 @@ fn collapse_row(
     label: &str,
     commands: &mut CommandQueue,
 ) {
-    let into = egui_noodle::InPin {
+    let into = InPin {
         node: id,
         input: input_id(slot.as_str()),
     };

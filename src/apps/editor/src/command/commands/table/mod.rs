@@ -39,6 +39,7 @@ use crate::node_graph::NodeGraphState;
 use crate::preview_png::WriteMode;
 use crate::random::random_u64;
 use coollab_scenes::{CopySource, SceneCopySource};
+use scene_format::InterfaceState;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{SlotId, ValueType};
@@ -135,17 +136,29 @@ pub fn table_at<'a>(document: &'a Document, at: &TableAt) -> Result<&'a Authored
         user_error!("node {node} is no longer in the project")
             .fix("pick another node: someone may have removed this one")
     })?;
-    let takes_a_table = (ui_node.payload.interface())
-        .and_then(|interface| interface.input(slot.slot.as_str()))
+    let interface = match ui_node.payload.interface_state() {
+        InterfaceState::Ready(interface) => interface,
+        InterfaceState::Pending => {
+            return Err(user_error!("node {node} is still loading its inputs")
+                .fix("try again once it has loaded"));
+        }
+        InterfaceState::Failed(error) => {
+            return Err(error
+                .clone()
+                .context(format!("node {node} does not load, so it holds no table")));
+        }
+    };
+    let takes_a_table = (interface.input(slot.slot.as_str()))
         .is_some_and(|input| input.contract.slot_type().named_table().is_some());
     if takes_a_table {
         return Err(internal_error!(
             "node {node} holds no table for its input '{slot}', which its placement creates"
         ));
     }
-    let takes_none = user_error!("node {node} has no input '{slot}' taking a table of its own")
-        .fix("pick an input taking keys, as a Keyframes' `keys`: its scene may have changed");
-    Err(takes_none)
+    Err(
+        user_error!("node {node} has no input '{slot}' taking a table of its own")
+            .fix("pick an input taking keys, as a Keyframes' `keys`: its scene may have changed"),
+    )
 }
 
 /// The column of the table at `at` whose member is `column`.
