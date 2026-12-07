@@ -189,10 +189,7 @@ impl UiNode {
             values_set_by_owner,
         } = self;
         (instance_label, id, update_rate.map(|_| ()), split_inputs).hash(compiled);
-        (enabled, filter, owner).hash(compiled);
-        for (slot, value) in values_set_by_owner {
-            (slot, value.to_string()).hash(compiled);
-        }
+        (enabled, filter, owner, values_set_by_owner).hash(compiled);
         for (slot, value) in compile_time_values {
             slot.hash(compiled);
             hash_value(value, compiled);

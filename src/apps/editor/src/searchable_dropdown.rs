@@ -16,8 +16,8 @@ pub struct DropdownEntry {
 const THUMBNAIL_SIZE: f32 = 20.0;
 
 /// The dropdown `id`, showing `selected` while closed, listing the entries `entries` gives -
-/// asked only while it is open - whose name holds what is typed in its field, or `empty` when
-/// none does: the index in `entries` of the one clicked.
+/// asked only while it is open, sorted by name - whose name holds what is typed in its field, or
+/// `empty` when none does: the index in `entries` of the one clicked.
 pub fn searchable_dropdown(
     ui: &mut Ui,
     id: Id,
@@ -35,20 +35,15 @@ pub fn searchable_dropdown(
             if !field.has_focus() {
                 field.request_focus();
             }
-            let entries = entries();
             let needle = filter.to_lowercase();
-            let mut shown: Vec<usize> = (0..entries.len())
-                .filter(|&index| entries[index].name.to_lowercase().contains(&needle))
-                .collect();
-            shown.sort_by_key(|&index| entries[index].name.to_lowercase());
-            if shown.is_empty() {
-                ui.weak(empty);
-            }
-            for index in shown {
-                let entry = &entries[index];
-                let enabled = match &entry.refused {
+            let mut is_empty = true;
+            let shown = (entries().into_iter().enumerate())
+                .filter(|(_, entry)| entry.name.to_lowercase().contains(&needle));
+            for (index, entry) in shown {
+                is_empty = false;
+                let enabled = match entry.refused {
                     None => Enabled::Yes,
-                    Some(why) => Enabled::No { why: why.clone() },
+                    Some(why) => Enabled::No { why },
                 };
                 let row = ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(
@@ -63,6 +58,9 @@ pub fn searchable_dropdown(
                 if row.inner.clicked() {
                     clicked = Some(index);
                 }
+            }
+            if is_empty {
+                ui.weak(empty);
             }
             ui.data_mut(|data| data.insert_temp(filter_id, filter));
         });
