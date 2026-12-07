@@ -50,12 +50,14 @@ Commit it as `🔖 [<number> <name>] Release`.
 
 ## 7. Push the tag
 
-Once the release commit is pushed: `git tag v<number>` on it, then `git push origin v<number>`.
+Once the release commit is pushed: `git tag v<number>` on it, then `git push origin v<number>`. **When the user wants it urgently**, the tag is annotated instead, `git tag -a v<number> -m urgent`: the release is drafted once the packages are built, without waiting for the tests, which run as a Tests run of their own on the tag.
 
 Follow the run that starts (`gh run list --workflow=release-build.yml --limit 1`) until it ends:
 
 - **Green**: give the user the draft release's link (`gh release view v<number> --json url`). They review it and publish it themselves.
-- **Red**: nothing was published. Find the cause, fix it with the user, and once the fix is committed and pushed, move the tag onto it and push it again: `git tag -f v<number> && git push -f origin v<number>`. Keep the same number - it was never released. A tag that fails because it doesn't match the version or has no changelog section means step 3 or 4 was skipped.
+- **Red**: nothing was published. Find the cause, fix it with the user, and once the fix is committed and pushed, move the tag onto it and push it again: `git tag -f v<number> && git push -f origin v<number>` (with `-a -m urgent` for an urgent one). Keep the same number - it was never released. A tag that fails because it doesn't match the version or has no changelog section means step 3 or 4 was skipped.
+
+An urgent release's tests are followed too (`gh run list --workflow=test.yml --branch v<number> --limit 1`), until they end. Red, they call for a patch release once fixed: `/release` again, with the next `alpha.N.M`.
 
 ## 8. After the user publishes
 

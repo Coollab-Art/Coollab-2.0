@@ -18,6 +18,11 @@ name: Release build
 # so a release takes as long as the slower of the two. The final `release` job is
 # what says whether the run is a release: download the packages only from a run where it's green.
 #
+# An urgent release does not wait for its tests: a tag whose message is `urgent`
+# (`git tag -a v<version> -m urgent`) drafts the release once its packages are built,
+# and starts its tests as a Tests run of their own on the tag - unless a green one
+# already tested the commit. A red one calls for a patch release.
+#
 # The macOS job needs six repository secrets (APPLE_DEVELOPER_ID_CERTIFICATE,
 # APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD, KEYCHAIN_PASSWORD, APPLE_ID_USERNAME,
 # APPLE_ID_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID), the same ones Coollab v1 uses.
@@ -50,10 +55,26 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
-      actions: read
+      actions: write  # to start the tests of an urgent release
+      contents: read
     outputs:
       tested: ${{ steps.check.outputs.tested }}
+      urgent: ${{ steps.urgency.outputs.urgent }}
     steps:
+      # An annotated tag whose message has a line `urgent` (`git tag -a v<version> -m urgent`).
+      - id: urgency
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          urgent=false
+          object=$(gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha')
+          if [ "${object%% *}" = tag ]; then
+            if gh api "repos/${{ github.repository }}/git/tags/${object#* }" --jq .message | grep -qx urgent; then
+              urgent=true
+            fi
+          fi
+          echo "urgent=$urgent" >> "$GITHUB_OUTPUT"
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,10 +93,19 @@ jobs:
             fi
           done
           echo "tested=$tested" >> "$GITHUB_OUTPUT"
+      # A run of its own, which the release does not wait for: its result says whether a
+      # patch release must follow.
+      - name: Start the tests of an urgent release
+        if: steps.urgency.outputs.urgent == 'true' && steps.check.outputs.tested != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run test.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}"
+          echo "An urgent release: its tests run on their own, in the Tests workflow on ${{ github.ref_name }}. Red, they call for a patch release." >> "$GITHUB_STEP_SUMMARY"
 
   tests:
     needs: gate
-    if: ${{ github.event_name == 'push' && needs.gate.outputs.tested != 'true' }}
+    if: ${{ github.event_name == 'push' && needs.gate.outputs.tested != 'true' && needs.gate.outputs.urgent != 'true' }}
     uses: ./.github/workflows/test.yml
 
   # Reads the version, once, for every package's name, and checks a tag against it
@@ -334,8 +364,8 @@ jobs:
           if-no-files-found: error
 
   # The verdict: green only when every package built, and the commit is tested (an
-  # earlier green run the gate found, or `tests` above) - a manual run only needs its
-  # packages built. A package `platforms` left out is skipped, not failed.
+  # earlier green run the gate found, or `tests` above) or the release urgent - a manual
+  # run only needs its packages built. A package `platforms` left out is skipped, not failed.
   release:
     needs: [gate, tests, version, windows, macos, linux, flatpak]
     if: always()
@@ -359,6 +389,7 @@ jobs:
           GATE: ${{ needs.gate.result }}
           VERSION_CHECK: ${{ needs.version.result }}
           EARLIER_GREEN_RUN: ${{ needs.gate.outputs.tested }}
+          URGENT: ${{ needs.gate.outputs.urgent }}
           TESTS: ${{ needs.tests.result }}
           RELEASE: ${{ github.event_name == 'push' }}
           PLATFORMS: ${{ inputs.platforms || 'all' }}
@@ -374,7 +405,9 @@ jobs:
               echo "::error::The gate failed, so whether this commit is tested is unknown."
               exit 1
             fi
-            if [ "$EARLIER_GREEN_RUN" != true ] && [ "$TESTS" != success ]; then
+            if [ "$URGENT" = true ] && [ "$EARLIER_GREEN_RUN" != true ]; then
+              echo "::warning::An urgent release, drafted before its tests end: follow them in the Tests workflow on this tag."
+            elif [ "$EARLIER_GREEN_RUN" != true ] && [ "$TESTS" != success ]; then
               echo "::error::This commit is not tested - these packages must not be released."
               exit 1
             fi
