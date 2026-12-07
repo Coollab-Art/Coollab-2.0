@@ -402,6 +402,7 @@ fn a_call_failing_while_decided_is_named_in_its_reader_s_error() {
     placing.origins = ["the call", "its reader"]
         .map(|label| OpOrigin {
             label: Some(label.to_owned()),
+            ui_node: None,
         })
         .into();
     let mut runtime = Runtime::new_headless().unwrap();

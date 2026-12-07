@@ -72,8 +72,10 @@ pub struct OpSample {
     pub kind: OperationKind,
     pub outcome: OpOutcome,
     /// The UiNode it serves: the UiNode that placed the outermost placed call
-    /// on its path, or that placed it, for a call op no call holds. `None`
-    /// for the plumbing between the UiNodes.
+    /// on its path, or that placed it, for a call op no call holds, or whose
+    /// function it bakes or renders, for an op composing the code a call
+    /// returned (`OpOrigin::ui_node`). `None` for the plumbing between the
+    /// UiNodes.
     pub call_site: Option<NodeId>,
     /// The time in its `execute`, the calls it makes left out; zero unless it
     /// ran.

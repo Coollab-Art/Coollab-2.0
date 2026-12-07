@@ -63,15 +63,33 @@ impl FunctionPass<'_> {
         graph: &mut IrGraph,
         entry: impl FnOnce(&EntryNames) -> Result<String>,
     ) -> Result<OutputPin<TypedAtConstruction>> {
+        let function = FunctionShader::of(
+            graph,
+            self.function,
+            self.function_type,
+            ImageFilter::default(),
+        )?;
+        // Its cost is that of the UiNode whose function it draws, the code it composes from other
+        // UiNodes included.
+        graph.placing_for(function.returned_by(), |graph| {
+            self.add_drawing(graph, &function, entry)
+        })
+    }
+
+    /// [`Self::add_to`], of `function`, the function wired into it.
+    fn add_drawing(
+        self,
+        graph: &mut IrGraph,
+        function: &FunctionShader,
+        entry: impl FnOnce(&EntryNames) -> Result<String>,
+    ) -> Result<OutputPin<TypedAtConstruction>> {
         let FunctionPass {
-            function,
-            function_type,
             stored,
             image_size,
             vector_fields,
             label,
+            ..
         } = self;
-        let function = FunctionShader::of(graph, function, function_type, ImageFilter::default())?;
         let composed = {
             let mut fields = vec![(WIDTH_FIELD, "f32"), (HEIGHT_FIELD, "f32")];
             fields.extend(vector_fields.iter().map(|(name, _)| (*name, "vec2f")));

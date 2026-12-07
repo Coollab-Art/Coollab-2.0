@@ -33,6 +33,7 @@ use crate::wgsl_composer::{
     BindingNames, CodeEnvironment, ComposedShader, PartFunction, WgslComposer, WrittenNames,
 };
 use glam::DVec2;
+use runtime::NodeId;
 use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
 use runtime::operations::prelude::{DataType, Outside};
 
@@ -143,6 +144,10 @@ pub(crate) struct FunctionShader {
     leaves: Vec<FunctionLeaf>,
     /// How each image it samples is filtered: its consumer's choice.
     filter: ImageFilter,
+    /// The UiNode that placed the outermost call whose returned function it composes: what an
+    /// IrNode drawing it serves (`IrGraph::placing_for`), the code it composes from other
+    /// UiNodes counted there.
+    returned_by: Option<NodeId>,
 }
 
 /// The code of a [`FunctionShader`] apart from what feeds its leaves - its captures: what crosses a
@@ -536,15 +541,27 @@ impl FunctionShader {
             calls: Vec::new(),
             resolved: HashMap::new(),
             leaves: Vec::new(),
+            returned_by: None,
         };
         let root = calls.call(pin, read, reading)?;
-        let Calls { calls, leaves, .. } = calls;
+        let Calls {
+            calls,
+            leaves,
+            returned_by,
+            ..
+        } = calls;
         Ok(Self {
             calls,
             root,
             leaves,
             filter,
+            returned_by,
         })
+    }
+
+    /// [`Self::returned_by`].
+    pub(crate) fn returned_by(&self) -> Option<NodeId> {
+        self.returned_by
     }
 
     pub(crate) fn leaves(&self) -> &[FunctionLeaf] {
@@ -933,6 +950,8 @@ struct Calls<'a> {
     /// samples are read: a ValueFunction read along several paths (a diamond) is resolved once.
     resolved: HashMap<(OutputPinAddress, ValueFunctionType, ImageReading), usize>,
     leaves: Vec<FunctionLeaf>,
+    /// [`FunctionShader::returned_by`].
+    returned_by: Option<NodeId>,
 }
 
 impl Calls<'_> {
@@ -950,7 +969,11 @@ impl Calls<'_> {
             return Ok(index);
         }
         let called = match wired_into(self.graph, pin)? {
-            Wired::Captured(captured) => self.splice(captured, read, reading)?,
+            Wired::Captured(captured) => {
+                // Walked from the root down: the first is the outermost.
+                self.returned_by = self.returned_by.or(captured.returned_by);
+                self.splice(captured, read, reading)?
+            }
             Wired::Code(function) => {
                 let foreign_reads = (function.foreign_code()).map_or(&[][..], ForeignCode::reads);
                 let bound_functions = (function.inputs.iter())

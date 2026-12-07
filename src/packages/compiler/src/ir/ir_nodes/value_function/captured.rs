@@ -2,6 +2,7 @@ use crate::gpu_helpers::FunctionCode;
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use runtime::NodeId;
 use utils::{Result, internal_error};
 
 /// A function whose code crossed a call - wired into a scene, or returned by one - and the data its
@@ -12,6 +13,9 @@ use utils::{Result, internal_error};
 #[hir_node(no_default)]
 pub struct HirCapturedFunction {
     pub label: Option<String>,
+    /// The UiNode that placed the call returning it, for a function a call returned: what the
+    /// cost of composing it is attributed to (`IrGraph::placing_for`).
+    pub(crate) returned_by: Option<NodeId>,
     code: FunctionCode,
     /// One per leaf of `code`, in its order, typed as what fed it where it was composed.
     pub(crate) captures: Vec<InputPin<TypedAtConstruction>>,
@@ -32,6 +36,7 @@ impl HirCapturedFunction {
         .collect();
         Self {
             label: None,
+            returned_by: None,
             code,
             captures,
         }

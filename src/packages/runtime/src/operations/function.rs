@@ -6,6 +6,7 @@
 //! executable the container calls by id. See `85-IrGraph and OpList.md` and
 //! `222-Flat Module.md`.
 
+use crate::NodeId;
 use crate::operations::prelude::*;
 use crate::value_store::StoredRead;
 use slots::prelude::Value;
@@ -45,16 +46,22 @@ pub struct DataFunctionCode {
     pub states: BTreeMap<StateId, StateDeclaration>,
 }
 
-/// Where an op came from, for whoever shows it: only what is true for every
+/// Where an op came from, for whoever shows it: what is true for every
 /// placement of its function, since two placements may share one - a label,
-/// later the HirNode it was lowered from - never a UiNode. Two functions
-/// identical but for their origins are one function (`DataFunctionId`), keeping
-/// the origins of whichever compiled first: what locates a UiNode is the call
-/// path (`OpCall::call_site`).
+/// later the HirNode it was lowered from. Two functions identical but for their
+/// origins are one function (`DataFunctionId`), keeping the origins of
+/// whichever compiled first: what locates a UiNode is the call path
+/// (`OpCall::call_site`), but for an op no call encloses, which `ui_node`
+/// locates.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OpOrigin {
     /// What the author called it, if anything.
     pub label: Option<String>,
+    /// The UiNode whose function it bakes or renders where a call returned that function into
+    /// the function holding the op, its code composed there: the outermost such UiNode, the code
+    /// it composes from other UiNodes counted on it. Read only where no call site on the path
+    /// says which UiNode the op serves, as in the entry function, which no placement shares.
+    pub ui_node: Option<NodeId>,
 }
 
 /// Its type, the role it plays, if any, and the name of the input it reads,

@@ -48,7 +48,10 @@ pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Executable, V
             callees.push(callee);
         }
     }
-    let started: Vec<_> = callees.iter().map(|callee| callee.start_compile(task)).collect();
+    let started: Vec<_> = callees
+        .iter()
+        .map(|callee| callee.start_compile(task))
+        .collect();
     for compile in started {
         compile.await?;
     }
@@ -77,6 +80,8 @@ fn codegen_function(
         declared_states: HashMap::new(),
         placed_calls: HashSet::new(),
         warnings: Vec::new(),
+        placed_for: &graph.placed_for,
+        lowering_for: None,
     };
     // Every operation runs, referenced or not (a sink is never referenced),
     // in IrNode order; an operand is added when first referenced.
@@ -194,6 +199,10 @@ pub(crate) struct Codegen<'a> {
     /// The sites of the unit's calls: each places one, which its callee's
     /// state is kept under.
     placed_calls: HashSet<UiNodePath>,
+    /// The UiNode each IrNode was added for (`IrGraph::placing_for`).
+    placed_for: &'a HashMap<NodeIndex, NodeId>,
+    /// The UiNode the IrNode being lowered was added for: what its ops serve.
+    lowering_for: Option<NodeId>,
 }
 
 /// What an IrNode lowered to. An operation's outputs are indexed on its one
@@ -313,12 +322,17 @@ pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
 
 impl Codegen<'_> {
     /// Appends `operation` to the function's execution list, named by
-    /// `origin`.
+    /// `label`, the UiNode the IrNode lowered serves its origin's
+    /// (`IrGraph::placing_for`).
     pub(crate) fn add_operation(
         &mut self,
         operation: Operation,
-        origin: OpOrigin,
+        label: Option<String>,
     ) -> GeneratedNode {
+        let origin = OpOrigin {
+            label,
+            ui_node: self.lowering_for,
+        };
         GeneratedNode::Operation(self.out.add_operation(operation, origin))
     }
 
@@ -532,7 +546,12 @@ impl Codegen<'_> {
         let node = nodes
             .get(index.0)
             .with_internal_context(|| format!("no node at {index:?}"))?;
-        let lowered = match node.lower(self)? {
+        // An IrNode lowering resolves its producers first, which serve their own UiNodes.
+        let lowering_for =
+            std::mem::replace(&mut self.lowering_for, self.placed_for.get(&index).copied());
+        let generated = node.lower(self);
+        self.lowering_for = lowering_for;
+        let lowered = match generated? {
             GeneratedNode::Operation(op) => Lowered::Operation(op, OpOutputs::of(node)?),
             GeneratedNode::Operand(operand) => Lowered::Operand(operand),
             GeneratedNode::Parts(parts) => Lowered::Parts(parts),

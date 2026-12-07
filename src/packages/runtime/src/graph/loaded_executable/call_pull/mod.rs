@@ -1277,7 +1277,9 @@ impl<'a> CallPull<'a> {
                 id: self.op_call_id(OpIndex(index)),
                 kind: OperationKind::from(operation),
                 outcome: decision.outcome(),
-                call_site: outermost.or(operation.call_site().map(UiNodePath::outermost)),
+                call_site: outermost
+                    .or(operation.call_site().map(UiNodePath::outermost))
+                    .or_else(|| self.function.function.origins.get(index)?.ui_node),
                 self_cpu_time: decision.self_cpu_time,
                 // Back a frame or two later (`Runtime::poll_profiles`).
                 gpu_time: None,

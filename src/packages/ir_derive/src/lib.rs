@@ -593,13 +593,11 @@ fn lowering_impl(
                 codegen: &mut ::compiler::ir::Codegen<'_>,
             ) -> ::utils::Result<::compiler::ir::GeneratedNode> {
                 let operation = #op { #( #initializers, )* };
-                let origin = ::runtime::operations::prelude::OpOrigin {
-                    label: ::compiler::hir_graph::HirNode::label(self)
-                        .map(::std::borrow::ToOwned::to_owned),
-                };
+                let label = ::compiler::hir_graph::HirNode::label(self)
+                    .map(::std::borrow::ToOwned::to_owned);
                 ::core::result::Result::Ok(codegen.add_operation(
                     ::runtime::operations::prelude::Operation::#variant(operation),
-                    origin,
+                    label,
                 ))
             }
         }

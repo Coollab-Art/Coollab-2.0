@@ -16,6 +16,7 @@ fn reading_a_file(label: &str) -> DataFunction {
         },
         origins: vec![OpOrigin {
             label: Some(label.to_owned()),
+            ui_node: None,
         }],
     }
 }

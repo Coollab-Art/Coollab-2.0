@@ -13,6 +13,7 @@ use crate::ir::{HirCapturedFunction, IrGraph, IrNode, output_spec};
 use crate::pin::{
     InputPin, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins, PinType, TypedAtConstruction,
 };
+use runtime::{NodeId, UiNodePath};
 use slots::{LeafProduction, ProducedEncoding};
 use utils::{OptionExt, Result, internal_error, session_hash};
 
@@ -79,6 +80,7 @@ impl HirCall {
         let (call, argument_producers) = self.specialized_call(specialized, crossings)?;
         let returned = call.callee.returned().to_vec();
         let label = call.label.clone();
+        let returned_by = call.call_site.as_ref().map(UiNodePath::outermost);
         let called = graph.add_atomic(call);
         let mut expanded = Vec::new();
         for (index, spec) in outputs.iter().enumerate() {
@@ -89,7 +91,15 @@ impl HirCall {
                         .with_internal_context(|| {
                             format!("the callee of '{label}' returns no `{}`", spec.name)
                         })?;
-                    compose_returned(graph, &label, spec, function, &called, &argument_producers)?
+                    let returned_from = (label.as_str(), returned_by);
+                    compose_returned(
+                        graph,
+                        returned_from,
+                        spec,
+                        function,
+                        &called,
+                        &argument_producers,
+                    )?
                 }
                 PinType::Data(_) => called.output_pin_named(&spec.name)?,
             };
@@ -209,11 +219,12 @@ impl HirCall {
     }
 }
 
-/// The function `function` the output `spec` of the call `label` returns, composed here: its code,
-/// its captures fed by the arguments `argument_producers` or the outputs of `called`, the call.
+/// The function `function` the output `spec` of the call `label`, placed by the UiNode
+/// `returned_by`, returns, composed here: its code, its captures fed by the arguments
+/// `argument_producers` or the outputs of `called`, the call.
 fn compose_returned(
     graph: &mut IrGraph,
-    label: &str,
+    (label, returned_by): (&str, Option<NodeId>),
     spec: &OutputPinSpec,
     function: &ReturnedFunction,
     called: &OutputPins,
@@ -221,6 +232,7 @@ fn compose_returned(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let mut captured = HirCapturedFunction::new(function.code.clone());
     captured.label = Some(format!("{label}.{}", spec.name));
+    captured.returned_by = returned_by;
     let producers = (function.captures.iter().enumerate())
         .map(|(index, capture)| match capture {
             Capture::Argument(argument) => (argument_producers.get(*argument))

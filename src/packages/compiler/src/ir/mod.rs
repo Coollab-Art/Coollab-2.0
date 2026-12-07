@@ -43,6 +43,7 @@ use crate::role_input;
 use runtime::operations::prelude::*;
 use runtime::{NodeId, UiNodePath};
 use slots::{AcceptedEncodings, InheritedRole, Role};
+use std::collections::HashMap;
 use utils::{OptionExt, Result};
 
 /// Every atomic in the editable IR - operations and sources alike, with no
@@ -502,6 +503,11 @@ pub struct IrGraph {
     /// `tests` for graph visualization). `Arc<Mutex>` rather than `Rc<RefCell>` only so
     /// the graph stays `Send`, which handing it to a compile task needs.
     pub debugger: Option<std::sync::Arc<std::sync::Mutex<dyn IrGraphDebugger>>>,
+    /// The UiNode each IrNode added inside [`Self::placing_for`] serves, which its ops' costs are
+    /// attributed to (`OpOrigin::ui_node`).
+    pub(crate) placed_for: HashMap<NodeIndex, NodeId>,
+    /// The UiNode the IrNodes added now serve, inside [`Self::placing_for`].
+    placing_for: Option<NodeId>,
 }
 
 /// A pre-erased HirNode nests via `add_node` like any other; its output set is not
@@ -582,9 +588,28 @@ impl IrGraph {
         N: IntoIrNode + TypedHirNode,
         N::Outputs: AddressedOutputs<N>,
     {
-        let outputs = N::Outputs::at_address(NodeIndex(self.nodes.len()), &node);
+        let index = NodeIndex(self.nodes.len());
+        let outputs = N::Outputs::at_address(index, &node);
         self.nodes.push(node.into_node());
+        if let Some(site) = self.placing_for {
+            self.placed_for.insert(index, site);
+        }
         outputs
+    }
+
+    /// What `add` adds, each IrNode serving `site` - the UiNode whose function they bake or
+    /// render, where a call returned that function here: an IrNode composing it has no call of
+    /// its own to say so (`OpOrigin::ui_node`). Inside another, the outer one's UiNode stands.
+    pub(crate) fn placing_for<T>(
+        &mut self,
+        site: Option<NodeId>,
+        add: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let outer = self.placing_for;
+        self.placing_for = outer.or(site);
+        let added = add(self);
+        self.placing_for = outer;
+        added
     }
 
     /// The units its IrNodes call, each compiled on its own: what `codegen`

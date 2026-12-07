@@ -329,6 +329,7 @@ fn seeded_by_a_labelled_op(seed_label: &str, unrelated_ops_before: usize) -> Arc
 fn labelled(label: &str) -> OpOrigin {
     OpOrigin {
         label: Some(label.to_owned()),
+        ui_node: None,
     }
 }
 
