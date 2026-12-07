@@ -206,7 +206,8 @@ fn every_image_a_function_pin_takes_is_read() {
                 } else {
                     ImageLevels::Base
                 };
-                let composed = FunctionShader::of_at_levels(&graph, &pin, &read, filter, levels)
+                let reading = (levels, FilteredAs::Premultiplied);
+                let composed = FunctionShader::of_at_levels(&graph, &pin, &read, filter, reading)
                         .and_then(|shader| {
                             shader.compose(&[], |written, root| {
                                 Ok(format!(

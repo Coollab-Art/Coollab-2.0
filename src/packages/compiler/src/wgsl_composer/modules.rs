@@ -302,7 +302,13 @@ fn hash_with_imports(
             continue;
         };
         if hashed.insert((path_text, utils::session_hash(&module.wgsl))) {
-            hash_with_imports(module.imports.as_ref(), &module.wgsl, bindings, hasher, hashed)?;
+            hash_with_imports(
+                module.imports.as_ref(),
+                &module.wgsl,
+                bindings,
+                hasher,
+                hashed,
+            )?;
         }
     }
     Ok(())

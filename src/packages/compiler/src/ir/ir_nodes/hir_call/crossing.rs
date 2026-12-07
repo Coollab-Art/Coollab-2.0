@@ -6,11 +6,14 @@
 use super::HirCall;
 use crate::Callee;
 use crate::compile::expand;
+use crate::encodings::{ProducedEncodings, produced_encoding_at};
 use crate::gpu_helpers::{FunctionCode, FunctionShader, ImageFilter};
 use crate::hir_graph::{ErasedHirNode, HirGraph};
 use crate::ir::{HirCapturedFunction, IrGraph, IrNode, output_spec};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, PinType, TypedAtConstruction};
-use slots::LeafProduction;
+use crate::pin::{
+    InputPin, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins, PinType, TypedAtConstruction,
+};
+use slots::{LeafProduction, ProducedEncoding};
 use utils::{OptionExt, Result, internal_error, session_hash};
 
 /// A function a specialized callee returns: its code, composed where it computes it, and what
@@ -284,6 +287,7 @@ fn specialize(
         unit.add_output(name, output.clone());
     }
     let mut graph = expand(Box::new(unit))?;
+    let mut known = ProducedEncodings::default();
     let mut returned = Vec::new();
     let mut capture_outputs = Vec::new();
     let mut data_outputs = Vec::new();
@@ -303,7 +307,7 @@ fn specialize(
                 Ok(match node {
                     IrNode::Parameter(parameter) => Capture::Argument(parameter.index),
                     _ => {
-                        let produces = output_spec(&graph.nodes, producer.address)?.produces;
+                        let produces = produced_in_callee(&graph, &mut known, producer.address)?;
                         capture_outputs.push((capture_name(&output.name, index), producer));
                         Capture::Output(produces)
                     }
@@ -321,4 +325,26 @@ fn specialize(
         graph.add_output(name, producer);
     }
     Ok((graph, returned))
+}
+
+/// What `from`, an output of `graph`, produces, as an output of the call to `graph` produces it: an
+/// encoding its producer says comes from one of its own inputs (`ProducedEncoding::SameAs`) is
+/// resolved in `graph`, where those inputs are - unknown there, it is known only at runtime.
+fn produced_in_callee(
+    graph: &IrGraph,
+    known: &mut ProducedEncodings,
+    from: OutputPinAddress,
+) -> Result<Vec<LeafProduction>> {
+    (output_spec(&graph.nodes, from)?.produces.into_iter())
+        .map(|(path, produces)| {
+            let produces = match produces {
+                ProducedEncoding::Fixed(_) | ProducedEncoding::AtRuntime => produces,
+                ProducedEncoding::SameAs(_)
+                | ProducedEncoding::NamedBy(_)
+                | ProducedEncoding::Join(_) => produced_encoding_at(graph, known, from, &path)?
+                    .map_or(ProducedEncoding::AtRuntime, ProducedEncoding::Fixed),
+            };
+            Ok((path, produces))
+        })
+        .collect()
 }

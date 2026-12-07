@@ -11,12 +11,12 @@ mod value_read;
 
 use placed::add_placed_function;
 pub(crate) use sample::reads_images_of;
-pub(crate) use sample::ImageLevels;
+pub(crate) use sample::{FilteredAs, ImageLevels};
 use sample::{premultiplied, sample_body_wgsl};
 use value_read::read_as;
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
-use super::foreign_reads::add_read_functions;
+use super::foreign_reads::{SampledImage, add_read_functions};
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
 use crate::hir_graph::GraphBuilder;
@@ -381,11 +381,13 @@ enum Called {
         read: ValueFunctionType,
     },
     /// The image of the leaf at this index, sampled at the 2D position its caller passes,
-    /// filtered as the shader's consumer chooses (`sample.rs`), at the levels its reader reads.
+    /// filtered as the shader's consumer chooses (`sample.rs`), at the levels its reader reads,
+    /// its texels filtered as its reader reads them.
     Sample {
         leaf: usize,
         read: ValueFunctionType,
         levels: ImageLevels,
+        filtered: FilteredAs,
     },
 }
 
@@ -407,7 +409,12 @@ impl Called {
                 }
             }
             Called::Constant { leaf, read } => (1_u8, leaf, read).hash(hasher),
-            Called::Sample { leaf, read, levels } => (2_u8, leaf, read, levels).hash(hasher),
+            Called::Sample {
+                leaf,
+                read,
+                levels,
+                filtered,
+            } => (2_u8, leaf, read, levels, filtered).hash(hasher),
         }
         Ok(())
     }
@@ -431,7 +438,9 @@ impl Called {
 
     /// It, sampling its image at its footprint's level where `levels` says so.
     fn read_at_least(mut self, levels: ImageLevels) -> Self {
-        if let Called::Sample { levels: sampled, .. } = &mut self
+        if let Called::Sample {
+            levels: sampled, ..
+        } = &mut self
             && levels == ImageLevels::ByFootprint
         {
             *sampled = ImageLevels::ByFootprint;
@@ -515,19 +524,21 @@ impl FunctionShader {
         read: &ValueFunctionType,
         filter: ImageFilter,
     ) -> Result<Self> {
-        Self::of_at_levels(graph, pin, read, filter, ImageLevels::Base)
+        let reading = (ImageLevels::Base, FilteredAs::Premultiplied);
+        Self::of_at_levels(graph, pin, read, filter, reading)
     }
 
     /// [`Self::of`], reading each image it samples at the level `levels` says: its footprint's
-    /// for a reader asking for a coarser footprint than the pixel it is drawn at. An image read
-    /// through the read functions of foreign code picking its levels is read at its footprint's
-    /// whatever `levels` says.
+    /// for a reader asking for a coarser footprint than the pixel it is drawn at; and an image
+    /// wired straight into `pin` filtered as `filtered` says. An image read through the read
+    /// functions of foreign code is read as its host reads one ([`FilteredAs::Stored`]), at its
+    /// footprint's level where the code picks its levels, whatever `levels` says.
     pub(crate) fn of_at_levels(
         graph: &IrGraph,
         pin: &InputPin<TypedAtConstruction>,
         read: &ValueFunctionType,
         filter: ImageFilter,
-        levels: ImageLevels,
+        (levels, filtered): (ImageLevels, FilteredAs),
     ) -> Result<Self> {
         let mut calls = Calls {
             graph,
@@ -536,7 +547,7 @@ impl FunctionShader {
             resolved: HashMap::new(),
             leaves: Vec::new(),
         };
-        let root = calls.call(pin, read, levels)?;
+        let root = calls.call(pin, read, (levels, filtered))?;
         let Calls { calls, leaves, .. } = calls;
         Ok(Self {
             calls,
@@ -677,7 +688,10 @@ impl FunctionShader {
         for LeafBinding { name, kind, .. } in self.bindings(names) {
             match kind {
                 LeafBindingKind::Image { accepts, .. } => {
-                    reads.push((shader.binding(&name)?.to_owned(), accepts.clone()));
+                    // Compacted away where no read of it is called.
+                    if let Some(texture) = shader.bound(&name) {
+                        reads.push((texture.to_owned(), accepts.clone()));
+                    }
                 }
                 LeafBindingKind::Field { .. } | LeafBindingKind::Rows(_) => {}
             }
@@ -706,8 +720,15 @@ impl FunctionShader {
                     pass.input_pin(field)?.connect(leaf.producer.clone())?;
                 }
                 LeafBindingKind::Image { span, .. } => {
-                    (pass.input_pin(binding_names.binding(&name)?)?)
-                        .connect(leaf.producer.clone())?;
+                    // Compacted away, its sampler too, where no read of it is called: what
+                    // spans the frame stays a field of the uniform block.
+                    let mut span = span.clone();
+                    match binding_names.bound(&name) {
+                        Some(texture) => {
+                            pass.input_pin(texture)?.connect(leaf.producer.clone())?;
+                        }
+                        None => span.sampler = None,
+                    }
                     let span = span.written(
                         |field| Ok(field_names.member(UNIFORM_STRUCT, field)?.to_owned()),
                         |binding| Ok(binding_names.binding(binding)?.to_owned()),
@@ -715,7 +736,10 @@ impl FunctionShader {
                     bind_image_span(graph, pass, leaf.producer.clone(), &span)?;
                 }
                 LeafBindingKind::Rows(layout) => {
-                    let binding = binding_names.binding(&name)?;
+                    // Compacted away where no accessor of it is called.
+                    let Some(binding) = binding_names.bound(&name) else {
+                        continue;
+                    };
                     pass.declare_packed_rows(binding)?;
                     let packed = {
                         let mut rows = HirPackTable::new(layout.clone());
@@ -905,25 +929,31 @@ struct Calls<'a> {
     calls: Vec<Called>,
     /// The index in `calls` of each producer, by the type it is read as and the levels of the
     /// images it samples: a ValueFunction read along several paths (a diamond) is resolved once.
-    resolved: HashMap<(OutputPinAddress, ValueFunctionType, ImageLevels), usize>,
+    resolved: HashMap<(OutputPinAddress, ValueFunctionType, ImageLevels, FilteredAs), usize>,
     leaves: Vec<FunctionLeaf>,
 }
 
 impl Calls<'_> {
-    /// What is wired into `pin`, read as `read`, each image it samples read at `levels`: its
-    /// index in `calls`, those it calls before it.
+    /// What is wired into `pin`, read as `read`, each image it samples read at `levels`, an image
+    /// wired straight into it filtered as `filtered` says: its index in `calls`, those it calls
+    /// before it.
     fn call(
         &mut self,
         pin: &InputPin<TypedAtConstruction>,
         read: &ValueFunctionType,
-        levels: ImageLevels,
+        (levels, filtered): (ImageLevels, FilteredAs),
     ) -> Result<usize> {
-        let key = (pin.require_producer()?.address, read.clone(), levels);
+        let key = (
+            pin.require_producer()?.address,
+            read.clone(),
+            levels,
+            filtered,
+        );
         if let Some(&index) = self.resolved.get(&key) {
             return Ok(index);
         }
         let called = match wired_into(self.graph, pin)? {
-            Wired::Captured(captured) => self.splice(captured, read, levels)?,
+            Wired::Captured(captured) => self.splice(captured, read, (levels, filtered))?,
             Wired::Code(function) => {
                 let foreign_reads = (function.foreign_code()).map_or(&[][..], ForeignCode::reads);
                 let bound_functions = (function.inputs.iter())
@@ -936,16 +966,19 @@ impl Calls<'_> {
                                 input.wired_type()?
                             }
                         };
-                        // Foreign code picking the level of an image reads it at its footprint.
-                        let picks_levels = (foreign_reads.iter()).any(|foreign| {
-                            foreign.function == input.id && foreign.levels == ReadLevels::Explicit
-                        });
-                        let levels = if picks_levels {
-                            ImageLevels::ByFootprint
-                        } else {
-                            levels
+                        // Foreign code reads an image as its host does; at its footprint's level
+                        // where it picks the level, premultiplied, so a function baked for it is
+                        // baked premultiplied, its levels too.
+                        let foreign =
+                            (foreign_reads.iter()).find(|foreign| foreign.function == input.id);
+                        let reading = match foreign {
+                            Some(foreign) if foreign.levels == ReadLevels::Explicit => {
+                                (ImageLevels::ByFootprint, FilteredAs::ClampedPremultiplied)
+                            }
+                            Some(_) => (levels, FilteredAs::Stored),
+                            None => (levels, FilteredAs::Premultiplied),
                         };
-                        Ok((input.id.to_string(), self.call(&input.pin, &read, levels)?))
+                        Ok((input.id.to_string(), self.call(&input.pin, &read, reading)?))
                     })
                     .collect::<Result<_>>()?;
                 let tables = (function.tables.iter())
@@ -982,11 +1015,12 @@ impl Calls<'_> {
                         PinType::ValueFunction(read.clone())
                     ));
                 }
-                let accepts = sampled_accepts(self.filter, read.encoding);
+                let accepts = sampled_accepts(self.filter, read.encoding, filtered);
                 Called::Sample {
                     leaf: self.leaf(image, LeafKind::Image(accepts), "image"),
                     read: read.clone(),
                     levels,
+                    filtered,
                 }
             }
         };
@@ -1003,12 +1037,31 @@ impl Calls<'_> {
         &mut self,
         captured: &HirCapturedFunction,
         read: &ValueFunctionType,
-        levels: ImageLevels,
+        (levels, filtered): (ImageLevels, FilteredAs),
     ) -> Result<Called> {
         let code = captured.code();
+        let (root, before) = (code.calls.split_last())
+            .with_internal_context(|| "a captured function of no code".to_owned())?;
+        // A function that is an image, read as it stores it, has its image bound as it stores it.
+        let root = match root.clone() {
+            Called::Sample {
+                leaf, read, levels, ..
+            } => Called::Sample {
+                leaf,
+                read,
+                levels,
+                filtered,
+            },
+            called @ (Called::Code { .. } | Called::Constant { .. }) => called,
+        };
         let sampled_as = |leaf: usize| {
-            (code.calls.iter()).find_map(|called| match called {
-                Called::Sample { leaf: of, read, .. } if *of == leaf => Some(read.encoding),
+            (before.iter().chain([&root])).find_map(|called| match called {
+                Called::Sample {
+                    leaf: of,
+                    read,
+                    filtered,
+                    ..
+                } if *of == leaf => Some((read.encoding, *filtered)),
                 _ => None,
             })
         };
@@ -1020,10 +1073,10 @@ impl Calls<'_> {
                 LeafKind::Value { .. } => (kind.clone(), "value"),
                 LeafKind::Rows(_) => (kind.clone(), "rows"),
                 LeafKind::Image(_) => {
-                    let encoding = sampled_as(index)
+                    let (encoding, filtered) = sampled_as(index)
                         .with_internal_context(|| format!("no call samples the image {index}"))?;
                     (
-                        LeafKind::Image(sampled_accepts(self.filter, encoding)),
+                        LeafKind::Image(sampled_accepts(self.filter, encoding, filtered)),
                         "image",
                     )
                 }
@@ -1031,13 +1084,11 @@ impl Calls<'_> {
             leaves.push(self.leaf(producer, kind, name_prefix));
         }
         let offset = self.calls.len();
-        let (root, before) = (code.calls.split_last())
-            .with_internal_context(|| "a captured function of no code".to_owned())?;
         for called in before {
             let reindexed = called.clone().reindexed(offset, &leaves)?;
             self.calls.push(reindexed.read_at_least(levels));
         }
-        let mut root = root.clone().reindexed(offset, &leaves)?.read_at_least(levels);
+        let mut root = root.reindexed(offset, &leaves)?.read_at_least(levels);
         *root.read_type_mut() = read.clone();
         Ok(root)
     }
@@ -1092,7 +1143,8 @@ fn add_part(
                 accessors.extend(table.add_accessors(composer, &names.binding(&leaf.name), "")?);
             }
             if let Some(foreign) = function.foreign_code() {
-                let item = add_foreign_part(composer, foreign, bound_functions, parts, shader, names)?;
+                let item =
+                    add_foreign_part(composer, foreign, bound_functions, parts, shader, names)?;
                 accessors.push((foreign.function().to_owned(), item));
             }
             let accessors: Vec<(&str, PartItem)> = (accessors.iter())
@@ -1111,7 +1163,12 @@ fn add_part(
             );
             add_leaf_function(composer, read, "constant", "", &body)
         }
-        Called::Sample { leaf, read, levels } => {
+        Called::Sample {
+            leaf,
+            read,
+            levels,
+            filtered,
+        } => {
             let leaf =
                 (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
             let texture = names.binding(&leaf.name);
@@ -1121,7 +1178,7 @@ fn add_part(
                 &span,
                 names.uniform_variable,
                 &read.encoding,
-                *levels,
+                (*levels, *filtered),
             )?;
             add_leaf_function(composer, read, "sample", &constants, &body)
         }
@@ -1149,13 +1206,15 @@ fn add_foreign_part(
     let mut implementations = Vec::new();
     for read in foreign.reads() {
         let wired = index_of(read.function.as_str())?;
+        let sampled = (shader.sampled_binding_of(wired, names))
+            .map(|texture| SampledImage::of(texture, names.uniform_variable, shader.filter));
         implementations.extend(add_read_functions(
             composer,
             &read.image,
             part_of(parts, wired)?,
             part_of(parts, index_of(read.size.as_str())?)?,
-            shader.sampled_binding_of(wired, names).as_deref(),
-            read.levels,
+            sampled.as_ref(),
+            (read.levels, read.filter),
         )?);
     }
     let bound: Vec<(&str, PartItem)> = (implementations.iter())
@@ -1181,13 +1240,21 @@ fn add_leaf_function(
 }
 
 /// What an image sampled as `encoding` is bound as, filtered by `filter`: the hand filter
-/// premultiplies each texel itself; a hardware sampler filters what it is given.
+/// premultiplies each texel itself; a hardware sampler filters what it is given. Filtered as it
+/// stores it, it is bound as it is read.
 // TODO(Color) a hardware sampler blends an sRGB-encoded image's colours in sRGB, not in linear
 // light: to settle with the conversions in files (the plan's step 8).
-fn sampled_accepts(filter: ImageFilter, encoding: Encoding) -> AcceptedEncodings {
-    match filter {
-        ImageFilter::Hardware => AcceptedEncodings::only(premultiplied(encoding)),
-        ImageFilter::ByHand => AcceptedEncodings::only(encoding),
+fn sampled_accepts(
+    filter: ImageFilter,
+    encoding: Encoding,
+    filtered: FilteredAs,
+) -> AcceptedEncodings {
+    match (filter, filtered) {
+        (ImageFilter::Hardware, FilteredAs::Premultiplied | FilteredAs::ClampedPremultiplied) => {
+            AcceptedEncodings::only(premultiplied(encoding))
+        }
+        (ImageFilter::ByHand, FilteredAs::Premultiplied | FilteredAs::ClampedPremultiplied)
+        | (_, FilteredAs::Stored) => AcceptedEncodings::only(encoding),
     }
 }
 

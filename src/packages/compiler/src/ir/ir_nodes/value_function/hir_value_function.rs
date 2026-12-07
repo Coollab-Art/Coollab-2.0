@@ -1,7 +1,7 @@
 use super::RowLayout;
 use crate::FRAME_WGSL;
 use crate::gpu_helpers::{
-    FOOTPRINT_VARIABLE, add_read_functions, foreign_read_type, footprint_wgsl,
+    FOOTPRINT_VARIABLE, add_read_functions, footprint_wgsl, foreign_read_type,
     option_constants_wgsl,
 };
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
@@ -16,7 +16,7 @@ use crate::wgsl_composer::{
     WgslComposer,
 };
 use runtime::gpu::shader_type::ShaderType;
-use runtime::operations::prelude::DataType;
+use runtime::operations::prelude::{DataType, SamplerFilter};
 use shader_utils::ReadLevels;
 use slots::prelude::EnumOption;
 use slots::{
@@ -125,13 +125,16 @@ impl ForeignCode {
 }
 
 /// An image foreign code reads through its read functions: the function wired into the input
-/// `function` - a [`foreign_read_type`] - at the levels `levels` says, over the resolution the
-/// input `size` reads, a single `Vector2` (`gpu_helpers::HirForeignReadSize`).
+/// `function` - a [`foreign_read_type`] - at the levels `levels` says, through `filter`, over the
+/// resolution the input `size` reads, a single `Vector2` (`gpu_helpers::HirForeignReadSize`).
 #[derive(Debug, Clone, Hash)]
 pub struct ForeignImageRead {
     /// Its name in the code, which its read functions are named after.
     pub image: String,
     pub levels: ReadLevels,
+    /// `Nearest` reads each texel of its resolution whole: an image read pixel for pixel, whose
+    /// texels a linear filter would blend where rounding moves a read off their centre.
+    pub filter: SamplerFilter,
     pub function: SlotId,
     pub size: SlotId,
 }
@@ -684,7 +687,7 @@ impl HirValueFunction {
                         stub(&read.function)?,
                         stub(&read.size)?,
                         None,
-                        read.levels,
+                        (read.levels, read.filter),
                     )?);
                 }
                 let bound: Vec<(&str, PartItem)> = (implementations.iter())

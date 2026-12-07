@@ -826,12 +826,18 @@ const SAMPLE: &str = "fn sample(uv: vec2f) -> vec4f { return vec4f(uv, 1., 1.); 
 #[test]
 fn a_module_part_calls_the_function_bound_to_its_stub() {
     let mut composer = WgslComposer::new("").unwrap();
-    let sample = (composer.add_part(SAMPLE, &[], &CodeEnvironment::none()).unwrap())
-        .function("sample")
-        .unwrap();
+    let sample = (composer
+        .add_part(SAMPLE, &[], &CodeEnvironment::none())
+        .unwrap())
+    .function("sample")
+    .unwrap();
     let bound = [("read", PartItem::from(sample))];
-    let first = composer.add_module_part(&foreign_module(false), &bound).unwrap();
-    let second = composer.add_module_part(&foreign_module(false), &bound).unwrap();
+    let first = composer
+        .add_module_part(&foreign_module(false), &bound)
+        .unwrap();
+    let second = composer
+        .add_module_part(&foreign_module(false), &bound)
+        .unwrap();
     let shaded = [first, second].map(|part| part.function("shade").unwrap());
     let shader = composer
         .finish(|written| {
@@ -851,9 +857,11 @@ fn a_module_part_calls_the_function_bound_to_its_stub() {
 #[test]
 fn a_module_part_declaring_a_binding_is_refused() {
     let mut composer = WgslComposer::new("").unwrap();
-    let sample = (composer.add_part(SAMPLE, &[], &CodeEnvironment::none()).unwrap())
-        .function("sample")
-        .unwrap();
+    let sample = (composer
+        .add_part(SAMPLE, &[], &CodeEnvironment::none())
+        .unwrap())
+    .function("sample")
+    .unwrap();
     let mut module = foreign_module(true);
     module.entry_points.clear();
     assert!(

@@ -35,7 +35,7 @@ pub(crate) use conversions::{
     ImageConversion, OvershootLoss, clamp_warning, clamped_reading, image_conversion,
     produced_image,
 };
-pub(crate) use produced::ProducedEncodings;
+pub(crate) use produced::{ProducedEncodings, produced_encoding_at};
 
 use crate::convert::convert_implicitly;
 use crate::hir_graph::HirNode;

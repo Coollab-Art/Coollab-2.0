@@ -3,8 +3,8 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, TypedAtConstruction, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
-    AcceptedEncodings, Dilation, ProducedEncoding, ResolutionSource, SampleType, SlotId,
-    StorageFormats, StorageRequirement,
+    AcceptedEncodings, Dilation, Held, ProducedEncoding, ResolutionSource, SampleType, SlotId,
+    StorageFormats, StorageRequirement, Stored,
 };
 use utils::{Result, internal_error};
 
@@ -82,8 +82,17 @@ impl HirAsImage {
         Self::new(image_type, AcceptedEncodings::Any, storage)
     }
 
-    /// What it is given, as it is.
+    /// What it is given, as it is; known whatever it is given where its reader stores one
+    /// encoding in one format: a function baked into it, an image converted to it.
     fn produces(&self) -> ProducedEncoding {
+        let root = (self.image.accepts.iter()).find(|(path, ..)| path.is_root());
+        if let Some((_, AcceptedEncodings::List(encodings), Some(storage))) = root
+            && let ([encoding], StorageFormats::One(format)) =
+                (encodings.as_slice(), &storage.formats)
+            && let Ok(stored) = Stored::new(*encoding, *format)
+        {
+            return ProducedEncoding::Fixed(Held::Stored(stored));
+        }
         same_as_pin(&self.image.name)
     }
 }

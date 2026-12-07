@@ -5,7 +5,7 @@
 //! the adapters read: the function itself, or a bake of it with levels; and its resolution.
 
 use super::FunctionShader;
-use super::function_shader::{FOOTPRINT_VARIABLE, ImageFilter};
+use super::function_shader::{FOOTPRINT_VARIABLE, ImageFilter, ImageSpanNames};
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
@@ -13,8 +13,8 @@ use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, WgslComposer
 use runtime::operations::prelude::*;
 use shader_utils::{ImageReadFunction, ReadLevels, foreign_read_encoding};
 use slots::{
-    AcceptedEncodings, AlphaEncoding, Encoding, Form, InheritedRole, ResolutionSource, SampleType,
-    StorageFormats, StorageRequirement,
+    AcceptedEncodings, AlphaEncoding, Form, InheritedRole, ResolutionSource, StorageFormats,
+    StorageRequirement, Stored,
 };
 use utils::Result;
 
@@ -29,6 +29,27 @@ pub fn foreign_read_type() -> ValueFunctionType {
 
 /// The name the read functions of an image call what is wired into it by.
 const ROOT: &str = "root";
+
+/// An image sampled where foreign code reads it: its texture, and the corners of the region of the
+/// scene it spans, as WGSL expressions of the prelude.
+pub(crate) struct SampledImage {
+    texture: String,
+    region_min: String,
+    region_max: String,
+}
+
+impl SampledImage {
+    /// The image sampled from `texture`, its span the fields of `uniform_variable` its sampling
+    /// filtered by `filter` reads (`ImageSpanNames`).
+    pub(crate) fn of(texture: String, uniform_variable: &str, filter: ImageFilter) -> Self {
+        let span = ImageSpanNames::of(&texture, filter);
+        Self {
+            region_min: format!("{uniform_variable}.{}", span.region_min),
+            region_max: format!("{uniform_variable}.{}", span.region_max),
+            texture,
+        }
+    }
+}
 /// The name they call its resolution by, in pixels.
 const SIZE: &str = "size";
 
@@ -36,22 +57,22 @@ const SIZE: &str = "size";
 /// (`shader_utils::image_read_stubs_glsl`), each under the stub's name for `image`, by calling
 /// `root`, the function wired into it - a function of a 2D position - at the point of its frame a
 /// GL normalized coordinate (`(0, 0)` bottom-left) reads, over the frame of `size`, a function
-/// returning its resolution: an image's own, the render size for code. An image sampled, the
-/// texture the prelude declares as `sampled`, is clamped to its edge texels, as a foreign host
-/// samples one, and has the levels its texture has - one where the reads pick none, `levels`, so
-/// querying them asks for no mip chain; code is read past its edge, and has the levels of a
-/// mipmapped image of its size. The prelude declares [`FOOTPRINT_VARIABLE`] and the frame's
-/// functions.
+/// returning its resolution: an image's own, the render size for code. An image `sampled` is read
+/// over the region it spans, clamped to its edge texels, as a foreign host samples one, and has
+/// the levels its texture has - one where the reads pick none, `levels`, so querying them asks for
+/// no mip chain; code is read over the frame, past its edge, and has the levels of a mipmapped
+/// image of its size. Read through `filter`: `Nearest` reads each texel of its size
+/// whole. The prelude declares [`FOOTPRINT_VARIABLE`] and the frame's functions.
 pub(crate) fn add_read_functions(
     composer: &mut WgslComposer,
     image: &str,
     root: PartFunction,
     size: PartFunction,
-    sampled: Option<&str>,
-    levels: ReadLevels,
+    sampled: Option<&SampledImage>,
+    (levels, filter): (ReadLevels, SamplerFilter),
 ) -> Result<Vec<(String, PartItem)>> {
     let part = composer.add_part(
-        &read_functions_wgsl(sampled, levels),
+        &read_functions_wgsl(sampled, levels, filter),
         &[(ROOT, root.into()), (SIZE, size.into())],
         &CodeEnvironment::none(),
     )?;
@@ -74,25 +95,47 @@ fn adapter_name(function: ImageReadFunction) -> &'static str {
 }
 
 /// The four functions of [`add_read_functions`], calling [`ROOT`] and [`SIZE`].
-fn read_functions_wgsl(sampled: Option<&str>, levels: ReadLevels) -> String {
+fn read_functions_wgsl(
+    sampled: Option<&SampledImage>,
+    levels: ReadLevels,
+    filter: SamplerFilter,
+) -> String {
     let clamped_uv = "clamp(uv, 0.5 / size, 1.0 - 0.5 / size)";
-    let (read_uv, levels) = match (sampled, levels) {
-        (Some(texture), ReadLevels::Explicit) => {
-            (clamped_uv, format!("i32(textureNumLevels({texture}))"))
-        }
-        (Some(_), ReadLevels::Implicit) => (clamped_uv, "1".to_owned()),
-        (None, ReadLevels::Explicit | ReadLevels::Implicit) => (
+    // Where a uv reads, what it spans in the scene, and the levels.
+    let (read_uv, position, extent, levels) = match sampled {
+        Some(SampledImage {
+            texture,
+            region_min: min,
+            region_max: max,
+        }) => (
+            clamped_uv,
+            format!("scene_from_uv_in_region(vec2f(read_uv.x, 1.0 - read_uv.y), {min}, {max})"),
+            format!("abs({max} - {min})"),
+            match levels {
+                ReadLevels::Explicit => format!("i32(textureNumLevels({texture}))"),
+                ReadLevels::Implicit => "1".to_owned(),
+            },
+        ),
+        // The frame's width and its height, 2 units high.
+        None => (
             "uv",
+            "scene_from_gl_uv(read_uv, size)".to_owned(),
+            "vec2f(2.0 * size.x / size.y, 2.0)".to_owned(),
             format!("i32(floor(log2(max({SIZE}().x, {SIZE}().y)))) + 1"),
         ),
+    };
+    let read_uv = match filter {
+        SamplerFilter::Linear => read_uv.to_owned(),
+        // The centre of the texel it falls in.
+        SamplerFilter::Nearest => format!("(floor({read_uv} * size) + 0.5) / size"),
     };
     format!(
         r"
 fn foreign_read_at(uv: vec2f, footprint_uv: vec2f) -> vec4f {{
     let size = {SIZE}();
-    // A uv spans the frame's width and its height, 2 units high.
-    {FOOTPRINT_VARIABLE} = footprint_uv * vec2f(2.0 * size.x / size.y, 2.0);
-    return {ROOT}(scene_from_gl_uv({read_uv}, size));
+    {FOOTPRINT_VARIABLE} = footprint_uv * {extent};
+    let read_uv = {read_uv};
+    return {ROOT}({position});
 }}
 
 fn foreign_read(uv: vec2f, footprint_scale: f32) -> vec4f {{
@@ -126,12 +169,18 @@ pub struct HirFilteredAtLevels {
     pub function: InputPin<TypedAtConstruction>,
 }
 
-impl HirFilteredAtLevels {
-    pub fn new() -> Self {
+impl Default for HirFilteredAtLevels {
+    fn default() -> Self {
         Self {
             label: None,
             function: InputPin::new_typed("function", foreign_read_type().pin_type()),
         }
+    }
+}
+
+impl HirFilteredAtLevels {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
@@ -165,13 +214,16 @@ pub(super) fn filtered_at_levels(
     if shader.filters_itself()? {
         return Ok(wired);
     }
+    // One format, so the bake is known to hold what it is baked as, which its reader, reading it as
+    // it stores it, converts from.
+    let working = Stored::working_color(AlphaEncoding::Premultiplied);
     let storage = StorageRequirement::new(
-        StorageFormats::Sampled(SampleType::Float { filterable: true }),
+        StorageFormats::One(working.format()),
         ResolutionSource::RenderSize,
     );
     let mut image = HirAsImage::new(
         DataType::COLOR_IMAGE,
-        AcceptedEncodings::only(Encoding::linear_color(AlphaEncoding::Premultiplied)),
+        AcceptedEncodings::only(working.encoding()),
         storage,
     )?;
     image.label = Some(format!(
@@ -194,12 +246,18 @@ pub struct HirForeignReadSize {
     pub render_size: InputPin<DtyImageSize>,
 }
 
-impl HirForeignReadSize {
-    pub fn new() -> Self {
+impl Default for HirForeignReadSize {
+    fn default() -> Self {
         hir_foreign_read_size_with_pins!({
             label: None,
             function: InputPin::new_typed("function", foreign_read_type().pin_type()),
         })
+    }
+}
+
+impl HirForeignReadSize {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
@@ -234,7 +292,7 @@ mod tests {
     use crate::wgsl_composer::CodeEnvironment;
     use runtime::operations::prelude::Operation;
     use slots::prelude::PathValue;
-    use slots::{InputKind, SlotId};
+    use slots::{Encoding, InputKind, SlotId};
 
     const SHARP_DISK: &str =
         "fn main(position: vec2f) -> vec4f { return vec4f(step(length(position), 0.5)); }";
@@ -284,8 +342,16 @@ void main() {{ color = shade(vec2(0.5)); }}"
         let inputs = (reads.iter())
             .flat_map(|(image, _, _)| {
                 [
-                    (id((*image).to_owned()), foreign_read_type(), InputKind::Ordinary),
-                    (id(format!("{image}_size")), size_type.clone(), InputKind::Ordinary),
+                    (
+                        id((*image).to_owned()),
+                        foreign_read_type(),
+                        InputKind::Ordinary,
+                    ),
+                    (
+                        id(format!("{image}_size")),
+                        size_type.clone(),
+                        InputKind::Ordinary,
+                    ),
                 ]
             })
             .collect();
@@ -304,12 +370,18 @@ void main() {{ color = shade(vec2(0.5)); }}"
             .map(|(image, levels, _)| ForeignImageRead {
                 image: (*image).to_owned(),
                 levels: *levels,
+                filter: SamplerFilter::Linear,
                 function: id((*image).to_owned()),
                 size: id(format!("{image}_size")),
             })
             .collect();
-        (function.set_foreign_code(ForeignCode::new(reading(&levels), 0, "shade", foreign_reads)))
-            .unwrap();
+        (function.set_foreign_code(ForeignCode::new(
+            reading(&levels),
+            0,
+            "shade",
+            foreign_reads,
+        )))
+        .unwrap();
         for (image, levels, wired) in reads {
             let read = match levels {
                 ReadLevels::Implicit => wired.clone(),

@@ -4,10 +4,12 @@
 //! (`foreign_reads.rs`), in the one shader the foreign code is the entry of, so a shape wired into
 //! it is read as code, never baked, at any resolution the code asks for.
 
-use super::foreign_reads::{add_read_functions, filtered_at_levels, foreign_read_type};
+use super::foreign_reads::{
+    SampledImage, add_read_functions, filtered_at_levels, foreign_read_type,
+};
 use super::function_shader::{
-    FunctionShader, ImageFilter, ImageLevels, LeafNames, UNIFORM_STRUCT, UNIFORM_VARIABLE,
-    shared_prelude_wgsl,
+    FilteredAs, FunctionShader, ImageFilter, ImageLevels, LeafNames, UNIFORM_STRUCT,
+    UNIFORM_VARIABLE, shared_prelude_wgsl,
 };
 use super::{HirInitialColorAttachment, HirMeshPass, TextureReads, UniformFields};
 use crate::glsl_uniform_block::GlslUniformBlock;
@@ -224,18 +226,30 @@ impl HirForeignPass {
         let read_type = foreign_read_type();
         let mut resolved = Vec::with_capacity(self.reads.len());
         for (index, read) in self.reads.iter().enumerate() {
-            let (pin, levels) = match read.levels {
-                ReadLevels::Implicit => (read.function.clone(), ImageLevels::Base),
+            // Read as its host reads an image (`FilteredAs`).
+            let (pin, reading) = match read.levels {
+                ReadLevels::Implicit => (
+                    read.function.clone(),
+                    (ImageLevels::Base, FilteredAs::Stored),
+                ),
                 ReadLevels::Explicit => {
                     let label = format!("'{}'", read.image);
                     let filtered = filtered_at_levels(graph, &read.function, Some(&label))?;
                     let mut pin = InputPin::new_typed(read.image.clone(), read_type.pin_type());
                     pin.connect(filtered)?;
-                    (pin, ImageLevels::ByFootprint)
+                    (
+                        pin,
+                        (ImageLevels::ByFootprint, FilteredAs::ClampedPremultiplied),
+                    )
                 }
             };
-            let function =
-                FunctionShader::of_at_levels(graph, &pin, &read_type, ImageFilter::Hardware, levels)?;
+            let function = FunctionShader::of_at_levels(
+                graph,
+                &pin,
+                &read_type,
+                ImageFilter::Hardware,
+                reading,
+            )?;
             let size = match function.sampled_image() {
                 Some(image) => graph.add_node(HirImageSize::new(image)),
                 None => graph.render_size(),
@@ -275,14 +289,15 @@ impl HirForeignPass {
                     &CodeEnvironment::none(),
                 )?
                 .function("size")?;
-            let sampled = resolved.function.sampled_image_binding(&resolved.names);
+            let sampled = (resolved.function.sampled_image_binding(&resolved.names))
+                .map(|texture| SampledImage::of(texture, UNIFORM_VARIABLE, ImageFilter::Hardware));
             implementations.extend(add_read_functions(
                 &mut composer,
                 &read.image,
                 root,
                 size,
-                sampled.as_deref(),
-                read.levels,
+                sampled.as_ref(),
+                (read.levels, SamplerFilter::Linear),
             )?);
         }
         let bound: Vec<(&str, PartItem)> = (implementations.iter())
@@ -325,7 +340,8 @@ impl HirForeignPass {
             (read.function).plug_bindings(&mut pass, graph, &read.names, names, names)?;
             let field = names.member(UNIFORM_STRUCT, &size_field(index))?;
             pass.declare_uniform_field(field, Encoding::Vector2, None)?;
-            pass.input_pin(field)?.connect(read.size.into_output_pin())?;
+            pass.input_pin(field)?
+                .connect(read.size.into_output_pin())?;
         }
         pass.set_vertex_end(self.vertex_end.require_producer()?);
         Ok(pass)
@@ -343,8 +359,8 @@ mod tests {
     use crate::image::HirLoadImage;
     use crate::test_utils::{compile_blocking, image_function};
     use runtime::operations::prelude::Operation;
-    use slots::{AlphaEncoding, Stored};
     use slots::prelude::{IntegerValue, PathValue};
+    use slots::{AlphaEncoding, Stored};
 
     const VERTEX: &str = r"
 @vertex

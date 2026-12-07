@@ -419,8 +419,14 @@ impl ComposedShader {
 impl BindingNames {
     /// The name the shader gives the prelude's binding `name`: an error once compacted away.
     pub fn binding(&self, name: &str) -> Result<&str> {
-        (self.bindings.get(name).map(String::as_str))
+        (self.bound(name))
             .with_internal_context(|| format!("the composed shader binds no `{name}`"))
+    }
+
+    /// The name the shader gives the prelude's binding `name`; `None` once compacted away, for
+    /// a binding nothing the shader calls reads.
+    pub fn bound(&self, name: &str) -> Option<&str> {
+        self.bindings.get(name).map(String::as_str)
     }
 
     /// The name the shader gives the member `member` of the prelude's struct `struct_name`.

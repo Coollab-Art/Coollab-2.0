@@ -26,7 +26,7 @@ pub(crate) fn produced_encoding(
 /// `produced_encoding` of the leaf at `path` of what `from` produces, a
 /// Bundle's members followed to what fills them, each found in its producer
 /// as codegen finds it (`SlotType::matched_leaves`).
-fn produced_encoding_at(
+pub(crate) fn produced_encoding_at(
     graph: &IrGraph,
     known: &mut ProducedEncodings,
     from: OutputPinAddress,
