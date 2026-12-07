@@ -5,13 +5,13 @@
 //! and Double z to pick - and on Filter, its predicate picked.
 
 use super::tables::{authored, cell, new_table, node_placing};
-use super::{place, reload_entries, selection};
+use super::{click_label, is_shown, place, reload_entries, selection, undo};
 use crate::command::CommandCompletion;
 use crate::command::commands::SceneToRun;
 use crate::command::commands::graph::{
-    self, AddNode, Connect, PickScene, SetPinValue, scenes_fitting,
+    self, AddNode, CollapseIntoInput, Connect, PickScene, SetPinValue, scenes_fitting,
 };
-use crate::command::commands::{preview, scene};
+use crate::command::commands::{canvas, preview, scene};
 use crate::document::test_support::{PLOT_BRICK, brick_entry, entry_id, input};
 use crate::document::{NodeId, SceneId, input_id, output_id};
 use crate::placeable::PlaceAt;
@@ -21,6 +21,7 @@ use egui::Pos2;
 use runtime::Data;
 use slots::prelude::{LengthValue, NumberValue, Value};
 use slots::{LibraryEntryId, SlotId};
+use std::collections::BTreeSet;
 use utils::ErrorKind;
 
 /// Where the library lists the built-in scene `id`.
@@ -460,4 +461,107 @@ fn a_copy_carries_its_pick_and_the_values_set_on_it() {
     editor.settle();
     assert_copied_with_its_square(&editor, selected(&editor), square);
     assert!(editor.take_error().is_none());
+}
+
+/// Selects `node` alone, the Inspector showing it.
+fn select(editor: &mut TestEditor, node: NodeId) {
+    editor
+        .run_command(canvas::Select {
+            nodes: BTreeSet::from([node]),
+            wires: BTreeSet::new(),
+        })
+        .unwrap();
+    editor.settle();
+}
+
+/// Whether the wire into the input `slot` of `node` comes from `from`.
+fn is_wired_from(editor: &TestEditor, from: NodeId, node: NodeId, slot: &str) -> bool {
+    let wire = editor.document().wire_into(input(node, slot));
+    wire.is_some_and(|wire| wire.from.node == from)
+}
+
+/// Under the pick of an Outline's shape, the Inspector shows the inputs of the Square picked,
+/// folded; expanding the Square makes it a node of its own, still wired into the shape, its size
+/// kept. Undo hides it inside the Outline again.
+#[test]
+fn a_pick_is_edited_in_its_owner_s_inspector_and_expanded_into_a_node() {
+    let mut editor = TestEditor::new();
+    let (outline, square) = outline_of_an_edited_square(&mut editor);
+    select(&mut editor, outline);
+    assert!(!is_shown(&editor, "Size"));
+    click_label(&mut editor, "Inputs of Square");
+    assert!(is_shown(&editor, "Size"));
+
+    click_label(&mut editor, "Expand into a node");
+    let node = editor.document().node(square).unwrap();
+    assert!(node.payload.owner().is_none());
+    assert_eq!(pin_value(&editor, square, "size"), Some(QUARTER));
+    assert!(is_wired_from(&editor, square, outline, "shape"));
+    let shape = SlotId::new("shape").unwrap();
+    assert!(editor.document().owned_at(outline, &shape).is_none());
+    assert!(editor.take_error().is_none());
+
+    undo(&mut editor);
+    editor.settle();
+    assert_eq!(owned(&editor, outline, "shape"), square);
+}
+
+/// A Square wired into an Outline's shape alone collapses into it, as if picked there; undo
+/// shows it on the canvas again. One wired into two inputs can't be.
+#[test]
+fn a_node_wired_into_a_function_input_collapses_into_it() {
+    let mut editor = TestEditor::new();
+    let outline = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
+    let square = place(
+        &mut editor,
+        "Bricks/Square.clbbrick",
+        Pos2::new(-300.0, 0.0),
+    );
+    let connect = |editor: &mut TestEditor, to: NodeId| {
+        editor
+            .run_command(Connect {
+                from: egui_noodle::OutPin {
+                    node: square,
+                    output: output_id("main"),
+                },
+                to: input(to, "shape"),
+                quick_fix: None,
+            })
+            .unwrap();
+        editor.settle();
+    };
+    connect(&mut editor, outline);
+    // The default the shape placed goes with the wire.
+    let shape = SlotId::new("shape").unwrap();
+    assert!(editor.document().owned_at(outline, &shape).is_none());
+
+    editor
+        .run_command(CollapseIntoInput { node: square })
+        .unwrap();
+    editor.settle();
+    assert_eq!(owned(&editor, outline, "shape"), square);
+    assert!(is_wired_from(&editor, square, outline, "shape"));
+    assert!(editor.take_error().is_none());
+
+    undo(&mut editor);
+    editor.settle();
+    assert!(
+        editor
+            .document()
+            .node(square)
+            .unwrap()
+            .payload
+            .owner()
+            .is_none()
+    );
+    let other = place(
+        &mut editor,
+        "Bricks/Outline.clbbrick",
+        Pos2::new(300.0, 0.0),
+    );
+    connect(&mut editor, other);
+    let refused = editor
+        .try_run_command(CollapseIntoInput { node: square })
+        .unwrap();
+    assert!(matches!(refused, CommandCompletion::Unavailable { .. }));
 }

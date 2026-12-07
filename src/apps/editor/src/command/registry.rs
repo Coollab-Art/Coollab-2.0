@@ -100,6 +100,8 @@ registry! {
     entry!(graph::convert_to_input::ConvertToInput),
     entry!(graph::convert_to_local_value::ConvertToLocalValue),
     entry!(graph::pick_scene::PickScene),
+    entry!(graph::expand_into_node::ExpandIntoNode),
+    entry!(graph::collapse_into_input::CollapseIntoInput),
     entry!(graph::split_pin::SplitPin),
     entry!(graph::recompose_pin::RecomposePin),
     entry!(graph::update_all_nodes::UpdateAllNodes),

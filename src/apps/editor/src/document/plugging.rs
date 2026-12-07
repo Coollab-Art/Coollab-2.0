@@ -181,6 +181,17 @@ impl Document {
             .copied()
     }
 
+    /// The wires the document holds into or out of `node`, shown or not.
+    pub fn wires_of(&self, node: NodeId) -> Vec<Wire<NodeId>> {
+        let Some(source) = self.graph_source_of(node) else {
+            return Vec::new();
+        };
+        (source.stored_wires.iter())
+            .filter(|wire| wire.from.node == node || wire.to.node == node)
+            .copied()
+            .collect()
+    }
+
     /// The type the output `from` gives; `None` while its UiNode's pins are
     /// not known.
     pub fn output_type(&self, from: OutPin<NodeId>) -> Option<SlotType> {

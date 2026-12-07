@@ -107,7 +107,7 @@ pub(super) fn show_node(
     if node.interface().is_none() {
         return hint(ui, "Its scene does not load: nothing to set.");
     }
-    show_picks(ui, document, library, id, node, wired, commands);
+    show_picks(ui, document, library, (id, node), wired, 0, commands);
     let shown = value_grid(ui, document, id, node, wired, commands)
         + table_inputs(ui, document, id, node, wired, widget_renders, commands);
     if shown == 0
@@ -410,51 +410,151 @@ const ARGUMENT_HINT: &str = "An argument of the function a wire passes this node
 /// A dropdown per input of its scene taking a scene as a function, and per input placing a
 /// function nothing is wired into (an Outline's shape) - showing its default
 /// until another is picked - listing the scenes that fit it: picking one
-/// issues `graph.pick_scene`.
+/// issues `graph.pick_scene`. Under each, the inputs of the UiNode it owns for it, nested
+/// `depth` deep; for an input a wire of the user's feeds, the button collapsing what it is wired
+/// from into it.
 fn show_picks(
     ui: &mut Ui,
     document: &Document,
     library: &SceneLibrary,
-    id: NodeId,
-    node: &UiNode,
+    (id, node): (NodeId, &UiNode),
     wired: &BTreeSet<InputId>,
+    depth: usize,
     commands: &mut CommandQueue,
 ) {
     let picked_for = |slot: &SlotId| {
         let owned = document.owned_at(id, slot)?;
         document.node(owned)?.payload.scene()
     };
+    // An input a UiNode it owns feeds is fed by its pick, a wire of the user's hides it.
+    let fed_by_the_user = |slot: &SlotId| {
+        wired.contains(&input_id(slot.as_str())) && document.owned_at(id, slot).is_none()
+    };
     for (slot, signature) in node.function_inputs() {
-        let picked = picked_for(&slot.contract.id);
+        let label = slot.label(node.dimension());
+        let slot = &slot.contract.id;
+        if fed_by_the_user(slot) {
+            collapse_row(ui, document, (id, slot), &label, commands);
+            continue;
+        }
         let pick = Pick {
-            slot: &slot.contract.id,
-            label: &slot.label(node.dimension()),
-            picked,
+            slot,
+            label: &label,
+            picked: picked_for(slot),
             enabled: Enabled::Yes,
         };
         pick_dropdown(ui, document, library, id, pick, commands, || {
             scenes_fitting(document, library, id, signature)
         });
+        nested_inspector(ui, document, library, (id, slot), depth, commands);
     }
-    // An input a UiNode it owns feeds is fed by its pick, a wire of the user's hides it.
-    let fed_by_the_user = |slot: &SlotId| {
-        wired.contains(&input_id(slot.as_str())) && document.owned_at(id, slot).is_none()
-    };
-    for input in
-        (node.inputs_placing_a_function()).filter(|input| !fed_by_the_user(&input.contract.id))
-    {
+    for input in node.inputs_placing_a_function() {
+        let label = input.label(node.dimension());
         let slot = &input.contract.id;
-        let picked = picked_for(slot).or_else(|| document.default_function_of(id, input));
+        if fed_by_the_user(slot) {
+            collapse_row(ui, document, (id, slot), &label, commands);
+            continue;
+        }
         let pick = Pick {
             slot,
-            label: &input.label(node.dimension()),
-            picked,
+            label: &label,
+            picked: picked_for(slot).or_else(|| document.default_function_of(id, input)),
             enabled: Enabled::when(!node.is_function_argument(input), ARGUMENT_HINT),
         };
         pick_dropdown(ui, document, library, id, pick, commands, || {
             scenes_fitting_input(document, library, id, input)
         });
+        nested_inspector(ui, document, library, (id, slot), depth, commands);
     }
+}
+
+/// How deep [`nested_inspector`]s nest: past it, a UiNode owned that deep is set expanded.
+/// Arbitrary, and a guard against a cycle of owners, which only a bug makes.
+const MAX_NESTED_DEPTH: usize = 8;
+
+/// The inputs of the UiNode `owner` owns for its input `slot`, collapsible, and the button
+/// expanding it into a UiNode of its own; nothing when it owns none.
+fn nested_inspector(
+    ui: &mut Ui,
+    document: &Document,
+    library: &SceneLibrary,
+    (owner, slot): (NodeId, &SlotId),
+    depth: usize,
+    commands: &mut CommandQueue,
+) {
+    let Some(owned) = document.owned_at(owner, slot) else {
+        return;
+    };
+    let Some(node) = document.node(owned) else {
+        return;
+    };
+    let node = &node.payload;
+    if depth >= MAX_NESTED_DEPTH {
+        return hint(
+            ui,
+            "Nested too deep to show here: expand its owner into a node.",
+        );
+    }
+    let header = format!("Inputs of {}", node.name(document.entries()));
+    egui::CollapsingHeader::new(RichText::new(header).weak())
+        .id_salt(("nested_inspector", owned))
+        .show(ui, |ui| {
+            let expand = graph::ExpandIntoNode { node: owned };
+            command_button_with(
+                ui,
+                commands,
+                egui::Button::new("Expand into a node"),
+                expand,
+            )
+            .on_hover_text(
+                "Shows it on the canvas as a node of its own, still wired into this input.",
+            );
+            if node.interface().is_none() {
+                return hint(ui, "Its scene does not load: nothing to set.");
+            }
+            let wired = &document.wired_inputs(owned);
+            show_picks(
+                ui,
+                document,
+                library,
+                (owned, node),
+                wired,
+                depth + 1,
+                commands,
+            );
+            value_grid(ui, document, owned, node, wired, commands);
+        });
+}
+
+/// For the input `slot` of `id` a wire of the user's feeds: its label, and the button collapsing
+/// the UiNode it is wired from into it.
+fn collapse_row(
+    ui: &mut Ui,
+    document: &Document,
+    (id, slot): (NodeId, &SlotId),
+    label: &str,
+    commands: &mut CommandQueue,
+) {
+    let into = egui_noodle::InPin {
+        node: id,
+        input: input_id(slot.as_str()),
+    };
+    let Some(wire) = document.wire_into(into) else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        ui.label(label);
+        let collapse = graph::CollapseIntoInput {
+            node: wire.from.node,
+        };
+        command_button_with(
+            ui,
+            commands,
+            egui::Button::new("Collapse into this input"),
+            collapse,
+        )
+        .on_hover_text("Shows the node wired into it inside this input, hidden from the canvas.");
+    });
 }
 
 /// What one dropdown of [`show_picks`] picks for.
