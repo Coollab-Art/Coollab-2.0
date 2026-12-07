@@ -281,6 +281,14 @@ impl TestEditor {
                 size_in_pixels: [size.x as u32, size.y as u32],
             },
         );
+        // The window's present, which waits for the GPU, is what keeps the
+        // app from submitting faster than the GPU renders; with no surface,
+        // nothing else would. A software GPU (WARP, lavapipe) then falls
+        // further behind each step, and since the device is shared, the next
+        // test's readbacks queue behind this one's frames.
+        (shared_gpu().1)
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the GPU finishes the frame");
     }
 
     /// Frames until the editor has nothing left in flight - the preview
