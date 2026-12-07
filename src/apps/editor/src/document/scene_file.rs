@@ -204,7 +204,7 @@ impl PortableNodes {
             .filter_map(|id| {
                 let asset = document.assets.get(&id)?.clone();
                 let file = match asset.file {
-                    AssetFile::Stored { .. } => folder.map(|folder| folder.join(asset.path(id))),
+                    AssetFile::Stored { .. } => folder.map(|folder| asset.path_in(folder, id)),
                     // Found where the link says, from the project it is added to.
                     AssetFile::Linked { .. } => None,
                 };

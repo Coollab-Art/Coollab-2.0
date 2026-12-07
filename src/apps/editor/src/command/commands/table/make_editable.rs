@@ -38,7 +38,7 @@ impl Command for MakeEditable {
             project_folder(ctx).internal_context("reading a table's rows with no project open")?;
         let handle = ctx.tasks.spawn(task::ReadRows {
             scene,
-            path: folder.join(asset.path(*rows)),
+            path: asset.path_in(folder, *rows),
             columns: table.columns.clone(),
         })?;
         Ok(CommandCompletion::Pending(handle))

@@ -34,7 +34,7 @@ pub fn copy_in(document: &Document, folder: &Path, asset: AssetId) -> Option<Cop
         folder: folder.to_owned(),
         asset,
         from: folder.join(relative),
-        to: folder.join(stored.path(asset)),
+        to: stored.path_in(folder, asset),
     })
 }
 

@@ -32,7 +32,7 @@ impl Command for CleanUp {
             if let (Some(asset), Some(folder)) = (ctx.document.asset(id), &folder)
                 && matches!(asset.file, AssetFile::Stored { .. })
             {
-                files.push(folder.join(asset.path(id)));
+                files.push(asset.path_in(folder, id));
             }
             ctx.apply(Edit::RemoveAsset(id))?;
         }

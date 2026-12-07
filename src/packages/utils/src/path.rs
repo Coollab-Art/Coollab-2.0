@@ -1,8 +1,37 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::IsTerminal;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
 use url::Url;
+
+/// `path` without `.` nor `..`, resolved lexically, without the file system:
+/// the one way two spellings of a path compare equal by. A `..` past the
+/// start of a relative path is kept. Case is kept, and a link is not
+/// followed: on a case-insensitive file system, or through a link, two paths
+/// to one file still differ.
+pub fn lexically_normal(path: &Path) -> PathBuf {
+    let mut normal = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                let can_pop = matches!(
+                    normal.components().next_back(),
+                    Some(Component::Normal(_))
+                );
+                if can_pop {
+                    normal.pop();
+                } else if !normal.has_root() {
+                    normal.push(component);
+                }
+            }
+            Component::Prefix(_) | Component::RootDir | Component::Normal(_) => {
+                normal.push(component);
+            }
+        }
+    }
+    normal
+}
 
 /// Its extension, lowercased - what tells a file's kind whatever the case it
 /// was saved with; `None` without one.
@@ -49,7 +78,15 @@ pub fn file_uri(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+
+    #[test]
+    fn a_path_is_lexically_normal_without_its_dots() {
+        let normal = |path: &str| lexically_normal(Path::new(path));
+        assert_eq!(normal("/a/b/./../c/../../d"), PathBuf::from("/d"));
+        assert_eq!(normal("/a/../.."), PathBuf::from("/"));
+        assert_eq!(normal("a/../../b"), PathBuf::from("../b"));
+        assert_eq!(normal("../../b"), PathBuf::from("../../b"));
+    }
 
     #[test]
     fn display_filename_returns_trailing_component() {

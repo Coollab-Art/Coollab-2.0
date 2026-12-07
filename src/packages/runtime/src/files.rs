@@ -6,10 +6,10 @@
 
 use crate::prelude::*;
 use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
-use utils::lock;
+use utils::{lexically_normal, lock};
 
 /// The versions are shared by every simulation of a runtime and by its
 /// handles; the root is the one the runtime had when it was cloned.
@@ -61,21 +61,7 @@ impl Files {
             .root
             .as_deref()
             .map_or_else(|| path.to_owned(), |root| root.join(path));
-        let mut resolved = PathBuf::new();
-        for component in joined.components() {
-            match component {
-                Component::CurDir => {}
-                Component::ParentDir => {
-                    if !resolved.pop() {
-                        resolved.push(component);
-                    }
-                }
-                Component::Prefix(_) | Component::RootDir | Component::Normal(_) => {
-                    resolved.push(component);
-                }
-            }
-        }
-        resolved
+        lexically_normal(&joined)
     }
 
     /// The version of the file at `resolved`, which a read keys itself on.

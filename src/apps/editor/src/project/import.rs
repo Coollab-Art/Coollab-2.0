@@ -211,7 +211,7 @@ fn import_content(
         refreshed_by: None,
     };
     if mode == ImportMode::Move {
-        move_file(path, &folder.join(asset.path(id)))?;
+        move_file(path, &asset.path_in(folder, id))?;
     }
     Ok(ImportedContent::Placed { asset: (id, asset) })
 }

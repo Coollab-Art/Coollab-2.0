@@ -36,7 +36,7 @@ pub fn files_to_bring_in(
         }
         files.push(AssetFileWrite {
             asset: *id,
-            absolute_path: folder.join(asset.path(*id)),
+            absolute_path: asset.path_in(folder, *id),
             copy_from: copy_from.clone(),
             content_hash,
         });

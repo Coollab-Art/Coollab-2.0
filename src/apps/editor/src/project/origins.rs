@@ -195,7 +195,7 @@ pub fn files_to_watch(
     let assets = document
         .assets()
         .iter()
-        .map(|(id, asset)| folder.join(asset.path(*id)));
+        .map(|(id, asset)| asset.path_in(folder, *id));
     let read = read.iter().map(|(path, _)| path.clone());
     origins.chain(assets).chain(read).collect()
 }
@@ -275,7 +275,7 @@ pub fn gather(
         .iter()
         .map(|(id, asset)| WatchedAsset {
             id: *id,
-            path: folder.join(asset.path(*id)),
+            path: asset.path_in(folder, *id),
             comes_back: match (&asset.file, &asset.copy_from) {
                 (AssetFile::Stored { .. } | AssetFile::Linked { .. }, Some(copy_from)) => {
                     ComesBack::CopyFrom(copy_from.clone())

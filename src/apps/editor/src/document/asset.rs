@@ -62,6 +62,13 @@ impl Asset {
             AssetFile::Linked { relative, .. } => relative.clone(),
         }
     }
+
+    /// Where its file is, in the project at `folder`: the one spelling the
+    /// runtime reads it by, without the `..` a linked file's relative path
+    /// starts with, so a change the watcher reports finds the file read.
+    pub fn path_in(&self, folder: &Path, id: AssetId) -> PathBuf {
+        utils::lexically_normal(&folder.join(self.path(id)))
+    }
 }
 
 impl AssetFile {

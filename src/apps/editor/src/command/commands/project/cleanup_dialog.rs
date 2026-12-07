@@ -23,7 +23,7 @@ impl Command for CleanupDialog {
             .document
             .assets()
             .iter()
-            .map(|(id, asset)| (*id, folder.join(asset.path(*id))))
+            .map(|(id, asset)| (*id, asset.path_in(&folder, *id)))
             .collect();
         let handle = ctx.tasks.spawn(task::MeasureFiles { files })?;
         Ok(CommandCompletion::Pending(handle))
